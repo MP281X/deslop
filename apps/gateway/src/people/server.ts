@@ -25,12 +25,12 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, GitHubId, GitHubIdFromString, UserId} from '@deslop/runtime/shared/auth'
 import type {Admin} from '@deslop/runtime/shared/auth'
 import type {AdmitParams, Role} from '@deslop/runtime/shared/identity'
-import {Person, ListedPerson, PeopleReadError} from '@deslop/runtime/shared/identity'
+import {Person, ListedPerson, PeopleReadError, isSameRequest} from '@deslop/runtime/shared/identity'
 
 import {Binding, Member, MemberStatus} from './contract.ts'
 import {peopleMigrations} from './migrations.ts'
 
-import {Sessions} from '#sessions/server.ts'
+import {Sessions, readable} from '#sessions/server.ts'
 import {TailnetUserId} from '#tailnet/contract.ts'
 
 const ROLE_ORDER = {Admin: 1, Member: 2, Waiting: 0} satisfies Record<Role, number>
@@ -135,7 +135,10 @@ export class People extends Context.Service<
 			fullName: Option.Option<string>,
 			tailnet: boolean
 		) => Effect.Effect<Member, AuthError>
-		readonly remove: (id: UserId, admin: Admin) => Effect.Effect<Person, AuthError>
+		readonly remove: (
+			member: {readonly id: UserId; readonly since: ListedPerson['since']},
+			admin: Admin
+		) => Effect.Effect<Person, AuthError>
 		readonly watch: (admin: Admin) => Stream.Stream<readonly ListedPerson[], PeopleReadError>
 	}
 >()('@deslop/gateway/people/server/People') {
@@ -163,15 +166,9 @@ export class People extends Context.Service<
 				function existing(id: UserId) {
 					return Effect.flatMap(find(id), Effect.fromOption)
 				}
-				// Each row is read alone, so one that no longer reads is left out of the list, never the whole list with it. Signing in still reads its own row and refuses.
-				const all = Effect.gen(function* () {
-					const rows = yield* sql`SELECT * FROM ${table} ORDER BY since DESC, rowid DESC`
-					const readable = Array.getSomes(Array.map(rows, row => Schema.decodeUnknownOption(Member)(row)))
-					if (readable.length < rows.length) {
-						yield* Effect.logWarning(`${rows.length - readable.length} stored people could not be read`)
-					}
-					return readable
-				})
+				const all = Effect.flatMap(sql`SELECT * FROM ${table} ORDER BY since DESC, rowid DESC`, rows =>
+					readable(Member, rows)
+				)
 				const upsert = SqlSchema.void({
 					Request: Member.insert,
 					execute: row =>
@@ -231,9 +228,13 @@ export class People extends Context.Service<
 					admit: Effect.fn('People.admit')(
 						function* (params) {
 							const row = yield* existing(params.id)
-							if (!Option.contains(row.status, 'Waiting') || isAdmin(admins, row.id)) {
+							if (
+								!Option.contains(row.status, 'Waiting') ||
+								isAdmin(admins, row.id) ||
+								!isSameRequest(row.requestedAt, params.requestedAt)
+							) {
 								return yield* AuthError.make({
-									message: 'This account is not asking for access',
+									message: 'This request was already answered',
 									reason: AuthReason.cases.Failed.make({})
 								})
 							}
@@ -313,14 +314,14 @@ export class People extends Context.Service<
 						asAuthError('Cannot register the person')
 					),
 					remove: Effect.fn('People.remove')(
-						function* (id) {
-							if (isAdmin(admins, id)) {
+						function* (member) {
+							if (isAdmin(admins, member.id)) {
 								return yield* AuthError.make({
 									message: 'Admins cannot be removed',
 									reason: AuthReason.cases.Refused.make({})
 								})
 							}
-							const row = yield* existing(id)
+							const row = yield* existing(member.id)
 							// Only a member is removed; a request is answered with Deny, which keeps what the tailnet lets them do.
 							if (personOf(admins, row).role !== 'Member') {
 								return yield* AuthError.make({
@@ -328,7 +329,13 @@ export class People extends Context.Service<
 									reason: AuthReason.cases.Failed.make({})
 								})
 							}
-							yield* removeRow(id)
+							if (Option.isSome(member.since) && !isSameRequest(row.since, member.since)) {
+								return yield* AuthError.make({
+									message: 'This person was let in again since. Nothing changed.',
+									reason: AuthReason.cases.Failed.make({})
+								})
+							}
+							yield* removeRow(member.id)
 							return personOf(admins, row)
 						},
 						mutate,

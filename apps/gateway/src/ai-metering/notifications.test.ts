@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Predicate} from 'effect'
+import {Array, DateTime, Duration, Option, Predicate, Schema, Struct} from 'effect'
 
 import {noticePayload} from '@deslop/runtime/server/notifications'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {NewSession, RefusedKey, Spend, Waiting, gatewayNotices, unusualSpend} from './notifications.ts'
+import {AccessNotice, NewSession, RefusedKey, Spend, Waiting, gatewayNotices, unusualSpend} from './notifications.ts'
 
 const NOTHING = {keys: [], sessions: [], spend: [], waiting: []}
 const owner = UserId.make('github:1')
@@ -31,9 +31,36 @@ it('asks the admins about each waiting person, time-sensitive, with Approve and 
 	if (Predicate.isUndefined(request)) return assert.fail('Expected a request')
 	assert.deepStrictEqual(
 		[request.audience, request.level, request.title, request.subject, request.path],
-		['admin', 'time-sensitive', 'river-fox wants access', Option.some('github:9'), Option.some('/')]
+		[
+			'admin',
+			'time-sensitive',
+			'river-fox wants access',
+			Option.some('github:9'),
+			Option.some(
+				`/?request=github%3A9&requested=${DateTime.toEpochMillis(DateTime.makeUnsafe('2026-12-18T16:38:00Z'))}`
+			)
+		]
 	)
 	assert.strictEqual(noticePayload(request).aps.category, 'deslop.access')
+})
+
+it('names each request apart, so a notification from an earlier one answers nothing when the person asks again', () => {
+	const ids = Array.flatMap(['2026-12-18T16:38:00Z', '2026-12-19T08:00:00Z'], at => {
+		const person = Waiting.make({id: UserId.make('github:9'), name: 'river-fox', requestedAt: DateTime.makeUnsafe(at)})
+		return Array.map(gatewayNotices({...NOTHING, waiting: [person]}), Struct.get('id'))
+	})
+	assert.lengthOf(Array.dedupe(ids), 2)
+	// Its answer carries that request's own time back.
+	assert.deepStrictEqual(
+		Array.map(ids, id => {
+			const asked = Schema.decodeUnknownSync(AccessNotice)(id)
+			return [asked[1], DateTime.formatIso(asked[3])]
+		}),
+		[
+			['github:9', '2026-12-18T16:38:00.000Z'],
+			['github:9', '2026-12-19T08:00:00.000Z']
+		]
+	)
 })
 
 it('words a spike with its multiple, its biggest provider and app, and ~ while estimated, at most every three hours', () => {
@@ -62,8 +89,8 @@ it('words a spike with its multiple, its biggest provider and app, and ~ while e
 		Array.map(notices, notice => [notice.title, notice.body, notice.audience]),
 		[['Unusual AI spend', '~$5.20 in the last hour · 3× your usual · mostly Anthropic · called by Stash', {owner}]]
 	)
-	// It opens the spend over the hour it happened in.
-	assert.deepStrictEqual(notices[0]?.path, Option.some('/?range=1h'))
+	// It opens the spend over the day it happened in.
+	assert.deepStrictEqual(notices[0]?.path, Option.some('/?range=24h'))
 	assert.deepStrictEqual(Option.map(notices[0]?.reopen ?? Option.none(), Duration.toHours), Option.some(3))
 })
 
@@ -96,7 +123,7 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 				'New sign-in on Firefox, Linux',
 				Option.some('session'),
 				Option.some(away),
-				Option.some('/?session=away')
+				Option.some('/?person=github%3A1')
 			]
 		]
 	)

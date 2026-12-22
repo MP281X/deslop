@@ -182,5 +182,13 @@ export const migrations = {
 		]) {
 			yield* sql`DROP TABLE IF EXISTS ${sql(table)}`
 		}
-	})
+	}),
+	// A revoked key leaves the live table at once, so no call can use it; it waits here for Undo, then goes for good.
+	'0017_revoked_keys': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`CREATE TABLE revoked_keys (
+			id TEXT PRIMARY KEY, owner TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL, last4 TEXT NOT NULL,
+			lastStatus INTEGER, addedAt INTEGER NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL
+		) STRICT`
+	)
 }

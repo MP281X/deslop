@@ -103,16 +103,26 @@ it.layer(layer)(test =>
 				['free', 0.25, false],
 				['', 0, true]
 			])
-			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '10m')))), [
+			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '24h')))), [
 				['estimated', 2.5, true],
 				['', 0, true]
 			])
 			// An admin's report holds everyone's calls; a person's holds only their own.
-			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '10m')))), [
+			const everyone = Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '24h')))
+			assert.deepStrictEqual(spend(everyone), [
 				['other', 10, false],
 				['estimated', 2.5, true],
 				['', 0, true]
 			])
+			// What each person came to is an admin's to read, so a person's own report names nobody.
+			assert.deepStrictEqual(
+				Array.map(everyone.people, found => [found.person, found.costUsd, found.costUncertain]),
+				[
+					[OWNER, 2.5, true],
+					['github:other', 10, false]
+				]
+			)
+			assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '24h'))).people, [])
 		})
 	)
 )
@@ -130,7 +140,7 @@ it.layer(layer)(test =>
 					{accepted: true, sse: true}
 				)
 			}
-			const read = metering.usage(OWNER, '10m').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			const read = metering.usage(OWNER, '24h').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
 			yield* observe('openai')
 			const partial = yield* observe('anthropic')
 			const routed = yield* observe('opencode')
@@ -198,14 +208,14 @@ it.layer(layer)(test =>
 			yield* late.save
 			yield* (yield* call(0, 8)).save
 			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 15, false]])
-			for (const minutes of [40, 80]) {
+			for (const minutes of [65, 130]) {
 				yield* TestClock.setTime(start + Duration.toMillis(Duration.minutes(minutes)))
 				yield* (yield* call(0, 16)).save
 				yield* read(EVERYONE)
 			}
 			// The first call has left the day; the owner's own report is read whole here for the first time.
 			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 46, false]])
-			assert.deepStrictEqual(yield* read(EVERYONE), yield* read(OWNER))
+			assert.deepStrictEqual((yield* read(EVERYONE)).routes, (yield* read(OWNER)).routes)
 			// A clock set back shows the slots it returns to, which the report had let go.
 			yield* TestClock.setTime(start)
 			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 15, false]])

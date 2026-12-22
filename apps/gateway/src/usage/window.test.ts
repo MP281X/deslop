@@ -5,8 +5,7 @@ import {Array, DateTime, Deferred, Duration, Effect, Function, Number, Option, R
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import type {TimeFrame} from '@deslop/runtime/shared/time'
-
+import type {SpendRange} from './contract.ts'
 import {shareUsageWindows, usageWindow} from './window.ts'
 
 const TEST_USAGE = {testGatewayUsage: [1]}
@@ -26,11 +25,11 @@ it.layer(Reactivity.layer)(test => {
 		'uses aligned bucket edges',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(90_000)
-			const window = Option.getOrThrow(yield* Stream.runHead(usageWindow('10m', [], () => Effect.succeed('report'))))
+			const window = Option.getOrThrow(yield* Stream.runHead(usageWindow('24h', [], () => Effect.succeed('report'))))
 			assert.strictEqual(window.report, 'report')
-			assert.strictEqual(DateTime.toEpochMillis(window.range.to), atMinute(2))
-			assert.strictEqual(DateTime.toEpochMillis(window.range.from), atMinute(-8))
-			assert.isTrue(Duration.equals(window.range.size, Duration.minutes(1)))
+			assert.strictEqual(DateTime.toEpochMillis(window.range.to), atMinute(60))
+			assert.strictEqual(DateTime.toEpochMillis(window.range.from), atMinute(60 - 24 * 60))
+			assert.isTrue(Duration.equals(window.range.size, Duration.hours(1)))
 		})
 	)
 
@@ -38,12 +37,12 @@ it.layer(Reactivity.layer)(test => {
 		'shares identical owner and range reads, not different owners or ranges; reconnect reads fresh',
 		Effect.fnUntraced(function* () {
 			const computations = yield* Ref.make(0)
-			const usage = yield* shareUsageWindows((scope: {owner: string; period: TimeFrame}) =>
+			const usage = yield* shareUsageWindows((scope: {owner: string; period: SpendRange}) =>
 				Effect.succeed(
 					usageWindow(scope.period, [], Function.constant(Ref.updateAndGet(computations, Number.increment)))
 				)
 			)
-			function sample(owner: string, period: TimeFrame) {
+			function sample(owner: string, period: SpendRange) {
 				return Effect.map(Stream.runHead(usage({owner, period})), head => Option.getOrThrow(head).report)
 			}
 			yield* Effect.scoped(
@@ -78,7 +77,7 @@ it.layer(Reactivity.layer)(test => {
 				TEST_USAGE,
 				Effect.fnUntraced(function* (range) {
 					return Array.countBy(
-						(yield* Ref.get(changed)) ? [atMinute(15 - 24 * 60), atMinute(12)] : [atMinute(15 - 24 * 60)],
+						(yield* Ref.get(changed)) ? [atMinute(75 - 24 * 60), atMinute(12)] : [atMinute(75 - 24 * 60)],
 						Number.between({
 							maximum: Number.decrement(DateTime.toEpochMillis(range.to)),
 							minimum: DateTime.toEpochMillis(range.from)
@@ -103,7 +102,7 @@ it.layer(Reactivity.layer)(test => {
 			yield* Reactivity.invalidate(TEST_USAGE)
 			yield* Deferred.await(updated)
 			assert.deepEqual(yield* Ref.get(counts), [1, 2])
-			yield* TestClock.setTime(Number.increment(atMinute(15)))
+			yield* TestClock.setTime(Number.increment(atMinute(60)))
 			yield* Deferred.await(rolled)
 			assert.deepEqual(yield* Ref.get(counts), [1, 2, 1])
 		})

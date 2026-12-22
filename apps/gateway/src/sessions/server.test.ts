@@ -13,6 +13,7 @@ import {
 	Option,
 	Predicate,
 	Queue,
+	Result,
 	Stream,
 	Struct,
 	pipe
@@ -22,11 +23,14 @@ import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {CLIENT_HEADER, UserId} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {RevokeId} from '@deslop/runtime/shared/identity'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Sessions} from './server.ts'
+import {LiveSession} from './contract.ts'
+import type {SessionAct} from './contract.ts'
+import {Sessions, readable, whileOpen} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
@@ -288,4 +292,141 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* live(), 0)
 		})
 	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a revoked session stops at once, and only whoever revoked it brings it back, whole and in time',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const person = UserId.make('github:20')
+			const admin = UserId.make('github:21')
+			const secret = yield* sessions.create(person, Option.some('192.0.2.1'), 'Safari')
+			const before = yield* sessions.list(person)
+			const id = pipe(before, Array.map(Struct.get('id')), Array.join(''))
+			const act = {by: admin, id: SessionId.make(id), person}
+			const first = RevokeId.make('one')
+			const second = RevokeId.make('two')
+			const live = Effect.map(sessions.current(secret, 'verify'), Option.isSome)
+
+			yield* sessions.revoke(act, Option.some(first))
+			assert.isFalse(yield* live)
+			assert.strictEqual((yield* Effect.flip(sessions.count(id, true))).reason._tag, 'SignIn')
+			// Not its own person, another admin, or an id under someone else's name.
+			for (const other of [{by: person}, {by: UserId.make('github:22')}, {person: admin}]) {
+				yield* Effect.flip(sessions.restore({...act, ...other}, first))
+			}
+			assert.isFalse(yield* live)
+			yield* TestClock.adjust('29 seconds')
+			yield* sessions.restore(act, first)
+			// An Undo whose answer was lost is asked for again.
+			yield* sessions.restore(act, first)
+			assert.deepStrictEqual(yield* sessions.list(person), before)
+
+			// The first revoke's Undo, still on offer in another tab, does nothing to the second.
+			yield* sessions.revoke(act, Option.some(second))
+			yield* Effect.flip(sessions.restore(act, first))
+			assert.isFalse(yield* live)
+			yield* TestClock.adjust('30 seconds')
+			yield* Effect.flip(sessions.restore(act, second))
+			assert.isFalse(yield* live)
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a page still open stops the moment its own session ends, however it ends, and no other does',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:12')
+			const [revoked, signedOut, kept] = yield* Effect.all(
+				[
+					sessions.create(user, Option.none(), 'Firefox'),
+					sessions.create(user, Option.none(), 'Safari'),
+					sessions.create(user, Option.none(), 'Chrome')
+				],
+				{concurrency: 1}
+			)
+			const started = yield* Queue.unbounded<string>()
+			const stopped = yield* Queue.unbounded<string>()
+			for (const secret of [revoked, signedOut, kept, 'opens nothing']) {
+				yield* whileOpen(sessions.open(secret), pipe(started, Queue.offer(secret), Effect.andThen(Effect.never))).pipe(
+					Effect.catchTag('AuthError', () => Queue.offer(stopped, secret)),
+					Effect.forkScoped
+				)
+			}
+			assert.strictEqual((yield* Queue.takeN(started, 4)).length, 4)
+			const row = yield* Effect.flatMap(sessions.current(revoked, 'use'), Effect.fromOption)
+			yield* sessions.revoke({by: user, id: row.id, person: user}, Option.none())
+			assert.strictEqual(yield* Queue.take(stopped), revoked)
+			yield* sessions.forget(signedOut)
+			assert.strictEqual(yield* Queue.take(stopped), signedOut)
+			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
+			assert.strictEqual(yield* Queue.size(stopped), 0)
+			yield* sessions.forgetPerson(user)
+			assert.strictEqual(yield* Queue.take(stopped), kept)
+			// What opened no session to begin with goes on.
+			assert.strictEqual(yield* Queue.size(stopped), 0)
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a session that ends while its page is still being let in stops it too',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const secret = yield* sessions.create(UserId.make('github:13'), Option.none(), 'Firefox')
+			const asked = Effect.andThen(sessions.forget(secret), Effect.never)
+			assert.isTrue(Result.isFailure(yield* Effect.result(whileOpen(sessions.open(secret), asked))))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'Undo never brings back a session that ended for another reason meanwhile',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const person = UserId.make('github:30')
+			const admin = UserId.make('github:31')
+			const reasons = {
+				'also revoked by an admin': (act: SessionAct) =>
+					sessions.revoke({...act, by: admin}, Option.some(RevokeId.make('admin'))),
+				'also revoked by an app from before Undo': (act: SessionAct) => sessions.revoke(act, Option.none()),
+				'also revoked in another tab': (act: SessionAct) => sessions.revoke(act, Option.some(RevokeId.make('other'))),
+				'its lease ran out': () => TestClock.adjust('20 seconds'),
+				'signed out from a notification': (act: SessionAct) => sessions.remove(act.id, person),
+				'signed out itself': (_act: SessionAct, secret: string) => sessions.forget(secret),
+				'the person lost access': () => sessions.forgetPerson(person)
+			}
+			for (const reason of Struct.keys(reasons)) {
+				const secret = yield* sessions.create(person, Option.none(), reason)
+				if (reason === 'its lease ran out') {
+					yield* TestClock.adjust(Duration.subtract(Duration.days(30), Duration.seconds(10)))
+				}
+				const [row] = yield* sessions.list(person)
+				if (Predicate.isUndefined(row)) return assert.fail('Expected a session')
+				const act = {by: person, id: row.id, person}
+				yield* sessions.revoke(act, Option.some(RevokeId.make(reason)))
+				yield* reasons[reason](act, secret)
+				yield* Effect.flip(sessions.restore(act, RevokeId.make(reason)))
+				assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')), reason)
+				assert.deepStrictEqual(yield* sessions.list(person), [], reason)
+			}
+		})
+	)
+)
+
+it.effect(
+	'a stored row that does not read hides only itself',
+	Effect.fnUntraced(function* () {
+		const rows = yield* readable(LiveSession, [
+			{lastActivityAt: 1, userId: 'github:40'},
+			{lastActivityAt: 9e15, userId: 'github:40'},
+			{lastActivityAt: 2, userId: 'github:41'}
+		])
+		assert.deepStrictEqual(Array.map(rows, Struct.get('userId')), ['github:40', 'github:41'])
+	})
 )

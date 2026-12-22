@@ -1,7 +1,6 @@
-import {Array, Option, Schema} from 'effect'
+import {Array, Schema} from 'effect'
 
-import {Modifier, SECONDARY} from './modifiers.ts'
-import {packageView, system} from './swift-ui.ts'
+import {packageView} from './swift-ui.ts'
 
 import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
@@ -65,24 +64,4 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('line', options.line ?? false)
 		.prop('marked', options.marked ?? -1)
 		.prop('unit', options.unit ?? 'count')
-}
-
-const TICK = [
-	SECONDARY,
-	Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-	Modifier.cases.monospacedDigit.make({}),
-	Modifier.cases.lineLimit.make({limit: 1}),
-	Modifier.cases.minimumScaleFactor.make({factor: 0.75})
-]
-
-export function historyTicks(ticks: readonly string[]) {
-	return system
-		.Stack<never>()
-		.prop('spacing', 0)
-		.children(
-			...Array.flatMap(ticks, (tick, index) => [
-				index > 0 && system.Spacer<never>().prop('minLength', 0),
-				system.Text<never>().prop('text', tick).prop('modifiers', TICK)
-			])
-		)
 }

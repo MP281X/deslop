@@ -53,7 +53,6 @@
 		"./web/portfolio-cv.css": "./src/web/portfolio-cv.css",
 		"./web/portfolio.css": "./src/web/portfolio.css",
 		"./web/reader": "./src/web/reader.ts",
-		"./web/sankey": "./src/web/sankey.ts",
 		"./web/shell": "./src/web/shell.ts",
 		"./web/status": "./src/web/status.ts",
 		"./web/system.css": "./src/web/system.css",

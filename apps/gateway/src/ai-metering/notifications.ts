@@ -2,13 +2,14 @@ import {Array, Clock, DateTime, Duration, Effect, Function, Layer, Option, Schem
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {figureText, inZone, usdFigure} from '@deslop/components/format'
+import {figureText, usdFigure} from '@deslop/components/format'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
 import {AdmitParams} from '@deslop/runtime/shared/identity'
 
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
+import {RequestTime, requestPath} from '#people/contract.ts'
 import {adminIds, isAdmin, People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
@@ -52,6 +53,10 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)
 
+export type AccessNotice = typeof AccessNotice.Type
+// A waiting request's notice, by who asked and when.
+export const AccessNotice = Schema.TemplateLiteralParser(['access:', UserId, ':', RequestTime])
+
 // What Gateway owes its people now: each waiting request to the admins, and to each payer their spike, refused keys and sign-ins from outside the tailnet.
 export function gatewayNotices(state: {
 	readonly keys: readonly RefusedKey[]
@@ -64,11 +69,10 @@ export function gatewayNotices(state: {
 			Notice.make({
 				actions: Option.some('access'),
 				audience: 'admin',
-				body: `GitHub sign-in · waiting since ${inZone(person.requestedAt, 'minute')}`,
+				body: 'Signed in with GitHub',
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
-				// The overview lists waiting requests directly under spend.
-				path: Option.some('/'),
+				path: Option.some(requestPath({id: person.id, requestedAt: Option.some(person.requestedAt)})),
 				subject: Option.some(person.id),
 				thread: 'access',
 				title: `${person.name} wants access`
@@ -94,8 +98,8 @@ export function gatewayNotices(state: {
 						' · '
 					),
 					id: NoticeId.make('spend'),
-					// The spend over the hour the spike is in.
-					path: Option.some('/?range=1h'),
+					// The spend over the day the spike is in.
+					path: Option.some('/?range=24h'),
 					reopen: Option.some(Duration.hours(3)),
 					thread: 'spend',
 					// The running amount stays in the body, so the hour's calls never sound it again.
@@ -123,7 +127,7 @@ export function gatewayNotices(state: {
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some(`/?session=${encodeURIComponent(session.id)}`),
+					path: Option.some(`/?person=${encodeURIComponent(session.userId)}`),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(
@@ -166,11 +170,14 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 		execute: () =>
 			sql`SELECT owner, provider FROM ai_keys WHERE owner IN ${sql.in(owners)} AND lastStatus IN (401, 403)`
 	})()
+	// One waiting for Undo keeps its notice, so its owner can still end it for good.
 	const sessions = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: NewSession,
-		execute: () => sql`SELECT id, userId, address, browser FROM cookie_sessions
-			WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
+		execute: () => sql`SELECT id, userId, address, browser FROM (
+				SELECT id, userId, address, browser, createdAt FROM cookie_sessions
+				UNION ALL SELECT id, userId, address, browser, createdAt FROM revoked_sessions WHERE deleteAt > ${now}
+			) WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
 	return {keys, sessions, spend, waiting: Array.filter(waiting, person => !isAdmin(admins, person.id))}
 })
@@ -189,8 +196,10 @@ export const gatewayNotifications = Layer.unwrap(
 					User.make({admin: true, id: request.owner, name: request.owner}),
 					'Only an admin can answer an access request'
 				)
+				// The request it told of, so an old notice never answers a newer one from the same person.
+				const asked = yield* Schema.decodeUnknownEffect(AccessNotice)(request.notice.id)
 				yield* people.admit(
-					AdmitParams.make({allow: request.action === 'approve', id: yield* Schema.decodeEffect(UserId)(subject)}),
+					AdmitParams.make({allow: request.action === 'approve', id: asked[1], requestedAt: Option.some(asked[3])}),
 					admin
 				)
 			}),

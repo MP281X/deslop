@@ -31,6 +31,9 @@ export class Person extends Schema.Class<Person, {readonly brand: unique symbol}
 	since: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
+// Whether two times name the same request or membership: one asked for or given again is another.
+export const isSameRequest = Option.makeEquivalence(DateTime.Equivalence)
+
 export type PersonAct = typeof PersonAct.Type
 export const PersonAct = Schema.Literals(['approve', 'deny', 'remove'])
 // What an admin can do to someone in a role: answer a request, remove a member, nothing to an admin.
@@ -82,7 +85,8 @@ export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: un
 	...Person.fields,
 	sessions: Schema.Array(Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis))
 }) {
-	static initials(person: ListedPerson) {
+	// Up to two, of anyone with a name.
+	static initials(person: {readonly fullName: Option.Option<string>; readonly name: string}) {
 		return person.fullName.pipe(
 			Option.getOrElse(() => person.name),
 			String.trim,
@@ -97,7 +101,9 @@ export class ListedPerson extends Schema.Class<ListedPerson, {readonly brand: un
 
 export class AdmitParams extends Schema.Class<AdmitParams, {readonly brand: unique symbol}>('gateway/AdmitParams')({
 	allow: Schema.Boolean,
-	id: UserId
+	id: UserId,
+	// Which of their requests this answers, so an answer that comes late never lands on a newer one.
+	requestedAt: Person.fields.requestedAt
 }) {}
 
 export class PeopleReadError extends Schema.TaggedError<PeopleReadError, {readonly brand: unique symbol}>()(
@@ -110,7 +116,12 @@ export const PeopleRpcs = RpcGroup.make(
 		RpcAdmin
 	),
 	Rpc.make('people.admit', {error: AuthError, payload: AdmitParams, success: Person}).middleware(RpcAdmin),
-	Rpc.make('people.remove', {error: AuthError, payload: {id: UserId}, success: Person}).middleware(RpcAdmin)
+	Rpc.make('people.remove', {
+		error: AuthError,
+		// Since when the member it was asked about has been in, so it never takes out someone let in again meanwhile. An iPhone app from before leaves it out.
+		payload: {id: UserId, since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis)},
+		success: Person
+	}).middleware(RpcAdmin)
 ).middleware(RpcMember)
 
 // The account asking for itself, and whether this browser can sign out of it.
@@ -163,8 +174,17 @@ export class SlotRequests extends Schema.Class<SlotRequests, {readonly brand: un
 	session: SessionId
 }) {}
 
+// One revoke, named by the screen it was made on, so an Undo brings back only what that very revoke took.
+export type RevokeId = typeof RevokeId.Type
+export const RevokeId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(64)), Schema.brand('RevokeId'))
+
 export const SessionsRpcs = RpcGroup.make(
-	Rpc.make('sessions.end', {error: AuthError, payload: {id: SessionId}, success: Schema.Void}),
+	// One sent without a name, as an iPhone app from before Undo does, ends the session all the same and has no Undo.
+	Rpc.make('sessions.end', {
+		error: AuthError,
+		payload: {id: SessionId, revoke: Schema.OptionFromOptionalKey(RevokeId)},
+		success: Schema.Void
+	}),
 	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)}),
 	Rpc.make('sessions.requests', {
 		error: AuthError,

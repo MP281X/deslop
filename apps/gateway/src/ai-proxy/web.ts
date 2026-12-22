@@ -1,22 +1,23 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
+import {couldNotLoad} from '@deslop/components/format'
+import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, Field, Form, Input} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions} from '@deslop/components/web/table'
 
+import {isSaved} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 import {inputValue, keyLine, replaceWords} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
+import {spendContext} from '#usage/screen.ts'
 import type {Usage} from '#usage/screen.ts'
-import {spendBlock} from '#usage/web.ts'
+import {spendBars, spendLead} from '#usage/web.ts'
 
-const PROVIDER = {label: 'Provider', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
@@ -38,22 +39,13 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 			onSome: provider => {
 				// A provider with no key yet is added, not replaced, as its button said.
 				const words = replaceWords(provider, {
-					saved: Array.some(keys.rows, row => row.provider === provider && row.saved)
+					saved: Array.some(keys.rows, row => row.provider === provider && isSaved(row))
 				})
 				const disabled = keys.busy || !keys.writable
-				const saved = Array.findFirst(keys.rows, row => row.provider === provider && row.saved)
-				const revoke = keys.revoke(Button(h, {disabled, variant: 'danger'}), 'click').children('Revoke')
-				if (keys.revoking) {
-					return {
-						actions: [keys.dismiss(Button(h, {disabled: keys.busy}), 'click').children('Cancel'), revoke],
-						body: [],
-						dismiss: keys.dismiss,
-						label: words.revoke,
-						open: true,
-						pending: keys.busy,
-						text: 'Calls using this key will stop.'
-					} satisfies DialogOptions<never>
-				}
+				const saved = Array.findFirst(keys.rows, row => row.provider === provider && isSaved(row))
+				const revoke = keys
+					.revoke(Button(h, {disabled: !keys.revocable, variant: 'danger'}), 'click')
+					.children('Revoke')
 				return {
 					actions: [
 						...Option.toArray(Option.map(saved, () => revoke)),
@@ -104,31 +96,32 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 	)
 }
 
-export function keyOverview(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
+// What AI cost, a bar a slot, then only a key its provider refuses, as T3 Code answers it; the model reads every key's state in the tool's own answer.
+export function keysAnswer(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
+	const refused = Array.filter(keys, row => keyLine(row).refused)
 	return [
-		Option.isSome(spend) && spendBlock(h, spend, SPEND_RANGE, {heading: true}),
-		Table(h, {
-			columns: [PROVIDER],
-			groups: [
-				TableGroup(h, {
-					count: keys.length,
-					key: 'keys',
-					rows: Array.map(keys, row => {
-						const line = keyLine(row)
-						return TableRow(h, {key: row.provider, lines: 2}).children(
-							Cell(h, PROVIDER, {name: true}).children(
-								Mark(h, {brand: row.provider}),
-								Text(h, {text: row.name}),
-								Meta(h, line.line, Option.none(), {tone: line.refused ? 'error' : undefined})
-							)
-						)
-					}),
-					title: 'AI keys'
-				})
-			],
-			headless: true,
-			key: 'keys',
-			label: 'AI keys'
-		})
+		spendLead(h, spend, {
+			note: Option.match(spend, {
+				onNone: () => couldNotLoad('spend'),
+				onSome: usage => (usage.empty ? spendContext(usage, SPEND_RANGE) : '')
+			})
+		}),
+		...pipe(
+			spend,
+			Option.filter(usage => !usage.empty),
+			Option.map(usage => spendBars(h, usage, {pending: false, range: SPEND_RANGE})),
+			Option.toArray
+		),
+		Array.isReadonlyArrayNonEmpty(refused) &&
+			AnswerRows(
+				h,
+				Array.map(refused, row => ({
+					end: Told(h, {text: row.state, tone: Option.some('error')}),
+					key: row.provider,
+					lead: Mark(h, {brand: row.provider}),
+					note: row.masked,
+					title: row.name
+				}))
+			)
 	]
 }

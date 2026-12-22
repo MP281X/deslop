@@ -1,24 +1,36 @@
-import {Array, Cause, Context, Effect, Layer, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Predicate, Random, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
-import {Range} from '@deslop/components/range'
+import {DeleteFailure, UNDO_SHOWN} from '@deslop/components/undo'
 import {blockingFailure, liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {AuthError, SessionId, UserId} from '@deslop/runtime/shared/auth'
-import {SignedAccount, Account, AdmitParams, ListedPerson, ListedSession} from '@deslop/runtime/shared/identity'
+import type {SessionId} from '@deslop/runtime/shared/auth'
+import {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {
+	SignedAccount,
+	Account,
+	AdmitParams,
+	ListedPerson,
+	ListedSession,
+	RevokeId,
+	Role
+} from '@deslop/runtime/shared/identity'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {RpcContracts} from '#contracts'
 
-import {AiProvider, AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
-import {SPEND_RANGE} from '#usage/contract.ts'
+import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
+import type {KeyUndo} from '#ai-proxy/contract.ts'
+import {RequestTime} from '#people/contract.ts'
+import {Revocable} from '#revokes/shared.ts'
+import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 
 export type GatewayReadFailure = typeof GatewayReadFailure.Type
 export const GatewayReadFailure = Schema.Union([
@@ -28,10 +40,7 @@ export const GatewayReadFailure = Schema.Union([
 ])
 
 export type Reader = typeof Reader.Type
-export const Reader = Schema.Literals(['account', 'devices', 'keys', 'people', 'requests', 'sessions', 'usage'])
-
-export type GatewaySection = typeof GatewaySection.Type
-export const GatewaySection = Schema.Literal('usage')
+export const Reader = Schema.Literals(['account', 'devices', 'keys', 'people', 'sessions', 'usage'])
 
 export type GatewayRoute = typeof GatewayRoute.Type
 export const GatewayRoute = Route.union({
@@ -40,13 +49,17 @@ export const GatewayRoute = Route.union({
 			error: Schema.OptionFromOptional(Schema.String),
 
 			next: Schema.OptionFromOptional(Schema.String),
-			// The person whose row is open in place, on People or the overview.
+			// The person an admin opened; everyone when none is.
 			person: Schema.OptionFromOptional(UserId),
 
-			// The span the spend reads over; thirty days when none is chosen.
-			range: Schema.OptionFromOptional(Range),
-			// The browser session whose row is open in place.
-			session: Schema.OptionFromOptional(SessionId)
+			// The span the spend reads over; thirty days when none is chosen, or a link names one no longer offered.
+			range: Schema.OptionFromOptional(SpendRange).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
+			// The sign-in request a link opened on, brought into view; opening it answers nothing.
+			request: Schema.OptionFromOptional(UserId),
+			// When that request was made, so a link to one already answered never leads to a newer one.
+			requested: Schema.OptionFromOptional(RequestTime).pipe(
+				Schema.catchDecoding(() => Effect.succeedSome(Option.none()))
+			)
 		}
 	}),
 	NotFound: Route.make('/*')
@@ -54,14 +67,12 @@ export const GatewayRoute = Route.union({
 
 export const isHome = GatewayRoute.isAnyOf(['Home'])
 
-export const REQUEST_WINDOW = '24h' satisfies TimeFrame
-
 // The spend's span on the route: chosen, else thirty days.
 export function rangeOf(route: GatewayRoute) {
 	return isHome(route) ? Option.getOrElse(route.search.range, () => SPEND_RANGE) : SPEND_RANGE
 }
 
-// The home is one level and another page a second: rows open in place, so nothing stands over a list.
+// The home is one level and another page a second: a person opens in place of everyone.
 function routeDepth(route: GatewayRoute) {
 	if (!isHome(route)) return Option.none<number>()
 	return Option.some(0)
@@ -87,6 +98,14 @@ class SavedDirectory extends Schema.Class<SavedDirectory, {readonly brand: uniqu
 	people: Schema.OptionFromOptionalKey(Schema.Array(ListedPerson)),
 	sessions: Schema.OptionFromOptionalKey(Schema.Array(ListedSession)),
 	viewer: Account
+}) {}
+
+// Whose spend is read over which span, and as whom: another person or role never sees what was read for the last.
+export class UsageAsked extends Schema.Class<UsageAsked, {readonly brand: unique symbol}>('gateway/UsageAsked')({
+	person: Schema.OptionFromOptional(UserId),
+	range: SpendRange,
+	role: Role,
+	viewer: UserId
 }) {}
 
 const makeReads = Effect.fnUntraced(function* () {
@@ -130,8 +149,13 @@ const makeReads = Effect.fnUntraced(function* () {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args))
 		}),
 		devices: deviceAtoms,
-		endSession: Effect.fnUntraced(function* (id: SessionId) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id}))
+		endSession: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly revoke: RevokeId}) {
+			yield* writeOutcome(
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {
+					id: input.id,
+					revoke: Option.some(input.revoke)
+				})
+			)
 		}),
 		keys: Atom.family((viewer: UserId) =>
 			saved.read(keyAtoms(viewer), copy => (copy.viewer.id === viewer ? copy.keys : Option.none()), 'afterAdmission')
@@ -145,20 +169,35 @@ const makeReads = Effect.fnUntraced(function* () {
 				'afterAdmission'
 			)
 		),
-		remove: Effect.fnUntraced(function* (id: UserId) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id}))
+		remove: Effect.fnUntraced(function* (input: {readonly id: UserId; readonly since: ListedPerson['since']}) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', input))
 		}),
-		removeKey: Effect.fnUntraced(function* (provider: AiProvider) {
+		removeKey: Effect.fnUntraced(function* (key: KeyUndo) {
 			yield* writeOutcome(
-				Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.removeKey', {provider})
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.removeKey', {
+					id: Option.some(key.id),
+					provider: key.provider,
+					revoke: Option.some(key.revoke)
+				})
 			)
 		}),
 		replaceKey: Effect.fnUntraced(function* (input: AiSetKey) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.setKey', input))
 		}),
-		requests: Atom.family((_viewer: UserId) => liveAtom(shell, Client, 'sessions.requests', {range: REQUEST_WINDOW})),
-		revoke: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly person: UserId}) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.revoke', input))
+		restore: Effect.fnUntraced(function* (input: SessionUndo) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.restore', input))
+		}),
+		restoreKey: Effect.fnUntraced(function* (key: KeyUndo) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.restoreKey', key))
+		}),
+		revoke: Effect.fnUntraced(function* (input: SessionUndo) {
+			yield* writeOutcome(
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.revoke', {
+					id: input.id,
+					person: input.person,
+					revoke: Option.some(input.revoke)
+				})
+			)
 		}),
 		sessions: Atom.family((viewer: UserId) =>
 			saved.read(
@@ -169,9 +208,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		// Once sign-out settles, a sealed host cannot read its own account to show the sign-in screen.
 		signedOut: Atom.readable(get => get(shell.blocked) && Option.isSome(get(shell.outcome))),
-		// The spend over the chosen span, everyone's for an admin, read live while Gateway is open; no copy is kept.
-		usage: Atom.family((range: Range) =>
-			Atom.family((_viewer: string) => liveAtom(shell, Client, 'ai-metering.usage', range))
+		// The spend over the chosen span, one person's or everyone's for an admin, read live while it is on screen; no copy is kept.
+		usage: Atom.family((asked: UsageAsked) =>
+			liveAtom(shell, Client, 'ai-metering.usage', Struct.pick(asked, ['person', 'range']))
 		)
 	}
 })
@@ -184,6 +223,17 @@ export class GatewayReads extends Context.Service<GatewayReads, Effect.Success<R
 
 export type GatewayWriteFailure = typeof GatewayWriteFailure.Type
 export const GatewayWriteFailure = Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
+
+// A revoke or its Undo that takes longer than Undo is offered says it could not be confirmed: well within the time the server keeps what was revoked, so an Undo that waited for its revoke still finds it.
+const confirmed = Effect.timeoutOrElse({
+	duration: UNDO_SHOWN,
+	orElse: () =>
+		WriteError.make({
+			cause: 'timeout',
+			message: 'Gateway did not answer, so the change may or may not have been made.',
+			outcome: 'uncertain'
+		})
+})
 
 export class Admit extends Command.Service<Admit>()('Gateway/Admit', {
 	args: {...AdmitParams.fields},
@@ -198,41 +248,79 @@ export class Admit extends Command.Service<Admit>()('Gateway/Admit', {
 }
 
 export class Remove extends Command.Service<Remove>()('Gateway/Remove', {
-	args: {id: UserId},
+	args: {id: UserId, since: ListedPerson.fields.since},
 	error: GatewayWriteFailure
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* GatewayReads
-			return args => reads.remove(args.id)
+			return args => reads.remove(args)
 		})
 	)
 }
 
-export class EndSession extends Command.Service<EndSession>()('Gateway/EndSession', {
-	args: {id: SessionId},
-	error: GatewayWriteFailure
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* GatewayReads
-			return args => reads.endSession(args.id)
-		})
-	)
+// Why a revoke or its Undo failed, in words and for what the screen does next.
+export class RevokeFailure extends Schema.Class<RevokeFailure, {readonly brand: unique symbol}>(
+	'Gateway/RevokeFailure'
+)({kind: DeleteFailure, text: Schema.String}) {}
+
+// The session a revoke ended, and that very revoke.
+export type SessionUndo = {readonly id: SessionId; readonly person: UserId; readonly revoke: RevokeId}
+
+// What a revoke and its Undo ask of Gateway: for a key, one's own browser, and someone else's.
+export type RevokeCalls = {
+	readonly endSession: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly removeKey: (key: KeyUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly restore: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly restoreKey: (key: KeyUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly revoke: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
 }
+
+const revokeArgs = {attempt: Schema.Int, own: Schema.Boolean, row: Revocable, undo: Schema.Boolean}
+
+// Takes a key or a browser session away at once, or with `undo` brings it back, and answers with what went wrong, if anything. One key or browser takes its turn, since the server may run an Undo sent beside its revoke first; another never waits for it, however long that one hangs.
+export const revoker = Effect.fn('Gateway.revoker')(function* (reads: RevokeCalls) {
+	const turn = yield* keyedLock<string>()
+	// Names this screen's revokes apart from every other's, such as another tab's.
+	const screen = yield* Random.nextInt
+	return (request: Schema.Struct.Type<typeof revokeArgs>) => {
+		const revoke = RevokeId.make(`${screen}:${request.attempt}`)
+		return pipe(
+			Revocable.match(request.row, {
+				Key: found => {
+					const key = {id: found.id, provider: found.key.provider, revoke}
+					return request.undo ? reads.restoreKey(key) : reads.removeKey(key)
+				},
+				Session: found => {
+					const session = {id: found.id, person: found.session.person, revoke}
+					if (request.undo) return reads.restore(session)
+					return request.own ? reads.endSession(session) : reads.revoke(session)
+				}
+			}),
+			confirmed,
+			sent => turn(request.row.id, sent),
+			Effect.match({
+				onFailure: error =>
+					Option.some(
+						RevokeFailure.make({
+							// Only what was never sent is offered again: anything else may have landed, and the list says what is left of it.
+							kind: Schema.is(WriteError)(error) && error.outcome === 'unchanged' ? 'unsent' : 'refused',
+							text: error.message
+						})
+					),
+				onSuccess: Option.none<RevokeFailure>
+			})
+		)
+	}
+})
 
 export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
-	args: {id: SessionId, person: UserId},
-	error: GatewayWriteFailure
+	args: revokeArgs,
+	success: Schema.Option(RevokeFailure)
 }) {
-	static readonly layer = this.toLayer(Effect.map(GatewayReads, reads => reads.revoke))
+	static readonly layer = this.toLayer(Effect.flatMap(GatewayReads, revoker))
 }
-export class RemoveKey extends Command.Service<RemoveKey>()('Gateway/RemoveKey', {
-	args: {provider: AiProvider},
-	error: GatewayWriteFailure
-}) {
-	static readonly layer = this.toLayer(Effect.map(GatewayReads, reads => args => reads.removeKey(args.provider)))
-}
+
 export class ReplaceKey extends Command.Service<ReplaceKey>()('Gateway/ReplaceKey', {
 	args: {...AiSetKey.fields},
 	error: GatewayWriteFailure
@@ -257,9 +345,7 @@ export class ReturnTo extends Command.Service<ReturnTo>()('Gateway/ReturnTo', {a
 // Gateway reads and one-shot commands.
 export const layerGateway = Admit.layer.pipe(
 	Layer.merge(Remove.layer),
-	Layer.merge(EndSession.layer),
 	Layer.merge(ReplaceKey.layer),
-	Layer.merge(RemoveKey.layer),
 	Layer.merge(Revoke.layer),
 	Layer.provideMerge(GatewayReads.layer)
 )

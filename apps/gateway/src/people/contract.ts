@@ -1,8 +1,9 @@
-import {Schema} from 'effect'
+import {DateTime, Function, Option, Schema} from 'effect'
 
 import {Model} from 'effect/schema'
 
 import {User} from '@deslop/runtime/shared/auth'
+import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {TailnetUserId} from '#tailnet/contract.ts'
 
@@ -30,3 +31,13 @@ export class Member extends Model.Class<Member>('Member')({
 export class Binding extends Model.Class<Binding>('Binding')({tailnetId: TailnetUserId, userId: User.fields.id}) {
 	static readonly table = 'tailnet_bindings'
 }
+
+// Where a link to one waiting request leads, from its notification or from T3 Code: to its row, which alone answers it.
+export function requestPath(person: {readonly id: UserId; readonly requestedAt: Option.Option<DateTime.Utc>}) {
+	const asked = Option.map(person.requestedAt, at => `&requested=${DateTime.toEpochMillis(at)}`)
+	return `/?request=${encodeURIComponent(person.id)}${Option.getOrElse(asked, Function.constant(''))}`
+}
+
+export type RequestTime = typeof RequestTime.Type
+// When a request was made, as the ids of its notice and its buttons write it.
+export const RequestTime = Schema.FiniteFromString.pipe(Schema.decodeTo(Schema.DateTimeUtcFromMillis))

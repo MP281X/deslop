@@ -1,166 +1,163 @@
-import {Array, Function, Option, Predicate, String} from 'effect'
+import {Array, Equal, Function, Option, Struct, pipe} from 'effect'
 
-import {figureText} from '@deslop/components/format'
-import {Modifier} from '@deslop/components/native/modifiers'
-import {fact, list, section} from '@deslop/components/native/pane'
-import type {Content} from '@deslop/components/native/pane'
-import {sectionsOf} from '@deslop/components/native/split'
-import type {ColumnOptions} from '@deslop/components/native/split'
-import {system, packageView} from '@deslop/components/native/swift-ui'
+import {SIGN_OUT} from '@deslop/components/components'
+import {figureText, noneWithin} from '@deslop/components/format'
+import {rowList, rowsOf} from '@deslop/components/native/rows'
+import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
+import type {ColumnLayout} from '@deslop/components/native/split'
+import {loadingView} from '@deslop/components/native/states'
+import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LogoTile} from '@deslop/components/native/tile'
-import {Range} from '@deslop/components/range'
+import {PaneRead} from '@deslop/components/panes'
+import {APP_TINTS} from '@deslop/components/tokens'
+import {ACTS} from '@deslop/runtime/shared/identity'
 
-import {SECTIONS, deviceSymbol, paneNotice} from './screen.ts'
+import {EVERYONE, PEOPLE_GROUPS, paneNotice, linkedRow} from './screen.ts'
+import type {Person} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {memberEntry, waitingEntry} from '#people/iphone.ts'
-import {endAction, sessionRow} from '#sessions/iphone.ts'
-import {spendContext} from '#usage/screen.ts'
+import {actionLabel, answerId} from '#people/screen.ts'
+import type {PersonRow} from '#people/screen.ts'
+import {spend} from '#usage/iphone.ts'
 
-type Flow = ListedScreen['flow']
-type Ribbon = Flow['left'][number] & {readonly color: string}
-const flowView = packageView<{
-	readonly apps: Flow['apps']
-	readonly left: readonly Ribbon[]
-	readonly models: Flow['models']
-	readonly right: readonly Ribbon[]
-	readonly selected: string
-	readonly targets: Flow['targets']
-	readonly writable: boolean
-}>('SpendFlowView', {topPick: (node, payload: unknown, host) => host.fire(node, 'pick', payload)}, 'GatewayFlow')
-
-function valueOf(field: string) {
-	return (payload: unknown) =>
-		Predicate.hasProperty(payload, field)
-			? Option.liftPredicate(payload[field], Predicate.isString)
-			: Option.none<string>()
-}
-
-function chart(screen: ListedScreen, theme: Theme) {
-	function colors(bands: Flow['left']) {
-		return Array.map(bands, band => ({...band, color: band.tint[theme.scheme]}))
-	}
-	const view = flowView<never>()
-		.key('flow')
-		.prop('apps', screen.flow.apps)
-		.prop('models', screen.flow.models)
-		.prop('targets', screen.flow.targets)
-		.prop('selected', screen.flow.selected)
-		.prop('left', colors(screen.flow.left))
-		.prop('right', colors(screen.flow.right))
-		.prop('writable', screen.keys.writable && !screen.keys.busy)
-	return section<never>(system, 'spend', '', [
-		fact<never>(system, theme, {
-			id: 'amount',
-			name: screen.kind === 'directory' ? 'AI spend · Everyone' : 'AI spend',
-			subtitle: Option.getOrUndefined(Option.map(screen.usage, usage => spendContext(usage, screen.range))),
-			value: Option.match(screen.usage, {
-				onNone: Function.constant('—'),
-				onSome: usage => figureText(usage.total.spend)
-			})
-		}),
-		screen.manage(screen.highlight(view, 'pick', valueOf('model')), 'pick', valueOf('provider'))
-	])
-}
-
-export function sectionMenu(screen: ListedScreen) {
-	return sectionsOf(SECTIONS, {choose: screen.directory.tab, selected: 'usage'})
-}
-
-function child(id: string, content: Content<never>) {
-	return system
-		.Stack<never>()
-		.key(id)
-		.prop('modifiers', [Modifier.cases.padding.make({leading: Option.some(24)})])
-		.children(content)
-}
-function personRows(screen: ListedScreen, theme: Theme, node: ListedScreen['tree'][number]) {
-	const source = node.self ? 'You' : 'Tailnet'
-	const member =
-		Predicate.isUndefined(node.person) || node.person.waiting ? undefined : memberEntry(screen, theme, node.person)
+// Everyone, then each person with access, under the thumb. A member sees only their own page, so has none.
+export function sidebarItems(screen: ListedScreen): readonly SidebarItemOptions[] {
+	if (screen.kind !== 'directory') return []
+	const waiting = Array.countBy(screen.requests, person => Option.isNone(person.answered))
 	return [
-		Predicate.isUndefined(node.person)
-			? fact<never>(system, theme, {
-					id: node.id,
-					mark: LogoTile<never>(system, {
-						letter: String.toUpperCase(String.slice(node.name, 0, 1)),
-						scheme: theme.scheme
-					}),
-					name: node.name,
-					subtitle: source
-				})
-			: (member?.shown ?? waitingEntry(screen, theme, node.person)),
-		...(member?.open === true ? member.facts : []),
-		...Array.map(node.devices, device =>
-			child(
-				`device:${device.name}`,
-				fact<never>(system, theme, {
-					id: device.name,
-					mark: LogoTile<never>(system, {scheme: theme.scheme, symbol: deviceSymbol(device.os)}),
-					name: device.name,
-					value: 'Tailnet'
-				})
-			)
-		),
-		...Array.map(node.sessions, session =>
-			child(
-				session.id,
-				fact<never>(system, theme, {
-					action: endAction(screen, {
-						current: false,
-						endLabel: `End ${node.name} ${session.browser} session`,
-						id: session.id
-					}),
-					id: session.id,
-					name: session.browser,
-					subtitle: session.age
-				})
-			)
-		),
-		...(node.self
-			? Array.flatMap(Option.toArray(screen.home.board), board =>
-					Array.flatMap(board.rows, row => {
-						const [first, ...rest] = sessionRow(screen, theme, board, row, {beside: false})
-						return [child(row.id, first), ...rest]
-					})
-				)
-			: [])
+		{
+			count: waiting > 0 ? waiting : undefined,
+			id: EVERYONE,
+			// The count is read out after it.
+			label: waiting > 0 ? `${EVERYONE}, waiting for access` : EVERYONE,
+			mark: {kind: 'symbol', symbol: 'person.2.fill'},
+			title: EVERYONE
+		},
+		...Array.map(screen.people, person => ({
+			id: person.id,
+			mark: {kind: 'person', text: person.initial} as const,
+			title: person.name
+		}))
 	]
 }
 
-export function page(screen: ListedScreen, theme: Theme) {
-	const requests = Array.filter(screen.tree, node => node.person?.waiting === true)
-	const people = Array.filter(screen.tree, node => node.person?.waiting !== true)
+// A sign-in waiting for an answer, Deny and Allow side by side in its row, sent at once; once answered it says so in place, until the directory reflects it.
+const requestRow = rowsOf((person: PersonRow, look: {readonly held: boolean; readonly pending: boolean}) => ({
+	acts: Option.isSome(person.answered)
+		? []
+		: Array.map(['deny', 'approve'] as const, act => ({
+				disabled: look.held,
+				id: answerId(act, person),
+				label: actionLabel(act),
+				leads: act === 'approve',
+				place: 'button',
+				spoken: `${actionLabel(act)} ${person.name}`,
+				symbol: ACTS[act].symbol
+			})),
+	id: person.id,
+	label: `${person.name}, ${person.line}`,
+	line: person.waited,
+	// Whoever answers sees the whole name.
+	lines: 2,
+	mark: {kind: 'person', text: person.mark.initial},
+	markSize: 34,
+	pending: look.pending,
+	still: true,
+	title: person.name
+}))
+
+function requests(screen: ListedScreen) {
+	const held = screen.kind !== 'directory' || Option.isNone(screen.ask) || Option.isSome(screen.answering)
 	return {
-		content: () =>
-			list<never>(system, {
-				grouped: true,
-				key: 'gateway',
-				rows: [
-					chart(screen, theme),
-					...(Array.isReadonlyArrayNonEmpty(requests)
-						? [
-								section<never>(
-									system,
-									'requests',
-									'Access requests',
-									Array.flatMap(requests, node => personRows(screen, theme, node))
-								)
-							]
-						: []),
-					...Array.map(people, node => section<never>(system, node.id, '', personRows(screen, theme, node)))
-				]
-			}),
-		notice: paneNotice(screen),
-		place: `gateway:${screen.accountGeneration}`,
-		placeholder: {grouped: true},
-		read: screen.home.sectionReads.usage,
-		title: 'Gateway',
-		views: {
-			choose: screen.pickRange,
-			items: Array.map(Range.literals, range => ({id: range, label: range})),
-			selected: screen.range
-		}
-	} satisfies ColumnOptions<never>
+		id: 'requests',
+		rows: Array.map(screen.requests, person =>
+			requestRow(person, {held, pending: Option.contains(screen.answering, person.id)})
+		),
+		title: PEOPLE_GROUPS.waiting
+	}
+}
+
+const seatRow = rowsOf((seat: Person['seats'][number]) => ({
+	acts: Array.map(Option.toArray(seat.session), session => ({
+		destructive: true,
+		disabled: !session.ready,
+		id: `sign-out:${session.id}`,
+		label: SIGN_OUT.label,
+		place: 'swipe',
+		symbol: SIGN_OUT.symbol
+	})),
+	id: seat.id,
+	label: seat.label,
+	mark: {kind: 'symbol', symbol: seat.symbol},
+	still: true,
+	title: seat.title,
+	value: seat.value
+}))
+
+function seats(person: Person, options: {readonly named: boolean}) {
+	return {
+		id: `seats:${person.id}`,
+		rows: Array.map(person.seats, seat => seatRow(seat, undefined)),
+		title: options.named ? person.name : undefined
+	}
+}
+
+function lead(screen: ListedScreen) {
+	const notice = paneNotice(screen)
+	const answered = Option.flatMap(screen.linked, Struct.get('answered'))
+	return {
+		line: Option.getOrElse(notice, () =>
+			Option.exists(screen.usage, Struct.get('empty'))
+				? `${screen.spender} · ${noneWithin('AI calls', screen.range)}`
+				: screen.spender
+		),
+		// What became of a request is news, not a fault.
+		lineTone: Option.isSome(notice) && !Equal.equals(notice, answered) ? ('warning' as const) : undefined,
+		title: Option.match(screen.usage, {onNone: Function.constant('—'), onSome: usage => figureText(usage.total.spend)})
+	}
+}
+
+// The spend, then who wants access or, on one person's page, what they are signed in on. Open wide, both stand beside it instead.
+export function main(screen: ListedScreen, theme: Theme) {
+	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system, {grouped: true})
+	const own = screen.kind === 'directory' ? screen.person : Array.head(screen.people)
+	return rowList<never>({
+		accent: APP_TINTS.gateway[theme.scheme],
+		choose: screen.rowChoice,
+		key: 'spend',
+		lead: lead(screen),
+		open: screen.pick,
+		place: Option.getOrElse(screen.picked.person, Function.constant(EVERYONE)),
+		refresh: screen.retry,
+		sections: [
+			// Another person who spent nothing has neither a flow nor keys to show here.
+			...(Array.isReadonlyArrayEmpty(screen.flow.targets) ? [] : [{content: spend(screen, theme), id: 'spend'}]),
+			...Option.match(own, {
+				onNone: () => [{...requests(screen), shown: 'narrow' as const}],
+				onSome: person => [{...seats(person, {named: false}), shown: 'narrow' as const}]
+			})
+		],
+		selected: Option.getOrUndefined(linkedRow(screen)),
+		theme
+	})
+}
+
+// Beside the spend on the open Duo in landscape: who wants access, then everyone and what they are signed in on, or the one person opened.
+export function beside(screen: ListedScreen, theme: Theme, _layout: ColumnLayout) {
+	return rowList<never>({
+		accent: APP_TINTS.gateway[theme.scheme],
+		choose: screen.rowChoice,
+		key: 'people',
+		open: screen.pick,
+		sections: [
+			requests(screen),
+			...pipe(
+				screen.person,
+				Option.match({onNone: () => screen.people, onSome: Array.of}),
+				Array.map(person => seats(person, {named: true}))
+			)
+		],
+		selected: Option.getOrUndefined(linkedRow(screen)),
+		theme
+	})
 }

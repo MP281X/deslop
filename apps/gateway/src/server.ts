@@ -1,13 +1,15 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Effect, Layer, Schema} from 'effect'
+import {Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {FetchHttpClient, HttpServerResponse} from 'effect/http'
+import {RpcSchema} from 'effect/rpc'
 
-import {Auth} from '@deslop/runtime/server/auth'
+import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import {RpcContracts} from '#contracts'
@@ -24,7 +26,7 @@ import {peopleHandlers, peopleToolHandlers, peopleTools} from '#people/handlers.
 import {peopleResource} from '#people/mcp-app.ts'
 import {People} from '#people/server.ts'
 import {directoryHandlers, sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
-import {Sessions} from '#sessions/server.ts'
+import {Sessions, whileOpen} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
 import {deviceHandlers} from '#tailnet/handlers.ts'
@@ -44,18 +46,32 @@ const layerIdentity = SignIns.layer.pipe(
 )
 
 runApp({
-	auth: Identity.pipe(
-		Effect.map(identity =>
-			Auth.makeContext((headers, purpose) =>
-				identity.caller(headers, purpose, 'members').pipe(
-					Effect.map(signed => SignedAccount.runtimeAccount(signed)),
-					Effect.withSpan('Identity.account')
+	auth: Effect.gen(function* () {
+		const identity = yield* Identity
+		const sessions = yield* Sessions
+		const context = Auth.makeContext((headers, purpose) =>
+			identity.caller(headers, purpose, 'members').pipe(
+				Effect.map(signed => SignedAccount.runtimeAccount(signed)),
+				Effect.withSpan('Identity.account')
+			)
+		)
+		const member = Context.get(context, RpcMember)
+		// The shared check looks at an open subscription every five minutes; Gateway knows at once that its session ended.
+		return Context.add(
+			context,
+			RpcMember,
+			RpcMember.of((effect, request) =>
+				pipe(
+					identifyRequestOf(request.headers, 'verify').session,
+					Option.filter(() => RpcSchema.isStreamSchema(request.rpc.successSchema)),
+					Option.match({
+						onNone: () => member(effect, request),
+						onSome: secret => whileOpen(sessions.open(Redacted.value(secret)), member(effect, request))
+					})
 				)
 			)
-		),
-		Layer.effectContext,
-		Layer.provide(layerIdentity)
-	),
+		)
+	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
 	// Access requests and keys cannot be answered through a framing site.
 	middleware: Effect.succeed(app =>

@@ -1,6 +1,6 @@
 import {Schema} from 'effect'
 
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+import {Range} from '@deslop/components/range'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export class UsageRange extends Schema.Class<UsageRange, {readonly brand: unique symbol}>('gateway/UsageRange')({
@@ -9,4 +9,8 @@ export class UsageRange extends Schema.Class<UsageRange, {readonly brand: unique
 	to: DateTimeUtcFromFiniteMillis
 }) {}
 
-export const SPEND_RANGE: TimeFrame = '30d'
+// The spans the spend reads over, shortest first.
+export type SpendRange = typeof SpendRange.Type
+export const SpendRange = Range.pick(['24h', '7d', '30d'])
+
+export const SPEND_RANGE: SpendRange = '30d'
