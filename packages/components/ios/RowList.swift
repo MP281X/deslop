@@ -194,6 +194,8 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var places = 0
   // The row just tapped, until the screen has opened it.
   @State private var opening: String?
+  // The row the screen last opened, so a list that comes back on screen opens nothing again.
+  @State private var opened: String?
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
   @Environment(\.readingPosition) private var outer
@@ -328,8 +330,10 @@ struct RowListView: ExpoSwiftUI.View {
       noteRows()
     }
     // The screen opened another row: the portrait drawer closes over the detail beside it, and folded its detail comes over the list.
-    .onChange(of: props.selected, initial: true) { before, selected in
-      if before != selected { drawer?.wrappedValue = .detailOnly }
+    .onChange(of: props.selected, initial: true) { _, selected in
+      guard selected != opened else { return }
+      if opened != nil { drawer?.wrappedValue = .detailOnly }
+      opened = selected
       // Beside the list a row may be shown before any tap; only one tapped is still open once folded.
       if !selected.isEmpty, !beside || selected == opening { shown?.wrappedValue = .detail }
       opening = nil
