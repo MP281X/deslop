@@ -191,6 +191,21 @@ it('shows no code from a page that prints the seat or the ticket number of someo
 	])
 })
 
+it('reads the seat of a train saved with its coach in the seat', () => {
+	const older = train(
+		'1',
+		'9737',
+		Array.map([seated('Sam Rossi', '8 7B'), seated('Alex Bianchi', '8 7C')], traveller =>
+			Traveller.make({...Struct.pick(traveller, Struct.keys(Traveller.fields)), coach: Option.none()})
+		)
+	)
+	const page = 'Alex Bianchi, Sam Rossi / Coach 8 Seat 7B / Coach 8 Seat 7C'
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', page), code('b', page)], served: [older]}], older)), [
+		['a', 'everyone'],
+		['b', 'everyone']
+	])
+})
+
 it('takes the minutes of a time for no seat', () => {
 	const plain = train('1', '9737', [seated('Sam Rossi', '45'), seated('Alex Bianchi', '46')])
 	const page = 'Partenza 21:46 / Sam Rossi Posto 45 / Alex Bianchi Posto 46'

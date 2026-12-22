@@ -2,7 +2,7 @@ import {Array, Equal, HashSet, Number, Option, Order, Record, Schema, String, St
 
 import {tripNumberOf} from '#flights/contract.ts'
 import type {Flight, Traveller} from '#flights/contract.ts'
-import {ridersOf, wordsOf} from '#flights/shared.ts'
+import {placeOf, ridersOf, wordsOf} from '#flights/shared.ts'
 
 // A code found on a ticket, with whatever text its page prints, which tells whose it is.
 export type TicketCode = typeof TicketCode.Type
@@ -31,10 +31,10 @@ function meets(one: Omit<Spot, 'traveller'>, other: Omit<Spot, 'traveller'>) {
 }
 
 // A seat and a ticket number as every page is read for them, without the zeros or the dash one print adds and another drops.
-function seatOf(traveller: Traveller) {
+function seatOf(traveller: Traveller, mode: Flight['mode']) {
 	return pipe(
-		traveller.seat,
-		Option.map(seat => tripNumberOf(String.toUpperCase(seat))),
+		placeOf(traveller, mode).seat,
+		Option.map(seat => tripNumberOf(pipe(seat, wordsOf, Array.join('')))),
 		Option.filter(String.isNonEmpty)
 	)
 }
@@ -54,7 +54,12 @@ function ownedOn(
 	codes: readonly TicketCode[],
 	here: readonly Traveller[],
 	gone: readonly Traveller[],
-	options: {readonly goneLabels: readonly string[]; readonly mixed: boolean; readonly namesOnly: boolean}
+	options: {
+		readonly goneLabels: readonly string[]
+		readonly mixed: boolean
+		readonly mode: Flight['mode']
+		readonly namesOnly: boolean
+	}
 ) {
 	// Without its times, whose minutes would read as seats.
 	const words = pipe(codes[0]?.text ?? '', String.replaceAll(/\d{1,2}:\d{2}/gu, ' '), wordsOf)
@@ -108,7 +113,10 @@ function ownedOn(
 	}
 	if (Array.some(options.goneLabels, label => Array.isReadonlyArrayNonEmpty(spotsOf(label)))) return []
 	const labels = Array.flatMap(here, traveller =>
-		Array.map(Array.getSomes([seatOf(traveller), ticketOf(traveller)]), label => ({spots: spotsOf(label), traveller}))
+		Array.map(Array.getSomes([seatOf(traveller, options.mode), ticketOf(traveller)]), label => ({
+			spots: spotsOf(label),
+			traveller
+		}))
 	)
 	// Somebody booked without a name is told from whoever left by the seat their own page prints.
 	if (
@@ -192,17 +200,25 @@ export function boardingCodes(
 	const namesOnly = Array.isReadonlyArrayNonEmpty(cancelled) || (Array.isReadonlyArrayNonEmpty(elsewhere) && !nameless)
 	// What only those gone have on a ticket: whose page prints one of these is theirs. A seat on another train says nothing here.
 	const goneLabels = pipe(
-		[...Array.map(cancelled, seatOf), ...Array.map([...cancelled, ...elsewhere], ticketOf)],
+		[
+			...Array.map(cancelled, traveller => seatOf(traveller, flight.mode)),
+			...Array.map([...cancelled, ...elsewhere], ticketOf)
+		],
 		Array.getSomes,
 		Array.dedupe,
-		Array.difference(Array.getSomes([...Array.map(booked, seatOf), ...Array.map(booked, ticketOf)]))
+		Array.difference(
+			Array.getSomes([
+				...Array.map(booked, traveller => seatOf(traveller, flight.mode)),
+				...Array.map(booked, ticketOf)
+			])
+		)
 	)
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),
 			Array.groupBy(Struct.get('text')),
 			Record.values,
-			Array.flatMap(page => ownedOn(page, booked, gone, {goneLabels, mixed, namesOnly}))
+			Array.flatMap(page => ownedOn(page, booked, gone, {goneLabels, mixed, mode: flight.mode, namesOnly}))
 		)
 	)
 	const all = Array.flatten(own)
