@@ -51,6 +51,7 @@ import {
 	Message,
 	Model,
 	SearchField,
+	availableIcon,
 	availablePicture,
 	begin,
 	changeSearch,
@@ -232,6 +233,7 @@ const Screen = Component.define({
 			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
 			filter: p.part((el, event: string, tag: Option.Option<TagName>) => el.on(event, Message.Filter({tag}))),
 			home,
+			icon: (note: Parameters<typeof availableIcon>[1]) => availableIcon(model.thumbnails, note),
 			leaveSearch: p.part((el, event: string) =>
 				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
 			),

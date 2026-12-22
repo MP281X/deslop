@@ -599,6 +599,11 @@ export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnTy
 	return Option.filter(note.picture, key => thumbnails[key] !== 'failed')
 }
 
+// A note's site icon, unless it would not load.
+export function availableIcon(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
+	return Option.filter(note.icon, key => thumbnails[key] !== 'failed')
+}
+
 // The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.
 export function lostKey(thumbnails: Model['thumbnails'], picture: string) {
 	return Array.findFirst(

@@ -4,7 +4,6 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {NotesError} from './contract.ts'
 import {asNotesError} from './writes.ts'
 
 import {Media} from '#media/server.ts'
@@ -82,14 +81,12 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 		)
 
 		return {
-			// A site's icon as a small PNG, by the content its address names: a newer one is never kept under an older name.
+			// A site's icon as a small PNG, by the content its address names, or none: a newer one is never kept under an older name.
 			read: Effect.fn('SiteIcons.read')(function* (site: string, hash: string) {
-				return yield* pipe(
+				return pipe(
 					yield* asNotesError(kept(site)),
 					Option.filter(found => found.hash === hash),
-					Option.map(Struct.get('icon')),
-					Effect.fromOption,
-					Effect.mapError(() => NotesError.make({message: 'No such icon.', reason: Option.none()}))
+					Option.map(Struct.get('icon'))
 				)
 			})
 		}

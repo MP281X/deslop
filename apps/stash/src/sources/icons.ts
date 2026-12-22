@@ -61,6 +61,7 @@ export function iconLinks(html: string, page: URL) {
 		Array.filter(link => !String.includes(String.toLowerCase(`${link.type} ${link.href}`), 'svg')),
 		Array.sortWith(Struct.get('far'), Order.Number),
 		Array.map(Struct.get('href')),
+		Array.dedupe,
 		// A page naming hundreds never has Stash ask for them all.
 		Array.take(6),
 		Array.appendAll(['/favicon.ico', '/favicon.png', '/apple-touch-icon.png']),

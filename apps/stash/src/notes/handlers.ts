@@ -400,8 +400,10 @@ export const notesHttp = layerHttp(
 				'/api/icons/:site',
 				Effect.gen(function* () {
 					const query = yield* HttpServerRequest.schemaSearchParams(Schema.Struct({v: Schema.String}))
+					const icon = yield* icons.read((yield* siteParam).site, query.v)
+					if (Option.isNone(icon)) return HttpServerResponse.empty({status: 404})
 					// Its address names its content, so it never changes.
-					return HttpServerResponse.uint8Array(yield* icons.read((yield* siteParam).site, query.v), {
+					return HttpServerResponse.uint8Array(icon.value, {
 						contentType: 'image/png',
 						headers: {'cache-control': 'private, max-age=31536000, immutable'}
 					})

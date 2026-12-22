@@ -3,6 +3,7 @@ import {Array, Function, Option, Predicate, String, pipe} from 'effect'
 import {deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
+import type {Press} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Article, ArticleHead} from '@deslop/components/web/article'
 import {Button} from '@deslop/components/web/controls'
@@ -54,6 +55,9 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
 		open: link => list.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
+	// A state says what its row needs, so it stands alone; an icon that failed gives way to the source in words.
+	const icon = Option.filter(screen.icon(note), () => String.isEmpty(note.state))
+	const line = Option.isNone(icon) && String.isEmpty(note.state) ? note.from : note.line
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.picture).children(
 			Option.match(screen.picture(note), {
@@ -69,11 +73,18 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 			}).children(Option.match(list.found, {onNone: () => note.title, onSome: match => Matched(h, match(note.title))})),
 			Meta(
 				h,
-				note.line,
-				Option.map(list.found, match => match(note.line)),
+				line,
+				Option.map(list.found, match => match(line)),
 				{
-					// A state says what its row needs, so it stands alone.
-					icon: Option.getOrUndefined(Option.filter(note.icon, () => String.isEmpty(note.state))),
+					icon: pipe(
+						icon,
+						Option.map(src => ({
+							label: note.facts === note.from ? '' : note.mark.label,
+							lost: ((el, event) => list.pictureFailed(el, event, src)) satisfies Press,
+							src
+						})),
+						Option.getOrUndefined
+					),
 					tone: Option.getOrUndefined(noteTone(note))
 				}
 			)

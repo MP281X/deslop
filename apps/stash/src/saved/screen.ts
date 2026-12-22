@@ -31,6 +31,7 @@ import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} 
 
 import {
 	Message,
+	availableIcon,
 	availablePicture,
 	changeSearch,
 	keptFile,
@@ -346,13 +347,13 @@ type Pictured = {
 // Cheaper than comparing any two values, and a scroll compares thousands.
 const sameText = Option.makeEquivalence(Equivalence.strictEqual<string>())
 
-// A site's own icon, asked for once and kept for every note from there, unless it would not load.
-function siteIcon(thumbnails: Model['thumbnails'], icon: Option.Option<string>) {
-	return pipe(
-		icon,
-		Option.filter(wants => thumbnails[wants] !== 'failed'),
-		Option.map(wants => ({kind: 'logo' as const, source: keptFile(thumbnails, wants), wants}))
-	)
+// A site's own icon, asked for once and kept for every note from there.
+function siteIcon(thumbnails: Model['thumbnails'], row: ReturnType<typeof rowOf>) {
+	return Option.map(availableIcon(thumbnails, row), wants => ({
+		kind: 'logo' as const,
+		source: keptFile(thumbnails, wants),
+		wants
+	}))
 }
 
 function makePhoneRow(row: ReturnType<typeof rowOf>, pictured: Pictured) {
@@ -391,7 +392,7 @@ function phoneRowOf(row: ReturnType<typeof rowOf>, thumbnails: Model['thumbnails
 	const key = availablePicture(thumbnails, row)
 	const pictured = {
 		file: Option.flatMap(key, found => keptFile(thumbnails, found)),
-		icon: siteIcon(thumbnails, row.icon),
+		icon: siteIcon(thumbnails, row),
 		key
 	} satisfies Pictured
 	const known = phoneRows.get(row)
