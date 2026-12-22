@@ -176,30 +176,23 @@ export function rowMeta(chapter: ChapterRow, section: SectionId) {
 	)
 }
 
-// latest_chapters' answer as the MCP view's model, one per series: its count of new chapters, its newest chapter and where to pick up, as the rows the list draws them. The answer carries no cover, so each row shows its series' glyph.
-export function latestShelves(shelves: readonly SeriesLatest[], now: DateTime.Utc) {
-	return Array.map(shelves, shelf => ({
-		chapters: Array.map(Array.getSomes([shelf.latest, shelf.resume]), chapter =>
-			rowOf(
-				ChapterEntry.make({
-					cover: Option.none(),
-					number: chapter.number,
-					pageCount: chapter.pages,
-					postedAt: Option.flatMap(chapter.posted, DateTime.make),
-					series: chapter.series,
-					title: chapter.title
-				}),
-				now,
-				chapter.reading === 'unread'
-					? Option.none()
-					: Option.some(Position.make({done: chapter.reading === 'read', page: chapter.page})),
-				{fresh: chapter.reading === 'unread' && shelf.newer > 0}
-			)
-		),
-		label: SERIES_NAMES[shelf.series],
-		newer: shelf.newer,
-		series: shelf.series
-	}))
+// The chapters latest_chapters answers with, newest first: each series' newest one and where to pick up. The answer the model reads carries no cover links, so each takes its cover from the catalogue.
+export function latestCovers(shelves: readonly SeriesLatest[], entries: readonly ChapterEntry[]) {
+	return pipe(
+		shelves,
+		Array.flatMap(shelf => Array.getSomes([shelf.latest, shelf.resume])),
+		Array.sortWith(row => Option.getOrElse(row.posted, Function.constant('')), Order.flip(Order.String)),
+		Array.map(row => ({
+			cover: pipe(
+				entries,
+				Array.findFirst(entry => entry.number === row.number && entry.series === row.series),
+				Option.flatMap(Struct.get('cover'))
+			),
+			id: ChapterIdentity.format(row),
+			number: `${row.number}`,
+			title: chapterTitle(row.number)
+		}))
+	)
 }
 
 // The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name; every chapter for an empty search.

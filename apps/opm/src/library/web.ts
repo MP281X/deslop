@@ -1,8 +1,8 @@
-import {Array, HashMap, HashSet, Option, Predicate, String, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Predicate, String} from 'effect'
 
 import {Figure, STATUS, noneFor} from '@deslop/components/format'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
-import {ToolButton} from '@deslop/components/web/controls'
+import {AnswerTiles} from '@deslop/components/web/answer'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -20,16 +20,13 @@ import {
 	SERIES_GLYPHS,
 	chapterPath,
 	foundGroups,
-	newCount,
 	rowMeta
 } from './screen.ts'
-import type {ChapterRow, SectionId} from './screen.ts'
+import type {ChapterRow, SectionId, latestCovers} from './screen.ts'
 
 // Two columns: chapter identity + quiet facts on the left, reading progress or release state trailing right.
 const CHAPTER = {label: 'Chapter', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const PROGRESS = {end: true, label: 'Progress', width: 'max-content'} satisfies ColumnOptions
-// The MCP view's mark action, at the row's end.
-const MARK = {end: true, label: 'Mark', width: 'max-content'} satisfies ColumnOptions
 
 // How a chapter row is drawn: the cover it shows, empty for its series' glyph, and the section it opens over, with the page's handlers where it can be pressed. An MCP view passes none and its rows only read.
 export type ChapterRowOptions = {
@@ -182,52 +179,16 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 	})
 }
 
-// latest_chapters as its MCP view: each series under its name and its count of new chapters, its newest chapter and where to pick up, each with progress and the mark that flips it read or unread through the host.
-export function latestTable(
-	h: WebHost,
-	shelves: readonly {
-		readonly chapters: readonly ChapterRow[]
-		readonly label: string
-		readonly newer: number
-		readonly series: ChapterRow['series']
-	}[],
-	// Each chapter's mark_chapter input, by its id: the one that flips it read or unread.
-	marks: HashMap.HashMap<string, string>
-) {
-	const listed = Array.filter(shelves, shelf => Array.isReadonlyArrayNonEmpty(shelf.chapters))
-	if (Array.isReadonlyArrayEmpty(listed)) {
-		return Empty(h, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
-	}
-	return Table(h, {
-		columns: [CHAPTER, PROGRESS, MARK],
-		groups: Array.map(listed, shelf =>
-			TableGroup(h, {
-				key: shelf.series,
-				rows: Array.map(shelf.chapters, chapter =>
-					TableRow(h, {key: chapter.data.id}).children(
-						chapterCell(h, chapter, {cover: chapter.cover ?? '', pinned: false, section: shelf.series}),
-						progressCell(h, chapter),
-						Cell(h, MARK).children(
-							pipe(
-								HashMap.get(marks, chapter.data.id),
-								Option.map(input =>
-									ToolButton(h, {
-										arguments: input,
-										label: chapter.state === 'read' ? 'Mark unread' : 'Mark read',
-										tool: 'mark_chapter'
-									})
-								),
-								Option.getOrUndefined
-							)
-						)
-					)
-				),
-				title: shelf.label,
-				trailing: shelf.newer > 0 ? newCount(shelf.newer) : undefined
-			})
-		),
-		headless: true,
-		key: 'latest',
-		label: 'Latest chapters'
-	}).attr('data-app', 'opm')
+// latest_chapters as its MCP view: the chapters it names as their covers, each over its number.
+export function latestTiles(h: WebHost, covers: ReturnType<typeof latestCovers>) {
+	if (Array.isReadonlyArrayEmpty(covers)) return Empty(h, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+	return AnswerTiles(
+		h,
+		Array.map(covers, found => ({
+			alt: found.title,
+			key: found.id,
+			label: found.number,
+			src: Option.getOrElse(found.cover, Function.constant(''))
+		}))
+	)
 }
