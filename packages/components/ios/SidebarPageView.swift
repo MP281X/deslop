@@ -61,8 +61,6 @@ struct SidebarPageView: ExpoSwiftUI.View {
   @State private var account: SidebarAccount?
   @State private var controls: [SidebarControl] = []
   @State private var pictures: [String: String] = [:]
-  // The item chosen in the sidebar, lit at once while its page is on the way.
-  @State private var chosen: String?
   @State private var returns = 0
   @State private var wants: ItemWants?
 
@@ -76,7 +74,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: account, controls: controls, items: items, selected: chosen ?? props.selected, undo: UndoOffer(props.undo), inks: props.inks,
+      account: account, controls: controls, items: items, selected: props.selected, undo: UndoOffer(props.undo), inks: props.inks,
       open: open, act: { props.onAct(["act": $0]) }, bringBack: { props.onUndo(["attempt": $0]) }, signOut: { props.onSignOut([:]) }
     ) { pose in
       page(pose).environment(\.pageReturns, returns)
@@ -88,7 +86,6 @@ struct SidebarPageView: ExpoSwiftUI.View {
     .background { ForEach(Array(parts.filter { $0.props.part == .over }.enumerated()), id: \.offset) { $1 } }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
     .onChange(of: props.items, initial: true) { items = SidebarItems(rows: RowRef.rows($1)) }
-    .onChange(of: props.selected) { chosen = nil }
     .onChange(of: props.account, initial: true) { account = Self.decoded($1) }
     .onChange(of: props.controls, initial: true) { controls = Self.decoded($1) ?? [] }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
@@ -108,8 +105,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
   }
 
   private func open(_ id: String) {
-    if id == chosen ?? props.selected { return returns += 1 }
-    chosen = id
+    if id == props.selected { return returns += 1 }
     props.onOpen(["selection": [id]])
   }
 

@@ -19,6 +19,12 @@ public struct ItemMark: Decodable, Equatable, Sendable {
   // A white logo, which needs a dark tile in light mode.
   var pale: Bool?
 
+  // Where its picture is; one the list keeps for all its rows goes by its name.
+  func placed(in pictures: [String: String]) -> String {
+    let source = source ?? ""
+    return source.hasPrefix("#") ? pictures[source] ?? "" : source
+  }
+
   public static func words(_ text: String, over line: String) -> ItemMark { ItemMark(kind: .words, text: text, line: line) }
 }
 
@@ -83,6 +89,8 @@ public struct ItemMarkView: View {
   // On a tile of its own, as a small logo beside a row's words.
   var tiled = false
   @Environment(\.colorScheme) private var scheme
+  @Environment(\.displayScale) private var scale
+  @Environment(\.itemPictures) private var pictures
 
   public init(mark: ItemMark, size: CGFloat, radius: CGFloat? = nil, tiled: Bool = false) {
     self.mark = mark
@@ -105,7 +113,14 @@ public struct ItemMarkView: View {
     case .symbol:
       symbol(mark.symbol ?? "questionmark").background(tile, in: .rect(cornerRadius: radius ?? size * 0.22))
     case .logo:
-      if mark.source != nil {
+      if let art = InlinePictures.pixelArt(mark.placed(in: pictures)) {
+        // Whole screen pixels to each of its own, so none is wider than the next; its clear margin may reach past the square.
+        let side = max((size * scale / InlinePictures.pixels).rounded(), 1) * InlinePictures.pixels / scale
+        Image(uiImage: art).interpolation(.none).resizable()
+          .frame(width: side, height: side)
+          .frame(width: size, height: size)
+          .background(tile, in: .rect(cornerRadius: radius ?? size * 0.22))
+      } else if mark.source != nil {
         MarkPicture(mark: mark, fill: false) { Color.clear }
           .padding(mark.pale == true || tiled ? size * 0.16 : 0)
           .frame(width: size, height: size)
@@ -176,11 +191,7 @@ struct MarkPicture<Rest: View>: View {
   @State private var size: CGSize = .zero
   @Environment(\.displayScale) private var scale
 
-  // One the list keeps for all its rows goes by its name.
-  private var source: String {
-    let source = mark.source ?? ""
-    return source.hasPrefix("#") ? pictures[source] ?? "" : source
-  }
+  private var source: String { mark.placed(in: pictures) }
 
   private var known: UIImage? {
     if source.hasPrefix("data:") { return InlinePictures.picture(source) }
@@ -222,7 +233,14 @@ struct MarkPicture<Rest: View>: View {
 // Inline pictures, such as the bundled logos, each decoded once however many rows draw it.
 @MainActor
 private enum InlinePictures {
+  // The apps' own marks are drawn by hand on this many pixels a side; every other bundled logo is a larger, smooth picture.
+  static let pixels: CGFloat = 32
   private static let cache = NSCache<NSString, UIImage>()
+
+  static func pixelArt(_ source: String) -> UIImage? {
+    guard source.hasPrefix("data:"), let picture = picture(source), picture.size == CGSize(width: pixels, height: pixels) else { return nil }
+    return picture
+  }
 
   static func picture(_ source: String) -> UIImage? {
     if let known = cache.object(forKey: source as NSString) { return known }

@@ -104,8 +104,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @ObservedObject var props: TripsHomeProps
   // The last page that decoded, so a value cut short never blanks the trip.
   @State private var page: TripsPage?
-  // The trip chosen in the sidebar, lit at once while its page is on the way.
-  @State private var chosen: String?
   // Counts the taps on the trip already open, which lead back to its top, as a tab's does.
   @State private var returns = 0
   @State private var code: OpenCode?
@@ -127,12 +125,11 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: page?.account, items: page?.sidebar.map(\.stop) ?? [], selected: chosen ?? page?.trip?.id, inks: inks,
+      account: page?.account, items: page?.sidebar.map(\.stop) ?? [], selected: page?.trip?.id, inks: inks,
       open: open, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       withAnimation(reduceMotion || page == nil ? nil : .smooth(duration: 0.3)) { page = next }
-      if chosen == next.trip?.id { chosen = nil }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(item: $code) { open in
@@ -362,8 +359,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // MARK: What the page asks of the screen
 
   private func open(_ day: String) {
-    if day == chosen ?? page?.trip?.id { return returns += 1 }
-    chosen = day
+    if day == page?.trip?.id { return returns += 1 }
     props.onOpenDay(["id": day])
   }
 
