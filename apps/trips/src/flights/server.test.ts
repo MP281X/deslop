@@ -938,7 +938,19 @@ it.layer(flightsLayer)(test =>
 			// The second only added its file, so only that comes off.
 			assert.deepStrictEqual(yield* flights.undo(USER, [second]), UndoneShare.make({kept: 0, removed: 0}))
 			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [1, 1])
-			assert.deepStrictEqual(yield* flights.undo(USER, [second, first]), UndoneShare.make({kept: 0, removed: 1}))
+			// A file two shares brought stays for the other one.
+			const [third, fourth] = [
+				ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c13'),
+				ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c14')
+			]
+			yield* flights.save(USER, pdfTicket('three'), sentAs(third))
+			yield* flights.save(USER, pdfTicket('three'), sentAs(fourth))
+			yield* flights.undo(USER, [third])
+			assert.strictEqual(yield* files, 2)
+			assert.deepStrictEqual(
+				yield* flights.undo(USER, [second, first, third, fourth]),
+				UndoneShare.make({kept: 0, removed: 1})
+			)
 			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [0, 0])
 		})
 	)

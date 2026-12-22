@@ -143,6 +143,9 @@ export function sharedCard(
 	now: DateTime.Utc
 ) {
 	const board = itinerary(flights, now, [])
+	function dayOf(legs: HashSet.HashSet<FlightId>) {
+		return Array.findFirst(board.sections, day => Array.some(day.legs, leg => HashSet.has(legs, leg.id)))
+	}
 	// Every code is told by its place among all the tickets' codes, in the order they were sent.
 	const [, tickets] = Array.mapAccum(shares, 0, (before, share) => {
 		const touched = HashSet.fromIterable([
@@ -155,7 +158,13 @@ export function sharedCard(
 			before + share.texts.length,
 			{
 				codes: Array.map(share.texts, (text, index) => ({src: `${before + index}`, text})),
-				day: Array.findFirst(board.sections, day => Array.some(day.legs, leg => HashSet.has(touched, leg.id))),
+				// A ticket moved to another day also touches the one it left, so the day it is good for comes first.
+				day: pipe(
+					touched,
+					HashSet.difference(HashSet.fromIterable(share.receipt.cancelled)),
+					dayOf,
+					Option.orElse(() => dayOf(touched))
+				),
 				served: Array.filter(flights, flight => HashSet.has(touched, flight.id))
 			}
 		]

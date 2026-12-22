@@ -7,7 +7,7 @@ import type {SqlError} from 'effect/sql'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
-import {BookingImport, FlightId, FlightsError, ImportId, StoredImport} from './contract.ts'
+import {BookingImport, FlightDocumentLink, FlightId, FlightsError, ImportId, StoredImport} from './contract.ts'
 import {importOutage} from './import.ts'
 
 export type ImportIdentity = {bytes: Uint8Array; id: ImportId; type: string}
@@ -47,6 +47,16 @@ export const importReceipts = Effect.gen(function* () {
 				SELECT DISTINCT named.value AS id
 				FROM ${sql(StoredImport.table)} AS other, json_tree(other.result, '$.receipt') AS named
 				WHERE NOT ${sql.in('other.id', asked.ids)} AND ${sql.in('named.value', asked.flights)}
+			`
+		}),
+		// The files every share other than these brought, whose links no undo may take.
+		linkedBy: SqlSchema.findAll({
+			Request: Schema.Struct({ids: Schema.Array(ImportId)}),
+			Result: FlightDocumentLink,
+			execute: asked => sql`
+				SELECT DISTINCT file.value ->> 'flightId' AS flightId, file.value ->> 'documentId' AS documentId
+				FROM ${sql(StoredImport.table)} AS other, json_each(other.result, '$.linked') AS file
+				WHERE NOT ${sql.in('other.id', asked.ids)}
 			`
 		}),
 		once<A, E, R>(

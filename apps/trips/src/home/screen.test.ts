@@ -258,4 +258,16 @@ it('shows a share as the trip it landed in, its train alone with each code over 
 			{code: Option.some('0'), name: Option.some('Alex'), seat: Option.some('3D')}
 		]
 	])
+	// One moved to another day by its own ticket shows the day it is now good for.
+	const later = train('7', {arrives: at('19:19', 27), departs: at('18:04', 27), number: '3526', travellers: [sam]})
+	const moved = ImportReceipt.make({
+		cancelled: [added.id],
+		inserted: FlightChanges.of([later.id]),
+		removed: FlightChanges.of([]),
+		unchanged: FlightChanges.of([]),
+		unmatchedCancellations: 0,
+		updated: FlightChanges.of([added.id])
+	})
+	const rebooked = Option.getOrThrow(sharedCard([{receipt: moved, texts: []}], [added, later], at('08:00', 22)))
+	assert.deepStrictEqual(Array.map(rebooked.legs, Struct.get('id')), [later.id])
 })

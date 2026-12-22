@@ -155,6 +155,13 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 		{codes: [code('b')], served: [alone]}
 	]
 	assert.deepStrictEqual(boardingCodes(blank, alone), [])
+	// One page without a name beside Alex's own: only the named one is sure, whichever was shared first.
+	const half = [
+		{codes: [code('a')], served: [alone]},
+		{codes: [code('b', 'Alex Bianchi')], served: [alone]}
+	]
+	assert.deepStrictEqual(seats(boardingCodes(half, alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(boardingCodes(Array.reverse(half), alone)), [['b', '7C']])
 })
 
 it('never guesses when the codes match neither the travellers nor the trains', () => {

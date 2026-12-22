@@ -27,7 +27,7 @@ final class SharedBooking {
   // The codes found on the tickets, which never leave the iPhone; a tile names its own by its place.
   private(set) var codes: [TicketCodes.Found] = []
   // Closed while a ticket was still being copied out of the app that shared it: the sheet leaves once it is queued.
-  private var leaving = false
+  private var leaving: Date?
 
   private let providers: [NSItemProvider]
   private let content: [String]
@@ -54,7 +54,8 @@ final class SharedBooking {
           done(url.flatMap { try? Data(contentsOf: $0, options: .mappedIfSafe) }.flatMap(PassPreview.init))
         }
       }
-      if let read {
+      // Its trip may already stand, with codes of its own.
+      if let read, trip == nil {
         codes = read.codes
         pass = read
         return
@@ -135,18 +136,19 @@ final class SharedBooking {
     }
   }
 
-  // Whether the sheet may go now. One still copying a ticket stays until it is queued, unless closed again.
+  // Whether the sheet may go now. One still copying a ticket stays until it is queued, unless that takes too long.
   func close() -> Bool {
-    if reading, tickets == nil, !leaving {
-      leaving = true
-      return false
+    if reading, tickets == nil {
+      let asked = leaving ?? .now
+      leaving = asked
+      if asked.timeIntervalSinceNow > -5 { return false }
     }
     // A refusal read here lets its ticket go, so Trips never tells it twice.
     if case .failed = phase { tickets?.drop() }
     return true
   }
 
-  var left: Bool { leaving && tickets != nil }
+  var left: Bool { leaving != nil && tickets != nil && !undone }
 }
 
 // The tickets of one share on their way, which Undo drops before their uploads take them, or asks Trips to take back

@@ -38,6 +38,7 @@ import {
 	BoardCut,
 	BookingImport,
 	FlightChanges,
+	FlightDocumentLink,
 	FlightId,
 	Flight,
 	FlightsError,
@@ -264,6 +265,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				attached: Array.filter(files.added, link => HashSet.has(untouched, link.flightId)),
 				cut: cut(),
 				documents: files.linked,
+				linked: Array.map(files.linked, file =>
+					FlightDocumentLink.make({documentId: file.id, flightId: file.flightId})
+				),
 				receipt: ImportReceipt.make({
 					cancelled: Array.dedupe(merged.cancelled),
 					inserted: FlightChanges.of(Array.map(inserted, Struct.get('id'))),
@@ -297,7 +301,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		// Takes back what the tickets of one share saved.
 		const takeBack = Effect.fnUntraced(function* (saved: readonly StoredImport['result'][], ids: readonly ImportId[]) {
 			const taken = Array.map(saved, Struct.get('receipt'))
-			const attached = Array.flatMap(saved, Struct.get('attached'))
+			const others = yield* receipts.linkedBy({ids})
+			const attached = pipe(saved, Array.flatMap(Struct.get('attached')), Array.difference(others))
 			const present = Array.map(
 				yield* findMany(Array.flatMap(taken, receipt => receipt.inserted.ids)),
 				Struct.get('id')

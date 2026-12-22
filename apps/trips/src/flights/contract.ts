@@ -252,6 +252,7 @@ export class BookingImport extends Schema.Class<BookingImport, {readonly brand: 
 	attached: Schema.Array(FlightDocumentLink),
 	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
+	linked: Schema.Array(FlightDocumentLink),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
 	upserted: Schema.Array(Flight.json)
@@ -397,6 +398,8 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 			// The files it only added to flights it left as they were, which Undo takes off again.
 			attached: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 			cut: BoardCut,
+			// Every file it brought, new or already there, so undoing another share never takes one of these.
+			linked: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
 			receipt: ImportReceipt
 		})
 	)

@@ -98,9 +98,16 @@ export function boardingCodes(
 			Array.map(Struct.get('code'))
 		)
 	)
-	// Once someone cancelled, several codes nobody is named on may be theirs.
-	const unnamed = Array.filter(owned(Array.flatten(own), booked), entry => Option.isNone(entry.owner))
-	if (HashSet.size(cancelled) > 0 && unnamed.length > booked.length) return []
+	// Every traveller named beside a code of their own leaves nothing to work out from counts.
+	const named = pipe(
+		own,
+		Array.flatMap(codes => owned(codes, booked)),
+		Array.filter(entry => Option.isSome(entry.owner)),
+		Array.dedupeWith((one, other) => Option.getOrUndefined(one.owner) === Option.getOrUndefined(other.owner))
+	)
+	const complete = Array.isReadonlyArrayNonEmpty(named) && named.length === booked.length
+	// Once someone cancelled, one of several codes may still be theirs, and a count cannot tell which.
+	if (!complete && HashSet.size(cancelled) > 0 && Array.flatten(own).length > 1) return []
 	// One ticket for everyone, else a ticket each, put together.
 	const found = pipe(
 		own,
@@ -109,10 +116,10 @@ export function boardingCodes(
 		Option.orElse(() => Array.findFirst(own, codes => codes.length === 1)),
 		Option.getOrElse(Array.empty<TicketCode>)
 	)
-	if (found.length === 1 && booked.length !== 1) {
+	if (!complete && found.length === 1 && booked.length !== 1) {
 		return Array.map(found, code => ({src: code.src, traveller: Option.none()}))
 	}
-	const told = owned(found, booked)
+	const told = complete ? named : owned(found, booked)
 	const owners = Array.getSomes(Array.map(told, Struct.get('owner')))
 	// The last code goes to the last traveller, and one traveller named twice names nobody.
 	const known = HashSet.fromIterable(owners)
@@ -133,7 +140,7 @@ export function boardingCodes(
 				pipe(
 					entry.traveller,
 					Option.flatMap(owner => Array.findFirstIndex(booked, one => one === owner)),
-					Option.getOrElse(() => found.length)
+					Option.getOrElse(() => told.length)
 				),
 			Order.Number
 		)
