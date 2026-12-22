@@ -27,6 +27,10 @@ import type {AiUsageRoute} from '#ai-metering/contract.ts'
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
 import type {FixedKeyRow} from '#ai-proxy/contract.ts'
 
+// How much of the chart's height the whole spend may take, so the names keep gaps between them.
+const SPENT = 0.62
+// What a name's words need of the room its row brings, the row being the tallest column's.
+const WORDS = 0.72
 // The monochrome Phosphor Google logo, rasterized like Gateway's GitHub mark.
 const GOOGLE =
 	'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAIAAADYYG7QAAADHklEQVRYw+1YvWrrMBRWL9fOYI2GlExZTIcIQ17CYx9AQ0reoc/RZxDZsxc/hALC2TMZFboUtxAlQ+4gEEKyZckxuR1ypvxg+dPRp+985zxcLhfwm+IP+GVxB3QbQKfT6XQ6jbLU32GPfXx81HXNGCvL0virKIo8z2ez2XQ6HbL0JSSEEJRSjDFCCELYtSaEECGEMaaUNk0T9IoAQBJKmqb+u4UQSlhCiDEBNU1DCAmCokeaphhjzvk4gDjnGOMoihyno8IBGiFEKe193YNbqXe73Wq1qqrK3nRRFIq/6nfFdMaY/RRCaLPZLJfLgaTmnCOEWvPfSwvOOSHEfrw3T8DBG4yxsZyEEnoPjONGCDn41AmIEGKj8SSmfSF0jUjT1LEr0LUzg54Y41BF0dWLEKLyFJwhIYRxWMNyY+dJqWUYh4z0uDMcFJzz3jS3ALLTc7lhAPdVHzE9nmHaj7quD4eDXroXi8X/9EOMse/vbx1QHMe3BGT6Id3fpGma57mPO9vv94wx+TXPc/W59Rf5tcszuQza4+OjXqe60KzX67Isv76+AACTyUQI4ZmMp6en19fXl5eXzlpmKJBbwVo1ossUOCyAIQQjeOrj8ag+n8/n0Md/fn46ST2Av1mWPT8/X7OfJEl8OcQ5r+va7dUhhG9vb0VReL6+LMuyLD8/PxXBzSy4izwhZFzdMzhnlwGTQ3me61bB7nKuDMaYSo/UuR7HaJQOn4sWVPN765KZoel0qothVVXv7+9jpWe73Rp1Kcuyfk9NKdVPzbNb8PEehsVuJSjwcdPX2MWu69JFBuCpv4QQ/+6zFY29YICntl0shJAQMiBP0lDbDr3rrgD/I4+iKNRcy+7MQOMmJXCLWGunRwjphaVcvd1nusUW9AqrvWgURRIWpVT6diGEEKJpGs45pVRCsec1vWj6e3tHey+JNZ/Ppb5LFZYVUNdiPbUt7mfYwEoOQBwTKndI8nmKGfBXfXkQAyyYD+eGTNDUrfGZo8khSRAUXw45XL30AoaBV3PPLMsGnPIQQPZAWNrQJEniOL6ybboW0H2Sfwf0DxsA2rsRlNv0AAAAAElFTkSuQmCC'
@@ -81,9 +85,7 @@ function modelInk(index: number) {
 	return MODEL_INKS[index % MODEL_INKS.length] ?? INKS.stone
 }
 
-function node(id: string, title: string, value: string, mark: string, index: number, count: number) {
-	return {center: (index + 0.5) / count, id, mark, title, value}
-}
+type FlowName = {readonly id: string; readonly mark: string; readonly title: string; readonly value: string}
 
 // One line of the spend: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
 export type UsageLine = {readonly id: string; readonly name: string; readonly spend: Figure; readonly tokens: string}
@@ -101,6 +103,21 @@ function shared<Node extends {readonly id: string}>(
 	const total = Number.sumAll(Array.map(routes, Struct.get('cost')))
 	const named = Array.groupBy(routes, Struct.get(field))
 	return Array.map(nodes, found => ({...found, share: total > 0 ? costOf(Record.get(named, found.id)) / total : 0}))
+}
+
+// Stands a column's names from the top of the chart to its foot, each as tall as what it cost or as its words, with even gaps.
+function standing<Node extends {readonly share: number}>(
+	nodes: readonly Node[],
+	options: {room: number; scale: number}
+) {
+	const left = 1 - Number.sumAll(Array.map(nodes, found => Number.max(options.room, found.share * options.scale)))
+	const gap = nodes.length > 1 ? left / Number.decrement(nodes.length) : 0
+	return Array.mapAccum(nodes, nodes.length > 1 ? 0 : left / 2, (top, found) => {
+		const spent = found.share * options.scale
+		const height = Number.max(options.room, spent)
+		// `top` is where its ribbons begin.
+		return Tuple.make(top + height + gap, {...found, center: top + height / 2, top: top + (height - spent) / 2})
+	})[1]
 }
 
 function valueOr(values: MutableHashMap.MutableHashMap<string, number>, id: string) {
@@ -131,27 +148,23 @@ export function flowOf(
 ) {
 	const report = Option.getOrUndefined(usage)
 	const routes = report?.routes ?? []
-	const apps = Array.map(report?.apps ?? [], (line, index) => ({
-		...node(
-			line.id,
-			line.name,
-			figureText(line.spend),
-			Schema.is(Schema.Literals(APP_NAMES))(line.id) ? appMarks[line.id] : '',
-			index,
-			report?.apps.length ?? 1
-		),
-		path: String.isEmpty(line.id) ? '' : scopePath(line.id, {range})
+	const apps = Array.map(report?.apps ?? [], line => ({
+		id: line.id,
+		mark: Schema.is(Schema.Literals(APP_NAMES))(line.id) ? appMarks[line.id] : '',
+		path: String.isEmpty(line.id) ? '' : scopePath(line.id, {range}),
+		title: line.name,
+		value: figureText(line.spend)
 	}))
-	const models = Array.map(report?.models ?? [], (line, index) =>
-		// Its mark already says Claude, so the name keeps to what tells one from another.
-		node(
-			line.id,
-			String.replace(line.name, /^Claude (?=\S)/u, ''),
-			figureText(line.spend),
-			modelMark(line.name),
-			index,
-			report?.models.length ?? 1
-		)
+	const models = Array.map(
+		report?.models ?? [],
+		line =>
+			({
+				id: line.id,
+				mark: modelMark(line.name),
+				// Its mark already says Claude, so the name keeps to what tells one from another.
+				title: String.replace(line.name, /^Claude (?=\S)/u, ''),
+				value: figureText(line.spend)
+			}) satisfies FlowName
 	)
 	const charged = Array.groupBy(routes, Struct.get('provider'))
 	const providers = [
@@ -162,7 +175,7 @@ export function flowOf(
 		onNone: () => Record.empty<string, FixedKeyRow>(),
 		onSome: rows => Record.fromIterableBy(rows, Struct.get('provider'))
 	})
-	const targets = Array.map(providers, (id, index) => {
+	const targets = Array.map(providers, id => {
 		const key = Option.getOrUndefined(Record.get(credentials, id))
 		const known = Schema.is(AiProvider)(id)
 		const spent = pipe(
@@ -171,40 +184,53 @@ export function flowOf(
 			Option.map(line => figureText(line.spend))
 		)
 		return {
-			...node(
-				id,
-				known ? PROVIDERS[id].name : 'Unknown',
-				known ? keyCaption(Option.fromUndefinedOr(key), spent) : Option.getOrElse(spent, Function.constant('')),
-				known ? brandMarks[id] : '',
-				index,
-				providers.length
-			),
-			refused: key?.state === 'Refused'
+			id,
+			mark: known ? brandMarks[id] : '',
+			refused: key?.state === 'Refused',
+			title: known ? PROVIDERS[id].name : 'Unknown',
+			value: known ? keyCaption(Option.fromUndefinedOr(key), spent) : Option.getOrElse(spent, Function.constant(''))
 		}
 	})
-	const rows = Number.max(apps.length, Number.max(models.length, targets.length))
+	const columns = {
+		apps: shared(apps, routes, 'app'),
+		models: shared(models, routes, 'model'),
+		targets: shared(targets, routes, 'provider')
+	}
+	const room = WORDS / Array.reduce(Record.values(columns), 1, (most, nodes) => Number.max(most, nodes.length))
+	// The most the spend may take while every name still has room for its words: with a column's largest drawn in proportion, the rest keep only that room. Every column uses this one scale, so a ribbon is as thick where it ends as where it starts.
+	const scale = pipe(
+		Record.values(columns),
+		Array.flatMap(nodes =>
+			pipe(
+				nodes,
+				Array.map(Struct.get('share')),
+				Array.sort(Order.flip(Order.Number)),
+				Array.scan(0, (sum, share) => sum + share),
+				Array.map((sum, drawn) => (sum > 0 ? (1 - (nodes.length - drawn) * room) / sum : SPENT))
+			)
+		),
+		Array.reduce(SPENT, Number.min)
+	)
+	const stood = {
+		apps: standing(columns.apps, {room, scale}),
+		models: standing(columns.models, {room, scale}),
+		targets: standing(columns.targets, {room, scale})
+	}
 	const total = Number.sumAll(Array.map(routes, Struct.get('cost')))
 	const selected = String.isNonEmpty(focus) && Array.some(models, line => line.id === focus) ? focus : ''
 	const modelIndex = MutableHashMap.fromIterable(Array.map(models, (item, index) => Tuple.make(item.id, index)))
-	// Both sides use one scale. Stack each route at both ends in column order.
+	// Stack each route at both ends in column order.
 	function ribbons(
-		left: readonly ReturnType<typeof node>[],
-		right: readonly ReturnType<typeof node>[],
+		left: readonly {readonly id: string; readonly top: number}[],
+		right: readonly {readonly id: string; readonly top: number}[],
 		from: Field,
 		to: Field
 	) {
-		const scale = total > 0 ? 0.76 / rows / total : 0
 		// Grouped once and looked up by own name, so a chart costs what its routes do, not every pair of its nodes.
 		const leaving = Array.groupBy(routes, Struct.get(from))
-		const arriving = Array.groupBy(routes, Struct.get(to))
 		const order = MutableHashMap.fromIterable(Array.map(right, (item, index) => Tuple.make(item.id, index)))
-		function positions(nodes: readonly ReturnType<typeof node>[], grouped: typeof leaving) {
-			return MutableHashMap.fromIterable(
-				Array.map(nodes, item => Tuple.make(item.id, item.center - (scale * costOf(Record.get(grouped, item.id))) / 2))
-			)
-		}
-		const a = positions(left, leaving)
-		const b = positions(right, arriving)
+		const a = MutableHashMap.fromIterable(Array.map(left, item => Tuple.make(item.id, item.top)))
+		const b = MutableHashMap.fromIterable(Array.map(right, item => Tuple.make(item.id, item.top)))
 		return Array.flatMap(left, source =>
 			pipe(
 				Record.get(leaving, source.id),
@@ -218,7 +244,7 @@ export function flowOf(
 				Array.map(target => {
 					const start = valueOr(a, source.id)
 					const end = valueOr(b, target.id)
-					const width = scale * target.cost
+					const width = total > 0 ? (scale * target.cost) / total : 0
 					MutableHashMap.set(a, source.id, start + width)
 					MutableHashMap.set(b, target.id, end + width)
 					const model = from === 'model' ? source.id : target.id
@@ -239,14 +265,13 @@ export function flowOf(
 		)
 	}
 	return {
-		apps: shared(apps, routes, 'app'),
-		left: ribbons(apps, models, 'app', 'model'),
+		apps: stood.apps,
+		left: ribbons(stood.apps, stood.models, 'app', 'model'),
 		// Its keys are the viewer's, so each opens to be replaced.
 		manageable: Option.isSome(keys),
-		models: shared(models, routes, 'model'),
-		right: ribbons(models, targets, 'model', 'provider'),
-		rows,
+		models: stood.models,
+		right: ribbons(stood.models, stood.targets, 'model', 'provider'),
 		selected,
-		targets: shared(targets, routes, 'provider')
+		targets: stood.targets
 	}
 }

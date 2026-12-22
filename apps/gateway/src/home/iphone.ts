@@ -57,6 +57,8 @@ const requestRow = rowsOf((person: PersonRow, look: {readonly held: boolean; rea
 	id: person.id,
 	label: `${person.name}, ${person.line}`,
 	line: person.waited,
+	// Whoever answers sees the whole name.
+	lines: 2,
 	mark: {kind: 'person', text: person.mark.initial},
 	markSize: 34,
 	pending: look.pending,

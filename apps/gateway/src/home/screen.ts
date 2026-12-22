@@ -148,7 +148,12 @@ export function seatsOf(
 		Array.dedupeWith((one, other) => one.id === other.id),
 		Array.map(person => ({
 			...person,
-			member: HashMap.get(known, person.id),
+			// An admin stays; anyone else let in can be removed. It cannot be undone, so it is the one act that asks first.
+			removable: pipe(
+				known,
+				HashMap.get(person.id),
+				Option.exists(found => found.role === 'Member')
+			),
 			seats: [
 				...pipe(
 					Record.get(deviced, person.id),

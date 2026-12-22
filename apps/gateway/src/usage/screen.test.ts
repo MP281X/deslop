@@ -166,7 +166,11 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 	assert.strictEqual(flow.left.length, 3)
 	assert.strictEqual(flow.right.length, 3)
 	for (const side of [flow.left, flow.right]) {
-		assert.closeTo(Number.sumAll(Array.map(side, Struct.get('width'))), 0.76 / 4, 1e-10)
+		// Both sides carry the whole spend at one scale, inside the chart.
+		assert.closeTo(Number.sumAll(Array.map(side, Struct.get('width'))), 0.62, 1e-10)
+		assert.isTrue(
+			Array.every(side, band => band.start >= 0 && Number.max(band.start, band.end) + band.width <= 1 + 1e-10)
+		)
 		assert.strictEqual(Array.countBy(side, Struct.get('active')), 2)
 	}
 	assert.strictEqual(flowOf(Option.none(), Option.some([]), '24h', '').targets.length, 3)

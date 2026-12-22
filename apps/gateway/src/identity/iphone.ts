@@ -30,14 +30,6 @@ import {SpendRange} from '#usage/contract.ts'
 // How wide the people stand beside the spend, so its flow keeps the rest.
 const PEOPLE_WIDTH = 340
 
-// Remove, for the member whose page is open. It cannot be undone, so it is the one act that asks first.
-function removal(screen: ListedScreen) {
-	return Option.filter(
-		screen.kind === 'directory' ? Option.flatMap(screen.person, Struct.get('member')) : Option.none(),
-		person => person.role === 'Member'
-	)
-}
-
 // Over the page: the key being replaced, else why the last write failed, else the question before a removal, asked by the system as it belongs to the whole page, else a sign-out the server did not confirm.
 function over(h: PhoneHost, screen: ListedScreen, theme: Theme) {
 	if (Option.isSome(screen.keys.replacing) || Option.isSome(screen.failure)) {
@@ -115,16 +107,18 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				: undefined
 		})
 	}
-	return h.view
-		.style(frame(theme))
-		.children(
-			sidebarPage<never>(h, system, {
-				accent: APP_TINTS.gateway[theme.scheme],
-				account: screen.accountSignOut,
-				beside: screen.kind === 'directory' ? layout => beside(screen, theme, layout) : undefined,
-				breadth: PEOPLE_WIDTH,
-				controls: {
-					actions: Array.map(Option.toArray(removal(screen)), person =>
+	return h.view.style(frame(theme)).children(
+		sidebarPage<never>(h, system, {
+			accent: APP_TINTS.gateway[theme.scheme],
+			account: screen.accountSignOut,
+			beside: screen.kind === 'directory' ? layout => beside(screen, theme, layout) : undefined,
+			breadth: PEOPLE_WIDTH,
+			controls: {
+				actions: pipe(
+					screen.person,
+					Option.filter(Struct.get('removable')),
+					Option.toArray,
+					Array.map(person =>
 						Control.cases.Command.make({
 							destructive: true,
 							disabled: Option.isSome(screen.answering),
@@ -132,18 +126,19 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 							label: `${ACTS.remove.label} ${person.name}`,
 							symbol: Option.some(ACTS.remove.symbol)
 						})
-					),
-					choose: screen.choose
-				},
-				items: sidebarItems(screen),
-				main: () => main(screen, theme),
-				open: screen.pick,
-				over: over(h, screen, theme),
-				range: {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.picked.range},
-				selected: Option.getOrElse(screen.picked.person, () => EVERYONE),
-				theme,
-				undo: Option.getOrUndefined(screen.undo),
-				writes: screen.writes
-			})
-		)
+					)
+				),
+				choose: screen.choose
+			},
+			items: sidebarItems(screen),
+			main: () => main(screen, theme),
+			open: screen.pick,
+			over: over(h, screen, theme),
+			range: {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.picked.range},
+			selected: Option.getOrElse(screen.picked.person, () => EVERYONE),
+			theme,
+			undo: Option.getOrUndefined(screen.undo),
+			writes: screen.writes
+		})
+	)
 }
