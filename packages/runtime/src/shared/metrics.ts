@@ -1,8 +1,10 @@
-import {Cause, Effect, Exit, Function, Metric, Option, Predicate} from 'effect'
+import {Cause, Duration, Effect, Exit, Function, Metric, Option, Predicate} from 'effect'
 
 // Durations are milliseconds; `time_unit` makes Effect's OTLP exporter emit UCUM unit `ms`.
 export const DURATION_BOUNDARIES = [1, 2.5, 5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000, 10_000, 30_000]
 export const MILLISECONDS = {time_unit: 'milliseconds'} as const
+// How often an app reports its metrics, so a chart's bar shorter than this would mostly stand empty.
+export const METRICS_INTERVAL = Duration.minutes(5)
 
 export const httpRequests = Metric.counter('http.requests', {description: 'HTTP requests by route and status class'})
 export const httpDuration = Metric.histogram('http.duration', {

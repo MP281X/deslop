@@ -1,7 +1,8 @@
-import {Cause, Clock, Context, Duration, Effect, Layer, Option, Struct, pipe} from 'effect'
+import {Cause, Clock, Context, Effect, Layer, Option, Struct, pipe} from 'effect'
 
 import {Otlp, OtlpExporter} from 'effect/observability'
 
+import {METRICS_INTERVAL} from '#shared/metrics.ts'
 import {layerTelemetryRedaction} from '#shared/telemetry.ts'
 import type {Runtime} from '#shared/telemetry.ts'
 
@@ -26,7 +27,7 @@ export function layerOtlp(
 			}
 			return Otlp.layerJson({
 				baseUrl: url,
-				metricsExportInterval: Duration.minutes(5),
+				metricsExportInterval: METRICS_INTERVAL,
 				metricsTemporality: 'delta',
 				resource
 			})
