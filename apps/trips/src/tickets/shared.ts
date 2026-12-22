@@ -25,27 +25,10 @@ function nameOf(traveller: Traveller) {
 	return pipe(traveller.name, Option.match({onNone: Array.empty<string>, onSome: wordsOf}), HashSet.fromIterable)
 }
 
-type Mention = {readonly at: number; readonly end: number; readonly gone: boolean; readonly traveller: Traveller}
+// One place a page may name someone, by the words it takes.
+type Mention = {readonly at: number; readonly end: number; readonly traveller: Traveller}
 
-function meets(one: Mention, other: Mention) {
-	return one.at < other.end && other.at < one.end
-}
-
-// One person's places that share no word, taken in the order given.
-function apart(spots: readonly Mention[]) {
-	const [, kept] = Array.mapAccum(spots, Option.none<Mention>(), (last, spot) =>
-		Option.exists(last, one => meets(one, spot)) ? [last, Option.none()] : [Option.some(spot), Option.some(spot)]
-	)
-	return Array.getSomes(kept)
-}
-
-// Whether a longer name takes this place's words, whichever way the page is read.
-// oxlint-disable-next-line @deslop/lint/no-pass-through-name -- inlined, it nests deeper than the callback limit
-function takes(ways: readonly (readonly Mention[])[], spot: Mention) {
-	return Array.every(ways, way => Array.some(way, taken => meets(spot, taken)))
-}
-
-// Who these mentions name, and whether they stand in one order throughout: a buyer printed above the travellers, or two people of one name, leaves it untold.
+// Who these mentions name, and whether they stand in one order throughout: a buyer printed above the travellers, or two people whose names share their words, leaves it untold.
 function orderOf(mentions: readonly Mention[]) {
 	const turns = Array.dedupeAdjacentWith(mentions, (one, other) => one.traveller === other.traveller)
 	const people = pipe(
@@ -64,58 +47,67 @@ function orderOf(mentions: readonly Mention[]) {
 
 type Owned = {readonly code: TicketCode; readonly owner: Option.Option<Traveller>; readonly sure: boolean}
 
-// Whose each of a page's codes is, when it names as many people as it holds codes, in one order; else nobody's, never a guess. `gone` are those who no longer travel on this leg: their codes are nobody's any more, so they never stand in for another's, and a page that also names one of them is not sure.
+// Whose each of a page's codes is, when it names as many people as it holds codes, in one order; else nobody's. `gone` are those who no longer travel on this leg, whose codes must never stand in for another's: whatever may name one of them withholds what is not certain, since the ticket itself still opens.
 function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone: readonly Traveller[]) {
 	const words = wordsOf(codes[0]?.text ?? '')
-	// Every place the page names one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
-	function named(people: readonly Traveller[], options: {readonly gone: boolean}) {
-		return Array.map(people, traveller => {
-			const name = nameOf(traveller)
-			const size = HashSet.size(name)
-			const spots = pipe(
-				words,
-				Array.map((_, at) => ({at, end: at + size, gone: options.gone, traveller}) satisfies Mention),
-				Array.filter(
-					spot =>
-						size > 0 &&
-						pipe(words, Array.drop(spot.at), Array.take(size), HashSet.fromIterable, run => HashSet.isSubset(name, run))
+	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
+	function named(people: readonly Traveller[]) {
+		return pipe(
+			people,
+			Array.flatMap(traveller => {
+				const name = nameOf(traveller)
+				const size = HashSet.size(name)
+				return pipe(
+					words,
+					Array.map((_, at) => ({at, end: at + size, traveller}) satisfies Mention),
+					Array.filter(
+						spot =>
+							size > 0 &&
+							pipe(words, Array.drop(spot.at), Array.take(size), HashSet.fromIterable, run =>
+								HashSet.isSubset(name, run)
+							)
+					)
 				)
-			)
-			return {size, spots, ways: [apart(spots), apart(Array.reverse(spots))]}
-		})
+			}),
+			Array.sortWith(Struct.get('at'), Order.Number)
+		)
 	}
-	const people = [...named(here, {gone: false}), ...named(gone, {gone: true})]
-	// Words that a longer name takes, such as Anna Rossi in Maria Anna Rossi, name nobody else. Neighbouring names can also join into a longer one that is not there, so it takes only the words it holds whether the page is read from its start or its end.
-	const mentions = pipe(
-		people,
-		Array.flatMap(person => {
-			const longer = Array.filter(people, other => other.size > person.size)
-			return Array.filter(person.spots, spot => !Array.some(longer, other => takes(other.ways, spot)))
-		}),
-		Array.sortWith(Struct.get('at'), Order.Number)
+	const mentions = named([...here, ...gone])
+	const everyone = orderOf(mentions).people
+	const riding = named(here)
+	const others = named(gone)
+	const left = Array.isReadonlyArrayNonEmpty(others)
+	// Neighbouring names of one family share a word, which tells nothing wrong; one name inside another does, and so does any word shared with someone gone.
+	const tangled = Array.some(mentions, one =>
+		Array.some(
+			mentions,
+			other =>
+				one.traveller !== other.traveller &&
+				(left ? one.at < other.end && other.at < one.end : other.at <= one.at && one.end <= other.end)
+		)
 	)
-	const everyone = orderOf(mentions)
-	const booked = orderOf(Array.filter(mentions, mention => !mention.gone))
-	const left = booked.people.length < everyone.people.length
 	function told(owners: readonly Traveller[]) {
 		return Array.map(codes, (code, index) => ({code, owner: Array.get(owners, index), sure: !left}) satisfies Owned)
 	}
-	if (everyone.clear && everyone.people.length === codes.length) {
-		return Array.filter(
-			told(everyone.people),
-			entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner))
+	if (!tangled && orderOf(mentions).clear && everyone.length === codes.length) {
+		return Array.filter(told(everyone), entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner)))
+	}
+	if (!left) return told([])
+	// Someone known only from another train often just paid: the page is the travellers' own when it names them last and prints their seats.
+	const order = orderOf(riding)
+	const last = Option.map(Array.last(riding), Struct.get('end'))
+	return !tangled &&
+		order.clear &&
+		order.people.length === codes.length &&
+		Array.every(
+			others,
+			other => other.traveller.status !== 'cancelled' && Option.exists(last, end => other.end < end)
+		) &&
+		Array.every(order.people, traveller =>
+			Option.exists(traveller.seat, seat => Array.contains(words, String.toUpperCase(seat)))
 		)
-	}
-	if (
-		!Array.some(everyone.people, traveller => traveller.status === 'cancelled') &&
-		// Someone else beside a traveller's one code often only paid, unless theirs is the name nearest it.
-		!Option.exists(Array.last(mentions), Struct.get('gone')) &&
-		booked.clear &&
-		booked.people.length === codes.length
-	) {
-		return told(booked.people)
-	}
-	return left ? [] : told([])
+		? told(order.people)
+		: []
 }
 
 // The codes one ticket holds for one leg. A page that prints a train's number belongs to that train; a ticket that tells its trains apart nowhere holds each traveller's one code for the whole trip.

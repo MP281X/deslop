@@ -201,7 +201,7 @@ it('never tells two travellers of one name apart by it', () => {
 	assert.deepStrictEqual(codesOf(together, alone), [])
 })
 
-it('reads a name inside a longer one as the longer one, wherever the page prints it', () => {
+it('tells nobody by a name inside a longer one, or by two that share their words', () => {
 	const [anna, maria] = [seated('Anna Rossi', '14A'), seated('Maria Anna Rossi', '14B')]
 	const both = train('1', '9737', [anna, maria])
 	const each = [
@@ -223,9 +223,14 @@ it('reads a name inside a longer one as the longer one, wherever the page prints
 	const [left, right] = [train('1', '9737', [anna]), train('2', '3522', [maria])]
 	assert.deepStrictEqual(codesOf([{codes: [code('b', 'Maria Anna Rossi')], served: [left]}], left, [right]), [])
 	assert.deepStrictEqual(codesOf([{codes: [code('a', 'Anna Rossi')], served: [right]}], right, [left]), [])
-	assert.deepStrictEqual(seats(codesOf([{codes: [code('b', 'Maria Anna Rossi')], served: [right]}], right, [left])), [
-		['b', '14B']
-	])
+	assert.deepStrictEqual(codesOf([{codes: [code('b', 'Maria Anna Rossi')], served: [right]}], right, [left]), [])
+	// A buyer beside a traveller who cancelled reads as the one still riding.
+	const beside = train('1', '9737', [seated('Anna Maria Rossi', '1A'), seated('Maria Bianchi', '2A', 'cancelled')])
+	const paid = [{codes: [code('a', 'Paid by Rossi Anna / Maria Bianchi seat 2A')], served: [beside]}]
+	assert.deepStrictEqual(codesOf(paid, beside), [])
+	const short = train('1', '9737', [seated('Maria Rossi', '1A')])
+	const list = [{codes: [code('a', 'Passengers Maria Rossi, Anna Maria Rossi / Anna Maria Rossi 2A')], served: [short]}]
+	assert.deepStrictEqual(codesOf(list, short, [train('2', '3522', [seated('Anna Maria Rossi', '2A')])]), [])
 })
 
 function printed(page: string) {
@@ -249,7 +254,7 @@ it('never shows the old code of a traveller who moved to another train as anothe
 	const board = [train('2', '3522', [SAM])]
 	const old = {codes: [code('a', 'Sam Rossi')], served: [left]}
 	const hers = {codes: [code('b', 'Alex Bianchi')], served: [left]}
-	const both = {codes: [code('c', 'Sam Rossi Alex Bianchi')], served: [left]}
+	const both = {codes: [code('c', 'Paid by Sam Rossi / Alex Bianchi 7C')], served: [left]}
 	assert.deepStrictEqual(codesOf([old], left, board), [])
 	assert.deepStrictEqual(seats(codesOf([old, hers], left, board)), [['b', '7C']])
 	assert.deepStrictEqual(seats(codesOf([both, hers], left, board)), [['b', '7C']])
@@ -266,8 +271,12 @@ it('never shows the old code of a traveller who moved to another train as anothe
 		status: 'cancelled'
 	})
 	assert.deepStrictEqual(codesOf([old], train('1', '9737', [nameless, ALEX]), board), [])
-	// Sam may only have paid for it, so alone it is still Alex's.
+	// Sam only paid for it, so alone it is still Alex's; without Alex's seat it may be anyone's.
 	assert.deepStrictEqual(seats(codesOf([both], left, board)), [['c', '7C']])
+	assert.deepStrictEqual(
+		codesOf([{...both, codes: [code('c', 'Passengers Sam Rossi, Alex Bianchi / 7B')]}], left, board),
+		[]
+	)
 	assert.deepStrictEqual(
 		codesOf([{codes: [code('c', 'Paid by Alex Bianchi / Sam Rossi')], served: [left]}], left, board),
 		[]
