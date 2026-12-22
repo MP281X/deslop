@@ -32,3 +32,17 @@ struct WriteHaptic: ViewModifier, Record {
     }
   }
 }
+
+// A list plain and edge to edge, or Apple's inset groups, close together.
+struct PaneList: ViewModifier, Record {
+  @Field var grouped = false
+
+  @ViewBuilder
+  func body(content: Content) -> some View {
+    if grouped {
+      content.listStyle(.insetGrouped).listSectionSpacing(.compact)
+    } else {
+      content.listStyle(.plain)
+    }
+  }
+}

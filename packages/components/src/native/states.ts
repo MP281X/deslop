@@ -93,10 +93,7 @@ export type PlaceholderOptions = {
 	readonly rows?: number | undefined
 }
 
-// A plain list of rows that end on a figure: the default for a column's first read.
-export const PLAIN_PLACEHOLDER: PlaceholderOptions = {figure: true}
-
-function placeholderRow<M>(ui: SwiftUI, index: number, options: PlaceholderOptions = PLAIN_PLACEHOLDER) {
+function placeholderRow<M>(ui: SwiftUI, index: number, options: PlaceholderOptions) {
 	return ui
 		.Stack<M>()
 		.key(`placeholder:${index}`)
@@ -137,7 +134,7 @@ export function loadingView<M>(ui: SwiftUI, options: PlaceholderOptions) {
 	return ui
 		.List<M>()
 		.key('loading')
-		.prop('modifiers', [...listSurface({grouped: options.grouped, meterRows: false, selected: []}), ...PLACEHOLDER])
+		.prop('modifiers', [...listSurface({grouped: options.grouped === true}), ...PLACEHOLDER])
 		.children(
 			options.grouped === true
 				? ui.Section<M>().key('placeholders').children(ui.Slot<M>().prop('name', 'content').children(rows))

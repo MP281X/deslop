@@ -193,18 +193,8 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var position = ReadingPosition()
   // What the rows show: another place starts at its own top.
   @State private var place: String?
-  // The row just tapped, until the screen has opened it.
-  @State private var opening: String?
-  // Counts the taps on the row already open.
-  @State private var again = 0
-  // The row the screen last opened, so a list that comes back on screen opens nothing again.
-  @State private var opened: String?
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
-  @Environment(\.readingPosition) private var outer
-  @Environment(\.paneDrawer) private var drawer
-  @Environment(\.paneShown) private var shown
-  @Environment(\.paneBeside) private var beside
   @Environment(\.horizontalSizeClass) private var width
   @Environment(\.defaultMinListRowHeight) private var rowHeight
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -251,7 +241,7 @@ struct RowListView: ExpoSwiftUI.View {
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
-    if let place, place != feed.place { (outer ?? position).start(animated: false) }
+    if let place, place != feed.place { position.start(animated: false) }
     place = feed.place
     noteRows()
   }
@@ -266,7 +256,7 @@ struct RowListView: ExpoSwiftUI.View {
     let lead: [RowPlaces.Section] = self.lead == nil ? [] : [(id: "", lines: [[]])]
     let shown = blocks.filter { isShown($0.section) }
     let wide = wide
-    (outer ?? position).rows = RowPlaces {
+    position.rows = RowPlaces {
       lead
         + shown.map { block in
           let drawn: [[String]] = Self.drawsRow(block) ? [[]] : []
@@ -314,35 +304,11 @@ struct RowListView: ExpoSwiftUI.View {
     .modifier(ListLook(plain: props.plain, alone: pose == nil))
     .modifier(PageMargins())
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
-    .onChange(of: returns) { (outer ?? position).start(animated: !reduceMotion) }
-    // Inside a split, its column keeps the reading place; alone, the list keeps its own across a fold.
-    .background { if outer == nil { ListPlace(position: position, leads: pose?.across != false) } }
+    .onChange(of: returns) { position.start(animated: !reduceMotion) }
+    .background { ListPlace(position: position, leads: pose?.across != false) }
     .onChange(of: Pose(wide: wide, width: width)) {
-      if outer == nil { position.save() }
+      position.save()
       noteRows()
-    }
-    // The screen opened another row: the portrait drawer closes over the detail beside it, and folded its detail comes over the list.
-    .onChange(of: props.selected, initial: true) { _, selected in
-      guard selected != opened else { return }
-      if opened != nil { drawer?.wrappedValue = .detailOnly }
-      opened = selected
-      // Beside the list a row may be shown before any tap; only one tapped is still open once folded.
-      if selected.isEmpty {
-        // The screen closed what was open, such as for the notes of one of its tags: the folded list shows again.
-        if !beside { shown?.wrappedValue = .sidebar }
-      } else if !beside || selected == opening {
-        shown?.wrappedValue = .detail
-      }
-      opening = nil
-    }
-    // The one already open comes back over the folded list, or from under the drawer.
-    .onChange(of: again) {
-      shown?.wrappedValue = .detail
-      drawer?.wrappedValue = .detailOnly
-    }
-    // Back, folded: nothing is open any more.
-    .onChange(of: shown?.wrappedValue) { before, column in
-      if before == .detail, column == .sidebar, !beside, !props.selected.isEmpty { props.onOpen(["selection": []]) }
     }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }
@@ -409,14 +375,8 @@ struct RowListView: ExpoSwiftUI.View {
     }
   }
 
-  private func open(_ id: String) {
-    // A row that did not change keeps the closure it was first drawn with, so only state may be touched here, never the pose.
-    if id == props.selected { again += 1 } else { opening = id }
-    props.onOpen(["selection": [id]])
-  }
-
   private var send: RowSend {
-    RowSend(open: open, act: { [props] in props.onAct(["row": $0, "act": $1]) })
+    RowSend(open: { [props] in props.onOpen(["selection": [$0]]) }, act: { [props] in props.onAct(["row": $0, "act": $1]) })
   }
 }
 

@@ -1,4 +1,4 @@
-import {Effect, Option, Predicate, Schema} from 'effect'
+import {Effect, Predicate, Schema} from 'effect'
 
 import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-native'
 
@@ -136,8 +136,6 @@ export const Modifier = Schema.TaggedUnion({
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
 	// A screen's list is plain, rows full-bleed between hairlines as Mail and Linear draw them; a sheet's form stays inset grouped.
 	listStyle: {style: Schema.Literals(['insetGrouped', 'plain'])},
-	meterRows: {},
-	meterTrack: {},
 	minimumScaleFactor: {factor: Schema.Finite},
 	monospacedDigit: {},
 	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
@@ -157,12 +155,8 @@ export const Modifier = Schema.TaggedUnion({
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
-	// Deslop's own, on a scrolling page's column: room under its last part so that part's first line reaches the top, and whether the page stands at its first line, where its title may hold it under the whole large title.
-	pageRoom: {atTop: Schema.Boolean},
-	// Deslop's own: the first line of a page's last part, which the page's room is measured from.
-	pageTail: {},
-	// The list's style: plain and without cards, its rows beside the detail losing their lines and the `selected` ones taking a rounded fill, as the web's sidebar; or `grouped`, Apple's inset groups on the black canvas.
-	paneList: {grouped: optional(Schema.Boolean), selected: Schema.Array(Schema.String)},
+	// Deslop's own: a list plain and edge to edge, or `grouped` in Apple's inset groups on the black canvas.
+	paneList: {grouped: Schema.Boolean},
 	pickerStyle: {style: Schema.Literals(['inline', 'segmented'])},
 	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
@@ -172,25 +166,15 @@ export const Modifier = Schema.TaggedUnion({
 	resizable: {},
 	// Turned by `angle` degrees clockwise, such as a disclosure's chevron pointing down while it shows what it holds.
 	rotationEffect: {angle: Schema.Finite},
-	// `selects` is the selection tag the row carries, so the list's selection can fill it.
-	rowAnchor: {key: Schema.String, selects: optional(Schema.String)},
 	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literals(['hard', 'soft'])},
 	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
 	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
 	scrollTargetLayout: {},
-	searchScopes: {
-		// oxlint-disable-next-line @deslop/lint/typed-id -- Swift echoes the id as a searchScope event and the screen decodes its own scope union
-		scopes: Schema.Array(Schema.Struct({id: Schema.String, label: Schema.String})),
-		selected: Schema.String
-	},
-	// The field's text is the id of the shared text object that holds it.
-	searchable: {placement: Schema.Literal('automatic'), prompt: Schema.String, text: Schema.Finite},
 	// A time that no longer holds, struck through beside the one that replaced it.
 	strikethrough: {isActive: Schema.Literal(true), pattern: Schema.Literal('solid')},
 	tabViewStyle: {indexDisplayMode: Schema.Literal('never'), type: Schema.Literal('page')},
 	tag: {tag: Schema.Union([Schema.String, Schema.Finite])},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
-	timelineMark: {first: Schema.Boolean, inset: Schema.Finite, last: Schema.Boolean, stop: Schema.Boolean},
 	tint: {tint: ShapeStyle},
 	// Where a line too long to fit gives way: the middle keeps an identifier's distinct end in view, such as the last part of a service name.
 	truncationMode: {mode: Schema.Literals(['middle', 'tail'])},
@@ -205,23 +189,10 @@ export const SECONDARY = Modifier.cases.foregroundStyle.make({
 	style: Schema.is(Color)(secondary) ? secondary : PlatformColor('secondaryLabel')
 })
 
-export const LIST_SURFACE = [
-	Modifier.cases.paneList.make({selected: []}),
-	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
-] as const
-
-// A list's base surface with the rows it selects, and taller rows where a row draws its meters.
-export function listSurface(options: {
-	readonly grouped?: boolean | undefined
-	readonly meterRows: boolean
-	readonly selected: readonly string[]
-}) {
+// A list's own surface, such as the placeholder of a first read.
+export function listSurface(options: {readonly grouped: boolean}) {
 	return [
-		Modifier.cases.paneList.make({
-			grouped: Option.liftPredicate(true, () => options.grouped === true),
-			selected: options.selected
-		}),
-		LIST_SURFACE[1],
-		...(options.meterRows ? [Modifier.cases.meterRows.make({})] : [])
+		Modifier.cases.paneList.make(options),
+		Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'})
 	]
 }

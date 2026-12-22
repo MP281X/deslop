@@ -54,8 +54,6 @@ struct MirrorChart: View {
   var marked: Int?
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
-  @Environment(\.detailColumn) private var detailColumn
-  @Environment(\.paneBeside) private var beside
   @State private var scrub: Double?
 
   private var slot: Int? {
@@ -223,10 +221,6 @@ struct MirrorChart: View {
       .accessibilityHidden(true)
       .sensoryFeedback(.selection, trigger: slot)
       .onChange(of: slot) { _, slot in
-        // Scrubbing beside the list chooses this detail even before a row was tapped.
-        if beside, slot != nil, detailColumn?.wrappedValue != .detail {
-          detailColumn?.wrappedValue = .detail
-        }
         scrubbing(slot)
       }
       .onChange(of: span) {
