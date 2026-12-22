@@ -48,7 +48,7 @@ function ownedOn(
 	codes: readonly TicketCode[],
 	here: readonly Traveller[],
 	gone: readonly Traveller[],
-	options: {readonly namesOnly: boolean}
+	options: {readonly mixed: boolean; readonly namesOnly: boolean}
 ) {
 	const words = wordsOf(codes[0]?.text ?? '')
 	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
@@ -78,6 +78,7 @@ function ownedOn(
 	const left = Array.isReadonlyArrayNonEmpty(named(gone))
 	// Neighbouring names of one family share a word, which tells nothing wrong; one name inside another does, and so does any word shared with someone gone.
 	const told =
+		!options.mixed &&
 		everyone.clear &&
 		everyone.people.length === codes.length &&
 		!Array.some(mentions, one =>
@@ -89,7 +90,7 @@ function ownedOn(
 			)
 		)
 	const unknown = Array.isReadonlyArrayNonEmpty(words) && Array.isReadonlyArrayEmpty(named(here))
-	if (!told && (left || (options.namesOnly && unknown))) return []
+	if (!told && (left || (options.namesOnly && (unknown || options.mixed)))) return []
 	return pipe(
 		codes,
 		Array.map((code, index) => ({
@@ -127,21 +128,24 @@ export function boardingCodes(
 	const booked = ridersOf(flight)
 	const cancelled = Array.filter(flight.travellers, traveller => traveller.status === 'cancelled')
 	const riders = HashSet.fromIterable(Array.map([...booked, ...cancelled], nameOf))
+	// Someone booked without a name counts too: their old page names nobody.
 	const elsewhere = pipe(
 		board,
 		Array.flatMap(Struct.get('travellers')),
-		Array.filter(traveller => HashSet.size(nameOf(traveller)) > 0 && !HashSet.has(riders, nameOf(traveller)))
+		Array.filter(traveller => !HashSet.has(riders, nameOf(traveller)))
 	)
 	const gone = Array.dedupeWith([...cancelled, ...elsewhere], (one, other) => Equal.equals(nameOf(one), nameOf(other)))
 	// With someone gone, a page that names nobody riding may be theirs under another spelling. One booked without a name has none to print, so their page may stay silent until someone cancels.
 	const nameless = Array.some(booked, traveller => HashSet.size(nameOf(traveller)) === 0)
+	// Beside someone without a name, the one name a page prints may be who paid for theirs.
+	const mixed = flight.travellers.length > 1 && HashSet.some(riders, name => HashSet.size(name) === 0)
 	const namesOnly = Array.isReadonlyArrayNonEmpty(cancelled) || (Array.isReadonlyArrayNonEmpty(elsewhere) && !nameless)
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),
 			Array.groupBy(Struct.get('text')),
 			Record.values,
-			Array.flatMap(page => ownedOn(page, booked, gone, {namesOnly}))
+			Array.flatMap(page => ownedOn(page, booked, gone, {mixed, namesOnly}))
 		)
 	)
 	const all = Array.flatten(own)
