@@ -75,43 +75,67 @@ export function standingOf(
 	}
 }
 
-// How many frames an item must stand still before it is let go, and how many it is held at most.
-const RESTS = 6
-
-// Holds an item where it stood while the page takes a new shape: rows not drawn yet, heights not measured yet and the list's own corrections all move it. `selector` finds it in `within` once drawn, and until then its `standing` says about where it is. Whoever scrolls, presses or types takes over.
+// Holds an item where it stood while the page takes a new shape: rows not drawn yet, heights not measured yet and the list's own corrections all move it. `selector` finds it in `within` once drawn, and until then its `standing` says about where it is. It gives way to `shown`, such as the focused item, only when less than its `part` would show, and only as far as it needs. Whoever scrolls, presses or types takes over; `left` says where the hold left the page.
 export function holdPlace(options: {
 	readonly edge: () => number
+	// How many frames it must stand still before it is let go, and how many it is held at most.
+	readonly frames: {readonly most: number; readonly rest: number}
 	readonly selector: string
+	readonly shown?: () => Option.Option<{
+		readonly after: boolean
+		readonly guess: number
+		readonly part: number
+		readonly selector: string
+	}>
 	readonly standing: Standing
 	readonly within: HTMLElement
 }) {
-	const state = {frame: 0, frames: 0, holding: true, rests: 0}
+	const state = {frame: 0, frames: 0, gave: false, holding: true, left: 0, rests: 0}
 	function stop() {
 		cancelAnimationFrame(state.frame)
 		state.holding = false
 		for (const type of TAKES) removeEventListener(type, stop, {capture: true})
 	}
+	// How far under the edge an item stands, drawn or by about how far down the list it is.
+	function find(selector: string, guess: number) {
+		const list = options.within.getBoundingClientRect()
+		const box = options.within.querySelector(selector)?.getBoundingClientRect()
+		return {
+			drawn: Predicate.isNotUndefined(box),
+			height: box?.height ?? 0,
+			under: (box?.top ?? list.top + guess * list.height) - options.edge()
+		}
+	}
 	function hold() {
 		const scroller = scrollerOf(options.within)
-		const off = Option.match(Option.fromNullishOr(options.within.querySelector(options.selector)), {
-			onNone: () => {
-				const box = options.within.getBoundingClientRect()
-				return box.top + options.standing.guess * box.height - options.edge()
-			},
-			onSome: item => {
-				const box = item.getBoundingClientRect()
-				// One shorter now than what was cut from it still shows.
-				return box.top - options.edge() - Number.max(options.standing.under, 8 - box.height)
-			}
+		const item = find(options.selector, options.standing.guess)
+		// One shorter now than what was cut from it still shows.
+		const back = item.under - (item.drawn ? Number.max(options.standing.under, 8 - item.height) : 0)
+		// How far the page scrolls to show the other one, when bringing the item back would hide it.
+		const giving = Option.flatMap(options.shown?.() ?? Option.none(), shown => {
+			const other = find(shown.selector, shown.guess)
+			const under = other.under - back
+			const pane = scroller.getBoundingClientRect().bottom - options.edge()
+			const shows = Number.min(pane, under + other.height) - Number.max(0, under)
+			// One of the two may be too far off to be drawn. Then the item goes first, until it stands, and the other one stays once it was shown.
+			const isBoth = item.drawn && other.drawn
+			if (isBoth && Number.increment(shows) >= Number.min(pane, other.height) * shown.part) return Option.none()
+			if (!isBoth && !state.gave && Math.abs(back) >= 1) return Option.none()
+			if (!other.drawn) return Option.some(other.under - pane / 2)
+			const room = pane - other.height
+			return Option.some(other.under - (shown.after ? Number.max(0, room) : Number.min(0, room)))
 		})
+		const off = Option.getOrElse(giving, () => back)
 		const before = scroller.scrollTop
 		if (Math.abs(off) >= 1) scroller.scrollTop += off
-		state.rests = scroller.scrollTop === before ? Number.increment(state.rests) : 0
+		state.gave = Option.isSome(giving)
+		state.left = scroller.scrollTop
+		state.rests = state.left === before ? Number.increment(state.rests) : 0
 		state.frames = Number.increment(state.frames)
-		if (state.rests >= RESTS || state.frames >= 45) stop()
+		if (state.rests >= options.frames.rest || state.frames >= options.frames.most) stop()
 		else state.frame = requestAnimationFrame(hold)
 	}
 	for (const type of TAKES) addEventListener(type, stop, {capture: true, passive: true})
 	hold()
-	return {holding: () => state.holding, stop}
+	return {holding: () => state.holding, left: () => state.left, stop}
 }

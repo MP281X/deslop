@@ -429,6 +429,7 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				Option.map(Option.all({top: MutableRef.get(row), within}), found =>
 					holdPlace({
 						edge,
+						frames: {most: 45, rest: 6},
 						selector: `[data-key="${CSS.escape(found.top.key)}"]`,
 						standing: found.top.standing,
 						within: found.within
