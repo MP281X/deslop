@@ -29,6 +29,9 @@ final class PaneSplitProps: UIBaseViewProps {
   var onSection = EventDispatcher()
   var onSignOut = EventDispatcher()
   var onSearchText = EventDispatcher()
+  // What the last delete took away, while Undo can bring it back.
+  @Field var undo = ""
+  var onUndo = EventDispatcher()
   @Field var single = false
   @Field var listWidth: Double = 300
   @Field var compactDetail = false
@@ -46,7 +49,10 @@ final class PaneSplitProps: UIBaseViewProps {
 final class ReadingPosition {
   // The row at the top of what the reader sees, and how far into it the
   // line under the bar falls.
-  typealias Place = (index: IndexPath, fraction: CGFloat)
+  typealias Place = (index: IndexPath, fraction: CGFloat, row: RowPlaces.Row?)
+
+  // Where a list that knows its rows has each one, so a place holds its row when a fold gives a grid more columns or shows other sections.
+  var rows: RowPlaces?
 
   private weak var list: UICollectionView?
   private var top: Place?
@@ -70,10 +76,25 @@ final class ReadingPosition {
     Self.live.add(self)
   }
 
+  // Sends the list to its top, whatever stands first there, so a fold brings back no earlier place.
+  func start(animated: Bool) {
+    top = nil
+    read = nil
+    forgotten += 1
+    // Once the rows it shows now are laid out.
+    DispatchQueue.main.async { [weak self] in
+      guard let list = self?.list else { return }
+      list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
+    }
+  }
+
+  // Counts the jumps to the top, so a restore still on its way gives up.
+  private var forgotten = 0
+
   // Give this split's place to the split that replaces it.
   func handOff() {
     // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
-    let read = read ?? list.flatMap(Self.place(of:))
+    let read = read ?? list.flatMap(place(of:))
     guard let read, !key.isEmpty else { return }
     let shown = Self.live.allObjects.filter { $0 !== self && $0.key == key && $0.list != nil }
     if shown.isEmpty { Self.carried[key] = read }
@@ -97,7 +118,7 @@ final class ReadingPosition {
   // was given, so a display too short to reach it, such as the cover at the
   // end of a list, does not move it on the way back.
   func save() {
-    top = read ?? list.flatMap(Self.place(of:))
+    top = read ?? list.flatMap(place(of:))
   }
 
   // The line under whatever covers the list's top, in the list's own
@@ -117,13 +138,13 @@ final class ReadingPosition {
 
   // Expo builds a List with a ForEach of its own child identities. The id on
   // a nested label is invisible to ScrollViewReader, so use the visible cell.
-  private static func place(of list: UICollectionView) -> Place? {
+  private func place(of list: UICollectionView) -> Place? {
     guard list.contentOffset.y + list.adjustedContentInset.top > 1 else { return nil }
-    let visible = visibleTop(of: list)
+    let visible = Self.visibleTop(of: list)
     guard let index = list.indexPathsForVisibleItems.filter({
       (list.layoutAttributesForItem(at: $0)?.frame.maxY ?? 0) > visible
     }).min(), let frame = list.layoutAttributesForItem(at: index)?.frame, frame.height > 0 else { return nil }
-    return (index, (visible - frame.minY) / frame.height)
+    return (index, (visible - frame.minY) / frame.height, rows?.row(at: index))
   }
 
   // Each column finds its list again now, such as before a tab switch takes it away.
@@ -134,8 +155,7 @@ final class ReadingPosition {
   static let barChanged = Notification.Name("DeslopBarCollapsed")
   private static var collapsed = false
   private static func noteBar() {
-    let now = barCollapsed(below: collapsedBar)
-    guard now != collapsed else { return }
+    guard let now = barCollapsed(below: collapsedBar), now != collapsed else { return }
     collapsed = now
     NotificationCenter.default.post(name: barChanged, object: nil)
   }
@@ -143,20 +163,21 @@ final class ReadingPosition {
   static let collapsedBar: CGFloat = 70
   private static let waitingLimit = 30
 
-  // Whether a list on screen sits under a bar collapsed below `height`, as a
-  // scrolled list's is, so a column about to be pushed over it knows before
-  // its own list exists.
-  static func barCollapsed(below height: CGFloat) -> Bool {
-    live.allObjects.contains { position in
-      guard let list = position.list, list.window != nil else { return false }
+  // Whether the list on screen sits under a bar collapsed below `height`, as a
+  // scrolled list's is, so a column that waits off screen knows it before it
+  // shows; none while no list is on screen, such as between two notes.
+  static func barCollapsed(below height: CGFloat) -> Bool? {
+    let bars = live.allObjects.compactMap { position -> UINavigationBar? in
+      guard let list = position.list, list.window != nil else { return nil }
       var responder: UIResponder? = list
       while let current = responder, !(current is UIViewController) {
         responder = current.next
       }
       guard let bar = (responder as? UIViewController)?.navigationController?.navigationBar,
-        bar.window != nil, !bar.isHidden else { return false }
-      return bar.frame.height < height
+        bar.window != nil, !bar.isHidden else { return nil }
+      return bar
     }
+    return bars.isEmpty ? nil : bars.contains { $0.frame.height < height }
   }
 
   // A list mounted with a tab or a fold can lay out before its rows arrive; a place waiting for them is tried again on its next layouts, a few times at most.
@@ -180,7 +201,7 @@ final class ReadingPosition {
         guard list.isTracking || list.isDecelerating else { return }
         // The reader took the list: a place still waiting for its rows gives way.
         self?.top = nil
-        self?.read = Self.place(of: list)
+        self?.read = self?.place(of: list)
       }
     }
     // Rows arriving grow the list: a place waiting for them lands then.
@@ -198,6 +219,7 @@ final class ReadingPosition {
     self.top = nil
     read = top
     restoring += 1
+    let asked = forgotten
     // Read the new cell sizes and bar after layout. Never interrupt a drag or its momentum.
     DispatchQueue.main.async { [weak self, weak view] in
       defer {
@@ -206,9 +228,9 @@ final class ReadingPosition {
           if restoring == 0 { settled?() }
         }
       }
-      guard let view, let self, self.list === view, !view.isTracking, !view.isDecelerating else { return }
-      guard top.index.section < view.numberOfSections,
-        top.index.item < view.numberOfItems(inSection: top.index.section) else {
+      guard let view, let self, self.list === view, asked == forgotten, !view.isTracking, !view.isDecelerating else { return }
+      let index = top.row.flatMap { self.rows?.index(of: $0) } ?? top.index
+      guard index.section < view.numberOfSections, index.item < view.numberOfItems(inSection: index.section) else {
         // The rows have not arrived yet: wait for them on the list's next layouts.
         if self.top == nil, self.waitingTries < Self.waitingLimit {
           self.waitingTries += 1
@@ -217,9 +239,9 @@ final class ReadingPosition {
         return
       }
       // Resolve estimated heights up to the saved cell before reading its frame.
-      view.scrollToItem(at: top.index, at: .top, animated: false)
+      view.scrollToItem(at: index, at: .top, animated: false)
       view.layoutIfNeeded()
-      guard let frame = view.layoutAttributesForItem(at: top.index)?.frame else { return }
+      guard let frame = view.layoutAttributesForItem(at: index)?.frame else { return }
       let inset = view.adjustedContentInset
       let covered = Self.visibleTop(of: view) - view.contentOffset.y
       let offset = frame.minY + frame.height * top.fraction - covered
@@ -229,13 +251,44 @@ final class ReadingPosition {
   }
 }
 
+// Which rows each line of a list holds, by section: one, or a grid's tiles; none on a line the app drew itself.
+final class RowPlaces {
+  // A row may stand in two sections, such as a note that needs a look and is also found by a search.
+  struct Row {
+    let section: String
+    let id: String
+  }
+
+  typealias Section = (id: String, lines: [[String]])
+
+  // Worked out only once a place is asked for, so a change to thousands of rows costs nothing here.
+  private lazy var sections = read()
+  private let read: () -> [Section]
+
+  init(_ read: @escaping () -> [Section]) { self.read = read }
+
+  func row(at index: IndexPath) -> Row? {
+    guard sections.indices.contains(index.section), sections[index.section].lines.indices.contains(index.item) else { return nil }
+    let section = sections[index.section]
+    return section.lines[index.item].first.map { Row(section: section.id, id: $0) }
+  }
+
+  // Where it stands now: in its own section, else wherever else it is.
+  func index(of row: Row) -> IndexPath? {
+    let found = sections.enumerated().compactMap { at, section in
+      section.lines.firstIndex { $0.contains(row.id) }.map { (own: section.id == row.section, index: IndexPath(item: $0, section: at)) }
+    }
+    return (found.first(where: \.own) ?? found.first)?.index
+  }
+}
+
 extension EnvironmentValues {
   @Entry var detailColumn: Binding<NavigationSplitViewColumn>? = nil
   @Entry var readingPosition: ReadingPosition? = nil
   // Both columns show side by side.
   @Entry var paneBeside = false
-  // Folded, this column is pushed over the list: the detail of a split.
-  @Entry var paneCovers = false
+  // Folded, the detail is pushed over the list, so each column waits off screen while the other shows.
+  @Entry var paneStacked = false
   // The list beside the detail: a sidebar, whose rows have no lines between them and whose selection is its fill.
   @Entry var paneSidebar = false
   // The list draws Apple's inset groups.
@@ -244,6 +297,8 @@ extension EnvironmentValues {
   @Entry var paneSelected: Set<String> = []
   // The open portrait drawer's visibility: the list choosing another row closes it over the detail the row opens.
   @Entry var paneDrawer: Binding<NavigationSplitViewVisibility>? = nil
+  // Which column a folded split shows, for a list whose rows are its own buttons: opening one pushes its detail, Back closes it.
+  @Entry var paneShown: Binding<NavigationSplitViewColumn>? = nil
 }
 
 // A list's style: plain and edge to edge, as the web's rows, or Apple's inset groups on the black canvas. The system's sidebar style draws cards on iPhone, so a plain list beside the detail draws the sidebar's rounded selection itself.
@@ -482,6 +537,10 @@ struct PaneSplitView: ExpoSwiftUI.View {
   // Controls, the bar and Back draw in the text colour: colour belongs to state, and the app's tint marks only the section shown.
   private var tinted: some View {
     split.tint(Color(uiColor: .label))
+      // Clear of the search at the foot.
+      .undoBar(
+        UndoOffer(props.undo), inks: AppInks(accent: accent), foot: props.search ? 68 : 12
+      ) { props.onUndo(["attempt": $0]) }
   }
 
   @ViewBuilder
@@ -702,6 +761,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
     return column(0, position: listPosition)
       // Choosing an item in the portrait drawer closes it over the detail the item opens.
       .environment(\.paneDrawer, portrait ? $visibility : nil)
+      .environment(\.paneShown, props.single ? nil : $preferredColumn)
   }
 
   @ViewBuilder
@@ -711,7 +771,7 @@ struct PaneSplitView: ExpoSwiftUI.View {
       AnyView(view)
         .environment(\.readingPosition, position)
         .environment(\.paneBeside, width == .regular && !props.single)
-        .environment(\.paneCovers, index == 1 && width != .regular && !props.single && !props.compactDetail)
+        .environment(\.paneStacked, width != .regular && !props.single && !props.compactDetail)
         .environment(\.paneSidebar, index == 0 && width == .regular && !props.single)
         // The list beside the detail is narrower than the folded screen.
         .environment(\.paneNarrow, index == 0 && width == .regular && !props.single && !bent)

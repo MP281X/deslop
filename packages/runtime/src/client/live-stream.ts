@@ -25,11 +25,15 @@ import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
 import {RECONNECTING} from '@deslop/components/format'
+import {PaneRead} from '@deslop/components/panes'
 
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
+
+// How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
+const UNREAD_QUESTION = /^(?:Unknown request tag|Expected |Missing key|Unexpected key)/u
 
 // How long a failure's own words may run under “Couldn’t load …”: one short line, the rest cut.
 const CAUSE_LENGTH = 80
@@ -149,6 +153,25 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 export function isDropped(error: unknown) {
 	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+// Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Any other fault, in a handler or on the way, may pass, so it keeps its Retry.
+export function isOutdated(cause: Cause.Cause<unknown>) {
+	return Array.some(cause.reasons, reason => {
+		if (!Cause.isDieReason(reason)) return false
+		if (Predicate.isString(reason.defect)) return Option.isSome(String.match(reason.defect, UNREAD_QUESTION))
+		return Schema.isSchemaError(reason.defect)
+	})
+}
+
+// A pane whose read failed with nothing to show, `why` in the app's words, or one the app is too old to read.
+export function failedPane(
+	cause: Cause.Cause<unknown>,
+	pane: {readonly app: string; readonly noun: string; readonly why: string}
+) {
+	return isOutdated(cause)
+		? PaneRead.Outdated({app: pane.app, noun: pane.noun})
+		: PaneRead.Failed({cause: pane.why, noun: pane.noun})
 }
 
 // Why a read with nothing kept failed, as every pane words it under “Couldn’t load …” beside Retry: Reconnecting… only while a dropped connection opens again, else the first line of the failure's own words, cut to one short line, else the app's service to check.

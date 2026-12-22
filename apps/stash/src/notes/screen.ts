@@ -4,7 +4,6 @@ import type {DateTime} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import type {View} from 'effect/ui'
 
-import {confirmTitle, DELETE} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
@@ -64,9 +63,8 @@ export type Indicator = {readonly label: string; readonly state: State}
 export const READING: Indicator = {label: STATUS.reading, state: 'progress'}
 export const FAILED: Indicator = {label: STATUS.failed, state: 'error'}
 export const READ_AGAIN = 'Read again'
-// The question before a note is deleted, and Read again as VoiceOver and the web's label name it, both by the note's title.
+// What VoiceOver and the web's label name, Read again by the note's title.
 export const NOTE_WORDS = {
-	delete: (title: string) => confirmTitle(DELETE.label, title),
 	// A picture tapped opens the viewer on it, named by what it shows where its alt says.
 	openPicture: (alt: string) => (String.isEmpty(String.trim(alt)) ? 'Open picture' : `Open ${String.trim(alt)}`),
 	// A set of pictures standing together, as `4 pictures`.
@@ -83,8 +81,6 @@ export const MORE = 'More'
 export const ALL = 'All'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
-// What Delete's question says it does, in one sentence, on the web and the iPhone.
-export const DELETE_IMPACT = 'The note, its pictures and its text leave Stash for good.'
 // Why an opened note is not found.
 export const NOTE_GONE = 'It may have been deleted.'
 // What a tag's row does, as VoiceOver and the web's label name it.
@@ -102,16 +98,13 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'ask', 'delete', 'open']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'open']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
-	if (kind === 'ask') return Message.AskDelete({from: 'row', id})
-	// Delete from an open note's own More asks from the note, not from its row.
-	if (kind === 'delete') return Message.AskDelete({from: 'detail', id})
 	if (kind === 'open') return Message.OpenOriginal({id})
 	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
 }

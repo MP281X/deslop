@@ -1,8 +1,9 @@
 import {Array, Option, Predicate, pipe} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import {NEEDS_LOOK, RESULTS, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
 import type {MenuItem} from '@deslop/components/model'
+import {paneProblem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
@@ -45,6 +46,7 @@ export function noNotes(h: WebHost, query: Option.Option<string>) {
 // A search lists the tags the word being typed names, each one press from filtering by it, then the notes it finds.
 function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const loading = Predicate.isTagged(results.read, 'Loading')
+	const problem = paneProblem(results.read)
 	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
 	// Each a press from filtering by it.
 	const tags = Array.map(results.tags, tag => ({
@@ -73,8 +75,10 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 		label: note.title
 	}))
 	return [
-		Predicate.isTagged(results.read, 'Failed') &&
-			Notice(h, {text: `${couldNotLoad(results.read.noun)}: ${results.read.cause}`, tone: 'error'}).key('failed'),
+		...Option.match(problem, {
+			onNone: Array.empty,
+			onSome: found => [Notice(h, {text: `${found.title}: ${found.cause}`, tone: 'error'}).key('failed')]
+		}),
 		!nothing &&
 			List(h, {
 				columns: TRACKS,
@@ -89,7 +93,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 				row: found => found.draw(),
 				rowHeight: ROW_HEIGHT
 			}),
-		!Predicate.isTagged(results.read, 'Failed') &&
+		Option.isNone(problem) &&
 			nothing &&
 			(loading
 				? Empty(h, {busy: true, symbol: NOTES_SECTION.symbol, title: SEARCHING})

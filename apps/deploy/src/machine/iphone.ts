@@ -1,6 +1,6 @@
 import {Number, Array, String, Function, Option, Predicate, pipe} from 'effect'
 
-import {couldNotLoad, READING, percentOf} from '@deslop/components/format'
+import {READING, percentOf} from '@deslop/components/format'
 import {historyTicks} from '@deslop/components/native/mirror'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {list, section, foldRow, statusChip} from '@deslop/components/native/pane'
@@ -9,7 +9,7 @@ import {listMessage, loadingSection} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
 import {LogoTile} from '@deslop/components/native/tile'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {PaneRead, READY, paneProblem} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -125,7 +125,7 @@ function summary(screen: DeployScreen, theme: Theme, entry: DeployScreen['usage'
 }
 
 export function machinePage(screen: DeployScreen, theme: Theme) {
-	const failed = PaneRead.is('Failed')(screen.inventoryRead) ? screen.inventoryRead : undefined
+	const failed = Option.getOrUndefined(paneProblem(screen.inventoryRead))
 	function content() {
 		return list<never>(system, {
 			grouped: true,
@@ -135,9 +135,9 @@ export function machinePage(screen: DeployScreen, theme: Theme) {
 				Predicate.isNotUndefined(failed) &&
 					listMessage<never>(system, {
 						cause: failed.cause,
-						retry: screen.retry,
+						retry: failed.retry ? screen.retry : undefined,
 						symbol: STATE_SYMBOLS.failed,
-						title: couldNotLoad(failed.noun)
+						title: failed.title
 					}),
 				PaneRead.is('Loading')(screen.inventoryRead) && loadingSection<never>(system, 'services'),
 				...Array.flatMap(screen.groups, group => {

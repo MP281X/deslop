@@ -7,9 +7,9 @@ import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
 import type {MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 
-// What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", or bytes, as "20 GB".
+// What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", bytes, as "20 GB", or a `duration` given in milliseconds, as "15 s".
 export type MirrorUnit = typeof MirrorUnit.Type
-export const MirrorUnit = Schema.Literals(['bytes', 'count', 'percent', 'usd'])
+export const MirrorUnit = Schema.Literals(['bytes', 'count', 'duration', 'percent', 'usd'])
 
 export type MirrorOptions = {
 	readonly activity?: boolean
@@ -19,6 +19,8 @@ export type MirrorOptions = {
 	// What VoiceOver names the chart, such as `Tokens`; its value is the slot's readout, which swiping up or down moves as a finger would.
 	readonly label?: string | undefined
 	readonly line?: boolean | undefined
+	// The slot that stays lit while no finger reads another, such as the one whose run is shown.
+	readonly marked?: number | undefined
 	// What a finger dragging across names for each slot, such as its time; the chart itself moves the rule and shows it.
 	readonly readouts: readonly string[]
 	readonly slots: number
@@ -61,6 +63,7 @@ export function MirrorChart<M>(options: MirrorOptions) {
 		.prop('history', options.history ?? false)
 		.prop('verticalGuide', options.verticalGuide ?? true)
 		.prop('line', options.line ?? false)
+		.prop('marked', options.marked ?? -1)
 		.prop('unit', options.unit ?? 'count')
 }
 

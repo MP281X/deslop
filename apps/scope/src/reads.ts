@@ -21,10 +21,17 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
-import {RECONNECTING} from '@deslop/components/format'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {RECONNECTING, updateToRead} from '@deslop/components/format'
+import {LOADING, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
-import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
+import {
+	blockingFailure,
+	failedPane,
+	isDeniedCause,
+	isOutdated,
+	liveAtom,
+	needsSignInCause
+} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
 import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
@@ -64,23 +71,14 @@ export function readProblem(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	if (needsSignInCause(read.cause)) return 'Sign in to continue'
 	if (isDeniedCause(read.cause)) return 'Use an account with access to Scope'
 	if (isSavedRead(read)) return Option.getOrUndefined(savedNotice(read))
-	if (
-		Option.exists(
-			Cause.findErrorOption(read.cause),
-			error =>
-				Schema.is(RpcClientError.RpcClientError)(error) && Schema.is(RpcClientError.RpcClientDefect)(error.reason)
-		)
-	) {
-		return 'Update Scope to read this data'
-	}
-	return RECONNECTING
+	return isOutdated(read.cause) ? updateToRead('Scope') : RECONNECTING
 }
 
 export function paneRead(read: AsyncResult.AsyncResult<unknown, unknown>, noun: string) {
-	if (Option.isSome(blockingFailure(read))) {
-		return PaneRead.Failed({cause: readProblem(read) ?? RECONNECTING, noun})
-	}
-	return AsyncResult.isInitial(read) ? LOADING : READY
+	return Option.match(blockingFailure(read), {
+		onNone: () => (AsyncResult.isInitial(read) ? LOADING : READY),
+		onSome: cause => failedPane(cause, {app: 'Scope', noun, why: readProblem(read) ?? RECONNECTING})
+	})
 }
 
 export function keptNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {

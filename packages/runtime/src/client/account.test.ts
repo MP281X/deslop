@@ -1,6 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Array,
 	Struct,
 	Number,
 	Context,
@@ -562,5 +563,71 @@ it.effect(
 		yield* phone.copy.save(0, 'Alice, page 7')
 		assert.isFalse(MutableHashMap.has(phone.entries, 'copy'))
 		assert.isFalse(MutableHashMap.has(phone.entries, 'epoch'))
+	})
+)
+
+it.effect(
+	'a save already waiting when a read is refused never writes the cleared copy back, and the next answer saves again',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const answers = yield* Queue.unbounded<Account>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				read: Queue.take(answers),
+				recordFirstValue: Option.some(() => Effect.void),
+				snapshot: Option.some(fixture.host)
+			})
+		)
+		const copy = app.lifecycle.snapshot(Schema.String)
+		const kept = Effect.sync(() => MutableHashMap.get(fixture.entries, 'copy'))
+		yield* Queue.offer(answers, github)
+		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+		const generation = app.registry.get(app.lifecycle.credentials)
+		yield* copy.save(generation, 'private')
+		assert.isTrue(Option.isSome(yield* kept))
+
+		const release = yield* Deferred.make<void>()
+		const writing = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(release)), {
+			startImmediately: true
+		})
+		const refusing = yield* Effect.forkChild(app.lifecycle.refuseSnapshot(generation), {startImmediately: true})
+		const saving = yield* Effect.forkChild(copy.save(generation, 'private'), {startImmediately: true})
+		yield* Deferred.succeed(release, undefined)
+		yield* Effect.forEach([writing, refusing, saving], Fiber.join, {concurrency: 1, discard: true})
+		assert.isTrue(Option.isNone(yield* kept))
+
+		app.lifecycle.check()
+		yield* Queue.offer(answers, github)
+		yield* Effect.yieldNow
+		yield* copy.save(generation, 'read again')
+		assert.isTrue(Option.isSome(yield* kept))
+
+		// The same person named again by an answer already waiting, before or after the refusal, does not let the old save through.
+		for (const first of ['answer', 'refusal'] as const) {
+			const held = yield* Deferred.make<void>()
+			const holding = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(held)), {
+				startImmediately: true
+			})
+			const refuse = Effect.forkChild(app.lifecycle.refuseSnapshot(generation), {startImmediately: true})
+			const answer = Effect.gen(function* () {
+				app.lifecycle.check()
+				yield* Queue.offer(answers, github)
+				yield* Effect.forEach(Array.range(1, 10), () => Effect.yieldNow, {concurrency: 1, discard: true})
+			})
+			const early = yield* first === 'answer' ? Effect.andThen(answer, refuse) : Effect.tap(refuse, () => answer)
+			const late = yield* Effect.forkChild(copy.save(generation, 'private'), {startImmediately: true})
+			yield* Deferred.succeed(held, undefined)
+			yield* Effect.forEach([holding, early, late], Fiber.join, {concurrency: 1, discard: true})
+			assert.isTrue(Option.isNone(yield* kept), first)
+			app.lifecycle.check()
+			yield* Queue.offer(answers, github)
+			yield* Effect.forEach(Array.range(1, 10), () => Effect.yieldNow, {concurrency: 1, discard: true})
+			yield* copy.save(generation, `read after ${first}`)
+			assert.isTrue(Option.isSome(yield* kept), first)
+		}
 	})
 )

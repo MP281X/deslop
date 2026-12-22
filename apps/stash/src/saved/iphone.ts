@@ -1,14 +1,15 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Function, Option, Struct, pipe} from 'effect'
 
-import {couldNotLoad, noneFor, noneYetOf} from '@deslop/components/format'
+import {noneFor, noneYetOf} from '@deslop/components/format'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
-import {linkRow, list, section, verdictRow} from '@deslop/components/native/pane'
+import {verdictRow} from '@deslop/components/native/pane'
+import {rowList} from '@deslop/components/native/rows'
 import type {ColumnLayout} from '@deslop/components/native/split'
 import {listMessage, searching} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {shownItem} from '@deslop/components/panes'
+import {PaneRead, paneProblem, shownItem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
@@ -23,48 +24,6 @@ import {ALL, NOTES, TAGS, filterBy} from '#notes/screen.ts'
 
 // How far past the groups' edge the tag rail reaches, the inset groups' margin, so its tags run to the column's edge.
 const RAIL_BLEED = 20
-
-type Results = Option.Option.Value<StashScreen['home']['results']>
-
-// What a search found: the tags the word being typed names, each a tap from filtering by it, then the notes it finds.
-function searched(screen: StashScreen, theme: Theme, results: Results) {
-	return [
-		Array.isReadonlyArrayNonEmpty(results.tags) &&
-			section<never>(
-				system,
-				'tags',
-				TAGS,
-				Array.map(results.tags, tag =>
-					linkRow<never>(
-						system,
-						theme,
-						{id: `tag:${tag}`, label: filterBy(tag), match: screen.matchText, name: `#${tag}`, opens: 'inside'},
-						el => screen.applyTag(el, 'buttonPress', tag)
-					)
-				)
-			),
-		Array.isReadonlyArrayNonEmpty(results.rows) &&
-			section<never>(
-				system,
-				'found',
-				NOTES,
-				Array.map(results.rows, note => noteListRow(screen, theme, note))
-			),
-		Predicate.isTagged(results.read, 'Loading') &&
-			Array.isReadonlyArrayEmpty(results.rows) &&
-			searching<never>(system, theme, SEARCHING),
-		Predicate.isTagged(results.read, 'Failed') &&
-			listMessage<never>(system, {
-				cause: results.read.cause,
-				symbol: STATE_SYMBOLS.failed,
-				title: couldNotLoad(results.read.noun)
-			}),
-		Array.isReadonlyArrayEmpty(results.rows) &&
-			Array.isReadonlyArrayEmpty(results.tags) &&
-			Predicate.isTagged(results.read, 'Ready') &&
-			listMessage<never>(system, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', screen.searchText)})
-	]
-}
 
 // One tag of the rail: a glass capsule, the one shown filled with Stash's tint. A tap narrows the notes to it, or with none shows them all.
 function railChip(
@@ -101,107 +60,159 @@ function railChip(
 	)
 }
 
-// The tags over the notes, the most used first, on one line that scrolls sideways under the thumb: `All`, then each a tap from narrowing the notes to it. It stands on the canvas as the section's header, never a row, so no group's rounded corner clips it: it reaches past the groups' edges to the column's, its tags running off the edge as they scroll, its first tag on the title's edge.
+// The tags over the notes, the most used first, on one line that scrolls sideways under the thumb: `All`, then each a tap from narrowing the notes to it. It stands on the canvas, never a row, so no group's rounded corner clips it: it reaches past the groups' edges to the column's, its tags running off the edge as they scroll, its first tag on the title's edge.
 function tagRail(screen: StashScreen, theme: Theme) {
 	const rail = screen.home.rail
-	if (Array.isReadonlyArrayEmpty(rail.tags)) return undefined
-	return system
-		.Section<never>()
-		.key('rail')
-		.children(
-			system
-				.Slot<never>()
-				.prop('name', 'header')
+	if (Array.isReadonlyArrayEmpty(rail.tags)) return []
+	return [
+		{
+			bare: true,
+			content: system
+				.Scroll<never>()
+				.key('rail')
+				.prop('axes', 'horizontal')
+				.prop('showsIndicators', false)
+				.prop('modifiers', [
+					// Past the group margin on each side.
+					Modifier.cases.padding.make({
+						bottom: Option.some(8),
+						leading: Option.some(-RAIL_BLEED),
+						trailing: Option.some(-RAIL_BLEED)
+					})
+				])
 				.children(
 					system
-						.Scroll<never>()
-						.key('rail')
-						.prop('axes', 'horizontal')
-						.prop('showsIndicators', false)
+						.Stack<never>()
+						.prop('spacing', 8)
 						.prop('modifiers', [
-							// The header's own insets go, so the rail starts on the groups' edge, then reaches the column's past the group margin on each side.
-							Modifier.cases.listRowInsets.make({
-								bottom: Option.some(8),
-								leading: Option.some(0),
-								top: Option.some(0),
-								trailing: Option.some(0)
-							}),
-							Modifier.cases.padding.make({leading: Option.some(-RAIL_BLEED), trailing: Option.some(-RAIL_BLEED)})
+							Modifier.cases.padding.make({leading: Option.some(RAIL_BLEED), trailing: Option.some(RAIL_BLEED)})
 						])
 						.children(
-							system
-								.Stack<never>()
-								.prop('spacing', 8)
-								.prop('modifiers', [
-									Modifier.cases.padding.make({leading: Option.some(RAIL_BLEED), trailing: Option.some(RAIL_BLEED)})
-								])
-								.children(
-									railChip(screen, theme, {
-										chosen: Option.isNone(rail.chosen),
-										label: ALL,
-										spoken: ALL,
-										tag: Option.none()
-									}),
-									...Array.map(rail.tags, choice =>
-										railChip(screen, theme, {
-											chosen: Option.contains(rail.chosen, choice.tag),
-											label: `#${choice.tag}`,
-											spoken: filterBy(choice.tag),
-											tag: Option.some(choice.tag)
-										})
-									)
-								)
+							railChip(screen, theme, {
+								chosen: Option.isNone(rail.chosen),
+								label: ALL,
+								spoken: ALL,
+								tag: Option.none()
+							}),
+							...Array.map(rail.tags, choice =>
+								railChip(screen, theme, {
+									chosen: Option.contains(rail.chosen, choice.tag),
+									label: `#${choice.tag}`,
+									spoken: filterBy(choice.tag),
+									tag: Option.some(choice.tag)
+								})
+							)
 						)
 				),
-			system.Slot<never>().prop('name', 'content')
-		)
+			id: 'rail'
+		}
+	]
 }
 
 // The home's list, folded or beside the open note, on the system's grouped surfaces: the tag rail, what needs a look only while something does, then the shares still on their way and every note newest first; a search of words lists what it found below it. Beside the detail, the note it shows is selected before any tap.
 export function saved(screen: StashScreen, theme: Theme, layout: ColumnLayout) {
+	const home = screen.home
 	const look = [
-		...Array.map(screen.home.look.notes, note => noteListRow(screen, theme, note, {look: true})),
-		...Array.map(screen.home.look.shares, share => unsentRow(screen, theme, share))
+		...Array.map(home.look.notes, note => noteListRow(screen, note, {look: true})),
+		...Array.map(home.look.shares, unsentRow)
 	]
-	const rows = [
-		...Array.map(screen.home.sending, share => unsentRow(screen, theme, share)),
-		...Array.map(screen.home.rows, note => noteListRow(screen, theme, note))
-	]
-	return list<never>(system, {
-		grouped: true,
+	return rowList<never>({
+		accent: APP_TINTS.stash[theme.scheme],
+		choose: screen.rowChoice,
 		key: 'home',
-		rows: [
-			tagRail(screen, theme),
-			!screen.home.verdict.ok &&
-				section<never>(system, 'verdict', '', [
-					verdictRow<never>(system, theme, {
-						expanded: screen.home.lookOpen,
-						toggle: el => screen.toggleLook(el, 'buttonPress'),
-						verdict: screen.home.verdict
-					}),
-					...(screen.home.lookOpen ? look : [])
-				]),
-			...Option.match(screen.home.results, {
+		lost: screen.lostPicture,
+		open: screen.chosen,
+		sections: [
+			...tagRail(screen, theme),
+			...(home.verdict.ok
+				? []
+				: [
+						{
+							content: verdictRow<never>(system, theme, {
+								expanded: home.lookOpen,
+								toggle: el => screen.toggleLook(el, 'buttonPress'),
+								verdict: home.verdict
+							}),
+							id: 'verdict',
+							rows: Array.filter(look, () => home.lookOpen)
+						}
+					]),
+			...Option.match(home.results, {
 				onNone: () => [
 					// None yet only when Stash holds nothing at all: notes that all need a look sit under the verdict.
-					Array.isReadonlyArrayEmpty(screen.home.notes) && Array.isReadonlyArrayEmpty(screen.home.sending)
-						? listMessage<never>(system, {
-								cause: 'Share a link or photo to Stash from any app.',
-								symbol: SECTIONS[0].symbol,
-								title: noneYetOf('notes')
-							})
-						: section<never>(system, 'notes', '', rows)
+					Array.isReadonlyArrayEmpty(home.notes) && Array.isReadonlyArrayEmpty(home.sending)
+						? {
+								content: listMessage<never>(system, {
+									cause: 'Share a link or photo to Stash from any app.',
+									symbol: SECTIONS[0].symbol,
+									title: noneYetOf('notes')
+								}),
+								id: 'none'
+							}
+						: {
+								id: 'notes',
+								rows: [
+									...Array.map(home.sending, unsentRow),
+									...Array.map(home.rows, note => noteListRow(screen, note))
+								]
+							}
 				],
-				onSome: results => searched(screen, theme, results)
+				// The tags the word being typed names, each a tap from filtering by it, then the notes it finds.
+				onSome: results => [
+					{
+						id: 'tags',
+						rows: Array.map(results.tags, tag => ({
+							found: pipe(
+								screen.matchText(`#${tag}`),
+								Array.filter(Struct.get('match')),
+								Array.map(Struct.get('text'))
+							),
+							id: `tag:${tag}`,
+							label: filterBy(tag),
+							title: `#${tag}`
+						})),
+						title: TAGS
+					},
+					{id: 'found', rows: Array.map(results.rows, note => noteListRow(screen, note)), title: NOTES},
+					...Option.match(paneProblem(results.read), {
+						onNone: () => {
+							if (!Array.isReadonlyArrayEmpty(results.rows)) return []
+							if (PaneRead.is('Loading')(results.read)) {
+								return [{content: searching<never>(system, theme, SEARCHING), id: 'searching'}]
+							}
+							if (Array.isReadonlyArrayNonEmpty(results.tags)) return []
+							return [
+								{
+									content: listMessage<never>(system, {
+										symbol: STATE_SYMBOLS.search,
+										title: noneFor('notes', screen.searchText)
+									}),
+									id: 'none'
+								}
+							]
+						},
+						onSome: problem => [
+							{
+								content: listMessage<never>(system, {
+									cause: problem.cause,
+									symbol: STATE_SYMBOLS.failed,
+									title: problem.title
+								}),
+								id: 'failed'
+							}
+						]
+					})
+				]
 			})
 		],
-		selection: {
-			id: shownItem({
+		selected: Option.getOrUndefined(
+			shownItem({
 				beside: layout.beside,
 				chosen: screen.selection.id,
 				opensOn: Option.map(screen.article, shown => noteRowId(shown.note.id))
-			}),
-			select: screen.chosen
-		}
+			})
+		),
+		theme,
+		wants: screen.wantPictures
 	})
 }

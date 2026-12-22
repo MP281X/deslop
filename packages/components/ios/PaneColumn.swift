@@ -58,7 +58,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   @StateObject private var hold = TitleHold()
   @Environment(\.readingPosition) private var position
   @Environment(\.paneBeside) private var beside
-  @Environment(\.paneCovers) private var covers
+  @Environment(\.paneStacked) private var stacked
 
   init(props: PaneColumnProps) {
     self.props = props
@@ -147,7 +147,7 @@ struct PaneColumnView: ExpoSwiftUI.View {
   }
 
   private var displayedLarge: Bool {
-    hold.large(props.large, position: position, covers: covers)
+    hold.large(props.large, position: position, stacked: stacked)
   }
 
   private var ranges: [Item] {
@@ -180,6 +180,7 @@ private final class TitleHold: ObservableObject {
       if list !== oldValue {
         width = list?.bounds.width ?? 0
         observe()
+        watchTop()
         watchPage()
         pin()
         holdPage()
@@ -187,6 +188,7 @@ private final class TitleHold: ObservableObject {
     }
   }
   private var width: CGFloat = 0
+  private var topObservation: NSKeyValueObservation?
   // A page held at its top under its whole title until the reader takes it, recovering the title a few times at most.
   private var pageHeld = false
   private var pageSized = false
@@ -215,24 +217,25 @@ private final class TitleHold: ObservableObject {
     cover()
   }
 
-  private func cover() {
-    guard covers else { return }
+  func cover() {
+    guard stacked else { return }
     let next: Bool
     if let list, list.window != nil {
       // Mid-push the title keeps what it arrived with, and grows in once landed.
       if let coordinator = Self.navigation(of: list)?.transitionCoordinator {
         guard !coverLanding else { return }
         coverLanding = true
-        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+        let queued = coordinator.animate(alongsideTransition: nil) { [weak self] transition in
           self?.coverLanding = false
-          self?.cover()
+          // A swipe back let go early uncovered nothing, so the list still waits.
+          if !transition.isCancelled { self?.cover() }
         }
         if queued { return }
         coverLanding = false
       }
       next = false
     } else {
-      next = ReadingPosition.barCollapsed(below: Self.collapsedBar)
+      next = ReadingPosition.barCollapsed(below: Self.collapsedBar) ?? covered
     }
     guard next != covered else { return }
     covered = next
@@ -263,11 +266,13 @@ private final class TitleHold: ObservableObject {
   weak var position: ReadingPosition?
   private var seen = false
   private(set) var held = false
-  // Folded, the detail is pushed over the list. While it waits off screen
-  // over a list whose bar collapsed, its title is inline: a large title
-  // pushed over a collapsed bar stalls the system's push halfway. Once it
-  // has landed on screen, its title grows in.
-  private var covers = false
+  // Folded, the detail is pushed over the list. While either waits off
+  // screen and the other's bar has collapsed, its title is inline: a large
+  // title pushed over a collapsed bar stalls the system's push halfway, and
+  // one uncovered at its top by Back freezes the app, the system switching
+  // forever between the two heights. Once it has landed on screen, its title
+  // grows in.
+  private var stacked = false
   private var covered = false
   // The placeholder that keeps a collapsed title from centring is left out,
   // so the system's compact title shows.
@@ -278,13 +283,13 @@ private final class TitleHold: ObservableObject {
   private var releaseLanding = false
   private var observation: NSKeyValueObservation?
 
-  func large(_ large: Bool, position: ReadingPosition?, covers: Bool) -> Bool {
-    if covers != self.covers {
-      self.covers = covers
-      if covers {
-        // A detail that starts covering after the list's bar collapsed reads
+  func large(_ large: Bool, position: ReadingPosition?, stacked: Bool) -> Bool {
+    if stacked != self.stacked {
+      self.stacked = stacked
+      if stacked {
+        // A detail that starts to wait after the list's bar collapsed reads
         // it now, before a push in the same turn starts.
-        if list?.window == nil { covered = ReadingPosition.barCollapsed(below: Self.collapsedBar) }
+        if list?.window == nil { covered = ReadingPosition.barCollapsed(below: Self.collapsedBar) ?? false }
         DispatchQueue.main.async { [weak self] in self?.cover() }
       } else {
         // Unfolded beside the list, nothing covers the detail, and its
@@ -339,7 +344,8 @@ private final class TitleHold: ObservableObject {
       for _ in 0..<60 {
         try? await Task.sleep(for: .milliseconds(16))
         guard !Task.isCancelled, let self, self.shown else { return }
-        guard let list = self.list else { continue }
+        // Off screen, the bar is the other column's.
+        guard let list = self.list, list.window != nil else { continue }
         if !(list is UICollectionView) || !atTop && self.position?.placed == true { return }
         if list.isTracking || list.isDecelerating { return }
         // A bar laid out inline before its title turned large can stay
@@ -370,7 +376,7 @@ private final class TitleHold: ObservableObject {
           // A folded detail landed under a bar that would not grow, whether
           // or not the list took the pull: the system's compact title names
           // it rather than none.
-          if self.covers, !self.bare {
+          if self.stacked, !self.bare {
             self.bare = true
             self.objectWillChange.send()
           }
@@ -394,6 +400,27 @@ private final class TitleHold: ObservableObject {
     list.layoutIfNeeded()
   }
 
+  // A list can lay out before the bar over it is there, such as an open note's after a relaunch, and again as its text lands: it then stands exactly the bar's height down, its first line under the bar. One the reader has not moved goes back to its top. A list under a large title is `pin`'s.
+  private func watchTop() {
+    guard let list = list as? UICollectionView else {
+      topObservation = nil
+      return
+    }
+    topObservation = list.observe(\.contentOffset, options: .initial) { [weak self] _, _ in
+      // After the layout that moved it.
+      DispatchQueue.main.async { self?.uncover() }
+    }
+  }
+
+  private func uncover() {
+    guard let list = list as? UICollectionView, !seen, position?.placed != true, !list.isTracking, !list.isDecelerating,
+      let bar = Self.bar(of: list), !bar.isHidden
+    else { return }
+    let top = -list.adjustedContentInset.top
+    guard bar.frame.height > 1, abs(list.contentOffset.y - top - bar.frame.height) <= 1 else { return }
+    list.setContentOffset(CGPoint(x: list.contentOffset.x, y: top), animated: false)
+  }
+
   // The column laid out. A fold moves a page to the other panel without
   // remounting it, and the system lays it out again under a collapsed bar, so
   // a new width holds the page afresh.
@@ -401,6 +428,7 @@ private final class TitleHold: ObservableObject {
     guard let list else { return }
     if list is UICollectionView {
       growBar(of: list)
+      uncover()
       cover()
       return
     }
@@ -579,11 +607,12 @@ private struct ListFinder: UIViewRepresentable {
       hold?.list = list
     }
 
-    // A folded detail popped off screen tries its large title afresh on the next push.
+    // A folded detail popped off screen tries its large title afresh on the next push. One that comes on screen may not lay out again, so its title is asked for here.
     override func didMoveToWindow() {
       super.didMoveToWindow()
       // After the update that removed it.
-      if window == nil { DispatchQueue.main.async { [weak hold] in hold?.left() } }
+      let left = window == nil
+      DispatchQueue.main.async { [weak hold] in left ? hold?.left() : hold?.cover() }
     }
 
     override func layoutSubviews() {
@@ -624,5 +653,45 @@ private extension UIView {
       queue.append(contentsOf: node.subviews)
     }
     return nil
+  }
+}
+
+// Keeps a list's reading place across a fold where no split does.
+struct ListPlace: UIViewRepresentable {
+  let position: ReadingPosition
+
+  final class Probe: UIView {
+    weak var position: ReadingPosition?
+
+    // The nearest list: two may stand side by side on one page.
+    private var list: UICollectionView? {
+      var around = superview
+      while let view = around {
+        if let found = Self.first(in: view) { return found }
+        around = view.superview
+      }
+      return nil
+    }
+
+    private static func first(in view: UIView) -> UICollectionView? {
+      if let list = view as? UICollectionView { return list }
+      return view.subviews.lazy.compactMap(first(in:)).first
+    }
+
+    override func layoutSubviews() {
+      super.layoutSubviews()
+      position?.attach(list)
+    }
+  }
+
+  func makeUIView(context: Context) -> Probe {
+    let view = Probe()
+    view.isUserInteractionEnabled = false
+    return view
+  }
+
+  func updateUIView(_ view: Probe, context: Context) {
+    view.position = position
+    DispatchQueue.main.async { [weak view] in view?.setNeedsLayout() }
   }
 }

@@ -44,8 +44,8 @@ import {
 	valueOf
 } from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
-import {NoteId} from '#notes/contract.ts'
-import type {NoteItem, TagName} from '#notes/contract.ts'
+import {NoteId, TagName} from '#notes/contract.ts'
+import type {NoteItem} from '#notes/contract.ts'
 import {ALREADY_SAVED, READING, libraryRow, lineOf, needsLook} from '#notes/screen.ts'
 import {picturesOf} from '#notes/shared.ts'
 
@@ -54,7 +54,11 @@ export function noteRowId(id: NoteId) {
 	return `note:${id}`
 }
 
+// What a tapped row opens: its note, or for a tag a search named, the notes that carry it.
 export function selected(id: string): Option.Option<Message> {
+	if (String.startsWith(id, 'tag:')) {
+		return Option.map(Schema.decodeOption(TagName)(String.slice(id, 'tag:'.length)), tag => Message.ApplyTag({tag}))
+	}
 	return pipe(
 		Option.liftPredicate(id, String.startsWith('note:')),
 		Option.flatMap(found => Schema.decodeOption(NoteId)(String.slice(found, 'note:'.length))),

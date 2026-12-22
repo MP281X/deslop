@@ -47,10 +47,13 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const copyAllowed = MutableRef.make(true)
 	// The copy an iPhone reopened at launch and the storage epoch it was saved in, until the copy is cleared or the credentials move on.
 	const reopened = MutableRef.make(Option.none<{readonly epoch: string; readonly owner: Account}>())
+	// How often the copy was cleared: a save asked for before a clear holds what was cleared, whoever is confirmed by the time it gets its turn.
+	const clears = MutableRef.make(0)
 	const clearCopy = pipe(
 		snapshots,
 		Option.match({onNone: () => Effect.succeed(true), onSome: cache => cache.clear}),
 		Effect.map(cleared => {
+			MutableRef.increment(clears)
 			MutableRef.set(copiedFrom, Option.none())
 			MutableRef.set(reopened, Option.none())
 			return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
@@ -180,11 +183,13 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					})
 					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})
 				}),
-				save: (expected: number, value: A) =>
-					Effect.ignore(
+				save: Effect.fnUntraced(function* (expected: number, value: A) {
+					const asked = MutableRef.get(clears)
+					yield* Effect.ignore(
 						commit(
 							expected,
 							Effect.gen(function* () {
+								if (MutableRef.get(clears) !== asked) return
 								const account = Option.getOrUndefined(yield* writer)
 								const cache = Option.getOrUndefined(codec)
 								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return
@@ -193,6 +198,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						),
 						{log: 'Warn', message: 'The offline copy could not be saved'}
 					)
+				})
 			}
 		},
 		snapshots,

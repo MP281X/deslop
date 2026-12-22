@@ -22,12 +22,13 @@ struct MirrorTick: Record {
   }
 }
 
-// What a bar's value counts, which names its axis labels and what VoiceOver reads: things, as "20K", or bytes, as "20 GB".
+// What a bar's value counts, which names its axis labels and what VoiceOver reads: things, as "20K", bytes, as "20 GB", or a time given in milliseconds, as "15 s".
 enum MirrorUnit: String, Enumerable {
   case count
   case bytes
   case usd
   case percent
+  case duration
 
   // Every surface writes numbers one way, as the shared format does: "0.015", "1.2K".
   private static let english = Locale(identifier: "en_US")
@@ -38,7 +39,23 @@ enum MirrorUnit: String, Enumerable {
     case .count: value.formatted(.number.locale(Self.english).notation(.compactName).precision(.significantDigits(1...2)))
     case .percent: value.formatted(.number.locale(Self.english).precision(.significantDigits(1...3))) + " %"
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal).locale(Self.english))
+    case .duration: Self.time(value).map { "\($0.value) \($0.unit)" } ?? "<1 ms"
     }
+  }
+
+  // A time in the unit it reads best in, as the shared format's `durationOf`: each bound sits where rounding would reach the next unit. None under half a millisecond.
+  private static func time(_ milliseconds: Double) -> (value: String, unit: String, spoken: String)? {
+    if milliseconds > 0, milliseconds < 0.5 { return nil }
+    let (value, unit, spoken): (Double, String, String) =
+      switch milliseconds {
+      case ..<999.5: (milliseconds.rounded(), "ms", "millisecond")
+      case ..<9950: ((milliseconds / 100).rounded() / 10, "s", "second")
+      case ..<59_500: ((milliseconds / 1000).rounded(), "s", "second")
+      case ..<3_570_000: ((milliseconds / 60_000).rounded(), "min", "minute")
+      default: ((milliseconds / 360_000).rounded() / 10, "h", "hour")
+      }
+    let text = value.formatted(.number.locale(english).precision(.fractionLength(0...1)))
+    return (text, unit, value == 1 ? spoken : "\(spoken)s")
   }
 
   func spoken(_ value: Double) -> String {
@@ -47,6 +64,7 @@ enum MirrorUnit: String, Enumerable {
     case .count: value.formatted(.number.locale(Self.english))
     case .percent: label(value)
     case .bytes: Int64(value.rounded()).formatted(.byteCount(style: .decimal).locale(Self.english))
+    case .duration: Self.time(value).map { "\($0.value) \($0.spoken)" } ?? "under 1 millisecond"
     }
   }
 }
@@ -64,6 +82,8 @@ final class MirrorChartProps: UIBaseViewProps {
   @Field var activity = false
   @Field var line = false
   @Field var unit: MirrorUnit = .count
+  // Below zero, none.
+  @Field var marked: Int = -1
   var onScrub = EventDispatcher()
 }
 
@@ -101,6 +121,7 @@ struct MirrorChartView: ExpoSwiftUI.View {
         label: props.label,
         unit: props.unit,
         line: props.line,
+        marked: props.marked < 0 ? nil : props.marked,
         scrubbing: { slot in props.onScrub(["scrub": slot ?? -1]) }
       )
       .background { if props.history { history } }

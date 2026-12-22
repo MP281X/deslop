@@ -11,15 +11,17 @@ import type {PlaceholderOptions} from './states.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
+import {encodeUndo, undoEvent, undoPressed} from './undo.ts'
 
-import {couldNotLoad, listTitle} from '#src/shared/format.ts'
+import {listTitle} from '#src/shared/format.ts'
 import {Profile, checkedActions} from '#src/shared/model.ts'
 import type {Press, SignedIn, ToolbarOptions} from '#src/shared/model.ts'
-import {PaneRead} from '#src/shared/panes.ts'
+import {PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {pickMenu, rangeMenu} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
+import type {UndoOptions} from '#src/shared/undo.ts'
 
 export type ColumnLayout = {readonly beside: boolean}
 
@@ -95,19 +97,20 @@ function column<M>(
 	pane: ColumnOptions<M>,
 	place: {readonly beside: boolean; readonly extra?: Option.Option<ToolbarOptions> | undefined; readonly retry: Press}
 ) {
-	const content = PaneRead.match(pane.read, {
-		Failed: failed =>
-			unavailable<M>(ui, {
-				cause: failed.cause,
-				retry: place.retry,
-				symbol: STATE_SYMBOLS.failed,
-				title: couldNotLoad(failed.noun)
-			}),
-		Loading: () =>
-			Predicate.isUndefined(pane.waiting)
+	const content = Option.match(paneProblem(pane.read), {
+		onNone: () => {
+			if (PaneRead.is('Ready')(pane.read)) return pane.content({beside: place.beside})
+			return Predicate.isUndefined(pane.waiting)
 				? loadingView<M>(ui, pane.placeholder ?? PLAIN_PLACEHOLDER)
-				: pane.waiting({beside: place.beside}),
-		Ready: () => pane.content({beside: place.beside})
+				: pane.waiting({beside: place.beside})
+		},
+		onSome: problem =>
+			unavailable<M>(ui, {
+				cause: problem.cause,
+				retry: problem.retry ? place.retry : undefined,
+				symbol: STATE_SYMBOLS.failed,
+				title: problem.title
+			})
 	})
 	const toolbar = Option.fromUndefinedOr(pane.toolbar)
 	const extra = place.extra ?? Option.none()
@@ -302,10 +305,12 @@ const split = packageView<{
 	readonly signingOut: boolean
 	readonly signsOut: boolean
 	readonly single: boolean
+	readonly undo: string
 }>('PaneSplitView', {
 	topSearchText: (node, payload: unknown, host) => host.fire(node, 'searchText', payload),
 	topSection: (node, payload: unknown, host) => host.fire(node, 'section', payload),
-	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
+	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
+	topUndo: undoPressed
 })
 
 // What the Swift split is given, each option with its default.
@@ -377,6 +382,8 @@ export function splitPane<M>(
 		readonly search?: BottomSearch | undefined
 		readonly sections: SectionsOptions
 		readonly single?: boolean
+		// What the last delete took away, over the foot of the page while it can come back.
+		readonly undo?: UndoOptions | undefined
 		readonly writes?: Writes | undefined
 	}
 ) {
@@ -418,6 +425,7 @@ export function splitPane<M>(
 				.prop('prompt', props.prompt)
 				.prop('compactDetail', props.compactDetail)
 				.prop('single', props.single)
+				.prop('undo', encodeUndo(options))
 				.prop('listPlace', props.listPlace)
 				.prop('listWidth', props.listWidth)
 				.prop('detailPlace', props.detailPlace)
@@ -435,14 +443,17 @@ export function splitPane<M>(
 						.children(listColumn),
 					ui.Group<M>().key('detail').children(detailColumn)
 				)
-			// The split hears a section chosen in its tab bar, by its id, Sign out, and each edit of the bar's search.
+			// The split hears a section chosen in its tab bar, by its id, Undo, Sign out, and each edit of the bar's search.
 			const sectioned = options.sections.choose(pane, 'section', payload =>
 				Option.map(
 					Schema.decodeUnknownOption(Schema.Struct({section: Schema.NonEmptyString}))(payload),
 					Struct.get('section')
 				)
 			)
-			const chosen = Predicate.isUndefined(options.account) ? sectioned : options.account.press(sectioned, 'signOut')
+			const offered = Predicate.isUndefined(options.undo)
+				? sectioned
+				: options.undo.undo(sectioned, undoEvent(options.undo.attempt))
+			const chosen = Predicate.isUndefined(options.account) ? offered : options.account.press(offered, 'signOut')
 			return ui
 				.Host<M>()
 				.key('pane')

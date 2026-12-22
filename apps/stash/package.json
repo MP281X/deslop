@@ -89,6 +89,8 @@
 			"serverPlist": true,
 			"sharedSwift": {
 				"share": [
+					"@deslop/components/ios/AppInks.swift",
+					"@deslop/components/ios/ShareCard.swift",
 					"ShareStore.swift"
 				]
 			}

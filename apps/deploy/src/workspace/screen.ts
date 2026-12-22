@@ -19,11 +19,11 @@ import {UiSchema} from 'effect/ui'
 
 import {RECONNECTING, agoOf, couldNotLoad, noneOf} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
-import {LOADING, PaneRead, READY, stableOrder} from '@deslop/components/panes'
+import {LOADING, READY, stableOrder} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {sections, sectionOf} from '@deslop/components/sections'
 import type {Section} from '@deslop/components/sections'
-import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
+import {blockingFailure, failedPane, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {scopePath} from '@deslop/runtime/shared/activity'
@@ -365,7 +365,10 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 			: Option.match(listStatus, {
 					onNone: () => LOADING,
 					onSome: message =>
-						PaneRead.Failed({cause: message === LIST_STATUS.failed ? CHECK_SERVICE : message, noun: 'apps'})
+						failedPane(
+							Option.getOrElse(blockingFailure(model.inventory), () => Cause.empty),
+							{app: 'Deploy', noun: 'apps', why: message === LIST_STATUS.failed ? CHECK_SERVICE : message}
+						)
 				}),
 		machine: read.machine,
 		machineTitle: Option.match(read.machine, {

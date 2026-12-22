@@ -294,3 +294,30 @@ export function chooseRow<M>(choice: {readonly back?: M; readonly open: (id: str
 			return Option.getOrUndefined(choice.open(payload.selection[0]))
 		})
 }
+
+// The pictures a native list has on screen and the app has not fetched yet, by the names its marks give them, as the screen's message.
+export function wantPictures<M>(message: (keys: readonly string[]) => NoInfer<M>) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload =>
+			pipe(
+				Schema.decodeUnknownOption(Schema.Struct({keys: Schema.Array(Schema.String)}))(payload),
+				Option.map(asked => message(asked.keys)),
+				Option.getOrUndefined
+			)
+		)
+}
+
+// A picture of a native list that would not load, as the screen's message, if it has one: the row it stands for, and the name it was wanted by, else where it is.
+export function lostPicture<M>(
+	message: (lost: {readonly id: string; readonly picture: string}) => Option.Option<NoInfer<M>>
+) {
+	return (el: View.ContainerBuilder<M>, event: string) =>
+		el.on(event, payload =>
+			pipe(
+				// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own rows
+				Schema.decodeUnknownOption(Schema.Struct({id: Schema.String, picture: Schema.String}))(payload),
+				Option.flatMap(message),
+				Option.getOrUndefined
+			)
+		)
+}

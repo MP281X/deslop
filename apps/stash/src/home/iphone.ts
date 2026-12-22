@@ -57,6 +57,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					sections: {choose: screen.section, items: [], selected: SECTIONS[0].id},
 					// The list fills the window only with no note to open, so a note never stands blank beside it.
 					single: Option.isNone(screen.article) && !screen.articleMissing,
+					undo: Option.getOrUndefined(screen.undo),
 					writes: screen.writes
 				})
 			)

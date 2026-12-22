@@ -1,14 +1,30 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Schedule, Stream, String, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Effect,
+	MutableRef,
+	Number,
+	Option,
+	Ref,
+	Result,
+	Schedule,
+	Schema,
+	Stream,
+	String,
+	pipe
+} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {RpcClientError} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
 import {
 	blockingFailure,
 	foldDeltas,
 	isDeniedCause,
+	isOutdated,
 	keepValueThroughOutages,
 	readCause,
 	reconnectOnDrop
@@ -205,5 +221,30 @@ it('says Reconnecting… only for a dropped connection, else one short line of t
 	assert.strictEqual(long.length, 80)
 	assert.isTrue(String.endsWith(long, '…'))
 	assert.strictEqual(readCause(Cause.fail(failure('')), 'OPM'), 'Check the OPM service.')
-	assert.strictEqual(readCause(Cause.die('boom'), 'OPM'), 'Check the OPM service.')
+	assert.strictEqual(readCause(Cause.die({}), 'OPM'), 'Check the OPM service.')
+})
+
+it('asks for an update only when the server and the app read different contracts, not for a fault that may pass', () => {
+	const unread = Result.getFailure(Schema.decodeUnknownResult(Schema.Struct({title: Schema.String}))({}))
+	const lost = RpcClientError.RpcClientError.make({
+		reason: RpcClientError.RpcClientDefect.make({cause: 'closed', message: 'Unknown socket error'})
+	})
+	assert.isTrue(Option.isSome(unread))
+	for (const cause of [
+		Cause.die('Unknown request tag: notes.list'),
+		Cause.die('Expected string, got undefined\n  at ["id"]'),
+		...Option.toArray(Option.map(unread, Cause.die))
+	]) {
+		assert.isTrue(isOutdated(cause))
+	}
+	for (const cause of [
+		Cause.fail(unavailable),
+		Cause.fail(failure('Broken')),
+		Cause.die(failure('A handler broke')),
+		Cause.die('boom'),
+		Cause.fail(lost),
+		Cause.die(lost)
+	]) {
+		assert.isFalse(isOutdated(cause))
+	}
 })

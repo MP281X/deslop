@@ -56,8 +56,16 @@ class ShareCardController: UIViewController {
   }
 }
 
+// Written out rather than as an `@Entry`, whose macro warns about a closure; replaying that warning from its stored compile results seems to crash Xcode.
+private struct ShareCardResized: EnvironmentKey {
+  static let defaultValue: @MainActor @Sendable (CGFloat) -> Void = { _ in }
+}
+
 extension EnvironmentValues {
-  @Entry fileprivate var shareCardResized: @MainActor (CGFloat) -> Void = { _ in }
+  fileprivate var shareCardResized: @MainActor @Sendable (CGFloat) -> Void {
+    get { self[ShareCardResized.self] }
+    set { self[ShareCardResized.self] = newValue }
+  }
 }
 
 // Where a share stands.
@@ -72,15 +80,14 @@ enum SharePhase: Equatable {
   case failed(String, again: Bool)
 }
 
-// How long the added item stays before the sheet closes by itself.
-private let linger: TimeInterval = 5
-
 // The shared item while it is read, what it became in its place, and one line under both that says where it stands.
 struct ShareCard<Content: View>: View {
   let phase: SharePhase
   // What it says while it reads: `Reading ticket`.
   let reading: String
   let inks: AppInks
+  // How long the added item stays before the sheet closes by itself: longer where what was read needs checking.
+  var linger: TimeInterval = 5
   let undo: () async -> Void
   let again: () async -> Void
   let close: () -> Void
@@ -167,7 +174,7 @@ struct ShareCard<Content: View>: View {
 
   private var status: String {
     switch phase {
-    case .reading(let slow): slow ? "Still reading" : reading
+    case .reading(let slow): slow ? "Still \(reading.prefix(1).lowercased())\(reading.dropFirst())" : reading
     case .added(let what, _): what
     case .undoing: "Undoing"
     case .undone(let kept): kept ?? "Undone"
@@ -196,6 +203,8 @@ struct ShareCard<Content: View>: View {
       actions
     }
     .frame(minHeight: 50)
+    // One piece while the card grows around it, such as for a picture that arrives.
+    .geometryGroup()
   }
 
   private var ink: AnyShapeStyle {
@@ -222,18 +231,16 @@ struct ShareCard<Content: View>: View {
   private var actions: some View {
     HStack(spacing: 8) {
       switch phase {
-      case .reading(let slow):
-        if slow { Button("Close") { leave() } }
-        takeBack
-      case .added:
-        if held || voiceOver { Button("Done") { leave() } }
-        takeBack
+      case .reading(let slow): if slow { Button("Close") { leave() } }
+      case .added: if held || voiceOver { Button("Done") { leave() } }
       case .failed(_, let worth):
         if worth { Button("Try Again") { Task { await again() } } }
         Button("Close") { leave() }
       case .undone(.some): Button("Close") { leave() }
       case .undoing, .undone: EmptyView()
       }
+      // The same button while it reads and once it is added.
+      if takesBack { Button("Undo") { Task { await undo() } } }
     }
     .buttonStyle(.glass)
     .tint(inks.accent)
@@ -242,7 +249,12 @@ struct ShareCard<Content: View>: View {
     .fixedSize()
   }
 
-  private var takeBack: some View { Button("Undo") { Task { await undo() } } }
+  private var takesBack: Bool {
+    switch phase {
+    case .reading, .added: true
+    case .undoing, .undone, .failed: false
+    }
+  }
 }
 
 // The shared item as it was sent, with a line passing down it while it is read.

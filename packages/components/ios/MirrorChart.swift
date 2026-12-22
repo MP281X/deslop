@@ -50,6 +50,8 @@ struct MirrorChart: View {
   let label: String
   let unit: MirrorUnit
   let line: Bool
+  // The slot that stays lit while no finger reads another, such as the one whose run is shown.
+  var marked: Int?
   // The slot under the finger, nil when it lifts.
   let scrubbing: (Int?) -> Void
   @Environment(\.detailColumn) private var detailColumn
@@ -100,9 +102,9 @@ struct MirrorChart: View {
     line ? up.isEmpty : !(up + down).contains { $0.y > 0 }
   }
 
-  // While a finger scrubs, the bars of every other slot fade, so the one it reads stands out.
+  // While a finger scrubs or a slot is marked, the bars of every other slot fade, so that one stands out.
   private func shade(_ bar: MirrorBarValue) -> Double {
-    guard let slot, Int(bar.x) != slot else { return 1 }
+    guard let lit = slot ?? marked, Int(bar.x) != lit else { return 1 }
     return 0.3
   }
 
@@ -199,6 +201,12 @@ struct MirrorChart: View {
         if !readouts.isEmpty {
           GeometryReader { geo in
             Rectangle().fill(.clear).contentShape(Rectangle())
+              // A tap is a finger down on its slot and up again.
+              .onTapGesture { at in
+                guard let x = position(of: at.x, proxy: proxy, geo: geo), slots > 0 else { return }
+                scrubbing(min(slots - 1, max(0, Int(x.rounded()))))
+                scrubbing(nil)
+              }
               .gesture(
                 AcrossPan(
                   moved: { x in scrub = position(of: x, proxy: proxy, geo: geo) },
@@ -234,6 +242,8 @@ struct MirrorChart: View {
           @unknown default: break
           }
         }
+        // Activated on a slot, it is let go there as a finger would.
+        .accessibilityAction { scrub = nil }
         .accessibilityAction(named: Text("Show total")) { scrub = nil }
     }
   }

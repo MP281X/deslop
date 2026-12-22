@@ -4,23 +4,21 @@ import {DELETE, deleteItem} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import type {ToolbarAction} from '@deslop/components/model'
-import {swipeRow} from '@deslop/components/native/commands'
-import {confirmFrom} from '@deslop/components/native/confirmation'
 import {text} from '@deslop/components/native/grouped'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import type {FontWeight, TextStyle} from '@deslop/components/native/modifiers'
-import {chipFlow, list, row, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import {chipFlow, list, rowAction, section, statusChip, tagChip} from '@deslop/components/native/pane'
+import {rowsOf} from '@deslop/components/native/rows'
 import type {ColumnOptions} from '@deslop/components/native/split'
 import {unavailable} from '@deslop/components/native/states'
 import {NO_SEPARATOR, packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {thumbnail} from '@deslop/components/native/tile'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, IPHONE_MARK, iphonePalettes} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
 
-import {DELETE_IMPACT, NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
+import {NOTE_GONE, NOTE_WORDS, READ_AGAIN, MORE, filterBy, openOn, type libraryRow} from './screen.ts'
 import {inlineRuns, markdownBlocks, pictureGroups, runsText} from './shared.ts'
 import type {InlinePicture, MarkdownBlock, MarkdownRun} from './shared.ts'
 
@@ -29,12 +27,6 @@ import {OFFLINE_SUMMARY, noteRowId} from '#saved/screen.ts'
 
 // The height of a picture across the reader.
 const WIDE = 200
-// A row's picture: one square, inside a two-line row's height.
-const THUMBNAIL = 40
-// A source's logo tile at the head of a row's line, the height of its words.
-const LOGO = 18
-// The new mark's size, small enough to stay quiet beside a headline.
-const FRESH = 8
 // What VoiceOver says first of a row the new mark sets apart.
 const NEW = 'New'
 
@@ -61,53 +53,6 @@ const photoViewer = packageView<PhotoViewerEncoded>(
 
 const HIDDEN = Modifier.cases.accessibilityHidden.make({hidden: true})
 const LEADING = Modifier.cases.frame.make({alignment: Option.some('leading'), maxWidth: Option.some(Infinity)})
-
-// A row's new mark: one small dot in Stash's quiet tint while the note is from the last day, the same slot left empty otherwise.
-function freshMark(theme: Theme, options: {readonly fresh: boolean}) {
-	return system
-		.Image<never>()
-		.prop('systemName', 'circle.fill')
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-			Modifier.cases.imageScale.make({scale: 'small'}),
-			Modifier.cases.foregroundStyle.make({style: APP_TINTS.stash[theme.scheme]}),
-			Modifier.cases.frame.make({width: Option.some(FRESH)}),
-			Modifier.cases.opacity.make({value: options.fresh ? 1 : 0}),
-			HIDDEN
-		])
-}
-
-// Where a note is from, at the head of its row's line: the platform's or site's logo on a small tile, dark under a white logo in light mode, or its kind's symbol.
-function sourceLogo(theme: Theme, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
-	const backed = Predicate.hasProperty(note.mark, 'pale') && note.mark.pale && theme.scheme === 'light'
-	return system
-		.Stack<never>()
-		.prop('modifiers', [
-			Modifier.cases.frame.make({height: Option.some(LOGO), width: Option.some(LOGO)}),
-			Modifier.cases.background.make({
-				cornerRadius: Option.some(4),
-				shape: Option.some('roundedRectangle'),
-				style: backed ? iphonePalettes[theme.scheme].ink : iphonePalettes[theme.scheme].tile
-			}),
-			HIDDEN
-		])
-		.children(
-			Predicate.hasProperty(note.mark, 'source')
-				? system.sourceImage<never>(note.mark.source, [
-						Modifier.cases.frame.make({height: Option.some(LOGO - 6), width: Option.some(LOGO - 6)}),
-						HIDDEN
-					])
-				: system
-						.Image<never>()
-						.prop('systemName', note.mark.symbol)
-						.prop('modifiers', [
-							Modifier.cases.font.make({textStyle: Option.some('caption2')}),
-							Modifier.cases.imageScale.make({scale: 'small'}),
-							Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].ink2}),
-							HIDDEN
-						])
-		)
-}
 
 // What stands in a picture's box fills it exactly, whatever its own shape.
 const FILL_FRAME = [
@@ -320,187 +265,140 @@ function failure(screen: StashScreen, theme: Theme, note: ReturnType<typeof libr
 		)
 }
 
-// What trails a note row. In what needs a look, Read again, disabled while the read it started runs or the scheduler will read it again. Elsewhere, the note's picture at one square size, with the tile's colour standing in while it loads so the row never changes height. The file is asked for when the row comes on screen, and a note without a picture gives its headline the width.
-function rowEnd(
-	screen: StashScreen,
-	theme: Theme,
-	note: ReturnType<typeof libraryRow>,
-	options: {readonly look: boolean}
-) {
-	const rereading = Array.contains(screen.rereading, note.id)
+// What a note's row shows beyond the note itself.
+type NoteLook = {
+	readonly canCapture: boolean
+	readonly file: Option.Option<string>
+	readonly found: readonly string[]
+	// Under the verdict, where Read again stands in the row.
+	readonly look: boolean
+	readonly pending: boolean
+	readonly picture: Option.Option<string>
+	readonly rereading: boolean
+}
+
+// A row's source: the platform's or site's logo, or its kind's symbol.
+function sourceMark(mark: ReturnType<typeof libraryRow>['mark']) {
+	return Predicate.hasProperty(mark, 'source')
+		? {kind: 'logo' as const, pale: Predicate.hasProperty(mark, 'pale') && mark.pale, source: mark.source}
+		: {kind: 'symbol' as const, symbol: mark.symbol}
+}
+
+// A note in the list, its row kept until the note or what it shows beside it changes: the new mark while it is from the last day, its headline, its source's logo and where it is from, or its state word first in the error's ink and why, and its picture. In what needs a look, Read again stands in the picture's place, disabled while the read it started runs or the scheduler will read it again. The row opens the note; a swipe or a long press deletes it, the full swipe first, or opens its original.
+const noteData = rowsOf((note: ReturnType<typeof libraryRow>, look: NoteLook) => {
 	const error = note.indicator?.state === 'error'
-	// A failed read the scheduler will try again keeps Read again in place, disabled, as the web row does.
-	if (options.look && (error || rereading || note.status === 'failed') && screen.canCapture) {
-		return rowAction<never>(
-			system,
-			{
-				disabled: Array.contains(screen.waiting, note.id) || rereading || !error,
-				label: READ_AGAIN,
-				spoken: NOTE_WORDS.readAgain(note.title),
-				symbol: 'arrow.clockwise'
-			},
-			el => screen.retryNote(el, 'buttonPress', note.id)
-		)
-	}
-	const frame = Modifier.cases.frame.make({height: Option.some(THUMBNAIL), width: Option.some(THUMBNAIL)})
-	const place = system
-		.Stack<never>()
-		.prop('modifiers', [
-			frame,
-			Modifier.cases.background.make({
-				cornerRadius: Option.some(IPHONE_MARK.radius),
-				shape: Option.some('roundedRectangle'),
-				style: iphonePalettes[theme.scheme].tile
-			}),
-			HIDDEN
-		])
-	return Option.getOrUndefined(
-		Option.map(screen.picture(note), found =>
-			Option.match(screen.thumbnail(found), {
-				onNone: () =>
-					screen.loadPicture(
-						system
-							.Stack<never>()
-							.key(`wait:${found}`)
-							.prop('modifiers', [Modifier.cases.onAppear.make({})])
-							.children(place),
-						'globalEvent',
-						found
-					),
-				onSome: file =>
-					system
-						.Overlay<never>()
-						.key(found)
-						.children(
-							place,
-							screen.pictureFailed(
-								thumbnail<never>(system, file, {height: THUMBNAIL, radius: IPHONE_MARK.radius, width: THUMBNAIL}),
-								'error',
-								found
-							)
-						)
-			})
-		)
-	)
-}
-
-// A note row's line under its headline: its source's logo, then its state word in the state's ink and why, or where it is from and when it was saved, as `lena.makes · 2 h`, so its picture alone trails the row.
-function sourceLine(theme: Theme, note: ReturnType<typeof libraryRow>) {
-	const error = note.indicator?.state === 'error'
-	const state = String.isEmpty(note.state) ? note.detail : note.state
-	const detail = pipe(
-		[String.isEmpty(note.state) ? '' : note.detail, String.isEmpty(note.state) ? note.figure : ''],
-		Array.filter(String.isNonEmpty),
-		Array.map(part => ` · ${part}`),
-		Array.join('')
-	)
-	return system
-		.Stack<never>()
-		.prop('spacing', 6)
-		.children(
-			sourceLogo(theme, note),
-			system
-				.Text<never>()
-				.key(`${note.indicator?.state ?? 'quiet'}:${state}:${detail}`)
-				.prop('modifiers', [
-					Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-					Modifier.cases.lineLimit.make({limit: 1})
-				])
-				.children(
-					system
-						.Text<never>()
-						.prop('text', state)
-						.prop('modifiers', [
-							error ? Modifier.cases.foregroundStyle.make({style: iphonePalettes[theme.scheme].error}) : SECONDARY
-						]),
-					String.isNonEmpty(detail) && system.Text<never>().prop('text', detail).prop('modifiers', [SECONDARY])
-				)
-		)
-}
-
-// A share Stash has not taken: its state word in the error ink and why after it, sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way reads `Sending` and has no Delete, since iOS may still deliver it.
-export function unsentRow(screen: StashScreen, theme: Theme, share: ReturnType<typeof shareRow>) {
-	const key = `share:${share.id}`
-	const mark = freshMark(theme, {fresh: false})
-	if (share.sending) {
-		return row<never>(system, theme, {id: key, mark, name: share.title, role: 'fact', subtitle: share.line})
-	}
-	return swipeRow<never>(system, {
-		actions: [deleteItem(`discard:${share.id}`, {disabled: false})],
-		choose: screen.rowChoice,
-		content: row<never>(system, theme, {
-			id: key,
-			mark,
-			name: share.title,
-			role: 'fact',
-			subtitle: share.line,
-			subtitleColor: iphonePalettes[theme.scheme].error
-		}),
-		id: key
-	})
-}
-
-// A note in the list as a digest sets it, one height whatever its state: the new mark while it is from the last day and its source's logo, its headline, where it is from with its state word first in the state's ink, its picture at one square size and when it was saved trailing. In what needs a look, Read again stands in that place, and stays there, disabled, while the read it started runs. The row opens the note; a swipe or a long press deletes it, the full swipe first, or opens its original.
-export function noteListRow(
-	screen: StashScreen,
-	theme: Theme,
-	note: ReturnType<typeof libraryRow>,
-	options: {readonly look?: boolean} = {}
-) {
-	const key = noteRowId(note.id)
-	const pending = Array.contains(screen.waiting, note.id)
-	// Read again stays out of the swipe where the row already shows it.
-	const retry =
-		note.indicator?.state === 'error' && options.look !== true
-			? [
-					Control.cases.Command.make({
-						id: `retry:${note.id}`,
-						label: READ_AGAIN,
-						symbol: Option.some('arrow.clockwise')
-					})
-				]
-			: []
-	const original = Option.match(note.link, {
-		onNone: () => [],
-		onSome: () => [
-			Control.cases.Command.make({
-				id: `open:${note.id}`,
-				label: openOn(note.mark.label),
-				symbol: Option.some('arrow.up.right')
-			})
-		]
-	})
-	const content = row<never>(system, theme, {
-		action: rowEnd(screen, theme, note, {look: options.look === true}),
-		figures: sourceLine(theme, note),
-		id: key,
+	const again = {id: `retry:${note.id}`, label: READ_AGAIN, symbol: 'arrow.clockwise' as const}
+	const inRow = look.look && look.canCapture && (error || look.rereading || note.status === 'failed')
+	const stated = String.isNonEmpty(note.state)
+	const rest = stated ? note.detail : note.figure
+	return {
+		acts: [
+			...(look.canCapture
+				? [
+						{
+							destructive: true,
+							id: `remove:${note.id}`,
+							label: DELETE.label,
+							place: 'swipe' as const,
+							symbol: DELETE.symbol
+						}
+					]
+				: []),
+			...(Option.isSome(note.link)
+				? [
+						{
+							id: `open:${note.id}`,
+							label: openOn(note.mark.label),
+							place: 'swipe' as const,
+							symbol: 'arrow.up.right' as const
+						}
+					]
+				: []),
+			...(look.canCapture && error && !look.look ? [{...again, place: 'swipe' as const}] : []),
+			...(inRow
+				? [
+						{
+							...again,
+							disabled: look.pending || look.rereading || !error,
+							place: 'button' as const,
+							spoken: NOTE_WORDS.readAgain(note.title)
+						}
+					]
+				: [])
+		],
+		// The tile's colour stands in the picture's place until its file is here, so the row never changes height.
+		end: inRow
+			? undefined
+			: Option.getOrUndefined(
+					Option.map(look.picture, wants => ({
+						kind: 'picture' as const,
+						source: Option.getOrUndefined(look.file),
+						wants
+					}))
+				),
+		found: look.found,
+		fresh: note.fresh,
+		id: noteRowId(note.id),
 		label: pipe(
 			[note.fresh ? NEW : '', note.title, note.line, note.figure],
 			Array.filter(String.isNonEmpty),
 			Array.join(', ')
 		),
-		// The new mark in a slot every row keeps, so the headlines start on one edge, as Mail marks what is unread.
-		mark: freshMark(theme, {fresh: note.fresh}),
-		match: Option.isSome(screen.home.results) ? screen.matchText : undefined,
-		name: note.title,
-		nameLines: 2,
-		pending
+		line: stated ? note.state : note.detail,
+		lineMark: sourceMark(note.mark),
+		lineTone: error ? 'error' : undefined,
+		lines: 2,
+		pending: look.pending,
+		rest: String.isEmpty(rest) ? undefined : ` · ${rest}`,
+		title: note.title
+	}
+})
+
+export function noteListRow(
+	screen: StashScreen,
+	note: ReturnType<typeof libraryRow>,
+	options: {readonly look?: boolean} = {}
+) {
+	const picture = screen.picture(note)
+	return noteData(note, {
+		canCapture: screen.canCapture,
+		file: Option.flatMap(picture, screen.thumbnail),
+		found: Option.isSome(screen.home.results)
+			? pipe(
+					screen.matchText(`${note.title} ${note.line}`),
+					Array.filter(Struct.get('match')),
+					Array.map(Struct.get('text')),
+					Array.dedupe
+				)
+			: [],
+		look: options.look === true,
+		pending: Array.contains(screen.waiting, note.id),
+		picture,
+		rereading: Array.contains(screen.rereading, note.id)
 	})
-	return swipeRow<never>(system, {
-		actions: screen.canCapture ? [deleteItem(`ask:${note.id}`, {disabled: false}), ...original, ...retry] : original,
-		choose: screen.rowChoice,
-		confirmation: {
-			action: DELETE.label,
-			asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'row',
-			confirm: (el, event) => screen.confirmDelete(el, event, note.id),
-			dismiss: screen.dismissDelete,
-			symbol: DELETE.symbol,
-			title: NOTE_WORDS.delete(note.title)
-		},
-		content,
-		id: key,
-		pending
-	})
+}
+
+// A share Stash has not taken: its state word in the error ink and why after it, sent again by itself, and Delete under a swipe or a long press. One whose first upload is under way reads `Sending` and has no Delete, since iOS may still deliver it.
+export function unsentRow(share: ReturnType<typeof shareRow>) {
+	return {
+		acts: share.sending
+			? []
+			: [
+					{
+						destructive: true,
+						id: `discard:${share.id}`,
+						label: DELETE.label,
+						place: 'swipe' as const,
+						symbol: DELETE.symbol
+					}
+				],
+		fresh: false,
+		id: `share:${share.id}`,
+		line: share.line,
+		lineTone: share.sending ? undefined : ('error' as const),
+		still: true,
+		title: share.title
+	}
 }
 
 function articleLine(
@@ -691,20 +589,8 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 						})
 					]
 				: []
-			const remove = screen.canCapture ? [deleteItem(`delete:${note.id}`, {disabled: pending})] : []
-			// Delete asks from the headline it names, as the system's dialog grows out of what asked.
-			const asked = screen.canCapture
-				? confirmFrom<never>(system, head, {
-						action: DELETE.label,
-						asked: Option.contains(screen.deleting, note.id) && screen.deletingFrom === 'detail',
-						confirm: (el, event) => screen.confirmDelete(el, event, note.id),
-						dismiss: screen.dismissDelete,
-						message: DELETE_IMPACT,
-						symbol: DELETE.symbol,
-						title: NOTE_WORDS.delete(note.title)
-					})
-				: head
-			const lead = section<never>(system, 'article', '', [asked, failure(screen, theme, note)])
+			const remove = screen.canCapture ? [deleteItem(`remove:${note.id}`, {disabled: pending})] : []
+			const lead = section<never>(system, 'article', '', [head, failure(screen, theme, note)])
 			return {
 				content: () =>
 					list<never>(system, {key: `article:${note.id}`, rows: [lead, section<never>(system, 'body', '', body)]}),
@@ -712,7 +598,7 @@ export function article(screen: StashScreen, theme: Theme): ColumnOptions<never>
 				read: screen.articleRead,
 				// The bar carries only Back and the note's actions; its headline leads its text, whole.
 				title: '',
-				// More at the rail's end holds Open on its site, then Delete, which asks from the headline: the system's own overflow, so the rail shows its symbol in every pose. A lone action stands in the bar itself, since a menu of one is one tap too many.
+				// More at the rail's end holds Open on its site, then Delete: the system's own overflow, so the rail shows its symbol in every pose. A lone action stands in the bar itself, since a menu of one is one tap too many.
 				toolbar: {
 					actions: Array.match([...original, ...remove], {
 						onEmpty: Array.empty<ToolbarAction>,

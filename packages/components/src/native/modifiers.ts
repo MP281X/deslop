@@ -112,6 +112,7 @@ export const Modifier = Schema.TaggedUnion({
 	// A child of a scrolling page that its position names, such as `experience`.
 	// oxlint-disable-next-line @deslop/lint/typed-id -- Swift names the part by this id and each page decodes its own part union
 	id: {id: Schema.String},
+	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {edges: optional(Edges)},
 	imageScale: {scale: Schema.Literals(['small', 'medium', 'large'])},
 	keyboardDismiss: {},

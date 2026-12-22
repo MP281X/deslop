@@ -1,7 +1,6 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {couldNotLoad} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {READY, paneProblem} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
@@ -31,16 +30,16 @@ export function rangeSwitch(h: WebHost, screen: DeployScreen) {
 }
 
 export function machinePage(h: WebHost, screen: DeployScreen) {
-	const failed = PaneRead.is('Failed')(screen.inventoryRead) ? screen.inventoryRead : undefined
+	const failed = Option.getOrUndefined(paneProblem(screen.inventoryRead))
 	return {
 		content: () => [
 			hostStrip(h, screen),
 			Predicate.isNotUndefined(failed)
 				? Empty(h, {
-						actions: [screen.retry(Button(h), 'click').children('Retry')],
+						actions: Array.filter([screen.retry(Button(h), 'click').children('Retry')], () => failed.retry),
 						cause: failed.cause,
 						symbol: STATE_SYMBOLS.failed,
-						title: couldNotLoad(failed.noun),
+						title: failed.title,
 						tone: 'error'
 					})
 				: Table(h, {

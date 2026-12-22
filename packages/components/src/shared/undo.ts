@@ -8,8 +8,8 @@ export const UNDO_SHOWN = Duration.seconds(8)
 // How long the item opened in a deleted one's place is on screen before Delete acts on it, however fast it loaded: a double press takes one item, never two.
 export const OPEN_SETTLES = Duration.millis(500)
 
-// The one Undo a screen offers, on both platforms: what was deleted, such as `Deleted “Milano to Udine”`, and the press that brings it back.
-export type UndoOptions = {readonly text: string; readonly undo: Press}
+// The one Undo a screen offers, on both platforms: which delete it takes back, what that deleted, such as `Deleted “Milano to Udine”`, and the press that brings it back.
+export type UndoOptions = {readonly attempt: number; readonly text: string; readonly undo: Press}
 
 export type DeletedRow = {readonly id: string}
 
@@ -198,19 +198,23 @@ export function isDeleting(state: Deletions<DeletedRow>) {
 	return Array.some(state.items, item => item.stage === 'restoring' || (item.stage === 'deleting' && !item.missing))
 }
 
-// Undo, at the tap: the row is back at once, `opens` when it was the open one. The screen asks the server for it once its delete has ended, whatever that answers, since the server may run two requests in any order; from here the delete's own answer says nothing.
-export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>) {
-	return Option.map(offeredUndo(state), item => ({
-		attempt: item.attempt,
-		deletions: {
-			...state,
-			items: staged(state, item.attempt, 'restoring'),
-			offered: Option.none(),
-			settling: item.open ? Option.none() : state.settling
-		} satisfies Deletions<Row>,
-		opens: Option.liftPredicate(item.row, () => item.open),
-		row: item.row
-	}))
+// Undo, at the tap, of the delete whose offer was pressed: none once another has taken its place, so a press never brings back what it did not name. The row is back at once, `opens` when it was the open one. The screen asks the server for it once its delete has ended, whatever that answers, since the server may run two requests in any order; from here the delete's own answer says nothing.
+export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
+	return pipe(
+		offeredUndo(state),
+		Option.filter(item => item.attempt === attempt),
+		Option.map(item => ({
+			attempt: item.attempt,
+			deletions: {
+				...state,
+				items: staged(state, item.attempt, 'restoring'),
+				offered: Option.none(),
+				settling: item.open ? Option.none() : state.settling
+			} satisfies Deletions<Row>,
+			opens: Option.liftPredicate(item.row, () => item.open),
+			row: item.row
+		}))
+	)
 }
 
 // The server answered a delete, or never did. One that failed puts the row back where it was; one unsure keeps it away while Undo is offered, then the list decides. `failed` says whether to tell why: not once the list shows it landed, nor after an Undo.

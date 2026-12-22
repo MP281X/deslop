@@ -15,11 +15,11 @@ import type {BonesOptions} from './place.ts'
 import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
 
-import {couldNotLoad, countFormat} from '#src/shared/format.ts'
+import {countFormat} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn, SymbolName} from '#src/shared/model.ts'
-import {LOADING, PaneRead} from '#src/shared/panes.ts'
+import {LOADING, PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {NO_LINE, STATE_SYMBOLS} from '#src/shared/sections.ts'
 import type {Section, SectionLine} from '#src/shared/sections.ts'
 
@@ -426,26 +426,27 @@ function column<M>(
 	const heading = String.isEmpty(pane.title) || place.headless ? undefined : `ui-title-${place.name}`
 	const body = h.div.key(place.contentKey).class('ui-pane-body').attr('data-scroll', '')
 	const scroller = Predicate.isUndefined(place.listKey) ? body : body.onMount(ListPlace({key: place.listKey}))
-	const paneBody = PaneRead.match(pane.read, {
-		Failed: failed =>
+	const paneBody = Option.match(paneProblem(pane.read), {
+		onNone: () => {
+			if (PaneRead.is('Ready')(pane.read)) return scroller.children(pane.content())
+			return Predicate.isUndefined(pane.waiting)
+				? loadingPane(h, pane.bones ?? TABLE_BONES)
+				: scroller.children(pane.waiting())
+		},
+		onSome: problem =>
 			h.div
 				.key('problem')
 				.class('ui-pane-body')
 				.attr('data-recovery', '')
 				.children(
 					Empty(h, {
-						actions: [place.retry(Button(h), 'click').children('Retry')],
-						cause: failed.cause,
+						actions: problem.retry ? [place.retry(Button(h), 'click').children('Retry')] : [],
+						cause: problem.cause,
 						symbol: STATE_SYMBOLS.failed,
-						title: couldNotLoad(failed.noun),
+						title: problem.title,
 						tone: 'error'
 					})
-				),
-		Loading: () =>
-			Predicate.isUndefined(pane.waiting)
-				? loadingPane(h, pane.bones ?? TABLE_BONES)
-				: scroller.children(pane.waiting()),
-		Ready: () => scroller.children(pane.content())
+				)
 	})
 	return h.section
 		.key(place.name)
