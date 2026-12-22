@@ -11,6 +11,7 @@ import {
 	figureText as textOf,
 	STATUS
 } from '@deslop/components/format'
+import type {AppName} from '@deslop/runtime/shared/activity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {ScopeScreen} from '#app'
@@ -22,7 +23,6 @@ import type {MetricDetail, MetricFigure, MetricKind, MetricList, MetricSummary} 
 import {appTitle} from '#activity/shared.ts'
 import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
-import type {AppName} from '#telemetry/contract.ts'
 
 // The units of time a sender may report in, by their OpenTelemetry names, in milliseconds.
 const TIME_UNITS: Readonly<Record<string, number>> = {

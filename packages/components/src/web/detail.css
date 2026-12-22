@@ -17,7 +17,7 @@
 	gap: 12px;
 }
 
-.ui-block[data-stack] > .ui-block-label {
+:is(.ui-block[data-stack], .ui-stack) > .ui-block-label {
 	margin: 0;
 }
 
@@ -269,4 +269,59 @@
 
 .ui-block:not([data-flush]) > .ui-preview > img {
 	max-height: 320px;
+}
+
+/* Two columns once the pane holds both: the item, then what goes with it, parted by a hairline as tall as the longer one. */
+.ui-columns {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	gap: 24px;
+}
+
+.ui-columns > :empty {
+	display: none;
+}
+
+/* Beside an item read whole, such as a note, the side takes the same margins, and its pictures stand together, two across, one alone at its own shape. */
+.ui-columns:has(> div > .ui-article) {
+	gap: 0;
+	min-height: 100%;
+	align-content: start;
+}
+
+.ui-columns:has(> div > .ui-article) > aside:not(:empty) {
+	display: grid;
+	align-content: start;
+	gap: 8px;
+	min-width: 0;
+	padding: 0 var(--gutter) 32px;
+}
+
+.ui-columns > aside > .ui-photo-open > .ui-picture {
+	width: 100%;
+	height: auto;
+	max-height: none;
+}
+
+.ui-columns > aside .ui-photo-grid {
+	gap: 8px;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@container pane (width >= 900px) {
+	.ui-columns:has(> aside:not(:empty)) {
+		grid-template-columns: minmax(0, 1fr) 320px;
+	}
+	.ui-columns > aside {
+		padding-inline-start: 24px;
+		border-inline-start: 1px solid var(--line);
+	}
+	/* The words end where they are easiest to read and the side stands right after them, its rule down the whole pane. */
+	.ui-columns:has(> div > .ui-article):has(> aside:not(:empty)) {
+		grid-template-columns: minmax(0, calc(72ch + 2 * (32px + 24px))) minmax(320px, 380px);
+		align-content: stretch;
+	}
+	.ui-columns:has(> div > .ui-article) > aside:not(:empty) {
+		padding: var(--gutter) var(--gutter) 32px;
+	}
 }

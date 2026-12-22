@@ -21,6 +21,7 @@ import {
 import type {Statement} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DateTimeUtcFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
@@ -30,7 +31,7 @@ import type {MetricQuery} from './contract.ts'
 import {MetricDetail, MetricList, StoredMetric, StoredMetricPoint} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
-import {AppName, ServiceName, StoredResource, TelemetryError, ourService} from '#telemetry/contract.ts'
+import {ServiceName, StoredResource, ourService} from '#telemetry/contract.ts'
 import type {ReadFailure} from '#telemetry/diagnostics.ts'
 import {paceOf, sharedTail, slotWake} from '#telemetry/live.ts'
 import {readablePoint} from '#telemetry/numbers.ts'

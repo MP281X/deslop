@@ -7,6 +7,8 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {ExternalLink} from './detail.ts'
+import {Hover} from './hover.ts'
+import type {HoverOptions} from './hover.ts'
 import {Icon} from './icon.ts'
 import {watch} from './layout.ts'
 
@@ -79,13 +81,13 @@ export type BarsOptions = {
 	readonly height: `${number}px` | `clamp(${number}px, ${number}dvh, ${number}px)`
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
+	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, also while a slider lies over the bars.
+	readonly hover?: HoverOptions | undefined
 	readonly label: string
 	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
-	// What each slot reads, such as 14:00 · 3 allowed, 1 denied, shown over its bar on hover when the chart is a picture.
-	readonly readouts?: readonly string[]
 	readonly slots: number
 	// A summary keeps the full chart scale and omits the axes.
 	readonly summary?: boolean
@@ -102,19 +104,23 @@ function chartSlider<M>(
 	moment: NonNullable<BarsOptions['moment']>
 ) {
 	const held = options.held === true
-	return h.input
-		.key('scrub')
-		.class('ui-bars-scrub')
-		.attrs({
-			'aria-disabled': held ? 'true' : undefined,
-			'aria-label': options.label,
-			'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
-			max: String.String(Number.decrement(options.slots)),
-			min: '0',
-			step: '1',
-			type: 'range'
-		})
-		.value(String.String(moment.index))
+	return (
+		h.input
+			.key('scrub')
+			.class('ui-bars-scrub')
+			.attrs({
+				'aria-disabled': held ? 'true' : undefined,
+				'aria-label': options.label,
+				'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
+				max: String.String(Number.decrement(options.slots)),
+				min: '0',
+				step: '1',
+				type: 'range'
+			})
+			// Its thumb is a slot wide, so a press lands on the slot under it.
+			.style({'--slots': String.String(options.slots)})
+			.value(String.String(moment.index))
+	)
 }
 
 function half<M>(
@@ -175,6 +181,45 @@ function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, m
 	return {format, lines: Array.makeBy(Number.increment(Number.round(top / step, 0)), index => index * step), top}
 }
 
+// Each line of a grid carries its label, out in the gutter at the plot's end.
+function gridLines<M>(
+	h: Html.H<M>,
+	grid: {readonly format: (value: number) => string; readonly lines: readonly number[]; readonly top: number}
+) {
+	return Array.map(grid.lines, value =>
+		h.span
+			.key(String.String(value))
+			.style({'--at': String.String(value / grid.top)})
+			.children(h.span.children(grid.format(value)))
+	)
+}
+
+// Labels under chosen slots, the first and the last kept inside the plot.
+function slotTicks<M>(h: Html.H<M>, ticks: readonly MirrorTick[], slots: number) {
+	if (Array.isReadonlyArrayEmpty(ticks)) return undefined
+	return h.div
+		.key('ticks')
+		.class('ui-bars-ticks')
+		.attr('aria-hidden', 'true')
+		.children(
+			Array.map(ticks, tick =>
+				h.span
+					.key(String.String(tick.x))
+					.style({'--at': String.String((tick.x + 0.5) / slots)})
+					.attr(
+						'data-edge',
+						pipe(
+							Match.value(tick.x),
+							Match.when(0, Function.constant('start')),
+							Match.when(Number.decrement(slots), Function.constant('end')),
+							Match.orElse(Function.constUndefined)
+						)
+					)
+					.children(tick.label)
+			)
+		)
+}
+
 // Bars over the range, or two charts back to back about a centre line, such as CPU above and memory below. Every chart drawn with the same slots lines up with the others.
 export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 	// The chart fills its height with one half, and mirrors about the centre line once the lower half carries bars.
@@ -191,26 +236,16 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 		onNone: () => options.down,
 		onSome: found => Array.map(options.down, bar => ({...bar, y: bar.value / found.top}))
 	})
-	const upperHalf = h.div.class('ui-bars-half').children(
-		...Option.toArray(
-			Option.map(grid, found =>
-				h.div
-					.key('grid')
-					.class('ui-bars-grid')
-					.attr('aria-hidden', 'true')
-					.children(
-						// Each line carries its label, out in the gutter at the plot's end.
-						Array.map(found.lines, value =>
-							h.span
-								.key(String.String(value))
-								.style({'--at': String.String(value / found.top)})
-								.children(h.span.children(found.format(value)))
-						)
-					)
-			)
-		),
-		half(h, up, options.slots, {up: true})
-	)
+	const upperHalf = h.div
+		.class('ui-bars-half')
+		.children(
+			...Option.toArray(
+				Option.map(grid, found =>
+					h.div.key('grid').class('ui-bars-grid').attr('aria-hidden', 'true').children(gridLines(h, found))
+				)
+			),
+			half(h, up, options.slots, {up: true})
+		)
 	const lowerHalf =
 		hasDown &&
 		h.div.class('ui-bars-half ui-bars-lower').children(
@@ -247,18 +282,9 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 					.class('ui-bars-picked')
 					.attr('aria-hidden', 'true')
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
-			// Behind the bars, so a hovered slot's band never covers them.
-			Predicate.isUndefined(options.moment) &&
-				Predicate.isNotUndefined(options.readouts) &&
-				h.div
-					.key('slots')
-					.class('ui-bars-slots')
-					.attr('aria-hidden', 'true')
-					.children(
-						Array.map(options.readouts, (readout, index) => h.span.key(String.String(index)).attr('title', readout))
-					),
 			upperHalf,
 			lowerHalf,
+			Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, band: true, slots: options.slots}),
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
 			Predicate.isNotUndefined(options.moment) && chartSlider(h, options, options.moment)
 		)
@@ -273,44 +299,45 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 				onNone: Function.constant(plot),
 				onSome: watching => watching(plot, Tap({}))
 			}),
-			options.summary !== true &&
-				!Array.isReadonlyArrayEmpty(options.ticks) && [
-					h.div
-						.key('ticks')
-						.class('ui-bars-ticks')
-						.attr('aria-hidden', 'true')
-						.children(
-							Array.map(options.ticks, tick =>
-								h.span
-									.key(String.String(tick.x))
-									.style({'--at': String.String((tick.x + 0.5) / options.slots)})
-									.attr(
-										'data-edge',
-										pipe(
-											Match.value(tick.x),
-											Match.when(0, Function.constant('start')),
-											Match.when(Number.decrement(options.slots), Function.constant('end')),
-											Match.orElse(Function.constUndefined)
-										)
-									)
-									.children(tick.label)
-							)
-						)
-				]
+			options.summary !== true && slotTicks(h, options.ticks, options.slots)
 		)
 }
 
 // Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
-export function plotPaths(points: readonly Option.Option<number>[], top: number) {
-	// Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
+export function plotPaths(
+	points: readonly Option.Option<number>[],
+	top: number,
+	// `edges` carries the first and the last reading to the plot's own ends, half a slot past their middles.
+	options: {readonly edges?: boolean} = {}
+) {
 	const readings = Array.map(points, (point, index) =>
-		Option.map(point, value => ({index, y: 100 - (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100}))
+		Option.map(point, value => ({
+			at: index,
+			y: (100 - (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100).toFixed(2)
+		}))
 	)
 	const runs = Array.isReadonlyArrayNonEmpty(readings)
 		? pipe(
 				readings,
 				Array.groupWith((left, right) => Option.isSome(left) === Option.isSome(right)),
-				Array.map(group => Array.getSomes(group))
+				Array.map(group => Array.getSomes(group)),
+				Array.map(run =>
+					options.edges === true
+						? [
+								...pipe(
+									run,
+									Array.takeWhile(point => point.at === 0),
+									Array.map(point => ({at: -0.5, y: point.y}))
+								),
+								...run,
+								...pipe(
+									run,
+									Array.filter(point => point.at === Number.decrement(points.length)),
+									Array.map(point => ({at: point.at + 0.5, y: point.y}))
+								)
+							]
+						: run
+				)
 			)
 		: []
 	const line = pipe(
@@ -321,7 +348,7 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 				onNonEmpty: run =>
 					`M${pipe(
 						run,
-						Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+						Array.map(point => `${point.at} ${point.y}`),
 						Array.join('L')
 					)}${run.length === 1 ? 'h0' : ''}`
 			})
@@ -335,11 +362,11 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 				Array.match({
 					onEmpty: Function.constant(''),
 					onNonEmpty: run =>
-						`M${Array.headNonEmpty(run).index} 100L${pipe(
+						`M${Array.headNonEmpty(run).at} 100L${pipe(
 							run,
-							Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+							Array.map(point => `${point.at} ${point.y}`),
 							Array.join('L')
-						)}L${Array.lastNonEmpty(run).index} 100Z`
+						)}L${Array.lastNonEmpty(run).at} 100Z`
 				})
 			),
 			Array.join('')
@@ -352,9 +379,11 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 export type SparkOptions = {
 	// A bar per slot instead of a line over its faint area.
 	readonly bars?: boolean | undefined
-	// With bars: the part of each slot's bar over its usual, stacked on it in the warning hue, such as a run slower than usual.
-	readonly excess?: readonly Option.Option<number>[] | undefined
+	// What a slot of a track reads, where the pointer stands.
+	readonly hover?: HoverOptions | undefined
 	readonly label: string
+	// With bars: the slots to read, such as those with a failed run, in the spark's tone; the others are quiet.
+	readonly marked?: readonly boolean[] | undefined
 	// The value the top of the cell stands for, such as the machine's capacity.
 	readonly max: number
 	// The highest slot, dotted in its state's ink: a line that needs a look says where without tinting the rest of the span.
@@ -369,16 +398,8 @@ export type SparkOptions = {
 	readonly track?: boolean | undefined
 }
 
-// One bar per slot read, each standing on what `under` holds in its slot; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
-function barPath(
-	points: readonly Option.Option<number>[],
-	top: number,
-	under: readonly Option.Option<number>[],
-	least = 0
-) {
-	function height(value: number) {
-		return (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100
-	}
+// One bar per slot read; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
+function barPath(points: readonly Option.Option<number>[], top: number, least: number) {
 	return pipe(
 		points,
 		Array.map((point, index) =>
@@ -388,10 +409,9 @@ function barPath(
 				Option.match({
 					onNone: Function.constant(''),
 					onSome: value => {
-						const floor = pipe(Array.get(under, index), Option.flatten, Option.getOrElse(Function.constant(0)), height)
-						const tall = pipe(height(value), Number.max(least), Number.min(100 - floor))
+						const tall = Number.max(least, (Number.min(value, top) / top) * 100)
 						// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-						return `M${(index + 0.15).toFixed(2)} ${(100 - floor - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
+						return `M${(index + 0.15).toFixed(2)} ${(100 - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
 					}
 				})
 			)
@@ -408,6 +428,12 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 	const slots = Number.max(1, options.points.length)
 	// One pixel of the spark's 16 or 24 px height, in its 100-unit viewBox.
 	const pixel = 100 / (options.tall === true ? 24 : 16)
+	const bars = Array.map(options.points, (point, index) =>
+		Option.filter(point, () => options.marked?.[index] !== false)
+	)
+	const quiet = Array.map(options.points, (point, index) =>
+		Option.filter(point, () => options.marked?.[index] === false)
+	)
 	return h.span
 		.class('ui-spark')
 		.attrs({
@@ -418,9 +444,10 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 			'data-tone': options.tone,
 			'data-track': options.track === true ? '' : undefined,
 			role: 'img',
-			title: options.label
+			title: Predicate.isUndefined(options.hover) ? options.label : undefined
 		})
 		.children(
+			read && options.track === true && Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots}),
 			read &&
 				Predicate.isNotUndefined(options.peak) &&
 				h.i
@@ -441,21 +468,96 @@ export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
 					.children(
 						options.bars === true
 							? [
+									Predicate.isNotUndefined(options.marked) &&
+										h
+											.el('path')
+											.key('quiet')
+											.attrs({d: barPath(quiet, top, pixel), 'data-quiet': ''}),
 									h
 										.el('path')
 										.key('bars')
-										.attrs({d: barPath(options.points, top, [], pixel), 'data-bars': ''}),
-									Predicate.isNotUndefined(options.excess) &&
-										h
-											.el('path')
-											.key('excess')
-											.attrs({d: barPath(options.excess, top, options.points), 'data-excess': ''})
+										.attrs({d: barPath(bars, top, pixel), 'data-bars': ''})
 								]
 							: [
 									h.el('path').key('area').attrs({d: plot.fill, 'data-area': ''}),
 									h.el('path').key('line').attrs({d: plot.line, 'data-line': ''})
 								]
 					)
+		)
+}
+
+// One line of a plot, over its faint area: `quiet` for what it is compared with, such as the whole machine behind one app.
+export type PlotSeriesOptions = {
+	readonly key: string
+	readonly points: readonly Option.Option<number>[]
+	readonly quiet?: boolean | undefined
+	readonly tone?: Tone | undefined
+}
+
+// Lines over one span on one round scale, such as an app's CPU before its machine's, with three gridlines, the time under them, a dot on the floor at each moment that matters, such as a restart, and what it reads under the pointer.
+export function Plot<M>(
+	h: Html.H<M>,
+	options: {
+		readonly format: (value: number) => string
+		readonly height: BarsOptions['height']
+		readonly hover?: HoverOptions | undefined
+		readonly label: string
+		readonly marks?: {readonly at: readonly number[]; readonly tone: Tone} | undefined
+		// Drawn in their order, so the one to read comes last.
+		readonly series: readonly PlotSeriesOptions[]
+		readonly slots: number
+		readonly ticks: readonly MirrorTick[]
+		readonly top: number
+	}
+) {
+	const top = Number.max(options.top, 1e-9)
+	const lines = [0, top / 2, top]
+	return h.div
+		.class('ui-bars ui-plot')
+		.attrs({
+			'data-grid': '',
+			'data-wide': Array.some(lines, line => String.length(options.format(line)) > 6) ? '' : undefined
+		})
+		.style({'--bars-height': options.height})
+		.children(
+			h.div
+				.class('ui-bars-plot')
+				.attrs({'aria-label': options.label, role: 'img'})
+				.children(
+					h.div.class('ui-bars-half').children(
+						h.div
+							.key('grid')
+							.class('ui-bars-grid')
+							.attr('aria-hidden', 'true')
+							.children(gridLines(h, {format: options.format, lines, top})),
+						Array.map(options.series, series => {
+							const paths = plotPaths(series.points, top, {edges: true})
+							return h
+								.el('svg')
+								.key(series.key)
+								.attrs({
+									'aria-hidden': 'true',
+									'data-quiet': series.quiet === true ? '' : undefined,
+									'data-tone': series.tone,
+									preserveAspectRatio: 'none',
+									viewBox: `-0.5 0 ${options.slots} 100`
+								})
+								.children(
+									h.el('path').key('area').attrs({d: paths.fill, 'data-area': ''}),
+									h.el('path').key('line').attrs({d: paths.line, 'data-line': ''})
+								)
+						})
+					),
+					Predicate.isNotUndefined(options.marks) &&
+						Array.map(options.marks.at, slot =>
+							h.i
+								.key(`mark:${slot}`)
+								.attrs({'aria-hidden': 'true', 'data-tone': options.marks?.tone})
+								.style({'--at': `${(slot + 0.5) / options.slots}`})
+						),
+					Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots: options.slots})
+				),
+			slotTicks(h, options.ticks, options.slots)
 		)
 }
 

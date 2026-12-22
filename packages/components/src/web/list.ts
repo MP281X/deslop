@@ -25,10 +25,10 @@ import {Html} from 'effect/ui/html'
 import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
-import {observeByFrame, watch} from './layout.ts'
-import {DELETE_KEY, menuKeyOf} from './menu.ts'
-import {tableHead, tableTracks} from './table.ts'
-import type {ColumnOptions, TableRow} from './table.ts'
+import {observeByFrame, scrollerOf, watch} from './layout.ts'
+import {DELETE_KEY, PRESSES, menuKeyOf, swallow} from './menu.ts'
+import {RowTarget, tableHead, tableTracks} from './table.ts'
+import type {ColumnOptions, TableRow, Target} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
@@ -36,10 +36,14 @@ import {OPEN_SETTLES} from '#src/shared/undo.ts'
 
 const ROW = '[data-row-link]'
 const ITEM = '[data-key]'
+const HEADING = '[data-heading]'
 // How long a finger rests on a row before its menu opens, and how far it may drift meanwhile.
 const HOLD = '500 millis'
+const GONE = ['pointerup', 'pointercancel', 'pointermove'] as const
 // How near the window's edge a menu may stand.
 const EDGE = 8
+// How far apart two presses land and still count as one press made twice.
+const NEAR = 12
 // Rows drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_ROWS = 32
 // The keys a row answers by itself: its menu's letters, but for those that walk or jump in every app, and delete.
@@ -52,8 +56,16 @@ export type ListColumnOptions = Omit<ColumnOptions, 'width'> & {
 
 // Rows under their heading and count, and at its end what holds for all of them; without a title, the rows alone.
 export type ListGroupOptions<A, M = never> = {
+	// The heading says enough by itself, such as a person who has no device, so it stands without rows too.
+	readonly always?: boolean | undefined
 	readonly count?: number | undefined
 	readonly key: string
+	// What the heading offers, asked for as a row's menu is.
+	readonly menu?: RowMenuOptions | undefined
+	// Where the heading itself leads, such as a person's spend; the row keys then reach it too.
+	readonly open?: Target<M> | undefined
+	// What it leads to is on show.
+	readonly opened?: boolean | undefined
 	readonly rows: readonly A[]
 	readonly title?: string | undefined
 	readonly trailing?: View.Input<M>
@@ -77,13 +89,6 @@ function press(key: string) {
 			),
 			item => item.click()
 		)
-}
-
-// The click that ends a press which only closed a menu. Enter's click, which no pointer made, still counts.
-function swallow(event: MouseEvent) {
-	if (event.detail === 0) return
-	event.preventDefault()
-	event.stopPropagation()
 }
 
 function reveal(link: HTMLElement) {
@@ -110,6 +115,12 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const settles = MutableRef.make(0)
 	// The open row, as last drawn.
 	const opened = MutableRef.make(Option.none<string>())
+	// The last press that acted on a row, and where.
+	const acted = MutableRef.make({at: -Infinity, x: 0, y: 0})
+	// The second of two presses, from its start to its end.
+	const doubled = MutableRef.make(false)
+	// The finger on the list, until it lifts, drifts or scrolls.
+	const resting = MutableRef.make(Option.none<PointerEvent>())
 	// A finger rests on the menu it opened, until it lifts.
 	const held = MutableRef.make(false)
 
@@ -144,10 +155,26 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			})
 		)
 	}
+	// A heading stays on top far from its first rows, so the list scrolls by its height towards the row until it is drawn.
+	function approach(index: number) {
+		const scroller = scrollerOf(node)
+		const above = pipe(
+			Array.fromIterable(node.querySelectorAll<HTMLElement>(`[data-index]:not(${HEADING})`)),
+			Array.head,
+			Option.flatMap(row => Number.parse(row.dataset['index'] ?? '')),
+			Option.exists(drawn => index < drawn)
+		)
+		scroller.scrollTop += above ? -scroller.clientHeight : scroller.clientHeight
+	}
+	function onHeading() {
+		return Option.exists(focusedRow(node), link => Predicate.isNotNull(link.closest(HEADING)))
+	}
 	// The neighbour's own row, once in view, has those around it drawn.
 	function step(at: number, by: number) {
-		go(seek(at, by), () => {
-			Option.map(rowAt(at), reveal)
+		const target = seek(at, by)
+		go(target, () => {
+			if (onHeading()) Option.map(target, approach)
+			else Option.map(rowAt(at), reveal)
 		})
 	}
 	const walks: Readonly<Record<string, (at: number) => void>> = {
@@ -156,7 +183,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 		End: () => go(seek(countOf(), -1), () => node.scrollIntoView({behavior: 'instant', block: 'end'})),
 		// To what stands over the rows too, such as tags to narrow them by.
 		Home: () => {
-			;(node.closest('[data-scroll]') ?? document.scrollingElement)?.scrollTo({behavior: 'instant', top: 0})
+			const scroller = scrollerOf(node)
+			// In one scroll with the page, the list's own start.
+			if (scroller.matches('[data-scroll]')) scroller.scrollTo({behavior: 'instant', top: 0})
+			else node.scrollIntoView({behavior: 'instant', block: 'start'})
 			go(seek(-1, 1), Function.constVoid)
 		},
 		j: at => step(at, 1),
@@ -193,23 +223,62 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			)
 		})
 	}
-	// The row an element stands in, where rows have menus.
+	// The row, or the heading, an element stands in, where it has a menu.
 	function menuRow(target: Option.Option<Element>) {
 		return pipe(
 			target,
-			Option.filter(found => node.hasAttribute('data-menus') && node.contains(found)),
+			Option.filter(found => node.contains(found)),
 			Option.flatMapNullishOr(found => found.closest<HTMLElement>(ITEM)),
-			Option.filter(item => Predicate.isNotNull(item.querySelector(ROW)))
+			Option.filter(
+				item =>
+					item.hasAttribute('data-menu') ||
+					(node.hasAttribute('data-menus') && !item.matches(HEADING) && Predicate.isNotNull(item.querySelector(ROW)))
+			)
 		)
 	}
 
-	// A press outside an open menu closes it and does nothing else; a right click then opens another row's.
+	// A press outside an open menu closes it, and the page's keys layer lets that press do nothing else; a right click then opens another row's.
 	function onPointerDown(event: PointerEvent) {
-		removeEventListener('click', swallow, true)
-		Option.map(menuBeside(event), drawn => {
-			drawn.hidePopover()
-			if (event.button === 0) addEventListener('click', swallow, {capture: true, once: true})
-		})
+		Option.map(menuBeside(event), drawn => drawn.hidePopover())
+		MutableRef.set(resting, event.pointerType === 'touch' ? Option.some(event) : Option.none())
+	}
+	function onPointerGone(event: PointerEvent) {
+		if (
+			event.type !== 'pointermove' ||
+			Option.exists(
+				MutableRef.get(resting),
+				down => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > 10
+			)
+		) {
+			MutableRef.set(resting, Option.none())
+		}
+	}
+	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for, and takes no focus either.
+	function onTwice(event: MouseEvent) {
+		const before = MutableRef.get(acted)
+		// Judged as it starts, however long it is held and wherever it is let go.
+		if (event.type === 'mousedown') {
+			MutableRef.set(
+				doubled,
+				Array.some(event.composedPath(), over => over === node) &&
+					event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
+					Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
+			)
+		}
+		if (MutableRef.get(doubled)) swallow(event)
+	}
+	// Heard one step after the page's own guards, so a press that only closed a menu is none. What folds, toggles or opens a menu is pressed as often as wanted.
+	function onAct(event: MouseEvent) {
+		if (
+			event.detail > 0 &&
+			Array.some(event.composedPath(), over => over === node) &&
+			event.target instanceof Element &&
+			Predicate.isNotNull(
+				event.target.closest('button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])')
+			)
+		) {
+			MutableRef.set(acted, {at: event.timeStamp, x: event.clientX, y: event.clientY})
+		}
 	}
 	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
 	function onLift(event: TouchEvent) {
@@ -253,7 +322,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				})
 			}
 			function settle() {
-				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
+				Option.map(MutableRef.get(pending), index =>
+					Option.match(rowAt(index), {
+						onNone: () => {
+							if (onHeading()) approach(index)
+						},
+						onSome: focus
+					})
+				)
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
 				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
 				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
@@ -339,6 +415,9 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			const observer = observeByFrame(settle)
 			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
+			// Before the page's own handlers, which hear a click on its way down.
+			for (const type of PRESSES) addEventListener(type, onTwice, true)
+			document.addEventListener('click', onAct, true)
 			node.addEventListener('contextmenu', onContextMenu)
 			node.addEventListener('touchend', onLift)
 			node.addEventListener('touchcancel', onLift)
@@ -347,10 +426,13 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			document.addEventListener('keydown', onMenuKey)
 			document.addEventListener('focusin', onFocus)
 			document.addEventListener('pointerdown', onPointerDown, true)
+			for (const type of GONE) document.addEventListener(type, onPointerGone, true)
 			settle()
 			return () => {
 				observer.disconnect()
 				node.removeEventListener('focusin', settle)
+				for (const type of PRESSES) removeEventListener(type, onTwice, true)
+				document.removeEventListener('click', onAct, true)
 				node.removeEventListener('contextmenu', onContextMenu)
 				node.removeEventListener('touchend', onLift)
 				node.removeEventListener('touchcancel', onLift)
@@ -358,27 +440,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				document.removeEventListener('keydown', onMenuKey)
 				document.removeEventListener('focusin', onFocus)
 				document.removeEventListener('pointerdown', onPointerDown, true)
+				for (const type of GONE) document.removeEventListener(type, onPointerGone, true)
 			}
 		}),
 		pipe(
 			Stream.fromEventListener<PointerEvent>(node, 'pointerdown'),
 			Stream.filter(down => down.pointerType === 'touch'),
-			Stream.switchMap(down =>
-				Stream.interruptWhen(
-					Stream.fromEffect(Effect.as(Effect.sleep(HOLD), down)),
-					pipe(
-						['pointerup', 'pointercancel', 'pointermove'],
-						Array.map(name => Stream.fromEventListener<PointerEvent>(document, name)),
-						Stream.mergeAll({concurrency: 'unbounded'}),
-						Stream.filter(
-							moved =>
-								moved.type !== 'pointermove' ||
-								Math.hypot(moved.clientX - down.clientX, moved.clientY - down.clientY) > 10
-						),
-						Stream.runHead
-					)
-				)
-			),
+			Stream.switchMap(down => Stream.fromEffect(Effect.as(Effect.sleep(HOLD), down))),
+			Stream.filter(down => Option.contains(MutableRef.get(resting), down)),
 			Stream.tap(down =>
 				Effect.sync(() => {
 					// A browser that sends its own contextmenu has opened it by now.
@@ -413,7 +482,7 @@ export function List<M, A extends {readonly id: string}>(
 	h: Html.H<M>,
 	options: {
 		readonly columns: readonly ListColumnOptions[]
-		// The open item's id, marked on its row by its own `RowTarget`.
+		// The id of the item someone opened, which the list keeps in view; its own `RowTarget` marks it. An item the page only starts with is marked but not passed here: folded, the list follows that page in one scroll and would skip it.
 		readonly current?: Option.Option<string> | undefined
 		readonly groups: readonly ListGroupOptions<A, M>[]
 		// The header line over the rows, drawn when given: a control per column, such as sort buttons, or none for the columns' labels.
@@ -430,7 +499,7 @@ export function List<M, A extends {readonly id: string}>(
 	}
 ) {
 	const lines = Array.flatMap(options.groups, group => [
-		...(Predicate.isUndefined(group.title) || Array.isReadonlyArrayEmpty(group.rows)
+		...(Predicate.isUndefined(group.title) || (group.always !== true && Array.isReadonlyArrayEmpty(group.rows))
 			? []
 			: [{group, key: `group:${group.key}`, row: Option.none<A>()}]),
 		...Array.map(group.rows, row => ({group, key: row.id, row: Option.some(row)}))
@@ -446,7 +515,13 @@ export function List<M, A extends {readonly id: string}>(
 				.class('ui-table')
 				.attrs({
 					'data-count': `${lines.length}`,
-					'data-headings': pipe(headings, Array.map(String.String), Array.join(' ')),
+					// Those the row keys pass over.
+					'data-headings': pipe(
+						headings,
+						Array.filter(index => Predicate.isUndefined(lines[index]?.group.open)),
+						Array.map(String.String),
+						Array.join(' ')
+					),
 					'data-list': '',
 					'data-menus': Predicate.isUndefined(options.menu) ? undefined : ''
 				})
@@ -474,15 +549,20 @@ export function List<M, A extends {readonly id: string}>(
 										onNone: () =>
 											h.div
 												.class('ui-group')
+												.attrs({
+													'data-heading': '',
+													'data-menu': Predicate.isUndefined(line.group.menu) ? undefined : ''
+												})
 												.children(
-													h.span.children(line.group.title),
+													Predicate.isUndefined(line.group.open)
+														? h.span.children(line.group.title)
+														: RowTarget(h, line.group.open, {current: line.group.opened}).children(line.group.title),
 													Predicate.isNotUndefined(line.group.count) &&
 														h.span.class('ui-count').children(countFormat.format(line.group.count)),
 													Predicate.isNotUndefined(line.group.trailing) && h.span.children(line.group.trailing)
 												),
-										onSome: row =>
-											options.row(row).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
-									})
+										onSome: options.row
+									}).attr('data-asked', Option.contains(list.asked, line.key) ? '' : undefined)
 									return [rows.item({element: drawn.key(line.key), index})]
 								})
 							)
@@ -490,9 +570,13 @@ export function List<M, A extends {readonly id: string}>(
 					Option.getOrUndefined(
 						pipe(
 							Array.findFirst(lines, line => Option.contains(list.asked, line.key)),
-							Option.flatMap(Struct.get('row')),
-							Option.flatMap(row =>
-								Option.map(Option.fromUndefinedOr(options.menu), menu => ({id: row.id, offers: menu(row)}))
+							Option.flatMap(line =>
+								pipe(
+									line.row,
+									Option.match({onNone: () => line.group.menu, onSome: row => options.menu?.(row)}),
+									Option.fromUndefinedOr,
+									Option.map(offers => ({key: line.key, offers}))
+								)
 							),
 							// A row with nothing to offer opens none.
 							Option.filter(found => Array.isReadonlyArrayNonEmpty(found.offers.items)),
@@ -504,7 +588,7 @@ export function List<M, A extends {readonly id: string}>(
 									label: found.offers.label
 								})
 									.key('menu')
-									.attrs({'data-list-menu': found.id, popover: 'manual'})
+									.attrs({'data-list-menu': found.key, popover: 'manual'})
 							)
 						)
 					)

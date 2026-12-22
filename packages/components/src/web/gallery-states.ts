@@ -65,6 +65,7 @@ import {
 	RowExternal,
 	RowMore,
 	RowTarget,
+	RowUnder,
 	SortButton,
 	Table,
 	TableGroup,
@@ -1173,6 +1174,29 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			none: 'Not interactive: a name cut in its middle keeps its last part; a child row’s name sits one step in.',
 			states: [
 				{
+					label: 'a chart under its name',
+					view: rowsTable(h, 'ends-under', [
+						TableRow(h, {key: 'opm'}).children(
+							Cell(h, COLUMNS.name, {name: true}).children(
+								Mark(h, {symbol: 'terminal'}),
+								Text(h, {text: 'OPM'}),
+								Text(h, {text: 'Connection timed out', tone: 'error'})
+							),
+							Cell(h, COLUMNS.status).children(Text(h, {text: '8/59'})),
+							RowUnder(h).children(
+								Spark(h, {
+									bars: true,
+									label: 'Runs per minute, 8 failed',
+									marked: Array.makeBy(WAVE.length, index => index % 8 === 5),
+									max: 100,
+									points: WAVE,
+									tone: 'error'
+								})
+							)
+						)
+					])
+				},
+				{
 					label: 'rest',
 					view: rowsTable(h, 'ends', [
 						namedRow(h, 'short', Text(h, {ends: true, text: 'stash-20001'})),
@@ -1527,7 +1551,18 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			states: [
 				{label: 'rest', view: Spark(h, {label: 'CPU', max: 100, points: WAVE})},
 				{label: 'loading', view: Spark(h, {label: 'CPU', max: 100, pending: true, points: []})},
-				{label: 'failed', view: Spark(h, {label: 'CPU', max: 100, points: WAVE, tone: 'error'})}
+				{label: 'failed', view: Spark(h, {label: 'CPU', max: 100, points: WAVE, tone: 'error'})},
+				{
+					label: 'marked',
+					view: Spark(h, {
+						bars: true,
+						label: 'Runs per minute, 6 failed',
+						marked: Array.makeBy(WAVE.length, index => index % 10 === 3),
+						max: 100,
+						points: WAVE,
+						tone: 'error'
+					})
+				}
 			]
 		}),
 		primitive(h, {

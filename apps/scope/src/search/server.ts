@@ -17,6 +17,7 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import type {AppName} from '@deslop/runtime/shared/activity'
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
@@ -35,7 +36,7 @@ import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, Searc
 import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
 
 import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
-import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
+import type {ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {paceOf, slotWake} from '#telemetry/live.ts'
 import {finite} from '#telemetry/numbers.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'

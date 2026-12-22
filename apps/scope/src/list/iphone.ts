@@ -23,6 +23,7 @@ import {PaneRead, shownItem} from '@deslop/components/panes'
 import {pickMenu} from '@deslop/components/range'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme, Tone} from '@deslop/components/tokens'
+import type {AppName} from '@deslop/runtime/shared/activity'
 
 import type {ScopeScreen} from '#app'
 import {deployPath} from '#reads'
@@ -34,7 +35,7 @@ import type {RouteRow} from '#directory/screen.ts'
 import {failingName} from '#metrics/screen.ts'
 import type {MetricRow} from '#metrics/screen.ts'
 import {SEARCH_WORDS} from '#search/screen.ts'
-import {appName, type AppName, type LogLevel} from '#telemetry/contract.ts'
+import {appName, type LogLevel} from '#telemetry/contract.ts'
 import {logSummary} from '#telemetry/shared.ts'
 
 // The ink a state word takes: only a state that needs a look has one.

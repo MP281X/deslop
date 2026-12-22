@@ -1,5 +1,7 @@
 import {Array, Duration, Function, Number, Option, Order, Predicate, Record, String, Tuple, pipe} from 'effect'
 
+import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
+
 import {
 	CompactLog,
 	McpServerName,
@@ -12,7 +14,7 @@ import {
 import type {FoundTrace, ListOperationsParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
-import type {AppName, Attributes, CountedOperation, DiagnosticLog, Runtime, TraceId} from '#telemetry/contract.ts'
+import type {Attributes, CountedOperation, DiagnosticLog, TraceId} from '#telemetry/contract.ts'
 import {diagnosticText, failureMessage, logLevelOf} from '#telemetry/shared.ts'
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.

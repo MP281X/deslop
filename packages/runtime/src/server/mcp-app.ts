@@ -58,6 +58,11 @@ const app = (() => {
     }
     if (data.method === 'ui/notifications/host-context-changed') follow(data.params)
   })
+  // A picture that does not load leaves its own quiet box, never the browser's broken mark.
+  const NO_PICTURE = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
+  addEventListener('error', ({target}) => {
+    if (target instanceof HTMLImageElement && target.src !== NO_PICTURE) target.src = NO_PICTURE
+  }, true)
   new ResizeObserver(() => post({method: 'ui/notifications/size-changed', params: {height: Math.ceil(document.documentElement.getBoundingClientRect().height)}})).observe(document.body)
   const textOf = result => (result?.content ?? []).map(part => part.text ?? '').join('')
   const started = request('ui/initialize', {appCapabilities: {availableDisplayModes: ['inline', 'fullscreen']}, appInfo: {name: document.title, version: '1'}, protocolVersion: '2026-01-26'})

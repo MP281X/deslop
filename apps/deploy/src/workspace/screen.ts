@@ -26,6 +26,7 @@ import type {Section} from '@deslop/components/sections'
 import {blockingFailure, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
 import {readState} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {scopePath} from '@deslop/runtime/shared/activity'
 
 import type {ListPage, Page} from '#reads'
 import {DeployRoute, appOf, rangeOf, scopeApp} from '#reads'
@@ -337,7 +338,7 @@ export function screenOf(model: Model, now: DateTime.Utc, metric: TimelineMetric
 						Record.get(totals, target.app),
 						Option.filter(value => value.count > 0),
 						Option.map(value => {
-							const path = `/?app=${target.app}&failures=1&range=${read.range}`
+							const path = scopePath(target.app, {failures: true, range: read.range})
 							return {label: `${value.count} err ↗`, path, url: new URL(path, target.origin).href}
 						})
 					)

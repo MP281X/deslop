@@ -55,6 +55,19 @@ export function BlockLabel<M>(h: Html.H<M>, options: BlockLabelOptions<M>) {
 		)
 }
 
+// An item with a side column at its end where the pane has room for both, such as a note's words with its pictures; elsewhere the side comes after.
+export function Columns<M>(
+	h: Html.H<M>,
+	options: {readonly main: View.Input<M>; readonly side: View.Input<M>; readonly sideLabel: string}
+) {
+	return h.div
+		.class('ui-columns')
+		.children(
+			h.div.key('main').children(options.main),
+			h.aside.key('side').attr('aria-label', options.sideLabel).children(options.side)
+		)
+}
+
 // A block with its label and what it holds.
 export function Section<M>(
 	h: Html.H<M>,

@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {READING, countFormat, countOf, durationOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
 import type {Search} from '#reads'
 import {ScopeRoute, levelOf, appOf} from '#reads'
@@ -16,11 +17,9 @@ import type {OperationsAnswer} from '#search/contract.ts'
 import {
 	OperationKey,
 	TraceRead,
-	type AppName,
 	type Operation,
 	type OperationState,
 	type Overview,
-	type Runtime,
 	type SpanId,
 	type TraceId
 } from '#telemetry/contract.ts'

@@ -4,13 +4,14 @@ import {Array, Effect, Layer, Number, Option, Predicate, Schedule, Stream, Struc
 
 import {RpcClient, RpcSerialization} from 'effect/rpc'
 
+import type {ActivityOverview} from '@deslop/runtime/shared/activity'
 import {CurrentUser, ON_BEHALF_HEADER} from '@deslop/runtime/shared/auth'
 import {RPC_PATH} from '@deslop/runtime/shared/schema'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {FailureCount, activity, type ScopeActivity} from './contract.ts'
+import {FailureCount, ScopeRpcs} from './contract.ts'
 
-export function totals(read: Pick<ScopeActivity, 'apps'>) {
+export function totals(read: Pick<ActivityOverview, 'apps'>) {
 	return Array.getSomes(
 		Array.map(read.apps, app => {
 			const count = Number.sumAll(Array.map(app.slots, Struct.get('failures')))
@@ -32,7 +33,7 @@ export function watchFailures(origin: Option.Option<string>, range: TimeFrame) {
 				Layer.provide(RpcSerialization.layerSchemaBinary())
 			)
 			return pipe(
-				RpcClient.make(activity),
+				RpcClient.make(ScopeRpcs),
 				Effect.map(client => client['activity.watch'](range)),
 				Stream.unwrap,
 				Stream.provide(protocol),

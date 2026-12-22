@@ -5,6 +5,7 @@ import {Array, DateTime, Duration, Number, Option, String, Struct, pipe} from 'e
 import {AsyncResult} from 'effect/reactivity'
 
 import {durationOf} from '@deslop/components/format'
+import {AppName} from '@deslop/runtime/shared/activity'
 
 import {ScopeRoute, appOf, levelOf, canvasSearch, deployPath, routeQueryOf} from '#reads'
 
@@ -15,7 +16,6 @@ import {canvasRoutes, defaultSearch, lookOf, operationFacesOf, routeRowsOf, slow
 import {metricSearch} from '#metrics/screen.ts'
 import {OperationRow, OperationsAnswer} from '#search/contract.ts'
 import {
-	AppName,
 	Operation,
 	OperationKey,
 	OperationTrace,

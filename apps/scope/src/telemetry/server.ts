@@ -21,12 +21,12 @@ import {
 import type {SqlError, Statement} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
+import {ActivityOverview, AppName} from '@deslop/runtime/shared/activity'
 import {liveRead} from '@deslop/runtime/shared/live-read'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
-	AppName,
 	OperationKey,
 	OperationTrace,
 	Overview,
@@ -53,7 +53,7 @@ import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
 import {slotJournal} from './slots.ts'
 import type {SlotBounds} from './slots.ts'
 
-import {ActivityOverview, History, SLOTS} from '#activity/contract.ts'
+import {History, SLOTS} from '#activity/contract.ts'
 
 export const asTelemetryError = Effect.mapError(toTelemetryError)
 

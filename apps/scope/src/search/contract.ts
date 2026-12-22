@@ -1,9 +1,9 @@
 import {Array, Effect, Schema, Struct, pipe} from 'effect'
 
+import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {
-	AppName,
 	Log,
 	LogCursor,
 	LogId,

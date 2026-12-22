@@ -43,6 +43,7 @@ export const Role = Schema.Literals([
 	'warning',
 	'error',
 	'progress',
+	'quiet',
 	'new',
 	'scheduled',
 	'inactive'
@@ -115,6 +116,7 @@ export const colors = {
 	panel: 'var(--panel)',
 	press: 'var(--press)',
 	progress: 'var(--progress)',
+	quiet: 'var(--quiet)',
 	raised: 'var(--raised)',
 	scheduled: 'var(--scheduled)',
 	scrim: 'var(--scrim)',

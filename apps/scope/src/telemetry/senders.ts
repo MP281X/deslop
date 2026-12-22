@@ -2,7 +2,7 @@ import {Array} from 'effect'
 
 import type {SqlClient, Statement} from 'effect/sql'
 
-import {Runtime} from './contract.ts'
+import {Runtime} from '@deslop/runtime/shared/activity'
 
 const KNOWN = Array.filter(Runtime.literals, runtime => runtime !== 'unknown')
 

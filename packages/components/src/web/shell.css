@@ -637,6 +637,11 @@
 	padding: 16px;
 }
 
+/* Undo's line goes with the last Undo on offer. */
+:root:not(:has([data-undo])) .ui-shortcuts [data-undoes] {
+	display: none;
+}
+
 .ui-shortcuts dt {
 	display: flex;
 	gap: 4px;
@@ -778,7 +783,14 @@
 
 /* One bar over both columns, at the top at every width: the columns have no header of their own, and the page under it titles itself. */
 .ui-shell[data-bar] {
+	--list: 350px;
+
 	grid-template-rows: var(--bar) minmax(0, 1fr);
+}
+
+/* People and what to answer them stand a little wider. */
+.ui-shell[data-list-end] {
+	--list: 372px;
 }
 
 .ui-shell[data-bar] > .ui-bar {
@@ -803,6 +815,103 @@
 	grid-column: 2;
 }
 
+/* What narrows the list follows the app's name and scrolls sideways before it pushes anything out. */
+.ui-shell[data-bar] > .ui-bar .ui-home {
+	flex: 0 0 auto;
+}
+
+.ui-bar-filters {
+	display: flex;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+}
+
+.ui-bar-filters > .ui-tag-rail {
+	flex: none;
+	gap: 4px;
+	padding: 0;
+	overflow: visible;
+}
+
+/* In the bar a filter is quiet, the one shown filled like a range beside it. */
+.ui-shell[data-bar] > .ui-bar .ui-tag {
+	border-color: transparent;
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-tag[aria-current='true'] {
+	background: var(--press);
+	color: var(--fg);
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-segmented {
+	border-color: transparent;
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+	background: var(--press);
+}
+
+/* Its words open under the triangle that was pressed. */
+.ui-shell[data-bar] > .ui-bar .ui-head-notice > [popover] {
+	inset: auto;
+	margin-block: 4px;
+	position-area: block-end span-inline-start;
+	position-try-fallbacks: block-end span-inline-end;
+}
+
+/* Open, the page under its bar is one framed panel on a darker ground, its list and item parted by one line. The frame stands over the columns, and its shadow, the ground itself, covers what they show outside its round corners. */
+@media (width >= 640px) {
+	.ui-shell[data-bar] {
+		--bar: 44px;
+
+		padding-inline: calc(8px + 1px);
+		padding-bottom: calc(env(safe-area-inset-bottom) + 8px + 1px);
+	}
+	.ui-shell[data-bar]::after {
+		position: absolute;
+		inset: -1px;
+		z-index: 3;
+		grid-row: 2;
+		grid-column: 1 / -1;
+		border: 1px solid var(--line);
+		border-radius: var(--page-corner);
+		box-shadow: 0 0 0 100vmax var(--canvas);
+		/* Never up over the bar. */
+		clip-path: inset(0 -100vmax -100vmax);
+		content: '';
+		pointer-events: none;
+	}
+	.ui-shell[data-bar] > .ui-bar {
+		margin-inline: calc(-8px - 1px);
+		border-bottom: 0;
+	}
+}
+
+/* A page with only a list, such as covers, takes the whole window. */
+.ui-shell[data-bar]:not(:has(> [data-pane='detail'])) > [data-pane='list'] {
+	max-width: none;
+	border-right: 0;
+}
+
+@media (width >= 640px) {
+	.ui-shell[data-list-end]:is([data-open], [data-beside]) {
+		grid-template-columns: minmax(0, 1fr) min(var(--list), 40%);
+	}
+	.ui-shell[data-list-end] > [data-pane='detail'] {
+		grid-column: 1;
+		border-left: 0;
+	}
+	.ui-shell[data-list-end] > [data-pane='list'] {
+		grid-column: 2;
+		border-left: 1px solid var(--line);
+	}
+}
+
 .ui-shell[data-bar] .ui-back {
 	margin-inline-start: 0;
 }
@@ -812,8 +921,65 @@
 }
 
 /* The open row, marked at its edge as well as filled, since the page beside it carries no name of its own. */
-.ui-shell[data-bar] .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	box-shadow: inset 2px 0 var(--fg);
+.ui-shell[data-bar] :is(.ui-tr, .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	background: linear-gradient(var(--fg) 0 0) 0 / 2px calc(100% - 20px) no-repeat var(--selected);
+}
+
+/* Its list's rows stand apart by their own room, a group's count follows its name, and a logo stands alone. A name is a plain word, stronger only beside a picture. */
+.ui-shell[data-bar] > [data-pane='list'] :is(.ui-tr:not([data-head]), .ui-group) {
+	border-bottom: 0;
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-group {
+	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-group > .ui-count {
+	margin-inline-start: 0;
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not(:has(.ui-mark[data-large], .ui-picture)) > .ui-cell[data-name] {
+	font-weight: 400;
+}
+
+/* A date or a time stands back from the name beside it. */
+.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not([data-head]) > .ui-cell[data-code]:not([data-name]) {
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-pale], [data-person], [data-picture]) {
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-home > .ui-mark > img,
+.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-picture], [data-person]) > img {
+	width: 16px;
+	height: 16px;
+}
+
+/* A logo before a name with a line under it stands between the two. */
+@container pane (width < 480px) {
+	.ui-shell[data-bar]
+		> [data-pane='list']
+		.ui-tr:not([data-wrap], :has(> .ui-tr-under))
+		> .ui-cell[data-name]:has(> .ui-mark:first-child):has(> .ui-meta) {
+		padding-inline-start: var(--hang);
+
+		> .ui-mark:first-child {
+			position: absolute;
+			inset: calc(50% - 20px / 2) auto auto var(--gutter);
+		}
+
+		> .ui-meta {
+			flex-basis: 100%;
+			margin-inline-start: 0;
+		}
+
+		> .ui-tr-link {
+			max-width: 100%;
+		}
+	}
 }
 
 @media (width < 640px) {
@@ -823,34 +989,83 @@
 	.ui-shell[data-bar] .ui-account > .ui-menu {
 		inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
 	}
+	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
+	.ui-shell[data-bar][data-open] > .ui-bar .ui-bar-filters,
+	.ui-shell[data-bar]:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
+		.ui-home
+		> span:last-child {
+		display: none;
+	}
+	/* Folded, Back and the app's mark keep their room, as do one or two filters, and a range too long beside them scrolls in place. */
+	.ui-shell[data-bar] > .ui-bar {
+		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
+	}
+	.ui-shell[data-bar]:not([data-open]):has(> .ui-bar .ui-bar-filters) > .ui-bar {
+		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
+	}
+	.ui-shell[data-bar] > .ui-bar > .ui-bar-end > .ui-segmented {
+		flex: 0 1 auto;
+		min-width: 0;
+		overflow-x: auto;
+		scrollbar-width: none;
+	}
+	/* A failed refresh keeps its warning, which opens its words. */
+	.ui-shell[data-bar] > .ui-bar .ui-head-notice {
+		flex: none;
+	}
+	.ui-shell[data-bar] > .ui-bar .ui-head-notice > button > span:not(.ui-icon) {
+		display: none;
+	}
 	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
-	.ui-shell[data-bar][data-beside]:not([data-open]) {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) {
 		grid-template-rows: var(--bar) max-content max-content;
 		align-content: start;
 		overflow-y: auto;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-bar {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-bar {
 		position: sticky;
-		z-index: 1;
+		z-index: 3;
 		top: 0;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane {
+	/* What stays on top of its rows stays under the bar. */
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) :is(.ui-tr[data-head], .ui-list > .ui-group) {
+		top: var(--bar);
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone])
+		.ui-table:has(> [data-head])
+		> .ui-list
+		> .ui-group {
+		top: calc(var(--bar) + var(--control));
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] .ui-tr {
+		scroll-margin-top: calc(var(--bar) + 2 * var(--control));
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
+		scroll-margin-top: var(--bar);
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
 		grid-row: 3;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > [data-pane='detail'] {
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
 		grid-row: 2;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
+	/* A list that opens on no heading of its own stands under one line. */
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='list']:not(:has(.ui-group)) {
+		border-top: 1px solid var(--line);
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
 	/* A search is about the list, so its matches take the page's place until it is cleared. */
-	.ui-shell[data-bar][data-beside]:not([data-open]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(
+			> .ui-bar .ui-search > input:not(:placeholder-shown)
+		)
 		> [data-pane='detail'] {
 		display: none;
 	}
 	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
-	.ui-shell[data-bar][data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(> [data-pane='detail'][aria-busy='true'])
 		> .ui-pane:not([data-pane='detail']) {
 		visibility: hidden;
 	}

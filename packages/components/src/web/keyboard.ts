@@ -19,21 +19,25 @@ import {
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
-import {DESTRUCTIVE} from './menu.ts'
+import {appHref} from './links.ts'
+import {DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
-import {APP_NAMES, APP_PORTS, APP_TITLES, SERVICE_NAMES} from '#src/shared/apps.gen.ts'
+import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
 
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
 const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
+const FOLDS = '[role="listitem"] [aria-expanded]'
+const MOVE_LABEL = 'Move through the rows'
 const LIST = '[data-pane="list"]'
 // The bar's field, which grows into the command bar.
 const FIELD = '[data-command] input'
 // The general line the ? sheet replaces with each section's G letter.
 const JUMP_LABEL = 'Jump to a section'
 const SIDEBAR_LABEL = 'Toggle the sidebar'
+const UNDO_LABEL = 'Undo the last delete'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // Where the window is wide enough for the sidebar's own column.
@@ -139,19 +143,6 @@ function typing(event: KeyboardEvent) {
 	)
 }
 
-// Another app's address: its subdomain in place of this one's, or on a host without a domain, its port.
-function appOrigin(app: string, port: number) {
-	const labels = String.split(location.host, '.')
-	return pipe(
-		Array.head(labels),
-		Option.filter(label => labels.length > 1 && Array.contains(SERVICE_NAMES, label)),
-		Option.match({
-			onNone: () => `${location.protocol}//${location.hostname}:${port}`,
-			onSome: () => `${location.protocol}//${Array.join([app, ...Array.drop(labels, 1)], '.')}`
-		})
-	)
-}
-
 function rowsOf(pane: HTMLElement) {
 	return Array.filter(elements(pane, ROW), row => row.checkVisibility())
 }
@@ -205,6 +196,7 @@ function stepRow(step: number) {
 			Option.flatMap(Option.fromNullishOr(document.activeElement), focused =>
 				Array.findFirst(panes, pane => pane.contains(focused))
 			),
+			Array.findFirst(panes, pane => pane.matches(LIST) && Option.isSome(first(pane, ROW))),
 			Array.findFirst(panes, pane => Option.isSome(first(pane, ROW))),
 			Array.head(panes)
 		]),
@@ -366,19 +358,27 @@ function applyTheme(theme: string) {
 	})
 }
 
-// The keyboard map, as the ? sheet lists it: the same keys in every app.
-export const SHORTCUTS: readonly {readonly keys: readonly string[]; readonly label: string}[] = [
+export type ShortcutOptions = {
+	readonly keys: readonly string[]
+	readonly label: string
+	readonly needs?: string | undefined
+}
+
+// The keyboard map, as the ? sheet lists it: the same keys in every app. A one-bar page leaves out those that act on what it does not draw, which `needs` finds.
+export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['⌘', 'K'], label: 'Search or jump to'},
 	{keys: ['/'], label: 'Search or jump to'},
-	{keys: ['↑', '↓'], label: 'Move through the rows'},
+	{keys: ['↑', '↓'], label: MOVE_LABEL},
 	{keys: ['↵'], label: 'Open the row'},
-	{keys: ['→'], label: 'Expand the row'},
-	{keys: ['←'], label: 'Collapse the row, or go back'},
-	{keys: ['Space'], label: 'Expand or collapse the row'},
+	{keys: ['→'], label: 'Expand the row', needs: FOLDS},
+	{keys: ['←'], label: 'Collapse the row, or go back', needs: FOLDS},
+	{keys: ['Space'], label: 'Expand or collapse the row', needs: FOLDS},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['G', 'letter'], label: JUMP_LABEL},
-	{keys: ['1', '2', '3'], label: 'Switch the view'},
+	{keys: ['G', 'letter'], label: JUMP_LABEL, needs: '[data-section-key]'},
+	{keys: ['1', '2', '3'], label: 'Switch the view', needs: `${LIST} > header`},
 	{keys: ['⌘', '\\'], label: SIDEBAR_LABEL},
+	// Shown only while there is one to take back.
+	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -534,7 +534,7 @@ function defaultChosen(matches: readonly Omit<Entry, 'run'>[]) {
 function otherApps() {
 	return pipe(
 		APP_NAMES,
-		Array.filter(app => appOrigin(app, APP_PORTS[app]) !== location.origin),
+		Array.filter(app => appHref(app) !== `${location.origin}/`),
 		Array.map(
 			app =>
 				({
@@ -558,7 +558,7 @@ function otherApps() {
 							return image
 						})
 					),
-					run: () => location.assign(`${appOrigin(app, APP_PORTS[app])}/${ARRIVE}`)
+					run: () => location.assign(appHref(app, `/${ARRIVE}`))
 				}) satisfies Entry
 		)
 	)
@@ -636,6 +636,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const active = MutableRef.make(0)
 	const release = MutableRef.make(Function.constVoid)
 	const watching = MutableRef.make(Option.none<MutationObserver>())
+	// Whether the last thing pressed was Tab.
+	const tabbed = MutableRef.make(false)
 	// When G was pressed, for the letter after it.
 	const armed = MutableRef.make(Option.none<number>())
 
@@ -684,18 +686,29 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				}))
 			)
 		)
+		const barred = Option.isSome(first(document, 'main[data-bar]'))
 		sheetList.replaceChildren(
 			...pipe(
 				SHORTCUTS,
+				Array.filter(
+					shortcut =>
+						!barred ||
+						shortcut.label === UNDO_LABEL ||
+						Predicate.isUndefined(shortcut.needs) ||
+						Option.isSome(first(document, shortcut.needs))
+				),
 				Array.flatMap(shortcut =>
 					shortcut.label === JUMP_LABEL && Array.isReadonlyArrayNonEmpty(jumps) ? jumps : [shortcut]
 				),
 				Array.filter(shortcut => shortcut.label !== SIDEBAR_LABEL || hasSidebar()),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')
-					keys.append(...Array.map(shortcut.keys, kbd))
+					keys.append(
+						...Array.map([...shortcut.keys, ...(barred && shortcut.label === MOVE_LABEL ? ['J', 'K'] : [])], kbd)
+					)
 					const label = document.createElement('dd')
 					label.textContent = shortcut.label
+					if (shortcut.label === UNDO_LABEL) for (const part of [keys, label]) part.setAttribute('data-undoes', '')
 					return [keys, label]
 				})
 			)
@@ -791,13 +804,14 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const needsLook = Array.filter(links, link => Predicate.isNotNull(link.closest('[data-verdict]')))
 		const rows = Array.filter(links, link => Predicate.isNull(link.closest('[data-verdict]')))
 		const actions = pipe(
-			elements(document, '[data-pane] > header'),
+			// With one bar over both columns, their controls stand at its end.
+			elements(document, '[data-pane] > header, [data-bar] > .ui-bar > .ui-bar-end'),
 			// A folded column's actions wait until it shows, so none acts on an item out of sight.
 			Array.filter(bar => bar.checkVisibility()),
 			Array.flatMap(bar =>
 				elements(
 					bar,
-					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, ${DESTRUCTIVE})`
+					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], [data-command] *, ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, .ui-account *, ${DESTRUCTIVE})`
 				)
 			),
 			Array.map(
@@ -957,7 +971,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function onFocusIn(event: FocusEvent) {
 		if (event.target instanceof Element && event.target.matches(FIELD)) {
-			open()
+			// Tab only passes through: the bar opens over the page once something is typed, or by Enter or ↓.
+			if (!MutableRef.get(tabbed)) open()
 			return
 		}
 		// Focus that leaves the field and the panel closes the bar.
@@ -1021,6 +1036,29 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		k: () => stepRow(-1)
 	}
 
+	function onAnyKey(event: KeyboardEvent) {
+		MutableRef.set(tabbed, event.key === 'Tab')
+	}
+
+	// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
+	function onAnyPress(event: PointerEvent) {
+		MutableRef.set(tabbed, false)
+		for (const type of PRESSES) removeEventListener(type, swallow, true)
+		const menus = elements(document, ':is([popover="auto"], [data-list-menu]):popover-open')
+		const target = event.target instanceof Element ? event.target : document.body
+		if (
+			event.button !== 0 ||
+			Array.isReadonlyArrayEmpty(menus) ||
+			Array.some(
+				menus,
+				menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
+			)
+		) {
+			return
+		}
+		for (const type of PRESSES) addEventListener(type, swallow, {capture: true, once: true})
+	}
+
 	// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.isComposing || (event.defaultPrevented && event.key !== 'Escape')) return
@@ -1067,6 +1105,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		if (event.target === sheet) sheet.close()
 	})
 	parts.scrim.addEventListener('click', close)
+	addEventListener('keydown', onAnyKey, true)
+	addEventListener('pointerdown', onAnyPress, true)
 	document.addEventListener('focusin', onFocusIn)
 	document.addEventListener('input', onInput)
 	document.addEventListener('keydown', onFieldKey)
@@ -1076,6 +1116,9 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	if (options.arrived) requestAnimationFrame(open)
 	return () => {
 		removeEventListener('keydown', onKeyDown)
+		removeEventListener('keydown', onAnyKey, true)
+		removeEventListener('pointerdown', onAnyPress, true)
+		for (const type of PRESSES) removeEventListener(type, swallow, true)
 		document.removeEventListener('focusin', onFocusIn)
 		document.removeEventListener('input', onInput)
 		document.removeEventListener('keydown', onFieldKey)

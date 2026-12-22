@@ -2,7 +2,9 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Function, Option, String, Struct} from 'effect'
 
-import {AppName, RetainedService, ServiceName, TraceId} from './contract.ts'
+import {AppName} from '@deslop/runtime/shared/activity'
+
+import {RetainedService, ServiceName, TraceId} from './contract.ts'
 import {foundOperations, overviewOf} from './range.ts'
 import {countedRuns, keptRuns, talliesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'

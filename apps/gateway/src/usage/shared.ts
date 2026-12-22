@@ -20,6 +20,7 @@ import type {Figure} from '@deslop/components/format'
 import {appMarks, brandMarks} from '@deslop/components/marks'
 import type {Range} from '@deslop/components/range'
 import {APP_TINTS} from '@deslop/components/tokens'
+import {scopePath} from '@deslop/runtime/shared/activity'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 
 import type {AiUsageRoute} from '#ai-metering/contract.ts'
@@ -66,10 +67,6 @@ function node(id: string, title: string, value: string, mark: string, index: num
 	return {center: (index + 0.5) / count, id, mark, title, value}
 }
 
-export function scopePath(app: string, range: Range) {
-	return `/?app=${encodeURIComponent(app)}&range=${range}`
-}
-
 // One line of the spend: what an app, a model or every call spent and counted, `~` marking an uncertain figure.
 export type UsageLine = {readonly id: string; readonly name: string; readonly spend: Figure; readonly tokens: string}
 
@@ -102,7 +99,7 @@ export function flowOf(
 			index,
 			report?.apps.length ?? 1
 		),
-		path: String.isEmpty(line.id) ? '' : scopePath(line.id, range)
+		path: String.isEmpty(line.id) ? '' : scopePath(line.id, {range})
 	}))
 	const models = Array.map(report?.models ?? [], (line, index) =>
 		node(line.id, line.name, figureText(line.spend), modelMark(line.name), index, report?.models.length ?? 1)

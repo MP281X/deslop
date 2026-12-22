@@ -14,6 +14,7 @@ import {sectionOf} from '@deslop/components/sections'
 import {OpenUrl} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {slide} from '@deslop/runtime/client/workspace'
+import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
@@ -45,7 +46,7 @@ import {
 	traceSearch,
 	type scopeNavigation
 } from '#operations/screen.ts'
-import {AppName, OperationKey, TraceRead, type LogId, type SpanId, type TraceId} from '#telemetry/contract.ts'
+import {OperationKey, TraceRead, type LogId, type SpanId, type TraceId} from '#telemetry/contract.ts'
 import type {LogScope} from '#telemetry/screen.ts'
 import {changePage, recordDiagnostic, traceReadState} from '#telemetry/screen.ts'
 import {detailOf, detailReadOf, runsOf} from '#traces/screen.ts'

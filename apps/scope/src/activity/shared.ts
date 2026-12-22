@@ -8,11 +8,12 @@ import type {SymbolName} from '@deslop/components/model'
 import {sections, STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Section as SectionOptions} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
+import type {AppName} from '@deslop/runtime/shared/activity'
 
 import {SLOTS} from './contract.ts'
 import type {History} from './contract.ts'
 
-import type {AppName, OperationState, RouteRuns} from '#telemetry/contract.ts'
+import type {OperationState, RouteRuns} from '#telemetry/contract.ts'
 
 // Accessible labels, icons and tones for every health state across web and iPhone.
 export const STATE_INFO = {

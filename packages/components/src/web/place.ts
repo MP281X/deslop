@@ -1,13 +1,30 @@
-import {Array, Function, MutableHashMap, Option, Predicate, Queue, Schema, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableHashMap,
+	MutableRef,
+	Option,
+	Predicate,
+	Queue,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {focusStop, rowAfter} from './focus.ts'
-import {watch} from './layout.ts'
+import {holdPlace, observeByFrame, standingOf, watch} from './layout.ts'
+import type {Standing} from './layout.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
+
+// What scrolls in a page's two columns, from its shell.
+const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
 
 // A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail, a strip of readouts such as a machine's hosts or an app's heat, or a hero card such as a headline figure.
 export type BoneSlot = typeof BoneSlot.Type
@@ -23,12 +40,15 @@ export type BonesOptions = {
 	readonly rows?: number | undefined
 	// Blocks standing over the rows, in order, at the heights they will take.
 	readonly slots?: readonly BoneSlot[] | undefined
+	// Tiles in place of rows, as `Tiles` will draw them.
+	readonly tiles?: {readonly leads: boolean; readonly shape: number} | undefined
 	// Rows that fold to their name over a line of facts in a narrow column, as a table with optional cells does, so folded bones stand as tall as the rows that land.
 	readonly twoLine?: boolean | undefined
 }
 
 // Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set, after the blocks in `slots`, each row two lines tall in a narrow column when `twoLine` is set. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
 export function bones<M>(h: Html.H<M>, key: string, rows: number, options: BonesOptions = {}) {
+	const leads = options.tiles?.leads === true ? '' : undefined
 	return h.div
 		.key(key)
 		.class('ui-bones')
@@ -39,13 +59,24 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number, options: Bones
 				h.span.key(`slot:${index}`).class('ui-bone-slot').attrs({'aria-hidden': 'true', 'data-slot': slot})
 			),
 			options.head === true && h.span.key('head').class('ui-bone').attrs({'aria-hidden': 'true', 'data-head': ''}),
-			Array.makeBy(rows, index =>
-				h.span
-					.key(String.String(index))
-					.class('ui-bone')
-					.attr('aria-hidden', 'true')
-					.children(options.mark === true && h.i.class('ui-bone-mark'))
-			)
+			Predicate.isUndefined(options.tiles)
+				? Array.makeBy(rows, index =>
+						h.span
+							.key(String.String(index))
+							.class('ui-bone')
+							.attr('aria-hidden', 'true')
+							.children(options.mark === true && h.i.class('ui-bone-mark'))
+					)
+				: h.div
+						.key('tiles')
+						.class('ui-tiles')
+						.attrs({'aria-hidden': 'true', 'data-leads': leads})
+						.style({'--shape': `${options.tiles.shape}`})
+						.children(
+							h.div
+								.class('ui-tiles-grid')
+								.children(Array.makeBy(rows, index => h.span.key(String.String(index)).class('ui-tile-cover')))
+						)
 		)
 }
 
@@ -290,6 +321,161 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			node.removeEventListener('scroll', scrolled, {capture: true})
 			node.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', focusOut)
+		}
+	})
+)
+
+// The page's list of any length, and the rows it draws, without its headings.
+const LIST_DRAWN = `${LIST_SCROLL} [data-list]`
+const ROWS = `${LIST_DRAWN} [data-key]:not([data-heading]):has([data-row-link])`
+
+// A one-bar page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: the row at the top of the list, or how far down the page.
+export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unknown) =>
+	watch<never>(() => {
+		if (!(node instanceof HTMLElement) || Predicate.isNull(node.parentElement)) {
+			throw new TypeError('The page needs its bar on it')
+		}
+		const bar = node
+		const shell = node.parentElement
+		// A page whose columns draw their own headers keeps its place by itself.
+		if (!shell.hasAttribute('data-bar')) return Function.constVoid
+		function scrollsAsOne() {
+			return getComputedStyle(shell).overflowY === 'auto'
+		}
+		function listOf() {
+			return Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_SCROLL))
+		}
+		// Folded as one, folded with the list hidden by an open item, or side by side, and how wide the list stands, which says how tall its rows are.
+		function shapeOf() {
+			return `${scrollsAsOne()} ${Option.match(listOf(), {onNone: Function.constant(0), onSome: list => list.clientWidth})}`
+		}
+		const place = {inList: 0, inPage: 0, list: false, one: scrollsAsOne(), shape: shapeOf()}
+		// The row at the top of the list, and where it stands; none at the list's start.
+		const row = MutableRef.make(Option.none<{readonly key: string; readonly standing: Standing}>())
+		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
+		// Where what scrolls starts: under the bar in the one scroll, at the column's top beside it.
+		function edge() {
+			return bar.getBoundingClientRect().bottom
+		}
+		// Where the list starts in the one scroll, under the bar.
+		function listStart() {
+			return Option.match(listOf(), {
+				onNone: Function.constant(0),
+				onSome: list => shell.scrollTop + list.getBoundingClientRect().top - edge()
+			})
+		}
+		// The row at the top now. A long scroll ends before the rows it leads to are drawn, so they say it again once they are.
+		function remember() {
+			const from = edge()
+			const rows = Array.fromIterable(shell.querySelectorAll<HTMLElement>(ROWS))
+			const within = Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
+			MutableRef.set(
+				row,
+				Option.map(
+					Option.all({
+						top: Array.findFirst(rows, item => place.inList > 0 && item.getBoundingClientRect().bottom - from > 1),
+						within
+					}),
+					found => ({
+						key: found.top.dataset['key'] ?? '',
+						standing: standingOf(found.top, {edge: from, within: found.within})
+					})
+				)
+			)
+		}
+		function holding() {
+			return Option.exists(MutableRef.get(held), hold => hold.holding())
+		}
+		function scrolled(event: Event) {
+			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
+			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) {
+				return
+			}
+			if (place.one && event.target === shell) {
+				place.list = shell.scrollTop > listStart()
+				if (place.list) place.inList = shell.scrollTop - listStart()
+				else place.inPage = shell.scrollTop
+			} else if (!place.one && event.target.matches(`[data-pane="list"] > *`)) {
+				place.list = true
+				place.inList = event.target.scrollTop
+			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
+				place.list = false
+				place.inPage = event.target.scrollTop
+				return
+			} else {
+				return
+			}
+			remember()
+		}
+		// The list back at its row, or where its rows are not a list's, as far down as it was.
+		function holdRow() {
+			if (place.one) shell.scrollTop = listStart() + place.inList
+			else shell.querySelector(LIST_SCROLL)?.scrollTo({top: place.inList})
+			const within = Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
+			MutableRef.set(
+				held,
+				Option.map(Option.all({top: MutableRef.get(row), within}), found =>
+					holdPlace({
+						edge,
+						selector: `[data-key="${CSS.escape(found.top.key)}"]`,
+						standing: found.top.standing,
+						within: found.within
+					})
+				)
+			)
+		}
+		function settle() {
+			if (place.shape === shapeOf()) return
+			place.shape = shapeOf()
+			const before = place.one
+			place.one = scrollsAsOne()
+			Option.map(MutableRef.get(held), hold => hold.stop())
+			if (place.one) {
+				if (place.list) holdRow()
+				else shell.scrollTop = place.inPage
+				return
+			}
+			if (before) shell.scrollTop = 0
+			if (Option.exists(listOf(), list => list.checkVisibility())) holdRow()
+			// An item opened starts at its top, however far down the list it was.
+			if (before && !shell.hasAttribute('data-open')) {
+				shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')?.scrollTo({top: place.inPage})
+			}
+		}
+		const resized = new ResizeObserver(settle)
+		resized.observe(shell)
+		// The rows that land where their bones stood are a shape of the same page, with no place to restore yet.
+		const landed = new MutationObserver(() => {
+			if (place.one === scrollsAsOne()) place.shape = shapeOf()
+			else settle()
+		})
+		const drawn = observeByFrame(() => {
+			if (
+				place.list &&
+				place.shape === shapeOf() &&
+				!holding() &&
+				shell.querySelector(LIST_SCROLL)?.checkVisibility() === true
+			) {
+				remember()
+			}
+		})
+		Option.map(Option.fromNullishOr(shell.querySelector(':scope > [data-pane="list"]')), pane => {
+			// Its width changes by itself too, as a scrollbar takes its room.
+			resized.observe(pane)
+			landed.observe(pane, {childList: true})
+			drawn.observe(pane, {childList: true, subtree: true})
+		})
+		// Opening an item and Back change the shape without a resize.
+		const opened = new MutationObserver(settle)
+		opened.observe(shell, {attributeFilter: ['data-open']})
+		shell.addEventListener('scroll', scrolled, {capture: true, passive: true})
+		return () => {
+			resized.disconnect()
+			opened.disconnect()
+			landed.disconnect()
+			drawn.disconnect()
+			Option.map(MutableRef.get(held), hold => hold.stop())
+			shell.removeEventListener('scroll', scrolled, {capture: true})
 		}
 	})
 )

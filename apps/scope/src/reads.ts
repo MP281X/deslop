@@ -27,6 +27,7 @@ import {Range} from '@deslop/components/range'
 import {blockingFailure, isDeniedCause, needsSignInCause, liveAtom} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView, isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TimeFrame} from '@deslop/runtime/shared/time'
@@ -37,17 +38,14 @@ import {History} from '#activity/contract.ts'
 import {MetricDetail, MetricLabel, MetricList, MetricQuery} from '#metrics/contract.ts'
 import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/contract.ts'
 import {
-	AppName,
 	Operation,
 	OperationKey,
 	OperationTrace,
 	Overview,
 	RouteQuery,
 	RouteRuns,
-	Runtime,
 	SpanId,
 	SpanLocator,
-	TelemetryError,
 	TellingRun,
 	TraceId
 } from '#telemetry/contract.ts'

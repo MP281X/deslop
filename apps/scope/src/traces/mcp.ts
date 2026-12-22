@@ -18,6 +18,7 @@ import {
 import {Tool, Toolkit} from 'effect/ai'
 
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {WATERFALL} from './mcp-app.ts'
 import {landedPage, landedTrace} from './screen.ts'
@@ -25,16 +26,7 @@ import {traceContent} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
-import {
-	AppName,
-	DiagnosticQuery,
-	DiagnosticRead,
-	SpanId,
-	SpanLocator,
-	TelemetryError,
-	TraceId,
-	appName
-} from '#telemetry/contract.ts'
+import {DiagnosticQuery, DiagnosticRead, SpanId, SpanLocator, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'

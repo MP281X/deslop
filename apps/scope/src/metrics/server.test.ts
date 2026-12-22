@@ -8,10 +8,11 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
+import {AppName} from '@deslop/runtime/shared/activity'
+
 import {MetricQuery} from './contract.ts'
 import {MetricReads} from './server.ts'
 
-import {AppName} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 const MINUTE = 60_000

@@ -22,26 +22,42 @@
 	scroll-margin-top: var(--control);
 }
 
+.ui-table[data-list]:has(> [data-head]) .ui-tr {
+	scroll-margin-top: calc(2 * var(--control));
+}
+
+/* What stands over a row's link stays under the heading its rows scroll beneath. */
+.ui-list {
+	isolation: isolate;
+}
+
 .ui-list > .ui-group {
 	position: sticky;
 	/* A pixel under the scroller's edge, filled by its own colour: flush with it, the list takes the heading that stands there for the place it was scrolled to, and jumps back to the group's start. */
 	top: 1px;
-	z-index: 1;
+	z-index: 2;
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
 	box-shadow: 0 -1px color-mix(in srgb, var(--ink) 3%, var(--panel));
 }
 
 .ui-table:has(> [data-head]) > .ui-list > .ui-group {
 	top: var(--control);
+	box-shadow: none;
 }
 
 .ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {
 	background: var(--fill);
 }
 
+/* Over the rows that scroll under it, a heading's tint stays opaque. */
+.ui-table:has([data-list-menu]:popover-open) .ui-group[data-asked] {
+	background: color-mix(in srgb, var(--ink) 8%, var(--panel));
+}
+
 @media (pointer: coarse) {
 	/* A finger resting on a row opens its menu, not the browser's own. */
-	.ui-table[data-menus] .ui-tr {
+	.ui-table[data-menus] .ui-tr,
+	.ui-group[data-menu] {
 		-webkit-touch-callout: none;
 		user-select: none;
 	}
@@ -97,6 +113,29 @@
 	text-overflow: ellipsis;
 }
 
+/* On the one-bar page, words after a name, such as why it fails, give way before the name does. */
+.ui-shell[data-bar] .ui-cell[data-name] > .ui-tr-link + .ui-text {
+	flex: 0 1000 auto;
+}
+
+/* A row's second line, such as its chart, under its name. */
+.ui-tr:has(> .ui-tr-under) {
+	row-gap: 4px;
+	padding-block: 12px;
+}
+
+.ui-tr-under {
+	grid-column: 1 / -1;
+	order: 3;
+	min-width: 0;
+	/* The mark and the gap after it. */
+	padding-inline-start: calc(20px + 8px);
+}
+
+.ui-tr-under > .ui-spark {
+	height: 24px;
+}
+
 .ui-tr-link::after {
 	content: '';
 	position: absolute;
@@ -112,7 +151,7 @@ button.ui-tr-link {
 	cursor: pointer;
 }
 
-.ui-tr:has(.ui-tr-link:focus-visible) {
+:is(.ui-tr, .ui-group):has(.ui-tr-link:focus-visible) {
 	outline: 2px solid var(--ink);
 	outline-offset: -2px;
 }
@@ -137,7 +176,7 @@ button.ui-tr-link {
 .ui-tr[data-head] {
 	position: sticky;
 	top: 0;
-	z-index: 1;
+	z-index: 2;
 	min-height: var(--control);
 	background: var(--panel);
 	color: var(--faint);
@@ -161,13 +200,18 @@ button.ui-tr-link {
 	color: var(--fg);
 }
 
-.ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+:is(.ui-tr, .ui-list > .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
 	background: var(--selected);
 }
 
 @media (hover: hover) {
 	.ui-tr:has(.ui-tr-link:hover):not(:has(.ui-tr-link[aria-current='true'])) {
 		background: var(--fill);
+	}
+	/* A heading that opens something, whose tint stays opaque over the rows. */
+	.ui-list > .ui-group:has(.ui-tr-link:hover) {
+		background: color-mix(in srgb, var(--ink) 8%, var(--panel));
+		color: var(--fg);
 	}
 }
 
@@ -473,6 +517,47 @@ button.ui-group {
 		flex: none;
 		width: 96px;
 	}
+	/* On the one-bar page they share one line under the name. */
+	.ui-shell[data-bar] .ui-tr:not([data-head]):has(> [data-optional]) {
+		display: flex;
+		flex-wrap: wrap;
+		row-gap: 0;
+	}
+	.ui-shell[data-bar] .ui-tr:not([data-head]):has(> [data-optional])::after {
+		content: '';
+		order: 1;
+		flex: 0 0 100%;
+	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-cell[data-name] {
+		flex: 1 1 0;
+	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
+		flex: none;
+		width: var(--width, auto);
+	}
+	/* Under a table's one header, which the gaps between columns take their room from, half on either side. */
+	.ui-shell[data-bar] .ui-rows > .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
+		width: calc(var(--width) - 16px);
+	}
+	.ui-shell[data-bar]
+		.ui-rows
+		> .ui-tr:has(> [data-optional])
+		> .ui-cell:not([data-name], [data-optional], :has(~ .ui-cell:not([data-optional]))) {
+		width: calc(var(--width) - 16px / 2);
+	}
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional] {
+		order: 2;
+	}
+	/* A chart needs no name between a row's figures, and leaves them their room. */
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional] > .ui-spark {
+		width: 64px;
+	}
+	.ui-shell[data-bar] .ui-tr > .ui-cell[data-optional]:has(> .ui-spark)::before {
+		display: none;
+	}
+	.ui-shell[data-bar] .ui-tr:has(> [data-optional]) > .ui-tr-under {
+		flex: 0 0 100%;
+	}
 	.ui-tr > .ui-cell[data-optional]:empty {
 		display: none;
 	}
@@ -503,4 +588,63 @@ button.ui-group {
 .ui-cell > :is(button, a, label):not(.ui-tr-link) {
 	position: relative;
 	z-index: 1;
+}
+
+/* One place at a row's end for a value at rest and the row's one act under a pointer or the keyboard, as wide as the wider, so nothing moves. A finger never swaps them: the act is in the row's menu. */
+.ui-swap {
+	display: inline-grid;
+	flex: none;
+	justify-items: end;
+	align-items: center;
+}
+
+.ui-swap > * {
+	grid-area: 1 / 1;
+}
+
+.ui-swap > button {
+	position: relative;
+	z-index: 1;
+	padding: 0;
+	border: 0;
+	background: none;
+	color: var(--muted);
+	font: 400 13px/20px var(--font);
+	cursor: pointer;
+	opacity: 0;
+}
+
+.ui-swap > button::before {
+	content: '';
+	position: absolute;
+	inset: -8px -12px;
+}
+
+@media (hover: hover) {
+	.ui-swap > button:hover {
+		color: var(--fg);
+	}
+	:is(.ui-tr, .ui-group):hover .ui-swap > button {
+		opacity: 1;
+	}
+	:is(.ui-tr, .ui-group):hover .ui-swap > :not(button) {
+		opacity: 0;
+	}
+}
+
+:is(.ui-tr, .ui-group):has(:focus-visible) .ui-swap > button {
+	opacity: 1;
+}
+
+:is(.ui-tr, .ui-group):has(:focus-visible) .ui-swap > :not(button) {
+	opacity: 0;
+}
+
+@media (hover: none) {
+	.ui-swap > button {
+		display: none;
+	}
+	.ui-swap > :not(button) {
+		opacity: 1;
+	}
 }

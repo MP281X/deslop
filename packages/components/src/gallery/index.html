@@ -11,10 +11,11 @@
 			import '#src/web/icon.ts'
 
 			// Every primitive in both schemes, at rest and in each state it has, drawn once as static markup with the system's styles. A forced state copies the system's own rules onto `data-force`, so the primitives stay as the apps get them.
-			import {Effect, Function, Schema} from 'effect'
+			import {Array, Effect, Function, Schema} from 'effect'
 
 			import {Html, HtmlServer} from 'effect/ui/html'
 
+			import {Scheme} from '#src/shared/tokens.ts'
 			import {drawPalettes, forcedStates} from '#src/web/gallery-states.ts'
 			import {Gallery} from '#src/web/gallery.ts'
 
@@ -22,7 +23,8 @@
 			const gallery = Html.component({message: Schema.Never, model: Schema.Null, name: 'Gallery'}).make({
 				init: Function.constNull,
 				update: Function.constNull,
-				view: h => Gallery(h, still, still)
+				view: h =>
+					h.div.class('ui-galleries').children(Array.map(Scheme.literals, scheme => Gallery(h, scheme, still, still)))
 			})
 			document.body.innerHTML = (await Effect.runPromise(HtmlServer.renderToHtml(gallery, {}, {static: true}))).html
 			// The palette, built by its own code outside the view, opens where the gallery holds its place.

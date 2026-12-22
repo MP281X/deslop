@@ -3,6 +3,7 @@ import {Option, Predicate, String} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {ExternalLink} from './detail.ts'
 import {RowLink} from './menu.ts'
 
 // A rail of one-tap filters over a list, such as a saves app's tags: one line that scrolls sideways under the thumb, each a `TagLink`, the one shown in the app's tint.
@@ -34,14 +35,25 @@ export function Article<M>(h: Html.H<M>) {
 // The head of an `Article`: its headline, its one line of facts and its tags, each a `TagLink`.
 export function ArticleHead<M>(
 	h: Html.H<M>,
-	options: {readonly meta: string; readonly tags?: View.Input<M> | undefined; readonly title: string}
+	options: {
+		// Where the line of facts leads, such as the post itself, which opens in a new tab.
+		readonly href?: string | undefined
+		readonly meta: string
+		readonly tags?: View.Input<M> | undefined
+		readonly title: string
+	}
 ) {
 	return h.header
 		.key('head')
 		.class('ui-article-head')
 		.children(
 			h.h2.children(options.title),
-			!String.isEmpty(options.meta) && h.p.children(options.meta),
+			!String.isEmpty(options.meta) &&
+				h.p.children(
+					Predicate.isUndefined(options.href)
+						? options.meta
+						: ExternalLink(h, {href: options.href}).children(options.meta)
+				),
 			Predicate.isNotUndefined(options.tags) && h.div.class('ui-article-tags').children(options.tags)
 		)
 }

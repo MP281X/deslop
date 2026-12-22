@@ -2,11 +2,13 @@ import {assert, it} from '@effect/vitest'
 
 import {Number, Array, DateTime, Option, Record, Struct, pipe} from 'effect'
 
+import {AppName} from '@deslop/runtime/shared/activity'
+
 import {detailOf, failureOf, listOf, seriesOf as seriesOfSlots, slotOf, windowOf} from './compute.ts'
 import type {MetricRow, MetricWindow} from './compute.ts'
 import {MetricFigure} from './contract.ts'
 
-import {AppName, ServiceName} from '#telemetry/contract.ts'
+import {ServiceName} from '#telemetry/contract.ts'
 
 // Sixty slots of ten from the epoch, as the older cases read them.
 const WINDOW: MetricWindow = {cutoff: 0, first: 0, now: 599, slot: 10, slots: 60}

@@ -22,7 +22,7 @@
 	overflow: visible;
 }
 
-.ui-spark [data-line] {
+:is(.ui-spark, .ui-plot) [data-line] {
 	fill: none;
 	stroke: currentColor;
 	stroke-width: 1.25px;
@@ -31,7 +31,7 @@
 	vector-effect: non-scaling-stroke;
 }
 
-.ui-spark [data-area] {
+:is(.ui-spark, .ui-plot) [data-area] {
 	fill: currentColor;
 	opacity: 0.12;
 }
@@ -40,12 +40,9 @@
 	fill: currentColor;
 }
 
-.ui-spark [data-excess] {
-	fill: var(--warning);
-}
-
-.ui-spark[data-failures] [data-excess] {
-	fill: var(--error);
+/* Bars among which some are marked: the others stand back. */
+.ui-spark [data-quiet] {
+	fill: var(--quiet);
 }
 
 /* Nothing measured yet, or nothing ever: a dashed baseline instead of a flat line. */
@@ -111,6 +108,15 @@
 	padding-inline-end: 32px;
 }
 
+/* Room for "500 MB", or for "20.0 GB" in every chart of a page that has one, so their hours stay in line. */
+.ui-plot[data-grid] {
+	padding-inline-end: calc(44px + 8px);
+}
+
+:is(.ui-answer, .ui-mcp):has(.ui-plot[data-wide]) .ui-plot[data-grid] {
+	padding-inline-end: calc(28px + 32px);
+}
+
 .ui-bars[data-held] {
 	opacity: 0.4;
 	pointer-events: none;
@@ -128,22 +134,6 @@
 	outline-offset: 2px;
 }
 
-.ui-bars-slots {
-	display: grid;
-	position: absolute;
-	inset: 0;
-	grid-auto-columns: 1fr;
-	grid-auto-flow: column;
-}
-
-.ui-bars-slots > span:hover {
-	background: var(--fill);
-}
-
-.ui-bars-plot:has(> .ui-bars-slots) > .ui-bars-half {
-	pointer-events: none;
-}
-
 .ui-bars-scrub {
 	position: absolute;
 	inset: 0;
@@ -156,6 +146,19 @@
 	opacity: 0;
 	cursor: crosshair;
 	touch-action: pan-y;
+}
+
+.ui-bars-scrub::-webkit-slider-thumb {
+	appearance: none;
+	width: calc(100% / var(--slots));
+	height: 100%;
+}
+
+.ui-bars-scrub::-moz-range-thumb {
+	box-sizing: border-box;
+	width: calc(100% / var(--slots));
+	height: 100%;
+	border: 0;
 }
 
 .ui-bars-picked {
@@ -217,6 +220,10 @@
 	white-space: nowrap;
 }
 
+.ui-plot .ui-bars-grid > span > span {
+	padding-inline-start: 8px;
+}
+
 .ui-bars-ticks {
 	position: relative;
 	height: 20px;
@@ -248,6 +255,103 @@
 	.ui-bars-ticks > :nth-child(4):not(:last-child) {
 		display: none;
 	}
+}
+
+/* Lines over one span on one scale, the compared ones quiet behind the one to read. */
+.ui-plot > .ui-bars-plot > .ui-bars-half > svg {
+	position: absolute;
+	inset: 0;
+}
+
+.ui-plot svg[data-quiet] {
+	color: var(--faint);
+}
+
+.ui-plot svg[data-tone='error'] {
+	color: var(--error);
+}
+
+.ui-plot svg[data-tone='warning'] {
+	color: var(--warning);
+}
+
+/* A moment on the floor of a plot, in its state's ink, ringed so it stands clear of the line over it. */
+.ui-bars-plot > i {
+	position: absolute;
+	bottom: -4px;
+	left: calc(var(--at) * 100%);
+	box-sizing: border-box;
+	width: 8px;
+	height: 8px;
+	border: 1px solid var(--panel);
+	border-radius: 50%;
+	background: var(--muted);
+	transform: translateX(-50%);
+}
+
+.ui-bars-plot > i[data-tone='error'] {
+	background: var(--error);
+}
+
+.ui-bars-plot > i[data-tone='warning'] {
+	background: var(--warning);
+}
+
+/* What a chart reads under the pointer: a line through the moment, or a band over a bar's slot, and a card that never leaves the plot's sides. */
+.ui-hover {
+	position: absolute;
+	inset: 0;
+	z-index: 1;
+	cursor: crosshair;
+	touch-action: pan-y;
+}
+
+.ui-hover > i {
+	position: absolute;
+	inset-block: 0;
+	left: calc((var(--at) + var(--width) / 2) * 100%);
+	border-inline-start: 1px dashed var(--muted);
+}
+
+.ui-hover > i[data-band] {
+	left: calc(var(--at) * 100%);
+	width: calc(var(--width) * 100%);
+	border: 0;
+	background: var(--press);
+}
+
+.ui-hover-card {
+	display: grid;
+	position: absolute;
+	top: 4px;
+	left: calc(var(--at) * 100%);
+	z-index: 2;
+	padding: 4px 8px;
+	border: 1px solid var(--line);
+	background: var(--raised);
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+	pointer-events: none;
+	transform: translateX(calc(var(--at) * -100%));
+	white-space: nowrap;
+}
+
+.ui-hover-card > span {
+	display: flex;
+	gap: 8px;
+}
+
+.ui-hover-card b {
+	color: var(--fg);
+	font-weight: 600;
+}
+
+.ui-hover-card [data-tone='error'] {
+	color: var(--error);
+}
+
+.ui-hover-card [data-tone='warning'] {
+	color: var(--warning);
 }
 
 /* A chart's key: a square of each series' colour beside its quiet name. */

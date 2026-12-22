@@ -17,6 +17,8 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
+import type {AppName} from '@deslop/runtime/shared/activity'
+
 import {IngestionAnswer, IngestionRejection, IngestionService, MalformedExportError, Rejection} from './contract.ts'
 import type {LogsRequest, MetricsRequest, Origin, TracesRequest, RejectedExport} from './contract.ts'
 import {logBatch} from './log-batch.ts'
@@ -27,7 +29,7 @@ import type {LogGroup} from './otlp.ts'
 import {ingestionStore} from './storage.ts'
 
 import {appName, sideOf} from '#telemetry/contract.ts'
-import type {AppName, Span, SpanLink, TraceId} from '#telemetry/contract.ts'
+import type {Span, SpanLink, TraceId} from '#telemetry/contract.ts'
 import {traceKey} from '#telemetry/diagnostics.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 

@@ -1,17 +1,44 @@
 /* A page that answers one question: the answer large, then what it rests on. Colour is only a state's. */
 .ui-answer {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
-	gap: 32px;
+	gap: 24px;
 	box-sizing: border-box;
 	max-width: 1120px;
-	padding: 32px;
+	padding: calc(16px + 4px) 24px 32px;
 	container: answer / inline-size;
 }
 
 .ui-answer-lead {
 	display: grid;
 	gap: 4px;
+	/* A name without a space, such as a route, breaks instead of widening the page. */
+	overflow-wrap: anywhere;
+}
+
+/* What an answer rests on starts at the page's own edge, under its headline, in a chat too. */
+:is(.ui-answer, .ui-mcp:has(> .ui-answer-lead)) :is(.ui-table, .ui-waterfall) {
+	--gutter: 0px;
+}
+
+/* Its last row ends the table: lines part rows, never the page. */
+.ui-answer .ui-rows > .ui-tr:last-child {
+	border-bottom: 0;
+}
+
+/* With no inset to stand in, an open row's fill and its mark reach past its words. */
+.ui-shell[data-bar] .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	background: var(--selected);
+	box-shadow:
+		-8px 0 var(--selected),
+		8px 0 var(--selected),
+		-10px 0 var(--fg);
+}
+
+/* Its spans stand back, so the one that failed is the one to read. */
+:is(.ui-answer, .ui-mcp:has(> .ui-answer-lead)) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
+	background: var(--quiet);
 }
 
 .ui-answer-lead > h1 {
@@ -29,6 +56,118 @@
 	margin: 0;
 	color: var(--muted);
 	font: 400 13px/20px var(--font);
+}
+
+/* An open item's parts follow its name closely. */
+.ui-answer:has(> .ui-answer-lead[data-named]) {
+	gap: 16px;
+}
+
+/* An open item's name and its state on one line, and where it leads at the end. */
+.ui-answer-lead[data-named] {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
+	gap: 0 12px;
+}
+
+.ui-answer-lead[data-named] > h1 {
+	font-size: 24px;
+	line-height: 28px;
+	letter-spacing: -0.02em;
+}
+
+.ui-answer-lead > div {
+	margin-inline-start: auto;
+	color: var(--muted);
+}
+
+.ui-answer-lead > div a {
+	color: inherit;
+	text-decoration: none;
+}
+
+@media (hover: hover) {
+	.ui-answer-lead > div a:hover {
+		color: var(--fg);
+	}
+}
+
+/* The things an answer names, a line each. */
+.ui-answer-rows {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ui-answer-rows > li {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	min-height: var(--touch);
+	padding: 8px 0;
+	box-sizing: border-box;
+}
+
+.ui-answer-rows > li + li {
+	border-top: 1px solid var(--line);
+}
+
+.ui-answer-rows > li > .ui-answer-row {
+	display: grid;
+	flex: 1;
+	min-width: 0;
+}
+
+.ui-answer-row > span {
+	overflow: hidden;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-answer-row > span:first-child {
+	color: var(--fg);
+	font: 500 13px/20px var(--font);
+}
+
+.ui-answer-rows small {
+	margin-inline-start: 8px;
+	color: var(--faint);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-answer-rows > li > .ui-answer-end {
+	display: flex;
+	flex: none;
+	gap: 8px;
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+}
+
+/* Covers side by side, each over its number. */
+.ui-answer-tiles {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+	gap: 16px 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+
+.ui-answer-tiles > li {
+	display: grid;
+	gap: 4px;
+	color: var(--fg);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-answer-tiles img {
+	width: 100%;
+	aspect-ratio: 5 / 7;
+	background: var(--fill);
+	object-fit: cover;
 }
 
 /* A value that moved: its state's ink, and the one it replaced struck beside it. */
@@ -79,8 +218,17 @@
 
 @container pane (width < 480px) {
 	.ui-answer {
-		gap: 24px;
 		padding: 24px 16px 32px;
+	}
+}
+
+/* With room, what an answer is about stands beside it on its line. */
+@container pane (width >= 480px) {
+	.ui-answer > .ui-answer-lead {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 12px;
 	}
 }
 

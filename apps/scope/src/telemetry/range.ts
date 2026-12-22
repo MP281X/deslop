@@ -1,6 +1,9 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
 import type {Schema} from 'effect'
 
+import {ActivityOverview, Count, OperationCount} from '@deslop/runtime/shared/activity'
+import type {AppName} from '@deslop/runtime/shared/activity'
+
 import {
 	Operation,
 	OperationKey,
@@ -12,12 +15,12 @@ import {
 	TellingRun,
 	appName
 } from './contract.ts'
-import type {AppName, TraceId} from './contract.ts'
+import type {TraceId} from './contract.ts'
 import {keptRuns} from './runs.ts'
 import type {CountedRuns, RunColumns, Settled, SlotUse} from './runs.ts'
 import {OPERATION_STATE_RANK, diagnosis, excessOverUsual, failureMessage} from './shared.ts'
 
-import {ActivityOverview, Count, HeatSlot, History, OperationCount} from '#activity/contract.ts'
+import {HeatSlot, History} from '#activity/contract.ts'
 
 // The home shows this many operations, those with the most failures first.
 const BUSIEST = 30
