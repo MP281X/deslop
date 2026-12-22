@@ -20,16 +20,12 @@ const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
 
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses, words in Geist and figures in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, a coarse pointer's input and a figure's context 16/24, readout 24/28, and a page's one focal figure 40/40.
-const FONT_SIZES = [11, 12, 13, 16, 24, 40]
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses, words in Geist and figures in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, readout 24/28, and a page's one focal figure 40/40.
+const FONT_SIZES = [11, 12, 13, 14, 16, 24, 40]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
 // Square corners; a circle is 50%.
 const RADII = [0]
-// The one round corner, and the frame of a page's panel, which alone may draw it.
-const PAGE_CORNER = 'var(--page-corner)'
-// However it is spelt, such as with a fallback.
-const PAGE_CORNER_USED = /--page-corner\b/u
 // The 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24, 32]
 // The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.
@@ -131,9 +127,6 @@ export function offScale(property: string, value: string): Option.Option<string>
 		)
 	}
 	if (Option.isSome(String.match(key, /^border\w*radius$/u))) {
-		if (PAGE_CORNER_USED.test(value)) {
-			return Option.some(`${property}: ${PAGE_CORNER} is the page panel's alone. Corners are square; a circle is 50%.`)
-		}
 		return pipe(
 			firstOff(RADII, plain),
 			Option.map(
@@ -155,26 +148,22 @@ export function offScale(property: string, value: string): Option.Option<string>
 	return Option.none()
 }
 
-// What the rule still open at the end of a stylesheet's prefix styles.
-function selectorOf(before: string) {
+// A colour scheme set below the root, read from the stylesheet before its declaration, resets what the page or the host chose for everything inside it.
+function schemeOffRoot(before: string, value: string) {
 	return pipe(
 		before,
 		String.replaceAll(COMMENT, ''),
 		String.match(RULE_HEAD),
-		Option.flatMapNullishOr(head => head.groups?.['selector'])
-	)
-}
-
-// A colour scheme set below the root, read from the stylesheet before its declaration, resets what the page or the host chose for everything inside it.
-function schemeOffRoot(before: string, value: string) {
-	return Option.exists(selectorOf(before), selector =>
-		pipe(
-			selector,
-			String.split(','),
-			Array.every(
-				part =>
-					DOCUMENT_ROOT.test(String.trim(part)) ||
-					(DARK_SURFACE.test(String.trim(part)) && String.trim(value) === 'dark')
+		Option.flatMapNullishOr(head => head.groups?.['selector']),
+		Option.exists(selector =>
+			pipe(
+				selector,
+				String.split(','),
+				Array.every(
+					part =>
+						DOCUMENT_ROOT.test(String.trim(part)) ||
+						(DARK_SURFACE.test(String.trim(part)) && String.trim(value) === 'dark')
+				)
 			)
 		)
 	)
@@ -198,16 +187,6 @@ export function stylesheetFindings(css: string) {
 					Option.flatMap(property => {
 						const value = found.groups?.['value'] ?? ''
 						if (property === 'color-scheme') return schemeOffRoot(String.slice(css, 0, found.index), value)
-						if (
-							property === 'border-radius' &&
-							String.trim(value) === PAGE_CORNER &&
-							Option.exists(
-								selectorOf(String.slice(css, 0, found.index)),
-								head => String.trim(head) === '.ui-shell::after'
-							)
-						) {
-							return Option.none()
-						}
 						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
 							return Option.some(
 								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`

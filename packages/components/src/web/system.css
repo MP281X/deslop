@@ -35,13 +35,6 @@ html[data-design='house'] body {
 	margin: 0;
 }
 
-/* Folded, whatever Safari shows around the page, such as under its status bar or as its toolbar slides away, is the bar's own surface. */
-@media (width < 640px) {
-	html[data-design='house']:has(.ui-shell:not([hidden])) {
-		background: var(--canvas);
-	}
-}
-
 html[data-design='house'] #root {
 	height: 100dvh;
 }

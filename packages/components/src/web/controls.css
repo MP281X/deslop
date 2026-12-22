@@ -436,7 +436,10 @@
 [data-monochrome-marks] .ui-mark > img {
 	filter: grayscale(1);
 }
+/* An app's own pixel icon fills the square. */
 .ui-mark > img[data-pixel] {
+	width: 20px;
+	height: 20px;
 	image-rendering: pixelated;
 }
 

@@ -283,7 +283,7 @@
 	}
 	/* The words end where they are easiest to read and the side stands right after them, its rule down the whole pane. */
 	.ui-columns:has(> div > .ui-article):has(> aside:not(:empty)) {
-		grid-template-columns: minmax(0, calc(72ch + 2 * (32px + 24px))) minmax(320px, 380px);
+		grid-template-columns: minmax(0, calc(72ch + 2 * 32px)) minmax(320px, 380px);
 		align-content: stretch;
 	}
 	.ui-columns:has(> div > .ui-article) > aside:not(:empty) {
