@@ -12,6 +12,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Avatar} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, Swap, TableRow, Text} from '@deslop/components/web/table'
+import type {Target} from '@deslop/components/web/table'
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {ACTS} from '@deslop/runtime/shared/identity'
 
@@ -62,6 +63,14 @@ function requestRow(h: WebHost, screen: ListedScreen, person: Request) {
 				]
 			)
 		)
+}
+
+// Someone's name, and each of their devices, opens what they spent.
+function personTarget(screen: ListedScreen, person: UserId) {
+	return {
+		href: GatewayRoute.print(GatewayRoute.Home({search: {person: Option.some(person)}})),
+		open: link => screen.openPerson(link, ROW_OPEN, person)
+	} satisfies Target<never>
 }
 
 // What a person spent, and for a member an admin may remove, Remove in its place and in the heading's menu.
@@ -117,6 +126,7 @@ export function directory(h: WebHost, screen: ListedScreen) {
 						// Someone let in who has no device still spends, and can be removed.
 						always: true,
 						key: person.id,
+						open: personTarget(screen, person.id),
 						rows: Array.map(person.seats, seat => ({
 							id: seat.id,
 							shown: Result.succeed({...seat, owner: person.name, person: person.id})
@@ -149,13 +159,9 @@ export function directory(h: WebHost, screen: ListedScreen) {
 						onSuccess: seat =>
 							TableRow(h, {key: seat.id, lines: 1}).children(
 								Cell(h, NAME, {name: true}).children(
-									// It opens what its person spent.
 									RowTarget(
 										h,
-										{
-											href: GatewayRoute.print(GatewayRoute.Home({search: {person: Option.some(seat.person)}})),
-											open: link => screen.openPerson(link, ROW_OPEN, seat.person)
-										},
+										personTarget(screen, seat.person),
 										// Two people may both have a Safari, so what is read out also says whose.
 										{label: `${seat.owner}, ${seat.label}`}
 									).children(seat.title)
