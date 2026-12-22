@@ -39,6 +39,7 @@ const ITEM = '[data-key]'
 const HEADING = '[data-heading]'
 // How long a finger rests on a row before its menu opens, and how far it may drift meanwhile.
 const HOLD = '500 millis'
+const GONE = ['pointerup', 'pointercancel', 'pointermove'] as const
 // How near the window's edge a menu may stand.
 const EDGE = 8
 // How far apart two presses land and still count as one press made twice.
@@ -116,6 +117,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const opened = MutableRef.make(Option.none<string>())
 	// The last press that acted on a row, and where.
 	const acted = MutableRef.make({at: -Infinity, x: 0, y: 0})
+	// The second of two presses, from its start to its end.
+	const doubled = MutableRef.make(false)
+	// The finger on the list, until it lifts, drifts or scrolls.
+	const resting = MutableRef.make(Option.none<PointerEvent>())
 	// A finger rests on the menu it opened, until it lifts.
 	const held = MutableRef.make(false)
 
@@ -235,17 +240,32 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	// A press outside an open menu closes it, and the page's keys layer lets that press do nothing else; a right click then opens another row's.
 	function onPointerDown(event: PointerEvent) {
 		Option.map(menuBeside(event), drawn => drawn.hidePopover())
+		MutableRef.set(resting, event.pointerType === 'touch' ? Option.some(event) : Option.none())
+	}
+	function onPointerGone(event: PointerEvent) {
+		if (
+			event.type !== 'pointermove' ||
+			Option.exists(
+				MutableRef.get(resting),
+				down => Math.hypot(event.clientX - down.clientX, event.clientY - down.clientY) > 10
+			)
+		) {
+			MutableRef.set(resting, Option.none())
+		}
 	}
 	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for, and takes no focus either.
 	function onTwice(event: MouseEvent) {
 		const before = MutableRef.get(acted)
-		if (
-			Array.some(event.composedPath(), over => over === node) &&
-			event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
-			Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
-		) {
-			swallow(event)
+		// Judged as it starts, however long it is held and wherever it is let go.
+		if (event.type === 'mousedown') {
+			MutableRef.set(
+				doubled,
+				Array.some(event.composedPath(), over => over === node) &&
+					event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
+					Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
+			)
 		}
+		if (MutableRef.get(doubled)) swallow(event)
 	}
 	// Heard one step after the page's own guards, so a press that only closed a menu is none. What folds, toggles or opens a menu is pressed as often as wanted.
 	function onAct(event: MouseEvent) {
@@ -406,6 +426,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			document.addEventListener('keydown', onMenuKey)
 			document.addEventListener('focusin', onFocus)
 			document.addEventListener('pointerdown', onPointerDown, true)
+			for (const type of GONE) document.addEventListener(type, onPointerGone, true)
 			settle()
 			return () => {
 				observer.disconnect()
@@ -419,27 +440,14 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				document.removeEventListener('keydown', onMenuKey)
 				document.removeEventListener('focusin', onFocus)
 				document.removeEventListener('pointerdown', onPointerDown, true)
+				for (const type of GONE) document.removeEventListener(type, onPointerGone, true)
 			}
 		}),
 		pipe(
 			Stream.fromEventListener<PointerEvent>(node, 'pointerdown'),
 			Stream.filter(down => down.pointerType === 'touch'),
-			Stream.switchMap(down =>
-				Stream.interruptWhen(
-					Stream.fromEffect(Effect.as(Effect.sleep(HOLD), down)),
-					pipe(
-						['pointerup', 'pointercancel', 'pointermove'],
-						Array.map(name => Stream.fromEventListener<PointerEvent>(document, name)),
-						Stream.mergeAll({concurrency: 'unbounded'}),
-						Stream.filter(
-							moved =>
-								moved.type !== 'pointermove' ||
-								Math.hypot(moved.clientX - down.clientX, moved.clientY - down.clientY) > 10
-						),
-						Stream.runHead
-					)
-				)
-			),
+			Stream.switchMap(down => Stream.fromEffect(Effect.as(Effect.sleep(HOLD), down))),
+			Stream.filter(down => Option.contains(MutableRef.get(resting), down)),
 			Stream.tap(down =>
 				Effect.sync(() => {
 					// A browser that sends its own contextmenu has opened it by now.
