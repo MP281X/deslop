@@ -34,18 +34,19 @@ export function personAction(h: WebHost, screen: ListedScreen, person: PersonRow
 		.children(actionLabel(act))
 }
 
-// Who waits for an answer, each a tap from its own row in Gateway, where alone it is denied or allowed, then everyone with access, as T3 Code answers it.
+// Who waits for an answer, each a tap from its own row in Gateway, where alone it is denied or allowed, or everyone with access while nobody waits, as T3 Code answers it.
 export function peopleAnswer(
 	h: WebHost,
 	people: {readonly members: readonly PersonRow[]; readonly waiting: readonly PersonRow[]},
 	gateway: URL
 ) {
-	if (Array.isReadonlyArrayEmpty(people.waiting) && Array.isReadonlyArrayEmpty(people.members)) {
+	const rows = Array.isReadonlyArrayNonEmpty(people.waiting) ? people.waiting : people.members
+	if (Array.isReadonlyArrayEmpty(rows)) {
 		return Empty(h, {symbol: SECTIONS[0].symbol, title: NO_PEOPLE})
 	}
 	return AnswerRows(
 		h,
-		Array.map([...people.waiting, ...people.members], person => ({
+		Array.map(rows, person => ({
 			end: person.waiting
 				? LinkButton(h, {href: new URL(requestPath(person), gateway).href}).children('Answer')
 				: person.age,

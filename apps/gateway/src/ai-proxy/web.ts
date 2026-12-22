@@ -1,5 +1,6 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Option, Predicate, String, pipe} from 'effect'
 
+import {couldNotLoad} from '@deslop/components/format'
 import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, Field, Form, Input} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
@@ -95,22 +96,32 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 	)
 }
 
-// What AI cost, a bar a slot, then each key the calls run on and whether it still works, as T3 Code answers both.
+// What AI cost, a bar a slot, then only a key its provider refuses, as T3 Code answers it; the model reads every key's state in the tool's own answer.
 export function keysAnswer(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
+	const refused = Array.filter(keys, row => keyLine(row).refused)
 	return [
-		...Array.flatMap(Option.toArray(spend), usage => [
-			spendLead(h, spend, {note: usage.empty ? spendContext(usage, SPEND_RANGE) : ''}),
-			!usage.empty && spendBars(h, usage, {pending: false, range: SPEND_RANGE})
-		]),
-		AnswerRows(
-			h,
-			Array.map(keys, row => ({
-				end: Told(h, {text: row.state, tone: row.state === 'Refused' ? Option.some('error') : Option.none()}),
-				key: row.provider,
-				lead: Mark(h, {brand: row.provider}),
-				note: row.masked,
-				title: row.name
-			}))
-		)
+		spendLead(h, spend, {
+			note: Option.match(spend, {
+				onNone: () => couldNotLoad('spend'),
+				onSome: usage => (usage.empty ? spendContext(usage, SPEND_RANGE) : '')
+			})
+		}),
+		...pipe(
+			spend,
+			Option.filter(usage => !usage.empty),
+			Option.map(usage => spendBars(h, usage, {pending: false, range: SPEND_RANGE})),
+			Option.toArray
+		),
+		Array.isReadonlyArrayNonEmpty(refused) &&
+			AnswerRows(
+				h,
+				Array.map(refused, row => ({
+					end: Told(h, {text: row.state, tone: Option.some('error')}),
+					key: row.provider,
+					lead: Mark(h, {brand: row.provider}),
+					note: row.masked,
+					title: row.name
+				}))
+			)
 	]
 }
