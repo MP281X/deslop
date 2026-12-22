@@ -22,7 +22,6 @@ import {
 import {Route} from 'effect/ui'
 
 import {countFormat, dayOf, noneYetOf, readingOf} from '@deslop/components/format'
-import {sections, type Section} from '@deslop/components/sections'
 
 import {
 	ChapterNumberFromString,
@@ -65,22 +64,19 @@ export function loadingChapter(number: number) {
 	return readingOf(chapterTitle(number))
 }
 
-// The series as a glyph, where a cover is missing or failed: a bound book for the manga and a scroll for the webcomic, which reads down one long strip.
-export const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'scroll'} as const
-
 // What the list shows: both series together, OPM's home, or one series alone.
 export type SectionId = typeof SectionId.Type
 export const SectionId = Schema.Literals(['chapters', ...Series.literals])
 
-export const SECTIONS = sections([{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'}])
-export const CHAPTERS = SECTIONS[0]
+// The page's one name and its symbol while it is empty.
+export const CHAPTERS = {label: 'Chapters', symbol: 'book.closed.fill'} as const
 
-// The same series choices drive the Duo's sidebar and the web list's inline filter.
-export const FILTERS = sections([
-	{...CHAPTERS, label: 'All'},
-	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
-	{id: 'webcomic', key: 'w', label: SERIES_NAMES.webcomic, symbol: SERIES_GLYPHS.webcomic}
-] as const satisfies readonly Section<SectionId>[])
+// The same series choices in the Duo's sidebar and the web's bar.
+export const FILTERS = [
+	{id: 'chapters', label: 'All'},
+	{id: 'manga', label: SERIES_NAMES.manga},
+	{id: 'webcomic', label: SERIES_NAMES.webcomic}
+] as const satisfies readonly {id: SectionId; label: string}[]
 
 function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
@@ -129,24 +125,18 @@ function rowOf(
 	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
 	// The state word leads the line, as "Page 7 of 15" while part read; then the chapter's own name, its series and the day it came out.
 	const word = progress?.line ?? CHAPTER_STATES[state].label
-	const subtitle = named ? name : ''
-	const facts = Array.filter([subtitle, SERIES_NAMES[entry.series], date], String.isNonEmpty)
+	const facts = Array.filter([named ? name : '', SERIES_NAMES[entry.series], date], String.isNonEmpty)
 	const progressRatio =
 		Predicate.isNotUndefined(progress) && entry.pageCount > 0
 			? Number.clamp(progress.page / entry.pageCount, {maximum: 1, minimum: 0})
 			: undefined
-	const progressShort = Predicate.isNotUndefined(progress)
-		? `${countFormat.format(progress.page)}/${countFormat.format(entry.pageCount)}`
-		: undefined
 	return {
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
 		date,
-		facts,
 		// Unread and after the last chapter finished in its series.
 		fresh: options.fresh,
 		identity: keyOf(entry),
-		line: Array.join([word, ...facts], ' · '),
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
@@ -155,26 +145,15 @@ function rowOf(
 		posted: entry.postedAt,
 		progress,
 		progressRatio,
-		progressShort,
 		series: entry.series,
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
 		state,
-		subtitle,
 		word
 	}
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
-
-// Quiet facts under or beside a chapter's title: omit the series name when the section already filters to it.
-export function rowMeta(chapter: ChapterRow, section: SectionId) {
-	return pipe(
-		[chapter.subtitle, section === 'chapters' ? SERIES_NAMES[chapter.series] : '', chapter.date],
-		Array.filter(String.isNonEmpty),
-		Array.join(' · ')
-	)
-}
 
 // The chapters latest_chapters answers with, newest first: each series' newest one and where to pick up. The answer the model reads carries no cover links, so each takes its cover from the catalogue.
 export function latestCovers(shelves: readonly SeriesLatest[], entries: readonly ChapterEntry[]) {
@@ -206,17 +185,6 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	)
 }
 
-// What a search found, under each series it found chapters in, each group named and counted the way every app groups its results.
-export function foundGroups(rows: readonly ChapterRow[]) {
-	const bySeries = Array.groupBy(rows, Struct.get('series'))
-	return Array.flatMap(Series.literals, series =>
-		Option.match(Option.fromUndefinedOr(bySeries[series]), {
-			onNone: () => [],
-			onSome: found => [{key: series, label: SERIES_NAMES[series], rows: found}]
-		})
-	)
-}
-
 // When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
 function postedTimes(rows: readonly ChapterRow[]) {
 	const [, oldestFirst] = Array.mapAccum(Array.reverse(rows), 0, (last, row) => {
@@ -242,9 +210,6 @@ export function sectionRows(shelves: Shelves, section: SectionId) {
 	cachedHome.set(shelves.manga, {rows, webcomic: shelves.webcomic})
 	return rows
 }
-
-// The word the pinned row leads with.
-export const CONTINUE = 'Continue'
 
 // The chapter to pick up: the newest one part read. None while nothing is part read, as what is new already leads.
 export function resumeOf(rows: readonly ChapterRow[]) {
@@ -291,14 +256,21 @@ export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
 type Grid = {readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
 const cachedGrids = new WeakMap<Shelf, Grid>()
 
-// A shelf as one run of covers, in the order it lists them, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
+// A cover's width over its height: a manga page's, on every surface.
+export const COVER_SHAPE = 0.71
+
+// A shelf as one run of covers, in the order it lists them or what a search found, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
 export function gridOf(shelf: Shelf, failedArt: Grid['failedArt']) {
 	const cached = cachedGrids.get(shelf)
 	if (cached?.failedArt === failedArt) return cached.rows
 	// By name in a record, as hashing the address of every cover is slow on a phone.
 	const failed = Record.fromIterableBy(failedArt, Function.identity)
-	const rows = Array.map([...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier], row =>
-		Predicate.isNotUndefined(row.cover) && Record.has(failed, row.cover) ? {...row, cover: undefined} : row
+	const rows = pipe(
+		shelf.found,
+		Option.getOrElse(() => [...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier]),
+		Array.map(row =>
+			Predicate.isNotUndefined(row.cover) && Record.has(failed, row.cover) ? {...row, cover: undefined} : row
+		)
 	)
 	cachedGrids.set(shelf, {failedArt, rows})
 	return rows

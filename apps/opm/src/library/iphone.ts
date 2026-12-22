@@ -12,13 +12,13 @@ import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS, FILTERS, LOADING_CHAPTERS, NO_CHAPTERS, gridOf, newCount, newIn} from './screen.ts'
+import {CHAPTERS, COVER_SHAPE, FILTERS, LOADING_CHAPTERS, NO_CHAPTERS, gridOf, newCount, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
 
-// Covers at the shape of a manga page. The open Duo shows more of the same grid.
-const TILES = {narrow: 3, shape: 0.71, wide: 5}
+// The open Duo shows more of the same grid.
+const TILES = {narrow: 3, shape: COVER_SHAPE, wide: 5}
 
 // A cover under its number, dimmed once read; the ones begun show how far.
 const tile = rowsOf((chapter: ChapterRow) => ({
