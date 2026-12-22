@@ -80,8 +80,10 @@
 	--accent: light-dark(#3c6a4d, #8fb39b);
 }
 
-/* Every scrollbar is thin and stands on the page's own surface. Without specificity, so a strip that hides its own wins. */
-:where(*) {
+/* Every scrollbar is thin and stands on the page's own surface. Its colour is inherited, and its width, which is not, has no specificity, so a strip that hides its own wins. */
+:root {
 	scrollbar-color: var(--quiet) transparent;
+}
+:where(*) {
 	scrollbar-width: thin;
 }

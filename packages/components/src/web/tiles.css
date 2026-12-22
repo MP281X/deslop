@@ -111,7 +111,7 @@
 .ui-tile-line > span:last-child {
 	flex: none;
 	color: var(--faint);
-	font: 400 12px/20px var(--mono);
+	font: 400 12px/20px var(--font);
 }
 
 @container pane (width < 480px) {

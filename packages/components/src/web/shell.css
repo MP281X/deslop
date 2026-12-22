@@ -98,6 +98,11 @@
 	overscroll-behavior-y: contain;
 }
 
+/* The surface runs under a phone's home indicator, and a column's last row ends above it. */
+.ui-shell > .ui-pane > .ui-pane-body {
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
 /* The app's mark and name: plain words in the bar, the name cut before the mark ever is. */
 .ui-home {
 	display: flex;
@@ -523,9 +528,6 @@
 }
 
 @media (width < 640px) {
-	.ui-shell > .ui-pane > .ui-pane-body {
-		padding-bottom: env(safe-area-inset-bottom);
-	}
 	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
 	.ui-shell[data-open] > .ui-bar .ui-bar-filters,
 	.ui-shell:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
