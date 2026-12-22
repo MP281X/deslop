@@ -215,6 +215,10 @@ it('reads a name inside a longer one as the longer one, wherever the page prints
 	const alone = train('1', '9737', [anna, seated('Maria Anna Rossi', '14B', 'cancelled')])
 	const page = 'Paid by Maria Anna Rossi / Anna Rossi 14A / Maria Anna Rossi 14B'
 	assert.deepStrictEqual(codesOf([{codes: [code('a', page), code('b', page)], served: [alone]}], alone), [])
+	// Two names side by side never join into the longer one.
+	const other = train('1', '9737', [seated('Anna Rossi', '14A', 'cancelled'), seated('Anna Maria Rossi', '14B')])
+	const joined = [{codes: [code('a', 'Paid by ROSSI ANNA MARIA / ROSSI ANNA seat 14A')], served: [other]}]
+	assert.deepStrictEqual(codesOf(joined, other), [])
 	// Moved to another train instead, whichever of the two names is the longer.
 	const [left, right] = [train('1', '9737', [anna]), train('2', '3522', [maria])]
 	assert.deepStrictEqual(codesOf([{codes: [code('b', 'Maria Anna Rossi')], served: [left]}], left, [right]), [])

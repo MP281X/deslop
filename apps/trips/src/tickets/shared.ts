@@ -27,6 +27,24 @@ function nameOf(traveller: Traveller) {
 
 type Mention = {readonly at: number; readonly end: number; readonly gone: boolean; readonly traveller: Traveller}
 
+function meets(one: Mention, other: Mention) {
+	return one.at < other.end && other.at < one.end
+}
+
+// One person's places that share no word, taken in the order given.
+function apart(spots: readonly Mention[]) {
+	const [, kept] = Array.mapAccum(spots, Option.none<Mention>(), (last, spot) =>
+		Option.exists(last, one => meets(one, spot)) ? [last, Option.none()] : [Option.some(spot), Option.some(spot)]
+	)
+	return Array.getSomes(kept)
+}
+
+// Whether a longer name takes this place's words, whichever way the page is read.
+// oxlint-disable-next-line @deslop/lint/no-pass-through-name -- inlined, it nests deeper than the callback limit
+function takes(ways: readonly (readonly Mention[])[], spot: Mention) {
+	return Array.every(ways, way => Array.some(way, taken => meets(spot, taken)))
+}
+
 // Who these mentions name, and whether they stand in one order throughout: a buyer printed above the travellers, or two people of one name, leaves it untold.
 function orderOf(mentions: readonly Mention[]) {
 	const turns = Array.dedupeAdjacentWith(mentions, (one, other) => one.traveller === other.traveller)
@@ -51,33 +69,29 @@ function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone:
 	const words = wordsOf(codes[0]?.text ?? '')
 	// Every place the page names one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
 	function named(people: readonly Traveller[], options: {readonly gone: boolean}) {
-		return Array.flatMap(people, traveller => {
+		return Array.map(people, traveller => {
 			const name = nameOf(traveller)
 			const size = HashSet.size(name)
-			return pipe(
+			const spots = pipe(
 				words,
 				Array.map((_, at) => ({at, end: at + size, gone: options.gone, traveller}) satisfies Mention),
 				Array.filter(
-					found =>
+					spot =>
 						size > 0 &&
-						pipe(words, Array.drop(found.at), Array.take(size), HashSet.fromIterable, run =>
-							HashSet.isSubset(name, run)
-						)
+						pipe(words, Array.drop(spot.at), Array.take(size), HashSet.fromIterable, run => HashSet.isSubset(name, run))
 				)
 			)
+			return {size, spots, ways: [apart(spots), apart(Array.reverse(spots))]}
 		})
 	}
-	const found = [...named(here, {gone: false}), ...named(gone, {gone: true})]
-	// One inside a longer name, such as Anna Rossi in Maria Anna Rossi, is that longer name.
+	const people = [...named(here, {gone: false}), ...named(gone, {gone: true})]
+	// Words that a longer name takes, such as Anna Rossi in Maria Anna Rossi, name nobody else. Neighbouring names can also join into a longer one that is not there, so it takes only the words it holds whether the page is read from its start or its end.
 	const mentions = pipe(
-		found,
-		Array.filter(
-			one =>
-				!Array.some(
-					found,
-					other => other.at <= one.at && one.end <= other.end && other.end - other.at > one.end - one.at
-				)
-		),
+		people,
+		Array.flatMap(person => {
+			const longer = Array.filter(people, other => other.size > person.size)
+			return Array.filter(person.spots, spot => !Array.some(longer, other => takes(other.ways, spot)))
+		}),
 		Array.sortWith(Struct.get('at'), Order.Number)
 	)
 	const everyone = orderOf(mentions)
