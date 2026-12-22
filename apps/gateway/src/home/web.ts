@@ -4,7 +4,7 @@ import {SIGN_OUT} from '@deslop/components/components'
 import {noneWithin} from '@deslop/components/format'
 import {Control} from '@deslop/components/model'
 import {Answer} from '@deslop/components/web/answer'
-import {Segmented, SegmentButton} from '@deslop/components/web/controls'
+import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {appHref} from '@deslop/components/web/links'
 import {List} from '@deslop/components/web/list'
 import type {ListColumnOptions} from '@deslop/components/web/list'
@@ -14,8 +14,11 @@ import {Sankey} from '@deslop/components/web/sankey'
 import type {PaneOptions} from '@deslop/components/web/shell'
 import {Avatar} from '@deslop/components/web/status'
 import {Cell, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
+import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {PEOPLE_GROUPS} from './screen.ts'
+import {GatewayRoute} from '#reads'
+
+import {EVERYONE, PEOPLE_GROUPS} from './screen.ts'
 import type {Person} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
@@ -25,32 +28,35 @@ import {SpendRange} from '#usage/contract.ts'
 import {spendBars, spendLead} from '#usage/web.ts'
 
 const NAME = {label: 'Person', width: 'minmax(0, 1fr)'} satisfies ListColumnOptions
-// Room for Deny and Allow side by side.
-const END = {end: true, label: 'Last active', width: '144px'} satisfies ListColumnOptions
+const END = {end: true, label: 'Last active', width: '80px'} satisfies ListColumnOptions
 
 type Request = ListedScreen['requests'][number]
+type Seat = Person['seats'][number] & {readonly person: UserId}
 // Someone waiting for an answer, or what someone with access is signed in on.
-type PeopleRow = {readonly id: string; readonly shown: Result.Result<Person['seats'][number], Request>}
+type PeopleRow = {readonly id: string; readonly shown: Result.Result<Seat, Request>}
 
 // Deny and Allow answer at once; the row keeps its place until the directory has it.
 function requestRow(h: WebHost, screen: ListedScreen, person: Request) {
-	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id, lines: 1}).children(
-		Cell(h, NAME, {name: true}).children(
-			Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
-			RowTarget(
-				h,
-				{href: requestPath(person.id), open: link => screen.openRequest(link, ROW_OPEN, person.id)},
-				{current: Option.exists(screen.linked, linked => linked.id === person.id), label: person.line}
-			).children(person.name),
-			Meta(h, person.brief).attrs({'aria-label': person.line, title: person.line})
-		),
-		Cell(h, END).children(
-			Option.isNone(person.answered) && [
-				personAction(h, screen, person, 'deny'),
-				personAction(h, screen, person, 'approve')
-			]
+	// Its two answers need more room than a time does.
+	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id, lines: 1})
+		.style({'--columns': `${NAME.width} 128px`})
+		.children(
+			Cell(h, NAME, {name: true}).children(
+				Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
+				RowTarget(
+					h,
+					{href: requestPath(person.id), open: link => screen.openRequest(link, ROW_OPEN, person.id)},
+					{current: Option.exists(screen.linked, linked => linked.id === person.id), label: person.line}
+				).children(person.name),
+				Meta(h, person.brief).attrs({'aria-label': person.line, title: person.line})
+			),
+			Cell(h, END).children(
+				Option.isNone(person.answered) && [
+					personAction(h, screen, person, 'deny'),
+					personAction(h, screen, person, 'approve')
+				]
+			)
 		)
-	)
 }
 
 // Who wants access, then everyone under their name and what they spent, with what they are signed in on; and the page's one range.
@@ -70,7 +76,7 @@ export function directory(h: WebHost, screen: ListedScreen) {
 					},
 					...Array.map(screen.people, person => ({
 						key: person.id,
-						rows: Array.map(person.seats, seat => ({id: seat.id, shown: Result.succeed(seat)})),
+						rows: Array.map(person.seats, seat => ({id: seat.id, shown: Result.succeed({...seat, person: person.id})})),
 						title: person.name,
 						trailing: Option.getOrUndefined(Option.flatMap(screen.usage, usage => Record.get(usage.people, person.id)))
 					}))
@@ -98,7 +104,17 @@ export function directory(h: WebHost, screen: ListedScreen) {
 						onFailure: person => requestRow(h, screen, person),
 						onSuccess: seat =>
 							TableRow(h, {key: seat.id, lines: 1}).children(
-								Cell(h, NAME, {name: true}).children(Text(h, {text: seat.title})),
+								Cell(h, NAME, {name: true}).children(
+									// It opens what its person spent.
+									RowTarget(
+										h,
+										{
+											href: GatewayRoute.print(GatewayRoute.Home({search: {person: Option.some(seat.person)}})),
+											open: link => screen.openPerson(link, ROW_OPEN, seat.person)
+										},
+										{label: seat.label}
+									).children(seat.title)
+								),
 								Cell(h, END).children(Text(h, {text: seat.value}))
 							)
 					})
@@ -119,13 +135,16 @@ export function spending(h: WebHost, screen: ListedScreen) {
 	return {
 		content: () =>
 			Answer(h).children(
-				spendLead(
-					h,
-					screen.usage,
-					Option.exists(screen.usage, Struct.get('empty'))
+				spendLead(h, screen.usage, {
+					end: Option.getOrUndefined(
+						Option.map(screen.picked.person, () =>
+							screen.showEveryone(Button(h, {variant: 'ghost'}), 'click').children(EVERYONE)
+						)
+					),
+					note: Option.exists(screen.usage, Struct.get('empty'))
 						? `${screen.spender} · ${noneWithin('AI calls', screen.range)}`
 						: screen.spender
-				),
+				}),
 				...Array.map(Option.toArray(spent), usage =>
 					spendBars(h, usage, {pending: screen.pending, range: screen.range})
 				),

@@ -51,7 +51,6 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			detailKey: Option.none(),
 			list: directory(h, screen),
 			listAtEnd: true,
-			monochromeMarks: true,
 			name: 'Gateway',
 			notice: Option.getOrUndefined(paneNotice(screen)),
 			retry: screen.retry,

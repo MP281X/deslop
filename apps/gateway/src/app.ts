@@ -251,6 +251,7 @@ const Screen = Component.define({
 				writable: canReplace(model)
 			},
 			manage: p.part(chooseToolbar(AiProvider, choice => Message.OpenReplaceKey({provider: choice.id}))),
+			openPerson: p.part((el, event: string, id: UserId) => el.on(event, Message.Pick({person: Option.some(id)}))),
 			openRequest: p.part((el, event: string, id: UserId) => el.on(event, Message.OpenRequest({id}))),
 			// Another span's or person's spend is on its way; the last one's stays until it lands.
 			pending: !isSameScope(model.usageScope, picked),

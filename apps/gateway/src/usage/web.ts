@@ -1,5 +1,7 @@
 import {Array, Function, Option} from 'effect'
 
+import type {View} from 'effect/ui'
+
 import {figureText, usdFigure} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 import {AnswerLead} from '@deslop/components/web/answer'
@@ -16,10 +18,15 @@ function gridDollars(cents: number) {
 }
 
 // What was spent, first of all and large, beside what it is about.
-export function spendLead(h: WebHost, usage: Option.Option<Usage>, note: string) {
+export function spendLead(
+	h: WebHost,
+	usage: Option.Option<Usage>,
+	options: {readonly end?: View.Input<never>; readonly note: string}
+) {
 	return AnswerLead(h, {
+		end: options.end,
 		named: true,
-		note: {text: note, tone: Option.none()},
+		note: {text: options.note, tone: Option.none()},
 		value: {
 			text: Option.match(usage, {onNone: Function.constant('—'), onSome: found => figureText(found.total.spend)}),
 			tone: Option.none()

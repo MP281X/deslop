@@ -48,7 +48,7 @@ export class PersonSpend extends Schema.Class<PersonSpend, {readonly brand: uniq
 	person: UserId
 }) {}
 
-// A span's spend, by route, by app over time and, in everyone's, by person: all sum the same calls, so the figure, its chart and the people always agree.
+// A span's spend, by route, by app over time and, for an admin, by person: all sum the same calls, so the figure, its chart and the people always agree.
 export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
 	'gateway/AiUsageWindow'
 )({

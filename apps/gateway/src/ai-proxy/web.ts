@@ -97,7 +97,7 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 export function keysAnswer(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
 	return [
 		...Array.flatMap(Option.toArray(spend), usage => [
-			spendLead(h, spend, usage.empty ? spendContext(usage, SPEND_RANGE) : ''),
+			spendLead(h, spend, {note: usage.empty ? spendContext(usage, SPEND_RANGE) : ''}),
 			!usage.empty && spendBars(h, usage, {pending: false, range: SPEND_RANGE})
 		]),
 		AnswerRows(
