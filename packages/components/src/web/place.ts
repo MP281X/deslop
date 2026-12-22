@@ -17,7 +17,7 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {focusStop, rowAfter} from './focus.ts'
-import {holdPlace, observeByFrame, standingOf, watch} from './layout.ts'
+import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
@@ -159,6 +159,12 @@ function fallback(pane: HTMLElement) {
 	return Option.none<HTMLElement>()
 }
 
+// How far down what scrolls a row is, and its size.
+function placeOf(row: HTMLElement) {
+	const scroller = scrollerOf(row)
+	return {size: `${scroller.clientWidth} ${scroller.clientHeight}`, top: scroller.scrollTop}
+}
+
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
 export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
@@ -171,12 +177,15 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		const focused = new WeakMap<Element, HTMLElement>()
 		const state = {frame: 0, pane: node}
 		const openers = new WeakMap<Element, HTMLAnchorElement>()
+		// Where the list stood as each row was pressed.
+		const pressed = new WeakMap<Element, ReturnType<typeof placeOf>>()
 		// The link that opened the reader may be a cause under a selected incident.
 		function opened(event: Event) {
 			if (!(event.target instanceof HTMLAnchorElement)) return
 			const list = event.target.closest<HTMLElement>('[data-pane="list"]')
 			if (Predicate.isNull(list)) return
 			openers.set(list, event.target)
+			pressed.set(event.target, placeOf(event.target))
 			const scroller = event.target.closest<HTMLElement>('[data-scroll]')
 			if (Predicate.isNotNull(scroller) && list.parentElement?.hasAttribute('data-open') === false) {
 				departures.set(scroller, scroller.scrollTop)
@@ -218,7 +227,13 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				Option.filter(found => found.isConnected && found.checkVisibility() && !found.matches(DESTRUCTIVE)),
 				Option.orElse(() => fallback(pane))
 			)
-			Option.map(target, focusStop)
+			Option.map(target, found => {
+				const from = pressed.get(found)
+				const now = placeOf(found)
+				// Back where its row was pressed, the list stays still, even when reading moved the row to another place.
+				if (from?.size === now.size && Math.abs(from.top - now.top) < 1) found.focus({preventScroll: true})
+				else focusStop(found)
+			})
 			return Option.isSome(target)
 		}
 		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
