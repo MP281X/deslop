@@ -45,7 +45,7 @@ import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
-import {dataDirectory, layerDataStore, layerMemoryStore} from '#server/store.ts'
+import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcAdmin, RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
@@ -75,18 +75,31 @@ const domainOrigins = Effect.fnUntraced(function* (domain: string) {
 	})
 })
 
+export type TailnetName = typeof TailnetName.Type
+// A stopped Tailscale still tells its last name, so only a running one names this machine.
+export const TailnetName = Schema.fromJsonString(
+	Schema.Struct({
+		BackendState: Schema.Literal('Running'),
+		Self: Schema.Struct({
+			DNSName: Schema.String.check(
+				Schema.isPattern(/^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+\.?$/iu)
+			)
+		})
+	})
+)
+
 // Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
 const tailnetOrigins = Effect.fnUntraced(function* (port: string) {
-	const status = yield* Schema.decodeEffect(
-		Schema.fromJsonString(Schema.Struct({Self: Schema.Struct({DNSName: Schema.NonEmptyString})}))
-	)(yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'}))
+	const status = yield* Schema.decodeEffect(TailnetName)(
+		yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'})
+	)
 	return Origins.of({
 		app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
 		domain: Option.none()
 	})
 })
 
-// Serves on this machine's tailnet name. While Tailscale cannot name it, the app answers only here, by loopback or IP address, and any other host name stays refused; once named, it starts over under that name, because its layers read their address once.
+// Serves on this machine's tailnet name. While Tailscale cannot name it, the app listens on loopback alone, whatever HOST says, so nobody but this machine reaches it; once named, it starts over under that name, because its layers read their address once.
 export const serveOnTailnet = Effect.fn('Cli.serveOnTailnet')(function* <E, R>(
 	port: string,
 	serve: (origins: Origins['Service']) => Effect.Effect<never, E, R>
@@ -94,11 +107,17 @@ export const serveOnTailnet = Effect.fn('Cli.serveOnTailnet')(function* <E, R>(
 	const named = yield* Effect.option(tailnetOrigins(port))
 	if (Option.isSome(named)) return yield* serve(named.value)
 	yield* Effect.logWarning('Tailscale did not name this machine: serving on this machine only until it does')
-	const later = yield* Effect.raceFirst(
-		serve(Origins.of({app: new URL(`http://${DEFAULT_HOST}:${port}`), domain: Option.none()})),
-		Effect.option(tailnetOrigins(port)).pipe(
-			Effect.repeat({schedule: Schedule.spaced('10 seconds'), until: Option.isSome}),
-			Effect.flatMap(Effect.fromOption)
+	const here = ConfigProvider.orElse(
+		ConfigProvider.fromUnknown({HOST: DEFAULT_HOST}),
+		yield* ConfigProvider.ConfigProvider
+	)
+	const later = yield* serve(Origins.of({app: new URL(`http://${DEFAULT_HOST}:${port}`), domain: Option.none()})).pipe(
+		Effect.provideService(ConfigProvider.ConfigProvider, here),
+		Effect.raceFirst(
+			Effect.option(tailnetOrigins(port)).pipe(
+				Effect.repeat({schedule: Schedule.spaced('10 seconds'), until: Option.isSome}),
+				Effect.flatMap(Effect.fromOption)
+			)
 		)
 	)
 	yield* Effect.logInfo(`Tailscale is back: serving as ${later.app.host}`)
@@ -228,7 +247,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 					const installed = yield* isInstalled(name)
 					const port = flags['PORT'] ?? `${installed ? metadata.config.port : scratchPort(metadata.config.port)}`
 					if (!installed) {
-						yield* refuseLive(yield* Schema.decodeEffect(Schema.FiniteFromString)(port), yield* dataDirectory)
+						yield* refuseLive(yield* Schema.decodeEffect(Schema.FiniteFromString)(port), yield* dataPath)
 					}
 					return yield* Effect.provideService(
 						Effect.gen(function* () {

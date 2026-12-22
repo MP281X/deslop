@@ -4,6 +4,7 @@ import {argv} from 'node:process'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
 import {Array, Effect, FileSystem, Number, Option, Path, Schema, String} from 'effect'
+import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlSchema} from 'effect/sql'
@@ -62,7 +63,17 @@ const copiedExposures = Effect.fnUntraced(
 	Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
 )
 
-// What a test server may never share with the installed apps: their ports, their data and the addresses they publish.
+// Where a place really is once every link on the way is followed, whether or not it exists yet.
+const resolved = Effect.fnUntraced(function* (
+	place: string
+): Effect.fn.Return<string, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	if ((yield* fs.exists(place)) || path.dirname(place) === place) return yield* fs.realPath(place)
+	return path.join(yield* resolved(path.dirname(place)), path.basename(place))
+})
+
+// What a test server may never share with the installed apps: their ports, their data and the addresses they publish. It only reads, so a refused start leaves everything as it was.
 export const refuseLive = Effect.fn('Scratch.refuseLive')(function* (
 	port: number,
 	directory: string,
@@ -75,16 +86,18 @@ export const refuseLive = Effect.fn('Scratch.refuseLive')(function* (
 	}
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const live = path.join(home, '.deslop')
-	const real = yield* Effect.option(fs.realPath(live))
+	const live = yield* resolved(path.join(home, '.deslop'))
 	const filename = path.join(directory, 'data.sqlite')
+	const places = [yield* resolved(directory), yield* resolved(filename)]
 	const stored = yield* fs.exists(filename)
-	// Followed to where they really are, so a link into the live folder counts as it.
-	const places = yield* Effect.forEach(stored ? [directory, filename] : [directory], place => fs.realPath(place), {
-		concurrency: 1
-	})
-	if (Option.exists(real, folder => Array.some(places, place => String.startsWith(place, `${folder}${path.sep}`)))) {
-		return yield* refused(`its data would be the installed apps' own in ${live}. Set HOME to a scratch folder`)
+	if (
+		Array.some(places, place => place === live || String.startsWith(place, `${live}${path.sep}`)) ||
+		// A second hard link is the same file under another name, and only a copy is safe to open.
+		(stored && Option.exists((yield* fs.stat(filename)).nlink, links => links > 1))
+	) {
+		return yield* refused(
+			`its data in ${directory} is shared with the installed apps. Set HOME to a scratch folder and copy what it needs`
+		)
 	}
 	if (!stored) return
 	const count = yield* copiedExposures(filename)

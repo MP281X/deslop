@@ -191,6 +191,7 @@ function seedGateway(db, now) {
 function gatewayTools() {
 	const peer = (name, os) => ({DNSName: `${name}.example.ts.net.`, InNetworkMap: true, OS: os, Online: true, UserID: 1})
 	const status = {
+		BackendState: 'Running',
 		Peer: {laptop: peer('scratch-laptop', 'macOS'), phone: peer('scratch-phone', 'iOS')},
 		Self: {DNSName: 'scratch.example.ts.net.', UserID: 1},
 		User: {1: {DisplayName: 'Scratch Owner', ID: 1, LoginName: 'scratch@example.com'}}
@@ -252,6 +253,7 @@ else if (args.some(arg => arg.includes('FragmentPath')))
 		systemctl,
 		tailscale: `process.stdout.write(process.argv.includes('serve') ? '{}' : ${JSON.stringify(
 			JSON.stringify({
+				BackendState: 'Running',
 				Self: {
 					DNSName: 'scratch.example.ts.net.',
 					HostName: 'scratch',

@@ -59,7 +59,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'a test server opens no live data, not even through a link',
+		'a test server opens no live data, not even through a link or a second name',
 		Effect.fnUntraced(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const path = yield* Path.Path
@@ -68,8 +68,15 @@ it.layer(NodeServices.layer)(test => {
 			const linked = path.join(home.scratch, 'linked')
 			yield* fs.symlink(home.live, linked)
 			assert.include(yield* verdict(25_102, linked, home.account), 'its data')
-			yield* fs.writeFileString(path.join(home.live, 'data.sqlite'), '')
-			yield* fs.symlink(path.join(home.live, 'data.sqlite'), path.join(home.scratch, 'data.sqlite'))
+			assert.include(yield* verdict(25_102, path.join(linked, 'missing'), home.account), 'its data')
+			assert.include(yield* verdict(25_102, path.dirname(home.live), home.account), 'its data')
+			const live = path.join(home.live, 'data.sqlite')
+			const scratch = path.join(home.scratch, 'data.sqlite')
+			yield* fs.writeFileString(live, '')
+			yield* fs.symlink(live, scratch)
+			assert.include(yield* verdict(25_102, home.scratch, home.account), 'its data')
+			yield* fs.remove(scratch)
+			yield* fs.link(live, scratch)
 			assert.include(yield* verdict(25_102, home.scratch, home.account), 'its data')
 		})
 	)
