@@ -46,7 +46,7 @@ import {
 import type {Places} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {progressWrites, unsentWrites} from '#progress/screen.ts'
-import {isSettled, manifestWithUnsent, recorded, stillUnsent, withUnsent} from '#progress/shared.ts'
+import {isSettled, manifestWithUnsent, reconciled, recorded, stillUnsent, withUnsent} from '#progress/shared.ts'
 import type {UnsentPlaces} from '#progress/shared.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
@@ -69,6 +69,7 @@ const NO_PROGRESS = Progress.make({epoch: '', positions: HashMap.empty(), versio
 
 const makeReads = Effect.fnUntraced(function* () {
 	const snapshot = yield* chapterSnapshot
+	const owner = yield* AtomRegistry.AtomRegistry
 
 	class Client extends AtomRpc.Service<Client>()('Opm/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
@@ -162,6 +163,10 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		Effect.fnUntraced(function* (generation, progress) {
 			yield* snapshot.remember(generation, {progress})
+			// Before anything shows this progress, so a place it outdates is never taken for the server's.
+			if (generation === owner.get(snapshot.shell.credentials)) {
+				owner.set(unsentAtom, reconciled(owner.get(unsentAtom), progress))
+			}
 			yield* Queue.offer(rounds, undefined)
 		})
 	)
@@ -194,7 +199,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 	})
 
-	const owner = yield* AtomRegistry.AtomRegistry
 	const access = {
 		// Writes need an admitted account that is in reach; nothing is written offline.
 		active: (generation: number) =>

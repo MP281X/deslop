@@ -1,8 +1,8 @@
 import {Array, Equal, Function, HashMap, Option, Predicate, Result, Struct, pipe} from 'effect'
 
-import {Manifest, Position, ProgressPoint, ReadingChapter} from '#chapters/contract.ts'
+import {Manifest, Position, ProgressPoint, ReadingChapter, readingAt} from '#chapters/contract.ts'
 import type {ChapterKey, ProgressVersion} from '#chapters/contract.ts'
-import {Progress, Unsent} from '#chapters/shared.ts'
+import {Progress, Unsent, baseOf} from '#chapters/shared.ts'
 import type {PlannedSave} from '#chapters/shared.ts'
 
 export type UnsentPlaces = HashMap.HashMap<ChapterKey, Unsent>
@@ -12,32 +12,17 @@ export function isSettled(place: Unsent) {
 	return Array.isReadonlyArrayEmpty(place.sent) && Option.contains(place.seen, place.position)
 }
 
-// Where a page is read on from. The place still kept, or the one the server took from this phone, unless the page was turned over something newer.
-function continues(kept: Unsent, save: PlannedSave) {
-	return !isSettled(kept) || (kept.base.epoch === save.base.epoch && kept.base.version >= save.base.version)
-}
-
-// Turning back keeps a chapter finished, as it does on the server.
+// Turning back keeps a chapter finished, as it does on the server. A page is read on from the place kept, sent or not, unless it was turned over a later one in the same run of the server.
 export function recorded(places: UnsentPlaces, save: PlannedSave): UnsentPlaces {
 	const key = save.intent.chapter
-	const kept = HashMap.get(places, key)
 	const from = pipe(
-		kept,
-		Option.filter(place => continues(place, save)),
+		HashMap.get(places, key),
+		Option.filter(
+			kept => !isSettled(kept) || kept.base.epoch !== save.base.epoch || kept.base.version >= save.base.version
+		),
 		Option.match({
-			onNone: () => ({
-				base: save.base,
-				position: save.seen,
-				seen: save.seen,
-				// Across a restart either run can be the newer one, so the place the server took stays known as this phone's own.
-				sent: pipe(
-					kept,
-					Option.filter(place => place.base.epoch !== save.base.epoch),
-					Option.map(Struct.get('position')),
-					Option.toArray
-				)
-			}),
-			onSome: place => ({base: place.base, position: Option.some(place.position), seen: place.seen, sent: place.sent})
+			onNone: () => ({base: save.base, position: save.seen, seen: save.seen, sent: []}),
+			onSome: kept => ({base: kept.base, position: Option.some(kept.position), seen: kept.seen, sent: kept.sent})
 		})
 	)
 	return pipe(
@@ -57,7 +42,7 @@ export function stillUnsent(places: UnsentPlaces, progress: Option.Option<Progre
 		places,
 		place =>
 			!isSettled(place) ||
-			!Option.exists(progress, shown => shown.epoch !== place.base.epoch || shown.version >= place.base.version)
+			!Option.exists(progress, shown => shown.epoch === place.base.epoch && shown.version >= place.base.version)
 	)
 }
 
@@ -69,6 +54,15 @@ export function rebased(place: Unsent, server: {base: ProgressVersion; reading: 
 	// Refused at the very version it was sent over: the chapter no longer has the page.
 	if (Equal.equals(server.base, place.base) || !(own || unmoved)) return Option.none<Unsent>()
 	return Option.some(Unsent.make(Struct.assign(place, {base: server.base, seen: server.reading, sent: []})))
+}
+
+// The places that hold after what the server just said. One it says nothing newer about stays as it is; the others go on from where it stands now, or leave when another reader moved or reset the chapter.
+export function reconciled(places: UnsentPlaces, progress: Progress): UnsentPlaces {
+	return HashMap.filterMap(places, (place, key) => {
+		const base = baseOf(progress, key)
+		if (base.epoch === place.base.epoch && base.version <= place.base.version) return Result.succeed(place)
+		return Result.fromOption(rebased(place, {base, reading: readingAt(progress.positions, key)}), Function.constVoid)
+	})
 }
 
 // What the phone shows: its own places over the ones the server last sent.

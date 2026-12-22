@@ -165,15 +165,25 @@ export function unsentWrites<E>(
 	unsentAtom: Atom.Writable<UnsentPlaces, UnsentPlaces>,
 	write: (save: ReadingSave, active: () => boolean) => Effect.Effect<ReadingWrite, E>
 ) {
-	function change(key: ChapterKey, next: (place: Unsent) => Option.Option<Unsent>) {
-		registry.set(unsentAtom, HashMap.modifyAt(registry.get(unsentAtom), key, Option.flatMap(next)))
+	// What the live progress said first already moved the place on, or left it for a page turned since; a later answer says nothing about that one.
+	function change(key: ChapterKey, over: ProgressVersion, next: (place: Unsent) => Option.Option<Unsent>) {
+		registry.set(
+			unsentAtom,
+			HashMap.modifyAt(
+				registry.get(unsentAtom),
+				key,
+				Option.flatMap(kept => (Equal.equals(kept.base, over) ? next(kept) : Option.some(kept)))
+			)
+		)
 	}
 	const send = Effect.fnUntraced(function* (generation: number, key: ChapterKey) {
 		const place = Option.getOrUndefined(HashMap.get(registry.get(unsentAtom), key))
 		if (Predicate.isUndefined(place) || isSettled(place) || !access.active(generation)) return 'done' as const
 		const position: Position = place.position
 		// Marked before it leaves: the app can close, or the connection drop, with the server already standing there.
-		change(key, kept => Option.some(Unsent.make(Struct.assign(kept, {sent: Array.dedupe([...kept.sent, position])}))))
+		change(key, place.base, kept =>
+			Option.some(Unsent.make(Struct.assign(kept, {sent: Array.dedupe([...kept.sent, position])})))
+		)
 		const result = yield* Effect.exit(
 			write(
 				ReadingSave.make({
@@ -198,12 +208,12 @@ export function unsentWrites<E>(
 					error => Schema.is(WriteError)(error) && error.outcome === 'unchanged'
 				)
 			) {
-				change(key, kept => Option.some(Unsent.make(Struct.assign(kept, {sent: place.sent}))))
+				change(key, place.base, kept => Option.some(Unsent.make(Struct.assign(kept, {sent: place.sent}))))
 			}
 			return 'later' as const
 		}
 		const answer = result.value
-		change(key, kept =>
+		change(key, place.base, kept =>
 			ReadingWrite.match(answer, {
 				Saved: saved =>
 					Option.some(Unsent.make(Struct.assign(kept, {base: saved.base, seen: Option.some(position), sent: []}))),

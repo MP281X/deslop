@@ -158,12 +158,20 @@ it('counts page 1 of an unread chapter opened from the saved copy on the iPhone,
 		previous: Option.some(answer(chapter))
 	})
 	const art = {aspect: 0.7, index: 0, src: '253/1'}
-	function savesOn(options: {readonly native: boolean}) {
-		return visibleSaves(imageOf(manifested({...empty(), native: options.native}, keyOf(chapter), outOfReach), art))
+	function savesOn(on: Partial<ChaptersModel>) {
+		return visibleSaves(imageOf(manifested<ChaptersModel>({...empty(), ...on}, keyOf(chapter), outOfReach), art))
 			.updates
 	}
 	assert.deepStrictEqual(savesOn({native: true}), [turnSave(0, 0)])
 	assert.deepStrictEqual(savesOn({native: false}), [])
+	// The saved page list can be from before a restart that the saved progress is from after.
+	assert.deepStrictEqual(savesOn({native: true, progress: progressAt(Option.none(), 1, 'restarted')}), [
+		turnSave(1, 0, 'restarted')
+	])
+	assert.deepStrictEqual(
+		savesOn({native: true, progress: progressAt(Option.some(Position.make({done: false, page: 2})), 1, 'restarted')}),
+		[]
+	)
 })
 
 it('extends an open strip when an adjacent manifest arrives but never fills a gap inside it', () => {

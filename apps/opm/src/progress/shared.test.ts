@@ -22,7 +22,7 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {WriteError} from '@deslop/runtime/client/protocol'
 
 import {unsentWrites} from './screen.ts'
-import {isSettled, manifestWithUnsent, recorded, stillUnsent, withUnsent} from './shared.ts'
+import {isSettled, manifestWithUnsent, reconciled, recorded, stillUnsent, withUnsent} from './shared.ts'
 import type {UnsentPlaces} from './shared.ts'
 
 import {
@@ -281,13 +281,64 @@ it.layer(AtomRegistry.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const phone = yield* sentTo(read(HashMap.empty(), LAST_SEEN, [2]), LAST_SEEN)
 			yield* phone.send
-			const next = yield* sentTo(read(yield* phone.places, {...LAST_SEEN, epoch: 'older run'}, [3]), {
-				epoch: 'b',
-				reading: at(2, {done: false}),
-				version: 0
-			})
+			const restarted: Server = {epoch: 'b', reading: at(2, {done: false}), version: 0}
+			// The page is turned before the phone hears of the restart, or after it.
+			yield* Effect.forEach(
+				[
+					read(yield* phone.places, LAST_SEEN, [3]),
+					read(reconciled(yield* phone.places, progressOf(restarted)), restarted, [3])
+				],
+				Effect.fnUntraced(function* (places) {
+					const next = yield* sentTo(places, restarted)
+					yield* next.send
+					assert.deepStrictEqual(MutableRef.get(next.server).reading, at(3, {done: false}))
+				}),
+				{concurrency: 1, discard: true}
+			)
+		})
+	)
+
+	test.effect.each([
+		{heard: Option.none<Position>(), name: 'reset, then read to the page the phone once sent', page: 1},
+		{heard: at(2, {done: false}), name: 'moved away from the page the phone once sent, and back', page: 3}
+	])(
+		'lets the web win after a restart when the chapter was $name',
+		Effect.fnUntraced(function* (given) {
+			const phone = yield* sentTo(read(HashMap.empty(), LAST_SEEN, [2]), LAST_SEEN)
+			yield* phone.send
+			const heard: Server = {epoch: 'b', reading: given.heard, version: 1}
+			const places = read(reconciled(yield* phone.places, progressOf(heard)), heard, [given.page])
+			const next = yield* sentTo(places, {epoch: 'b', reading: at(2, {done: false}), version: 3})
 			yield* next.send
-			assert.deepStrictEqual(MutableRef.get(next.server).reading, at(3, {done: false}))
+			assert.deepStrictEqual(MutableRef.get(next.server).reading, at(2, {done: false}))
+			assert.isTrue(HashMap.isEmpty(yield* next.places))
+		})
+	)
+
+	test.effect(
+		'drops an outdated place as soon as the live progress says so, and a late answer leaves the page turned since',
+		Effect.fnUntraced(function* () {
+			const registry = yield* AtomRegistry.AtomRegistry
+			const moved: Server = {...LAST_SEEN, reading: at(2, {done: false}), version: 5}
+			const unsentAtom = Atom.keepAlive(Atom.make(read(HashMap.empty(), LAST_SEEN, [5])))
+			const server = MutableRef.make(moved)
+			const sends = MutableRef.make(0)
+			yield* unsentWrites(
+				registry,
+				{active: Function.constTrue, recheck: Function.constVoid},
+				unsentAtom,
+				Effect.fnUntraced(function* (save) {
+					const answer = commit(server, save)
+					if (MutableRef.getAndIncrement(sends) > 0) return answer
+					// The progress arrives before the first answer does, and another page is turned over it.
+					const left = reconciled(registry.get(unsentAtom), progressOf(moved))
+					assert.isTrue(HashMap.isEmpty(left))
+					registry.set(unsentAtom, read(left, moved, [3]))
+					yield* Effect.yieldNow
+					return answer
+				})
+			)(0)
+			assert.deepStrictEqual(MutableRef.get(server).reading, at(3, {done: false}))
 		})
 	)
 
