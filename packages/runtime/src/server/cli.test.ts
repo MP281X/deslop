@@ -54,6 +54,8 @@ it.effect(
 		yield* TestClock.adjust('10 seconds')
 		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.123."}}'))
 		yield* TestClock.adjust('10 seconds')
+		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.example.ts.net/path"}}'))
+		yield* TestClock.adjust('10 seconds')
 		assert.strictEqual((yield* Ref.get(events)).length, 1)
 		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.example.ts.net."}}'))
 		yield* TestClock.adjust('10 seconds')

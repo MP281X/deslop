@@ -46,7 +46,7 @@ import {layerAppRouter} from '#server/router.ts'
 import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
-import {confirmRelease, linkRelease, runtimeUrl, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
+import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcAdmin, RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -78,7 +78,14 @@ const domainOrigins = Effect.fnUntraced(function* (domain: string) {
 export type TailnetName = typeof TailnetName.Type
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
 export const TailnetName = Schema.fromJsonString(
-	Schema.Struct({BackendState: Schema.Literal('Running'), Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
+	Schema.Struct({
+		BackendState: Schema.Literal('Running'),
+		Self: Schema.Struct({
+			DNSName: Schema.String.check(
+				Schema.isPattern(/^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+\.?$/iu)
+			)
+		})
+	})
 )
 
 // Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
@@ -267,7 +274,11 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							const flags = yield* given
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
-							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)
+							const urls = yield* runtimeUrls(
+								flags['HOST'] ?? DEFAULT_HOST,
+								flags['PORT'] ?? `${metadata.config.port}`,
+								Option.fromUndefinedOr(flags['DOMAIN'])
+							)
 							// The unit runs whatever `current` links to: this package now, the updater's releases later.
 							const entry = path.join(
 								yield* linkRelease(name, 'current', yield* fs.realPath(packageRoot)),
@@ -280,7 +291,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
 							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
 							// The first release that answers is the one the first update falls back to.
-							yield* confirmRelease(name, url)
+							yield* confirmRelease(name, urls)
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
@@ -290,8 +301,12 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						{},
 						Effect.fnUntraced(function* () {
 							const flags = yield* given
-							const url = yield* runtimeUrl(flags['HOST'] ?? DEFAULT_HOST, flags['PORT'] ?? `${metadata.config.port}`)
-							return yield* Effect.flatMap(withLifecycleLock(name)(updateRelease(name, url)), output)
+							const urls = yield* runtimeUrls(
+								flags['HOST'] ?? DEFAULT_HOST,
+								flags['PORT'] ?? `${metadata.config.port}`,
+								Option.fromUndefinedOr(flags['DOMAIN'])
+							)
+							return yield* Effect.flatMap(withLifecycleLock(name)(updateRelease(name, urls)), output)
 						})
 					)
 				])
