@@ -128,6 +128,10 @@ function pageOf(model: ChaptersModel) {
 	return Option.getOrUndefined(Option.flatMap(model.reader, Struct.get('page')))
 }
 
+function turnsIn(model: ChaptersModel) {
+	return Array.map(chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).turns, Struct.get('key'))
+}
+
 function moved(model: ChaptersModel, direction: number) {
 	const screen = chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true})
 	const keys = [...Array.map(screen.turns, Struct.get('key')), ...Array.fromNullishOr(screen.edge?.key)]
@@ -567,6 +571,81 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	const repaired = refreshArt(crossed, answer(manga(254, ['new'])))
 	assert.strictEqual(pageOf(repaired), 2)
 	assert.deepStrictEqual(artIn(repaired), ['a', 'b', 'new'])
+})
+
+it('turns on into a part read chapter at its kept place once, and page by page from then on', () => {
+	const first = manga(253, ['a', 'b'])
+	const next = manga(254, ['c', 'd', 'e', 'f', 'g'])
+	const key = keyOf(next)
+	const spread = ReaderSize.make({height: 669, width: 951})
+	function ahead(reading: Option.Option<Position>, over: Partial<ChaptersModel> = {}) {
+		const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
+		const progress = AsyncResult.success(
+			Progress.make({
+				epoch: 'server',
+				positions: HashMap.make([key, ProgressPoint.make({key, reading, version: 1})]),
+				version: 1
+			})
+		)
+		return moved(manifested({...listed, progress, ...over}, key, answer(next)), 1)
+	}
+	const kept = Option.some(Position.make({done: false, page: 3}))
+	const waiting = ahead(kept)
+	// The page that slides in is the kept one.
+	assert.deepStrictEqual(turnsIn(waiting), ['0', '1', '5', '6'])
+	const entered = moved(waiting, 1)
+	assert.strictEqual(pageOf(entered), 5)
+	assert.deepStrictEqual(turnsIn(entered), ['0', '1', '2', '3', '4', '5', '6'])
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(imageOf(entered, {aspect: 0.7, index: 5, src: 'f'})).updates, Struct.get('intent')),
+		[ReadingIntent.cases.Turn.make({chapter: key, page: 3})]
+	)
+	const returned = Array.reduce([-1, -1, -1, -1], entered, moved)
+	assert.strictEqual(pageOf(returned), 1)
+	assert.strictEqual(pageOf(moved(returned, 1)), 2)
+
+	// Swiped back before the pager holds the pages in front, the chapter before stays and turning on enters the kept place again.
+	const phone = {...entered, native: true, renderer: 1}
+	const reversed = settleTurn(phone, {from: '5', page: 1, placed: Option.getOrThrow(phone.reader).placed, renderer: 1})
+	assert.strictEqual(pageOf(reversed), 1)
+	assert.strictEqual(pageOf(moved(reversed, 1)), 5)
+	// The place moved on elsewhere while the chapter waited, over a restart of the server too.
+	const restarted = ReadingChapter.make(
+		Struct.assign(next, {
+			base: ProgressVersion.make({epoch: 'restarted', version: 0}),
+			reading: Option.some(Position.make({done: false, page: 1}))
+		})
+	)
+	assert.strictEqual(pageOf(moved(manifested(waiting, key, answer(restarted)), 1)), 3)
+
+	// Half of a spread is kept as that half.
+	assert.strictEqual(pageOf(moved(ahead(kept, {readerSize: spread}), 1)), 5)
+	for (const reading of [Option.none(), Option.some(Position.make({done: true, page: 4}))]) {
+		assert.strictEqual(pageOf(moved(ahead(reading), 1)), 2)
+	}
+
+	// A place kept offline counts, and so does a chapter whose pages arrive while the reader waits for them.
+	const edge = {
+		...moved(moved(catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))), 1), 1),
+		places: HashMap.make([
+			key,
+			Place.make({
+				base: next.base,
+				intent: ReadingIntent.cases.Turn.make({chapter: key, page: 2}),
+				pages: 5,
+				readerVisit: 0,
+				sequence: 1,
+				state: PlaceState.cases.Saving.make({})
+			})
+		])
+	}
+	const arrived = {...rested(manifested(edge, key, answer(next)), 2), native: true, renderer: 1}
+	assert.strictEqual(pageOf(arrived), 4)
+	// A swipe back that began while it waited still counts.
+	assert.strictEqual(
+		pageOf(settleTurn(arrived, {from: '2', page: 1, placed: Option.getOrThrow(arrived.reader).placed, renderer: 1})),
+		1
+	)
 })
 
 it('moves the address to the chapter being read without opening the reader again, and opens it for any other change', () => {
