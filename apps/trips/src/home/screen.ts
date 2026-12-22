@@ -28,13 +28,8 @@ export const TRIPS_WORDS = {
 
 export const TRIPS_SYMBOL = 'tram.fill'
 
-// A value that can move while it is watched: as it stands, the one it replaced struck beside it, and the ink it takes.
+// A value that can move while it is watched: as it stands, the one it replaced, and the ink it takes.
 export type Moving = {readonly tone: Option.Option<State>; readonly value: string; readonly was: Option.Option<string>}
-
-// The value as it stands, for a surface that never shows the old one.
-export function lateness(moved: Moving) {
-	return {...moved, was: Option.none<string>()}
-}
 
 function moving(leg: Leg, value: string, was: Option.Option<string>) {
 	return {

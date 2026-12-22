@@ -171,18 +171,13 @@
 	object-fit: cover;
 }
 
-/* A value that moved: its state's ink, and the one it replaced struck beside it. */
+/* A value in its state's ink. */
 :is(.ui-answer, .ui-mcp) [data-tone='warning'] {
 	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 }
 
 :is(.ui-answer, .ui-mcp) [data-tone='error'] {
 	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-}
-
-:is(.ui-answer, .ui-mcp) s {
-	color: var(--faint);
-	font-weight: 400;
 }
 
 .ui-answer-lines {

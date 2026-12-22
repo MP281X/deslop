@@ -21,7 +21,7 @@ import {
 
 import type {TripsScreen} from '#app'
 
-import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, lateness} from './screen.ts'
+import {TRIPS_SYMBOL, TRIPS_WORDS, boarding} from './screen.ts'
 import type {LegCard, Trip} from './screen.ts'
 
 import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
@@ -166,31 +166,28 @@ export function tripAnswer(h: WebHost, trip: Option.Option<Trip>) {
 				h,
 				Array.map(found.legs, leg => ({
 					cells: [
-						[lateness(leg.departs), lateness(leg.arrives)],
+						Array.map([leg.departs, leg.arrives], time => ({text: time.value, tone: time.tone})),
 						Option.toArray(
 							Option.match(leg.failed, {
 								onNone: () =>
 									Option.map(leg.post, post => ({
-										tone: post.tone,
-										value: Option.match(post.seenAt, {
+										text: Option.match(post.seenAt, {
 											onNone: () => `${post.label} ${post.value}`,
 											onSome: at => `${post.label} ${post.value} at ${at}`
 										}),
-										was: Option.none<string>()
+										tone: post.tone
 									})),
-								onSome: failed =>
-									Option.some({tone: Option.some('error' as const), value: failed, was: Option.none<string>()})
+								onSome: failed => Option.some({text: failed, tone: Option.some('error' as const)})
 							})
 						),
 						[
 							{
-								tone: Option.none(),
-								value: pipe(
+								text: pipe(
 									[leg.places, Option.getOrElse(leg.seat, Function.constant(''))],
 									Array.filter(String.isNonEmpty),
 									Array.join(', ')
 								),
-								was: Option.none()
+								tone: Option.none()
 							}
 						]
 					],
