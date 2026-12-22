@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
 
-import {lineOf, sharedCard, tripOf} from './screen.ts'
+import {lineOf, tripOf} from './screen.ts'
 
 import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
@@ -268,84 +268,4 @@ it('says any seat only on a regional train sold without one', () => {
 		],
 		['Any seat', 'Any seat', '', '', '']
 	)
-})
-
-it('shows a share as the trip it landed in, its train alone with each code over the seat it belongs to', () => {
-	const alex = seated(Option.some('5'), Option.some('3D'), Option.some('Alex Bianchi'))
-	const sam = seated(Option.some('5'), Option.some('3C'), Option.some('Sam Rossi'))
-	const added = train('6', {
-		arrives: at('19:19', 25),
-		departs: at('18:04', 25),
-		number: '3524',
-		travellers: [alex, sam]
-	})
-	const landed = {cancelled: [], served: [added.id]}
-	const page = 'RV 3524 Alex Bianchi 3D Sam Rossi 3C'
-	const card = Option.getOrThrow(sharedCard([{...landed, texts: [page, page]}], [LATER, added], at('08:00', 22)))
-	assert.deepStrictEqual([card.lead.value, Array.map(card.legs, Struct.get('id'))], ['In 3 days', [added.id]])
-	assert.deepStrictEqual(card.legs[0]?.tiles, [
-		{code: Option.some('1'), count: Option.none(), seat: Option.some('3C')},
-		{code: Option.some('0'), count: Option.none(), seat: Option.some('3D')}
-	])
-	// One ticket each, shared together, is one trip with both codes.
-	const both = Option.getOrThrow(
-		sharedCard(
-			Array.map(['RV 3524 Alex Bianchi 3D', 'RV 3524 Sam Rossi 3C'], text => ({...landed, texts: [text]})),
-			[LATER, added],
-			at('08:00', 22)
-		)
-	)
-	assert.deepStrictEqual(Array.map(both.legs, Struct.get('tiles')), [
-		[
-			{code: Option.some('1'), count: Option.none(), seat: Option.some('3C')},
-			{code: Option.some('0'), count: Option.none(), seat: Option.some('3D')}
-		]
-	])
-	// With no seat to tell them apart, two codes are counted.
-	const unseated = train('6', {
-		arrives: at('19:19', 25),
-		departs: at('18:04', 25),
-		number: '3524',
-		travellers: [
-			seated(Option.none(), Option.none(), Option.some('Alex Bianchi')),
-			seated(Option.none(), Option.none(), Option.some('Sam Rossi'))
-		]
-	})
-	const counted = sharedCard(
-		[{...landed, texts: ['RV 3524 Alex Bianchi', 'RV 3524 Sam Rossi']}],
-		[LATER, unseated],
-		at('08:00', 22)
-	)
-	assert.deepStrictEqual(
-		Option.map(counted, shared => Array.map(shared.legs[0]?.tiles ?? [], Struct.pick(['count', 'seat']))),
-		Option.some([
-			{count: Option.some('1 of 2'), seat: Option.none()},
-			{count: Option.some('2 of 2'), seat: Option.none()}
-		])
-	)
-	// Sam's new ticket for the day after, shared beside Alex's: a trip each, and neither code under the other's name.
-	const later = train('7', {arrives: at('19:19', 26), departs: at('18:04', 26), number: '3526', travellers: [sam]})
-	const alone = train('6', {arrives: at('19:19', 25), departs: at('18:04', 25), number: '3524', travellers: [alex]})
-	const rebooked = Option.getOrThrow(
-		sharedCard(
-			[
-				{cancelled: [], served: [later.id], texts: ['Sam Rossi 3C']},
-				{cancelled: [], served: [alone.id], texts: ['Alex Bianchi 3D']}
-			],
-			[alone, later],
-			at('08:00', 22)
-		)
-	)
-	assert.deepStrictEqual(
-		Array.map(rebooked.legs, leg => [leg.id, Array.map(leg.tiles, Struct.get('code'))]),
-		[
-			[alone.id, [Option.some('1')]],
-			[later.id, [Option.some('0')]]
-		]
-	)
-	// One ticket that cancels its train and books another shows the day it is now good for.
-	const moved = Option.getOrThrow(
-		sharedCard([{cancelled: [alone.id], served: [alone.id, later.id], texts: []}], [alone, later], at('08:00', 22))
-	)
-	assert.deepStrictEqual(Array.map(moved.legs, Struct.get('id')), [later.id])
 })

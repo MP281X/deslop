@@ -1,18 +1,4 @@
-import {
-	Array,
-	ByteSize,
-	DateTime,
-	Effect,
-	Match,
-	Metric,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {ByteSize, Effect, Match, Metric, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -22,21 +8,11 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
 
-import {
-	FlightsError,
-	FlightsRpcs,
-	IMAGE_BYTES,
-	ImportId,
-	ImportError,
-	ImportReceipt,
-	TicketSource,
-	UndoneShare
-} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
-import {SharedTickets, TripCard, sharedCard} from '#home/screen.ts'
 import {boardingPages} from '#tickets/render.ts'
 
 // Booking imports by channel and how they ended.
@@ -139,58 +115,6 @@ export const flightsHttp = layerHttp(
 					)
 				),
 				Effect.withSpan('Trips.share')
-			)
-		),
-		// The trip a share became, for the sheet to show in the ticket's place. The codes stay on the iPhone; the text beside them tells whose each one is.
-		route.member(
-			'POST',
-			'/share/card',
-			Effect.gen(function* () {
-				const request = yield* HttpServerRequest.HttpServerRequest
-				const userId = (yield* CurrentUser).id
-				const tickets = yield* Schema.decodeUnknownEffect(SharedTickets)(yield* request.json)
-				const shares = Option.all(
-					yield* Effect.forEach(tickets, sent => flights.shared(userId, sent.id), {concurrency: 1})
-				)
-				if (Option.isNone(shares)) return HttpServerResponse.empty({status: 404})
-				const card = sharedCard(
-					Array.zipWith(shares.value, tickets, (share, sent) => ({
-						cancelled: share.receipt.cancelled,
-						served: share.served,
-						texts: sent.texts
-					})),
-					yield* flights.list,
-					yield* DateTime.now
-				)
-				if (Option.isNone(card)) return HttpServerResponse.empty({status: 404})
-				return yield* HttpServerResponse.schemaJson(TripCard)(card.value)
-			}).pipe(
-				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
-				Effect.catchTags({
-					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
-					HttpServerError: () => Effect.succeed(HttpServerResponse.empty({status: 400})),
-					ImportError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
-					SchemaError: () => Effect.succeed(HttpServerResponse.empty({status: 400}))
-				}),
-				Effect.withSpan('Trips.shareCard')
-			)
-		),
-		// The share sheet's Undo for every ticket it sent: what they added goes, and a reading still underway never lands.
-		route.member(
-			'POST',
-			'/share/undo',
-			Effect.gen(function* () {
-				const request = yield* HttpServerRequest.HttpServerRequest
-				const ids = yield* Schema.decodeUnknownEffect(Schema.Array(ImportId))(yield* request.json)
-				return yield* HttpServerResponse.schemaJson(UndoneShare)(yield* flights.undo((yield* CurrentUser).id, ids))
-			}).pipe(
-				Effect.catchTags({
-					FlightsError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 422})),
-					HttpServerError: () => Effect.succeed(HttpServerResponse.empty({status: 400})),
-					ImportError: error => Effect.succeed(HttpServerResponse.text(error.message, {status: 503})),
-					SchemaError: () => Effect.succeed(HttpServerResponse.text('Share IDs are required.', {status: 400}))
-				}),
-				Effect.withSpan('Trips.undoShare')
 			)
 		)
 	])

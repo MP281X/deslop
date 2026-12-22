@@ -7,7 +7,6 @@ import {
 	Equal,
 	Exit,
 	HashMap,
-	HashSet,
 	Layer,
 	MutableRef,
 	Option,
@@ -43,16 +42,12 @@ import {
 	BoardCut,
 	BookingImport,
 	FlightChanges,
-	FlightDocumentLink,
 	FlightId,
 	FlightsError,
 	ImportError,
-	type ImportId,
 	ImportReceipt,
 	Place,
-	PlaceCode,
-	type StoredImport,
-	UndoneShare
+	PlaceCode
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
@@ -287,11 +282,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					return Predicate.isUndefined(before) || !Equal.equals(publicFlight(before), flight)
 				})
 			)
-			if (
-				Array.isArrayNonEmpty(removed) ||
-				Array.isArrayNonEmpty(changed) ||
-				Array.isReadonlyArrayNonEmpty(files.linked)
-			) {
+			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed) || Array.isReadonlyArrayNonEmpty(files)) {
 				yield* publish
 			}
 			const [inserted, updated] = Array.partition(changed, flight =>
@@ -303,14 +294,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Array.dedupe(merged.touched),
 				id => Record.has(kept, id) && !Record.has(changedById, id)
 			)
-			const untouched = HashSet.fromIterable(unchanged)
 			return BookingImport.make({
-				attached: Array.filter(files.added, link => HashSet.has(untouched, link.flightId)),
 				cut: cut(),
-				documents: files.linked,
-				linked: Array.map(files.linked, file =>
-					FlightDocumentLink.make({documentId: file.id, flightId: file.flightId})
-				),
+				documents: files,
 				receipt: ImportReceipt.make({
 					cancelled: Array.dedupe(merged.cancelled),
 					inserted: FlightChanges.of(Array.map(inserted, Struct.get('id'))),
@@ -320,7 +306,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					updated: FlightChanges.of(Array.map(updated, Struct.get('id')))
 				}),
 				replayed: false,
-				served: Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id)),
 				upserted: changed
 			})
 		})
@@ -353,52 +338,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					),
 					sql.withTransaction
 				)
-		})
-
-		// Takes back what the tickets of one share saved.
-		const takeBack = Effect.fnUntraced(function* (saved: readonly StoredImport['result'][], ids: readonly ImportId[]) {
-			const taken = Array.map(saved, Struct.get('receipt'))
-			const others = yield* receipts.linkedBy({ids})
-			// What an earlier undo left because these tickets were on it too goes with them.
-			const claims = [...saved, ...Array.map(yield* receipts.undone(undefined), Struct.get('result'))]
-			const attached = pipe(
-				claims,
-				Array.flatMap(Struct.get('attached')),
-				Array.intersection(Array.flatMap(saved, Struct.get('linked'))),
-				Array.difference(others)
-			)
-			const reached = Array.flatMap(taken, receipt => [
-				...receipt.inserted.ids,
-				...receipt.unchanged.ids,
-				...receipt.updated.ids
-			])
-			// One deleted meanwhile goes for good too, so no Undo brings back a share that was taken back, though it is not counted: it had already left. One another share is on may still come back, so it counts as kept.
-			const stored = yield* findStored(
-				pipe(
-					claims,
-					Array.flatMap(share => share.receipt.inserted.ids),
-					Array.intersection(reached)
-				)
-			)
-			const present = Array.map(stored, Struct.get('id'))
-			const hidden = pipe(
-				stored,
-				Array.filter(flight => Option.isSome(flight.deleteAt)),
-				Array.map(Struct.get('id'))
-			)
-			const joined = Array.map(yield* receipts.landedOn({flights: present, ids}), Struct.get('id'))
-			const added = Array.difference(present, joined)
-			yield* Effect.forEach(added, forget, {concurrency: 1, discard: true})
-			yield* Effect.forEach(attached, documents.detach, {concurrency: 1, discard: true})
-			if (Array.isReadonlyArrayNonEmpty(added) || Array.isReadonlyArrayNonEmpty(attached)) {
-				yield* documents.prune
-				yield* publish
-			}
-			const changed = Array.flatMap(taken, receipt => [...receipt.updated.ids, ...receipt.removed.ids])
-			return UndoneShare.make({
-				kept: Array.difference(Array.dedupe([...changed, ...joined]), added).length,
-				removed: Array.difference(added, hidden).length
-			})
 		})
 
 		return {
@@ -493,15 +432,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				return yield* withOutcome(
 					receipts.once(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
 				)
-			}),
-			// The trips a share landed in, as its receipt names them.
-			shared: Effect.fn('Flights.shared')(function* (userId: UserId, id: ImportId) {
-				return yield* receipts.saved(id, userId)
-			}),
-			// Takes one share's tickets back together: a reading underway stops, the flights they added go with their files, and a file they only added to a flight comes off. A flight they changed keeps the change, and one another share landed on stays whole.
-			undo: Effect.fn('Flights.undo')(function* (userId: UserId, ids: readonly ImportId[]) {
-				yield* Effect.annotateCurrentSpan({importIds: ids, userId})
-				return yield* receipts.undo(ids, userId, takeBack)
 			}),
 			watch: Stream.map(watch, snapshot => Board.make(snapshot))
 		}
