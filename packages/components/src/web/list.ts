@@ -383,6 +383,9 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
 							event.preventDefault()
 							if (!deletesTwice(event.key)) askFor(item, press(event.key))
+						} else if (event.key === '?') {
+							// The page's own key shows the sheet, which lists this row's keys.
+							askFor(item, Function.constVoid)
 						}
 					})
 				)
@@ -561,6 +564,9 @@ export function List<M, A extends {readonly id: string}>(
 					Option.getOrUndefined(
 						pipe(
 							Array.findFirst(lines, line => Option.contains(list.asked, line.key)),
+							// Until one is asked for, the open row's, else the first's, whose keys the ? sheet lists from the account menu.
+							Option.orElse(() => Array.findFirst(lines, line => line.key === current)),
+							Option.orElse(() => Array.findFirst(lines, line => Option.isSome(line.row))),
 							Option.flatMap(line =>
 								pipe(
 									line.row,
@@ -578,7 +584,8 @@ export function List<M, A extends {readonly id: string}>(
 									keyed: true,
 									label: found.offers.label
 								})
-									.key('menu')
+									// Its own per row, so an open one goes with the row it was asked for.
+									.key(`menu:${found.key}`)
 									.attrs({'data-list-menu': found.key, popover: 'manual'})
 							)
 						)

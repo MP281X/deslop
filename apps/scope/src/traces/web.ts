@@ -16,6 +16,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 import {Mount} from 'effect/ui'
 
+import {appTitle} from '@deslop/components/components'
 import {countOf, inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import type {Tone} from '@deslop/components/tokens'
@@ -33,7 +34,6 @@ import {SPAN_STATES, TRACE_WORDS, milliseconds, outcomeOf, timelineOf} from './s
 import type {Disclosures, TimelineRow} from './screen.ts'
 import {SpanDirection, SpanNode, spanInDirection} from './shared.ts'
 
-import {appTitle} from '#activity/shared.ts'
 import {stepsOf} from '#page/screen.ts'
 import {
 	DiagnosticRead,

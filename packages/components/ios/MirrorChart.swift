@@ -62,6 +62,9 @@ struct MirrorChart: View {
     scrub.map { min(slots - 1, max(0, Int($0.rounded()))) }
   }
 
+  // The slot in the light: the one under the finger, else the marked one.
+  private var lit: Int? { slot ?? marked }
+
   private var counted: Bool {
     (up + down).allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
   }
@@ -104,7 +107,7 @@ struct MirrorChart: View {
 
   // While a finger scrubs or a slot is marked, the bars of every other slot fade, so that one stands out.
   private func shade(_ bar: MirrorBarValue) -> Double {
-    guard let lit = slot ?? marked, Int(bar.x) != lit else { return 1 }
+    guard let lit, Int(bar.x) != lit else { return 1 }
     return 0.3
   }
 
@@ -237,22 +240,25 @@ struct MirrorChart: View {
         .accessibilityAdjustableAction { direction in
           guard slots > 0, !readouts.isEmpty else { return }
           switch direction {
-          case .increment: scrub = Double(min(slots - 1, (slot ?? -1) + 1))
-          case .decrement: scrub = Double(max(0, (slot ?? slots) - 1))
+          case .increment: scrub = Double(min(slots - 1, (lit ?? -1) + 1))
+          case .decrement: scrub = Double(max(0, (lit ?? slots) - 1))
           @unknown default: break
           }
         }
         // Activated on a slot, it is let go there as a finger would.
         .accessibilityAction { scrub = nil }
-        .accessibilityAction(named: Text("Show total")) { scrub = nil }
+        // A marked slot stays in the light once let go, so there is no total to show.
+        .accessibilityActions {
+          if marked == nil { Button("Show total") { scrub = nil } }
+        }
     }
   }
 
-  // The slot's readout while one is chosen; else the first and last readouts, or that the span is empty.
+  // The slot's readout while one is read or marked; else the first and last readouts, or that the span is empty.
   private var spoken: String {
     if isEmpty { return "Nothing in this range" }
     if readouts.isEmpty { return "Updating" }
-    if let slot, readouts.indices.contains(slot) {
+    if let slot = lit, readouts.indices.contains(slot) {
       let values = [up, down].compactMap { bars -> String? in
         guard bars.contains(where: { $0.value != nil }) else { return nil }
         let values = bars.filter { Int($0.x) == slot }.compactMap(\.value)

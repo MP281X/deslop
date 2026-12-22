@@ -392,7 +392,8 @@ export function landed(model: Model, notes: Model['notes']) {
 		...model,
 		deletions: Option.match(AsyncResult.value(notes), {
 			onNone: () => model.deletions,
-			onSome: read => rowsRead(model.deletions, read)
+			onSome: read =>
+				rowsRead(model.deletions, read, () => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read)
 		}),
 		notes,
 		thumbnails:

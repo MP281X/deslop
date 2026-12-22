@@ -1,13 +1,13 @@
-/* The shell: one full-bleed surface split by hairlines into sidebar · list · detail. Every column's header is one 48 px bar on one line. Folded, one column shows at a time and the detail is pushed over the list; the list and the detail stay mounted so a fold keeps their scroll, focus and pending work. */
-.ui-shell {
+/* The shell: one bar over the list and the detail, at the top at every width; the columns have no header of their own, and the page under it titles itself. Folded, the detail is pushed over the list, or follows it in one scroll; both stay mounted so a fold keeps their scroll, focus and pending work. */
+.ui-shell,
+.ui-lone {
 	position: relative;
 	display: grid;
-	grid-template-rows: var(--bar) minmax(0, 1fr);
 	grid-template-columns: minmax(0, 1fr);
 	box-sizing: border-box;
-	/* Full bleed: the top and bottom safe areas fall inside the shell, the top over its first bar and the bottom under its last, so no band of another surface shows above or below. */
+	/* Full bleed: the top and bottom safe areas fall inside the page, so no band of another surface shows above or below. */
 	height: 100dvh;
-	padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
+	padding-top: env(safe-area-inset-top);
 	overflow: hidden;
 	background: var(--panel);
 	color: var(--fg);
@@ -15,14 +15,23 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.ui-shell {
+	grid-template-rows: var(--bar) minmax(0, 1fr);
+}
+
+/* A page with one column and no bar, such as a sign-in or a problem: its column takes the whole height. */
+.ui-lone {
+	grid-template-rows: minmax(0, 1fr);
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
 .ui-shell[hidden] {
 	display: none;
 }
 
-/* A page with one column and no bar, such as a sign-in or a problem: its column takes the whole height. */
-.ui-shell:not(:has(> .ui-bar)) {
-	grid-template-rows: minmax(0, 1fr);
-	padding-bottom: env(safe-area-inset-bottom);
+/* People and what to answer them stand a little wider. */
+.ui-shell[data-list-end] {
+	--list: 372px;
 }
 
 .ui-shell:not([data-open]) > [data-pane='detail'],
@@ -30,7 +39,7 @@
 	display: none;
 }
 
-/* A column: its header bar, then what scrolls under it. */
+/* A column: what scrolls under the bar. */
 .ui-pane {
 	display: flex;
 	flex-direction: column;
@@ -39,6 +48,11 @@
 	container: pane / inline-size;
 }
 
+.ui-shell > .ui-pane {
+	grid-row: 2;
+}
+
+/* The line over a page with no bar and over the reader: the title, then its facts. */
 .ui-head {
 	display: flex;
 	flex: none;
@@ -50,8 +64,8 @@
 	white-space: nowrap;
 }
 
-.ui-head > :is(h1, h2) {
-	/* The title gives way last: a search field and the subtitle narrow first, so a short title such as Stash is never cut. Its factor is a whole one: below 1, flex hands it only that fraction of the overflow once it is the last to give, and a long name runs out of the bar uncut instead of ending in an ellipsis. */
+.ui-head > h1 {
+	/* The title gives way last: the facts beside it narrow first. Its factor is a whole one: below 1, flex hands it only that fraction of the overflow once it is the last to give, and a long name runs out of the line uncut instead of ending in an ellipsis. */
 	flex: 0 1 auto;
 	min-width: 0;
 	margin: 0;
@@ -61,26 +75,8 @@
 	text-overflow: ellipsis;
 }
 
-.ui-head > :is(h1, h2)[data-code] {
-	font-family: var(--mono);
-}
-
-.ui-head > :is(h1, h2):focus-visible {
+.ui-head > h1:focus-visible {
 	outline-offset: 2px;
-}
-
-/* The section's figure beside its title where the app has no bar to show it, as a tab's count reads. */
-.ui-head > .ui-count {
-	flex: none;
-	color: var(--faint);
-	font: 400 12px/16px var(--mono);
-}
-
-/* The open item's mark keeps its size beside a long title and centres on the title's line: a box of its own, so the picture never sits on the text's baseline above its descender. */
-.ui-head > .ui-lead {
-	display: flex;
-	flex: none;
-	align-items: center;
 }
 
 /* Its weight is large enough that the title's share of the overflow rounds to nothing, so a title that fits is never cut by a fraction of a pixel. */
@@ -93,11 +89,6 @@
 	text-overflow: ellipsis;
 }
 
-/* Whatever follows the spacer sits at the bar's end, where the primary action is last. */
-.ui-head > .ui-end {
-	flex: 1 0 0;
-}
-
 /* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. */
 .ui-pane-body {
 	flex: 1;
@@ -107,47 +98,21 @@
 	overscroll-behavior-y: contain;
 }
 
-/* Folded, the detail leads back to where it was opened from. */
-.ui-back {
-	margin-inline-start: -8px;
-}
-
-/* The sidebar: the app's mark and pages on the canvas. Out of sight it opens as a drawer from the title. */
-.ui-sidebar {
-	box-sizing: border-box;
-	flex-direction: column;
-	background: var(--canvas);
-	color: var(--fg);
-}
-
-/* Out of its column the sidebar floats over the list from under the bar and never narrows it, as the iPhone's open pose does. */
-.ui-sidebar:popover-open {
-	display: flex;
-	width: min(var(--sidebar), 100dvw - 48px);
-	height: auto;
-	max-height: none;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	border-right: 1px solid var(--line);
-	inset: calc(env(safe-area-inset-top) + var(--bar)) auto env(safe-area-inset-bottom) 0;
-	overflow-y: auto;
-}
-
-.ui-sidebar::backdrop {
-	background: var(--scrim);
-}
-
-/* The app's mark and name, one link to its home: plain words in the bar, the name cut before the mark ever is. */
+/* The app's mark and name: plain words in the bar, the name cut before the mark ever is. */
 .ui-home {
 	display: flex;
+	flex: 0 0 auto;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
 	height: var(--control);
 	padding: 0 8px;
 	color: var(--fg);
-	text-decoration: none;
+}
+
+.ui-home > .ui-mark > img {
+	width: 16px;
+	height: 16px;
 }
 
 .ui-home > span:not(.ui-mark) {
@@ -158,84 +123,36 @@
 	white-space: nowrap;
 }
 
-@media (hover: hover) {
-	.ui-home:not([aria-current='page']):hover {
-		background: var(--fill);
+/* With nothing open beside it, a list on a very wide screen keeps to a readable width, so a row's answer, such as Approve, never sits a screen away from its name; past its hairline the surface stays bare. */
+@media (width >= 1800px) {
+	.ui-shell:not([data-open], [data-beside]):has(> [data-pane='detail']) > [data-pane='list'] {
+		max-width: calc(var(--list) * 3);
+		border-right: 1px solid var(--line);
 	}
 }
 
-.ui-sidebar-body {
-	display: flex;
-	flex: 1;
-	flex-direction: column;
-	padding: 8px;
-}
-
-.ui-nav {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	min-width: 0;
-	height: var(--control);
-	padding: 0 8px;
-	color: var(--muted);
-	font: 500 13px/20px var(--font);
-	text-decoration: none;
-}
-
-.ui-nav > span:not(.ui-icon, .ui-count) {
-	flex: 1;
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ui-nav > .ui-icon {
-	color: var(--faint);
-}
-
-.ui-nav[aria-current='page'] {
-	background: var(--press);
-	color: var(--fg);
-}
-
-.ui-nav[aria-current='page'] > .ui-icon {
-	color: var(--fg);
-}
-
-@media (hover: hover) {
-	.ui-nav:not([aria-current='page']):hover {
-		background: var(--fill);
-		color: var(--fg);
-	}
-}
-
-/* Three figures wide from the first frame, so a count that lands, such as 40 after 0, never moves its row's words. It starts at its right edge, so a digit gained grows it to the left without moving it; its words keep their own order inside. */
-.ui-nav > .ui-count {
-	flex: none;
-	min-inline-size: 3ch;
-	direction: rtl;
-	font-size: 12px;
-	font-variant-numeric: tabular-nums;
-	text-align: start;
-}
-
-.ui-nav > .ui-count > span {
-	direction: ltr;
-	unicode-bidi: isolate;
-}
-
-.ui-nav-label {
-	padding: 16px 8px 4px;
-	color: var(--faint);
-	font: 400 12px/16px var(--font);
-}
-
-/* Beside the list where it has room: the list keeps the width its rows need and the detail takes the rest, so no thin row stretches across the screen while the item it opens is squeezed. */
+/* Open, the page under its bar is one framed panel on a darker ground, its list and item parted by one line: the list keeps the width its rows need and the detail takes the rest. The frame stands over the columns, and its shadow, the ground itself, covers what they show outside its round corners. */
 @media (width >= 640px) {
+	.ui-shell {
+		--bar: 44px;
+
+		padding-inline: calc(8px + 1px);
+		padding-bottom: calc(env(safe-area-inset-bottom) + 8px + 1px);
+	}
+	.ui-shell::after {
+		position: absolute;
+		inset: -1px;
+		z-index: 3;
+		grid-row: 2;
+		grid-column: 1 / -1;
+		border: 1px solid var(--line);
+		border-radius: var(--page-corner);
+		box-shadow: 0 0 0 100vmax var(--canvas);
+		/* Never up over the bar. */
+		clip-path: inset(0 -100vmax -100vmax);
+		content: '';
+		pointer-events: none;
+	}
 	.ui-shell:is([data-open], [data-beside]) {
 		grid-template-columns: min(var(--list), 50%) minmax(0, 1fr);
 	}
@@ -246,170 +163,29 @@
 	.ui-shell > [data-pane='detail'] {
 		border-left: 1px solid var(--line);
 	}
+	.ui-shell[data-list-end]:is([data-open], [data-beside]) {
+		grid-template-columns: minmax(0, 1fr) min(var(--list), 40%);
+	}
+	.ui-shell[data-list-end] > [data-pane='detail'] {
+		grid-column: 1;
+		border-left: 0;
+	}
+	.ui-shell[data-list-end] > [data-pane='list'] {
+		grid-column: 2;
+		border-left: 1px solid var(--line);
+	}
+	/* Both columns show, so nothing leads back. */
 	.ui-shell .ui-back {
 		display: none;
 	}
-	.ui-shell[data-single]:is([data-open], [data-beside]) > [data-pane='list'] > .ui-head {
-		padding-inline-end: 8px;
-	}
 }
 
-/* The sidebar takes its own column once the list and the detail both fit beside it. */
-@media (width >= 1100px) {
-	:root:not([data-sidebar-hidden]) .ui-shell:has(> .ui-sidebar) {
-		grid-template-columns: var(--sidebar) minmax(0, 1fr);
-	}
-	:root:not([data-sidebar-hidden]) .ui-shell:has(> .ui-sidebar):is([data-open], [data-beside]) {
-		grid-template-columns: var(--sidebar) min(var(--list), 40%) minmax(0, 1fr);
-	}
-	:root[data-sidebar-hidden] .ui-shell > .ui-sidebar:not(:popover-open) {
-		display: none;
-	}
-	:root:not([data-sidebar-hidden]) .ui-shell > .ui-sidebar {
-		position: static;
-		display: flex;
-		width: auto;
-		height: auto;
-		margin: 0;
-		padding: 0;
-		border: 0;
-		border-right: 1px solid var(--line);
-		inset: auto;
-		overflow-y: auto;
-	}
-}
-
-/* One section needs no bar of its own: the column's header is the page's one bar, the account at the window's top-trailing corner over the header's end, so the page keeps its whole height at every width and nothing stands at its foot. Search still opens from ⌘K, in place. */
-.ui-shell[data-single] {
-	--bar-end: calc(var(--control) + 16px);
-
-	grid-template-rows: minmax(0, 1fr);
-}
-
-.ui-shell[data-single] > .ui-bar {
-	position: absolute;
-	inset: 0 0 auto auto;
-	z-index: 1;
-	display: flex;
-	grid-row: 1;
-	grid-column: 1 / -1;
-	height: var(--bar);
-	padding: 0 8px 0 0;
-	border: 0;
-	background: none;
-}
-
-.ui-shell[data-single] > .ui-bar > :is(.ui-bar-start, .ui-tabs) {
-	display: none;
-}
-
-/* The command bar it opens stands over the scrim, as the full bar's does. */
-:root[data-command-open] .ui-shell[data-single] > .ui-bar {
-	z-index: 30;
-}
-
-/* A search that holds its query keeps its field beside the account, so the header under it leaves room for both. */
-.ui-shell[data-single]:has(> .ui-bar .ui-search > input:not(:placeholder-shown)) {
-	--bar-end: calc(var(--control) + 20px + min(280px, 40vw));
-}
-
-.ui-shell[data-single] > .ui-pane {
-	grid-row: 1;
-}
-
-/* The header under the account keeps its end clear of it: the list's, or the detail's once it stands at the window's edge. */
-.ui-shell[data-single] > .ui-pane > .ui-head {
-	padding-inline-end: var(--bar-end);
-}
-
-/* A list alone on a very wide screen keeps to a readable width, so a row's answer, such as Approve, never sits a screen away from its name; past its hairline the surface stays bare. */
-@media (width >= 1800px) {
-	.ui-shell:not([data-open], [data-beside]) > [data-pane='list'] {
-		max-width: calc(var(--list) * 3);
-		border-right: 1px solid var(--line);
-	}
-}
-
-/* A head that keeps its facts on a second line at every width, such as Deploy's machine, whose title, facts and controls cannot share one line in a 420 px list: as tall from the first frame, so opening an item beside it moves nothing, and the detail's header beside it is as tall, so both bars end on one hairline. Folded, every column has two lines. */
-.ui-head[data-two-line],
-.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head {
-	position: relative;
-	height: calc(var(--bar) + 16px);
-	padding-bottom: 16px;
-}
-.ui-head[data-two-line] > .ui-subtitle,
-.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > .ui-subtitle {
-	position: absolute;
-	inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
-}
-.ui-head[data-two-line] > :is(h1, h2),
-.ui-shell:has(> [data-pane='list'] > .ui-head[data-two-line]) > [data-pane='detail'] > .ui-head > :is(h1, h2) {
-	line-height: var(--control);
-}
-
-/* A read that failed again since the column drew, such as a lost connection: a warning in its bar, its words giving way to the title, the facts and controls down to the mark, which opens why. */
-.ui-head-notice {
-	display: flex;
-	flex: 0 100 auto;
-	min-width: var(--control);
-}
-
-.ui-head-notice > button {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	gap: 4px;
-	box-sizing: border-box;
-	min-width: var(--control);
-	max-width: 100%;
-	height: var(--control);
-	padding: 0 8px;
-	border: 0;
-	background: none;
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-	font: 400 12px/16px var(--font);
-	cursor: pointer;
-}
-
-.ui-head-notice > button > .ui-icon {
-	flex: none;
-}
-
-.ui-head-notice > button > span:not(.ui-icon) {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-/* A notice with its words keeps one width whatever they say, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. It takes only the room the title and facts leave, up to that width, so the title, such as Upcoming, and its facts keep every letter beside it. Its words are a span beside the warning's own, so a warning alone keeps its mark's width. */
-.ui-head-notice:has(> button > span:not(.ui-icon)) {
-	flex: 100000000 1 0;
-	max-width: 40ch;
-}
-.ui-head-notice:has(> button > span:not(.ui-icon)) > button {
-	width: 100%;
-	justify-content: flex-start;
-}
-
-.ui-head-notice > [popover] {
-	box-sizing: border-box;
-	max-width: min(320px, 80vw);
-	margin: 0;
-	padding: 8px 12px;
-	border: 1px solid var(--line);
-	inset: calc(var(--bar) + 4px) auto auto var(--gutter);
-	background: var(--raised);
-	color: var(--fg);
-	font: 400 12px/16px var(--font);
-	white-space: normal;
-	overflow-wrap: anywhere;
-}
-
-/* The app's one bar: the app and its section tabs at the start, search behind one button and the account at the end. On top where the window is open; at the foot, under the thumb, where it is folded. */
+/* The bar: Back, the app and what narrows its list at the start, the controls and the account at the end. */
 .ui-bar {
 	display: grid;
+	grid-row: 1;
 	grid-column: 1 / -1;
-	grid-template-columns: max-content minmax(0, 1fr) max-content;
+	grid-template-columns: minmax(0, 1fr) max-content;
 	align-items: center;
 	gap: 8px;
 	box-sizing: border-box;
@@ -419,34 +195,108 @@
 	background: var(--canvas);
 }
 
-/* The sections as tabs: the one shown in the text colour over the app's tint, the rest muted. */
-.ui-tabs {
+@media (width >= 640px) {
+	.ui-bar {
+		margin-inline: calc(-8px - 1px);
+		border-bottom: 0;
+	}
+}
+
+.ui-bar-start,
+.ui-bar-end {
 	display: flex;
-	grid-column: 2;
-	align-items: stretch;
+	align-items: center;
 	gap: 4px;
-	align-self: stretch;
 	min-width: 0;
 }
 
-.ui-tabs > .ui-nav {
-	height: auto;
-	border-bottom: 2px solid transparent;
+.ui-bar-end {
+	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
+	grid-column: 2;
+	justify-content: flex-end;
 }
 
-.ui-tabs > .ui-nav[aria-current='page'] {
-	border-bottom-color: var(--accent);
+/* What narrows the list follows the app's name and scrolls sideways before it pushes anything out. */
+.ui-bar-filters {
+	display: flex;
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+}
+
+.ui-bar-filters > .ui-tag-rail {
+	flex: none;
+	gap: 4px;
+	padding: 0;
+	overflow: visible;
+}
+
+/* In the bar a filter is quiet, the one shown filled like a range beside it. */
+.ui-shell > .ui-bar :is(.ui-tag, .ui-segmented) {
+	border-color: transparent;
 	background: none;
 }
 
-.ui-tabs > .ui-nav[aria-current='page'] > .ui-icon {
-	color: var(--accent);
+.ui-shell > .ui-bar .ui-tag[aria-current='true'] {
+	background: var(--press);
+	color: var(--fg);
 }
 
-.ui-tabs > .ui-nav > .ui-count {
-	min-inline-size: 0;
-	color: var(--faint);
-	font-family: var(--mono);
+.ui-shell > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+	background: var(--press);
+}
+
+/* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. It keeps one width whatever it says, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
+.ui-bar-notice {
+	display: flex;
+	flex: 100000000 1 0;
+	min-width: var(--control);
+	max-width: 40ch;
+}
+
+.ui-bar-notice > button {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	box-sizing: border-box;
+	width: 100%;
+	min-width: var(--control);
+	height: var(--control);
+	padding: 0 8px;
+	border: 0;
+	background: none;
+	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	font: 400 12px/16px var(--font);
+	cursor: pointer;
+}
+
+.ui-bar-notice > button > .ui-icon {
+	flex: none;
+}
+
+.ui-bar-notice > button > span:not(.ui-icon) {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Its words open under the warning that was pressed. */
+.ui-bar-notice > [popover] {
+	box-sizing: border-box;
+	max-width: min(320px, 80vw);
+	margin: 4px 0;
+	padding: 8px 12px;
+	border: 1px solid var(--line);
+	inset: auto;
+	background: var(--raised);
+	color: var(--fg);
+	font: 400 12px/16px var(--font);
+	white-space: normal;
+	overflow-wrap: anywhere;
+	position-area: block-end span-inline-start;
+	position-try-fallbacks: block-end span-inline-end;
 }
 
 /* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
@@ -460,30 +310,12 @@
 	white-space: nowrap;
 }
 
-.ui-bar-start,
-.ui-bar-end {
-	display: flex;
-	align-items: center;
-	gap: 4px;
-	min-width: 0;
-}
-
-.ui-bar-end {
-	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
-	grid-column: 3;
-	justify-content: flex-end;
-}
-
 /* A field holding a query keeps a readable width at the bar's end. */
 .ui-bar .ui-command > .ui-search:has(> input:not(:placeholder-shown)) {
 	width: min(280px, 40vw);
 }
 
-.ui-bar .ui-home[aria-current='page'] {
-	pointer-events: none;
-}
-
-/* The field holds the bar's middle; focused, it grows into the command bar in place: the same centre and top, one 40 px row tall, its matches opening under it. */
+/* Focused, the field grows into the command bar over the page's middle, one 40 px row tall, its matches opening under it. */
 .ui-command {
 	display: flex;
 	min-width: 0;
@@ -573,7 +405,7 @@
 	margin-inline-start: auto;
 }
 
-/* The account's door and its menu, under the bar's end. Its place is fixed to the bar, never anchored and flipped: a flip would send the folded bar's menu to the top of the screen. */
+/* The account's door and its menu, under the bar's end. Its place is fixed to the bar, never anchored and flipped. */
 .ui-account > .ui-menu {
 	inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
 	margin: 0;
@@ -592,36 +424,21 @@
 	font: 400 12px/16px var(--font);
 }
 
-.ui-menu-theme {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	min-height: var(--control);
-	padding: 0 8px;
-	color: var(--fg);
-}
-
-.ui-menu-theme > span:not(.ui-icon) {
-	flex: 1;
-}
-
-.ui-menu-theme > button {
-	padding: 4px 8px;
-	border: 0;
-	background: none;
-	color: var(--muted);
-	font: 400 12px/16px var(--font);
-	cursor: pointer;
-}
-
-.ui-menu-theme > button[aria-pressed='true'] {
-	background: var(--press);
-	color: var(--fg);
-}
-
 .ui-menu-item > .ui-kbd {
 	margin-inline-start: auto;
+}
+
+/* No keyboard, no shortcuts to list. */
+@media (hover: none) {
+	.ui-menu-item[data-shortcuts-open] {
+		display: none;
+	}
+	/* Signed in with nothing to press, the name needs no line under it. */
+	.ui-menu-account:not(:has(~ .ui-menu-item:not([data-shortcuts-open]))) {
+		margin-block-end: 0;
+		padding-block-end: 4px;
+		border-bottom: 0;
+	}
 }
 
 /* The keyboard map, from ? or the account menu. */
@@ -658,85 +475,7 @@
 	}
 }
 
-/* Folded, the bar moves under the thumb: the sections share its width as tabs, then search and the account, each a 44 px target. The app's name gives way to the column's own title above. */
 @media (width < 640px) {
-	/* The bottom safe area belongs to the thumb bar: its surface runs to the screen's edge, its controls above the home indicator. */
-	.ui-shell {
-		grid-template-rows: minmax(0, 1fr) calc(var(--thumb-bar) + env(safe-area-inset-bottom));
-		padding-bottom: 0;
-	}
-	.ui-shell > .ui-pane {
-		grid-row: 1;
-	}
-	.ui-bar {
-		grid-row: 2;
-		grid-template-columns: auto minmax(0, 1fr) max-content;
-		height: calc(var(--thumb-bar) + env(safe-area-inset-bottom));
-		padding: 0 4px env(safe-area-inset-bottom);
-		border-top: 1px solid var(--line);
-		border-bottom: 0;
-	}
-	.ui-bar-start:not(:has(> .ui-icon-button)) {
-		display: none;
-	}
-	.ui-bar .ui-home {
-		display: none;
-	}
-	.ui-tabs > .ui-nav {
-		flex: 1;
-		justify-content: center;
-		min-width: 44px;
-		border-top: 2px solid transparent;
-		border-bottom: 0;
-	}
-	.ui-tabs > .ui-nav > span:not(.ui-icon, .ui-count) {
-		flex: none;
-	}
-	/* A tab's symbol and word stand centred whatever its count: the count takes the room after them, so one that lands after the first frame, such as Upcoming's 8, never moves them. */
-	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav {
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr);
-	}
-	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-icon {
-		grid-column: 2;
-	}
-	/* A count shows whole or not at all: one too wide for the room after the word drops below its line, out of sight, rather than a cut `30` reading as `3`. */
-	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-count {
-		display: flex;
-		flex-wrap: wrap;
-		grid-column: 4;
-		justify-self: start;
-		max-inline-size: 100%;
-		block-size: 1lh;
-		overflow: hidden;
-	}
-	/* A line-tall mark with no width holds the first line, so the count beside it either fits there or wraps onto the hidden second one. */
-	.ui-tabs:not(:has(> .ui-nav:nth-child(4))) > .ui-nav > .ui-count::before {
-		block-size: 1lh;
-		content: '';
-	}
-	.ui-tabs > .ui-nav[aria-current='page'] {
-		border-top-color: var(--accent);
-	}
-	/* Four sections or more stack each tab's word under its symbol, as the iPhone's tab bar does, so every word fits beside search and the account. */
-	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav {
-		flex-direction: column;
-		gap: 0;
-		min-width: 0;
-		padding: 0;
-	}
-	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > span:not(.ui-icon, .ui-count) {
-		flex: initial;
-		max-width: 100%;
-		overflow: hidden;
-		font-size: 11px;
-		line-height: 12px;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	.ui-tabs:has(> .ui-nav:nth-child(4)) > .ui-nav > .ui-count {
-		display: none;
-	}
 	.ui-bar .ui-command > .ui-search {
 		min-width: var(--touch);
 		height: var(--touch);
@@ -744,28 +483,7 @@
 	.ui-command > .ui-search > .ui-kbd {
 		display: none;
 	}
-	/* What the bar opens rises from it. */
-	.ui-shell:not([data-single]) .ui-account > .ui-menu {
-		inset: auto 8px calc(env(safe-area-inset-bottom) + var(--thumb-bar) + 4px) auto;
-	}
-	/* With no bar at the foot, the page runs to the screen's edge: its last rows scroll clear of the home indicator. */
-	.ui-shell[data-single] {
-		grid-template-rows: minmax(0, 1fr);
-		padding-bottom: 0;
-	}
-	.ui-shell[data-single] > .ui-pane > .ui-pane-body {
-		padding-bottom: env(safe-area-inset-bottom);
-	}
-	.ui-shell[data-single] > .ui-bar {
-		grid-row: 1;
-		height: var(--bar);
-		padding: 0 8px 0 0;
-		border: 0;
-	}
-	.ui-sidebar:popover-open {
-		inset: env(safe-area-inset-top) auto calc(env(safe-area-inset-bottom) + var(--thumb-bar)) 0;
-	}
-	/* Narrow, a column's facts take their own line under its title, as the iPhone's subtitle does, so a page's controls never cut them. Only a header that has facts is two lines tall; one with none keeps the plain bar, with no empty band above its rows. The title's line never wraps: a notice that comes or goes narrows the title, never pushes a control onto a line of its own. */
+	/* Narrow, the reader's facts take their own line under its title, as the iPhone's subtitle does. */
 	.ui-head:has(> .ui-subtitle) {
 		position: relative;
 		height: calc(var(--bar) + 16px);
@@ -775,192 +493,46 @@
 		position: absolute;
 		inset: auto 8px calc((var(--bar) - var(--control)) / 2) var(--gutter);
 	}
-	/* The title's line is a control tall, so its facts sit at the same height whether the page has controls beside it or none. */
-	.ui-head > :is(h1, h2) {
+	.ui-head > h1 {
 		line-height: var(--control);
 	}
 }
 
-/* One bar over both columns, at the top at every width: the columns have no header of their own, and the page under it titles itself. */
-.ui-shell[data-bar] {
-	--list: 350px;
-
-	grid-template-rows: var(--bar) minmax(0, 1fr);
-}
-
-/* People and what to answer them stand a little wider. */
-.ui-shell[data-list-end] {
-	--list: 372px;
-}
-
-.ui-shell[data-bar] > .ui-bar {
-	grid-row: 1;
-	grid-template-columns: minmax(0, 1fr) max-content;
-	height: var(--bar);
-	padding: 0 8px;
-	border-top: 0;
-	border-bottom: 1px solid var(--line);
-}
-
-.ui-shell[data-bar] > .ui-bar > .ui-tabs {
-	display: none;
-}
-
-.ui-shell[data-bar] > .ui-bar > .ui-bar-start,
-.ui-shell[data-bar] > .ui-bar .ui-home {
-	display: flex;
-}
-
-.ui-shell[data-bar] > .ui-bar > .ui-bar-end {
-	grid-column: 2;
-}
-
-/* What narrows the list follows the app's name and scrolls sideways before it pushes anything out. */
-.ui-shell[data-bar] > .ui-bar .ui-home {
-	flex: 0 0 auto;
-}
-
-.ui-bar-filters {
-	display: flex;
-	flex: 0 1 auto;
-	min-width: 0;
-	overflow-x: auto;
-	scrollbar-width: none;
-	overscroll-behavior-x: contain;
-}
-
-.ui-bar-filters > .ui-tag-rail {
-	flex: none;
-	gap: 4px;
-	padding: 0;
-	overflow: visible;
-}
-
-/* In the bar a filter is quiet, the one shown filled like a range beside it. */
-.ui-shell[data-bar] > .ui-bar .ui-tag {
-	border-color: transparent;
-	background: none;
-}
-
-.ui-shell[data-bar] > .ui-bar .ui-tag[aria-current='true'] {
-	background: var(--press);
-	color: var(--fg);
-}
-
-.ui-shell[data-bar] > .ui-bar .ui-segmented {
-	border-color: transparent;
-	background: none;
-}
-
-.ui-shell[data-bar] > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
-	background: var(--press);
-}
-
-/* Its words open under the triangle that was pressed. */
-.ui-shell[data-bar] > .ui-bar .ui-head-notice > [popover] {
-	inset: auto;
-	margin-block: 4px;
-	position-area: block-end span-inline-start;
-	position-try-fallbacks: block-end span-inline-end;
-}
-
-/* Open, the page under its bar is one framed panel on a darker ground, its list and item parted by one line. The frame stands over the columns, and its shadow, the ground itself, covers what they show outside its round corners. */
-@media (width >= 640px) {
-	.ui-shell[data-bar] {
-		--bar: 44px;
-
-		padding-inline: calc(8px + 1px);
-		padding-bottom: calc(env(safe-area-inset-bottom) + 8px + 1px);
-	}
-	.ui-shell[data-bar]::after {
-		position: absolute;
-		inset: -1px;
-		z-index: 3;
-		grid-row: 2;
-		grid-column: 1 / -1;
-		border: 1px solid var(--line);
-		border-radius: var(--page-corner);
-		box-shadow: 0 0 0 100vmax var(--canvas);
-		/* Never up over the bar. */
-		clip-path: inset(0 -100vmax -100vmax);
-		content: '';
-		pointer-events: none;
-	}
-	.ui-shell[data-bar] > .ui-bar {
-		margin-inline: calc(-8px - 1px);
-		border-bottom: 0;
-	}
-}
-
-/* A page with only a list, such as covers, takes the whole window. */
-.ui-shell[data-bar]:not(:has(> [data-pane='detail'])) > [data-pane='list'] {
-	max-width: none;
-	border-right: 0;
-}
-
-@media (width >= 640px) {
-	.ui-shell[data-list-end]:is([data-open], [data-beside]) {
-		grid-template-columns: minmax(0, 1fr) min(var(--list), 40%);
-	}
-	.ui-shell[data-list-end] > [data-pane='detail'] {
-		grid-column: 1;
-		border-left: 0;
-	}
-	.ui-shell[data-list-end] > [data-pane='list'] {
-		grid-column: 2;
-		border-left: 1px solid var(--line);
-	}
-}
-
-.ui-shell[data-bar] .ui-back {
-	margin-inline-start: 0;
-}
-
-.ui-shell[data-bar] > .ui-pane {
-	grid-row: 2;
-}
-
-/* The open row, marked at its edge as well as filled, since the page beside it carries no name of its own. */
-.ui-shell[data-bar] :is(.ui-tr, .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	background: linear-gradient(var(--fg) 0 0) 0 / 2px calc(100% - 20px) no-repeat var(--selected);
-}
-
 /* Its list's rows stand apart by their own room, a group's count follows its name, and a logo stands alone. A name is a plain word, stronger only beside a picture. */
-.ui-shell[data-bar] > [data-pane='list'] :is(.ui-tr:not([data-head]), .ui-group) {
+.ui-shell > [data-pane='list'] :is(.ui-tr:not([data-head]), .ui-group) {
 	border-bottom: 0;
 }
 
-.ui-shell[data-bar] > [data-pane='list'] .ui-group {
+.ui-shell > [data-pane='list'] .ui-group {
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
 }
 
-.ui-shell[data-bar] > [data-pane='list'] .ui-group > .ui-count {
+.ui-shell > [data-pane='list'] .ui-group > .ui-count {
 	margin-inline-start: 0;
 }
 
-.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not(:has(.ui-mark[data-large], .ui-picture)) > .ui-cell[data-name] {
+.ui-shell > [data-pane='list'] .ui-tr:not(:has(.ui-mark[data-large], .ui-picture)) > .ui-cell[data-name] {
 	font-weight: 400;
 }
 
 /* A date or a time stands back from the name beside it. */
-.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not([data-head]) > .ui-cell[data-code]:not([data-name]) {
+.ui-shell > [data-pane='list'] .ui-tr:not([data-head]) > .ui-cell[data-code]:not([data-name]) {
 	color: var(--muted);
 	font: 400 12px/16px var(--mono);
 }
 
-.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-pale], [data-person], [data-picture]) {
+.ui-shell > [data-pane='list'] .ui-mark:not([data-large], [data-pale], [data-person], [data-picture]) {
 	background: none;
 }
 
-.ui-shell[data-bar] > .ui-bar .ui-home > .ui-mark > img,
-.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-picture], [data-person]) > img {
+.ui-shell > [data-pane='list'] .ui-mark:not([data-large], [data-picture], [data-person]) > img {
 	width: 16px;
 	height: 16px;
 }
 
 /* A logo before a name with a line under it stands between the two. */
 @container pane (width < 480px) {
-	.ui-shell[data-bar]
+	.ui-shell
 		> [data-pane='list']
 		.ui-tr:not([data-wrap], :has(> .ui-tr-under))
 		> .ui-cell[data-name]:has(> .ui-mark:first-child):has(> .ui-meta) {
@@ -983,84 +555,79 @@
 }
 
 @media (width < 640px) {
-	.ui-shell[data-bar] > .ui-pane > .ui-pane-body {
+	.ui-shell > .ui-pane > .ui-pane-body {
 		padding-bottom: env(safe-area-inset-bottom);
 	}
-	.ui-shell[data-bar] .ui-account > .ui-menu {
-		inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
-	}
 	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
-	.ui-shell[data-bar][data-open] > .ui-bar .ui-bar-filters,
-	.ui-shell[data-bar]:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
+	.ui-shell[data-open] > .ui-bar .ui-bar-filters,
+	.ui-shell:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
 		.ui-home
 		> span:last-child {
 		display: none;
 	}
 	/* Folded, Back and the app's mark keep their room, as do one or two filters, and a range too long beside them scrolls in place. */
-	.ui-shell[data-bar] > .ui-bar {
+	.ui-shell > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell[data-bar]:not([data-open]):has(> .ui-bar .ui-bar-filters) > .ui-bar {
+	.ui-shell:not([data-open]):has(> .ui-bar .ui-bar-filters) > .ui-bar {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell[data-bar] > .ui-bar > .ui-bar-end > .ui-segmented {
+	.ui-shell > .ui-bar > .ui-bar-end > .ui-segmented {
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow-x: auto;
 		scrollbar-width: none;
 	}
 	/* A failed refresh keeps its warning, which opens its words. */
-	.ui-shell[data-bar] > .ui-bar .ui-head-notice {
+	.ui-shell > .ui-bar .ui-bar-notice {
 		flex: none;
 	}
-	.ui-shell[data-bar] > .ui-bar .ui-head-notice > button > span:not(.ui-icon) {
+	.ui-shell > .ui-bar .ui-bar-notice > button > span:not(.ui-icon) {
 		display: none;
 	}
 	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) {
 		grid-template-rows: var(--bar) max-content max-content;
 		align-content: start;
 		overflow-y: auto;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-bar {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-bar {
 		position: sticky;
 		z-index: 3;
 		top: 0;
 	}
 	/* What stays on top of its rows stays under the bar. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {
 		top: var(--bar);
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
 		--over: var(--bar);
 		scroll-margin-top: var(--bar);
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list]:has(> [data-head]) {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list]:has(> [data-head]) {
 		--over: calc(var(--bar) + var(--control));
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
 		grid-row: 3;
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
 		grid-row: 2;
 	}
 	/* A list that opens on no heading of its own stands under one line. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='list']:not(:has(.ui-group)) {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > [data-pane='list']:not(:has(.ui-group)) {
 		border-top: 1px solid var(--line);
 	}
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
 	/* A search is about the list, so its matches take the page's place until it is cleared. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(
-			> .ui-bar .ui-search > input:not(:placeholder-shown)
-		)
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
 		> [data-pane='detail'] {
 		display: none;
 	}
 	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
-	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]):has(> [data-pane='detail'][aria-busy='true'])
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]):has(> [data-pane='detail'][aria-busy='true'])
 		> .ui-pane:not([data-pane='detail']) {
 		visibility: hidden;
 	}

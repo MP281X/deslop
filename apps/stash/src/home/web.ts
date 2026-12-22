@@ -171,7 +171,6 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					symbol: NOTES_SECTION.symbol
 				})),
 				// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
-				bar: true,
 				beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
 				detail: article(h, screen),
 				// The note itself, so the one the home opens on keeps its scroll when it becomes the chosen one.
@@ -213,8 +212,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						'input'
 					)
 					.attr('name', 'search')
-					.value(screen.searchText),
-				sections: []
+					.value(screen.searchText)
 			}),
 			Option.getOrUndefined(
 				pipe(

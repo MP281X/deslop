@@ -1,4 +1,4 @@
-import {Array, Schema, Struct} from 'effect'
+import {Array, Effect, Schema, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
@@ -9,11 +9,19 @@ export class SavedTraveller extends Traveller.extend<SavedTraveller>('trips/Save
 	seatOnPass: Schema.OptionFromOptionalKey(Schema.Literal(true))
 }) {}
 
-// Keep the seat's provenance in storage, not on the board or the wire.
+// One row of `flights`. It keeps the seat's provenance and when a deleted flight goes for good, neither of them on the board or the wire.
 export class SavedFlight extends Model.Class<SavedFlight>('SavedFlight')({
 	...Flight.fields,
+	deleteAt: Model.Field({
+		select: pipe(
+			Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+			Schema.withConstructorDefault(Effect.succeedNone)
+		)
+	}),
 	travellers: Model.JsonFromString(Schema.Array(SavedTraveller))
-}) {}
+}) {
+	static readonly table = 'flights'
+}
 
 export function publicFlight(flight: SavedFlight) {
 	return Flight.make({

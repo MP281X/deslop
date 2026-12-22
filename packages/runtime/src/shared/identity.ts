@@ -37,9 +37,6 @@ export const isSameRequest = Option.makeEquivalence(DateTime.Equivalence)
 export type PersonAct = typeof PersonAct.Type
 export const PersonAct = Schema.Literals(['approve', 'deny', 'remove'])
 // What an admin can do to someone in a role: answer a request, remove a member, nothing to an admin.
-// The acts that cannot be undone, which ask first.
-export type AskedAct = typeof AskedAct.Type
-export const AskedAct = Schema.Literals(['deny', 'remove'])
 // Each act's words and mark, the same on every surface.
 export const ACTS = {
 	approve: {destructive: false, label: 'Approve', symbol: 'checkmark'},
@@ -47,14 +44,8 @@ export const ACTS = {
 	remove: {destructive: true, label: 'Remove', symbol: 'person.badge.minus'}
 } as const satisfies Record<PersonAct, {readonly destructive: boolean; readonly label: string; readonly symbol: string}>
 
-// The question before an act that cannot be undone: the word that confirms it, and what it does.
-export const QUESTIONS = {
-	deny: {confirm: 'Deny', note: 'Their request for access is declined.'},
-	remove: {
-		confirm: 'Remove',
-		note: 'Their browser sessions end. Someone on the tailnet returns with their next request.'
-	}
-} as const satisfies Record<AskedAct, {readonly confirm: string; readonly note: string}>
+// What removing a person does, said in the question before it: the one act that cannot be undone.
+export const REMOVE_NOTE = 'Their browser sessions end. Someone on the tailnet returns with their next request.'
 
 export function actsFor(role: Role): readonly PersonAct[] {
 	if (role === 'Waiting') return ['approve', 'deny']

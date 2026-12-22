@@ -2,14 +2,13 @@ import {Array, Clock, DateTime, Duration, Effect, Function, Number, Option, Sche
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf, spanOf, windowOf} from '@deslop/components/format'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {Runtime} from '@deslop/runtime/shared/activity'
 
 import {appName, ServiceName, sideOf} from './contract.ts'
 import {causeOf} from './shared.ts'
-
-import {appTitle} from '#activity/shared.ts'
 
 // A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one; it is slow when three complete minutes in a row ran mostly over two seconds.
 export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow: Duration.seconds(2)} as const

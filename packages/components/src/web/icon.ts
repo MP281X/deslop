@@ -20,7 +20,6 @@ import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
 import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
 import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
-import circleHalfSvg from '@phosphor-icons/core/regular/circle-half.svg'
 import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
 import codeSvg from '@phosphor-icons/core/regular/code.svg'
@@ -67,7 +66,6 @@ import printerSvg from '@phosphor-icons/core/regular/printer.svg'
 import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import sealCheckSvg from '@phosphor-icons/core/regular/seal-check.svg'
-import sidebarSimpleSvg from '@phosphor-icons/core/regular/sidebar-simple.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
 import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
@@ -118,7 +116,6 @@ const images = {
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
 	'circle.fill': embedded(dotSvg),
-	'circle.lefthalf.filled': embedded(circleHalfSvg),
 	clock: embedded(clockSvg),
 	'clock.arrow.circlepath': embedded(clockCounterClockwiseSvg),
 	cpu: embedded(cpuSvg),
@@ -163,7 +160,6 @@ const images = {
 	'rectangle.portrait.and.arrow.right': embedded(signOutSvg),
 	scroll: embedded(scrollSvg),
 	'server.rack': embedded(hardDrivesSvg),
-	'sidebar.left': embedded(sidebarSimpleSvg),
 	sparkles: embedded(sparkleSvg),
 	'square.and.arrow.up': embedded(exportSvg),
 	'square.grid.2x2': embedded(squaresFourSvg),

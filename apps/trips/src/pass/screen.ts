@@ -132,7 +132,7 @@ export function legActions(
 						href: Option.none(),
 						id: idOf('delete'),
 						label: `Delete ${leg.number}`,
-						message: Message.OpenedDelete({id: leg.id}),
+						message: Message.DeleteLeg({id: leg.id}),
 						symbol: 'trash'
 					} satisfies LegAction
 				]
@@ -151,9 +151,4 @@ export function bookingLine(flight: Flight) {
 		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 		Option.map(found => `Booking ${Array.join(found, ', ')}`)
 	)
-}
-
-// What deleting a train does, in the question that asks for it.
-export function deleteImpact(name: string) {
-	return `${name} and its tickets leave Trips on every device.`
 }

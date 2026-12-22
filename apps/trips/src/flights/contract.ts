@@ -158,7 +158,7 @@ export class Traveller extends Schema.Class<Traveller, {readonly brand: unique s
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['flight', 'train', 'bus'])
 
-// One row of `flights`: one service, a flight, train or bus ride, with everyone on it; places, travellers and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+// One service, a flight, train or bus ride, with everyone on it, as `SavedFlight` keeps it; places, travellers and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Flight extends Model.Class<Flight>('Flight')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
@@ -172,9 +172,7 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	number: Schema.String,
 	to: Model.JsonFromString(Place),
 	travellers: Model.JsonFromString(Schema.Array(Traveller))
-}) {
-	static readonly table = 'flights'
-}
+}) {}
 
 export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
 	addedAt: Schema.DateTimeUtcFromMillis,
@@ -422,5 +420,7 @@ export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})
+	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean}),
+	// Brings a deleted train back, whole as it was; false once it is gone for good.
+	Rpc.make('flights.restore', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})
 ).middleware(RpcMember)

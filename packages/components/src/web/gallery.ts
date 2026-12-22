@@ -6,17 +6,17 @@ import type {Html} from 'effect/ui/html'
 
 import {Answer, AnswerLead, AnswerRows, AnswerTiles} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
-import {Axis, Bars, Moments, Plot, Spark, Stop, Timeline, Tracks, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Axis, Bars, Moments, Plot, Spark, Tracks, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
-import {Block, BlockLabel, Code, Columns, Facts, Prose, Readout, Readouts, Stack} from './detail.ts'
+import {Block, BlockLabel, Code, Columns, Facts, Prose, Readout, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Flow} from './flow.ts'
-import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
+import {States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
-import {Shell, navSections} from './shell.ts'
+import {Shell} from './shell.ts'
 import {Avatar, Chip, Mark, meter} from './status.ts'
-import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Cell, Meta, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
 import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
@@ -48,13 +48,6 @@ const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, t
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
-
-const PROCESSES = [
-	{depth: 0, expanded: true, name: 'node server.js'},
-	{depth: 1, expanded: false, name: 'worker 1'},
-	{depth: 1, expanded: undefined, name: 'worker 2'},
-	{depth: 0, expanded: undefined, name: 'sqlite3'}
-] as const
 
 function unmoved(value: string) {
 	return {tone: Option.none<Tone>(), value, was: Option.none<string>()}
@@ -149,25 +142,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		key: 'table',
 		label: 'Apps'
 	})
-	// A process tree: a parent open over its children, one closed, and a leaf in the place a disclosure would take, so the marks line up.
-	const tree = Table(h, {
-		columns: [COLUMNS.name, COLUMNS.cpu],
-		key: 'tree',
-		label: 'Processes',
-		rows: Array.map(PROCESSES, process =>
-			TableRow(h, {key: process.name}).children(
-				Cell(h, COLUMNS.name, {depth: process.depth, name: true}).children(
-					Option.match(Option.fromUndefinedOr(process.expanded), {
-						onNone: () => RowFoldGap(h),
-						onSome: expanded => RowFold(h, {expanded, label: `${expanded ? 'Collapse' : 'Expand'} ${process.name}`})
-					}),
-					Mark(h, {symbol: 'terminal'}),
-					Text(h, {text: process.name})
-				),
-				Cell(h, COLUMNS.cpu).children(Spark(h, {label: `${process.name} CPU`, max: 100, points: WAVE}))
-			)
-		)
-	})
 	const charts = [
 		Block(h, {key: 'tracks', label: 'Usage · 1h'}).children(
 			Tracks(h, {
@@ -219,20 +193,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		),
 		Block(h, {key: 'readouts', label: 'Requests'}).children(
 			BlockLabel(h, {label: 'Requests'}),
-			Readouts(h, 'figures', [
-				{
-					chart: Spark(h, {bars: true, label: 'Count per minute', max: 100, points: WAVE}),
-					label: 'Count',
-					value: '1,204'
-				},
-				{
-					chart: Spark(h, {bars: true, label: 'Errors per minute', max: 90, points: GAPPED, tone: 'error'}),
-					label: 'Errors',
-					tone: 'error',
-					value: '12'
-				},
-				{label: 'p95', value: '182 ms'}
-			]),
 			Bars(h, {
 				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
 				height: '96px',
@@ -337,14 +297,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				)
 			)
 		),
-		Block(h, {key: 'tree', label: 'Processes'}).children(
-			BlockLabel(h, {count: 3, label: 'Processes'}),
-			Tree(h, 'Processes').children(
-				TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', symbol: 'terminal', trailing: '146 MB'}),
-				TreeRow(h, {depth: 1, key: 'worker', meta: '--worker', name: 'Node.js', trailing: '48 MB'}),
-				TreeRow(h, {depth: 1, key: 'caddy', name: 'caddy', trailing: '12 MB'})
-			)
-		),
 		Block(h, {key: 'trip', label: 'Trip'}).children(
 			Answer(h).children(
 				AnswerLead(h, {
@@ -386,14 +338,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 						title: 'IC 712'
 					})
 				)
-			)
-		),
-		Block(h, {key: 'timeline', label: 'Timeline'}).children(
-			BlockLabel(h, {label: 'Timeline'}),
-			Timeline(h, 'Trip').children(
-				Stop(h, {key: 'from', lines: ['Platform 7'], place: {name: 'Zürich HB'}, time: '07:02'}),
-				Stop(h, {key: 'via', lines: ['Olten'], minor: true, time: '07:28'}),
-				Stop(h, {key: 'to', lines: ['2 min late'], place: {name: 'Bern'}, time: '07:58', tone: 'warning'})
 			)
 		)
 	]
@@ -554,14 +498,12 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 							Code(h).children('node --env-file=.env dist/server.js')
 						)
 					],
-					lead: Mark(h, {symbol: 'terminal'}),
 					read: READY,
-					status: Chip(h, {label: 'Failed', tone: 'error'}),
 					title: 'Scope'
 				},
 				detailKey: Option.some('scope'),
 				list: {
-					content: () => [table, list('apps'), tree, controls, status, feedback],
+					content: () => [table, list('apps'), controls, status, feedback],
 					controls: Button(h, {variant: 'primary'}).children('Add'),
 					filters: Segmented(h, 'Filter').children(
 						SegmentButton(h, {count: 4, current: true, label: 'All'}),
@@ -572,20 +514,13 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					waiting: undefined
 				},
 				name: 'Deploy',
-				retry: still,
-				sections: navSections(GALLERY_SECTIONS, {
-					current: 'apps',
-					href: id => `#${id}`,
-					line: id => ({figure: Option.some(id === 'machine' ? '3 %' : '27'), summary: Option.none()}),
-					press: () => still
-				})
+				retry: still
 			}),
-			// One bar over the page: what narrows the list after the name, the range at its end, the list at the window's end.
+			// What narrows the list after the name, the range at the bar's end, the list at the window's end.
 			Shell(h, {
 				account: galleryAccount(still),
 				app: 'deploy',
 				back: Option.none(),
-				bar: true,
 				beside: true,
 				detail: {content: () => page, read: READY, title: 'Trips'},
 				detailKey: Option.some('page'),
@@ -606,8 +541,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				},
 				listAtEnd: true,
 				name: 'Deploy',
-				retry: still,
-				sections: []
+				retry: still
 			}),
 			// An answer in T3 Code: the same parts with nothing around them.
 			h.div
@@ -628,8 +562,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				detailKey: Option.none(),
 				list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
 				name: 'Deploy',
-				retry: still,
-				sections: navSections(GALLERY_SECTIONS, {current: 'machine', href: id => `#${id}`, press: () => still})
+				retry: still
 			}),
 			Tiles(h, {
 				key: `tiles:${scheme}`,

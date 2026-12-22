@@ -6,15 +6,11 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {RoveRows} from './focus.ts'
-import {Icon} from './icon.ts'
 import {RowLink} from './menu.ts'
-import {Mark} from './status.ts'
 
-import {SORT_SYMBOLS} from '#src/shared/components.ts'
 import {countFormat} from '#src/shared/format.ts'
 import type {Press} from '#src/shared/model.ts'
 import type {TextTone, Tone} from '#src/shared/tokens.ts'
-import type {Verdict} from '#src/shared/verdict.ts'
 
 // One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column moves it under the name, labelled, rather than giving it a track.
 export type ColumnOptions = {
@@ -159,13 +155,12 @@ export function TableRow<M>(
 		})
 }
 
-// A cell of `column`; the row's name cell is `name`, in the text's full weight, indented by its `depth` under a parent row, such as a child process.
+// A cell of `column`; the row's name cell is `name`, in the text's full weight.
 export function Cell<M>(
 	h: Html.H<M>,
 	column: ColumnOptions,
 	options: {
 		readonly code?: boolean | undefined
-		readonly depth?: number | undefined
 		readonly name?: boolean | undefined
 		readonly scroll?: boolean | undefined
 	} = {}
@@ -173,14 +168,12 @@ export function Cell<M>(
 	return h.span
 		.class('ui-cell')
 		.style({
-			'--depth': Predicate.isUndefined(options.depth) ? undefined : `${options.depth}`,
 			// A fixed column keeps its width where a narrow row lays out its own line, so it stays under its header.
 			'--width': String.endsWith(column.width, 'px') ? column.width : undefined
 		})
 		.attrs({
 			'data-align': column.end === true ? 'end' : undefined,
 			'data-code': options.code === true ? '' : undefined,
-			'data-depth': Predicate.isUndefined(options.depth) ? undefined : '',
 			// A narrow column names the value it moved under the row's name, as `Gate 7`.
 			'data-label': column.optional === true ? column.label : undefined,
 			'data-name': options.name === true ? '' : undefined,
@@ -221,58 +214,6 @@ export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; re
 // A row that does one thing when pressed, such as an MCP App's row opening its item's view; the caller wires the press.
 export function RowButton<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
 	return h.button.class('ui-tr-link').attrs({'aria-label': options.label, 'data-row-link': '', type: 'button'})
-}
-
-// A row's disclosure, such as its processes: the summary in the row's quiet words, what it holds across the row beneath its cells.
-export function RowDisclosure<M>(h: Html.H<M>, options: {readonly key: string; readonly summary: string}) {
-	return h.details.key(options.key).children(h.summary.children(options.summary))
-}
-
-// A tree row's disclosure before its mark, such as a process's children: one chevron in the text's quiet ink that turns down while they show and back on a second press. Every row of the tree starts with one or with `RowFoldGap`, so the marks line up down the column.
-export function RowFold<M>(h: Html.H<M>, options: {readonly expanded: boolean; readonly label: string}) {
-	return h.button
-		.class('ui-fold')
-		.attrs({
-			'aria-expanded': options.expanded ? 'true' : 'false',
-			'aria-label': options.label,
-			title: options.label,
-			type: 'button'
-		})
-		.children(Icon(h, 'chevron.right', 14))
-}
-
-// A tree row without children, in the place its disclosure would take.
-export function RowFoldGap<M>(h: Html.H<M>) {
-	return h.span.class('ui-fold').attr('aria-hidden', 'true')
-}
-
-// A column's header that sorts the rows by it, the arrow saying which way; `label` says what a press does.
-export function SortButton<M>(
-	h: Html.H<M>,
-	options: {
-		readonly column: string
-		readonly label: string
-		readonly sorted: Option.Option<{readonly ascending: boolean}>
-	}
-) {
-	const ascending = Option.exists(options.sorted, Struct.get('ascending'))
-	const direction = ascending ? 'ascending' : 'descending'
-	return h.button
-		.attrs({
-			'aria-label': options.label,
-			'aria-sort': Option.isNone(options.sorted) ? 'none' : direction,
-			title: options.label,
-			type: 'button'
-		})
-		.children(
-			options.column,
-			Option.isSome(options.sorted) && Icon(h, SORT_SYMBOLS[ascending ? 'ascending' : 'descending'], 12)
-		)
-}
-
-// What opens under a row, across every column.
-export function RowMore<M>(h: Html.H<M>, key: string) {
-	return h.div.key(key).class('ui-tr-more').attr('data-row-more', '')
 }
 
 // A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.
@@ -337,50 +278,6 @@ export function Meta<M>(
 		.class('ui-meta')
 		.attrs({'data-tone': options.tone, title: text})
 		.children(Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)}))
-}
-
-// The row a home leads with, always in its place so the chart and list under it never move: `Everything ok` with its check, opening nothing, or how many need a look, their names on its line, a press opening them under it and a second closing them. Space, → and ← fold it as any row.
-export function VerdictRow<M>(
-	h: Html.H<M>,
-	options: {
-		readonly expanded: boolean
-		// Rows answered on this page, kept under the verdict until it is left even once it says Everything ok, so an answer never closes the rows under the pointer.
-		readonly kept?: boolean
-		readonly rows: View.Input<M>
-		readonly toggle: (button: ReturnType<typeof RowButton<M>>) => ReturnType<typeof RowButton<M>>
-		readonly verdict: Verdict
-	}
-) {
-	const look = !options.verdict.ok
-	// Something is under it: what needs a look, or what was answered here.
-	const folds = look || options.kept === true
-	const expanded = options.expanded ? 'true' : 'false'
-	return h.div
-		.key('verdict')
-		.class('ui-rowgroup')
-		.attr('data-verdict', look ? 'look' : 'ok')
-		.children(
-			TableRow(h, {key: 'verdict'})
-				.attr('data-verdict-row', '')
-				.children(
-					h.span
-						.class('ui-cell')
-						.attr('data-name', '')
-						.children(
-							Mark(h, {plain: true, symbol: look ? 'exclamationmark.triangle' : 'checkmark.circle'}),
-							folds
-								? options.toggle(RowButton(h).attr('aria-expanded', expanded)).children(options.verdict.title)
-								: Text(h, {text: options.verdict.title}),
-							String.isNonEmpty(options.verdict.line) && Meta(h, options.verdict.line),
-							folds &&
-								h.span
-									.class('ui-fold')
-									.attr('aria-hidden', 'true')
-									.children(Icon(h, 'chevron.right', 14))
-						)
-				),
-			folds && options.expanded && Rows(h, {label: options.verdict.title}).key('look').children(options.rows)
-		)
 }
 
 // The end of a row or of a group's heading that shows a value at rest, such as when a device was last seen, and under a pointer or the keyboard the one thing to end or remove there, such as Sign out, in the same place: focus never lands on it by itself and the command bar never offers it. Under a finger the value stays and the row's menu holds the act, so give it there too. `label` says it whole, such as Sign out of Safari.

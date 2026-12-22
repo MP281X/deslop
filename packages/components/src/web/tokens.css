@@ -2,7 +2,7 @@
 :root {
 	color-scheme: light dark;
 
-	/* Surfaces: the sidebar sits on the canvas, columns on the panel, a chosen segment or an overlay on the raised surface. */
+	/* Surfaces: the bar sits on the canvas, columns on the panel, a chosen segment or an overlay on the raised surface. */
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
 	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
@@ -40,16 +40,14 @@
 	--font: 'Geist Variable', system-ui, sans-serif;
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
 
-	/* One 4 px grid: 32 px controls, each taking a 44 px touch, 48 px column bars, 40 px rows, a 16 px gutter, a 240 px sidebar and a 420 px list beside an open item, whose detail takes the rest. */
+	/* One 4 px grid: 32 px controls, each taking a 44 px touch, a 48 px bar, 40 px rows, a 16 px gutter and a 350 px list beside an open item, whose detail takes the rest. */
 	--control: 32px;
 	--touch: 44px;
 	--bar: 48px;
-	--thumb-bar: 56px;
 	--row: 40px;
 	--gutter: 16px;
-	--sidebar: 240px;
-	--list: 420px;
-	/* The one round corner, drawn by a one-bar page's panel alone. */
+	--list: 350px;
+	/* The one round corner, drawn by a page's panel alone. */
 	--page-corner: 10px;
 }
 

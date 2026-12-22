@@ -203,3 +203,13 @@ export function itinerary(
 		upcoming
 	}
 }
+
+// The trip the app opens on: the first with a leg still to arrive, else the last one travelled.
+export function nextDayOf(flights: Itinerary) {
+	return pipe(
+		flights.upcoming,
+		Array.findFirst(day => Array.some(day.legs, leg => !leg.past)),
+		Option.orElse(() => Array.head(flights.upcoming)),
+		Option.orElse(() => Array.head(flights.past))
+	)
+}

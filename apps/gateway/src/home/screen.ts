@@ -23,7 +23,7 @@ import {canRevoke, shown} from '#revokes/screen.ts'
 import {Revocable} from '#revokes/shared.ts'
 import {seatOf} from '#sessions/screen.ts'
 
-export const SECTIONS = sections([{id: 'usage', key: 'u', label: 'Gateway', symbol: 'sparkles'}] as const)
+export const SECTIONS = sections([{id: 'usage', label: 'Gateway', symbol: 'sparkles'}] as const)
 // People with only the admin reading it: they are the header's, not a row.
 export const NO_PEOPLE = noneOf('other people')
 // The groups of people, as every surface heads them: the sign-ins waiting for an answer, then members.

@@ -151,7 +151,7 @@ export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
 export type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
 
 // Portfolio's one section on the iPhone, declared once.
-export const SECTIONS = sections([{id: 'cv', key: 'c', label: 'CV', symbol: 'doc.text'}] as const)
+export const SECTIONS = sections([{id: 'cv', label: 'CV', symbol: 'doc.text'}] as const)
 
 export const ProfileScreen = {
 	contacts: CONTACTS,

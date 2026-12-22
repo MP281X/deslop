@@ -7,6 +7,7 @@ import {Empty} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Avatar} from '@deslop/components/web/status'
+import {ACTS} from '@deslop/runtime/shared/identity'
 import type {PersonAct} from '@deslop/runtime/shared/identity'
 
 import {requestPath} from './contract.ts'
@@ -67,9 +68,7 @@ export function askDialog(h: WebHost, screen: DirectoryScreen) {
 				({
 					actions: [
 						ask.cancel(Button(h), 'click').children('Cancel'),
-						ask
-							.confirm(Button(h, {variant: 'danger'}), 'click', {act: prompt.act, id: prompt.id})
-							.children(prompt.confirm)
+						ask.confirm(Button(h, {variant: 'danger'}), 'click', prompt.id).children(ACTS.remove.label)
 					],
 					dismiss: ask.cancel,
 					label: prompt.label,

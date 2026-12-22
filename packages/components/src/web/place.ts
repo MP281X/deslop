@@ -170,8 +170,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The split needs an HTML element')
 		const scrolls = new WeakMap<Element, number>()
-		// An open sidebar can be tall enough to clamp the old list offset to zero.
-		// Its temporary layout must not overwrite the position Back will restore.
+		// Opening an item can clamp the list's offset to zero; that must not overwrite the position Back will restore.
 		const departures = new WeakMap<Element, number>()
 		const hidden = new WeakSet<Element>()
 		const focused = new WeakMap<Element, HTMLElement>()
@@ -344,7 +343,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 const LIST_DRAWN = `${LIST_SCROLL} [data-list]`
 const ROWS = `${LIST_DRAWN} [data-key]:not(:has([data-heading])):has([data-row-link])`
 
-// A one-bar page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: the row at the top of the list, or how far down the page.
+// A page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: the row at the top of the list, or how far down the page.
 export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement) || Predicate.isNull(node.parentElement)) {
@@ -352,8 +351,6 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		const bar = node
 		const shell = node.parentElement
-		// A page whose columns draw their own headers keeps its place by itself.
-		if (!shell.hasAttribute('data-bar')) return Function.constVoid
 		function scrollsAsOne() {
 			return getComputedStyle(shell).overflowY === 'auto'
 		}

@@ -1,5 +1,6 @@
-import {Option, Record, Schema, String} from 'effect'
+import {Array, Option, Record, Schema, String, pipe} from 'effect'
 
+import {APP_TITLES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Control} from '#src/shared/model.ts'
 import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
@@ -48,6 +49,14 @@ export function appMarkOf(app: string) {
 	return Record.get<string, string>(appMarks, String.toLowerCase(app))
 }
 
+// An app's name as a person reads it, such as OPM; one without a title by its words, as `my-app` reads My App.
+export function appTitle(app: string) {
+	return (
+		Option.getOrUndefined(Record.get<string, string>(APP_TITLES, app)) ??
+		pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
+	)
+}
+
 // What a screen's view draws with, implemented once per host: `H` is the host's element builders and `C` its content.
 export type Components<H, C, S> = {
 	button: (host: H, options: ButtonOptions) => PaneLeaf<C>
@@ -86,16 +95,10 @@ export const SYSTEM_CONTROL_SYMBOLS: readonly string[] = [
 	'xmark'
 ]
 
-// The question before a destructive action, worded alike on every surface: the action's own word, then what it acts on, such as “Delete FR 206?” or “Remove @ada?”. The dialog's button repeats the word.
-export function confirmTitle(action: string, subject: string) {
-	return `${action} ${subject}?`
+// The one question asked before an act, since removing a person cannot be undone. Everything else happens at once, with Undo where it can be taken back.
+export function removeTitle(name: string) {
+	return `Remove ${name}?`
 }
-
-// The mark beside a sorted column or choice: which way it runs, on the web's headers and both platforms' sort menus.
-export const SORT_SYMBOLS = {ascending: 'chevron.up', descending: 'chevron.down'} as const satisfies Record<
-	string,
-	SymbolName
->
 
 // What a failed write is titled when it has no name of its own, on every surface.
 export const ACTION_FAILED = 'Couldn’t complete the action'

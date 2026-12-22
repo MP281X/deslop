@@ -12,9 +12,9 @@ import {Flights} from './server.ts'
 import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {nextDayOf, tripOf} from '#home/screen.ts'
+import {tripOf} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
-import {itinerary} from '#itinerary/screen.ts'
+import {itinerary, nextDayOf} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 

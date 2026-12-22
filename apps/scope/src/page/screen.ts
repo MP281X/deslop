@@ -18,6 +18,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {SERVICE_NAMES} from '@deslop/components/apps'
 import {HEADROOM, bars} from '@deslop/components/board'
+import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
 import type {Tone} from '@deslop/components/tokens'
@@ -30,7 +31,6 @@ import {EVERYTHING, RANGE, canvasSearch, paneRead, rangeOf, readProblem, routeKe
 import type {Place, Search} from '#reads'
 
 import {SLOTS, type History} from '#activity/contract.ts'
-import {appTitle} from '#activity/shared.ts'
 import {lookOf, routeRowsOf, slowestOf} from '#directory/screen.ts'
 import type {RouteRow} from '#directory/screen.ts'
 import {select, standsIn, tracedOf} from '#operations/screen.ts'

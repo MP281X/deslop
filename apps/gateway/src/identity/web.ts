@@ -45,7 +45,6 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			account: {...screen.accountSignOut, signIn: screen.authenticate},
 			app: 'gateway',
 			back: Option.none(),
-			bar: true,
 			beside: true,
 			detail: spending(h, screen),
 			detailKey: Option.none(),
@@ -53,8 +52,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			listAtEnd: true,
 			name: 'Gateway',
 			notice: Option.getOrUndefined(paneNotice(screen)),
-			retry: screen.retry,
-			sections: []
+			retry: screen.retry
 		}),
 		replaceDialog(h, screen),
 		...Array.map(Option.toArray(screen.kind === 'directory' ? askDialog(h, screen) : Option.none()), asked =>

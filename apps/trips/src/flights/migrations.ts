@@ -255,5 +255,11 @@ export const migrations = {
 			UPDATE flights SET live = json_remove(live, '$.stops')
 			WHERE live IS NOT NULL AND json_type(live, '$.stops') IS NOT NULL
 		`
+	}),
+	// A deleted train waits, hidden, until its Undo can no longer arrive.
+	'0015_deletions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE flights ADD COLUMN deleteAt INTEGER`
+		yield* sql`CREATE INDEX flights_by_deletion ON flights (deleteAt) WHERE deleteAt IS NOT NULL`
 	})
 }

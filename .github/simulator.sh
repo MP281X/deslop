@@ -200,6 +200,12 @@ fetch_base() {
     { echo "Invalid base for $app" >&2; return 1; }
 }
 
+# What is packed must name the server it was asked for: a build of the same app running beside this one writes the same folder, with production's.
+packs_origin() {
+  [[ -z $2 ]] || grep -qF -- "\"$2\"" "$1/main.jsbundle" ||
+    { echo "The packed JavaScript does not name $2: another build of this app ran at the same time. Run this again alone." >&2; return 1; }
+}
+
 # Every value that reaches the Mac's shell: an app folder name, a key, a Hermes level and an origin without a path.
 valid_simulator_args() {
   if [[ $1 =~ ^[a-z][a-z0-9-]*$ && $2 =~ ^[0-9a-f]{64}$ && ($3 == -O || $3 == -Og) ]] &&
@@ -252,6 +258,7 @@ simulator_loop() {
     fi
     vp exec deslop-iphone embed
     ditto "$embed" "$scratch/embed"
+    packs_origin "$scratch/embed" "$origin" || { rm -rf "$scratch"; return 1; }
     simulator_remote_swap "$app" "$native" "$optimize" "$origin" "${scratch##*/}" "$scratch_ids"
     echo "$scratch/$result"
     return
@@ -268,7 +275,15 @@ simulator_loop() {
     ssh "${control[@]}" "$SIMULATOR_MAC" "touch $scratch/base/ready && (test -f $base/ready || mv $scratch/base $base)"
   fi
   vp exec deslop-iphone embed
-  tar -C "$embed" -czf - . | ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir $scratch/embed && tar -C $scratch/embed -xzf -"
+  work=$(mktemp -d)
+  cp -R "$embed/." "$work"
+  if ! packs_origin "$work" "$origin"; then
+    rm -rf "$work"
+    ssh "${control[@]}" "$SIMULATOR_MAC" "rm -rf $scratch"
+    return 1
+  fi
+  tar -C "$work" -czf - . | ssh "${control[@]}" "$SIMULATOR_MAC" "mkdir $scratch/embed && tar -C $scratch/embed -xzf -"
+  rm -rf "$work"
   ssh "${control[@]}" "$SIMULATOR_MAC" "bash -s -- swap $(printf '%q ' "$app" "$native" "$optimize" "$origin" "${scratch##*/}" "$scratch_ids")" < "$root/.github/simulator.sh"
   echo "$SIMULATOR_MAC:$scratch/$result"
 }

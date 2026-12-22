@@ -39,7 +39,6 @@ import {Refresh, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
-import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
@@ -83,7 +82,6 @@ import {
 	Admission,
 	AdmissionTarget,
 	Answer,
-	Asking,
 	frameOf,
 	shownAnswers,
 	peopleGroups,
@@ -307,9 +305,7 @@ const Screen = Component.define({
 		}
 		const ask = {
 			cancel: p.part((el, event: string) => el.on(event, Message.CancelAsk())),
-			confirm: p.part((el, event: string, asked: {readonly act: AskedAct; readonly id: UserId}) =>
-				el.on(event, Message.Confirm({act: asked.act, id: asked.id}))
-			),
+			confirm: p.part((el, event: string, id: UserId) => el.on(event, Message.Confirm({id}))),
 			prompt: questionOf(model.people, model.asking, shownAnswers(model.answered, model.admission))
 		}
 		const home = homeOf(model, viewer)
@@ -591,9 +587,7 @@ const Screen = Component.define({
 				onSome: found => {
 					// Approving and denying a waiting request act directly; only removing an existing member asks first.
 					if (found.target.act === 'remove') {
-						return $.evolve({
-							asking: Option.some(Asking.make({act: 'remove', at: found.target.at, id: found.target.id}))
-						})
+						return $.evolve({asking: Option.some(found.target)})
 					}
 					// Another took this place a moment ago: the tap was meant for that one.
 					if (!hasStood($.model, found.target)) return $.model
@@ -614,7 +608,7 @@ const Screen = Component.define({
 				// Only the question still on screen, about the very membership it was asked for.
 				pipe(
 					$.model.asking,
-					Option.filter(asked => asked.id === message.id && asked.act === message.act),
+					Option.filter(asked => asked.id === message.id),
 					Option.flatMap(asked => answerOf($.model, asked))
 				),
 				{
@@ -694,7 +688,7 @@ const Screen = Component.define({
 		},
 		Keys: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.set(settled({...$.model, keys: message.result}))
+			return $.set(settled($.model, {...$.model, keys: message.result}))
 		},
 		OpenReplaceKey: ($, message) => {
 			if ($.model.keyBusy || !canReplace($.model)) return $.model
@@ -708,7 +702,7 @@ const Screen = Component.define({
 		OpenRequest: ($, message) => searched($, {request: Option.some(message.id), requested: message.requestedAt}),
 		Others: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
-			return $.set(settled({...$.model, others: message.result}))
+			return $.set(settled($.model, {...$.model, others: message.result}))
 		},
 		People: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), found => found.id === message.viewer)) return $.model
@@ -809,7 +803,7 @@ const Screen = Component.define({
 		},
 		Sessions: ($, message) => {
 			if (!isMember($.model.account, message.viewer)) return $.model
-			return $.set(settled({...$.model, sessions: message.result}))
+			return $.set(settled($.model, {...$.model, sessions: message.result}))
 		},
 		SignIn: $ => {
 			if (!isHome($.model.route)) return $.model
@@ -836,8 +830,7 @@ const Screen = Component.define({
 						)
 				}
 			),
-		UndoExpired: ($, message) =>
-			$.set(settled({...$.model, deletions: undoExpired($.model.deletions, message.attempt)})),
+		UndoExpired: ($, message) => $.evolve({deletions: undoExpired($.model.deletions, message.attempt)}),
 		Usage: ($, message) => {
 			if (
 				message.admin !== Option.isSome(adminOf($.model.account)) ||

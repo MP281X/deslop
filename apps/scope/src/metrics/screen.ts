@@ -1,6 +1,7 @@
 import {Array, Duration, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {HEADROOM, bars} from '@deslop/components/board'
+import {appTitle} from '@deslop/components/components'
 import {
 	Figure,
 	compactCountFormat,
@@ -12,8 +13,6 @@ import {
 import type {AppName} from '@deslop/runtime/shared/activity'
 
 import type {MetricDetail, MetricFigure, MetricKind} from './contract.ts'
-
-import {appTitle} from '#activity/shared.ts'
 
 // The units of time a sender may report in, by their OpenTelemetry names, in milliseconds.
 const TIME_UNITS: Readonly<Record<string, number>> = {

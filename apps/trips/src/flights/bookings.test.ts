@@ -130,7 +130,7 @@ function cancellation(code: string) {
 // A held or read flight as the store keeps it.
 function stored(flight: Flight | SavedFlight) {
 	return SavedFlight.make({
-		...Struct.pick(flight, Struct.keys(SavedFlight.fields)),
+		...Struct.pick(flight, Struct.keys(Flight.fields)),
 		travellers: Array.map(flight.travellers, storedTraveller)
 	})
 }
@@ -937,7 +937,7 @@ function legFlight(bookingLeg: BookingLeg, id: FlightId) {
 	const from = bookingLeg.origin === 'FCO' ? 'FCO' : 'LHR'
 	const to = bookingLeg.origin === 'FCO' ? 'LHR' : 'FCO'
 	return SavedFlight.make({
-		...Struct.pick(FLIGHT, Struct.keys(SavedFlight.fields)),
+		...Struct.pick(FLIGHT, Struct.keys(Flight.fields)),
 		departs: DateTime.addDuration(DEPARTS, Duration.hours(bookingLeg.offset)),
 		from: Schema.decodeSync(Place)({
 			code: from,

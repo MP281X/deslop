@@ -284,6 +284,34 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
+		'a deleted train leaves every read at once, and comes back whole at its Undo, however many devices deleted it',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const [id] = (yield* share([pass('ONE', 'Ada Lane', '3A')])).receipt.inserted.ids
+			if (Predicate.isUndefined(id)) return assert.fail('The inserted flight had no id.')
+			const before = yield* flights.list
+
+			assert.isTrue(yield* flights.remove(id))
+			assert.deepStrictEqual([yield* flights.list, yield* flights.findMany([id])], [[], []])
+			assert.isTrue(Option.isNone(yield* flights.find(id)))
+			yield* TestClock.adjust('20 seconds')
+			assert.isTrue(yield* flights.remove(id))
+			yield* TestClock.adjust('29 seconds')
+			assert.isTrue(yield* flights.restore(id))
+			assert.deepStrictEqual(yield* flights.list, before)
+			// Restored in time, the sweep it was due for leaves it.
+			yield* TestClock.adjust('5 minutes')
+			assert.deepStrictEqual(yield* flights.list, before)
+
+			yield* flights.remove(id)
+			yield* TestClock.adjust('31 seconds')
+			assert.deepStrictEqual([yield* flights.remove(id), yield* flights.restore(id)], [false, false])
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
 		'the receipt names only affected ids, including recognized and unmatched cancellations',
 		Effect.fnUntraced(function* () {
 			const booking = pass('ONE', 'Ada Lane', '3A')
@@ -951,6 +979,114 @@ it.layer(flightsLayer)(test =>
 			assert.strictEqual(yield* files, 2)
 			yield* flights.undo(USER, [fourth])
 			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [1, 1])
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'a ticket shared after its train was deleted stands on its own and ends the Undo, which brings back nothing withdrawn or replaced',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const shared = Effect.fnUntraced(function* (id: string, booking: ExtractedFlight, file: string) {
+				MutableRef.set(next, Effect.succeed([booking]))
+				return yield* flights.save(USER, pdfTicket(file), sentAs(id))
+			})
+			const names = Effect.map(
+				flights.list,
+				Array.map(leg => Array.getSomes(Array.map(leg.travellers, Struct.get('name'))))
+			)
+			const first = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c21'
+			const second = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c22'
+			const [ada] = (yield* shared(first, pass('ONE', 'Ada Lane', '3A'), 'ada')).linked
+			if (Predicate.isUndefined(ada)) return assert.fail('The ticket was not linked.')
+
+			yield* flights.remove(ada.flightId)
+			const ben = yield* shared(second, pass('TWO', 'Ben Moss', '4C'), 'ben')
+			assert.strictEqual(ben.receipt.inserted.count, 1)
+			// Nobody deleted comes back with it, nor the deleted ticket's file.
+			assert.deepStrictEqual(yield* names, [['Ben Moss']])
+			assert.isTrue(Schema.is(FlightsError)(yield* Effect.flip(flights.document(ada.documentId))))
+
+			assert.isFalse(yield* flights.restore(ada.flightId))
+			assert.deepStrictEqual(
+				yield* flights.undo(USER, [ImportId.make(second)]),
+				UndoneShare.make({kept: 0, removed: 1})
+			)
+			assert.deepStrictEqual(yield* names, [])
+
+			// So does a rebooking off the deleted train, also with its way back deleted too.
+			const [booked, back] = (yield* share([
+				pass('ONE', 'Ada Lane', '3A'),
+				ExtractedFlight.make(
+					Struct.assign(pass('ONE', 'Ada Lane', '3A'), {
+						boarding: Option.none(),
+						departure: '2026-11-23T20:30',
+						flightNumber: '4321',
+						from: 'STN',
+						to: 'BGY'
+					})
+				)
+			])).upserted
+			if (Predicate.isUndefined(booked) || Predicate.isUndefined(back)) return assert.fail('The trains were not saved.')
+			yield* flights.remove(back.id)
+			yield* flights.remove(booked.id)
+			const [rebooked] = (yield* share([
+				ExtractedFlight.make(Struct.assign(pass('ONE', 'Ada Lane', '3A'), {flightNumber: '543'}))
+			])).upserted
+			if (Predicate.isUndefined(rebooked)) return assert.fail('The rebooking was not saved.')
+			assert.isFalse(yield* flights.restore(booked.id))
+			yield* flights.remove(rebooked.id)
+			// Another day's ticket leaves it alone.
+			yield* share([flight('900', 'LHR', 'JFK', '2026-12-24T09:00', 'ELSE')])
+			assert.isTrue(yield* flights.restore(rebooked.id))
+		})
+	)
+)
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'a train every share of was withdrawn goes whole, in whichever order, also while deleted',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const trains = [
+				{
+					ada: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c31',
+					ben: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c32',
+					benFirst: false,
+					deleted: false
+				},
+				{
+					ada: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c33',
+					ben: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c34',
+					benFirst: false,
+					deleted: true
+				},
+				{
+					ada: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c35',
+					ben: '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c36',
+					benFirst: true,
+					deleted: true
+				}
+			]
+			for (const train of trains) {
+				MutableRef.set(next, Effect.succeed([pass('ONE', 'Ada Lane', '3A')]))
+				yield* flights.save(USER, pdfTicket(train.ada), sentAs(train.ada))
+				MutableRef.set(next, Effect.succeed([pass('TWO', 'Ben Moss', '4C')]))
+				yield* flights.save(USER, pdfTicket(train.ben), sentAs(train.ben))
+				const [saved] = yield* flights.list
+				if (Predicate.isUndefined(saved)) return assert.fail('The train was not saved.')
+				if (train.deleted) yield* flights.remove(saved.id)
+				const [first, second] = train.benFirst ? [train.ben, train.ada] : [train.ada, train.ben]
+				// What the first brought stays with the other share, and says so.
+				assert.deepStrictEqual(
+					yield* flights.undo(USER, [ImportId.make(first)]),
+					UndoneShare.make({kept: 1, removed: 0})
+				)
+				yield* flights.undo(USER, [ImportId.make(second)])
+				assert.isFalse(yield* flights.restore(saved.id))
+				assert.deepStrictEqual(yield* flights.list, [])
+			}
 		})
 	)
 )

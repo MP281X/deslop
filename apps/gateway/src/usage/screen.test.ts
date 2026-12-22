@@ -6,7 +6,7 @@ import {figureText} from '@deslop/components/format'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 
 import {UsageRange} from './contract.ts'
-import {appTitle, spendContext, usageOf} from './screen.ts'
+import {spendContext, usageOf} from './screen.ts'
 import {type UsageLine, flowOf} from './shared.ts'
 
 import {PersonBucket, SpendBucket, spendWindow} from '#ai-metering/report.ts'
@@ -167,11 +167,6 @@ describe('usage', () => {
 				value: '~$0.75'
 			}
 		])
-	})
-
-	it('names an app Gateway does not list by its words', () => {
-		assert.strictEqual(appTitle('opm'), 'OPM')
-		assert.strictEqual(appTitle('my-new-app'), 'My New App')
 	})
 })
 

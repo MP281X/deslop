@@ -34,7 +34,8 @@ import {UNSTARTED, retirements} from './retirements.ts'
 import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
-import type {Flight, FlightId} from '#flights/contract.ts'
+import {FlightId} from '#flights/contract.ts'
+import type {Flight} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Device, PhoneId, PushBundle} from '#push/contract.ts'
@@ -126,9 +127,12 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				UPDATE activities SET abandonedUpdate = ${row.payload} WHERE channel = ${row.channel} AND endedAt IS NULL
 			`
 		})
-		const forgetEndedBefore = SqlSchema.void({
-			Request: Schema.DateTimeUtcFromMillis,
-			execute: time => sql`DELETE FROM ${sql(Activity.table)} WHERE endedAt < ${time}`
+		const forgetEnded = SqlSchema.void({
+			Request: Schema.Struct({before: Schema.DateTimeUtcFromMillis, days: Schema.Array(FlightId)}),
+			execute: asked => sql`
+				DELETE FROM ${sql(Activity.table)}
+				WHERE endedAt < ${asked.before} OR (endedAt IS NOT NULL AND flightId NOT IN ${sql.in(asked.days)})
+			`
 		})
 		const channels = yield* retirements
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
@@ -353,8 +357,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			clearStartHold: starts.clearStartHold,
 			// Ends an activity, which the worker then retires.
 			finish,
-			// Nothing reads an activity two days after it ended.
-			forgetEndedBefore,
+			// Nothing reads an activity two days after it ended, nor one whose day left; a day that comes back, such as at Undo, starts afresh.
+			forgetEnded,
 			list: asPushReadError(listActivities()),
 			running(this: void, phone: {bundle: PushBundle; phone: PhoneId}) {
 				return runningOn(sql, phone)

@@ -74,10 +74,10 @@ function over(h: PhoneHost, screen: ListedScreen, theme: Theme) {
 											.Button<never>()
 											.key('confirm')
 											.prop('buttonRole', 'destructive')
-											.prop('label', found.prompt.confirm)
-											.prop('systemImage', ACTS[found.prompt.act].symbol),
+											.prop('label', ACTS.remove.label)
+											.prop('systemImage', ACTS.remove.symbol),
 										'buttonPress',
-										{act: found.prompt.act, id: found.prompt.id}
+										found.prompt.id
 									)
 								),
 							system

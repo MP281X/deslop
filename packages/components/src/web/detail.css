@@ -109,40 +109,6 @@
 	color: light-dark(color-mix(in srgb, var(--healthy), var(--ink) 35%), var(--healthy));
 }
 
-/* Several readouts side by side, each under its label. */
-.ui-readouts {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(min(100%, 96px), 1fr));
-	gap: 16px;
-}
-
-.ui-readouts[data-strip] {
-	grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-}
-
-.ui-readouts > div {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-}
-
-.ui-readout > s {
-	color: var(--faint);
-	font: 400 13px/1 var(--font);
-}
-
-.ui-readouts > div > .ui-meta {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ui-readouts small {
-	color: var(--faint);
-	font: 400 12px/16px var(--font);
-}
-
 /* Prose an item carries, such as a saved article, set for reading. */
 .ui-prose {
 	max-width: 72ch;
@@ -178,10 +144,9 @@
 	overflow-wrap: anywhere;
 }
 
-/* A link inside prose, facts or a timeline's stop reads as the text it sits in, underlined. */
+/* A link inside prose or facts reads as the text it sits in, underlined. */
 .ui-prose a,
-.ui-facts a,
-.ui-stop-body a {
+.ui-facts a {
 	color: inherit;
 	text-decoration-color: var(--faint);
 	text-underline-offset: 4px;

@@ -173,8 +173,16 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				)
 			)
 		}
+		// Tiles at their top stay there when the large one comes or goes, or new ones arrive: the list itself would follow the tile that was first, out of view. Its own scroll is heard only later, so this still tells where they stood.
+		const atTop = MutableRef.make(scrollerOf(node).scrollTop <= 0)
+		const changed = new MutationObserver(() => {
+			if (MutableRef.get(atTop)) scrollerOf(node).scrollTop = 0
+		})
+		changed.observe(node, {attributeFilter: ['data-count', 'data-leads']})
 		function scrolled(event: Event) {
-			if (event.target instanceof Node && event.target.contains(node)) remember()
+			if (!(event.target instanceof Node) || !event.target.contains(node)) return
+			MutableRef.set(atTop, scrollerOf(node).scrollTop <= 0)
+			remember()
 		}
 		function settle() {
 			remember()
@@ -229,6 +237,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		settle()
 		return () => {
 			drawn.disconnect()
+			changed.disconnect()
 			resized.disconnect()
 			node.removeEventListener('keydown', onKeyDown)
 			node.removeEventListener('focusin', settle)

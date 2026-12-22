@@ -1,8 +1,8 @@
 import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {confirmTitle, DELETE} from '@deslop/components/components'
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
+import {undoEvent, undoPressed} from '@deslop/components/native/undo'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {APP_TINTS, State, iphonePalettes} from '@deslop/components/tokens'
 
@@ -14,9 +14,8 @@ import {sendingLabel} from '#capture/screen.ts'
 import {DocumentId, FlightId} from '#flights/contract.ts'
 import {ShareId} from '#flights/screen.ts'
 import type {TripDay} from '#itinerary/screen.ts'
-import {LegActionId, deleteImpact} from '#pass/screen.ts'
+import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#tickets/view.ts'
-import {Dialog} from '#workspace/screen.ts'
 
 const WALLET = 'application/vnd.apple.pkpass'
 
@@ -45,7 +44,6 @@ export const Page = Schema.fromJsonString(
 			signingOut: Schema.Boolean,
 			signsOut: Schema.Boolean
 		}),
-		asked: Schema.OptionFromOptionalKey(Schema.Struct({message: Schema.String, title: Schema.String})),
 		coming: Schema.Array(Day),
 		loading: Schema.Boolean,
 		notice: Told,
@@ -61,6 +59,7 @@ export const Page = Schema.fromJsonString(
 		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told})),
 		travelled: Schema.Array(Day),
 		trip: Schema.OptionFromOptionalKey(TripCard),
+		undo: Schema.OptionFromOptionalKey(Schema.Struct({attempt: Schema.Int, text: Schema.String})),
 		words: Schema.Struct({coming: Schema.String, travelled: Schema.String})
 	})
 )
@@ -80,12 +79,11 @@ const tripsHome = packageView<TripsHomeEncoded>(
 	{
 		topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
 		topCloseTicket: (node, payload: unknown, host) => host.fire(node, 'closeTicket', payload),
-		topConfirm: (node, payload: unknown, host) => host.fire(node, 'confirm', payload),
-		topDismiss: (node, payload: unknown, host) => host.fire(node, 'dismiss', payload),
 		topOpenDay: (node, payload: unknown, host) => host.fire(node, 'openDay', payload),
 		topReload: (node, payload: unknown, host) => host.fire(node, 'reload', payload),
 		topSettleShare: (node, payload: unknown, host) => host.fire(node, 'settleShare', payload),
-		topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
+		topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
+		topUndo: undoPressed
 	},
 	'TripsTicket'
 )
@@ -110,7 +108,6 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		)
 	}
 	const profile = Option.flatMap(screen.accountSignOut.account, Struct.get('profile'))
-	const asked = Option.filter(screen.dialog, Dialog.isAnyOf(['Delete']))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
 		account: {
@@ -120,10 +117,6 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			signingOut: screen.accountSignOut.pending,
 			signsOut: Option.exists(screen.accountSignOut.account, Struct.get('signOut'))
 		},
-		asked: Option.map(asked, dialog => ({
-			message: deleteImpact(dialog.name),
-			title: confirmTitle(DELETE.label, dialog.name)
-		})),
 		coming: Option.match(screen.itinerary, {onNone: () => [], onSome: found => others(found.upcoming)}),
 		loading: PaneRead.is('Loading')(screen.listRead),
 		notice: pipe(
@@ -184,6 +177,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				}
 			})
 		),
+		undo: Option.map(screen.undo, Struct.pick(['attempt', 'text'])),
 		words: Struct.pick(TRIPS_WORDS, ['coming', 'travelled'])
 	})
 	const base = tripsHome<never>()
@@ -199,7 +193,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: LegActionId}))(payload), Struct.get('id'))
 	)
 	const ticket = screen.closeTicket(screen.openDay(acting, 'openDay'), 'closeTicket')
-	const settling = screen.settleShare(screen.reload(screen.dismiss(ticket, 'dismiss'), 'reload'), 'settleShare')
+	const settling = screen.settleShare(screen.reload(ticket, 'reload'), 'settleShare')
 	const view = screen.accountSignOut.press(settling, 'signOut')
-	return Option.match(asked, {onNone: () => view, onSome: dialog => screen.confirm(view, 'confirm', dialog.id)})
+	return Option.match(screen.undo, {onNone: () => view, onSome: offer => offer.undo(view, undoEvent(offer.attempt))})
 }

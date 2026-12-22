@@ -5,7 +5,7 @@ import {Array, Function, Number, Option, Predicate, Schema, String, pipe} from '
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Axis, Bars, ChartBlock, Key, Spark, Stop, Timeline, Tree, TreeRow, Waterfall} from './chart.ts'
+import {Axis, Bars, ChartBlock, Key, Spark, Waterfall} from './chart.ts'
 import type {BarsOptions} from './chart.ts'
 import {
 	Button,
@@ -41,7 +41,6 @@ import {
 	ProseStyled,
 	ProseText,
 	Readout,
-	Readouts,
 	Section,
 	Stack,
 	Wrap
@@ -50,27 +49,23 @@ import {Empty, Notice, Spinner, Toast, UndoToast} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Group, stillPalette} from './keyboard.ts'
 import {bones} from './place.ts'
-import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Scrubber, Strip, Turn} from './reader.ts'
+import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from './reader.ts'
 import type {LeafSide} from './reader.ts'
-import {Page, Shell, navSections} from './shell.ts'
-import type {AccountOptions, NavPage, PaneOptions} from './shell.ts'
+import {Page, Shell} from './shell.ts'
+import type {AccountOptions, PaneOptions} from './shell.ts'
 import {Avatar, Chip, Mark, Picture, meter, quantity} from './status.ts'
 import {
 	Cell,
 	Matched,
 	Meta,
 	RowButton,
-	RowDisclosure,
 	RowExternal,
-	RowMore,
 	RowTarget,
 	RowUnder,
-	SortButton,
 	Table,
 	TableGroup,
 	TableRow,
-	Text,
-	VerdictRow
+	Text
 } from './table.ts'
 import type {Runs} from './table.ts'
 
@@ -78,10 +73,7 @@ import {capacityFigure} from '#src/shared/format.ts'
 import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {MenuItem, Press, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {PaneRead, READY} from '#src/shared/panes.ts'
-import {sections} from '#src/shared/sections.ts'
 import {Tone} from '#src/shared/tokens.ts'
-import {verdictOf} from '#src/shared/verdict.ts'
-import type {Verdict} from '#src/shared/verdict.ts'
 
 // Values that strain a primitive: an identifier with no break in it, and a sentence.
 const LONG = 'deslop-scope-production-eu-central-1.internal.tailnet-2f9c.ts.net'
@@ -131,8 +123,7 @@ const PALETTE_ENTRIES: readonly PaletteEntryOptions[] = [
 	{group: 'Matches', kind: 'Row', label: LONG, symbol: 'terminal'},
 	{group: 'Actions', kind: 'Action', label: 'Refresh', symbol: 'arrow.clockwise'},
 	{group: 'Actions', kind: 'Action', label: 'Sort › By CPU'},
-	{group: 'Actions', kind: 'Action', label: 'Add'},
-	{group: 'Go to', kind: 'Page', label: 'Jobs', symbol: 'clock'}
+	{group: 'Actions', kind: 'Action', label: 'Add'}
 ]
 const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
 const ACTIONS: readonly ToolbarAction[] = [
@@ -338,14 +329,6 @@ function table<M>(
 	})
 }
 
-// The sections an app such as Deploy declares, for the gallery's shells.
-export const GALLERY_SECTIONS = sections([
-	{id: 'machine', key: 'm', label: 'Machine', symbol: 'server.rack'},
-	{id: 'apps', key: 'a', label: 'Apps', symbol: 'square.grid.2x2'},
-	{id: 'jobs', key: 'j', label: 'Jobs', symbol: 'clock'},
-	{id: 'exposures', key: 'e', label: 'Exposures', symbol: 'globe'}
-])
-
 // The gallery's account, signed in with a GitHub name and no picture.
 export function galleryAccount(still: Press) {
 	return {
@@ -358,35 +341,17 @@ export function galleryAccount(still: Press) {
 	} satisfies AccountOptions
 }
 
-function nav(label: string, options: {readonly count?: number; readonly current?: boolean} = {}) {
-	return {
-		count: Option.fromUndefinedOr(options.count),
-		current: options.current === true,
-		href: `#${label}`,
-		label,
-		mark: Option.none(),
-		press: Option.none(),
-		symbol: Option.some('square.grid.2x2')
-	} satisfies NavPage
-}
-
-function shell<M>(
-	h: Html.H<M>,
-	still: Press,
-	options: {readonly list: PaneOptions<M>; readonly notice?: string; readonly pages: readonly NavPage[]}
-) {
+function shell<M>(h: Html.H<M>, still: Press, options: {readonly list: PaneOptions<M>; readonly notice?: string}) {
 	return Shell(h, {
 		account: galleryAccount(still),
 		app: 'deploy',
 		back: Option.none(),
 		detail: {content: () => Placeholder(h, 'Choose an app'), read: READY, title: ''},
 		detailKey: Option.none(),
-		extra: {label: 'Pages', pages: options.pages},
 		list: options.list,
 		name: 'Deploy',
 		notice: options.notice,
-		retry: still,
-		sections: navSections(GALLERY_SECTIONS, {current: 'apps', href: id => `#${id}`, press: () => still})
+		retry: still
 	})
 }
 
@@ -513,7 +478,6 @@ function reader<M>(
 			})
 		),
 		page: options.page ?? pages(h, [[{side: 'single', state: 'drawn'}]]),
-		scrubber: Scrubber(h, {count: 20, page: 3}),
 		title: options.title ?? 'Chapter 12'
 	})
 }
@@ -547,26 +511,6 @@ function namedRow<M>(
 	)
 }
 
-// A table led by its verdict, opened on its two rows when `expanded`.
-function verdictTable<M>(h: Html.H<M>, key: string, verdict: Verdict, options: {readonly expanded: boolean}) {
-	return Table(h, {
-		columns: NAMED,
-		groups: [
-			VerdictRow(h, {
-				expanded: options.expanded,
-				rows: [
-					namedRow(h, 'api', Text(h, {text: 'api'}), {status: Meta(h, 'Restarting · 3 times in the last hour')}),
-					namedRow(h, 'worker', Text(h, {text: 'worker'}), {status: Meta(h, 'Failed · exit 1')})
-				],
-				toggle: Function.identity,
-				verdict
-			})
-		],
-		key,
-		label: 'Apps'
-	})
-}
-
 // Rows of each kind of target, each forced to `force`: one opening in place, one in a new tab, one doing one thing.
 function rowKinds<M>(h: Html.H<M>, key: string, options: {readonly force?: Forced} = {}) {
 	return rowsTable(h, key, [
@@ -595,28 +539,6 @@ function rowKinds<M>(h: Html.H<M>, key: string, options: {readonly force?: Force
 			{status: Meta(h, 'RowButton')}
 		)
 	])
-}
-
-// Headers that sort the rows: by name, rising, and the status unsorted; `force` is the status header's state.
-function sorted<M>(h: Html.H<M>, key: string, options: {readonly descending?: boolean; readonly force?: Forced} = {}) {
-	return rowsTable(
-		h,
-		key,
-		[namedRow(h, 'scope', Text(h, {text: 'Scope'})), namedRow(h, 'caddy', Text(h, {text: 'caddy'}))],
-		{
-			head: [
-				SortButton(h, {
-					column: 'Name',
-					label: options.descending === true ? 'Sort by name, rising' : 'Sort by name, falling',
-					sorted: Option.some({ascending: options.descending !== true})
-				}),
-				SortButton(h, {column: 'Status', label: 'Sort by status', sorted: Option.none()}).attr(
-					'data-force',
-					options.force
-				)
-			]
-		}
-	)
 }
 
 // A name split into what a search found, in any case, and the rest.
@@ -985,8 +907,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 							content: Function.constUndefined,
 							read: PaneRead.Failed({cause: 'Deploy is unreachable', noun: 'apps'}),
 							title: 'Apps'
-						},
-						pages: []
+						}
 					}),
 					wide: true
 				}
@@ -1034,111 +955,6 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 			]
 		}),
 		primitive(h, {
-			data: [],
-			label: 'SortButton',
-			none: 'No hover, press, disabled or loading style: the sorted column reads in the text colour, the others quiet.',
-			states: [
-				{label: 'sorted rising', view: sorted(h, 'sort-up'), wide: true},
-				{
-					label: 'sorted falling · status focused',
-					view: sorted(h, 'sort-down', {descending: true, force: 'focus'}),
-					wide: true
-				}
-			]
-		}),
-		primitive(h, {
-			data: [
-				{
-					label: 'many',
-					view: rowsTable(h, 'more-many', [
-						namedRow(h, 'scope', Text(h, {text: 'Scope'}), {
-							after: RowDisclosure(h, {key: 'processes', summary: `${MANY} processes`})
-								.attr('open', '')
-								.children(
-									Tree(h, 'Processes').children(
-										...Array.makeBy(MANY, index =>
-											TreeRow(h, {
-												depth: index === 0 ? 0 : 1,
-												key: `${index}`,
-												name: `worker ${index}`,
-												trailing: `${index * 4} MB`
-											})
-										)
-									)
-								)
-						})
-					]),
-					wide: true
-				},
-				{
-					label: 'long',
-					view: rowsTable(h, 'more-long', [
-						namedRow(h, 'quote', Text(h, {text: LONG}), {
-							after: RowDisclosure(h, {key: 'processes', summary: SENTENCE}),
-							wrap: true
-						}),
-						RowMore(h, 'quote:more').children(Prose(h).children(ProseText(h, 'quote').children(`${SENTENCE} ${LONG}`)))
-					]),
-					wide: true
-				}
-			],
-			label: 'RowDisclosure · RowMore',
-			none: 'The summary opens and closes with the browser’s own disclosure; neither has a disabled, loading or failed state.',
-			states: [
-				{
-					label: 'closed · open · more under a row',
-					view: rowsTable(h, 'more', [
-						namedRow(h, 'closed', Text(h, {text: 'Scope'}), {
-							after: RowDisclosure(h, {key: 'processes', summary: '2 processes'}).children(
-								Tree(h, 'Processes').children(TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}))
-							)
-						}),
-						namedRow(h, 'open', Text(h, {text: 'Gateway'}), {
-							after: RowDisclosure(h, {key: 'processes', summary: '2 processes'})
-								.attr('open', '')
-								.children(
-									Tree(h, 'Processes').children(
-										TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}),
-										TreeRow(h, {depth: 1, key: 'worker', meta: '--worker', name: 'Node.js', trailing: '48 MB'})
-									)
-								)
-						}),
-						namedRow(h, 'cited', Text(h, {text: 'Saved post'}), {status: Meta(h, 'expanded')}),
-						RowMore(h, 'cited:more').children(
-							Prose(h).children(ProseText(h, 'quote').children('Keep the reader’s place across a fold.'))
-						)
-					]),
-					wide: true
-				}
-			]
-		}),
-		primitive(h, {
-			data: [
-				{
-					label: 'many names: three, then a count',
-					view: verdictTable(h, 'verdict-many', verdictOf(['api', 'worker', 'db', 'cache', 'queue']), {
-						expanded: false
-					}),
-					wide: true
-				}
-			],
-			label: 'VerdictRow',
-			none: 'It never leaves its place: the words change, so the chart and rows under it never move. Everything ok opens nothing; a press on what needs a look opens it under the row and a second closes it.',
-			states: [
-				{label: 'everything ok', view: verdictTable(h, 'verdict-ok', verdictOf([]), {expanded: false}), wide: true},
-				{
-					label: 'needs a look · closed',
-					view: verdictTable(h, 'verdict-closed', verdictOf(['api', 'worker']), {expanded: false}),
-					wide: true
-				},
-				{
-					label: 'needs a look · open',
-					view: verdictTable(h, 'verdict-open', verdictOf(['api', 'worker']), {expanded: true}),
-					wide: true
-				}
-			]
-		}),
-		primitive(h, {
 			data: [
 				{
 					label: 'names that differ at their end',
@@ -1149,8 +965,8 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					])
 				}
 			],
-			label: 'Ends · Cell depth',
-			none: 'Not interactive: a name cut in its middle keeps its last part; a child row’s name sits one step in.',
+			label: 'Ends',
+			none: 'Not interactive: a name cut in its middle keeps its last part.',
 			states: [
 				{
 					label: 'a chart under its name',
@@ -1175,19 +991,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 						)
 					])
 				},
-				{
-					label: 'rest',
-					view: rowsTable(h, 'ends', [
-						namedRow(h, 'short', Text(h, {ends: true, text: 'stash-20001'})),
-						TableRow(h, {key: 'child'}).children(
-							Cell(h, COLUMNS.name, {depth: 1, name: true}).children(
-								Mark(h, {symbol: 'terminal'}),
-								Text(h, {ends: true, text: 'node --worker'})
-							),
-							Cell(h, COLUMNS.status)
-						)
-					])
-				}
+				{label: 'rest', view: rowsTable(h, 'ends', [namedRow(h, 'short', Text(h, {ends: true, text: 'stash-20001'}))])}
 			]
 		}),
 		primitive(h, {
@@ -1223,53 +1027,30 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [
 				{
-					label: 'many pages · long title',
+					label: 'long title',
 					view: shell(h, still, {
 						list: {
 							content: () => table(h, 'shell', [{name: 'Scope'}]),
 							read: READY,
-							subtitle: '1,204 apps on 3 machines',
 							title: 'Applications running on every machine in the tailnet'
-						},
-						pages: [
-							...Array.makeBy(MANY, index => nav(`Page ${Number.increment(index)}`, {count: index * 7})),
-							nav(LONG, {count: 1_204_312})
-						]
+						}
 					}),
 					wide: true
 				}
 			],
 			label: 'Shell',
-			none: 'Sidebar pages have no disabled state. Its empty and failed reads are the Table’s above. Screen is the page’s plain wrapper around a shell or a reader and what opens over it, with nothing of its own to draw.',
+			none: 'Its empty and failed reads are the Table’s above. Screen is the page’s plain wrapper around a shell or a reader and what opens over it, with nothing of its own to draw.',
 			states: [
 				{
-					label: 'pages: current · hovered · focused · pressed — columns: loading',
-					view: inside(h, {state: 'hover', target: "[href='#jobs']"}).children(
-						inside(h, {state: 'focus', target: "[href='#Logs']"}).children(
-							inside(h, {state: 'hover active', target: "[href='#Traces']"}).children(
-								Shell(h, {
-									account: galleryAccount(still),
-									app: 'deploy',
-									back: Option.none(),
-									detail: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Scope'},
-									detailKey: Option.none(),
-									extra: {label: 'Pages', pages: [nav('Logs'), nav('Traces')]},
-									list: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Apps'},
-									name: 'Deploy',
-									retry: still,
-									sections: navSections(GALLERY_SECTIONS, {current: 'apps', href: id => `#${id}`, press: () => still})
-								})
-							)
-						)
-					),
+					label: 'columns: loading',
+					view: shell(h, still, {list: {content: Function.constUndefined, read: PaneRead.Loading(), title: 'Apps'}}),
 					wide: true
 				},
 				{
-					label: 'failed refresh: the mark in each bar opens why',
+					label: 'failed refresh: the warning in the bar opens why',
 					view: shell(h, still, {
 						list: {content: () => table(h, 'stale', [{name: 'Scope'}]), read: READY, title: 'Apps'},
-						notice: 'Could not refresh: connect ECONNREFUSED 100.64.0.3:5101',
-						pages: []
+						notice: 'Could not refresh: connect ECONNREFUSED 100.64.0.3:5101'
 					}),
 					wide: true
 				},
@@ -1318,39 +1099,9 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 		primitive(h, {
 			data: [
 				{label: 'empty', view: Readout(h, {value: '—'})},
-				{
-					label: 'many',
-					view: Readouts(
-						h,
-						'many',
-						Array.makeBy(6, index => ({label: `Region ${Number.increment(index)}`, value: `${index * 40}`}))
-					)
-				},
-				{label: 'long', view: Readout(h, {context: SENTENCE, unit: 'requests', value: '1,204,312,009'})},
-				{label: 'failed', view: Readouts(h, 'failed', [{label: 'Errors', tone: 'error', value: '12'}])},
-				{
-					label: 'moved',
-					view: Readouts(h, 'moved', [
-						{label: 'Departs', note: 'Udine', value: '06:16'},
-						{label: 'Arrives', note: 'Milano Centrale', tone: 'warning', value: '10:17', was: '10:16'}
-					])
-				},
-				{
-					label: 'stacked in a block',
-					view: Block(h, {key: 'stacked', stack: true}).children(
-						Readouts(h, 'stacked-times', [
-							{label: 'Departs', note: 'Udine', value: '06:16'},
-							{label: 'Arrives', note: 'Milano Centrale', value: '10:17'}
-						]),
-						meter(h, 0.4, {label: '3 h 21 min to go', span: true, tone: 'ink'}),
-						Readouts(h, 'stacked-places', [
-							{label: 'Platform', value: '6'},
-							{label: 'Seat', value: '7B'}
-						])
-					)
-				}
+				{label: 'long', view: Readout(h, {context: SENTENCE, unit: 'requests', value: '1,204,312,009'})}
 			],
-			label: 'Readout · Readouts',
+			label: 'Readout',
 			none: 'Not interactive.',
 			states: [{label: 'rest', view: Readout(h, {context: 'peak at 01:45', unit: '%', value: '62'})}]
 		}),
@@ -1619,59 +1370,6 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					wide: true
 				}
 			]
-		}),
-		primitive(h, {
-			data: [
-				{
-					label: 'one',
-					view: Tree(h, 'Processes').children(TreeRow(h, {depth: 0, key: 'node', name: 'Node.js', trailing: '146 MB'}))
-				},
-				{
-					label: 'many · deep',
-					view: Tree(h, 'Processes').children(
-						...Array.makeBy(8, index =>
-							TreeRow(h, {depth: index, key: `${index}`, name: `child ${index}`, trailing: `${index} MB`})
-						)
-					)
-				},
-				{
-					label: 'long',
-					view: Tree(h, 'Processes').children(
-						TreeRow(h, {depth: 1, key: 'long', meta: SENTENCE, name: LONG, trailing: '1,204 MB'})
-					)
-				}
-			],
-			label: 'Tree',
-			none: 'Not interactive.',
-			states: []
-		}),
-		primitive(h, {
-			data: [
-				{label: 'one', view: Timeline(h, 'Trip').children(Stop(h, {key: 'a', place: {name: 'Bern'}, time: '07:58'}))},
-				{
-					label: 'many',
-					view: Timeline(h, 'Trip').children(
-						...Array.makeBy(8, index =>
-							Stop(h, {
-								key: `${index}`,
-								lines: [`Stop ${Number.increment(index)}`],
-								minor: index % 2 === 1,
-								time: `07:${10 + index * 5}`
-							})
-						)
-					)
-				},
-				{
-					label: 'long · failed',
-					view: Timeline(h, 'Trip').children(
-						Stop(h, {key: 'long', lines: [SENTENCE], place: {name: LONG}, time: '07:02', tone: 'warning'}),
-						Stop(h, {key: 'x', lines: ['Cancelled'], place: {name: 'Bern'}, time: '07:58', tone: 'error'})
-					)
-				}
-			],
-			label: 'Timeline',
-			none: 'Not interactive.',
-			states: []
 		}),
 		primitive(h, {
 			data: [{label: 'long', view: Empty(h, {cause: `${SENTENCE} ${LONG}`, symbol: 'doc.text', title: SENTENCE})}],
