@@ -159,10 +159,10 @@ function fallback(pane: HTMLElement) {
 	return Option.none<HTMLElement>()
 }
 
-// How far down, and how wide, what scrolls a row is.
+// How far down what scrolls a row is, and its size.
 function placeOf(row: HTMLElement) {
 	const scroller = scrollerOf(row)
-	return {top: scroller.scrollTop, width: scroller.clientWidth}
+	return {size: `${scroller.clientWidth} ${scroller.clientHeight}`, top: scroller.scrollTop}
 }
 
 // Both keyed columns stay mounted. Restore only the pane that CSS just revealed.
@@ -231,7 +231,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				const from = pressed.get(found)
 				const now = placeOf(found)
 				// Back where its row was pressed, the list stays still, even when reading moved the row to another place.
-				if (from?.width === now.width && Math.abs(from.top - now.top) < 1) found.focus({preventScroll: true})
+				if (from?.size === now.size && Math.abs(from.top - now.top) < 1) found.focus({preventScroll: true})
 				else focusStop(found)
 			})
 			return Option.isSome(target)
