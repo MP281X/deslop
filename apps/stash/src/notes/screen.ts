@@ -74,9 +74,10 @@ export const PICTURES = 'Pictures'
 // The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
-export const TAG = 'Tag'
 // The tag rail's choice of every note.
 export const ALL = 'All'
+// The id of the iPhone's item for every note.
+export const EVERY_NOTE = 'all'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
 // Why an opened note is not found.
@@ -96,17 +97,23 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'open']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'remove', 'retry']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
 export type TagChoice = typeof TagChoice.Type
-// What the iPhone's tag menu narrows the notes to, by its choice's id.
-export const TagChoice = Schema.Union([Schema.Literal('all'), Schema.TemplateLiteralParser(['tag:', TagName])])
+// What the iPhone's side bar narrows the notes to, by its item's id: one tag, or every note.
+export const TagChoice = Schema.TemplateLiteralParser(['tag:', TagName])
+
+export function tagMessage(id: string) {
+	if (id === EVERY_NOTE) return Option.some(Message.Filter({tag: Option.none()}))
+	return Option.map(Schema.decodeUnknownOption(TagChoice)(id), choice => Message.Filter({tag: Option.some(choice[1])}))
+}
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
+	if (kind === 'choose') return Message.Choose({id})
 	if (kind === 'open') return Message.OpenOriginal({id})
 	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
 }

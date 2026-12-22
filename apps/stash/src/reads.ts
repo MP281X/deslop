@@ -275,6 +275,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const found = foldDeltas(events, matches)
 			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, found, reconnectOnDrop))
 		}),
+		symbols: liveAtom(shell, Client, 'notes.symbols'),
 		turns
 	}
 })

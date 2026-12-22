@@ -49,14 +49,6 @@ struct NotePage: Decodable, Equatable {
     var waits: Bool?
   }
 
-  struct Share: Decodable, Equatable, Identifiable {
-    let id: String
-    let title: String
-    let cause: String
-    // Lets it go; none while iOS may still deliver it.
-    var discard: String?
-  }
-
   // In the note's place when there is none to show.
   struct Empty: Decodable, Equatable {
     let title: String
@@ -67,6 +59,10 @@ struct NotePage: Decodable, Equatable {
   var id: String?
   var title: String?
   var meta: String?
+  // The same in words, where its site's icon cannot be had.
+  var from: String?
+  // Its site's own icon, by its key.
+  var icon: String?
   // Opens the original outside Stash.
   var original: String?
   var originalLabel: String?
@@ -76,12 +72,13 @@ struct NotePage: Decodable, Equatable {
   var pending: Bool
   var notice: String?
   var status: Status?
-  var shares: [Share]
   var empty: Empty?
   // Nothing is known of the notes yet.
   var loading: Bool
+  // Chooses the note the open Duo shows by itself, once it is read, so folded it stays; none once it is chosen.
+  var choose: String?
 
-  // Every picture once, the note's own first, as the viewer turns through them and the open Duo sets them beside the text.
+  // Every picture once, the note's own first, as the viewer turns through them.
   var pictures: [NotePicture] {
     var seen: Set<String> = []
     return ([lead].compactMap { $0 } + blocks.flatMap { $0.pictures ?? [] }).filter { seen.insert($0.key).inserted }
@@ -171,7 +168,7 @@ private struct Placed: ViewModifier {
   }
 }
 
-// A note read whole: its picture first, then its headline, where it is from and its text. On the open Duo in landscape its pictures stand beside the text.
+// A note read whole: its picture first, then its headline, where it is from and its text.
 struct NotePageView: ExpoSwiftUI.View {
   @ObservedObject var props: NotePageProps
   // The last page that decoded, so a value cut short never blanks the note.
@@ -190,13 +187,15 @@ struct NotePageView: ExpoSwiftUI.View {
       if let page {
         if let empty = page.empty {
           ContentUnavailableView(empty.title, systemImage: empty.symbol, description: Text(empty.cause))
-            .safeAreaInset(edge: .top) { NoteShares(shares: page.shares, inks: props.inks, act: act).padding(16) }
         } else if page.loading {
           ProgressView().accessibilityLabel("Loading notes")
         } else {
           NoteReader(
-            page: page, inks: props.inks, wide: pose?.wide == true, foot: pose?.foot ?? 20, zoom: zoom, act: act,
-            view: { viewed = $0 }
+            page: page, inks: props.inks, foot: pose?.foot ?? 20, zoom: zoom, act: act,
+            view: {
+              viewed = $0
+              choose()
+            }, read: choose
           )
           // Another note starts at its own top.
           .id(page.id)
@@ -219,102 +218,83 @@ struct NotePageView: ExpoSwiftUI.View {
   }
 
   private func act(_ id: String) { props.onAct(["act": id]) }
+
+  private func choose() { if let choose = page?.choose { act(choose) } }
 }
 
 private struct NoteReader: View {
   let page: NotePage
   let inks: AppInks
-  let wide: Bool
   let foot: CGFloat
   let zoom: Namespace.ID
   let act: (String) -> Void
   let view: (NotePicture) -> Void
+  // The person scrolled the note.
+  let read: () -> Void
   @State private var reading = ReadingPlace()
   @State private var place = ScrollPosition(idType: Int.self)
-  @State private var gallery = ScrollPosition(edge: .top)
 
   // The note's own picture could not load: the page starts at its headline until it can.
   @State private var leadless = false
-  // The text has reached the top, where the system softens it under the controls; the picture lies there as it is.
-  @State private var past = false
   @Environment(\.pageReturns) private var returns
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-  private var lead: NotePicture? { leadless ? nil : page.lead }
-  // One of its own that is missing keeps its place among them, without room, so it can still load.
-  private var beside: [NotePicture] { wide && !(leadless && page.pictures.count == 1) ? page.pictures : [] }
+  private static let margin: CGFloat = 16
 
   var body: some View {
-    // The picture starts at the screen's own edge: the Duo keeps its clock and controls at the side. Upright and open they lie along the top, where a page without a picture starts under them.
-    GeometryReader { bounds in
-      let insets = bounds.safeAreaInsets
-      let top = max(insets.leading, insets.trailing) < 40 ? insets.top + 12 : 44
-      columns(CGSize(width: bounds.size.width, height: bounds.size.height + insets.top), top: top).ignoresSafeArea(edges: .top)
-    }
+    GeometryReader { bounds in column(bounds.size) }
   }
 
-  private func columns(_ room: CGSize, top: CGFloat) -> some View {
-    let column = beside.isEmpty ? room.width : (room.width * 0.5).rounded()
-    return HStack(spacing: 0) {
-      if !beside.isEmpty {
-        ScrollView {
-          PictureGrid(
-            pictures: beside, leads: page.lead != nil, tallest: room.height * 0.86, width: column, zoom: zoom, view: view,
-            missing: page.lead == nil ? nil : { leadless = $0 })
-            .padding(.bottom, 20)
+  private func column(_ room: CGSize) -> some View {
+    let width = max(min(room.width, 680) - Self.margin * 2, 1)
+    return ScrollView {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        if let own = page.lead {
+          PictureTile(
+            picture: own, width: width, tallest: room.height * 0.62, radius: 16, zoom: zoom, view: view, missing: { leadless = $0 }
+          )
+          // Another picture in its place loads from the start.
+          .id(own.key)
+          .frame(maxWidth: .infinity)
+          .modifier(Placed(block: ReadingPlace.lead, place: reading, moved: goBack))
         }
-        .scrollPosition($gallery)
-        .scrollIndicators(.hidden)
-        .frame(width: column)
+        words(top: page.lead == nil || leadless ? 0 : 18, width: width)
       }
-      ScrollView {
-        LazyVStack(alignment: .leading, spacing: 0) {
-          if beside.isEmpty, let own = page.lead {
-            PictureTile(picture: own, width: column, tallest: room.height * 0.62, zoom: zoom, view: view, missing: { leadless = $0 })
-              // Another picture in its place loads from the start.
-              .id(own.key)
-              .frame(maxWidth: .infinity)
-              .modifier(Placed(block: ReadingPlace.lead, place: reading, moved: goBack))
-          }
-          words(top: lead == nil || !beside.isEmpty ? top : 20, width: column)
-        }
-        .scrollTargetLayout()
-        .coordinateSpace(.named(ReadingPlace.page))
-      }
-      .scrollPosition($place, anchor: .top)
-      .onScrollPhaseChange { before, phase in
-        reading.moving = phase != .idle && phase != .animating
-        if before == .idle || before == .animating, reading.moving { reading.touched() }
-      }
-      .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.containerSize) } action: {
-        reading.scrolled(to: $1.minY, in: $1.size)
-      }
-      .onChange(of: room) {
-        reading.resized()
-        goBack()
-      }
-      .onChange(of: returns) {
-        reading.restarted()
-        withAnimation(reduceMotion ? nil : .smooth) {
-          place.scrollTo(edge: .top)
-          gallery.scrollTo(edge: .top)
-        }
-      }
-      .onChange(of: page.lead?.key) { leadless = false }
-      .contentMargins(.bottom, foot, for: .scrollContent)
-      .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 40 } action: { past = $1 }
-      .scrollEdgeEffectHidden(lead != nil && beside.isEmpty && !past, for: .top)
+      .scrollTargetLayout()
+      .coordinateSpace(.named(ReadingPlace.page))
+      .frame(width: width)
+      .frame(maxWidth: .infinity)
     }
+    .scrollPosition($place, anchor: .top)
+    .onScrollPhaseChange { before, phase in
+      reading.moving = phase != .idle && phase != .animating
+      if before == .idle || before == .animating, reading.moving {
+        reading.touched()
+        read()
+      }
+    }
+    .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.containerSize) } action: {
+      reading.scrolled(to: $1.minY, in: $1.size)
+    }
+    .onChange(of: room) {
+      reading.resized()
+      goBack()
+    }
+    .onChange(of: returns) {
+      reading.restarted()
+      withAnimation(reduceMotion ? nil : .smooth) { place.scrollTo(edge: .top) }
+    }
+    .onChange(of: page.lead?.key) { leadless = false }
+    .contentMargins(.top, Self.margin, for: .scrollContent)
+    .contentMargins(.bottom, foot, for: .scrollContent)
   }
 
   // Back to the place read, at the page's new size.
   private func goBack() {
     guard let at = reading.at else { return }
-    // Beside the text its pictures have left it: the text that follows them is where the reading goes on.
-    if at.block == ReadingPlace.start || (!beside.isEmpty && at.block == ReadingPlace.lead) { return place.scrollTo(edge: .top) }
-    let kept = page.blocks.filter { beside.isEmpty || $0.kind != .pictures }
-    let stands = at.block < 0 || kept.contains { $0.id == at.block }
-    let block = stands ? at.block : kept.first { $0.id > at.block }?.id ?? kept.last?.id ?? ReadingPlace.words
+    if at.block == ReadingPlace.start { return place.scrollTo(edge: .top) }
+    let stands = at.block < 0 || page.blocks.contains { $0.id == at.block }
+    let block = stands ? at.block : page.blocks.first { $0.id > at.block }?.id ?? page.blocks.last?.id ?? ReadingPlace.words
     if let top = reading.top(of: block, passed: stands ? at.passed : 0) {
       place.scrollTo(y: top)
     } else {
@@ -325,7 +305,6 @@ private struct NoteReader: View {
   @ViewBuilder
   private func words(top: CGFloat, width: CGFloat) -> some View {
     VStack(alignment: .leading, spacing: 10) {
-      NoteShares(shares: page.shares, inks: inks, act: act)
       Text(page.title ?? "")
         .font(.system(Self.size(page.title ?? ""), design: .serif, weight: .bold))
         .fixedSize(horizontal: false, vertical: true)
@@ -345,16 +324,11 @@ private struct NoteReader: View {
       if let status = page.status { NoteStatus(status: status, inks: inks, act: act) }
     }
     .padding(.top, top)
-    .modifier(Measure())
     .modifier(Placed(block: ReadingPlace.words, place: reading, moved: goBack))
     ForEach(page.blocks) { block in
-      // Beside the text, a picture stands in the grid instead.
-      if block.kind != .pictures || beside.isEmpty {
-        NoteBlock(block: block, inks: inks, width: min(width, 680) - 40, zoom: zoom, view: view)
-          .padding(.top, block.kind == .item ? 8 : block.kind == .heading ? 26 : 16)
-          .modifier(Measure())
-          .modifier(Placed(block: block.id, place: reading, moved: goBack))
-      }
+      NoteBlock(block: block, inks: inks, width: width, zoom: zoom, view: view)
+        .padding(.top, block.kind == .item ? 8 : block.kind == .heading ? 26 : 16)
+        .modifier(Placed(block: block.id, place: reading, moved: goBack))
     }
     if page.pending {
       ProgressView().controlSize(.regular).padding(.top, 24).frame(maxWidth: .infinity).accessibilityLabel("Loading text")
@@ -366,18 +340,16 @@ private struct NoteReader: View {
     title.count > 80 || title.split(separator: " ").contains { $0.count > 16 } ? .title2 : .largeTitle
   }
 
-  // `mira on X, 24m ago`, a tap from the original.
+  // `mira, 24 min ago` after its site's icon, a tap from the original.
   @ViewBuilder
   private var source: some View {
     if let original = page.original {
-      Button { act(original) } label: { Text(page.meta ?? "").contentShape(.rect) }
+      Button { act(original) } label: { NoteSource(page: page).contentShape(.rect) }
         .buttonStyle(.plain)
-        .font(.subheadline)
-        .foregroundStyle(.secondary)
         .accessibilityHint(page.originalLabel ?? "")
         .accessibilityAddTraits(.isLink)
     } else {
-      Text(page.meta ?? "").font(.subheadline).foregroundStyle(.secondary)
+      NoteSource(page: page)
     }
   }
 
@@ -389,10 +361,32 @@ private struct NoteReader: View {
   }
 }
 
-// A line of text no wider than it reads well.
-private struct Measure: ViewModifier {
-  func body(content: Content) -> some View {
-    content.padding(.horizontal, 20).frame(maxWidth: 680, alignment: .leading)
+// Who posted the note and when, after its site's icon, or all in words where the icon cannot be had.
+private struct NoteSource: View {
+  let page: NotePage
+  @State private var icon: UIImage?
+  // The icon that could not be had, by its key.
+  @State private var lost: String?
+
+  var body: some View {
+    HStack(spacing: 5) {
+      if let key = page.icon, key != lost {
+        Group { if let icon { Image(uiImage: icon).resizable() } else { Color.clear } }
+          .frame(width: 11, height: 11)
+          .clipShape(.rect(cornerRadius: 2))
+      }
+      Text((page.icon == lost ? page.from : page.meta) ?? "").font(.subheadline).foregroundStyle(.secondary)
+    }
+    .accessibilityElement()
+    .accessibilityLabel(page.from ?? "")
+    .task(id: page.icon) {
+      icon = nil
+      guard let key = page.icon else { return }
+      let found = try? await UIImage(data: Thumbnails.icon(key: key))
+      guard !Task.isCancelled else { return }
+      icon = found
+      lost = found == nil ? key : nil
+    }
   }
 }
 
@@ -427,7 +421,7 @@ private struct NoteBlock: View {
       .scrollIndicators(.hidden)
       .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 12))
     case .pictures:
-      PictureGrid(pictures: block.pictures ?? [], leads: false, tallest: 420, width: width, zoom: zoom, view: view)
+      PictureGrid(pictures: block.pictures ?? [], width: width, zoom: zoom, view: view)
     }
   }
 
@@ -479,62 +473,28 @@ private struct NoteStatus: View {
   }
 }
 
-// Shares Stash has not taken, over the note: each with why, sent again by itself until it is let go.
-private struct NoteShares: View {
-  let shares: [NotePage.Share]
-  let inks: AppInks
-  let act: (String) -> Void
-
-  var body: some View {
-    ForEach(shares) { share in
-      HStack(spacing: 12) {
-        VStack(alignment: .leading, spacing: 2) {
-          Text(share.title).font(.subheadline.weight(.medium)).lineLimit(2)
-          Text(share.cause).font(.footnote).foregroundStyle(share.discard == nil ? AnyShapeStyle(.secondary) : inks.style("warning"))
-        }
-        .accessibilityElement(children: .combine)
-        Spacer(minLength: 0)
-        if let discard = share.discard {
-          Button("Discard", systemImage: "trash") { act(discard) }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.glass)
-            .buttonBorderShape(.circle)
-            .accessibilityLabel("Discard \(share.title)")
-        } else {
-          ProgressView()
-        }
-      }
-      .padding(14)
-      .background(Color(uiColor: .secondarySystemBackground), in: .rect(cornerRadius: 20))
-    }
-  }
-}
-
-// Pictures that stand together, two across, each whole; the first leads across both when it is the note's own. A note may hold hundreds, so only those near the screen are loaded.
+// Pictures that stand together, two across, each whole; one alone has the width. A note may hold hundreds, so only those near the screen are loaded.
 private struct PictureGrid: View {
   let pictures: [NotePicture]
-  let leads: Bool
-  let tallest: CGFloat
   let width: CGFloat
   let zoom: Namespace.ID
   let view: (NotePicture) -> Void
-  // Told whether the note's own picture is missing.
-  var missing: ((Bool) -> Void)?
 
-  private var across: [NotePicture] { leads || pictures.count == 1 ? Array(pictures.prefix(1)) : [] }
   private var pairs: [[NotePicture]] {
-    let rest = Array(pictures.dropFirst(across.count))
-    return stride(from: 0, to: rest.count, by: 2).map { Array(rest[$0..<min($0 + 2, rest.count)]) }
+    stride(from: 0, to: pictures.count, by: 2).map { Array(pictures[$0..<min($0 + 2, pictures.count)]) }
   }
 
   var body: some View {
     let half = max((width - 4) / 2, 0)
     LazyVStack(spacing: 4) {
-      ForEach(across) { PictureTile(picture: $0, width: width, tallest: tallest, zoom: zoom, view: view, missing: missing) }
-      ForEach(pairs, id: \.first?.key) { pair in
-        HStack(spacing: 4) {
-          ForEach(pair) { PictureTile(picture: $0, width: half, tallest: half, zoom: zoom, view: view).frame(width: half) }
-          if pair.count == 1 { Spacer(minLength: 0) }
+      if pictures.count == 1 {
+        PictureTile(picture: pictures[0], width: width, tallest: 420, zoom: zoom, view: view)
+      } else {
+        ForEach(pairs, id: \.first?.key) { pair in
+          HStack(spacing: 4) {
+            ForEach(pair) { PictureTile(picture: $0, width: half, tallest: half, zoom: zoom, view: view).frame(width: half) }
+            if pair.count == 1 { Spacer(minLength: 0) }
+          }
         }
       }
     }
@@ -547,6 +507,7 @@ private struct PictureTile: View {
   let picture: NotePicture
   let width: CGFloat
   let tallest: CGFloat
+  var radius: CGFloat = 6
   let zoom: Namespace.ID
   let view: (NotePicture) -> Void
   // Told whether the picture is missing by a place that then takes no room for it; elsewhere its words stand in.
@@ -582,11 +543,11 @@ private struct PictureTile: View {
             if let image { Image(uiImage: image).resizable() }
           }
           .frame(width: size.width, height: size.height)
-          .clipShape(.rect(cornerRadius: 6))
+          .clipShape(.rect(cornerRadius: radius))
           .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .matchedTransitionSource(id: picture.key, in: zoom) { $0.clipShape(.rect(cornerRadius: 6)) }
+        .matchedTransitionSource(id: picture.key, in: zoom) { $0.clipShape(.rect(cornerRadius: radius)) }
         .disabled(image == nil)
         .accessibilityLabel(picture.alt.isEmpty ? "Picture" : picture.alt)
         .accessibilityAddTraits(.isImage)

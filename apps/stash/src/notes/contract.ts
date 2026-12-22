@@ -284,6 +284,9 @@ function topicOf(text: string) {
 	return Array.findFirst(TOPIC_WORDS, entry => Array.some(entry[1], word => HashSet.has(words, word)))
 }
 
+export type TagSymbols = typeof TagSymbols.Type
+export const TagSymbols = Schema.Record(TagName, TagSymbol)
+
 // A tag's mark when the organizer named none it can draw: the topic its name says, else the one its definition says, else a plain tag.
 export function tagSymbolOf(name: string, definition = ''): TagSymbol {
 	return pipe(
@@ -417,6 +420,8 @@ export const NotesRpcs = RpcGroup.make(
 		success: NotesEvent
 	}),
 	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: MatchesEvent}),
+	// The symbol each tag wears, by its name.
+	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted.

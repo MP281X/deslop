@@ -126,8 +126,11 @@ public struct ItemMarkView: View {
           .frame(width: size, height: size)
           .background(mark.pale == true && scheme == .light ? Color(uiColor: .label) : tile)
           .clipShape(.rect(cornerRadius: radius ?? size * 0.22))
-      } else {
+      } else if mark.wants == nil || mark.symbol != nil {
         symbol(mark.symbol ?? "app")
+      } else {
+        // On its way: it keeps its room.
+        Color.clear.frame(width: size, height: size)
       }
     case .picture:
       ZStack {

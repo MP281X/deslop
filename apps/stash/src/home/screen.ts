@@ -35,7 +35,7 @@ import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, WriteFailur
 
 import {savedMatches} from './shared.ts'
 
-import {NoteId, NoteItem, NotesError, TagName} from '#notes/contract.ts'
+import {NoteId, NoteItem, NotesError, TagName, TagSymbols, tagSymbolOf} from '#notes/contract.ts'
 import {
 	CaptureOffer,
 	DroppedItem,
@@ -102,11 +102,15 @@ export const Model = Schema.Struct({
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
+	// Counts the taps on the row of the note already open, which lead it to its top.
+	returns: Schema.Int,
 	// A search typed on a note went back to the list, whose address takes the search once it lands.
 	retyped: Schema.Boolean,
 	route: StashRoute,
 	savedSignOut: Schema.Boolean,
 	search: Schema.Struct({result: ReadMatches, revision: Schema.Int, text: Schema.String}),
+	// The symbol each tag wears, as the organizer chose it.
+	symbols: AsyncResult.Schema({error: ReadFailure, success: TagSymbols}),
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
@@ -122,6 +126,8 @@ export const Message = UiSchema.TaggedEnum({
 	ApplyTag: {tag: TagName},
 	Article: {id: NoteId, result: Model.fields.article},
 	Back: {},
+	// The note the open Duo shows by itself is being read, so it becomes the one chosen.
+	Choose: {id: NoteId},
 	// Escape in the web's search field, or leaving it empty.
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
@@ -158,6 +164,7 @@ export const Message = UiSchema.TaggedEnum({
 		problem: Schema.OptionFromUndefinedOr(Schema.String),
 		saved: Schema.Option(NoteId)
 	},
+	Symbols: {result: Model.fields.symbols},
 	// Pictures that arrived, or could not be kept or drawn, since the last ones.
 	Thumbnails: {fetched: Schema.Array(Fetched)},
 	// Brings back the note deleted last.
@@ -188,11 +195,13 @@ export function initialModel(route: StashRoute): Model {
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
+		returns: 0,
 		retyped: false,
 		route,
 		savedSignOut: false,
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
+		symbols: AsyncResult.initial(),
 		thumbnails: {},
 		viewing: Option.none(),
 		waiting: [],
@@ -489,24 +498,29 @@ export function localToday(now: DateTime.Utc) {
 	return localClock(now).day
 }
 
-function localDay(at: DateTime.Utc, now: DateTime.Utc) {
-	return dayOf(DateTime.setZone(at, localClock(now).zone), now)
-}
-
 // Saved within the last day: its row carries the new mark and ends on its age rather than its day.
 function isFresh(at: DateTime.Utc, now: DateTime.Utc) {
 	return Duration.toHours(DateTime.distance(at, now)) < 24
 }
 
-// When a note was saved, as its row's trailing figure: its age within a day, as `now` or `2 h`, else its day, as `13 Dec`.
-function savedFigure(at: DateTime.Utc, now: DateTime.Utc) {
-	return isFresh(at, now) ? ageOf(at, now) : localDay(at, now)
+// When a note was saved, as the iPhone's list says it: `now`, `24 min` or `2 h` within a day, then `Yesterday`, else its `day`, as `20 Dec`.
+function savedSince(at: DateTime.Utc, now: DateTime.Utc, day: string) {
+	const distance = DateTime.distance(at, now)
+	const minutes = Math.floor(Duration.toMinutes(distance))
+	if (minutes < 1) return 'now'
+	if (minutes < 60) return `${minutes}\u00a0min`
+	if (isFresh(at, now)) return `${Math.floor(minutes / 60)}\u00a0h`
+	if (minutes >= 48 * 60) return day
+	const zone = localClock(now).zone
+	const yesterday = pipe(now, DateTime.setZone(zone), DateTime.subtract({days: 1}))
+	return DateTime.formatIsoDate(DateTime.setZone(at, zone)) === DateTime.formatIsoDate(yesterday) ? 'Yesterday' : day
 }
 
 export function noteRow(note: NoteItem, now: DateTime.Utc) {
 	const link = openTarget(note)
 	const photo = Option.isSome(note.file)
-	const day = localDay(note.createdAt, now)
+	const day = dayOf(DateTime.setZone(note.createdAt, localClock(now).zone), now)
+	const fresh = isFresh(note.createdAt, now)
 	const mark = sourceMark(link, {photo})
 	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
 	const prefix = `/api/notes/${note.id}/pictures/`
@@ -547,9 +561,9 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		// Who posted it, under its title, where its site's icon says the rest: `lena.makes`, else `lena.makes on X`, or the site alone, as `example.com`.
 		facts: Option.isSome(icon) ? from.short : from.whole,
 		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
-		figure: savedFigure(note.createdAt, now),
+		figure: fresh ? ageOf(note.createdAt, now) : day,
 		// Saved within the last day, which its row marks as new.
-		fresh: isFresh(note.createdAt, now),
+		fresh,
 		// Who posted it and where, in words, as `lena.makes on X`.
 		from: from.whole,
 		// Its site's own icon, by its key.
@@ -558,6 +572,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		link,
 		mark,
 		picture,
+		since: savedSince(note.createdAt, now, day),
 		title:
 			photo && note.status !== 'ready'
 				? `Photo · ${day} ${inZone(DateTime.setZone(note.createdAt, localClock(now).zone), 'second')}`
@@ -575,7 +590,7 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 						Option.getOrElse(Function.constant(mark.label))
 					),
 		// When it was saved, in words: `24m ago` within a day, else `13 Dec`.
-		when: isFresh(note.createdAt, now) ? String.uncapitalize(agoOf(note.createdAt, now)) : day
+		when: fresh ? String.uncapitalize(agoOf(note.createdAt, now)) : day
 	}
 }
 
@@ -672,6 +687,15 @@ function tagCounts(notes: readonly NoteItem[]) {
 	)
 	counts.set(notes, counted)
 	return counted
+}
+
+// The symbol a tag wears: the organizer's, or the one its name says until that is read.
+export function symbolOf(model: Model, tag: TagName) {
+	return pipe(
+		AsyncResult.value(model.symbols),
+		Option.flatMap(symbols => Record.get(symbols, tag)),
+		Option.getOrElse(() => tagSymbolOf(tag))
+	)
 }
 
 // The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.

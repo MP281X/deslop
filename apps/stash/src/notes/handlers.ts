@@ -50,7 +50,8 @@ export const notesHandlers = NotesRpcs.toLayer(
 			'notes.remove': input => notes.remove(input.id),
 			'notes.restore': input => notes.restore(input.id),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
-			'notes.search': input => listing.search(input.query)
+			'notes.search': input => listing.search(input.query),
+			'notes.symbols': () => listing.symbols
 		})
 	})
 )

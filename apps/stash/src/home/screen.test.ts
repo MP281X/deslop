@@ -660,3 +660,18 @@ it('narrows the home to the tag its rail chose, on the device, the most used tag
 	assert.isTrue(libraryRow(NoteItem.make(trip), now).fresh)
 	assert.isFalse(libraryRow(NoteItem.make(trip), DateTime.makeUnsafe(2 * 86_400_000)).fresh)
 })
+
+it('says when a note was saved by its age within a day, then as yesterday, then by its day', () => {
+	const saved = DateTime.makeUnsafe('2026-12-20T12:00:00Z')
+	const after = [0, 24 / 60, 2.9, 23.5, 25, 60]
+	assert.deepStrictEqual(
+		Array.map(after, hours =>
+			String.replaceAll(
+				noteRow(NoteItem.make({...note('ready'), createdAt: saved}), DateTime.add(saved, {hours})).since,
+				'\u00a0',
+				' '
+			)
+		),
+		['now', '24 min', '2 h', '23 h', 'Yesterday', dayOf(DateTime.setZone(saved, DateTime.zoneMakeLocal()), saved)]
+	)
+})

@@ -1,4 +1,4 @@
-import {Array, Context, Effect, HashSet, Layer, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Context, Effect, Equal, HashSet, Layer, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
@@ -148,7 +148,12 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					'Notes.search',
 					{attributes: {'rpc.stream': true}}
 				)
-			}
+			},
+			// The symbol of every tag, again only when one changed.
+			symbols: Stream.changesWith(sql.reactive(['notes'], queries.symbols), Equal.equals).pipe(
+				Stream.mapError(asStorageNotesError),
+				Stream.withSpan('Notes.symbols', {attributes: {'rpc.stream': true}})
+			)
 		}
 	})
 }) {

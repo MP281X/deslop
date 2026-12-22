@@ -1,6 +1,7 @@
 import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {NOT_FOUND, noneYetOf} from '@deslop/components/format'
+import type {Leaf} from '@deslop/components/native/pane'
 import {chosenAct} from '@deslop/components/native/rows'
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -9,7 +10,6 @@ import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS, State, iphonePalettes} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
-import {ShareId} from '#reads'
 
 import {NOTE_GONE, PageBlock, Picture, Told, blocksOf, noteTone, openOn} from './screen.ts'
 
@@ -21,10 +21,16 @@ export type Page = typeof Page.Type
 export const Page = Schema.fromJsonString(
 	Schema.Struct({
 		blocks: Schema.Array(PageBlock),
+		// Chooses the note the open Duo shows by itself, once it is read; none once it is chosen.
+		choose: Told,
 		// In the note's place when there is none to show.
 		empty: Schema.OptionFromOptionalKey(
 			Schema.Struct({cause: Schema.String, symbol: Schema.String, title: Schema.String})
 		),
+		// Who posted it and when, in words where its site's icon cannot be had.
+		from: Told,
+		// Its site's own icon, by its key.
+		icon: Told,
 		id: Told,
 		lead: Schema.OptionFromOptionalKey(Picture),
 		// Nothing is known of the notes yet.
@@ -34,7 +40,6 @@ export const Page = Schema.fromJsonString(
 		original: Told,
 		originalLabel: Told,
 		pending: Schema.Boolean,
-		shares: Schema.Array(Schema.Struct({cause: Schema.String, discard: Told, id: ShareId, title: Schema.String})),
 		status: Schema.OptionFromOptionalKey(
 			Schema.Struct({
 				again: Told,
@@ -63,6 +68,34 @@ const notePageView = packageView<NotePageEncoded>(
 	{topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload)},
 	'StashNative'
 )
+
+type NotesEncoded = {readonly open: boolean; readonly returns: number}
+
+const notes = packageView<NotesEncoded>(
+	'NotesView',
+	{topOpen: (node, payload: unknown, host) => host.fire(node, 'open', payload)},
+	'StashNative'
+)
+
+// The list and the note being read, side by side on the open Duo; folded the note lies over the list while it is open, and alone there is only its page.
+export function notesView(
+	screen: StashScreen,
+	parts: {readonly list: Option.Option<Leaf<never>>; readonly note: Leaf<never>}
+) {
+	return screen.chosen(
+		notes<never>()
+			.key('notes')
+			.prop('open', screen.articleOpen)
+			.prop('returns', screen.returns)
+			.children(...Option.toArray(parts.list), parts.note),
+		'open'
+	)
+}
+
+// When it was saved, as its page says it: `24 min ago`, `Yesterday` or `20 Dec`.
+function agoOf(note: Shown['note']) {
+	return note.fresh && note.since !== 'now' ? `${note.since} ago` : note.since
+}
 
 // Why the note has no text, or what became of reading it again, with Read Again where the reader can ask.
 function statusOf(screen: StashScreen, shown: Shown) {
@@ -101,14 +134,21 @@ function emptyOf(screen: StashScreen) {
 	)
 }
 
-// The note on show, read whole by its own Swift view, with the shares Stash has not taken over it.
+// The note on show, read whole by its own Swift view.
 export function notePage(screen: StashScreen, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
 	const note = Option.map(screen.article, Struct.get('note'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
 		blocks: Option.match(screen.article, {onNone: () => [], onSome: blocksOf}),
+		choose: pipe(
+			note,
+			Option.filter(() => !screen.articleOpen),
+			Option.map(found => `choose:${found.id}`)
+		),
 		empty: emptyOf(screen),
+		from: Option.map(note, found => `${found.from}, ${agoOf(found)}`),
+		icon: Option.flatMap(note, Struct.get('icon')),
 		id: Option.map(note, Struct.get('id')),
 		lead: Option.flatMap(screen.article, shown =>
 			Option.map(shown.note.picture, key => ({
@@ -119,27 +159,13 @@ export function notePage(screen: StashScreen, theme: Theme) {
 			}))
 		),
 		loading: Option.isNone(screen.article) && PaneRead.is('Loading')(screen.notesRead),
-		meta: Option.map(screen.article, Struct.get('meta')),
+		meta: Option.map(note, found => `${found.facts}, ${agoOf(found)}`),
 		notice: Option.orElse(Option.fromUndefinedOr(screen.saved), () =>
 			Option.liftPredicate(OFFLINE_SUMMARY, () => Option.exists(screen.article, Struct.get('summaryOnly')))
 		),
 		original: Option.flatMap(note, found => Option.map(found.link, () => `open:${found.id}`)),
 		originalLabel: Option.map(note, found => openOn(found.mark.label)),
 		pending: Option.exists(screen.article, Struct.get('pending')),
-		shares: [
-			...Array.map(screen.home.refused, share => ({
-				cause: share.line,
-				discard: Option.some(`discard:${share.id}`),
-				id: share.id,
-				title: share.title
-			})),
-			...Array.map(screen.home.sending, share => ({
-				cause: share.line,
-				discard: Option.none(),
-				id: share.id,
-				title: share.title
-			}))
-		],
 		status: Option.flatMap(screen.article, shown => statusOf(screen, shown)),
 		title: Option.map(note, Struct.get('title'))
 	})

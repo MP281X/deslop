@@ -7,6 +7,7 @@ import {
 	Function,
 	HashMap,
 	MutableRef,
+	Number,
 	Option,
 	Predicate,
 	Schema,
@@ -308,7 +309,9 @@ export function showInstead($: Component.Step<Model, Message, never>, next: Mode
 }
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
-	if (Option.contains(articleOf($.model.route), id)) return $.set($.model)
+	if (Option.contains(articleOf($.model.route), id)) {
+		return $.set({...$.model, returns: Number.increment($.model.returns)})
+	}
 	const route = StashRoute.Article({params: {id}, search: narrowingFor($.model, id)})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
@@ -333,79 +336,100 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 // The label over a note's gist when only the gist was kept for offline reading.
 export const OFFLINE_SUMMARY = 'Offline · Summary'
 
-// The picture a note shows, by its key, and the file the device keeps of it.
-type Pictured = {readonly file: Option.Option<string>; readonly key: Option.Option<string>}
+// The picture a note shows, by its key, the file the device keeps of it, and its site's icon.
+type Pictured = {
+	readonly file: Option.Option<string>
+	readonly icon: ReturnType<typeof siteIcon>
+	readonly key: Option.Option<string>
+}
 
 // Cheaper than comparing any two values, and a scroll compares thousands.
-const samePicture = Option.makeEquivalence(Equivalence.strictEqual<string>())
+const sameText = Option.makeEquivalence(Equivalence.strictEqual<string>())
 
-// What stands for a note: its picture, why it needs a look, or the logo of where it is from.
-function markOf(row: ReturnType<typeof rowOf>, pictured: Pictured) {
-	if (Option.isSome(pictured.key)) {
-		return {
-			kind: 'picture',
-			source: Option.getOrUndefined(pictured.file),
-			symbol: 'photo',
-			wants: Option.getOrUndefined(Option.filter(pictured.key, () => Option.isNone(pictured.file)))
-		} as const
-	}
-	if (Option.isSome(noteTone(row))) return {kind: 'symbol', symbol: 'exclamationmark.arrow.circlepath'} as const
-	return {kind: 'symbol', symbol: row.mark.symbol} as const
+// A site's own icon, asked for once and kept for every note from there, unless it would not load.
+function siteIcon(thumbnails: Model['thumbnails'], icon: Option.Option<string>) {
+	return pipe(
+		icon,
+		Option.filter(wants => thumbnails[wants] !== 'failed'),
+		Option.map(wants => ({kind: 'logo' as const, source: keptFile(thumbnails, wants), wants}))
+	)
 }
 
-function makeStop(row: ReturnType<typeof rowOf>, pictured: Pictured) {
+function makePhoneRow(row: ReturnType<typeof rowOf>, pictured: Pictured) {
+	const stands = String.isEmpty(row.state)
+	const from = Option.isSome(pictured.icon) ? row.facts : row.from
 	return {
+		...(stands ? {line: `${from}, ${row.since}`} : {line: row.state, rest: ` · ${row.detail}`}),
+		fresh: row.fresh,
 		id: noteRowId(row.id),
-		// Its tone says that it is new.
-		label: pipe([row.title, row.line], Array.filter(String.isNonEmpty), Array.join(', ')),
-		mark: markOf(row, pictured),
-		title: row.title,
-		tone: Option.getOrUndefined(
-			Option.orElse(noteTone(row), () => Option.liftPredicate('new' as const, () => row.fresh))
-		)
+		label: Array.join([row.title, stands ? row.from : row.line, row.since], ', '),
+		lineMark: pipe(
+			pictured.icon,
+			Option.filter(() => stands),
+			Option.map(icon => ({...icon, source: Option.getOrUndefined(icon.source)})),
+			Option.getOrUndefined
+		),
+		lineTone: Option.getOrUndefined(noteTone(row)),
+		// Its picture, else the symbol of what it is.
+		mark: {
+			kind: 'picture' as const,
+			source: Option.getOrUndefined(pictured.file),
+			symbol: Option.isSome(pictured.key) ? ('photo' as const) : row.mark.symbol,
+			wants: Option.getOrUndefined(pictured.key)
+		},
+		title: row.title
 	}
 }
 
-// A note's stop is kept until its row or its picture changes, so a note arriving among thousands draws one stop.
-const stops = new WeakMap<
+// A note's row on the iPhone is kept until the note or a picture of its own changes, so one arriving among thousands draws one row.
+const phoneRows = new WeakMap<
 	ReturnType<typeof rowOf>,
-	{readonly pictured: Pictured; readonly stop: ReturnType<typeof makeStop>}
+	{readonly made: ReturnType<typeof makePhoneRow>; readonly pictured: Pictured}
 >()
 
-function stopOf(row: ReturnType<typeof rowOf>, thumbnails: Model['thumbnails']) {
+function phoneRowOf(row: ReturnType<typeof rowOf>, thumbnails: Model['thumbnails']) {
 	const key = availablePicture(thumbnails, row)
-	const pictured = {file: Option.flatMap(key, found => keptFile(thumbnails, found)), key} satisfies Pictured
-	const known = stops.get(row)
+	const pictured = {
+		file: Option.flatMap(key, found => keptFile(thumbnails, found)),
+		icon: siteIcon(thumbnails, row.icon),
+		key
+	} satisfies Pictured
+	const known = phoneRows.get(row)
 	if (
 		Predicate.isNotUndefined(known) &&
-		samePicture(known.pictured.key, pictured.key) &&
-		samePicture(known.pictured.file, pictured.file)
+		sameText(known.pictured.key, pictured.key) &&
+		sameText(known.pictured.file, pictured.file) &&
+		sameText(Option.map(known.pictured.icon, Struct.get('wants')), Option.map(pictured.icon, Struct.get('wants'))) &&
+		sameText(
+			Option.flatMap(known.pictured.icon, Struct.get('source')),
+			Option.flatMap(pictured.icon, Struct.get('source'))
+		)
 	) {
-		return known.stop
+		return known.made
 	}
-	const stop = makeStop(row, pictured)
-	stops.set(row, {pictured, stop})
-	return stop
+	const made = makePhoneRow(row, pictured)
+	phoneRows.set(row, {made, pictured})
+	return made
 }
 
-// The stops drawn last, with what they were drawn from.
+// The rows drawn last, with what they were drawn from.
 const DRAWN = MutableRef.make<{
+	readonly drawn: readonly ReturnType<typeof makePhoneRow>[]
 	readonly rows: ReturnType<typeof homeOf>['listed']
-	readonly stops: readonly ReturnType<typeof makeStop>[]
 	readonly thumbnails: Model['thumbnails']
-}>({rows: [], stops: [], thumbnails: {}})
+}>({drawn: [], rows: [], thumbnails: {}})
 
-// The notes as stops of the iPhone's sidebar. Most redraws, such as every picture a scroll asks for, change no note, so thousands are looked through only when one did.
-export function stopsOf(rows: ReturnType<typeof homeOf>['listed'], thumbnails: Model['thumbnails']) {
-	const drawn = MutableRef.get(DRAWN)
+// The notes as the iPhone lists them. Most redraws change no note and no picture, so thousands are looked through only when one did.
+export function phoneRowsOf(rows: ReturnType<typeof homeOf>['listed'], thumbnails: Model['thumbnails']) {
+	const last = MutableRef.get(DRAWN)
 	if (
-		drawn.thumbnails === thumbnails &&
-		drawn.rows.length === rows.length &&
-		Array.every(rows, (row, index) => row === drawn.rows[index])
+		last.thumbnails === thumbnails &&
+		last.rows.length === rows.length &&
+		Array.every(rows, (row, index) => row === last.rows[index])
 	) {
-		return drawn.stops
+		return last.drawn
 	}
-	const next = Array.map(rows, row => stopOf(row, thumbnails))
-	MutableRef.set(DRAWN, {rows, stops: next, thumbnails})
-	return next
+	const drawn = Array.map(rows, row => phoneRowOf(row, thumbnails))
+	MutableRef.set(DRAWN, {drawn, rows, thumbnails})
+	return drawn
 }

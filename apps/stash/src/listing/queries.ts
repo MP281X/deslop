@@ -1,9 +1,9 @@
-import {Array, Effect, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {NoteChangeVersion, NoteId, NoteItem, NotesCursor} from '#notes/contract.ts'
+import {NoteChangeVersion, NoteId, NoteItem, NotesCursor, Tag, TagName, TagSymbol} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
@@ -89,6 +89,11 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				...Array.map(Option.toArray(request.ids), ids => sql`id IN ${sql.in(ids)}`)
 			])}`
 	})
+	const symbolRows = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Schema.Struct({name: TagName, symbol: TagSymbol}),
+		execute: () => sql`SELECT name, symbol FROM ${sql(Tag.table)} WHERE symbol IS NOT NULL`
+	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
 		Result: Schema.Struct({version: Schema.Int}),
@@ -154,6 +159,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		listItems: Effect.flatMap(itemRows(), rows => readable(NoteItem, rows)),
 		matchingIds: (request: {readonly ids: Option.Option<readonly NoteId[]>; readonly query: Option.Option<Query>}) =>
 			Effect.flatMap(matchingRows(request), rows => readable(Schema.Struct({id: NoteId}), rows)),
-		page: (request: typeof PageRequest.Type) => pageFrom(request, 0)
+		page: (request: typeof PageRequest.Type) => pageFrom(request, 0),
+		symbols: Effect.map(symbolRows(), rows => Record.fromIterableWith(rows, row => [row.name, row.symbol]))
 	}
 }
