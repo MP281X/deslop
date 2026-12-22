@@ -148,12 +148,16 @@ export const flightsHttp = layerHttp(
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const userId = (yield* CurrentUser).id
 				const tickets = yield* Schema.decodeUnknownEffect(SharedTickets)(yield* request.json)
-				const receipts = Option.all(
+				const shares = Option.all(
 					yield* Effect.forEach(tickets, sent => flights.shared(userId, sent.id), {concurrency: 1})
 				)
-				if (Option.isNone(receipts)) return HttpServerResponse.empty({status: 404})
+				if (Option.isNone(shares)) return HttpServerResponse.empty({status: 404})
 				const card = sharedCard(
-					Array.zipWith(receipts.value, tickets, (receipt, sent) => ({receipt, texts: sent.texts})),
+					Array.zipWith(shares.value, tickets, (share, sent) => ({
+						cancelled: share.receipt.cancelled,
+						served: share.served,
+						texts: sent.texts
+					})),
 					yield* flights.list,
 					yield* DateTime.now
 				)

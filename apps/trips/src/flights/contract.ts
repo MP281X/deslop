@@ -255,6 +255,7 @@ export class BookingImport extends Schema.Class<BookingImport, {readonly brand: 
 	linked: Schema.Array(FlightDocumentLink),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
+	served: Schema.Array(FlightId),
 	upserted: Schema.Array(Flight.json)
 }) {}
 
@@ -400,7 +401,11 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 			cut: BoardCut,
 			// Every file it brought, new or already there, so undoing another share never takes one of these.
 			linked: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-			receipt: ImportReceipt
+			receipt: ImportReceipt,
+			// The flights the ticket is for, without the ones its travellers left for them.
+			served: Schema.Array(FlightId).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
+			// Taken back by its owner: it protects nothing any more, and what it left for another share goes with that one.
+			undone: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
 		})
 	)
 }) {

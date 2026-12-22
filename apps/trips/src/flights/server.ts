@@ -277,6 +277,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					updated: FlightChanges.of(Array.map(updated, Struct.get('id')))
 				}),
 				replayed: false,
+				served: Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id)),
 				upserted: changed
 			})
 		})
@@ -302,9 +303,23 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const takeBack = Effect.fnUntraced(function* (saved: readonly StoredImport['result'][], ids: readonly ImportId[]) {
 			const taken = Array.map(saved, Struct.get('receipt'))
 			const others = yield* receipts.linkedBy({ids})
-			const attached = pipe(saved, Array.flatMap(Struct.get('attached')), Array.difference(others))
+			// What an earlier undo left because these tickets were on it too goes with them.
+			const claims = [...saved, ...Array.map(yield* receipts.undone(undefined), Struct.get('result'))]
+			const attached = pipe(
+				claims,
+				Array.flatMap(Struct.get('attached')),
+				Array.intersection(Array.flatMap(saved, Struct.get('linked'))),
+				Array.difference(others)
+			)
+			const reached = Array.flatMap(taken, receipt => [...receipt.inserted.ids, ...receipt.unchanged.ids])
 			const present = Array.map(
-				yield* findMany(Array.flatMap(taken, receipt => receipt.inserted.ids)),
+				yield* findMany(
+					pipe(
+						claims,
+						Array.flatMap(share => share.receipt.inserted.ids),
+						Array.intersection(reached)
+					)
+				),
 				Struct.get('id')
 			)
 			const joined = Array.map(yield* receipts.landedOn({flights: present, ids}), Struct.get('id'))

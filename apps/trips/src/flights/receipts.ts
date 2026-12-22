@@ -47,6 +47,7 @@ export const importReceipts = Effect.gen(function* () {
 				SELECT DISTINCT named.value AS id
 				FROM ${sql(StoredImport.table)} AS other, json_tree(other.result, '$.receipt') AS named
 				WHERE NOT ${sql.in('other.id', asked.ids)} AND ${sql.in('named.value', asked.flights)}
+					AND other.result ->> '$.undone' IS NOT 1
 			`
 		}),
 		// The files every share other than these brought, whose links no undo may take.
@@ -56,7 +57,7 @@ export const importReceipts = Effect.gen(function* () {
 			execute: asked => sql`
 				SELECT DISTINCT file.value ->> 'flightId' AS flightId, file.value ->> 'documentId' AS documentId
 				FROM ${sql(StoredImport.table)} AS other, json_each(other.result, '$.linked') AS file
-				WHERE NOT ${sql.in('other.id', asked.ids)}
+				WHERE NOT ${sql.in('other.id', asked.ids)} AND other.result ->> '$.undone' IS NOT 1
 			`
 		}),
 		once<A, E, R>(
@@ -97,7 +98,12 @@ export const importReceipts = Effect.gen(function* () {
 								if (Predicate.isNotUndefined(existing)) return existing
 								if (yield* Deferred.isDone(signal)) return yield* refused
 								const result = yield* commit(ticket)
-								yield* save({fingerprint, id, owner, result})
+								yield* save({
+									fingerprint,
+									id,
+									owner,
+									result: {...Struct.pick(result, ['attached', 'cut', 'linked', 'receipt', 'served']), undone: false}
+								})
 								return result
 							})
 						),
@@ -110,7 +116,9 @@ export const importReceipts = Effect.gen(function* () {
 		saved: (raw: ImportId, owner: UserId) =>
 			Effect.mapBoth(find(ImportId.make(String.toLowerCase(raw))), {
 				onFailure: storageError,
-				onSuccess: Option.flatMap(row => Option.liftPredicate(row.result.receipt, () => row.owner === owner))
+				onSuccess: Option.flatMap(row =>
+					Option.liftPredicate(row.result, saved => row.owner === owner && !saved.undone)
+				)
 			}),
 		// Marks every ticket of the share undone first, which stops a reading that holds its lock, so no later reading or commit of it lands; then hands what they already saved to `revert` under their locks.
 		undo<A>(
@@ -137,7 +145,16 @@ export const importReceipts = Effect.gen(function* () {
 				return Array.map(saved, Struct.get('result'))
 			})
 			const reverted = Effect.mapError(
-				sql.withTransaction(Effect.flatMap(owned, saved => revert(saved, ids))),
+				sql.withTransaction(
+					pipe(
+						owned,
+						Effect.flatMap(saved => revert(saved, ids)),
+						Effect.tap(
+							() =>
+								sql`UPDATE ${sql(StoredImport.table)} SET result = json_set(result, '$.undone', json('true')) WHERE ${sql.in('id', ids)}`
+						)
+					)
+				),
 				storageError
 			)
 			return Effect.mapError(owned, storageError).pipe(
@@ -155,6 +172,12 @@ export const importReceipts = Effect.gen(function* () {
 				),
 				Effect.andThen(Array.reduce(ids, reverted, (inner, id) => lock(id, inner)))
 			)
-		}
+		},
+		// The shares taken back so far.
+		undone: SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({result: StoredImport.fields.result}),
+			execute: () => sql`SELECT result FROM ${sql(StoredImport.table)} WHERE result ->> '$.undone' IS 1`
+		})
 	}
 })

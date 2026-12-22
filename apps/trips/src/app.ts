@@ -230,7 +230,7 @@ const Screen = definition.make({
 								Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
 								Option.all
 							),
-							found => boardingCodes(found, flight)
+							found => boardingCodes(found, flight, Array.fromIterable(HashMap.values(board)))
 						)
 					)
 				),

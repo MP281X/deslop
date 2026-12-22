@@ -32,6 +32,8 @@ final class SharedBooking {
   private let providers: [NSItemProvider]
   private let content: [String]
   private var tickets: QueuedTickets?
+  // Copying the tickets out of the app that shared them, which may take as long as that app likes.
+  private var copying: Task<QueuedTickets, Error>?
   private var undone = false
 
   init(providers: [NSItemProvider], content: [String]) {
@@ -66,14 +68,16 @@ final class SharedBooking {
 
   func read() async {
     do {
-      let queued = try await SharedTicket.queue(providers, content: content)
+      let copy = Task { [providers, content] in try await SharedTicket.queue(providers, content: content) }
+      copying = copy
+      let queued = try await copy.value
       tickets = queued
       if undone { return await takeBack() }
       await land(queued)
     } catch is CancellationError {
       return
     } catch {
-      phase = .failed(error.localizedDescription, again: false)
+      if !undone { phase = .failed(error.localizedDescription, again: false) }
     }
   }
 
@@ -116,9 +120,13 @@ final class SharedBooking {
 
   func takeBack() async {
     undone = true
+    // Still being copied, none has left the phone: it stops here, however long that app takes. Should they have just left, `read` takes them back.
+    guard let tickets else {
+      copying?.cancel()
+      phase = .undone(kept: nil)
+      return
+    }
     phase = .undoing
-    // Still being copied out of the app that shared it: `read` takes it back once it is.
-    guard let tickets else { return }
     do {
       phase = .undone(kept: try await tickets.undo())
     } catch {
@@ -291,6 +299,7 @@ private enum SharedTicket {
         let (data, kind) = try await read(provider, caption: caption)
         bodies.append(try queue.write(data, kind: kind))
       }
+      try Task.checkCancellation()
     } catch {
       for body in bodies { try? FileManager.default.removeItem(at: body) }
       throw error

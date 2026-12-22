@@ -1,4 +1,4 @@
-import {Array, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Equal, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {Flight, Traveller} from '#flights/contract.ts'
 import {ridersOf} from '#flights/shared.ts'
@@ -21,18 +21,17 @@ function names(code: TicketCode, flight: Flight) {
 	return String.isNonEmpty(number) && Array.contains(wordsOf(code.text), number)
 }
 
-// Whose each of a page's codes is: the travellers the page names, in the order it prints them, when it holds a code for each; else nobody's, never a guess.
-function ownersOn(codes: readonly TicketCode[], booked: readonly Traveller[]) {
-	const words = wordsOf(codes[0]?.text ?? '')
-	const named = pipe(
-		booked,
+function nameOf(traveller: Traveller) {
+	return pipe(traveller.name, Option.match({onNone: Array.empty<string>, onSome: wordsOf}), HashSet.fromIterable)
+}
+
+// The travellers a page names, in the order it prints them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
+function namedOn(text: string, people: readonly Traveller[]) {
+	const words = wordsOf(text)
+	return pipe(
+		people,
 		Array.flatMap(traveller => {
-			const name = pipe(
-				traveller.name,
-				Option.match({onNone: Array.empty<string>, onSome: wordsOf}),
-				HashSet.fromIterable
-			)
-			// Its own words side by side, in either order, so two people of one family are never taken for each other.
+			const name = nameOf(traveller)
 			return pipe(
 				words,
 				Array.findFirstIndex((_, index) =>
@@ -48,26 +47,35 @@ function ownersOn(codes: readonly TicketCode[], booked: readonly Traveller[]) {
 				Option.toArray
 			)
 		}),
-		Array.sortWith(Struct.get('at'), Order.Number)
+		Array.sortWith(Struct.get('at'), Order.Number),
+		Array.map(Struct.get('traveller'))
 	)
-	return Array.map(codes, (code, index) => ({
-		code,
-		owner: pipe(
-			Array.get(named, index),
-			Option.filter(() => named.length === codes.length),
-			Option.map(Struct.get('traveller'))
-		)
-	}))
 }
 
-// Each code with its owner, page by page.
-function owned(codes: readonly TicketCode[], travellers: readonly Traveller[]) {
-	return pipe(
-		codes,
-		Array.groupBy(Struct.get('text')),
-		Record.values,
-		Array.flatMap(page => ownersOn(page, travellers))
-	)
+type Owned = {readonly code: TicketCode; readonly owner: Option.Option<Traveller>; readonly sure: boolean}
+
+// Whose each of a page's codes is, when it names as many people as it holds codes; else nobody's, never a guess. `gone` are those who no longer travel on this leg: their codes are nobody's any more, so they never stand in for another's, and a page that also names one of them is not sure.
+function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone: readonly Traveller[]) {
+	const text = codes[0]?.text ?? ''
+	const booked = namedOn(text, here)
+	const everyone = namedOn(text, [...here, ...gone])
+	const sure = booked.length === everyone.length
+	function told(owners: readonly Traveller[], options: {readonly known: boolean}) {
+		return Array.map(
+			codes,
+			(code, index) => ({code, owner: Array.get(owners, index), sure: options.known}) satisfies Owned
+		)
+	}
+	if (everyone.length === codes.length) {
+		return Array.filter(
+			told(everyone, {known: true}),
+			entry => !Option.exists(entry.owner, owner => Array.contains(gone, owner))
+		)
+	}
+	if (booked.length === codes.length) {
+		return Array.some(everyone, traveller => traveller.status === 'cancelled') ? [] : told(booked, {known: sure})
+	}
+	return sure ? told([], {known: true}) : []
 }
 
 // The codes one ticket holds for one leg. A page that prints a train's number belongs to that train; a ticket that tells its trains apart nowhere holds each traveller's one code for the whole trip.
@@ -83,43 +91,66 @@ function legCodes(found: readonly TicketCode[], flight: Flight, served: readonly
 	return found.length <= Number.max(1, seats) ? found : []
 }
 
-// Every traveller's own code for a leg, side by side, in the order they sit. Only what the ticket prints beside a code says whose it is; a code nobody can be told for stands without a name. A count that matches neither the travellers nor one shared code is never guessed at: the ticket itself opens instead.
+// Every traveller's own code for a leg, side by side, in the order they sit. Only what the ticket prints beside a code says whose it is; a code nobody can be told for stands without a name. A count that matches neither the travellers nor one shared code is never guessed at: the ticket itself opens instead. `board` tells who left this leg for another, whose old ticket may still be here.
 export function boardingCodes(
 	tickets: readonly {readonly codes: readonly TicketCode[]; readonly served: readonly Flight[]}[],
-	flight: Flight
+	flight: Flight,
+	board: readonly Flight[]
 ): readonly BoardingCode[] {
 	const booked = ridersOf(flight)
-	const cancelled = HashSet.fromIterable(Array.filter(flight.travellers, traveller => traveller.status === 'cancelled'))
-	// A code whose page names a traveller who cancelled is nobody's any more, so it never stands in for another's.
+	const cancelled = Array.filter(flight.travellers, traveller => traveller.status === 'cancelled')
+	// One person's name may be printed longer on another ticket, which makes nobody a stranger.
+	const here = Array.map(flight.travellers, nameOf)
+	const elsewhere = pipe(
+		board,
+		Array.flatMap(other => ridersOf(other)),
+		Array.filter(traveller => {
+			const name = nameOf(traveller)
+			return !Array.some(here, one => HashSet.isSubset(one, name) || HashSet.isSubset(name, one))
+		})
+	)
+	const gone = Array.dedupeWith([...cancelled, ...elsewhere], (one, other) => Equal.equals(nameOf(one), nameOf(other)))
 	const own = Array.map(tickets, ticket =>
 		pipe(
-			owned(legCodes(ticket.codes, flight, ticket.served, flight.travellers.length), flight.travellers),
-			Array.filter(entry => !Option.exists(entry.owner, owner => HashSet.has(cancelled, owner))),
-			Array.map(Struct.get('code'))
+			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),
+			Array.groupBy(Struct.get('text')),
+			Record.values,
+			Array.flatMap(page => ownedOn(page, booked, gone))
 		)
 	)
+	const all = Array.flatten(own)
 	// Every traveller named beside a code of their own leaves nothing to work out from counts.
-	const named = pipe(
-		own,
-		Array.flatMap(codes => owned(codes, booked)),
-		Array.filter(entry => Option.isSome(entry.owner)),
-		Array.dedupeWith((one, other) => Option.getOrUndefined(one.owner) === Option.getOrUndefined(other.owner))
-	)
+	const named = Array.flatMap(booked, traveller => {
+		const theirs = Array.filter(all, entry => Option.exists(entry.owner, owner => owner === traveller))
+		return pipe(
+			theirs,
+			Array.findFirst(Struct.get('sure')),
+			Option.orElse(() => Option.filter(Array.head(theirs), () => theirs.length === 1)),
+			Option.toArray
+		)
+	})
 	const complete = Array.isReadonlyArrayNonEmpty(named) && named.length === booked.length
-	// Once someone cancelled, one of several codes may still be theirs, and a count cannot tell which.
-	if (!complete && HashSet.size(cancelled) > 0 && Array.flatten(own).length > 1) return []
+	// Once someone left, one of several codes may still be theirs, and a count cannot tell which.
+	if (
+		!complete &&
+		all.length > 1 &&
+		(Array.isReadonlyArrayNonEmpty(cancelled) || !Array.every(all, Struct.get('sure')))
+	) {
+		return []
+	}
 	// One ticket for everyone, else a ticket each, put together.
 	const found = pipe(
 		own,
 		Array.findFirst(codes => Array.isReadonlyArrayNonEmpty(codes) && codes.length === booked.length),
-		Option.orElse(() => Option.liftPredicate(Array.flatten(own), codes => codes.length === booked.length)),
+		Option.orElse(() => Option.liftPredicate(all, codes => codes.length === booked.length)),
 		Option.orElse(() => Array.findFirst(own, codes => codes.length === 1)),
-		Option.getOrElse(Array.empty<TicketCode>)
+		Option.getOrElse(Array.empty<Owned>)
 	)
+	// One code for several travellers covers them all, unless its page says whose it is.
 	if (!complete && found.length === 1 && booked.length !== 1) {
-		return Array.map(found, code => ({src: code.src, traveller: Option.none()}))
+		return Array.map(found, entry => ({src: entry.code.src, traveller: entry.owner}))
 	}
-	const told = complete ? named : owned(found, booked)
+	const told = complete ? named : found
 	const owners = Array.getSomes(Array.map(told, Struct.get('owner')))
 	// The last code goes to the last traveller, and one traveller named twice names nobody.
 	const known = HashSet.fromIterable(owners)

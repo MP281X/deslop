@@ -49,6 +49,10 @@ function code(src: string, text = '') {
 	return {src, text}
 }
 
+function codesOf(tickets: Parameters<typeof boardingCodes>[0], flight: Flight, board: readonly Flight[] = []) {
+	return boardingCodes(tickets, flight, [flight, ...board])
+}
+
 function seats(codes: ReturnType<typeof boardingCodes>) {
 	return Array.map(codes, found => [
 		found.src,
@@ -58,24 +62,24 @@ function seats(codes: ReturnType<typeof boardingCodes>) {
 
 it('gives each of two travellers their own code by the names beside the codes, whatever order they are booked in', () => {
 	const page = 'Scratch Rail FR 9737 Alex Bianchi Posto 7C Sam Rossi Posto 7B'
-	assert.deepStrictEqual(seats(boardingCodes([{codes: [code('a', page), code('b', page)], served: [FIRST]}], FIRST)), [
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', page), code('b', page)], served: [FIRST]}], FIRST)), [
 		['b', '7B'],
 		['a', '7C']
 	])
 	const codes = [code('a', 'FR 9737 BIANCHI ALEX'), code('b', 'FR 9737 ROSSI SAM')]
-	assert.deepStrictEqual(seats(boardingCodes([{codes, served: [FIRST]}], FIRST)), [
+	assert.deepStrictEqual(seats(codesOf([{codes, served: [FIRST]}], FIRST)), [
 		['b', '7B'],
 		['a', '7C']
 	])
 })
 
 it('names nobody on codes a ticket prints without a name, and gives the last code to the last traveller', () => {
-	assert.deepStrictEqual(seats(boardingCodes([{codes: [code('a'), code('b')], served: [FIRST]}], FIRST)), [
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a'), code('b')], served: [FIRST]}], FIRST)), [
 		['a', 'everyone'],
 		['b', 'everyone']
 	])
 	assert.deepStrictEqual(
-		seats(boardingCodes([{codes: [code('a', 'Alex Bianchi'), code('b', 'page 2')], served: [FIRST]}], FIRST)),
+		seats(codesOf([{codes: [code('a', 'Alex Bianchi'), code('b', 'page 2')], served: [FIRST]}], FIRST)),
 		[
 			['b', '7B'],
 			['a', '7C']
@@ -86,7 +90,7 @@ it('names nobody on codes a ticket prints without a name, and gives the last cod
 it('tells two of one family apart by their whole names', () => {
 	const family = train('1', '9737', [seated('Sam Rossi', '7B'), seated('Alex Rossi', '7C')])
 	const codes = [code('a', 'Alex Rossi'), code('b', 'Sam Rossi')]
-	assert.deepStrictEqual(seats(boardingCodes([{codes, served: [family]}], family)), [
+	assert.deepStrictEqual(seats(codesOf([{codes, served: [family]}], family)), [
 		['b', '7B'],
 		['a', '7C']
 	])
@@ -104,11 +108,11 @@ it('splits one ticket for two trains by the number each page prints', () => {
 			served: [FIRST, SECOND]
 		}
 	]
-	assert.deepStrictEqual(seats(boardingCodes(tickets, FIRST)), [
+	assert.deepStrictEqual(seats(codesOf(tickets, FIRST)), [
 		['a', '7B'],
 		['b', '7C']
 	])
-	assert.deepStrictEqual(seats(boardingCodes(tickets, SECOND)), [
+	assert.deepStrictEqual(seats(codesOf(tickets, SECOND)), [
 		['c', '7B'],
 		['d', '7C']
 	])
@@ -116,15 +120,14 @@ it('splits one ticket for two trains by the number each page prints', () => {
 
 it('shows each traveller’s one through code on every train, and one shared code for everyone', () => {
 	assert.deepStrictEqual(
-		seats(
-			boardingCodes([{codes: [code('a', 'Sam Rossi'), code('b', 'Alex Bianchi')], served: [FIRST, SECOND]}], SECOND)
-		),
+		seats(codesOf([{codes: [code('a', 'Sam Rossi'), code('b', 'Alex Bianchi')], served: [FIRST, SECOND]}], SECOND)),
 		[
 			['a', '7B'],
 			['b', '7C']
 		]
 	)
-	assert.deepStrictEqual(seats(boardingCodes([{codes: [code('a')], served: [FIRST]}], FIRST)), [['a', 'everyone']])
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a')], served: [FIRST]}], FIRST)), [['a', 'everyone']])
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', 'Sam Rossi')], served: [FIRST]}], FIRST)), [['a', '7B']])
 })
 
 it('puts one ticket each together, and leaves out a traveller who cancelled', () => {
@@ -132,12 +135,12 @@ it('puts one ticket each together, and leaves out a traveller who cancelled', ()
 		{codes: [code('a', 'Sam Rossi')], served: [FIRST]},
 		{codes: [code('b', 'Alex Bianchi')], served: [FIRST]}
 	]
-	assert.deepStrictEqual(seats(boardingCodes(each, FIRST)), [
+	assert.deepStrictEqual(seats(codesOf(each, FIRST)), [
 		['a', '7B'],
 		['b', '7C']
 	])
 	const alone = train('1', '9737', [seated('Sam Rossi', '7B', 'cancelled'), ALEX])
-	assert.deepStrictEqual(seats(boardingCodes([{codes: [code('b')], served: [alone]}], alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('b')], served: [alone]}], alone)), [['b', '7C']])
 })
 
 it('never shows the code of a traveller who cancelled as another’s', () => {
@@ -146,26 +149,48 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 		{codes: [code('a', 'Sam Rossi')], served: [alone]},
 		{codes: [code('b', 'Alex Bianchi')], served: [alone]}
 	]
-	assert.deepStrictEqual(seats(boardingCodes(each, alone)), [['b', '7C']])
-	assert.deepStrictEqual(boardingCodes(Array.take(each, 1), alone), [])
+	assert.deepStrictEqual(seats(codesOf(each, alone)), [['b', '7C']])
+	assert.deepStrictEqual(codesOf(Array.take(each, 1), alone), [])
 	const through = [{codes: [code('a', 'Sam Rossi'), code('b', 'Alex Bianchi')], served: [alone, SECOND]}]
-	assert.deepStrictEqual(seats(boardingCodes(through, alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf(through, alone)), [['b', '7C']])
 	const blank = [
 		{codes: [code('a')], served: [alone]},
 		{codes: [code('b')], served: [alone]}
 	]
-	assert.deepStrictEqual(boardingCodes(blank, alone), [])
+	assert.deepStrictEqual(codesOf(blank, alone), [])
 	// One page without a name beside Alex's own: only the named one is sure, whichever was shared first.
 	const half = [
 		{codes: [code('a')], served: [alone]},
 		{codes: [code('b', 'Alex Bianchi')], served: [alone]}
 	]
-	assert.deepStrictEqual(seats(boardingCodes(half, alone)), [['b', '7C']])
-	assert.deepStrictEqual(seats(boardingCodes(Array.reverse(half), alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf(half, alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf(Array.reverse(half), alone)), [['b', '7C']])
+	// A page naming them both beside one code says nothing, so it never wins over Alex's own.
+	const pair = [
+		{codes: [code('a', 'Sam Rossi Alex Bianchi')], served: [alone]},
+		{codes: [code('b', 'Alex Bianchi')], served: [alone]}
+	]
+	assert.deepStrictEqual(seats(codesOf(pair, alone)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf(Array.reverse(pair), alone)), [['b', '7C']])
+	assert.deepStrictEqual(codesOf(Array.take(pair, 1), alone), [])
+})
+
+it('never shows the old code of a traveller who moved to another train as another’s', () => {
+	const left = train('1', '9737', [ALEX])
+	const board = [train('2', '3522', [SAM])]
+	const old = {codes: [code('a', 'Sam Rossi')], served: [left]}
+	const hers = {codes: [code('b', 'Alex Bianchi')], served: [left]}
+	const both = {codes: [code('c', 'Sam Rossi Alex Bianchi')], served: [left]}
+	assert.deepStrictEqual(codesOf([old], left, board), [])
+	assert.deepStrictEqual(seats(codesOf([old, hers], left, board)), [['b', '7C']])
+	assert.deepStrictEqual(seats(codesOf([both, hers], left, board)), [['b', '7C']])
+	assert.deepStrictEqual(codesOf([both, {...both, codes: [code('d', 'Alex Bianchi Sam Rossi')]}], left, board), [])
+	// Sam may only have paid for it, so alone it is still Alex's.
+	assert.deepStrictEqual(seats(codesOf([both], left, board)), [['c', '7C']])
 })
 
 it('never guesses when the codes match neither the travellers nor the trains', () => {
 	const codes = [code('a'), code('b'), code('c'), code('d')]
-	assert.deepStrictEqual(boardingCodes([{codes, served: [FIRST, SECOND]}], FIRST), [])
-	assert.deepStrictEqual(boardingCodes([{codes: Array.take(codes, 3), served: [FIRST]}], FIRST), [])
+	assert.deepStrictEqual(codesOf([{codes, served: [FIRST, SECOND]}], FIRST), [])
+	assert.deepStrictEqual(codesOf([{codes: Array.take(codes, 3), served: [FIRST]}], FIRST), [])
 })

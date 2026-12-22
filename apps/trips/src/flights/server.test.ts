@@ -922,7 +922,7 @@ function pdfTicket(name: string) {
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'undo leaves what another share landed on, takes tickets shared together back whole and takes off a file it only added',
+		'undo leaves what another share landed on, goes whole with the last of them and takes off a file it only added',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
 			const first = ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c11')
@@ -935,9 +935,11 @@ it.layer(flightsLayer)(test =>
 			// The first share added the flight, but the second one is on it too.
 			assert.deepStrictEqual(yield* flights.undo(USER, [first]), UndoneShare.make({kept: 1, removed: 0}))
 			assert.strictEqual((yield* flights.list).length, 1)
-			// The second only added its file, so only that comes off.
-			assert.deepStrictEqual(yield* flights.undo(USER, [second]), UndoneShare.make({kept: 0, removed: 0}))
-			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [1, 1])
+			// With the second gone too nobody shared it any more, so it goes whole, whichever is undone first.
+			assert.deepStrictEqual(yield* flights.undo(USER, [second]), UndoneShare.make({kept: 0, removed: 1}))
+			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [0, 0])
+			// On a flight nobody's undo reaches, a share takes off only the file it brought.
+			yield* flights.save(USER, pdfTicket('zero'), Option.none())
 			// A file two shares brought stays for the other one.
 			const [third, fourth] = [
 				ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c13'),
@@ -947,11 +949,8 @@ it.layer(flightsLayer)(test =>
 			yield* flights.save(USER, pdfTicket('three'), sentAs(fourth))
 			yield* flights.undo(USER, [third])
 			assert.strictEqual(yield* files, 2)
-			assert.deepStrictEqual(
-				yield* flights.undo(USER, [second, first, third, fourth]),
-				UndoneShare.make({kept: 0, removed: 1})
-			)
-			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [0, 0])
+			yield* flights.undo(USER, [fourth])
+			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [1, 1])
 		})
 	)
 )

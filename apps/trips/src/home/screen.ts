@@ -18,7 +18,7 @@ import {countOf, inZone, noneOf, spanOf} from '@deslop/components/format'
 import {State} from '@deslop/components/tokens'
 
 import {FlightId, ImportId} from '#flights/contract.ts'
-import type {DocumentId, FlightList, ImportReceipt} from '#flights/contract.ts'
+import type {DocumentId, FlightList, ImportReceipt, StoredImport} from '#flights/contract.ts'
 import {PLACE_WORDS, cityOf, daysBetween, travellersLine} from '#flights/shared.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay, TripDocument} from '#itinerary/screen.ts'
@@ -462,9 +462,10 @@ export function tripCard(
 	}
 }
 
-// The trip a share landed in, as the sheet shows it in the tickets' place: the first day each ticket touched, their own trains alone, each with its codes.
+// The trip a share landed in, as the sheet shows it in the tickets' place: the first day each ticket is for, their own trains alone, each with its codes.
 export function sharedCard(
-	shares: readonly {readonly receipt: ImportReceipt; readonly texts: readonly string[]}[],
+	shares: readonly (Pick<StoredImport['result'], 'served'> &
+		Pick<ImportReceipt, 'cancelled'> & {readonly texts: readonly string[]})[],
 	flights: FlightList,
 	now: DateTime.Utc
 ) {
@@ -474,24 +475,19 @@ export function sharedCard(
 	}
 	// Every code is told by its place among all the tickets' codes, in the order they were sent.
 	const [, tickets] = Array.mapAccum(shares, 0, (before, share) => {
-		const touched = HashSet.fromIterable([
-			...share.receipt.inserted.ids,
-			...share.receipt.updated.ids,
-			...share.receipt.unchanged.ids,
-			...share.receipt.cancelled
-		])
+		const served = HashSet.fromIterable(share.served)
 		return [
 			before + share.texts.length,
 			{
 				codes: Array.map(share.texts, (text, index) => ({src: `${before + index}`, text})),
-				// A ticket moved to another day also touches the one it left, so the day it is good for comes first.
+				// A ticket that cancels one train and books another shows the day it is good for.
 				day: pipe(
-					touched,
-					HashSet.difference(HashSet.fromIterable(share.receipt.cancelled)),
+					served,
+					HashSet.difference(HashSet.fromIterable(share.cancelled)),
 					dayOf,
-					Option.orElse(() => dayOf(touched))
+					Option.orElse(() => dayOf(served))
 				),
-				served: Array.filter(flights, flight => HashSet.has(touched, flight.id))
+				served: Array.filter(flights, flight => HashSet.has(served, flight.id))
 			}
 		]
 	})
@@ -503,7 +499,8 @@ export function sharedCard(
 				flight.id,
 				boardingCodes(
 					Array.filter(tickets, ticket => Array.contains(ticket.served, flight)),
-					flight
+					flight,
+					flights
 				)
 			)
 		),
