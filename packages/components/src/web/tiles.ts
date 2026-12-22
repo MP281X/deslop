@@ -204,6 +204,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const drawn = observeByFrame(settle)
 		drawn.observe(node, {childList: true, subtree: true})
 		const resized = new ResizeObserver(() => {
+			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
+			if (node.clientWidth === 0) return
 			const columns = columnsOf(node)
 			if (columns === MutableRef.getAndSet(drawnAt, {columns, width: node.clientWidth}).columns) return
 			Queue.offerUnsafe(out, columns)
