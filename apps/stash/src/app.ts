@@ -15,6 +15,7 @@ import {
 	openSettled,
 	undoAnswered,
 	undoDelete,
+	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
@@ -129,37 +130,37 @@ function restore(undone: {readonly attempt: number; readonly row: NoteItem}) {
 
 // Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
 function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
-	return Option.match(
-		deleteRow($.model.deletions, {id, open: shownArticle($.model), rows: listedNotes($.model, now)}),
-		{
-			onNone: () => $.model,
-			onSome: gone => {
-				const next = {
-					...$.model,
-					// A save sent before this answers nothing about it.
-					capturing: Option.none<NoteId>(),
-					deletions: gone.deletions,
-					// A read again of it answers nothing any more.
-					waiting: Array.filter($.model.waiting, found => found.id !== id)
-				}
-				const send = Command.map(Delete.make({id, undo: false}), failure =>
-					Message.Deleted({attempt: gone.attempt, failure})
-				)
-				return Option.match(gone.opens, {
-					onNone: () => $.set(showing($.model, next)).run(send),
-					onSome: instead => {
-						const moved = showInstead(
-							$,
-							{...next, emptied: Option.filter(articleOf($.model.route), () => Option.isNone(instead))},
-							Option.map(instead, Struct.get('id'))
-						)
-						// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
-						return moved.evolve({deletions: {...gone.deletions, settling: shownArticle(moved.model)}}).run(send)
-					}
-				})
+	const listed = listedNotes($.model, now)
+	// An open note the list leaves out, such as one opened by its address, is deleted among all of them.
+	const rows = Array.some(listed, note => note.id === id) ? listed : shownNotes($.model)
+	return Option.match(deleteRow($.model.deletions, {id, open: shownArticle($.model), rows}), {
+		onNone: () => $.model,
+		onSome: gone => {
+			const next = {
+				...$.model,
+				// A save sent before this answers nothing about it.
+				capturing: Option.none<NoteId>(),
+				deletions: gone.deletions,
+				// A read again of it answers nothing any more.
+				waiting: Array.filter($.model.waiting, found => found.id !== id)
 			}
+			const send = Command.map(Delete.make({id, undo: false}), failure =>
+				Message.Deleted({attempt: gone.attempt, failure})
+			)
+			return Option.match(gone.opens, {
+				onNone: () => $.set(showing($.model, next)).run(send),
+				onSome: instead => {
+					const moved = showInstead(
+						$,
+						{...next, emptied: Option.filter(articleOf($.model.route), () => Option.isNone(instead))},
+						Option.map(instead, Struct.get('id'))
+					)
+					// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
+					return moved.evolve({deletions: {...gone.deletions, settling: shownArticle(moved.model)}}).run(send)
+				}
+			})
 		}
-	)
+	})
 }
 
 // The route without its search's `q`, the only part typing changes.
@@ -419,7 +420,7 @@ const Screen = Component.define({
 				)
 			),
 			...Option.toArray(
-				Option.map($.model.deletions.offered, attempt =>
+				Option.map(undoEnds($.model.deletions), attempt =>
 					Subscription.make('undo', attempt, offered =>
 						Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), Message.UndoExpired({attempt: offered})))
 					)

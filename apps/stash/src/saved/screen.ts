@@ -17,6 +17,7 @@ import {
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
+import {Command, Router} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
 import {inZone} from '@deslop/components/format'
@@ -30,6 +31,7 @@ import {Action, StashRoute, articleOf, navigation, parentOf, queryParam, tagOf} 
 import {
 	Message,
 	availablePicture,
+	changeSearch,
 	paneOf,
 	rereadingNotes,
 	searchMatches,
@@ -71,17 +73,27 @@ function searchFound(model: Model) {
 	return AsyncResult.value(searchMatches(model))
 }
 
-// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
-export function shownArticle(model: Model) {
-	const matches = searchFound(model)
-	// The rail's tag, while no search runs and a note still carries it, so a tag nothing holds never hides the list.
+// The notes the search, else the rail's tag, leaves in the list: a tag counts while no search runs and a note still carries it, so a tag nothing holds never hides the list.
+function narrowedNotes(model: Model) {
 	const chosen = tagRail(shownNotes(model), {query: model.search.text, tag: tagOf(model.route)}).chosen
-	const listed = Option.getOrElse(matches, () =>
+	return Option.getOrElse(searchFound(model), () =>
 		Option.match(chosen, {onNone: () => shownNotes(model), onSome: tag => taggedNotes(shownNotes(model), tag)})
 	)
+}
+
+// The search and tag an opened note keeps: those that list it, and none for a note they leave out, so the list beside it always has it.
+function narrowingFor(model: Model, id: NoteId) {
+	return Array.some(narrowedNotes(model), note => note.id === id)
+		? {q: queryParam(model.search.text), tag: tagOf(model.route)}
+		: {q: Option.none(), tag: Option.none()}
+}
+
+// The note the detail shows: the one chosen, else on the home the one opened last while the list still holds it, else the newest ready one, the list's first that opens, so the open Duo's second screen and the wide web's detail are the row the list selects. A search narrows it to what it found: no match leaves no detail, as the list says. The rail's tag narrows only the note the home opens on; a note opened by name always shows.
+export function shownArticle(model: Model) {
+	const listed = narrowedNotes(model)
 	return pipe(
 		articleOf(model.route),
-		Option.filter(id => Option.isNone(matches) || Array.some(listed, note => note.id === id)),
+		Option.filter(id => Option.isNone(searchFound(model)) || Array.some(listed, note => note.id === id)),
 		Option.orElse(() =>
 			StashRoute.isAnyOf(['Home'])(model.route)
 				? pipe(
@@ -258,11 +270,29 @@ export function showing(model: Model, next: Model) {
 export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
 	const shown = {...next, lastOpen: id, viewing: Option.none<string>()}
 	const reopens = Option.exists($.model.emptied, emptied => Option.contains(id, emptied))
-	if (!isDetail($.model.route) && !reopens) return $.set(showing($.model, shown))
+	if (!isDetail($.model.route) && !reopens) {
+		if (
+			!StashRoute.isAnyOf(['Home'])($.model.route) ||
+			!Option.exists(id, found => !Array.some(narrowedNotes(shown), note => note.id === found))
+		) {
+			return $.set(showing($.model, shown))
+		}
+		// Another tag or a search chosen since leaves the note out, so the list widens to show it again.
+		const wide = {...changeSearch(shown, ''), route: StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})}
+		return $.set(showing($.model, wide)).run(
+			Command.asNoop(
+				Router.patchSearch(
+					StashRoute,
+					$.model.route,
+					{q: undefined, tag: undefined},
+					{history: 'replace', scroll: false}
+				)
+			)
+		)
+	}
 	const route = Option.match(id, {
 		onNone: () => parentOf($.model.route),
-		onSome: found =>
-			StashRoute.Article({params: {id: found}, search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
+		onSome: found => StashRoute.Article({params: {id: found}, search: narrowingFor(next, found)})
 	})
 	return $.set(showing($.model, {...shown, route})).run(
 		navigation.issue(Option.isSome(id) ? 'select' : 'back', $.model.route, route)
@@ -271,10 +301,7 @@ export function showInstead($: Component.Step<Model, Message, never>, next: Mode
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {
 	if (Option.contains(articleOf($.model.route), id)) return $.set($.model)
-	const route = StashRoute.Article({
-		params: {id},
-		search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}
-	})
+	const route = StashRoute.Article({params: {id}, search: narrowingFor($.model, id)})
 	return $.run(navigation.issue('select', $.model.route, route))
 }
 

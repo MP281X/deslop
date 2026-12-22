@@ -177,6 +177,17 @@ export function offeredUndo<Row extends DeletedRow>(state: Deletions<Row>) {
 	return Option.flatMap(state.offered, attempt => find(state, attempt))
 }
 
+// The delete whose time runs out next, `UNDO_SHOWN` after it is named here: the one on offer, else the latest still hidden, so a row the list has all along, such as one saved again, never stays hidden for good.
+export function undoEnds(state: Deletions<DeletedRow>) {
+	return Option.orElse(state.offered, () =>
+		pipe(
+			state.items,
+			Array.findLast(item => isAway(item) && !item.over),
+			Option.map(Struct.get('attempt'))
+		)
+	)
+}
+
 // Whether a delete or an Undo still waits for the server, which a sign-out must too.
 export function isDeleting(state: Deletions<DeletedRow>) {
 	return Array.some(state.items, item => item.stage === 'restoring' || (item.stage === 'deleting' && !item.missing))

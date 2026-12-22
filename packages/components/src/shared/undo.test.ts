@@ -14,6 +14,7 @@ import {
 	shownRows,
 	undoAnswered,
 	undoDelete,
+	undoEnds,
 	undoExpired
 } from './undo.ts'
 import type {Deletions} from './undo.ts'
@@ -216,4 +217,20 @@ it('expires only the delete whose offer ran out', () => {
 	const second = deleted(left.deletions, 'c', {listed: shownRows(left.deletions, LISTED)})
 	assert.deepStrictEqual(undoExpired(second.deletions, left.attempt).offered, Option.some(second.attempt))
 	assert.deepStrictEqual(undoExpired(second.deletions, second.attempt).offered, Option.none())
+})
+
+it('ends every hidden row, also one whose offer a later delete took and the list never let go', () => {
+	const first = deleted(none, 'a', {})
+	const answered = deleteAnswered(first.deletions, {attempt: first.attempt, failure: Option.none()}).deletions
+	const second = deleted(answered, 'b', {listed: shownRows(answered, LISTED)}).deletions
+	assert.deepStrictEqual(undoEnds(second), Option.some(2))
+	const undone = undoAnswered(Option.getOrThrow(undoDelete(second)).deletions, {
+		attempt: 2,
+		failure: Option.none(),
+		listed: LISTED
+	}).deletions
+	const read = rowsRead(undone, LISTED)
+	assert.deepStrictEqual([ids(shownRows(read, LISTED)), undoEnds(read)], [['b', 'c'], Option.some(1)])
+	const ended = undoExpired(read, 1)
+	assert.deepStrictEqual([ids(shownRows(ended, LISTED)), undoEnds(ended)], [['a', 'b', 'c'], Option.none()])
 })

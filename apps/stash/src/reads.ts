@@ -31,16 +31,12 @@ import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {NoteId, NotesError, NotesRpcs, NoteItem, TagName} from '#notes/contract.ts'
 import type {ListVersion} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
-
-// Deletes out at once: more than a person can ask for in the seconds one waits for its answer.
-const MAX_DELETES = 1000
 
 // How many notes open offline: with the articles kept beside them, their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
@@ -232,12 +228,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 	)
 
-	// Every write of a delete holds one permit while it is out, and a save takes them all first: whatever was deleted before it is gone once the server reads it, so a link saved again brings its note back there.
-	const deletes = yield* Semaphore.make(MAX_DELETES)
+	// Deletes and Undos go one at a time, in the order asked: sent together, the server may run a later one first, such as while it asks who the caller is. A save only waits for its turn: whatever was deleted before it is gone once the server reads it, so a link saved again brings its note back there, and a slow save holds up nothing.
+	const turns = yield* Semaphore.make(1)
 
 	return {
 		account: shell.account,
-		afterDeletes: Semaphore.withPermits(deletes, MAX_DELETES, Effect.void),
 		article: Atom.family((id: NoteId) => saved.read(articleAtoms(id), SavedStash.body(id))),
 		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
 			const context = yield* shell.writeContext(Client.runtime)
@@ -253,8 +248,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
 				Effect.provideContext(context),
-				writeOutcome,
-				Semaphore.withPermit(deletes)
+				writeOutcome
 			)
 		}),
 		restore: Effect.fnUntraced(function* (id: NoteId) {
@@ -277,7 +271,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			const events = Stream.unwrap(Effect.map(Client, call => call('notes.search', {query})))
 			const found = foldDeltas(events, matches)
 			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, found, reconnectOnDrop))
-		})
+		}),
+		turns
 	}
 })
 
@@ -379,23 +374,24 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 			use => request =>
 				Action.match(request.action, {
 					Capture: input =>
-						Effect.andThen(
-							use.reads.afterDeletes,
-							DroppedItem.match(input.input, {
-								Link: link => use.reads.capture(input.id, link.text),
-								Photo: photo =>
-									Option.match(use.device.savePhoto, {
-										onNone: () =>
-											Effect.fail(NotesError.make({message: 'Drop a photo on Stash’s page.', reason: Option.none()})),
-										onSome: save => save(input.id, photo.jpeg)
-									})
-							})
-						),
+						DroppedItem.match(input.input, {
+							Link: link => use.reads.capture(input.id, link.text),
+							Photo: photo =>
+								Option.match(use.device.savePhoto, {
+									onNone: () =>
+										Effect.fail(NotesError.make({message: 'Drop a photo on Stash’s page.', reason: Option.none()})),
+									onSome: save => save(input.id, photo.jpeg)
+								})
+						}),
 					Discard: input => use.device.discardShare(input.id),
 					OpenLink: input => use.device.openLink(input.url),
 					Retry: input => use.reads.retry(input.id)
 				}).pipe(
 					confirmed('1 minute'),
+					sent =>
+						Action.isAnyOf(['Capture'])(request.action)
+							? Effect.andThen(Semaphore.withPermit(use.reads.turns, Effect.void), sent)
+							: sent,
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
 						onSuccess: answer => ({
@@ -414,7 +410,7 @@ export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: un
 	text: Schema.String
 }) {}
 
-// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything. An Undo waits for its note's delete to end: sent together, the server may run it first, such as while it asks who the caller is.
+// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
 export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 	args: {id: NoteId, undo: Schema.Boolean},
 	success: Schema.Option(WriteFailure)
@@ -422,7 +418,6 @@ export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* StashReads
-			const inTurn = yield* keyedLock<NoteId>()
 			return (request: {readonly id: NoteId; readonly undo: boolean}) =>
 				pipe(
 					request.undo
@@ -432,7 +427,7 @@ export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 						: reads.remove(request.id),
 					// Well within the time the server keeps the note, so an Undo that waited for its delete still finds it.
 					confirmed('15 seconds'),
-					sent => inTurn(request.id, sent),
+					Semaphore.withPermit(reads.turns),
 					Effect.matchCause({
 						onFailure: cause =>
 							Option.some(
