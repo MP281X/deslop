@@ -176,6 +176,8 @@ public struct SidebarPage<Content: View>: View {
             .environment(\.pagePose, pose)
             .undoBar(undo, inks: inks, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
+            // Rows fade out under the bar rather than end at a line.
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbar {
               along(pose)
               profile(pose.window)
