@@ -1,60 +1,46 @@
-import {Function, Option, Predicate} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {sectionsOf, splitPane} from '@deslop/components/native/split'
+import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {chapterList, chapterListPlaceholder, placeOf} from '#library/iphone.ts'
-import {CHAPTERS, FILTERS} from '#library/screen.ts'
+import {chapterGrid, seriesItems} from '#library/iphone.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// One list in every pose. The reader pushes over it so the system edge swipe can return to it.
+// One grid in every pose, under the sidebar that chooses the series. The reader pushes over both, so the system's edge swipe returns to them.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
-			// Until the chapters are read there is nothing to list.
-			const waited = screen.waiting ? LOADING : READY
-			const read = Option.getOrElse(screen.failure, () => waited)
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
-			const pane = splitPane<never>(h, system, {
+			const shelf = sidebarPage<never>(h, system, {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
-				detail: {content: Function.constUndefined, read: READY, title: ''},
-				list: {
-					content: () => chapterList(screen, theme),
-					notice: screen.notice,
-					place: placeOf(screen, `chapters:${screen.section}`),
-					read,
-					subtitle: screen.headLine,
-					title: CHAPTERS.label,
-					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
-					waiting: () => chapterListPlaceholder(theme)
-				},
-				presentation: Predicate.isUndefined(page) ? presentation : undefined,
-				retry: screen.retry,
-				sections: sectionsOf(FILTERS, {choose: screen.choose, selected: screen.section}),
-				single: true
+				items: seriesItems(screen),
+				main: () => chapterGrid(screen, theme),
+				open: screen.chooseSeries,
+				over: Predicate.isUndefined(page) ? presentation : undefined,
+				selected: screen.section,
+				theme
 			})
-			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
+			// The stack is there to push a chapter. Without one it would hold the grid alone, and a cold launch on a folded Duo would draw nothing until a resize.
 			const stack = Predicate.isUndefined(page)
-				? pane
+				? shelf
 				: system
 						.Host<never>()
 						.key('host')
@@ -67,7 +53,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 									// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
 									.prop('path', [page.id])
 									.children(
-										pane,
+										shelf,
 										system
 											.Slot<never>()
 											.key('chapter')

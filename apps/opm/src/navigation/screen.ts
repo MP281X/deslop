@@ -250,6 +250,12 @@ export function chapterParts(p: Parts, model: Model) {
 			})
 		),
 		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
+		// The Duo's sidebar opens one series, or both.
+		chooseSeries: p.part(
+			chooseRow<Message>({
+				open: id => Option.map(Schema.decodeUnknownOption(SectionId)(id), series => Message.Chosen({id: series}))
+			})
+		),
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,

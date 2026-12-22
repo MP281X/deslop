@@ -56,14 +56,15 @@ export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: Ha
 
 // What the chapters' pane and reader say, as the web says them.
 export const NO_CHAPTERS = noneYetOf('chapters')
+export const LOADING_CHAPTERS = readingOf('chapters')
 // What the search field says it finds, in the web command bar.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
 	return readingOf(chapterTitle(number))
 }
 
-// The series as a glyph where a cover is missing or failed: a scroll for the manga and an eye for the webcomic.
-export const SERIES_GLYPHS = {manga: 'scroll', webcomic: 'eye'} as const
+// The series as a glyph, where a cover is missing or failed: a bound book for the manga and a scroll for the webcomic, which reads down one long strip.
+export const SERIES_GLYPHS = {manga: 'book.closed.fill', webcomic: 'scroll'} as const
 
 // What the list shows: both series together, OPM's home, or one series alone.
 export type SectionId = typeof SectionId.Type
@@ -72,7 +73,7 @@ export const SectionId = Schema.Literals(['chapters', ...Series.literals])
 export const SECTIONS = sections([{id: 'chapters', key: 'c', label: 'Chapters', symbol: 'book.closed.fill'}])
 export const CHAPTERS = SECTIONS[0]
 
-// The same series choices drive the iPhone tabs and the web list's inline filter.
+// The same series choices drive the Duo's sidebar and the web list's inline filter.
 export const FILTERS = sections([
 	{...CHAPTERS, label: 'All'},
 	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
@@ -290,6 +291,16 @@ export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
 	const shelf: Shelf = shelve(rows, searched)
 	cachedShelves.set(rows, {query: searched, shelf})
 	return shelf
+}
+
+// A shelf as one run of covers, in the order it lists them.
+export function gridOf(shelf: Shelf) {
+	return [...Option.toArray(shelf.pinned), ...shelf.fresh, ...shelf.earlier]
+}
+
+// How many of a series' chapters are new.
+export function newIn(rows: readonly ChapterRow[]) {
+	return Array.countBy(rows, Struct.get('fresh'))
 }
 
 export function newCount(count: number) {
