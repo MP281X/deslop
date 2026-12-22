@@ -4,7 +4,17 @@ import {Array, DateTime, HashMap, Option, Struct, Tuple, pipe} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
-import {indexLibrary, libraryRows, matchingChapters, resumeOf, rowMeta, sectionRows, shelfOf} from '#library/screen.ts'
+import {
+	gridOf,
+	indexLibrary,
+	libraryRows,
+	matchingChapters,
+	newIn,
+	resumeOf,
+	rowMeta,
+	sectionRows,
+	shelfOf
+} from '#library/screen.ts'
 
 const DAY = 86_400_000
 
@@ -184,6 +194,10 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.deepStrictEqual(idsOf(shelf.fresh), ['manga:245', 'webcomic:160'])
 	assert.deepStrictEqual(idsOf(shelf.earlier), ['webcomic:159', 'manga:243'])
 	assert.deepStrictEqual(shelf.found, Option.none())
+	assert.deepStrictEqual(idsOf(gridOf(shelf)), ['manga:244', 'manga:245', 'webcomic:160', 'webcomic:159', 'manga:243'])
+	// Each series counts its own new chapters, and none before one of its chapters is finished.
+	assert.strictEqual(newIn(shelves.manga), 1)
+	assert.strictEqual(newIn(shelvesOf([]).manga), 0)
 	// Nothing part read in a series pins nothing: what is new leads.
 	const webcomic = shelfOf(shelves, 'webcomic', '')
 	assert.deepStrictEqual(webcomic.pinned, Option.none())
