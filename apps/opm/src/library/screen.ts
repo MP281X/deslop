@@ -79,7 +79,7 @@ export const CHAPTERS = SECTIONS[0]
 export const FILTERS = sections([
 	{...CHAPTERS, label: 'All'},
 	{id: 'manga', key: 'm', label: SERIES_NAMES.manga, symbol: SERIES_GLYPHS.manga},
-	{id: 'webcomic', key: 'w', label: 'Web', symbol: SERIES_GLYPHS.webcomic}
+	{id: 'webcomic', key: 'w', label: SERIES_NAMES.webcomic, symbol: SERIES_GLYPHS.webcomic}
 ] as const satisfies readonly Section<SectionId>[])
 
 function neighbours(items: readonly ChapterEntry[]) {
