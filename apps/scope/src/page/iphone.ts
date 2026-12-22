@@ -173,14 +173,12 @@ export function pageList(screen: ScopeScreen, theme: Theme, layout: {readonly be
 										.children(
 											screen.slideBar(
 												MirrorChart<never>({
-													down: [],
 													label: `${screen.page.lead.title}, slowest runs over the last ${screen.range}`,
 													marked: Option.getOrUndefined(chart.marked),
 													...boardAxis(
 														{first: chart.first, moments: Array.makeBy(SLOTS, Function.identity), slot: chart.slot},
 														screen.range
 													),
-													unit: 'duration',
 													up: latencyBars(chart.latency, {
 														failed: palette[chart.tone === 'warning' ? 'warning' : 'error'],
 														quiet: palette.ink3
