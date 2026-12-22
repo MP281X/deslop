@@ -1,6 +1,6 @@
 import type {Native} from '@effect/ui-native'
 
-import {Function, Number, String, Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Function, String, Array, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {PlatformColor} from 'react-native'
 
@@ -13,26 +13,13 @@ import type {Theme} from './theme.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-import {State, iphonePalettes, type Scheme, type MeterTone} from '#src/shared/tokens.ts'
+import {State, iphonePalettes, type Scheme} from '#src/shared/tokens.ts'
 import type {Verdict} from '#src/shared/verdict.ts'
 
 const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
 
-export const CHART_HEIGHT = 110
-
 // The gap between a row's mark and its text, as Settings draws it.
 export const MARK_GAP = 12
-
-// A row the open Duo can show beside its list before any tap. Selecting a row already selected changes nothing, so while it is only `shown`, `press` (bound to `globalEvent`) takes a tap on it as the choice: it then holds across a fold, as any other row's does. The row keeps one identity whether shown or chosen, so the tap keeps VoiceOver's focus and the selection on it.
-export function shownRow<M>(
-	ui: SwiftUI,
-	content: Leaf<M>,
-	options: {readonly id: string; readonly press: Press; readonly shown: boolean}
-) {
-	const group = ui.Group<M>().key(`${options.id}:row`)
-	if (!options.shown) return group.children(content)
-	return options.press(group.prop('modifiers', [Modifier.cases.onTapGesture.make({})]).children(content), 'globalEvent')
-}
 
 // The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
 export function opensMark<M>(ui: SwiftUI, opens: Opens) {
@@ -701,43 +688,4 @@ export function list<M>(
 		onNone: () => selected.children(options.rows),
 		onSome: search => searchable(selected, search, options.rows, surface)
 	})
-}
-
-const ring = packageView<{label: string; size: number; symbol: string; tint: string; value: number}>(
-	'MeterRingView',
-	{}
-)
-
-export function meter<M>(
-	ui: SwiftUI,
-	scheme: Scheme,
-	fraction: number,
-	options: {
-		readonly label: string
-		// Placed after the meter's own, such as a frame or hiding it from VoiceOver beside words that say it.
-		readonly modifiers?: readonly Modifier[]
-		readonly ring?: {readonly size: number; readonly symbol: string}
-		readonly tone?: MeterTone
-	}
-) {
-	const tint = iphonePalettes[scheme][options.tone ?? 'ink2']
-	const value = Number.clamp(fraction, {maximum: 1, minimum: 0})
-	if (Predicate.isNotUndefined(options.ring)) {
-		return ring<M>()
-			.prop('label', options.label)
-			.prop('size', options.ring.size)
-			.prop('symbol', options.ring.symbol)
-			.prop('tint', tint)
-			.prop('value', value)
-			.prop('modifiers', options.modifiers ?? [])
-	}
-	return ui
-		.Progress<M>()
-		.prop('value', value)
-		.prop('modifiers', [
-			Modifier.cases.meterTrack.make({}),
-			Modifier.cases.tint.make({tint}),
-			Modifier.cases.accessibilityLabel.make({label: options.label}),
-			...(options.modifiers ?? [])
-		])
 }
