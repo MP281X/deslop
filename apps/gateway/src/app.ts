@@ -27,6 +27,7 @@ import {
 	offeredUndo,
 	undoAnswered,
 	undoDelete,
+	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
@@ -394,7 +395,7 @@ const Screen = Component.define({
 		const range = rangeOf($.model.route)
 		return [
 			pipe(
-				$.model.deletions.offered,
+				undoEnds($.model.deletions),
 				Option.map(attempt =>
 					Subscription.make('undo', attempt, offered =>
 						Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), Message.UndoExpired({attempt: offered})))
