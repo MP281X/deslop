@@ -11,13 +11,16 @@ import {toTelemetryError, type ReadFailure} from './diagnostics.ts'
 
 import {SLOTS} from '#activity/contract.ts'
 
-// The slots of a range move on as each one passes, though nothing was written.
+// The slots of a range move on as each one passes, though nothing was written; a minute at most, since what a fast clock dated ahead comes due in between.
 export function slotWake(range: TimeFrame) {
 	return Stream.fromEffectRepeat(
 		Effect.gen(function* () {
-			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
+			const step = Number.min(
+				Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS,
+				Duration.toMillis(Duration.minutes(1))
+			)
 			yield* Effect.sleep(
-				Duration.millis(Number.increment(slot - (DateTime.toEpochMillis(yield* DateTime.now) % slot)))
+				Duration.millis(Number.increment(step - (DateTime.toEpochMillis(yield* DateTime.now) % step)))
 			)
 		})
 	)

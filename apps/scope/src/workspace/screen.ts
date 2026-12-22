@@ -396,7 +396,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				}
 				// Keep the waterfall in place while a different span of the same trace is pinned.
 				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value(traced.read))) return $.model
-				return $.evolve({
+				return show($, {
 					trace: Option.some({id: message.query.id, result: message.result, route: traced.selected.activeKey})
 				})
 			}
