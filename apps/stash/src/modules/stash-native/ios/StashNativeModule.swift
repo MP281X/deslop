@@ -213,7 +213,7 @@ private actor PendingShares {
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     let store = try ShareStore(app: .main)
-    ShareFailure.settled(id)
+    defer { ShareFailure.settled(id) }
     for kind in ["json", "jpg"] {
       let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
       try Self.delete(body)
@@ -228,9 +228,9 @@ private actor PendingShares {
   }
 
   private static func remove(_ body: URL) {
-    ShareFailure.settled(body.deletingPathExtension().lastPathComponent)
     try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+    ShareFailure.settled(body.deletingPathExtension().lastPathComponent)
   }
 
   private struct Queued: Decodable {

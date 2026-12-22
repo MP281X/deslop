@@ -26,29 +26,41 @@ private enum SharedTicket {
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     }
+    // An image takes the words beside it as its own. Beside any other ticket, a calendar event or a file is one more; the words of a message are not.
+    let captioned = attachments.count == 1 && attachments[0].hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    let others = attachments.isEmpty || captioned ? [] : providers.filter { provider in
+      !attachments.contains { $0 === provider }
+        && [UTType.calendarEvent, .fileURL].contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
+    }
     // Every ticket is read before any is queued, so a share that fails here leaves none behind.
-    var copies: [URL] = []
-    var bodies: [URL] = []
+    let batch = try queue.batch()
+    let bodies: [URL]
     do {
       if attachments.isEmpty {
         let text = try await text(from: providers, content: content)
         guard !text.isEmpty else { throw failure("Share booking text, a calendar event, an image, a PDF or a Wallet pass.") }
         guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
-        copies.append(try queue.copy(Data(text.utf8), kind: "txt"))
+        try queue.copy(Data(text.utf8), kind: "txt", into: batch)
+      }
+      for provider in others {
+        let text = try await text(from: [provider], content: [])
+        guard !text.isEmpty else { throw failure("One of the files can’t be read.") }
+        guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
+        try queue.copy(Data(text.utf8), kind: "txt", into: batch)
       }
       for provider in attachments {
         // A preview and the itinerary it accompanies are one import. A broken preview can still leave usable text.
         var caption = ""
-        if attachments.count == 1, provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+        if captioned {
           caption = (try? await text(from: providers, content: content)) ?? ""
         }
         let (data, kind) = try await read(provider, caption: caption)
-        copies.append(try queue.copy(data, kind: kind))
+        try queue.copy(data, kind: kind, into: batch)
       }
       try Task.checkCancellation()
-      for copy in copies { bodies.append(try queue.add(copy)) }
+      bodies = try queue.add(batch)
     } catch {
-      for file in copies + bodies { try? FileManager.default.removeItem(at: file) }
+      try? FileManager.default.removeItem(at: batch)
       throw error
     }
     for body in bodies { send(body, queue: queue) }

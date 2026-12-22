@@ -87,17 +87,21 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
-  public static func tell(_ id: String, title: String, cause: String) {
+  // `waits` says whether the share still does: one settled while iOS took the alert in has it withdrawn again.
+  public static func tell(_ id: String, title: String, cause: String, waits: @escaping @Sendable () -> Bool) {
     let content = UNMutableNotificationContent()
     content.title = title
     content.body = cause
     content.sound = .default
     // Asked by the share's own id, so a share that fails again replaces its alert.
-    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "share.\(id)", content: content, trigger: nil))
+    UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "share.\(id)", content: content, trigger: nil)) { _ in
+      if !waits() { settled(id) }
+    }
   }
 
-  // It arrived after all, or the person let it go.
+  // It arrived after all, or the person let it go; called once the share is gone, so no later alert finds it waiting.
   public static func settled(_ id: String) {
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ["share.\(id)"])
     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["share.\(id)"])
   }
 }

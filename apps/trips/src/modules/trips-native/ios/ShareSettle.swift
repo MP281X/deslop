@@ -76,6 +76,7 @@ actor PendingShares {
     var accepted = 0
     var queued: [[String: Any]] = []
     let now = Date()
+    queue.finish(before: now.addingTimeInterval(-15))
     for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     where ShareQueue.types[body.pathExtension] != nil {
       let id = body.deletingPathExtension().lastPathComponent
@@ -153,8 +154,8 @@ actor PendingShares {
   }
 
   private static func remove(_ body: URL) {
-    ShareFailure.settled(ShareQueue.id(body))
     try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
+    ShareFailure.settled(ShareQueue.id(body))
   }
 }

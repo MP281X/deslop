@@ -159,12 +159,14 @@ struct ShareAnswer: Codable {
   }
 
   // Tells of a save that did not land. One that landed says nothing.
-  func tell(_ id: String) {
+  func tell(of body: URL) {
+    let id = body.deletingPathExtension().lastPathComponent
     if accepted { return ShareFailure.settled(id) }
     let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
     ShareFailure.tell(
       id, title: final ? "Not saved" : "Not saved yet",
-      cause: final ? (reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason) : "Stash could not be reached. It is sent again when you open Stash.")
+      cause: final ? (reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason) : "Stash could not be reached. It is sent again when you open Stash.",
+      waits: { FileManager.default.fileExists(atPath: body.path) })
   }
 
   // Sign-in, a request that timed out, a locked or early request and rate limits pass with time, so only other 4xx
@@ -202,7 +204,7 @@ final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @un
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
     let answer = ShareAnswer(data: data, response: response)
     try? answer.record(for: body)
-    answer.tell(body.deletingPathExtension().lastPathComponent)
+    answer.tell(of: body)
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

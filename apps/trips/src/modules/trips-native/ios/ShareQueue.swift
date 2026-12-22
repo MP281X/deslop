@@ -39,20 +39,45 @@ struct ShareQueue: Sendable {
     self.app = app
   }
 
-  // A ticket copied out of the app that shared it, kept out of the queue until the whole share is in.
-  func copy(_ data: Data, kind: String) throws -> URL {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
-    try data.write(to: file, options: .atomic)
-    return file
+  // The tickets of one share, gathered outside the queue until all of them are in.
+  func batch() throws -> URL {
+    let batch = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).batch")
+    try FileManager.default.createDirectory(at: batch, withIntermediateDirectories: true)
+    return batch
   }
 
-  // The copy as a body of the queue, dated now, since Trips gives one just queued the time to be sent.
-  func add(_ copy: URL) throws -> URL {
+  func copy(_ data: Data, kind: String, into batch: URL) throws {
+    try data.write(to: batch.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)"), options: .atomic)
+  }
+
+  // One move brings the whole share into the queue, so a sheet cut short leaves every ticket there or none.
+  func add(_ batch: URL) throws -> [URL] {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let body = folder.appendingPathComponent(copy.lastPathComponent)
-    try FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
-    try FileManager.default.moveItem(at: copy, to: body)
-    return body
+    let queued = folder.appendingPathComponent(batch.lastPathComponent)
+    try FileManager.default.moveItem(at: batch, to: queued)
+    return bodies(from: queued)
+  }
+
+  // Takes apart the shares a sheet was cut short in.
+  func finish(before: Date) {
+    let queued = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
+    for batch in queued ?? [] where batch.pathExtension == "batch" {
+      let changed = (try? batch.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if changed < before { _ = bodies(from: batch) }
+    }
+  }
+
+  // Each ticket as a body of its own, dated now, since Trips gives one just queued the time to be sent.
+  private func bodies(from batch: URL) -> [URL] {
+    let copies = (try? FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)) ?? []
+    let bodies = copies.compactMap { copy -> URL? in
+      let body = folder.appendingPathComponent(copy.lastPathComponent)
+      try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
+      return (try? FileManager.default.moveItem(at: copy, to: body)).map { body }
+    }
+    // Goes only once it is empty.
+    rmdir(batch.path)
+    return bodies
   }
 
   // Extraction takes up to three and a half minutes, during which the server sends nothing, so the request waits four.
@@ -159,14 +184,16 @@ struct ShareAnswer: Codable {
   var accepted: Bool { (200..<300).contains(status) }
 
   // Tells of a booking that did not land. One that landed says nothing.
-  func tell(_ id: String) {
+  func tell(of body: URL) {
+    let id = ShareQueue.id(body)
+    let waits: @Sendable () -> Bool = { FileManager.default.fileExists(atPath: body.path) }
     if accepted {
       guard let unmatched, unmatched > 0 else { return ShareFailure.settled(id) }
-      ShareFailure.tell(id, title: "Cancellation not applied", cause: "No reservation in Trips matches it.")
+      ShareFailure.tell(id, title: "Cancellation not applied", cause: "No reservation in Trips matches it.", waits: waits)
     } else if passing {
-      ShareFailure.tell(id, title: "Booking not added yet", cause: "Trips could not be reached. It is sent again when you open Trips.")
+      ShareFailure.tell(id, title: "Booking not added yet", cause: "Trips could not be reached. It is sent again when you open Trips.", waits: waits)
     } else {
-      ShareFailure.tell(id, title: "Booking not added", cause: message.isEmpty || message.contains("<") ? "Trips could not read it." : message)
+      ShareFailure.tell(id, title: "Booking not added", cause: message.isEmpty || message.contains("<") ? "Trips could not read it." : message, waits: waits)
     }
   }
 
@@ -212,7 +239,7 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
     let answer = ShareAnswer(data: data, response: response, error: error)
     if let encoded = try? JSONEncoder().encode(answer) { try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic) }
-    answer.tell(ShareQueue.id(body))
+    answer.tell(of: body)
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
