@@ -8,8 +8,6 @@ import type {TripDay, TripDocument} from '#itinerary/screen.ts'
 import {divertedOf} from '#journey/shared.ts'
 import {Message} from '#workspace/screen.ts'
 
-export type TransferPoint = {readonly latitude: number; readonly longitude: number; readonly name: string}
-
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous, so a change between trains offers none.
 function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
 	if (inbound.mode !== 'flight' && next.mode !== 'flight') return Option.none()

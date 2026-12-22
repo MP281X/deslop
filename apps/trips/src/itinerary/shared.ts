@@ -1,21 +1,10 @@
-import {Array, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Duration, Option, Schema, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 
 import type {Flight} from '#flights/contract.ts'
-import {
-	arrived,
-	cancelledOf,
-	gateAt,
-	lastKnownGate,
-	samePlace,
-	postOf,
-	labelled,
-	placeOf,
-	isBooked,
-	PLACE_WORDS
-} from '#flights/shared.ts'
+import {arrived, cancelledOf, gateAt, placeOf, ridersOf} from '#flights/shared.ts'
 import {changeOf} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
@@ -69,58 +58,11 @@ export function postMove(label: string, from: string, to: string) {
 	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
 }
 
-export function stationChange(feeder: Flight, flight: Flight) {
-	return Option.liftPredicate(`${feeder.to.name} → ${flight.from.name}`, () => !samePlace(feeder.to, flight.from))
-}
-
-export function boardingPost(flight: Flight, now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
-	const gate = gateAt(flight, now)
-	return pipe(
-		lastKnownGate(flight, now, options),
-		Option.map(last => `${last.label} ${last.value}`),
-		Option.orElse(() =>
-			Option.match(gate.previous, {
-				onNone: () => labelled(postOf(flight), gate.current),
-				onSome: old => Option.map(gate.current, current => postMove(postOf(flight), old, current))
-			})
-		)
-	)
-}
-
-// A seat is only unique within its coach. Never infer a coach for a seat printed without one.
+// Where the travellers sit: each coach and each seat once, side by side as they sit. Never infer a coach for a seat printed without one.
 export function bookedPlaces(flight: Flight) {
-	const places = pipe(
-		flight.travellers,
-		Array.filter(isBooked),
-		Array.map(t => placeOf(t, flight.mode))
-	)
-	const groups = pipe(
-		places,
-		Array.map(Struct.get('coach')),
-		Array.dedupe,
-		Array.map(coach => ({
-			coach,
-			seats: pipe(
-				places,
-				Array.filter(p => Equal.equals(p.coach, coach)),
-				Array.flatMap(p => Option.toArray(p.seat)),
-				Array.dedupe
-			)
-		}))
-	)
-
+	const riders = ridersOf(flight)
 	return {
-		coaches: Array.flatMap(groups, g => Option.toArray(g.coach)),
-		seats: Array.flatMap(groups, Struct.get('seats')),
-		text: pipe(
-			groups,
-			Array.filter(g => Option.isSome(g.coach) || Array.isReadonlyArrayNonEmpty(g.seats)),
-			Array.map(g => {
-				const label = Option.map(g.coach, PLACE_WORDS.coach)
-				const separator = Option.isSome(g.coach) ? ' · ' : ' · '
-				return Array.join([...Option.toArray(label), ...g.seats], separator)
-			}),
-			Array.join(' / ')
-		)
+		coaches: Array.dedupe(Array.flatMap(riders, rider => Option.toArray(placeOf(rider, flight.mode).coach))),
+		seats: Array.dedupe(Array.flatMap(riders, rider => Option.toArray(placeOf(rider, flight.mode).seat)))
 	}
 }

@@ -3,8 +3,6 @@ import {Array, DateTime, Duration, Function, Number, Option, String, Struct, pip
 import {countOf, inZone, noneOf, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 
-import type {TripsScreen} from '#app'
-
 import type {DocumentId} from '#flights/contract.ts'
 import {PLACE_WORDS, cityOf, daysBetween, travellersLine} from '#flights/shared.ts'
 import type {Itinerary, Leg, TripDay, TripDocument} from '#itinerary/screen.ts'
@@ -16,12 +14,6 @@ const WARNING: State = 'warning'
 export function ticketOf(documents: readonly TripDocument[], chosen: Option.Option<DocumentId>) {
 	if (documents.length === 1) return Array.head(documents)
 	return Array.findFirst(documents, doc => Option.contains(chosen, doc.id))
-}
-
-// Whether a ticket opens here: kept on this device, or the server answers.
-export function ticketNote(screen: Pick<TripsScreen, 'local'>, doc: TripDocument) {
-	if (doc.saved) return Option.some('Saved offline')
-	return Option.liftPredicate('Unavailable offline', () => screen.local)
 }
 
 // What Trips says with no train yet, and in a ticket's place when it needs the server, on the web and the iPhone.
@@ -319,8 +311,6 @@ export function dayRow(day: TripDay) {
 		to
 	}
 }
-
-export type DayRow = ReturnType<typeof dayRow>
 
 // The trip the app opens on: the first with a leg still to arrive, else the last one travelled.
 export function nextDayOf(flights: Itinerary) {

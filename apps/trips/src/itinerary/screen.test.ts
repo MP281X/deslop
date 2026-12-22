@@ -5,8 +5,8 @@ import {Array, DateTime, Duration, Effect, HashSet, Number, Option, Schema, Stri
 import {TestClock} from 'effect/testing'
 
 import {keptTickets, savedTrips} from './contract.ts'
-import {itinerary, placesOf} from './screen.ts'
-import {boardingPost} from './shared.ts'
+import {itinerary} from './screen.ts'
+import {bookedPlaces} from './shared.ts'
 
 import {reduceDocuments} from '#board/shared.ts'
 import {
@@ -293,33 +293,33 @@ function train(travellers: readonly (typeof Traveller.Encoded)[]) {
 
 it('calls a train coach printed without a seat a coach, never a seat, and keeps a coach beside its seats', () => {
 	assert.deepStrictEqual(
-		placesOf(
+		bookedPlaces(
 			train([
 				{...BOARDING, coach: '7'},
 				{...BOARDING, coach: '7'}
 			])
 		),
-		Option.some({kind: 'coach', label: 'Coach', value: '7'})
+		{coaches: ['7'], seats: []}
 	)
 	assert.deepStrictEqual(
-		placesOf(
+		bookedPlaces(
 			train([
 				{...BOARDING, seat: '7 9A'},
 				{...BOARDING, seat: '7 9B'}
 			])
 		),
-		Option.some({kind: 'seat', label: 'Seats', value: 'Coach 7 · 9A · 9B'})
+		{coaches: ['7'], seats: ['9A', '9B']}
 	)
 	assert.deepStrictEqual(
-		placesOf(
+		bookedPlaces(
 			train([
 				{...BOARDING, coach: '7', seat: '9A'},
 				{...BOARDING, coach: '8', seat: '9A'}
 			])
 		),
-		Option.some({kind: 'seat', label: 'Seats', value: 'Coach 7 · 9A / Coach 8 · 9A'})
+		{coaches: ['7', '8'], seats: ['9A']}
 	)
-	assert.deepStrictEqual(placesOf(train([])), Option.none())
+	assert.deepStrictEqual(bookedPlaces(train([])), {coaches: [], seats: []})
 })
 
 function uuid(index: number) {
@@ -420,7 +420,6 @@ it('keeps the last reported gate in place on a saved board and withdraws a dropp
 	assert.deepStrictEqual(Option.map(saved.seen, Struct.get('value')), Option.some('B12'))
 	// An expired gate still carries its last check for the other surfaces.
 	const expired = gated(Option.some('B12'), '06:00')
-	assert.deepStrictEqual(boardingPost(expired, at('08:40')), Option.some('Last known gate B12'))
 	assert.deepStrictEqual(
 		Option.map(lastKnownGate(expired, at('08:40'), {current: true}), Struct.get('checked')),
 		Option.some('07:00')

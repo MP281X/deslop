@@ -75,11 +75,10 @@ export function AnswerLines<M>(
 						h.b.children(line.title),
 						...Array.map(line.cells, cell =>
 							h.span.children(
-								...pipe(
+								pipe(
 									cell,
-									Array.map(value => Moved(h, value)),
-									Array.intersperse([h.span.key('to').children('–')]),
-									Array.flatten
+									Array.map(value => h.span.children(Moved(h, value))),
+									Array.intersperse(h.span.children('–'))
 								)
 							)
 						)

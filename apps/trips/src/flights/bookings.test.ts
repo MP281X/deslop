@@ -7,7 +7,7 @@ import type {FlightList, ReservationStatus} from './contract.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller, TripNumber} from './contract.ts'
 import {SavedFlight, SavedTraveller, publicFlight} from './saved.ts'
 import {seatTicket} from './seating.ts'
-import {arrivalClockOf, daysBetween, cancelledOf, placeLabel, placeOf} from './shared.ts'
+import {arrivalClockOf, daysBetween, cancelledOf, placeOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 
@@ -1151,10 +1151,6 @@ it('keeps a coach printed alone apart from a seat, and reads a seat saved before
 			// Saved before coaches were kept, a lone value could be either, so it stays the seat it was saved as.
 			{coach: Option.none(), seat: Option.some('7')}
 		]
-	)
-	assert.deepStrictEqual(
-		Array.map([coachOnly, seated, legacyPair], held => placeLabel(held, 'train')),
-		[Option.some('Coach 7'), Option.some('7 9A'), Option.some('7 9A')]
 	)
 	// A flight's seat never splits.
 	assert.deepStrictEqual(placeOf(legacyPair, 'flight').coach, Option.none())

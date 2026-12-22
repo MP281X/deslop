@@ -48,23 +48,6 @@ export type TripDocument = {
 	readonly symbol: SymbolName
 }
 
-// Where the travellers sit: their seats, or a train's coach when the ticket prints no seat, which is never called a seat.
-export type PlaceKind = typeof PlaceKind.Type
-export const PlaceKind = Schema.Literals(['coach', 'seat'])
-
-export type Places = {readonly kind: PlaceKind; readonly label: string; readonly value: string}
-
-export function placesOf(flight: Flight) {
-	const places = bookedPlaces(flight)
-	if (Array.isReadonlyArrayNonEmpty(places.seats)) {
-		return Option.some<Places>({kind: 'seat', label: places.seats.length > 1 ? 'Seats' : 'Seat', value: places.text})
-	}
-	return Option.liftPredicate<Places>(
-		{kind: 'coach', label: places.coaches.length > 1 ? 'Coaches' : 'Coach', value: Array.join(places.coaches, ' · ')},
-		() => Array.isReadonlyArrayNonEmpty(places.coaches)
-	)
-}
-
 // A leg's or a day's state in the system's colours, with its words.
 export type LegState = {readonly state: State; readonly text: string}
 

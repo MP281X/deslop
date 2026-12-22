@@ -61,18 +61,6 @@ export function ridersOf(flight: Flight) {
 	)
 }
 
-// A traveller's place in one value: "7 9A" for a coach and seat, "Coach 7" for a coach alone, else the seat.
-export function placeLabel(traveller: Traveller, mode: Mode) {
-	const place = placeOf(traveller, mode)
-	return Option.match(place.coach, {
-		onNone: () => place.seat,
-		onSome: coach =>
-			Option.some(
-				Option.match(place.seat, {onNone: () => PLACE_WORDS.coach(coach), onSome: seat => `${coach} ${seat}`})
-			)
-	})
-}
-
 // What the travellers still booked share, such as their seats, each told once: "14C, 14D".
 export function travellersLine(flight: Flight, field: (traveller: Traveller) => Option.Option<string>) {
 	return pipe(
@@ -171,19 +159,6 @@ export function cityOf(place: Place) {
 export function routeOf(flight: Flight) {
 	if (cityOf(flight.from) === cityOf(flight.to)) return `${flight.from.name} → ${flight.to.name}`
 	return `${cityOf(flight.from)} → ${cityOf(flight.to)}`
-}
-
-// The two ends in short: a flight's airport codes, else its cities; a train's province codes while they tell its stations apart, else the stations' names.
-export function endsOf(flight: Flight) {
-	if (flight.mode === 'bus') return {from: cityOf(flight.from), to: cityOf(flight.to)}
-	const codes = Option.all({from: flight.from.code, to: flight.to.code})
-	if (flight.mode === 'train' && !Option.exists(codes, found => found.from !== found.to)) {
-		return {from: flight.from.name, to: flight.to.name}
-	}
-	return {
-		from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
-		to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
-	}
 }
 
 export const HORIZON = Duration.hours(47)

@@ -844,4 +844,9 @@
 	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
+	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
+	.ui-shell[data-bar][data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
+		> .ui-pane:not([data-pane='detail']) {
+		visibility: hidden;
+	}
 }

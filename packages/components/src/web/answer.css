@@ -71,7 +71,8 @@
 	font-weight: 600;
 }
 
-.ui-answer-lines > li > span {
+.ui-answer-lines > li > span,
+.ui-answer-lines > li > span > span {
 	display: flex;
 	gap: 8px;
 }
