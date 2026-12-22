@@ -93,6 +93,8 @@
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: 2;
 	line-clamp: 2;
+	/* A name of one word too long for its column still ends in it. */
+	overflow-wrap: break-word;
 }
 
 .ui-flow-names small {
@@ -112,4 +114,9 @@
 	.ui-flow-names > * > span:last-child > span {
 		max-width: 72px;
 	}
+}
+
+/* A logo on its own ground stands alone. */
+.ui-flow .ui-mark:not([data-pale]) {
+	background: none;
 }

@@ -356,7 +356,11 @@ function applyTheme(theme: string) {
 	})
 }
 
-type ShortcutOptions = {readonly keys: readonly string[]; readonly label: string; readonly needs?: string | undefined}
+export type ShortcutOptions = {
+	readonly keys: readonly string[]
+	readonly label: string
+	readonly needs?: string | undefined
+}
 
 // The keyboard map, as the ? sheet lists it: the same keys in every app. A one-bar page leaves out those that act on what it does not draw, which `needs` finds.
 export const SHORTCUTS: readonly ShortcutOptions[] = [

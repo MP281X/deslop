@@ -778,7 +778,14 @@
 
 /* One bar over both columns, at the top at every width: the columns have no header of their own, and the page under it titles itself. */
 .ui-shell[data-bar] {
+	--list: 350px;
+
 	grid-template-rows: var(--bar) minmax(0, 1fr);
+}
+
+/* People and what to answer them stand a little wider. */
+.ui-shell[data-list-end] {
+	--list: 372px;
 }
 
 .ui-shell[data-bar] > .ui-bar {
@@ -852,6 +859,34 @@
 	position-try-fallbacks: block-end span-inline-end;
 }
 
+/* Open, the page under its bar is one framed panel on a darker ground, its list and item parted by one line. The frame stands over the columns, and its shadow, the ground itself, covers what they show outside its round corners. */
+@media (width >= 640px) {
+	.ui-shell[data-bar] {
+		--bar: 44px;
+
+		padding-inline: calc(8px + 1px);
+		padding-bottom: calc(env(safe-area-inset-bottom) + 8px + 1px);
+	}
+	.ui-shell[data-bar]::after {
+		position: absolute;
+		inset: -1px;
+		z-index: 1;
+		grid-row: 2;
+		grid-column: 1 / -1;
+		border: 1px solid var(--line);
+		border-radius: var(--page-corner);
+		box-shadow: 0 0 0 100vmax var(--canvas);
+		/* Never up over the bar. */
+		clip-path: inset(0 -100vmax -100vmax);
+		content: '';
+		pointer-events: none;
+	}
+	.ui-shell[data-bar] > .ui-bar {
+		margin-inline: calc(-8px - 1px);
+		border-bottom: 0;
+	}
+}
+
 /* A page with only a list, such as covers, takes the whole window. */
 .ui-shell[data-bar]:not(:has(> [data-pane='detail'])) > [data-pane='list'] {
 	max-width: none;
@@ -882,7 +917,64 @@
 
 /* The open row, marked at its edge as well as filled, since the page beside it carries no name of its own. */
 .ui-shell[data-bar] .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	box-shadow: inset 2px 0 var(--fg);
+	background: linear-gradient(var(--fg) 0 0) 0 / 2px calc(100% - 20px) no-repeat var(--selected);
+}
+
+/* Its list's rows stand apart by their own room, a group's count follows its name, and a logo stands alone. A name is a plain word, stronger only beside a picture. */
+.ui-shell[data-bar] > [data-pane='list'] :is(.ui-tr:not([data-head]), .ui-group) {
+	border-bottom: 0;
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-group {
+	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-group > .ui-count {
+	margin-inline-start: 0;
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not(:has(.ui-mark[data-large], .ui-picture)) > .ui-cell[data-name] {
+	font-weight: 400;
+}
+
+/* A date or a time stands back from the name beside it. */
+.ui-shell[data-bar] > [data-pane='list'] .ui-tr:not([data-head]) > .ui-cell[data-code]:not([data-name]) {
+	color: var(--muted);
+	font: 400 12px/16px var(--mono);
+}
+
+.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-pale], [data-person], [data-picture]) {
+	background: none;
+}
+
+.ui-shell[data-bar] > .ui-bar .ui-home > .ui-mark > img,
+.ui-shell[data-bar] > [data-pane='list'] .ui-mark:not([data-large], [data-picture], [data-person]) > img {
+	width: 16px;
+	height: 16px;
+}
+
+/* A logo before a name with a line under it stands between the two. */
+@container pane (width < 480px) {
+	.ui-shell[data-bar]
+		> [data-pane='list']
+		.ui-tr:not([data-wrap], :has(> .ui-tr-under))
+		> .ui-cell[data-name]:has(> .ui-mark:first-child):has(> .ui-meta) {
+		padding-inline-start: var(--hang);
+
+		> .ui-mark:first-child {
+			position: absolute;
+			inset: calc(50% - 20px / 2) auto auto var(--gutter);
+		}
+
+		> .ui-meta {
+			flex-basis: 100%;
+			margin-inline-start: 0;
+		}
+
+		> .ui-tr-link {
+			max-width: 100%;
+		}
+	}
 }
 
 @media (width < 640px) {
@@ -941,7 +1033,10 @@
 		top: calc(var(--bar) + var(--control));
 	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] .ui-tr {
-		scroll-margin-top: calc(var(--bar) + var(--control));
+		scroll-margin-top: calc(var(--bar) + 2 * var(--control));
+	}
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
+		scroll-margin-top: var(--bar);
 	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
@@ -949,6 +1044,10 @@
 	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
 		grid-row: 2;
+	}
+	/* A list that opens on no heading of its own stands under one line. */
+	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > [data-pane='list']:not(:has(.ui-group)) {
+		border-top: 1px solid var(--line);
 	}
 	.ui-shell[data-bar][data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
 		overflow: visible;

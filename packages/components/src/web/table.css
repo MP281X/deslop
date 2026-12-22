@@ -22,6 +22,10 @@
 	scroll-margin-top: var(--control);
 }
 
+.ui-table[data-list]:has(> [data-head]) .ui-tr {
+	scroll-margin-top: calc(2 * var(--control));
+}
+
 .ui-list > .ui-group {
 	position: sticky;
 	/* A pixel under the scroller's edge, filled by its own colour: flush with it, the list takes the heading that stands there for the place it was scrolled to, and jumps back to the group's start. */
@@ -33,6 +37,7 @@
 
 .ui-table:has(> [data-head]) > .ui-list > .ui-group {
 	top: var(--control);
+	box-shadow: none;
 }
 
 .ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {

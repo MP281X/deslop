@@ -108,9 +108,9 @@
 	padding-inline-end: 32px;
 }
 
-/* Room for "100 %". */
+/* Room for "500 MB". */
 .ui-plot[data-grid] {
-	padding-inline-end: calc(32px + 8px);
+	padding-inline-end: calc(40px + 8px);
 }
 
 .ui-bars[data-held] {
@@ -214,6 +214,10 @@
 	color: var(--faint);
 	transform: translateY(-50%);
 	white-space: nowrap;
+}
+
+.ui-plot .ui-bars-grid > span > span {
+	padding-inline-start: 8px;
 }
 
 .ui-bars-ticks {

@@ -126,3 +126,8 @@
 		display: none;
 	}
 }
+
+/* Waiting tiles leave room for the line under each. */
+.ui-bones .ui-tile-cover {
+	margin-bottom: calc(8px + 20px);
+}

@@ -3,10 +3,10 @@
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	align-content: start;
-	gap: 32px;
+	gap: 24px;
 	box-sizing: border-box;
 	max-width: 1120px;
-	padding: 32px;
+	padding: calc(16px + 4px) 24px 32px;
 	container: answer / inline-size;
 }
 
@@ -22,8 +22,14 @@
 	--gutter: 0px;
 }
 
+/* Its last row ends the table: lines part rows, never the page. */
+.ui-answer .ui-rows > .ui-tr:last-child {
+	border-bottom: 0;
+}
+
 /* With no inset to stand in, an open row's fill and its mark reach past its words. */
 .ui-shell[data-bar] .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	background: var(--selected);
 	box-shadow:
 		-8px 0 var(--selected),
 		8px 0 var(--selected),
@@ -52,6 +58,11 @@
 	font: 400 13px/20px var(--font);
 }
 
+/* An open item's parts follow its name closely. */
+.ui-answer:has(> .ui-answer-lead[data-named]) {
+	gap: 16px;
+}
+
 /* An open item's name and its state on one line, and where it leads at the end. */
 .ui-answer-lead[data-named] {
 	display: flex;
@@ -62,7 +73,7 @@
 
 .ui-answer-lead[data-named] > h1 {
 	font-size: 24px;
-	line-height: 32px;
+	line-height: 28px;
 	letter-spacing: -0.02em;
 }
 
@@ -207,8 +218,17 @@
 
 @container pane (width < 480px) {
 	.ui-answer {
-		gap: 24px;
 		padding: 24px 16px 32px;
+	}
+}
+
+/* With room, what an answer is about stands beside it on its line. */
+@container pane (width >= 480px) {
+	.ui-answer > .ui-answer-lead {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		gap: 0 12px;
 	}
 }
 

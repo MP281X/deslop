@@ -106,6 +106,18 @@
 	text-decoration: none;
 }
 
+/* On a page with room, the words stand back from its edges. */
+@container pane (width >= 900px) {
+	.ui-shell[data-bar] .ui-article {
+		max-width: calc(72ch + 2 * (32px + 24px));
+		padding: calc(32px + 16px) calc(32px + 24px);
+	}
+	.ui-shell[data-bar] .ui-article-head {
+		gap: 16px;
+		margin-bottom: 32px;
+	}
+}
+
 @media (hover: hover) {
 	.ui-article-head > p > a:hover {
 		text-decoration: underline;

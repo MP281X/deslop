@@ -25,3 +25,18 @@ it('keeps color-scheme on the root, except the dark scheme the reader pins', () 
 		[2]
 	)
 })
+
+it("gives the round corner to the page's panel alone", () => {
+	assert.deepStrictEqual(
+		stylesheetFindings('.ui-shell[data-bar]::after {\n\tborder-radius: var(--page-corner);\n}\n'),
+		[]
+	)
+	assert.deepStrictEqual(
+		Array.map(stylesheetFindings('.ui-menu {\n\tborder-radius: var(--page-corner);\n}\n'), Struct.get('line')),
+		[2]
+	)
+	assert.deepStrictEqual(
+		Array.map(stylesheetFindings('.ui-shell[data-bar]::after {\n\tborder-radius: 10px;\n}\n'), Struct.get('line')),
+		[2]
+	)
+})

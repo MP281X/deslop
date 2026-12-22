@@ -25,7 +25,7 @@ import {Html} from 'effect/ui/html'
 import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
-import {observeByFrame, watch} from './layout.ts'
+import {observeByFrame, scrollerOf, watch} from './layout.ts'
 import {DELETE_KEY, menuKeyOf} from './menu.ts'
 import {tableHead, tableTracks} from './table.ts'
 import type {ColumnOptions, TableRow} from './table.ts'
@@ -160,7 +160,10 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 		End: () => go(seek(countOf(), -1), () => node.scrollIntoView({behavior: 'instant', block: 'end'})),
 		// To what stands over the rows too, such as tags to narrow them by.
 		Home: () => {
-			;(node.closest('[data-scroll]') ?? document.scrollingElement)?.scrollTo({behavior: 'instant', top: 0})
+			const scroller = scrollerOf(node)
+			// In one scroll with the page, the list's own start.
+			if (scroller.matches('[data-scroll]')) scroller.scrollTo({behavior: 'instant', top: 0})
+			else node.scrollIntoView({behavior: 'instant', block: 'start'})
 			go(seek(-1, 1), Function.constVoid)
 		},
 		j: at => step(at, 1),

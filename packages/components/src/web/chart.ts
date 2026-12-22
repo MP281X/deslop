@@ -304,16 +304,40 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 }
 
 // Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
-export function plotPaths(points: readonly Option.Option<number>[], top: number) {
-	// Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
+export function plotPaths(
+	points: readonly Option.Option<number>[],
+	top: number,
+	// `edges` carries the first and the last reading to the plot's own ends, half a slot past their middles.
+	options: {readonly edges?: boolean} = {}
+) {
 	const readings = Array.map(points, (point, index) =>
-		Option.map(point, value => ({index, y: 100 - (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100}))
+		Option.map(point, value => ({
+			at: index,
+			y: (100 - (Number.clamp(value, {maximum: top, minimum: 0}) / top) * 100).toFixed(2)
+		}))
 	)
 	const runs = Array.isReadonlyArrayNonEmpty(readings)
 		? pipe(
 				readings,
 				Array.groupWith((left, right) => Option.isSome(left) === Option.isSome(right)),
-				Array.map(group => Array.getSomes(group))
+				Array.map(group => Array.getSomes(group)),
+				Array.map(run =>
+					options.edges === true
+						? [
+								...pipe(
+									run,
+									Array.takeWhile(point => point.at === 0),
+									Array.map(point => ({at: -0.5, y: point.y}))
+								),
+								...run,
+								...pipe(
+									run,
+									Array.filter(point => point.at === Number.decrement(points.length)),
+									Array.map(point => ({at: point.at + 0.5, y: point.y}))
+								)
+							]
+						: run
+				)
 			)
 		: []
 	const line = pipe(
@@ -324,7 +348,7 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 				onNonEmpty: run =>
 					`M${pipe(
 						run,
-						Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+						Array.map(point => `${point.at} ${point.y}`),
 						Array.join('L')
 					)}${run.length === 1 ? 'h0' : ''}`
 			})
@@ -338,11 +362,11 @@ export function plotPaths(points: readonly Option.Option<number>[], top: number)
 				Array.match({
 					onEmpty: Function.constant(''),
 					onNonEmpty: run =>
-						`M${Array.headNonEmpty(run).index} 100L${pipe(
+						`M${Array.headNonEmpty(run).at} 100L${pipe(
 							run,
-							Array.map(point => `${point.index} ${point.y.toFixed(2)}`),
+							Array.map(point => `${point.at} ${point.y}`),
 							Array.join('L')
-						)}L${Array.lastNonEmpty(run).index} 100Z`
+						)}L${Array.lastNonEmpty(run).at} 100Z`
 				})
 			),
 			Array.join('')
@@ -503,7 +527,7 @@ export function Plot<M>(
 							.attr('aria-hidden', 'true')
 							.children(gridLines(h, {format: options.format, lines: [0, top / 2, top], top})),
 						Array.map(options.series, series => {
-							const paths = plotPaths(series.points, top)
+							const paths = plotPaths(series.points, top, {edges: true})
 							return h
 								.el('svg')
 								.key(series.key)

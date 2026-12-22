@@ -399,7 +399,7 @@ export const journeys = {
 		servers: [{app: 'opm', seed: seedOpm}],
 		steps: [
 			{label: 'library', wait: '~Scratch chapter 21'},
-			{click: '~Scratch chapter 21', label: 'open', result: true, until: 'img[src^="data:"]'}
+			{click: '~Scratch chapter 21', label: 'open', result: true, until: '.ui-reader img[src^="data:"]'}
 		]
 	},
 	portfolio: {

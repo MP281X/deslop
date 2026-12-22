@@ -5,7 +5,7 @@ import {Array, Number, Option, Predicate, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import type {Tone} from '#src/shared/tokens.ts'
+import type {TextTone, Tone} from '#src/shared/tokens.ts'
 
 // Words in their state's ink, or the text colour's while nothing is wrong.
 export type ToldOptions = {readonly text: string; readonly tone: Option.Option<Tone>}
@@ -67,6 +67,8 @@ export type AnswerRowOptions<M> = {
 	readonly line?: string | undefined
 	readonly note?: string | undefined
 	readonly title: string
+	// What its line reports, such as a read that failed.
+	readonly tone?: TextTone | undefined
 }
 
 // The things an answer names, a line each: its picture, person or mark, its name with a quiet word after it, what is under it, and at the end its figure or what to press, such as Deny and Allow.
@@ -83,7 +85,7 @@ export function AnswerRows<M>(h: Html.H<M>, rows: readonly AnswerRowOptions<M>[]
 							.class('ui-answer-row')
 							.children(
 								h.span.children(row.title, Predicate.isNotUndefined(row.note) && h.small.children(row.note)),
-								Predicate.isNotUndefined(row.line) && h.span.children(row.line)
+								Predicate.isNotUndefined(row.line) && h.span.attr('data-tone', row.tone).children(row.line)
 							),
 						Predicate.isNotUndefined(row.end) && h.div.class('ui-answer-end').children(row.end)
 					)

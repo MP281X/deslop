@@ -1,34 +1,18 @@
 import './system.css'
 
-import {
-	Array,
-	Equal,
-	Function,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Queue,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import {Html} from 'effect/ui/html'
-import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
+import {VirtualList} from 'effect/ui/kit'
 
-import {observeByFrame, watch} from './layout.ts'
+import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
+import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 import type {Target} from './table.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
-// How long the tiles take to stand in a new number of columns, in milliseconds.
-const SETTLES = 300
-// A tile's height until one is measured, at seven across a laptop's window.
-const TILE = 280
 // Tiles drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_TILES = 40
 
@@ -96,10 +80,13 @@ function columnsOf(node: HTMLElement) {
 	)
 }
 
-export type TileLayout = typeof TileLayout.Type
-// The columns a pane fits, how tall a tile is in them, and the tile that stood at its top as they changed.
-// oxlint-disable-next-line @deslop/lint/schema-class -- what a mount tells its own list, no named record
-export const TileLayout = Schema.Struct({columns: Schema.Int, height: Schema.Finite, top: Schema.Option(Schema.Int)})
+function countOf(node: HTMLElement) {
+	return pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
+}
+
+function tileAt(tile: HTMLElement) {
+	return pipe(tile.dataset['tile'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
+}
 
 // The arrows, Home and End move through every tile, drawn yet or not, with one Tab stop. Sends the layout whenever the pane fits another number of columns.
 const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLElement) => {
@@ -123,7 +110,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.flatMap(at =>
 				tileBeside(event.key, Option.getOrElse(MutableRef.get(pending), Function.constant(at)), {
 					columns: columnsOf(node),
-					count: pipe(node.dataset['count'] ?? '', Number.parse, Option.getOrElse(Function.constant(0))),
+					count: countOf(node),
 					leads: node.hasAttribute('data-leads')
 				})
 			),
@@ -140,30 +127,53 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			})
 		)
 	}
-	return watch<TileLayout>(out => {
-		const scroller = node.closest<HTMLElement>('[data-scroll]')
-		const drawnAt = MutableRef.make({columns: 0, until: 0, width: 0})
-		const top = MutableRef.make(Option.none<number>())
+	return watch<number>(out => {
+		const drawnAt = MutableRef.make({columns: 0, width: 0})
+		// The tile at the top, and where it stands.
+		const top = MutableRef.make(Option.none<{readonly at: number; readonly standing: Standing}>())
+		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
+		// The focused tile, until it is drawn in its new place.
+		const focused = MutableRef.make(Option.none<number>())
+		function holding() {
+			return Option.exists(MutableRef.get(held), hold => hold.holding())
+		}
+		function edge() {
+			return scrollerOf(node).getBoundingClientRect().top
+		}
 		// The first tile in view, unless the one held is on its line, so folding back and forth never creeps.
-		function scrolled() {
+		function remember() {
 			// What a new width itself scrolls says nothing, nor does the way back to the tile held.
-			const now = MutableRef.get(drawnAt)
-			if (Predicate.isNull(scroller) || node.clientWidth !== now.width || performance.now() < now.until) return
-			const edge = scroller.getBoundingClientRect().top
-			const tiles = Array.map(Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]')), tile => ({
-				at: Number.parse(tile.dataset['tile'] ?? ''),
-				bottom: tile.getBoundingClientRect().bottom,
-				line: tile.getBoundingClientRect().top
-			}))
-			const first = Array.findFirst(tiles, tile => tile.bottom > edge)
-			const line = Option.map(first, Struct.get('line'))
-			if (Array.some(tiles, tile => Equal.equals(tile.at, MutableRef.get(top)) && Option.contains(line, tile.line))) {
-				return
-			}
-			MutableRef.set(top, Option.flatMap(first, Struct.get('at')))
+			if (node.clientWidth !== MutableRef.get(drawnAt).width || holding()) return
+			const from = edge()
+			const tiles = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]'))
+			const first = Array.findFirst(tiles, tile => tile.getBoundingClientRect().bottom - from > 1)
+			const line = Option.map(first, tile => tile.getBoundingClientRect().top)
+			const before = Option.map(MutableRef.get(top), Struct.get('at'))
+			MutableRef.set(
+				top,
+				pipe(
+					tiles,
+					Array.findFirst(
+						tile => Option.contains(before, tileAt(tile)) && Option.contains(line, tile.getBoundingClientRect().top)
+					),
+					Option.orElse(() => first),
+					Option.map(tile => ({at: tileAt(tile), standing: standingOf(tile, {edge: from, within: node})}))
+				)
+			)
+		}
+		function scrolled(event: Event) {
+			if (event.target instanceof Node && event.target.contains(node)) remember()
 		}
 		function settle() {
-			scrolled()
+			remember()
+			// Drawn anew, the tile that had focus takes it back from the page, or from the neighbour the list gave it to.
+			pipe(
+				MutableRef.get(focused),
+				Option.filter(holding),
+				Option.flatMap(linkAt),
+				Option.filter(link => link !== document.activeElement),
+				Option.map(link => link.focus({preventScroll: true}))
+			)
 			pipe(MutableRef.get(pending), Option.flatMap(linkAt), Option.map(focus))
 			const all = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 			const stop = pipe(
@@ -180,47 +190,46 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		drawn.observe(node, {childList: true, subtree: true})
 		const resized = new ResizeObserver(() => {
 			const columns = columnsOf(node)
-			const before = MutableRef.get(drawnAt)
-			const changed = columns !== before.columns
-			MutableRef.set(drawnAt, {
-				columns,
-				until: changed ? performance.now() + SETTLES : before.until,
-				width: node.clientWidth
-			})
-			if (!changed) return
-			Queue.offerUnsafe(out, {
-				columns,
-				// As the last stands now, since the first can be the large one.
-				height: pipe(
-					Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]')),
-					Array.last,
-					Option.map(Struct.get('offsetHeight')),
-					Option.getOrElse(Function.constant(TILE))
-				),
-				top: MutableRef.get(top)
-			})
+			if (columns === MutableRef.getAndSet(drawnAt, {columns, width: node.clientWidth}).columns) return
+			Queue.offerUnsafe(out, columns)
+			// A tile moves between the large one's lines and the rest, which draws it anew.
+			MutableRef.set(
+				focused,
+				pipe(
+					Option.fromNullishOr(document.activeElement?.closest<HTMLElement>('[data-tile]')),
+					Option.filter(tile => node.contains(tile)),
+					Option.map(tileAt)
+				)
+			)
+			Option.map(MutableRef.get(held), hold => hold.stop())
+			MutableRef.set(
+				held,
+				Option.map(MutableRef.get(top), tile =>
+					holdPlace({edge, selector: `[data-tile="${tile.at}"]`, standing: tile.standing, within: node})
+				)
+			)
 		})
 		resized.observe(node)
 		node.addEventListener('keydown', onKeyDown)
 		node.addEventListener('focusin', settle)
-		scroller?.addEventListener('scroll', scrolled, {passive: true})
+		document.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		settle()
 		return () => {
 			drawn.disconnect()
 			resized.disconnect()
 			node.removeEventListener('keydown', onKeyDown)
 			node.removeEventListener('focusin', settle)
-			scroller?.removeEventListener('scroll', scrolled)
+			document.removeEventListener('scroll', scrolled, {capture: true})
+			Option.map(MutableRef.get(held), hold => hold.stop())
 		}
 	})
 })
 
 // How many columns the pane fits, which says how many tiles stand beside the large first one: none are drawn until it is known.
-const TileColumns = Html.component({message: TileLayout, model: Schema.Option(TileLayout), name: 'DeslopTiles'}).make({
-	init: () =>
-		Option.liftPredicate({columns: 7, height: TILE, top: Option.none()}, () => typeof document === 'undefined'),
-	parts: (p, layout) => ({layout, root: p.part(['div'], el => el.onMount(TilesInput({})))}),
-	update: ($, layout) => $.set(Option.some(layout))
+const TileColumns = Html.component({message: Schema.Int, model: Schema.Option(Schema.Int), name: 'DeslopTiles'}).make({
+	init: () => Option.liftPredicate(7, () => typeof document === 'undefined'),
+	parts: (p, columns) => ({columns, root: p.part(['div'], el => el.onMount(TilesInput({})))}),
+	update: ($, columns) => $.set(Option.some(columns))
 })
 
 function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, index: number) {
@@ -276,22 +285,11 @@ export function Tiles<M, A extends {readonly id: string}>(
 		view: tiles => {
 			// The large one and the two lines beside it stand before the rest, which the list draws by need.
 			const [head, rest] = leads
-				? Option.match(tiles.layout, {
+				? Option.match(tiles.columns, {
 						onNone: () => [[], []],
-						onSome: layout => Array.splitAt(options.rows, Number.increment(2 * (layout.columns - 2)))
+						onSome: columns => Array.splitAt(options.rows, Number.increment(2 * (columns - 2)))
 					})
 				: [[], options.rows]
-			// The tile that stood at the top as the columns changed stays there.
-			const held = pipe(
-				tiles.layout,
-				Option.flatMap(Struct.get('top')),
-				Option.flatMap(at => Array.get(rest, at - head.length)),
-				Option.map(row => ({
-					align: 'start' as const,
-					id: `${tiles.layout.pipe(Option.map(Struct.get('columns')), Option.getOrElse(Function.constant(0)))}:${row.id}`,
-					target: VirtualListScrollTarget.Key({key: row.id})
-				}))
-			)
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
@@ -313,10 +311,9 @@ export function Tiles<M, A extends {readonly id: string}>(
 						key: 'rest',
 						props: {
 							initialCount: typeof document === 'undefined' ? rest.length : FIRST_TILES,
-							itemSize: Option.match(tiles.layout, {onNone: Function.constant(TILE), onSome: Struct.get('height')}),
+							itemSize: 280,
 							keys: Array.map(rest, Struct.get('id')),
-							scrollContainer: 'nearest',
-							...Option.match(held, {onNone: Function.constant({}), onSome: scrollTo => ({scrollTo})})
+							scrollContainer: 'nearest'
 						},
 						view: list =>
 							list.list(h.div.class('ui-tiles-grid').attr('data-tiles', '')).children(
