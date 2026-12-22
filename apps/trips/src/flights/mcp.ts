@@ -14,7 +14,7 @@ import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf
 import {comingOf, feederOf} from '#connections/shared.ts'
 import {tripOf} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
-import {itinerary, nextDayOf} from '#itinerary/screen.ts'
+import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
 
@@ -80,11 +80,15 @@ function behind(flight: Flight, now: DateTime.Utc) {
 export function legsOf(flights: FlightList, now: DateTime.Utc) {
 	// The board's own legs, so the model reads the platform and lateness in the words the screens show.
 	const shown = HashMap.fromIterable(
-		Array.flatMap(itinerary(flights, now, []).upcoming, day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
+		pipe(
+			itinerary(flights, now).days,
+			Array.filter(day => !day.lost),
+			Array.flatMap(day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
+		)
 	)
 	return pipe(
 		comingOf(flights, now),
-		Array.filter(flight => !behind(flight, now)),
+		Array.filter(flight => HashMap.has(shown, flight.id) && !behind(flight, now)),
 		Array.map(flight => {
 			const leg = HashMap.get(shown, flight.id)
 			const going = !arrived(flight, now)
@@ -158,9 +162,8 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			// The next trip alone: the time left and a line per leg, read-only and without a code or a name.
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
-				const board = itinerary(yield* flights.list, now, [])
 				const trip = pipe(
-					nextDayOf(board),
+					itinerary(yield* flights.list, now).next,
 					Option.filter(Struct.get('coming')),
 					Option.map(day => tripOf(day, now))
 				)

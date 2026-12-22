@@ -10,25 +10,8 @@ import type {TextTone, Tone} from '#src/shared/tokens.ts'
 // Words in their state's ink, or the text colour's while nothing is wrong.
 export type ToldOptions = {readonly text: string; readonly tone: Option.Option<Tone>}
 
-// A value that can move while it is watched: as it stands, and the one it replaced struck beside it.
-export type MovedOptions = {
-	readonly tone: Option.Option<Tone>
-	readonly value: string
-	readonly was: Option.Option<string>
-}
-
 export function Told<M>(h: Html.H<M>, options: ToldOptions) {
 	return h.span.attr('data-tone', Option.getOrUndefined(options.tone)).children(options.text)
-}
-
-// The struck value says it was the booked one, since a line through it is not read out.
-export function Moved<M>(h: Html.H<M>, options: MovedOptions) {
-	return [
-		h.span.key('value').attr('data-tone', Option.getOrUndefined(options.tone)).children(options.value),
-		...Option.toArray(
-			Option.map(options.was, was => h.s.key('was').children(h.span.class('ui-hidden').children('was '), was))
-		)
-	]
 }
 
 // A page that answers one question: its lead, then what the answer rests on, one under the other.
@@ -116,7 +99,7 @@ export function AnswerTiles<M>(
 export function AnswerLines<M>(
 	h: Html.H<M>,
 	lines: readonly {
-		readonly cells: readonly (readonly MovedOptions[])[]
+		readonly cells: readonly (readonly ToldOptions[])[]
 		readonly key: string
 		readonly label: string
 		readonly title: string
@@ -138,7 +121,7 @@ export function AnswerLines<M>(
 							h.span.children(
 								pipe(
 									cell,
-									Array.map(value => h.span.children(Moved(h, value))),
+									Array.map(value => Told(h, value)),
 									Array.intersperse(h.span.children('–'))
 								)
 							)

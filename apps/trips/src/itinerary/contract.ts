@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, HashSet, Number, Option, Order, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {Command, Route, Router} from 'effect/ui'
 
@@ -7,8 +7,8 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Board, FlightId} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 
-// The most flights a saved board holds.
-const SAVED_FLIGHTS = 1000
+// The most flights a saved board holds, well inside what a device keeps of it even with several travellers on each.
+const SAVED_FLIGHTS = 400
 
 export type TripsRoute = typeof TripsRoute.Type
 // The trips, and one travel day opened by any of its trains: the train's id keeps the deep link stable through a change of trains, and `ticket=open`, the Live Activity's tap, opens its ticket.
@@ -31,6 +31,13 @@ export function dayRoute(id: FlightId) {
 export function targetOf(route: TripsRoute) {
 	if (!TripsRoute.isAnyOf(['Day'])(route)) return Option.none<FlightId>()
 	return Option.some(route.params.id)
+}
+
+// The train whose ticket the Live Activity asked for.
+export function ticketLinkOf(route: TripsRoute) {
+	return TripsRoute.isAnyOf(['Day'])(route) && Option.isSome(route.search.ticket)
+		? Option.some(route.params.id)
+		: Option.none<FlightId>()
 }
 
 export function isOpen(route: TripsRoute) {
@@ -72,47 +79,23 @@ function currentFlights(board: Pick<Board, keyof typeof Board.fields>, now: Date
 	return Array.filter(board.flights, flight => DateTime.isGreaterThan(flight.arrives, since))
 }
 
-// The board to save: upcoming flights first, then as much recent history as fits, with only the tickets of the flights kept; history never pushes the trips ahead out of the copy.
-export const savedTrips = Effect.fn('Itinerary.savedTrips')(function* (
-	board: Pick<Board, keyof typeof Board.fields>,
-	now: DateTime.Utc
-) {
-	const ahead = pipe(
-		currentFlights(board, now),
-		Array.sortWith(Struct.get('departs'), DateTime.Order),
-		Array.take(SAVED_FLIGHTS)
-	)
+// The board to save: upcoming flights first, then the recent history that fits, with only the tickets of the flights kept; history never pushes the trips ahead out of the copy.
+export function savedTrips(board: Pick<Board, keyof typeof Board.fields>, now: DateTime.Utc) {
+	const ahead = Array.sortWith(currentFlights(board, now), Struct.get('departs'), DateTime.Order)
 	const aheadIds = HashSet.fromIterable(Array.map(ahead, Struct.get('id')))
 	const history = pipe(
 		board.flights,
 		Array.filter(flight => !HashSet.has(aheadIds, flight.id)),
-		Array.sortWith(Struct.get('arrives'), Order.flip(DateTime.Order)),
-		Array.take(SAVED_FLIGHTS - ahead.length)
+		Array.sortWith(Struct.get('arrives'), Order.flip(DateTime.Order))
 	)
-	const priority = [...ahead, ...history]
-	function keeping(count: number) {
-		const kept = HashSet.fromIterable(pipe(priority, Array.take(count), Array.map(Struct.get('id'))))
-		return Board.make({
-			documents: Array.filter(board.documents, doc => HashSet.has(kept, doc.flightId)),
-			flights: Array.filter(board.flights, flight => HashSet.has(kept, flight.id))
-		})
-	}
-	// Reserve space for the owner and revocation markers in the 1.5 million character limit.
-	function fits(count: number) {
-		return Effect.map(
-			Schema.encodeEffect(Schema.fromJsonString(Board))(keeping(count)),
-			text => text.length <= 1_400_000
-		)
-	}
-	// Keep the earliest departures even when upcoming trips alone exceed the limit.
-	function most(low: number, high: number): Effect.Effect<number, Schema.SchemaError> {
-		if (low >= high) return Effect.succeed(low)
-		const middle = Math.ceil((low + high) / 2)
-		return Effect.flatMap(fits(middle), fit => (fit ? most(middle, high) : most(low, Number.decrement(middle))))
-	}
-	if (yield* fits(priority.length)) return keeping(priority.length)
-	return keeping(yield* most(0, priority.length))
-})
+	const kept = HashSet.fromIterable(
+		pipe([...ahead, ...history], Array.take(SAVED_FLIGHTS), Array.map(Struct.get('id')))
+	)
+	return SavedTrips.make({
+		documents: Array.filter(board.documents, doc => HashSet.has(kept, doc.flightId)),
+		flights: Array.filter(board.flights, flight => HashSet.has(kept, flight.id))
+	})
+}
 
 // Automatically download upcoming and recently arrived tickets. Already saved older tickets stay available.
 export const keptTickets = Effect.fn('Itinerary.keptTickets')(function* (

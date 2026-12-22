@@ -111,7 +111,10 @@ export const TicketPreview = Component.define({
 					$.model.results,
 					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
 				),
-				zoomed: Array.isReadonlyArrayEmpty($.props.ids) ? Option.none() : $.model.zoomed
+				// A code closes with the ticket it was read off.
+				zoomed: Option.filter($.model.zoomed, code =>
+					Array.some($.props.ids, id => Array.some($.model.codes[id] ?? [], found => found.src === code.src))
+				)
 			}),
 		Scanned: ($, message) => $.evolve({codes: Record.set($.model.codes, message.id, message.codes)}),
 		Zoom: ($, message) => $.evolve({zoomed: message.code})

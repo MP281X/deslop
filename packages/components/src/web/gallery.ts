@@ -19,14 +19,15 @@ import type {AccountOptions} from './shell.ts'
 import {Avatar, Mark, quantity} from './status.ts'
 import {Cell, Meta, RowTarget, Swap, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
-import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
+import {CodeRow, CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
+import type {RideOptions} from './trip.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
 import {percentFigure} from '#src/shared/format.ts'
 import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
-import type {Scheme, Tone} from '#src/shared/tokens.ts'
+import type {Scheme} from '#src/shared/tokens.ts'
 import {APP_TINTS} from '#src/shared/tokens.ts'
 
 const COLUMNS = {
@@ -57,8 +58,21 @@ const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, t
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
 
-function unmoved(value: string) {
-	return {tone: Option.none<Tone>(), value, was: Option.none<string>()}
+const RIDE: RideOptions = {
+	cells: [
+		{label: 'Platform', value: '9'},
+		{label: 'Coach', value: '4'},
+		{label: 'Seat', value: '61, 62'}
+	],
+	coach: Option.some('4'),
+	departs: {tone: Option.some('warning'), value: '07:14'},
+	duration: '26 min',
+	facts: '',
+	failed: Option.none(),
+	number: 'IC 712',
+	post: Option.some({label: 'Platform', seenAt: Option.none(), tone: Option.some('warning'), value: '9'}),
+	seat: Option.some('61, 62'),
+	symbol: 'tram.fill'
 }
 
 function galleryAccount(still: Press) {
@@ -271,47 +285,53 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		part(
 			h,
 			'Trip',
-			Answer(h).children(
-				AnswerLead(h, {
-					note: {text: 'to Bern, 08:12, 1 change', tone: Option.none()},
-					trouble: Option.some({text: '12 min late, platform changed', tone: Option.some('warning')}),
-					value: {text: '24 min', tone: Option.none()}
-				}),
-				Journey(h, {
-					end: 'Bern',
-					label: 'Zürich HB 07:14 to Bern 08:12, change at Olten',
-					rides: [
-						{
-							arrives: unmoved('07:40'),
-							departs: {tone: Option.some('warning'), value: '07:14', was: Option.some('07:02')},
-							from: {text: 'Zürich HB', tone: Option.none()},
-							key: 'one',
-							weight: 26
-						},
-						{
-							arrives: unmoved('08:12'),
-							departs: unmoved('07:44'),
-							from: {text: 'Olten, 4 min', tone: Option.some('warning')},
-							key: 'two',
-							weight: 28
-						}
-					]
-				}),
-				TripLegs(h).children(
-					TripLeg(h, {
-						body: CodeRow(h).children(
-							SeatTile(h, {name: 'Ada', seat: '61'}).key('ada'),
-							SeatTile(h, {name: 'Noor', seat: '62'}).key('noor')
+			Line(h, {
+				tickets: [
+					Ticket(h, {
+						codes: CodeRow(h, {count: 2}).children(
+							CodeTile(h, {label: 'Code, 61 Ada', mark: '61', src: Option.none()}).key('ada'),
+							CodeTile(h, {label: 'Code, 62 Noor', mark: '62', src: Option.none()}).key('noor')
 						),
-						key: 'leg',
-						label: 'IC 712, platform 9, was 7',
-						places: 'Coach 4',
-						post: Option.some({quiet: false, tone: Option.some('warning'), value: 'Platform 9', was: Option.some('7')}),
-						symbol: 'tram.fill',
-						title: 'IC 712'
+						ride: RIDE
 					})
-				)
-			)
+				],
+				trips: [
+					LineTrip(h, {key: 'next', leads: true, past: false, shown: true}).children(
+						LineLead(h, {href: Option.none(), label: 'Leaves in', tone: Option.none(), value: '24 min'}),
+						LineStop(h, {
+							name: 'Zürich HB',
+							past: false,
+							post: RIDE.post,
+							rail: 'now',
+							starts: true,
+							time: RIDE.departs
+						}),
+						LineRide(h, {past: false, rail: 'now', ride: RIDE}),
+						LineStop(h, {
+							name: 'Olten',
+							past: false,
+							post: Option.none(),
+							rail: 'now',
+							starts: false,
+							time: {tone: Option.none(), value: '07:40'}
+						}),
+						LineChange(h, {text: '4 min to change', tone: Option.some('warning')})
+					),
+					LineTrip(h, {key: 'later', leads: false, past: false, shown: false}).children(
+						LineRow(h, {
+							alert: Option.none(),
+							date: '24 Dec',
+							href: '#later',
+							label: '24 Dec, Bern to Olten, 09:04',
+							open: false,
+							shown: false,
+							symbol: 'tram.fill',
+							time: '09:04',
+							title: 'Bern – Olten'
+						})
+					)
+				]
+			})
 		)
 	]
 	const feedback = part(

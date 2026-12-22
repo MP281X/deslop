@@ -261,5 +261,12 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE flights ADD COLUMN deleteAt INTEGER`
 		yield* sql`CREATE INDEX flights_by_deletion ON flights (deleteAt) WHERE deleteAt IS NOT NULL`
+	}),
+	// No screen names the platform a train arrives at.
+	'0016_no_arrival_platform': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`
+			UPDATE flights SET live = json_remove(live, '$.arrivalPlatform')
+			WHERE live IS NOT NULL AND json_type(live, '$.arrivalPlatform') IS NOT NULL
+		`
 	})
 }

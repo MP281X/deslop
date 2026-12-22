@@ -10,7 +10,6 @@ import type {SettledShares, ShareId} from '#flights/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
-	checkDistance: (latitude: number, longitude: number, name: string) => PromiseLike<void>
 	device: () => PromiseLike<unknown>
 	// Lets a queued share go.
 	dropShare: (id: ShareId) => PromiseLike<void>

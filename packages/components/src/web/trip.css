@@ -1,133 +1,333 @@
-/* A journey drawn to scale, then each leg with where to stand and the codes it is boarded with. Colour is only a state's. */
-.ui-journey {
+/* Every trip on one vertical line: a time, the line and what stands there. The tickets of the trip on show stand beside it where both fit, else each code beside its ride. Colour is only a state's, and the app's own on the ride that is next. */
+.ui-line {
+	position: relative;
 	display: grid;
-	grid-template-columns: var(--rides);
-	gap: 16px;
-	overflow-x: auto;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: start;
+	box-sizing: border-box;
+	padding: 24px 16px 32px;
+	/* The columns every row shares: when, the line, what. */
+	--when: 60px;
+	--rail: 40px;
 }
 
-.ui-journey > div {
-	display: grid;
-	gap: 8px;
+.ui-pane-body:has(> .ui-line) {
+	container-type: size;
+}
+
+.ui-line > div {
 	min-width: 0;
 }
 
-.ui-journey p {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	margin: 0;
-	color: var(--muted);
-	font: 400 12px/16px var(--font);
-	white-space: nowrap;
+/* With little after it, the next trip can still stand at the top. */
+.ui-line > div:has(> [data-leads]:nth-last-child(-n + 12)) {
+	padding-bottom: calc(100cqh - 32px * 10);
 }
 
-.ui-journey p > span {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
+.ui-line-trip[data-shown] {
+	/* What came before shows above it. */
+	scroll-margin-top: 16px;
 }
 
-.ui-journey p:first-child {
+.ui-line-rail[data-node='end'] {
+	scroll-margin-bottom: 16px;
+}
+
+.ui-line :is(.ui-line-row, .ui-line-stop, .ui-line-ride, .ui-line-change) {
+	display: grid;
+	grid-template-columns: var(--when) var(--rail) minmax(0, 1fr) max-content;
 	color: var(--fg);
-	font: 600 13px/16px var(--mono);
-}
-
-.ui-journey p:first-child > span {
-	display: flex;
-	gap: 8px;
-}
-
-.ui-journey i {
-	height: 4px;
-	background: var(--accent);
-}
-
-.ui-journey i[data-tone='warning'] {
-	background: var(--warning);
-}
-
-.ui-journey i[data-tone='error'] {
-	background: var(--error);
-}
-
-/* The legs side by side where two fit, each no wider than its codes need, so its platform stays beside them. */
-.ui-trip-legs {
-	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
-	gap: 32px;
-}
-
-.ui-trip-leg {
-	display: grid;
-	align-content: start;
-	gap: 16px;
-	min-width: 0;
-}
-
-.ui-trip-leg[data-dimmed] {
-	opacity: 0.6;
-}
-
-.ui-trip-leg > header {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: 4px 8px;
-	min-height: var(--control);
-}
-
-.ui-trip-leg > header > .ui-icon {
-	color: var(--accent);
-}
-
-.ui-trip-leg h2 {
-	margin: 0;
-	color: var(--fg);
-	font: 600 16px/24px var(--font);
-}
-
-.ui-trip-places {
-	flex: 1 1 0;
-	min-width: 0;
-	overflow: hidden;
-	color: var(--muted);
-	font: 400 13px/24px var(--font);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ui-trip-post {
-	display: flex;
-	align-items: baseline;
-	gap: 8px;
-	font: 600 16px/24px var(--font);
+	font: 400 13px/20px var(--font);
 	font-variant-numeric: tabular-nums;
 }
 
-.ui-trip-post[data-quiet] {
-	color: var(--muted);
-	font-weight: 400;
+.ui-line :is(.ui-line-row > span, .ui-line-stop > time, .ui-line-span) {
+	justify-self: end;
+	white-space: nowrap;
 }
 
+/* The line itself: solid under a ride, dotted wherever nothing runs. */
+.ui-line-rail {
+	position: relative;
+	align-self: stretch;
+}
+
+.ui-line-rail::before,
+.ui-line-rail::after {
+	position: absolute;
+	left: 50%;
+	width: 4px;
+	transform: translateX(-50%);
+	background: var(--quiet);
+	mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='4' height='8'%3E%3Cpath d='M0 0h4v4H0z'/%3E%3C/svg%3E")
+		repeat-y;
+	content: '';
+}
+
+.ui-line-rail::before {
+	inset-block: 0;
+}
+
+.ui-line-rail::after {
+	display: none;
+}
+
+.ui-line-rail[data-rail]:not([data-node])::before {
+	width: 6px;
+	background: var(--muted);
+	mask: none;
+}
+
+.ui-line-rail[data-rail='now']:not([data-node])::before {
+	background: var(--accent);
+}
+
+/* A stop: the ring, and the half of the line on each side of it. */
+.ui-line-rail[data-node]::before {
+	inset-block: 0 calc(100% - 20px);
+}
+
+.ui-line-rail[data-node]::after {
+	display: block;
+	inset-block: 20px 0;
+	mask-position: bottom;
+}
+
+.ui-line-rail[data-node='start']::after,
+.ui-line-rail[data-node='end']::before {
+	width: 6px;
+	background: var(--muted);
+	mask: none;
+}
+
+.ui-line-rail[data-node='start'][data-rail='now']::after,
+.ui-line-rail[data-node='end'][data-rail='now']::before {
+	background: var(--accent);
+}
+
+.ui-line-stop > .ui-line-rail {
+	display: grid;
+	justify-items: center;
+}
+
+.ui-line-stop > .ui-line-rail > span {
+	z-index: 1;
+	box-sizing: border-box;
+	width: 16px;
+	height: 16px;
+	margin-top: 12px;
+	border: 4px solid var(--ink);
+	border-radius: 50%;
+	background: var(--panel);
+}
+
+/* Only the time left leads to the next trip's first stop. */
+.ui-line-lead + .ui-line-stop > .ui-line-rail::before {
+	display: none;
+}
+
+.ui-line :is([data-past], .ui-line-change) {
+	color: var(--muted);
+}
+
+.ui-line [data-tone='warning'] {
+	color: var(--warning);
+}
+
+.ui-line [data-tone='error'] {
+	color: var(--error);
+}
+
+.ui-line-trip[data-past]:not([data-leads]) {
+	opacity: 0.6;
+}
+
+.ui-line-lead {
+	display: block;
+	margin-block: 8px 16px;
+	color: inherit;
+	text-decoration: none;
+}
+
+.ui-line-lead > p {
+	margin: 0;
+	color: var(--muted);
+	font: 600 13px/20px var(--font);
+}
+
+.ui-line-lead > h1 {
+	margin: 0;
+	color: var(--fg);
+	font: 600 40px/44px var(--font);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.03em;
+}
+
+/* A trip as one row: the whole row opens it. */
+.ui-line-row {
+	min-height: 48px;
+	align-items: center;
+	text-decoration: none;
+	cursor: pointer;
+}
+
+.ui-line-row > span {
+	color: var(--muted);
+	font-weight: 600;
+}
+
+.ui-line-row > b {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+	font: 400 16px/24px var(--font);
+}
+
+.ui-line-row > b > span:last-child {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.ui-line-row > time {
+	padding-inline-start: 16px;
+	color: var(--muted);
+	font: 400 16px/24px var(--font);
+}
+
+@media (hover: hover) {
+	.ui-line-row:hover > b {
+		text-decoration: underline;
+		text-underline-offset: 4px;
+	}
+}
+
+.ui-line-row:active {
+	background: var(--fill);
+}
+
+.ui-line-stop > :is(time, b) {
+	padding-block: 8px;
+	font: 600 16px/24px var(--font);
+	overflow-wrap: anywhere;
+}
+
+/* The platform as a station's own sign, orange once it changed; one only last seen stands back. */
+.ui-line-post {
+	display: flex;
+	flex-direction: row-reverse;
+	align-items: center;
+	align-self: start;
+	gap: 8px;
+	padding-block: 4px;
+	padding-inline-start: 8px;
+}
+
+.ui-line-post > b {
+	box-sizing: border-box;
+	min-width: 32px;
+	padding: 4px 8px;
+	background: var(--ink);
+	color: var(--panel);
+	font: 600 16px/24px var(--font);
+	text-align: center;
+}
+
+.ui-line-post > b[data-tone='warning'] {
+	background: var(--warning);
+	color: var(--print);
+}
+
+.ui-line-post[data-quiet] > b {
+	padding: calc(4px - 1px) calc(8px - 1px);
+	border: 1px solid var(--muted);
+	background: none;
+	color: var(--muted);
+}
+
+.ui-line-post > small {
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+}
+
+.ui-line-span {
+	color: var(--muted);
+	font: 600 12px/20px var(--font);
+}
+
+.ui-line-about {
+	display: grid;
+	align-content: start;
+	gap: 4px;
+	min-width: 0;
+	padding-bottom: 16px;
+	color: var(--muted);
+}
+
+.ui-line-about > p {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 0 8px;
+	margin: 0;
+}
+
+.ui-line-about dl,
+.ui-ticket > dl {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 24px;
+	margin: 0;
+}
+
+.ui-line-about dt,
+.ui-ticket dt {
+	font: 400 12px/16px var(--font);
+}
+
+.ui-line-about dd {
+	margin: 0;
+	color: var(--fg);
+	font: 600 24px/28px var(--font);
+	overflow-wrap: anywhere;
+}
+
+.ui-line [data-past] dd {
+	color: var(--muted);
+}
+
+.ui-line-codes {
+	padding: 0 0 16px 8px;
+}
+
+.ui-line-change {
+	min-height: 24px;
+	align-items: center;
+}
+
+.ui-line-change p {
+	color: inherit;
+}
+
+.ui-line-change > .ui-line-rail {
+	grid-column: 2;
+}
+
+/* A code always stands on white, whatever the page is. */
 .ui-codes {
 	display: flex;
 	flex-wrap: wrap;
-	gap: 12px 16px;
+	gap: 8px;
 }
 
 .ui-code {
 	display: grid;
-	flex: 1 1 184px;
-	gap: 8px;
 	box-sizing: border-box;
-	min-width: 136px;
-	max-width: 240px;
-	padding: 12px;
+	width: 88px;
+	padding: 4px;
 	border: 1px solid var(--line);
 	background: var(--paper);
 	color: var(--print);
-	font: 400 12px/20px var(--font);
 	cursor: zoom-in;
 	transition: scale 120ms ease-out;
 }
@@ -151,66 +351,148 @@
 	background: color-mix(in srgb, var(--print) 6%, transparent);
 }
 
-.ui-code > span,
-.ui-seat {
-	display: flex;
-	align-items: baseline;
-	justify-content: space-between;
-	gap: 8px;
+.ui-code > b {
+	font: 600 16px/24px var(--font);
+	text-align: center;
 }
 
-.ui-code > span > span {
-	overflow: hidden;
+/* Several travellers' codes take a line of their own under the ride. */
+.ui-line-codes:has(> [data-several]) {
+	grid-column: 3 / -1;
+	padding-inline-start: 0;
+}
+
+.ui-line-ride:has([data-several]) > .ui-line-rail {
+	grid-row: 1 / 3;
+	grid-column: 2;
+}
+
+.ui-tickets {
+	display: none;
+}
+
+.ui-ticket {
+	display: grid;
+	gap: 16px;
+	box-sizing: border-box;
+	max-width: 320px;
+	padding: 16px 24px 24px;
+	border: 1px solid var(--line);
+	background: var(--paper);
+	color: var(--print);
+}
+
+.ui-ticket dt {
 	color: color-mix(in srgb, var(--print) 66%, transparent);
-	text-overflow: ellipsis;
-	white-space: nowrap;
 }
 
-.ui-code b,
-.ui-seat b {
-	font: 600 16px/20px var(--font);
+.ui-ticket > dl {
+	justify-content: space-between;
 }
 
-.ui-seat {
-	justify-content: flex-start;
+.ui-ticket dd {
 	margin: 0;
-	color: var(--muted);
-	font: 400 13px/20px var(--font);
+	font: 600 40px/44px var(--font);
+	font-variant-numeric: tabular-nums;
+	letter-spacing: -0.03em;
+	overflow-wrap: anywhere;
 }
 
-.ui-seat b {
-	color: var(--fg);
+.ui-ticket > footer > b {
+	font-weight: inherit;
 }
 
-/* Folded, both codes share the width, so neither passenger scrolls for theirs. */
-@container pane (width < 480px) {
-	.ui-codes {
-		flex-wrap: nowrap;
-		gap: 12px;
-	}
-	.ui-code {
-		flex: 1 1 0;
-		min-width: 0;
-	}
+/* The way to a ticket that prints no code, in the ticket's own ink. */
+.ui-ticket .ui-button {
+	border-color: var(--print);
+	background: none;
+	color: var(--print);
 }
 
-/* Too narrow for both times of a late train on one line: the booked one goes under. */
-@container answer (width < 520px) {
-	.ui-journey p:first-child > span {
-		flex-direction: column;
-		gap: 0;
-	}
-	.ui-journey p:first-child > span:last-child {
-		align-items: end;
-	}
-	.ui-journey > div {
-		grid-template-rows: 1fr max-content max-content;
-	}
+/* A seat for each of several travellers. */
+.ui-ticket dd[data-long] {
+	font-size: 24px;
 }
 
-@container answer (width < 304px) {
-	.ui-trip-leg > header > .ui-icon {
+.ui-ticket .ui-codes {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.ui-ticket .ui-codes[data-several] {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ui-ticket .ui-code {
+	width: 100%;
+	border: 0;
+}
+
+.ui-ticket > footer {
+	display: flex;
+	justify-content: space-between;
+	gap: 16px;
+	font: 600 16px/24px var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Room for both: the tickets stay in view beside the line, side by side where two fit. */
+@container pane (width >= 600px) {
+	.ui-line {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+		gap: 24px;
+	}
+	.ui-line > * {
+		grid-area: 1 / 1;
+	}
+	.ui-line-codes {
 		display: none;
+	}
+	.ui-line > .ui-tickets {
+		position: sticky;
+		top: 24px;
+		display: grid;
+		grid-area: 1 / 2;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+		gap: 24px;
+		align-items: start;
+		box-sizing: border-box;
+		max-height: calc(100cqh - 48px);
+		overflow-y: auto;
+	}
+}
+
+@container pane (width >= 1100px) {
+	.ui-line {
+		grid-template-columns: minmax(0, 584px) minmax(0, 1fr);
+		gap: calc(32px * 3);
+		padding-inline: calc(44px * 2);
+		--when: 88px;
+		--rail: 48px;
+	}
+	.ui-line-trip[data-shown] {
+		scroll-margin-top: 176px;
+	}
+	.ui-line-stop > :is(time, b),
+	.ui-line-post > b {
+		font: 600 24px/28px var(--font);
+		letter-spacing: -0.02em;
+	}
+	.ui-line-post > b {
+		min-width: 40px;
+	}
+	.ui-line-stop > .ui-line-rail > span {
+		margin-top: calc(8px + (28px - 16px) / 2);
+	}
+	.ui-line-rail[data-node]::before {
+		inset-block: 0 calc(100% - 22px);
+	}
+	.ui-line-rail[data-node]::after {
+		inset-block: 22px 0;
+	}
+	.ui-line > .ui-tickets {
+		top: 96px;
+		max-height: calc(100cqh - 96px);
 	}
 }
 

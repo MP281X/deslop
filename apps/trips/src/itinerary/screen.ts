@@ -1,15 +1,15 @@
-import {Array, DateTime, HashMap, HashSet, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
 
-import {inZone, spanOf} from '@deslop/components/format'
+import {inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 
 import {legOf} from './shared.ts'
 import type {Leg, LegState, UpdateOptions} from './shared.ts'
 
-import {comingOf, flightIndex, journeyOf, openedDay, pastOf} from '#connections/shared.ts'
+import {comingOf, flightIndex, journeyOf, pastOf} from '#connections/shared.ts'
 import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList} from '#flights/contract.ts'
-import {arrivalOf, cityOf, daysBetween, departureOf, titleOf} from '#flights/shared.ts'
+import {airborneReportExpired, byDeparture, titleOf} from '#flights/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -27,17 +27,7 @@ export type TripDocument = {
 	readonly label: string
 	readonly mime: FlightDocument['mime']
 	readonly saved: boolean
-	// Its name where tickets sit side by side, such as a switch between them: its train on a day of several, `FR 9611`, else its kind.
-	readonly short: string
 	readonly symbol: SymbolName
-}
-
-// The day a leg leaves, where it leaves, as the sidebar names it: "Today", "Tomorrow", else "Fri 18 Dec".
-function dayWords(flight: Flight, now: DateTime.Utc) {
-	const ahead = daysBetween(now, flight.from.timeZone, departureOf(flight), flight.from.timeZone)
-	if (ahead === 0) return 'Today'
-	if (ahead === 1) return 'Tomorrow'
-	return inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')
 }
 
 // A change too short to make safely, in the words the sidebar and the leg's row share.
@@ -60,41 +50,20 @@ function sidebarBadge(legs: readonly Leg[]) {
 	)
 }
 
-// One travel day (trip): its date, destination, mode symbol, status, and all legs in order.
+// One travel day (trip): the leg it is at, its mode symbol, what needs a look, and all legs in order.
 function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
-	const first = Array.headNonEmpty(day)
-	const last = Array.lastNonEmpty(day)
-	const start = departureOf(first)
 	const legs = Array.map(day, (_flight, index) => legOf(day, index, now, options))
-	const activeFlight = day[legIndexOf(day, now)] ?? first
-	const sameCity = cityOf(first.from) === cityOf(last.to)
-	const destination = sameCity ? last.to.name : cityOf(last.to)
-	const title = dayWords(first, now)
-	const date = inZone(DateTime.makeZonedUnsafe(start, {timeZone: first.from.timeZone}), 'weekday')
-	const badge = options.coming ? sidebarBadge(legs) : Option.none<LegState>()
+	const activeFlight = day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)
 	return {
 		active: activeFlight.id,
-		badge,
+		badge: options.coming ? sidebarBadge(legs) : Option.none<LegState>(),
 		coming: options.coming,
-		date,
-		destination,
-		duration: spanOf(DateTime.distance(start, arrivalOf(last))),
-		id: first.id,
+		id: Array.headNonEmpty(day).id,
 		journey: day,
-		label: Array.join(
-			Array.getSomes([
-				Option.some(title),
-				Option.some(destination),
-				Option.map(badge, Struct.get('text')),
-				Option.liftPredicate('Past trip', () => !options.coming)
-			]),
-			', '
-		),
 		legs,
-		past: !options.coming,
-		route: sameCity ? `${first.from.name} → ${last.to.name}` : `${cityOf(first.from)} → ${cityOf(last.to)}`,
-		symbol: MODE_GLYPHS[activeFlight.mode],
-		title
+		// Last heard of in the air long ago, so nobody knows more: it leads nothing.
+		lost: airborneReportExpired(activeFlight, now),
+		symbol: MODE_GLYPHS[activeFlight.mode]
 	}
 }
 
@@ -114,102 +83,83 @@ function legDocuments(
 		const meta = DOCUMENT_KINDS[doc.mime]
 		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
 		const kind = tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`
-		const train = tickets.length === 1 ? titleOf(flight) : `${titleOf(flight)} · ${Number.increment(index)}`
 		return {
 			flightId: flight.id,
 			id: doc.id,
 			label: `${prefix}${kind}`,
 			mime: doc.mime,
 			saved: HashSet.has(kept, doc.id),
-			short: options.named ? train : kind,
 			symbol: meta.symbol
 		} satisfies TripDocument
 	})
 }
 
+// Every ticket of a travel day, its legs in order; on a day of several with tickets each names its train.
+export function dayDocuments(day: TripDay, documents: readonly FlightDocument[], saved: readonly DocumentId[]) {
+	const shared = HashSet.fromIterable(Array.map(documents, Struct.get('flightId')))
+	const named = Array.countBy(day.journey, flight => HashSet.has(shared, flight.id)) > 1
+	return Array.flatMap(day.journey, flight => legDocuments(documents, flight, saved, {named}))
+}
+
+const BY_DAY = Order.mapInput(byDeparture, (day: TripDay) => Array.headNonEmpty(day.journey))
+
 export type Itinerary = ReturnType<typeof itinerary>
 
-// Keep each travel day whole: coming trips soonest first, then past trips latest first under their own distinct group.
+// Every travel day whole, in the order it is travelled.
 export function itinerary(
 	flights: FlightList,
 	now: DateTime.Utc,
-	documents: readonly FlightDocument[],
-	options: UpdateOptions & {readonly saved?: readonly DocumentId[]; readonly target?: Option.Option<FlightId>} = {}
+	options: UpdateOptions & {readonly target?: Option.Option<FlightId>} = {}
 ) {
-	const coming = comingOf(flights, now)
 	const comingJourneys = pipe(
-		coming,
+		comingOf(flights, now),
 		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
 		Array.dedupe
 	)
 	const active = HashSet.fromIterable(Array.flatMap(comingJourneys, day => Array.map(day, Struct.get('id'))))
-	const pastFlights = Array.filter(pastOf(flights, now), flight => !HashSet.has(active, flight.id))
 	const pastJourneys = pipe(
-		pastFlights,
+		pastOf(flights, now),
+		Array.filter(flight => !HashSet.has(active, flight.id)),
 		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
 		Array.dedupe
 	)
 	const upcoming = Array.map(comingJourneys, day => daySection(day, now, {...options, coming: true}))
-	const past = Array.map(pastJourneys, day => daySection(day, now, {...options, coming: false}))
-	const sections = [...upcoming, ...past]
-	// Only a chosen train opens its day: the clock never picks one under the person.
-	const requested = options.target ?? Option.none<FlightId>()
+	const past = Array.map(Array.reverse(pastJourneys), day => daySection(day, now, {...options, coming: false}))
+	const current = Array.filter(upcoming, day => !day.lost)
+	const listed = Array.sort([...past, ...upcoming], BY_DAY)
 	const selected = pipe(
-		requested,
-		Option.flatMap(id => openedDay(flights, id)),
-		Option.flatMap(id =>
+		options.target ?? Option.none<FlightId>(),
+		Option.flatMap(id => HashMap.get(flightIndex(flights).members, id)),
+		Option.map(journey =>
 			pipe(
-				sections,
-				Array.findFirst(day => day.id === id),
-				Option.orElse(() =>
-					pipe(
-						flightIndex(flights).members,
-						HashMap.get(id),
-						Option.map(day => daySection(day, now, {...options, coming: false}))
-					)
-				)
+				listed,
+				Array.findFirst(day => day.id === Array.headNonEmpty(journey).id),
+				Option.getOrElse(() => daySection(journey, now, {...options, coming: false}))
 			)
 		)
 	)
-
-	// The oldest report among the trains whose next one is late.
-	const notice = pipe(
-		upcoming,
-		Array.flatMap(day => Array.getSomes(Array.map(day.legs, Struct.get('overdue')))),
-		Option.liftPredicate(Array.isArrayNonEmpty),
-		Option.map(Array.min(DateTime.Order)),
-		Option.map(at => `No updates since ${inZone(at, 'minute')}`)
-	)
-	// Every ticket of the open day, its legs in order.
-	const dayDocuments: readonly TripDocument[] = Option.match(selected, {
-		onNone: Array.empty<TripDocument>,
-		onSome: day => {
-			const shared = HashSet.fromIterable(Array.map(documents, Struct.get('flightId')))
-			const ticketed = Array.filter(day.journey, flight => HashSet.has(shared, flight.id))
-			return Array.flatMap(day.journey, flight =>
-				legDocuments(documents, flight, options.saved ?? [], {named: ticketed.length > 1})
-			)
-		}
-	})
 	return {
-		coming: coming.length,
-		count: HashSet.size(active) + pastFlights.length,
-		documents: dayDocuments,
-		focus: requested,
-		notice,
-		past,
-		sections,
-		selected,
-		upcoming
+		// A link can name a trip too old to be listed; it goes on top.
+		days: Option.exists(selected, day => !Array.contains(listed, day))
+			? [...Option.toArray(selected), ...listed]
+			: listed,
+		// The trip Trips opens on: the first with a leg still to arrive, else the last one travelled.
+		next: pipe(
+			current,
+			Array.findFirst(day => Array.some(day.legs, leg => !leg.past)),
+			// A trip that just arrived still leads for its hour.
+			Option.orElse(() => Array.head(current)),
+			Option.orElse(() => Array.last(past))
+		),
+		// The oldest report among the trains whose next one is late.
+		notice: pipe(
+			upcoming,
+			Array.flatMap(day => Array.getSomes(Array.map(day.legs, Struct.get('overdue')))),
+			Option.liftPredicate(Array.isArrayNonEmpty),
+			Option.map(Array.min(DateTime.Order)),
+			Option.map(at => `No updates since ${inZone(at, 'minute')}`)
+		),
+		// Only a chosen train opens its day: the clock never picks one under the person.
+		selected
 	}
-}
-
-// The trip the app opens on: the first with a leg still to arrive, else the last one travelled.
-export function nextDayOf(flights: Itinerary) {
-	return pipe(
-		flights.upcoming,
-		Array.findFirst(day => Array.some(day.legs, leg => !leg.past)),
-		Option.orElse(() => Array.head(flights.upcoming)),
-		Option.orElse(() => Array.head(flights.past))
-	)
 }

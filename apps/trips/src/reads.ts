@@ -4,17 +4,14 @@ import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command} from 'effect/ui'
 
-import {backOrHome} from '@deslop/components/navigation'
 import {DeleteProblem, deleteOutcome} from '@deslop/runtime/client/deletes'
 import {WriteError} from '@deslop/runtime/client/protocol'
-import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
 
 import {DocumentId, FlightId, FlightsError, ImportError} from '#flights/contract.ts'
 import {SettledShares, ShareId} from '#flights/screen.ts'
-import {TripsRoute, home} from '#itinerary/contract.ts'
 
 // What a write that never answered leaves to do.
 const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
@@ -124,13 +121,6 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
-export class CheckDistance extends Command.Service<CheckDistance>()('Trips/CheckDistance', {
-	args: {latitude: Schema.Finite, longitude: Schema.Finite, name: Schema.String},
-	error: FlightsError
-}) {
-	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.checkDistance(request)))
-}
-
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
@@ -139,33 +129,7 @@ export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
 }
 
-// Back from a trip: one step in the history, or the list itself when the trip was the way in.
-export class CloseTrip extends Command.Service<CloseTrip>()('Trips/CloseTrip', {args: {}}) {
-	static readonly layer = this.toLayer(backOrHome(home))
-}
-
-// The home is the top level, the list of every trip and a trip's page below it.
-function routeDepth(route: TripsRoute) {
-	if (TripsRoute.isAnyOf(['Home'])(route)) return 0
-	return 1
-}
-
-// Returning from the list to the home goes back in history when the home is the page before it.
-export const navigation = workspaceNavigation(
-	TripsRoute,
-	route => Option.fromUndefinedOr(routeDepth(route)),
-	previous => routeDepth(previous) === 0
-)
-
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(
-		Delete.layer,
-		ActOnShare.layer,
-		Reload.layer,
-		OpenDocument.layer,
-		CheckDistance.layer,
-		OpenUrl.layer,
-		CloseTrip.layer
-	),
+	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer),
 	TripsReads.layer
 )

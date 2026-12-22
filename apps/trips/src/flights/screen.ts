@@ -1,13 +1,12 @@
-import {Array, Cause, DateTime, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {RECONNECTING} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 
-import {FlightsError, tripNumberOf} from './contract.ts'
-import type {Flight, FlightId, FlightList, ReadBoard} from './contract.ts'
-import {daysBetween, samePlace} from './shared.ts'
+import {FlightsError} from './contract.ts'
+import type {ReadBoard} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
@@ -16,60 +15,15 @@ const CAUSE_LENGTH = 240
 
 const UNCONFIRMED = 'Booking unconfirmed'
 
-// A rebooking can replace the service id. Only follow a removed flight to a new one
-// when the same ticket identifies a single replacement on that route and date.
-function sameTicket(before: Flight, after: Flight) {
-	return (
-		samePlace(before.from, after.from) &&
-		samePlace(before.to, after.to) &&
-		daysBetween(before.departs, before.from.timeZone, after.departs, after.from.timeZone) === 0 &&
-		Array.some(before.travellers, person =>
-			Option.exists(person.ticket, ticket =>
-				Array.some(after.travellers, other => Option.contains(other.ticket, ticket))
-			)
-		)
-	)
-}
-
-function uniqueMatch(flight: Flight, candidates: FlightList) {
-	const matches = Array.filter(candidates, other => sameTicket(flight, other))
-	return matches.length === 1 ? Array.head(matches) : Option.none<Flight>()
-}
-
-export function changedNumbers(before: FlightList, after: FlightList, marked: readonly FlightId[]) {
-	const changed = HashSet.fromIterable(marked)
-	const old = Record.fromIterableBy(before, Struct.get('id'))
-	const kept = HashSet.fromIterable(Array.map(after, Struct.get('id')))
-	const removed = Array.filter(before, flight => flight.mode === 'flight' && !HashSet.has(kept, flight.id))
-	const added = Array.filter(after, flight => flight.mode === 'flight' && !Record.has(old, flight.id))
-	return pipe(
-		after,
-		Array.filter(flight => flight.mode === 'flight' && String.isNonEmpty(flight.number)),
-		Array.filter(flight => {
-			if (HashSet.has(changed, flight.id)) return true
-			return pipe(
-				Record.get(old, flight.id),
-				Option.orElse(() =>
-					Option.filter(uniqueMatch(flight, removed), former => Option.isSome(uniqueMatch(former, added)))
-				),
-				Option.exists(
-					former =>
-						String.isNonEmpty(former.number) &&
-						(former.airlineCode !== flight.airlineCode || tripNumberOf(former.number) !== tripNumberOf(flight.number))
-				)
-			)
-		}),
-		Array.map(Struct.get('id'))
-	)
-}
-
 // Board timestamps come from the successful read or saved snapshot, never the failed refresh.
 export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
 	if (read.settling) return undefined
 	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
-	// The header line already says when the board was last current.
-	const reason = read.failureReason ?? (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING)
-	return Option.match(overdue, {onNone: () => reason, onSome: detail => `${reason} ${detail}`})
+	// How old the times are says more than that the server is away, so only a failure stands beside it.
+	return Array.match(Array.getSomes([Option.fromUndefinedOr(read.failureReason), overdue]), {
+		onEmpty: () => (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING),
+		onNonEmpty: Array.join(' ')
+	})
 }
 
 // The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.

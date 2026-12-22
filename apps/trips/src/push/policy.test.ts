@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, HashMap, Option, Redacted, Schema, String, St
 
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
-import {AlertDelivery, Device, PhoneId, SentAlert} from './contract.ts'
+import {AlertDelivery, Device, PhoneId} from './contract.ts'
 import type {AlertCategory} from './contract.ts'
 import {alertsOf} from './policy.ts'
 import type {Alert, AlertContext} from './policy.ts'
@@ -16,7 +16,6 @@ import {
 	expiredActivities,
 	resumed,
 	holds,
-	perDevice,
 	ridingAlerts,
 	showPlan,
 	unannouncedDevices
@@ -83,11 +82,12 @@ const ACTIVITY = {
 }
 
 function sentAlert(category: AlertCategory, value: string) {
-	return SentAlert.make({
+	return AlertDelivery.make({
 		category,
 		disposition: 'accepted',
 		flightId: FLIGHT.id,
 		sentAt: DEPARTS,
+		token: STARTER.token,
 		value: Option.some(value)
 	})
 }
@@ -404,15 +404,7 @@ function delivery(token: Device['token'], value: string, minutes: number) {
 	})
 }
 
-it('reconciles a gate per phone but a delay once per flight', () => {
-	assert.deepStrictEqual(
-		[
-			perDevice({body: '', category: 'gate', title: '', value: Option.some('A')}),
-			perDevice({body: '', category: 'delay', title: '', value: Option.some('15')}),
-			perDevice({body: '', category: 'boarding', title: '', value: Option.none()})
-		],
-		[true, false, false]
-	)
+it('tells a phone again of a gate it was moved off since', () => {
 	// Both phones had gate A; the gate moved to B, only phone 1 took it, and it went back to A.
 	const first = Device.make({...STARTER, kind: 'alert'})
 	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
@@ -666,13 +658,9 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 		[
 			Option.map(first, alert => [alert.title, Option.getOrUndefined(alert.value)]),
 			Option.map(moved, alert => [alert.title, Option.getOrUndefined(alert.value)]),
-			Option.map(moved, alert => [perDevice(alert), announced([sentAlert('boarding', '0')], alert)])
+			Option.map(moved, alert => announced([sentAlert('boarding', '0')], alert))
 		],
-		[
-			Option.some(['FR 1234 boards at 10:00', '0']),
-			Option.some(['FR 1234 boards at 10:50', '45']),
-			Option.some([true, false])
-		]
+		[Option.some(['FR 1234 boards at 10:00', '0']), Option.some(['FR 1234 boards at 10:50', '45']), Option.some(false)]
 	)
 })
 
@@ -725,10 +713,10 @@ it("lets a running activity tell its day's changes only to the iPhone it runs on
 	})
 	assert.deepStrictEqual(
 		[
-			ridingAlerts([gate], [], [], [phone, other], activity),
-			ridingAlerts([gate], [], [], [other], activity),
-			ridingAlerts([gate], [], [], [phone], Activity.make({...ACTIVITY, bundle: 'xyz.mp281x.trips.dev'})),
-			ridingAlerts([gate], [], [told], [phone, other], activity),
+			ridingAlerts([gate], [], [phone, other], activity),
+			ridingAlerts([gate], [], [other], activity),
+			ridingAlerts([gate], [], [phone], Activity.make({...ACTIVITY, bundle: 'xyz.mp281x.trips.dev'})),
+			ridingAlerts([gate], [told], [phone, other], activity),
 			activityPhones([phone, other], activity)
 		],
 		[[gate], [], [], [], [phone]]

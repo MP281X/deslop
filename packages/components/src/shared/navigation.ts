@@ -107,13 +107,3 @@ export function routeDecision<Route>(
 	if (intent === 'select' && Option.contains(deeper, true)) return 'push'
 	return 'replace'
 }
-
-export const backOrHome = Effect.fn('Navigation.backOrHome')(function* (home: Router.Location['route']) {
-	const router = yield* Router.Router
-	const history = yield* trackHistory
-	return () =>
-		Stream.runForEachWhile(history, state => {
-			if (state.index === 0) return Effect.as(router.replace(home), false)
-			return Effect.as(router.back, false)
-		})
-})

@@ -1,12 +1,11 @@
-import {Array, DateTime, Effect, Equal, Function, Layer, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
-import type {Duration} from 'effect'
+import {Array, DateTime, Effect, Equal, Function, Option, Schema, Stream, pipe} from 'effect'
+import type {Duration, Layer} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
 import type {View, Router} from 'effect/ui'
 
 import {SignedIn} from '@deslop/components/model'
-import {DetailPane} from '@deslop/components/panes'
 
 import {observe} from '#client/atom.ts'
 import {clockAtom} from '#client/clock.ts'
@@ -253,7 +252,7 @@ export function shellApp<
 							})
 					})
 			}),
-			Component.provide([Layer.effect(DetailPane, SubscriptionRef.make(0)), options.workspace], {local: true})
+			Component.provide(options.workspace, {local: true})
 		)
 	}
 }

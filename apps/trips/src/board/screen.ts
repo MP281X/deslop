@@ -68,19 +68,13 @@ export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		readonly checkDistance: (point: {
-			latitude: number
-			longitude: number
-			name: string
-		}) => Effect.Effect<void, FlightsError>
 		// Drops all locally kept ticket copies, such as when a session is refused or signed out.
 		readonly clearDocuments: Effect.Effect<void>
 		// Download current tickets and keep previously downloaded tickets until they leave the board.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-			retained: readonly DocumentId[],
-			render: (id: DocumentId) => Effect.Effect<readonly TicketPage[], E>
+			retained: readonly DocumentId[]
 		) => Effect.Effect<void>
 		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
@@ -356,7 +350,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 										function* (board) {
 											const registry = yield* AtomRegistry.AtomRegistry
 											const savedAt = yield* DateTime.now
-											const saved = SavedTrips.make(yield* savedTrips(board, savedAt))
+											const saved = savedTrips(board, savedAt)
 
 											if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
 												registry.set(
@@ -390,7 +384,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 												Stream.merge(device.activation, recovered),
 												Stream.prepend([undefined]),
 												Stream.mapEffect(
-													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained, rendered))
+													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
 												)
 											)
 										)

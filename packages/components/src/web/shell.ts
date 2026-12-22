@@ -10,7 +10,7 @@ import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import {DetailDrawn, KeepPage, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
+import {KeepPage, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
 import type {BonesOptions} from './place.ts'
 import {Avatar} from './status.ts'
 
@@ -271,7 +271,7 @@ function detailColumn<M>(
 		contentKey: Option.match(place.detailKey, {onNone: Function.constant('default'), onSome: key => `detail:${key}`}),
 		name: 'detail',
 		retry: place.retry
-	}).onMount(DetailDrawn({}))
+	})
 }
 
 // An attribute that is there or not.

@@ -1,25 +1,10 @@
-import {
-	Number,
-	Array,
-	Cause,
-	Context,
-	Effect,
-	Function,
-	Layer,
-	MutableHashMap,
-	Option,
-	Schema,
-	Stream,
-	SubscriptionRef
-} from 'effect'
+import {Number, Array, Cause, Context, Effect, Function, Layer, MutableHashMap, Option, Schema, Stream} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {Command} from 'effect/ui'
-
-import {DetailPane} from '@deslop/components/panes'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -282,13 +267,4 @@ export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unkno
 	if (Array.some(reads, read => Option.isSome(blockingFailure(read)))) return Option.some<ReadState>('failed')
 	if (Array.some(reads, AsyncResult.isFailure)) return Option.some<ReadState>('stale')
 	return Option.none<ReadState>()
-}
-
-// A list/detail workspace reports the pane the host actually draws, not a second interpretation of its route.
-export function observeDetailPane<M>(toMessage: (visible: boolean) => M) {
-	return Stream.unwrap(DetailPane.useSync(SubscriptionRef.changes)).pipe(
-		Stream.map(count => count > 0),
-		Stream.changes,
-		Stream.map(toMessage)
-	)
 }

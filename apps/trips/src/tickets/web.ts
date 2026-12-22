@@ -22,7 +22,7 @@ export function openedTicket(h: WebHost, screen: TripsScreen) {
 			Option.orElse(() =>
 				pipe(
 					screen.ticket,
-					Option.filter(doc => screen.ticketChosen && doc.mime !== 'application/vnd.apple.pkpass'),
+					Option.filter(doc => doc.mime !== 'application/vnd.apple.pkpass'),
 					Option.map(doc => {
 						const viewer = TicketViewer(h, doc.label, screen.closeTicket)
 						return Preview.match(screen.preview.result(doc.id), {

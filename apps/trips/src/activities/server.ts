@@ -341,7 +341,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 							return {alerts: Array.empty<Alert>(), flight}
 						}
 						const receipts = yield* push.receipts(flight.id)
-						return {alerts: ridingAlerts(candidates, receipts.sent, receipts.delivered, devices, activity), flight}
+						return {alerts: ridingAlerts(candidates, receipts, devices, activity), flight}
 					}),
 					{concurrency: 1}
 				),

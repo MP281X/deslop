@@ -293,7 +293,6 @@ it.layer(flightsLayer)(test =>
 
 			assert.isTrue(yield* flights.remove(id))
 			assert.deepStrictEqual([yield* flights.list, yield* flights.findMany([id])], [[], []])
-			assert.isTrue(Option.isNone(yield* flights.find(id)))
 			yield* TestClock.adjust('20 seconds')
 			assert.isTrue(yield* flights.remove(id))
 			yield* TestClock.adjust('29 seconds')
@@ -519,7 +518,7 @@ it.layer(flightsLayer)(test =>
 			})
 			yield* flights.replace(before, after)
 			yield* flights.replace(before, report('B13'))
-			assert.deepStrictEqual(yield* flights.find(before.id), Option.some(after))
+			assert.deepStrictEqual(yield* flights.findMany([before.id]), [after])
 			assert.strictEqual(MutableRef.get(refreshes), 1)
 		})
 	)
