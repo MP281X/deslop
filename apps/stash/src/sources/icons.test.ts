@@ -23,7 +23,7 @@ it('asks for the smallest sharp icon a page names, never a drawing, then for the
 })
 
 it('counts one address once however it is spelled, and asks for six of a page naming more', () => {
-	const spelled = '<link rel="icon" href="/a.png"><link rel="icon" href="https://example.com/a.png">'
+	const spelled = '<link rel="icon" href="/a.png"><link rel="icon" href="https://example.com/a.png#b">'
 	const many = pipe(
 		9,
 		Array.makeBy(at => `<link rel="icon" href="/${at}.png">`),
