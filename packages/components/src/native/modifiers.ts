@@ -20,8 +20,6 @@ export const ShapeStyle = Schema.Union([
 
 export type Shape = typeof Shape.Type
 export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
-export type Edges = typeof Edges.Type
-export const Edges = Schema.Literals(['all', 'bottom', 'top', 'vertical'])
 export type TextStyle = typeof TextStyle.Type
 export const TextStyle = Schema.Literals([
 	'body',
@@ -103,7 +101,7 @@ export const Modifier = Schema.TaggedUnion({
 	// oxlint-disable-next-line @deslop/lint/typed-id -- Swift names the part by this id and each page decodes its own part union
 	id: {id: Schema.String},
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
-	ignoreSafeArea: {edges: optional(Edges)},
+	ignoreSafeArea: {},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	// A label's symbol alone, for a standard system control only.
@@ -131,7 +129,6 @@ export const Modifier = Schema.TaggedUnion({
 	resizable: {},
 	// Turned by `angle` degrees clockwise, such as a disclosure's chevron pointing down while it shows what it holds.
 	rotationEffect: {angle: Schema.Finite},
-	scrollEdgeEffectStyle: {edges: Edges, style: Schema.Literals(['hard', 'soft'])},
 	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
 	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
 	scrollTargetLayout: {},

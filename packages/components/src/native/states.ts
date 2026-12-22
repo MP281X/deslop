@@ -114,7 +114,6 @@ function placeholderRow<M>(ui: SwiftUI, index: number) {
 
 const PLACEHOLDER = [
 	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
-	Modifier.cases.scrollEdgeEffectStyle.make({edges: 'vertical', style: 'soft'}),
 	Modifier.cases.redacted.make({reasons: ['placeholder']}),
 	Modifier.cases.disabled.make({disabled: true}),
 	Modifier.cases.accessibilityLabel.make({label: 'Loading'})

@@ -132,12 +132,7 @@ export function anchoredPage<M>(
 				Option.match(field.id, {
 					onNone: Function.constNull,
 					onSome: id => {
-						const scroll = ui.Scroll<M>().prop('modifiers', [
-							// Lines of text pass under the title, where a soft edge leaves them legible enough to collide with it: the hard edge is the system's for dense text.
-							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'top', style: 'hard'}),
-							Modifier.cases.scrollEdgeEffectStyle.make({edges: 'bottom', style: 'soft'}),
-							Modifier.cases.scrollPosition.make({anchor: 'top', id})
-						])
+						const scroll = ui.Scroll<M>().prop('modifiers', [Modifier.cases.scrollPosition.make({anchor: 'top', id})])
 						return (field.placed ? options.moved(scroll, 'globalEvent') : scroll).children(column)
 					}
 				})
