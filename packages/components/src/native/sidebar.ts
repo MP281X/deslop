@@ -107,6 +107,29 @@ function chosenPick(prefix: string) {
 		)
 }
 
+// What stands over the items: the span and the filter as menus of their own, then the page's buttons.
+function controlsOf(input: {
+	readonly controls?: ToolbarOptions | undefined
+	readonly pick?: PickOptions | undefined
+	readonly range?: RangeOptions | undefined
+}) {
+	return [
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(input.range), range => ({
+				...pickControl('range', rangePick(range)),
+				text: range.selected
+			}))
+		),
+		...Option.toArray(
+			Option.map(Option.fromUndefinedOr(input.pick), pick => ({
+				...pickControl('pick', pick),
+				active: pick.selected !== pick.choices[0].id
+			}))
+		),
+		...Array.map(checkedActions(input.controls?.actions ?? []), control)
+	]
+}
+
 // One page under the Duo's sidebar: the account and the page's controls at its top and every item under them, or along the foot when folded. A tap or a slide along the items opens one through `open`, made with `chooseRow`; sliding opens only the one the thumb lifts on. Thousands of items cost what the few in view do.
 export function sidebarPage<M>(
 	h: Native.H<M>,
@@ -146,21 +169,6 @@ export function sidebarPage<M>(
 		view: layout => {
 			const inks = inksOf(options.theme, options.accent)
 			const feed = encodeItems(options.items)
-			const controls = [
-				...Option.toArray(
-					Option.map(Option.fromUndefinedOr(options.range), range => ({
-						...pickControl('range', rangePick(range)),
-						text: range.selected
-					}))
-				),
-				...Option.toArray(
-					Option.map(Option.fromUndefinedOr(options.pick), pick => ({
-						...pickControl('pick', pick),
-						active: pick.selected !== pick.choices[0].id
-					}))
-				),
-				...Array.map(checkedActions(options.controls?.actions ?? []), control)
-			]
 			const view = page<M>()
 				.prop('accent', inks.accent)
 				.prop('error', inks.error)
@@ -185,7 +193,7 @@ export function sidebarPage<M>(
 						Option.match({onNone: Function.constant(''), onSome: encodeJson})
 					)
 				)
-				.prop('controls', encodeJson(controls))
+				.prop('controls', encodeJson(controlsOf(options)))
 				.prop('undo', options.undo?.text ?? '')
 				.prop('writeCount', options.writes?.count ?? 0)
 				.prop('writeFeedback', options.writes?.feedback ?? 'success')
@@ -203,20 +211,20 @@ export function sidebarPage<M>(
 					Predicate.isNotUndefined(options.over) &&
 						pagePart<M>().key('over').prop('part', 'over').children(options.over)
 				)
-			const opens = options.open(view, 'open')
-			const wants = Predicate.isUndefined(options.wants) ? opens : options.wants(opens, 'wants')
-			const lost = Predicate.isUndefined(options.lost) ? wants : options.lost(wants, 'lost')
-			const undo = Predicate.isUndefined(options.undo) ? lost : options.undo.undo(lost, 'undo')
+			const undo = Predicate.isUndefined(options.undo) ? view : options.undo.undo(view, 'undo')
 			const range = Predicate.isUndefined(options.range)
 				? undo
 				: options.range.choose(undo, 'range', chosenPick('range'))
 			const pick = Predicate.isUndefined(options.pick) ? range : options.pick.choose(range, 'pick', chosenPick('pick'))
 			const acts = Predicate.isUndefined(options.controls) ? pick : options.controls.choose(pick, 'act', chosenAct)
+			const opens = options.open(acts, 'open')
+			const wants = Predicate.isUndefined(options.wants) ? opens : options.wants(opens, 'wants')
+			const heard = Predicate.isUndefined(options.lost) ? wants : options.lost(wants, 'lost')
 			return ui
 				.Host<M>()
 				.key('page')
 				.style({flex: 1})
-				.children(Predicate.isUndefined(options.account) ? acts : options.account.press(acts, 'signOut'))
+				.children(Predicate.isUndefined(options.account) ? heard : options.account.press(heard, 'signOut'))
 		}
 	})
 }

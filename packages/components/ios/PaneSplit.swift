@@ -76,6 +76,12 @@ final class ReadingPosition {
     Self.live.add(self)
   }
 
+  // The app sent the list to its top, so a fold brings back no earlier place.
+  func forget() {
+    top = nil
+    read = nil
+  }
+
   // Give this split's place to the split that replaces it.
   func handOff() {
     // Where the reader left the list, else where it stands now, as a tab switch leaves it still in the window.
@@ -236,8 +242,12 @@ final class ReadingPosition {
 }
 
 // Which rows each line of a list holds, by section: one, or a grid's tiles; none on a line the app drew itself.
-struct RowPlaces {
-  let sections: [[[String]]]
+final class RowPlaces {
+  // Worked out only once a place is asked for, so a change to thousands of rows costs nothing here.
+  private lazy var sections = lines()
+  private let lines: () -> [[[String]]]
+
+  init(_ lines: @escaping () -> [[[String]]]) { self.lines = lines }
 
   func row(at index: IndexPath) -> String? {
     guard sections.indices.contains(index.section), sections[index.section].indices.contains(index.item) else { return nil }

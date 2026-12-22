@@ -192,6 +192,7 @@ struct RowListView: ExpoSwiftUI.View {
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
   @Environment(\.readingPosition) private var outer
+  @Environment(\.paneDrawer) private var drawer
   @Environment(\.horizontalSizeClass) private var width
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -247,15 +248,18 @@ struct RowListView: ExpoSwiftUI.View {
   // Tells whoever keeps the reading place which rows each line holds now.
   private func place() {
     let lead: [[[String]]] = self.lead == nil ? [] : [[[]]]
-    (outer ?? position).rows = RowPlaces(
-      sections: lead
-        + blocks.filter { isShown($0.section) }.map { block in
+    let shown = blocks.filter { isShown($0.section) }
+    let wide = wide
+    (outer ?? position).rows = RowPlaces {
+      lead
+        + shown.map { block in
           let drawn: [[String]] = block.drawing != nil && block.section.bare != true ? [[]] : []
           guard let tiles = block.section.tiles else { return drawn + block.rows.map { [$0.id] } }
           return drawn
             + TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)
             .map { $0.tiles.map(\.id) }
-        })
+        }
+    }
   }
 
   private func count(_ blocks: [Block]) -> Int { blocks.reduce(0) { $0 + $1.rows.count } }
@@ -291,6 +295,7 @@ struct RowListView: ExpoSwiftUI.View {
       .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
       .onChange(of: "\(props.place) \(returns)") {
         guard let first = lead == nil ? blocks.first(where: { !$0.rows.isEmpty })?.rows.first?.id : Self.top else { return }
+        (outer ?? position).forget()
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(first, anchor: .top) }
       }
     }
@@ -300,6 +305,8 @@ struct RowListView: ExpoSwiftUI.View {
       if outer == nil { position.save() }
       place()
     }
+    // The screen opened another row: the portrait drawer closes over the detail beside it.
+    .onChange(of: props.selected) { drawer?.wrappedValue = .detailOnly }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }
     .environment(\.itemWants, wants)
@@ -503,7 +510,7 @@ private struct RowCell: View, Equatable {
     }
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: content.label == nil ? .combine : .ignore)
-    .accessibilityLabel(content.label ?? "")
+    .accessibilityLabel(Text(content.label ?? ""), isEnabled: content.label != nil)
   }
 
   private func line(_ content: RowContent) -> some View {

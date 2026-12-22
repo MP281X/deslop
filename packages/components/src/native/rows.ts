@@ -1,4 +1,4 @@
-import {Array, Equal, Hash, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Equal, Hash, MutableRef, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
 import type {ItemMarkOptions} from './mark.ts'
 import type {Leaf} from './pane.ts'
@@ -9,7 +9,10 @@ import {asciiJson} from '#src/shared/format.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {State, iphonePalettes} from '#src/shared/tokens.ts'
 
-const PICTURE_NAMES: Record<string, string> = {}
+// The names of the pictures drawn lately, so one shared by thousands of rows is read once.
+const PICTURE_NAMES = MutableRef.make<Readonly<Record<string, string>>>({})
+// Lists hold a few logos each; past this many the names are worked out again, so pictures long gone are not kept.
+const PICTURES_NAMED = 128
 
 // The ink of a state's words; the app's own tint marks what is new or to pick up.
 export type RowTone = typeof RowTone.Type
@@ -159,7 +162,7 @@ export function encodeJson(value: object) {
 	return Schema.encodeSync(PlainData)(value)
 }
 
-type MarkedOptions = {
+export type MarkedOptions = {
 	readonly end?: ItemMarkOptions | undefined
 	readonly id: string
 	readonly lineMark?: ItemMarkOptions | undefined
@@ -173,10 +176,11 @@ const sentItems = new WeakMap<MarkedOptions, SentItem>()
 
 // Inline data, such as a bundled logo, crosses once under a name, however many rows draw it. The name is worked out once too: reading a whole picture for each of thousands of rows is most of a second on a phone.
 function pictureName(source: string) {
-	const known = PICTURE_NAMES[source]
+	const names = MutableRef.get(PICTURE_NAMES)
+	const known = names[source]
 	if (Predicate.isNotUndefined(known)) return known
 	const name = `#${Hash.string(source)}.${source.length}`
-	PICTURE_NAMES[source] = name
+	MutableRef.set(PICTURE_NAMES, {...(Record.size(names) < PICTURES_NAMED ? names : {}), [source]: name})
 	return name
 }
 
@@ -260,6 +264,7 @@ export function rowList<M>(options: {
 		section => Predicate.isNotUndefined(section.content) || Array.isReadonlyArrayNonEmpty(section.rows ?? [])
 	)
 	const feed = encodeItems(Array.flatMap(sections, section => section.rows ?? []))
+
 	const view = rowListView<M>()
 		.key(options.key)
 		.prop('accent', inks.accent)
