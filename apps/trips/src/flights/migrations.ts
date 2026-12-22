@@ -268,5 +268,11 @@ export const migrations = {
 			UPDATE flights SET live = json_remove(live, '$.arrivalPlatform')
 			WHERE live IS NOT NULL AND json_type(live, '$.arrivalPlatform') IS NOT NULL
 		`
+	}),
+	// A share is no longer taken back, so its receipt keeps only what a retry needs.
+	'0017_plain_receipts': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`
+			UPDATE import_receipts SET result = json_remove(result, '$.attached', '$.linked', '$.served', '$.undone')
+		`
 	})
 }

@@ -1,5 +1,8 @@
 import Foundation
 import Security
+#if canImport(DeslopComponents)
+  import DeslopComponents
+#endif
 
 // The bookings the share sheet queued in the App Group, each a body file named by its id; the app and the extension
 // both read it, so a share sent from the sheet is answered and resent by the app.
@@ -36,20 +39,47 @@ struct ShareQueue: Sendable {
     self.app = app
   }
 
-  // A ticket copied out of the app that shared it, kept out of the queue until the whole share is in.
-  func copy(_ data: Data, kind: String) throws -> URL {
-    let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
-    try data.write(to: file, options: .atomic)
-    return file
+  // The tickets of one share, gathered outside the queue until all of them are in.
+  func batch() throws -> URL {
+    let batch = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).batch")
+    try FileManager.default.createDirectory(at: batch, withIntermediateDirectories: true)
+    return batch
   }
 
-  // The copy as a body of the queue, dated now, since Trips gives one just queued the time to be sent.
-  func add(_ copy: URL) throws -> URL {
+  func copy(_ data: Data, kind: String, into batch: URL) throws {
+    try data.write(to: batch.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)"), options: .atomic)
+  }
+
+  // One move brings the whole share into the queue, so a sheet cut short leaves every ticket there or none.
+  func add(_ batch: URL) throws -> [URL] {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let body = folder.appendingPathComponent(copy.lastPathComponent)
-    try FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
-    try FileManager.default.moveItem(at: copy, to: body)
-    return body
+    let queued = folder.appendingPathComponent(batch.lastPathComponent)
+    try FileManager.default.moveItem(at: batch, to: queued)
+    return bodies(from: queued)
+  }
+
+  // Takes apart the shares a sheet was cut short in, and names the ones it may still be busy with.
+  func finish(before: Date) -> [String] {
+    let queued = try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])
+    return (queued ?? []).filter { $0.pathExtension == "batch" }.compactMap { batch in
+      let changed = (try? batch.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if changed >= before { return Self.id(batch) }
+      _ = bodies(from: batch)
+      return nil
+    }
+  }
+
+  // Each ticket as a body of its own, dated now, since Trips gives one just queued the time to be sent.
+  private func bodies(from batch: URL) -> [URL] {
+    let copies = (try? FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)) ?? []
+    let bodies = copies.compactMap { copy -> URL? in
+      let body = folder.appendingPathComponent(copy.lastPathComponent)
+      try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
+      return (try? FileManager.default.moveItem(at: copy, to: body)).map { body }
+    }
+    // Goes only once it is empty.
+    rmdir(batch.path)
+    return bodies
   }
 
   // Extraction takes up to three and a half minutes, during which the server sends nothing, so the request waits four.
@@ -64,31 +94,7 @@ struct ShareQueue: Sendable {
     return signed(request)
   }
 
-  // The share sheet's Undo for every ticket it sent: what they added goes, and a reading still underway never lands.
-  func undoRequest(for bodies: [URL]) throws -> URLRequest {
-    try ask("share/undo", bodies.map(Self.id), within: 20)
-  }
-
-  // The trip the taken tickets became, each told with the text of the page each of its codes was on.
-  func cardRequest(for tickets: [(body: URL, texts: [String])]) throws -> URLRequest {
-    struct Ticket: Encodable {
-      let id: String
-      let texts: [String]
-    }
-    return try ask("share/card", tickets.map { Ticket(id: Self.id($0.body), texts: $0.texts) }, within: 10)
-  }
-
   static func id(_ body: URL) -> String { body.deletingPathExtension().lastPathComponent }
-
-  private func ask(_ path: String, _ body: some Encodable, within seconds: TimeInterval) throws -> URLRequest {
-    var request = URLRequest(url: server.appendingPathComponent(path))
-    request.httpMethod = "POST"
-    request.timeoutInterval = seconds
-    request.httpShouldHandleCookies = false
-    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    request.httpBody = try JSONEncoder().encode(body)
-    return signed(request)
-  }
 
   // Gateway names the caller from the session cookie the app saved in the Keychain; a device on the tailnet has none and needs none.
   private func signed(_ request: URLRequest) -> URLRequest {
@@ -179,6 +185,20 @@ struct ShareAnswer: Codable {
 
   var accepted: Bool { (200..<300).contains(status) }
 
+  // Tells of a booking that did not land. One that landed says nothing.
+  func tell(of body: URL) {
+    let id = ShareQueue.id(body)
+    let waits: @Sendable () -> Bool = { FileManager.default.fileExists(atPath: body.path) }
+    if accepted {
+      guard let unmatched, unmatched > 0 else { return ShareFailure.settled(id) }
+      ShareFailure.tell(id, title: "Cancellation not applied", cause: "No reservation in Trips matches it.", waits: waits)
+    } else if passing {
+      ShareFailure.tell(id, title: "Booking not added yet", cause: "Trips could not be reached. It is sent again when you open Trips.", waits: waits)
+    } else {
+      ShareFailure.tell(id, title: "Booking not added", cause: message.isEmpty || message.contains("<") ? "Trips could not read it." : message, waits: waits)
+    }
+  }
+
   // Whether asking again may help: no answer, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
   var passing: Bool { status == 0 || status >= 500 || [401, 403, 408, 429].contains(status) }
 }
@@ -214,13 +234,14 @@ final class ShareRecorder: ShareRedirectGuard, URLSessionDataDelegate, @unchecke
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
     guard let name = task.taskDescription else { return }
-    // An undone share's body is gone; its cancelled upload leaves nothing beside it.
-    guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
+    // A share let go meanwhile keeps no answer.
+    let body = folder.appendingPathComponent(name)
+    guard FileManager.default.fileExists(atPath: body.path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as the server's.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    if let encoded = try? JSONEncoder().encode(ShareAnswer(data: data, response: response, error: error)) {
-      try? encoded.write(to: ShareAnswer.file(for: folder.appendingPathComponent(name)), options: .atomic)
-    }
+    let answer = ShareAnswer(data: data, response: response, error: error)
+    if let encoded = try? JSONEncoder().encode(answer) { try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic) }
+    answer.tell(of: body)
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

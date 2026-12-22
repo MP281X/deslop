@@ -36,14 +36,16 @@ final class ReadingPosition {
           list.layoutIfNeeded()
         }
       }
+      self?.gliding = animated
       list.setContentOffset(CGPoint(x: list.contentOffset.x, y: -list.adjustedContentInset.top), animated: animated)
     }
   }
 
   // Jumps to the top still waiting for the layout.
   private var queued = 0
-  // The app itself animates the list only on a return to the top.
-  private var returning: Bool { queued > 0 || list?.isScrollAnimating == true }
+  // Whether the last animated scroll was the app's own return to the top: a fold makes iOS animate the list too.
+  private var gliding = false
+  private var returning: Bool { queued > 0 || gliding && list?.isScrollAnimating == true }
 
   // Counts the jumps to the top, so a restore still on its way gives up.
   private var forgotten = 0
@@ -53,6 +55,17 @@ final class ReadingPosition {
     // A fold on the way to the top lands there rather than halfway.
     if returning { return start(animated: false) }
     top = read ?? list.flatMap(place(of:))
+    waitingTries = 0
+    folded = CACurrentMediaTime()
+  }
+
+  // When the display last took another shape.
+  private var folded = -CFTimeInterval.infinity
+
+  // A tap on the clock glides to the top, which counts as the reader's own scrolling. iOS animates a folding list there too, for a quarter of a second, which does not.
+  private func glided(_ list: UICollectionView) -> Bool {
+    list.isScrollAnimating && top == nil && CACurrentMediaTime() - folded > 0.5
+      && list.contentOffset.y + list.adjustedContentInset.top <= 1
   }
 
   // The line under whatever covers the list's top, in the list's own coordinates: the navigation bar's bottom edge or the safe area's top.
@@ -88,14 +101,17 @@ final class ReadingPosition {
     }
     list = view
     waitingTries = 0
+    // A fold passes through several shapes, and one can bring a new list after the place was already given to the last.
+    top = top ?? read
     read = nil
-    // Only the reader's own scrolling moves the place; a list torn down or rebuilt moves its offset without being read there.
+    // Only the reader's own scrolling moves the place; a list folded, torn down or rebuilt moves its offset without being read there.
     observation = view.observe(\.contentOffset) { [weak self] list, _ in
       MainActor.assumeIsolated {
-        guard list.isTracking || list.isDecelerating else { return }
+        guard let self, list.isTracking || list.isDecelerating || self.glided(list) else { return }
         // The reader took the list: a place still waiting for its rows gives way.
-        self?.top = nil
-        self?.read = self?.place(of: list)
+        self.gliding = false
+        self.top = nil
+        self.read = self.place(of: list)
       }
     }
     // Rows arriving grow the list: a place waiting for them lands then.

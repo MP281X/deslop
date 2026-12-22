@@ -92,12 +92,8 @@
 					"TripInks.swift"
 				],
 				"share": [
-					"@deslop/components/ios/AppInks.swift",
-					"@deslop/components/ios/ShareCard.swift",
-					"ShareQueue.swift",
-					"TicketCodes.swift",
-					"TripCard.swift",
-					"TripInks.swift"
+					"@deslop/components/ios/ShareAndForget.swift",
+					"ShareQueue.swift"
 				]
 			}
 		},

@@ -294,14 +294,9 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 	})
 
 	// Saved again, a deleted note is back in the same write, and one whose read failed is read again as a new save would be.
-	const saveAgain = Effect.fnUntraced(function* (
-		note: Note,
-		requester: UserId,
-		share: {readonly id: NoteId; readonly words: Option.Option<NoteChange>}
-	) {
+	const saveAgain = Effect.fnUntraced(function* (note: Note, requester: UserId, words: Option.Option<NoteChange>) {
 		yield* restore(note)
-		yield* sql`UPDATE notes SET savedAgainAs = ${share.id} WHERE id = ${note.id}`
-		if (Option.isSome(share.words)) yield* changeIn(note.id, share.words.value)
+		if (Option.isSome(words)) yield* changeIn(note.id, words.value)
 		if (note.status !== 'failed') return
 		yield* changeIn(note.id, NoteChange.cases.retry.make({requester}))
 		yield* organizeLater(note.id)
@@ -317,7 +312,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		if (saved.id === capture.id) return false
 		const words = NoteChange.cases.share.make({capture, location})
 		if (Option.isSome(saved.deleteAt)) {
-			yield* saveAgain(saved, requester, {id: capture.id, words: Option.some(words)})
+			yield* saveAgain(saved, requester, Option.some(words))
 			return true
 		}
 		const changed = yield* storeChange(saved, words)

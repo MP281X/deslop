@@ -56,8 +56,6 @@ struct RowContent: Decodable, Equatable {
   var progress: Double?
   // What VoiceOver reads in place of the row's words.
   var label: String?
-  // The words a search matched, lit in the title and the line.
-  var found: [String]?
   var acts: [Act]?
   // New to the person: a dot in the app's tint before the title, whose room is kept even when false, so titles start on one edge.
   var fresh: Bool?
@@ -246,9 +244,11 @@ struct RowListView: ExpoSwiftUI.View {
     noteRows()
   }
 
+  // Every shape the page takes, also the one iOS turns it to for a picture while the app is away: any of them measures the rows anew.
   private struct Pose: Equatable {
     let wide: Bool
     let width: UserInterfaceSizeClass?
+    let window: String?
   }
 
   // Tells whoever keeps the reading place which rows each line holds now.
@@ -306,7 +306,7 @@ struct RowListView: ExpoSwiftUI.View {
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
-    .onChange(of: Pose(wide: wide, width: width)) {
+    .onChange(of: Pose(wide: wide, width: width, window: pose?.window)) {
       position.save()
       noteRows()
     }
@@ -540,7 +540,7 @@ private struct RowCell: View, Equatable {
           }
           if let mark = content.mark { ItemMarkView(mark: mark, size: content.markSize ?? 28) }
           VStack(alignment: .leading, spacing: 2) {
-            Text(lit(content.title, content.found)).fontWeight(content.strong == true ? .semibold : nil)
+            Text(content.title).fontWeight(content.strong == true ? .semibold : nil)
               .lineLimit(stacks ? nil : content.lines ?? 1)
             if content.line != nil || content.rest != nil { line(content) }
           }
@@ -572,31 +572,13 @@ private struct RowCell: View, Equatable {
     HStack(spacing: 6) {
       if let mark = content.lineMark { ItemMarkView(mark: mark, size: 18, radius: 4, tiled: true).foregroundStyle(.secondary) }
       Text(
-        "\(Text(lit(content.line ?? "", content.found)).foregroundStyle(inks.style(content.lineTone, else: .secondary)))\(Text(content.rest ?? "").foregroundStyle(.secondary))"
+        "\(Text(content.line ?? "").foregroundStyle(inks.style(content.lineTone, else: .secondary)))\(Text(content.rest ?? "").foregroundStyle(.secondary))"
       )
       .font(.subheadline)
       .lineLimit(stacks ? nil : content.lineTone == nil ? 1 : 2)
     }
   }
 
-  // A title with the words a search matched in the highlight ink.
-  private func lit(_ text: String, _ found: [String]?) -> AttributedString {
-    var shown = AttributedString(text)
-    for word in found ?? [] where !word.isEmpty {
-      var from = shown.startIndex
-      while let range = shown[from...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {
-        // A match starts a word, as the search found it.
-        let starts = range.lowerBound == shown.startIndex || !shown.characters[shown.index(beforeCharacter: range.lowerBound)].isWord
-        if starts { shown[range].foregroundColor = Color(light: "#a62a00", dark: "#ffda44") }
-        from = range.upperBound
-      }
-    }
-    return shown
-  }
-}
-
-extension Character {
-  fileprivate var isWord: Bool { isLetter || isNumber }
 }
 
 // A row of a plain list: its picture, then its title over one quiet line and a dot at the end while it is new.

@@ -22,23 +22,17 @@ struct Snapshot {
     try excludeFromBackup(root)
   }
 
-  private let preference: String
-
   init(_ app: String, _ entry: String) throws {
     guard !app.isEmpty, app.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
           ["copy", "epoch", "signOut"].contains(entry) else { throw CocoaError(.fileReadInvalidFileName) }
     file = URL.documentsDirectory.appending(path: "\(app).snapshot.\(entry)")
-    preference = "deslop.snapshot.\(entry)"
   }
 
   func read() throws -> String? {
     do {
       return try String(contentsOf: file, encoding: .utf8)
     } catch CocoaError.fileReadNoSuchFile {
-      // Preserve the sign-out marker and saved view across the move from preferences.
-      guard let previous = UserDefaults.standard.string(forKey: preference), !previous.isEmpty else { return nil }
-      try write(previous)
-      return previous
+      return nil
     }
   }
 
@@ -50,9 +44,6 @@ struct Snapshot {
       do {
         try FileManager.default.removeItem(at: file)
       } catch CocoaError.fileNoSuchFile {}
-    }
-    if UserDefaults.standard.object(forKey: preference) != nil {
-      UserDefaults.standard.removeObject(forKey: preference)
     }
   }
 }

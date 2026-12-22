@@ -176,10 +176,17 @@ public struct SidebarPage<Content: View>: View {
             .environment(\.pagePose, pose)
             .undoBar(undo, inks: inks, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
+            // Rows fade out under the bar rather than end at a line.
+            .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbar {
               along(pose)
               profile(pose.window)
               actions(pose.window)
+              // With no button at all the bar goes and the page moves up, to jump down when the account arrives.
+              if !hasAccount, controls.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) { Button {} label: { Image(systemName: "circle").opacity(0) }.disabled(true).accessibilityHidden(true) }
+                  .sharedBackgroundVisibility(.hidden)
+              }
             }
         }
         if items.ids.count > 1 {
@@ -634,6 +641,8 @@ private struct SidebarRail: View {
           .accessibilityValue(item.waiting)
           .accessibilityAddTraits(id == selected ? [.isButton, .isSelected] : .isButton)
           .accessibilityAction { open(id) }
+          // A thumb that rests on it at the largest text sizes reads its name in the middle of the screen, as on the system's own bars.
+          .accessibilityShowsLargeContentViewer { Label { Text(item.title) } icon: { face(item) } }
       } else {
         // Data this build cannot read keeps its place.
         Color.clear.frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)

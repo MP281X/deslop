@@ -6,11 +6,11 @@ struct MirrorBarValue {
   let x: Double
   let y: Double
   let color: Color
-  // What the bar counts, when known; the count scale is read from it.
+  // How long the bar stands for in milliseconds, when known; the axis is read from it.
   let value: Double?
 }
 
-// The count the full height of a half stands for, from any bar that knows its count.
+// What the full height stands for, from any bar that knows its value.
 private func scaleOf(_ bars: [MirrorBarValue]) -> Double? {
   bars.lazy.compactMap { bar in bar.value.flatMap { bar.y > 0 && bar.y <= 1 ? $0 / bar.y : nil } }.first
 }
@@ -38,18 +38,15 @@ struct MirrorTickValue {
   let label: String
 }
 
-// Two stacked bar charts back to back: the upper half stacks up from the centre line, the lower half stacks down. Bars are 0...1 of their half's height, one slot apart. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; the chart fills the height, one series growing up from zero and two mirrored about it; a new `span`, such as another range, starts with no slot marked.
+// Stacked bars growing up from the ground, each 0...1 of the height, one slot apart. A finger dragging across moves a rule and the readout of its slot, and names each slot it reaches and its lift, so figures beside the chart follow it; the chart fills the height; a new `span`, such as another range, starts with no slot marked.
 struct MirrorChart: View {
   let up: [MirrorBarValue]
-  let down: [MirrorBarValue]
   let slots: Int
   let ticks: [MirrorTickValue]
   let readouts: [String]
   let span: String
   // What VoiceOver names the chart; swiping up or down moves the slot as a finger would, and reads its readout.
   let label: String
-  let unit: MirrorUnit
-  let line: Bool
   // The slot that stays lit while no finger reads another, such as the one whose run is shown.
   var marked: Int?
   // The slot under the finger, nil when it lifts.
@@ -64,15 +61,11 @@ struct MirrorChart: View {
   private var lit: Int? { slot ?? marked }
 
   private var counted: Bool {
-    (up + down).allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
+    up.allSatisfy { $0.value.map { $0 == $0.rounded() } ?? true }
   }
 
   private var upAxis: (scale: Double, marks: [(y: Double, count: Double)])? {
     axisOf(up, whole: counted)
-  }
-
-  private var downAxis: (scale: Double, marks: [(y: Double, count: Double)])? {
-    axisOf(down, whole: counted)
   }
 
   private func plotY(_ bar: MirrorBarValue, raw: Double?, axis: (scale: Double, marks: [(y: Double, count: Double)])?) -> Double {
@@ -85,35 +78,17 @@ struct MirrorChart: View {
   @ScaledMetric(relativeTo: .caption2) private var labelSpacing: CGFloat = 17
 
   private func marks(height: CGFloat) -> [(y: Double, label: String)] {
-    if line && ticks.isEmpty { return [] }
-    let upMarks = upAxis?.marks ?? []
-    let downMarks = downAxis?.marks ?? []
-    let label = unit.label
-    // Keep the outer values when two axes share a short plot.
-    let half = height / (up.isEmpty || down.isEmpty ? 1 : 2)
-    func spaced(_ values: [(y: Double, count: Double)]) -> [(y: Double, count: Double)] {
-      guard half < labelSpacing * CGFloat(values.count) else { return values }
-      return Array(values.suffix(1))
-    }
-    return spaced(upMarks).map { (y: $0.y, label: label($0.count)) }
-      + spaced(downMarks).map { (y: -$0.y, label: label($0.count)) }
+    let marks = upAxis?.marks ?? []
+    // A short plot keeps its outer value alone.
+    return (height < labelSpacing * CGFloat(marks.count) ? marks.suffix(1) : marks[...]).map { (y: $0.y, label: MirrorTime.label($0.count)) }
   }
 
-  private var isEmpty: Bool {
-    line ? up.isEmpty : !(up + down).contains { $0.y > 0 }
-  }
+  private var isEmpty: Bool { !up.contains { $0.y > 0 } }
 
   // While a finger scrubs or a slot is marked, the bars of every other slot fade, so that one stands out.
   private func shade(_ bar: MirrorBarValue) -> Double {
     guard let lit, Int(bar.x) != lit else { return 1 }
     return 0.3
-  }
-
-  // The chart grows up from zero, or mirrors about it once both halves carry bars.
-  private var domain: ClosedRange<Double> {
-    if up.isEmpty { return -1...0 }
-    if down.isEmpty { return 0...1 }
-    return -1...1
   }
 
   private func position(of x: CGFloat, proxy: ChartProxy, geo: GeometryProxy) -> Double? {
@@ -123,41 +98,16 @@ struct MirrorChart: View {
 
   var body: some View {
     let upRaw = scaleOf(up)
-    let downRaw = scaleOf(down)
     let upFit = upAxis
-    let downFit = downAxis
     GeometryReader { bounds in
       let marks = marks(height: bounds.size.height - (ticks.isEmpty ? 0 : labelSpacing))
       // Adapt bar width to the slot density instead of relying on Swift Charts' sparse-data ratio.
       let barWidth = max(2, min(14, (max(bounds.size.width - 36, 40) / CGFloat(max(slots, 1))) * 0.62))
       Chart {
-        ForEach(Array(up.enumerated()), id: \.offset) { index, bar in
-          let y = plotY(bar, raw: upRaw, axis: upFit)
-          if line {
-            // Each missing slot starts a new series, leaving a gap in the line.
-            AreaMark(x: .value("Time", bar.x), yStart: .value("Base", 0), yEnd: .value("Up", y), series: .value("Run", Int(bar.x) - index))
-              .foregroundStyle(bar.color.opacity(0.12))
-            LineMark(x: .value("Time", bar.x), y: .value("Up", y), series: .value("Run", Int(bar.x) - index))
-              .foregroundStyle(bar.color)
-              .lineStyle(StrokeStyle(lineWidth: 1.5, lineJoin: .round))
-            if (index == 0 || up[index - 1].x < bar.x - 1) && (index + 1 == up.count || up[index + 1].x > bar.x + 1) {
-              PointMark(x: .value("Time", bar.x), y: .value("Up", y))
-                .foregroundStyle(bar.color)
-                .symbolSize(12)
-            }
-          } else {
-            BarMark(x: .value("Time", bar.x), y: .value("Up", y), width: .fixed(barWidth), stacking: .standard)
-              .foregroundStyle(bar.color.opacity(shade(bar)))
-              .cornerRadius(2)
-          }
-        }
-        ForEach(Array(down.enumerated()), id: \.offset) { _, bar in
-          BarMark(x: .value("Time", bar.x), y: .value("Down", -plotY(bar, raw: downRaw, axis: downFit)), width: .fixed(barWidth), stacking: .standard)
+        ForEach(Array(up.enumerated()), id: \.offset) { _, bar in
+          BarMark(x: .value("Time", bar.x), y: .value("Up", plotY(bar, raw: upRaw, axis: upFit)), width: .fixed(barWidth), stacking: .standard)
             .foregroundStyle(bar.color.opacity(shade(bar)))
             .cornerRadius(2)
-        }
-        if !up.isEmpty && !down.isEmpty {
-          RuleMark(y: .value("Zero", 0)).foregroundStyle(.quaternary).lineStyle(StrokeStyle(lineWidth: 1))
         }
         if let slot {
           RuleMark(x: .value("Selected", Double(slot)))
@@ -170,7 +120,7 @@ struct MirrorChart: View {
             }
         }
       }
-      .chartYScale(domain: domain)
+      .chartYScale(domain: 0...1)
       .chartXScale(domain: -0.5...(Double(slots) - 0.5))
       .chartYAxis {
         AxisMarks(position: .trailing, values: marks.map(\.y)) { value in
@@ -253,14 +203,8 @@ struct MirrorChart: View {
     if isEmpty { return "Nothing in this range" }
     if readouts.isEmpty { return "Updating" }
     if let slot = lit, readouts.indices.contains(slot) {
-      let values = [up, down].compactMap { bars -> String? in
-        guard bars.contains(where: { $0.value != nil }) else { return nil }
-        let values = bars.filter { Int($0.x) == slot }.compactMap(\.value)
-        if line && values.isEmpty { return "No reading" }
-        let total = values.reduce(0, +)
-        return unit.spoken(total)
-      }
-      return ([readouts[slot]] + values).joined(separator: ", ")
+      guard up.contains(where: { $0.value != nil }) else { return readouts[slot] }
+      return "\(readouts[slot]), \(MirrorTime.spoken(up.filter { Int($0.x) == slot }.compactMap(\.value).reduce(0, +)))"
     }
     guard let first = readouts.first(where: { !$0.isEmpty }), let last = readouts.last(where: { !$0.isEmpty }) else { return "" }
     return first == last ? first : "\(first) to \(last)"

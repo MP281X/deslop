@@ -296,8 +296,15 @@ it.layer(notesLayer)(test =>
 			assert.isTrue((yield* upload(fresh(1))).inserted)
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
-			yield* notes.undo(FIRST)
-			yield* notes.undo(fresh(1))
+			yield* notes.remove(FIRST)
+			yield* notes.remove(fresh(1))
+			yield* TestClock.adjust('30 seconds')
+			const sql = yield* SqliteClient.SqliteClient
+			yield* pipe(
+				sql.reactive(['notes'], sql`SELECT id FROM notes`),
+				Stream.filter(Array.isReadonlyArrayEmpty),
+				Stream.runHead
+			)
 			const resends = [
 				Effect.asVoid(notes.capture(USER, Capture.make({id: SECOND, text: 'Plain words'}))),
 				Effect.asVoid(upload(fresh(2))),
@@ -432,24 +439,6 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'undo removes the note a share made, refuses its upload still on the way and leaves an earlier note it repeated',
-		Effect.fnUntraced(function* () {
-			const notes = yield* Notes
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Kept words'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Undone words'}))
-			yield* notes.undo(SECOND)
-			yield* notes.capture(USER, Capture.make({id: fresh(1), text: 'Kept words'}))
-			yield* notes.undo(fresh(1))
-			yield* notes.undo(THIRD)
-			const late = yield* Effect.flip(notes.capture(USER, Capture.make({id: THIRD, text: 'Late words'})))
-			assert.deepStrictEqual(Option.getOrUndefined(late.reason), 'Removed')
-			assert.deepStrictEqual(yield* found(''), [FIRST])
-		})
-	)
-)
-
-it.layer(notesLayer)(test =>
-	test.effect(
 		'starts with a damaged note without letting go of any saved picture',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
@@ -567,7 +556,7 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'gives a deleted note that is saved again to the share that brought it back, whose Undo alone deletes it',
+		'reads a deleted note whose read failed again once it is saved again, with the new words',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear'}))
@@ -581,11 +570,6 @@ it.layer(notesLayer)(test =>
 			const again = yield* notes.get(FIRST)
 			assert.strictEqual(again.status, 'organizing')
 			assert.include(again.text, 'for the trip')
-			yield* notes.undo(FIRST)
-			assert.deepStrictEqual(yield* found(''), [FIRST])
-			yield* notes.undo(SECOND)
-			assert.deepStrictEqual(yield* found(''), [])
-			assert.isFalse(yield* notes.restore(FIRST))
 		})
 	)
 )

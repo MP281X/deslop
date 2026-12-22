@@ -245,13 +245,10 @@ export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: 
 }) {}
 
 export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
-	attached: Schema.Array(FlightDocumentLink),
 	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
-	linked: Schema.Array(FlightDocumentLink),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
-	served: Schema.Array(FlightId),
 	upserted: Schema.Array(Flight.json)
 }) {}
 
@@ -377,12 +374,6 @@ export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly b
 	trains: Schema.Array(ExtractedTrain)
 }) {}
 
-// What undoing a share took back: the flights it added, gone; the flights it changed or that a later share landed on, which stay as they are.
-export class UndoneShare extends Schema.Class<UndoneShare, {readonly brand: unique symbol}>('trips/UndoneShare')({
-	kept: Schema.Int,
-	removed: Schema.Int
-}) {}
-
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))
 
@@ -390,20 +381,7 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 	fingerprint: Schema.String,
 	id: ImportId,
 	owner: UserId,
-	result: Schema.fromJsonString(
-		Schema.Struct({
-			// The files it only added to flights it left as they were, which Undo takes off again.
-			attached: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-			cut: BoardCut,
-			// Every file it brought, new or already there, so undoing another share never takes one of these.
-			linked: Schema.Array(FlightDocumentLink).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-			receipt: ImportReceipt,
-			// The flights the ticket is for, without the ones its travellers left for them.
-			served: Schema.Array(FlightId).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-			// Taken back by its owner: it protects nothing any more, and what it left for another share goes with that one.
-			undone: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
-		})
-	)
+	result: Schema.fromJsonString(Schema.Struct({cut: BoardCut, receipt: ImportReceipt}))
 }) {
 	static readonly table = 'import_receipts'
 }

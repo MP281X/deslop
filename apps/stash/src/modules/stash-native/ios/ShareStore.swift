@@ -1,5 +1,8 @@
 import Foundation
 import Security
+#if canImport(DeslopComponents)
+  import DeslopComponents
+#endif
 
 struct StashServer: Sendable {
   static let foreground: URLSession = {
@@ -116,11 +119,6 @@ struct ShareStore: Sendable {
     server.request(path, method: "POST", type: type)
   }
 
-  // The share sheet's Undo, by the id the share was sent under.
-  func undoRequest(_ id: String) -> URLRequest {
-    server.request("api/shares/\(id)/undo", method: "POST")
-  }
-
   func backgroundConfiguration(_ identifier: String) -> URLSessionConfiguration {
     let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
     configuration.sharedContainerIdentifier = group
@@ -152,16 +150,23 @@ struct ShareAnswer: Codable {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
   }
 
-  // Written before the app sends a share itself. Any answer that is not a final refusal, this one included, tells an
-  // Undo in the share sheet that Stash may have the note.
-  static let resending = ShareAnswer(data: Data(), response: nil)
-
   func record(for body: URL) throws {
     try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)
   }
 
   static func file(for body: URL) -> URL {
     body.appendingPathExtension("outcome")
+  }
+
+  // Tells of a save that did not land. One that landed says nothing.
+  func tell(of body: URL) {
+    let id = body.deletingPathExtension().lastPathComponent
+    if accepted { return ShareFailure.settled(id) }
+    let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
+    ShareFailure.tell(
+      id, title: final ? "Not saved" : "Not saved yet",
+      cause: final ? (reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason) : "Stash could not be reached. It is sent again when you open Stash.",
+      waits: { FileManager.default.fileExists(atPath: body.path) })
   }
 
   // Sign-in, a request that timed out, a locked or early request and rate limits pass with time, so only other 4xx
@@ -192,11 +197,14 @@ final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @un
   func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
     let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
     guard let name = task.taskDescription else { return }
-    // An undone share's body is gone; its cancelled upload leaves nothing beside it.
-    guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
+    // A share let go meanwhile keeps no answer.
+    let body = folder.appendingPathComponent(name)
+    guard FileManager.default.fileExists(atPath: body.path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    try? ShareAnswer(data: data, response: response).record(for: folder.appendingPathComponent(name))
+    let answer = ShareAnswer(data: data, response: response)
+    try? answer.record(for: body)
+    answer.tell(of: body)
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
