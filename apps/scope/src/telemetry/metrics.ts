@@ -1,4 +1,4 @@
-import {Array, MutableHashMap, Number, Option, Order, Struct, Tuple, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Order, Record, String, Struct, Tuple, pipe} from 'effect'
 
 import {MetricFigure} from '#metrics/contract.ts'
 import type {MetricTemporality} from '#metrics/contract.ts'
@@ -89,6 +89,27 @@ export function histogramDeltas(
 			)
 		}),
 		result => Array.getSomes(result[1])
+	)
+}
+
+// Intervals that left their extremes out add up bucket by bucket, so a slot keeps one of them for each set of bounds.
+export function condensed(deltas: readonly HistogramSnapshot[]) {
+	return pipe(
+		deltas,
+		Array.groupBy(delta =>
+			Option.isSome(delta.max) || Option.isSome(delta.min)
+				? `${delta.time}`
+				: pipe([delta.buckets.length, ...delta.bounds], Array.map(String.String), Array.join(','))
+		),
+		Record.values,
+		Array.map(group =>
+			Array.reduce(Array.tailNonEmpty(group), group[0], (sum, delta) => ({
+				...sum,
+				buckets: Array.zipWith(sum.buckets, delta.buckets, Number.sum),
+				count: sum.count + delta.count,
+				sum: Option.zipWith(sum.sum, delta.sum, Number.sum)
+			}))
+		)
 	)
 }
 

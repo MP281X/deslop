@@ -26,6 +26,7 @@ import {
 	rangeOf,
 	canvasSearch,
 	readProblem,
+	routeQueryOf,
 	type Search
 } from '#reads'
 
@@ -55,10 +56,29 @@ const ALL_APPS = 'all'
 export type AppPick = typeof AppPick.Type
 export const AppPick = Schema.Union([Schema.Literal(ALL_APPS), AppName])
 
+// The runs of the route open, while they are what was asked for.
+function runsReadOf(model: Model) {
+	return pipe(
+		model.runs,
+		Option.filter(read =>
+			Option.contains(routeQueryOf(AsyncResult.value(model.overview), model.route.search), read.query)
+		),
+		Option.match({onNone: () => AsyncResult.initial(), onSome: Struct.get('result')})
+	)
+}
+
 // The reads the route needs: a page that is not found reads nothing.
 function readsOf(model: Model, route: {readonly notFound: boolean}, traceReads: ReturnType<typeof traceReadState>) {
 	if (route.notFound) return []
-	return [model.account, model.errors, model.metrics, model.overview, model.history, ...traceReads.signInReads]
+	return [
+		model.account,
+		model.errors,
+		model.metrics,
+		model.overview,
+		model.history,
+		runsReadOf(model),
+		...traceReads.signInReads
+	]
 }
 
 // A route's row: its telling run, the route's runs one Back behind it.
@@ -68,6 +88,11 @@ function routeRun(row: {readonly key: OperationKey; readonly run: TraceId}) {
 
 export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 	type Step = Component.Step<Model, Message, never>
+	// A change that can put another run in the detail: the one no longer shown lets its log lines go.
+	function show($: Step, change: Partial<Model>) {
+		if (Equal.equals(shownSearch($.model).trace, shownSearch({...$.model, ...change}).trace)) return $.evolve(change)
+		return $.evolve({...change, diagnostics: {span: Option.none(), trace: Option.none()}})
+	}
 	function navigate($: Step, search: Search, intent: RouteIntent = 'change') {
 		return $.run(navigation.issue(intent, $.model.route, ScopeRoute.Home({search})))
 	}
@@ -92,6 +117,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			metrics: AsyncResult.initial(),
 			overview: AsyncResult.initial(),
 			route: $.props.route,
+			runs: Option.none(),
 			savedSignOut: false,
 			trace: Option.none(),
 			tracePageIndex: 0
@@ -109,7 +135,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			const pinned = HashSet.fromIterable(Array.map(slowest, Struct.get('id')))
 
 			const openApp = appOf(model.route.search)
-			const timeline = AsyncResult.value(traced.read)
+			const runs = runsReadOf(model)
 			const traceReads = traceReadState(traced.read, traced.diagnostics)
 			const listRead = paneRead(model.overview, 'routes')
 			const overviewNotice = keptNotice(model.overview)
@@ -176,6 +202,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				notice:
 					keptNotice(traced.read) ??
 					Option.getOrUndefined(Option.map(traced.diagnostics.trace, page => keptNotice(page.result))) ??
+					keptNotice(runs) ??
 					overviewNotice ??
 					keptNotice(model.history) ??
 					keptNotice(model.errors) ??
@@ -233,11 +260,16 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					...routeHeading(found.row, found.operation.operation),
 					// Its p95 in each slot of the range against its usual, in a surface's own inks.
 					chart: (palette: {readonly error: string; readonly progress: string; readonly warning: string}) =>
-						routeChart(AsyncResult.value(model.history), found.row.key, palette),
+						routeChart(AsyncResult.value(runs), palette),
+					read: paneRead(runs, 'runs'),
 					row: found.row,
-					runs: runsOf(found.operation.operation.traces, p.props.now, model.route.search.operation)
+					runs: runsOf(
+						Option.match(AsyncResult.value(runs), {onNone: Array.empty, onSome: Struct.get('traces')}),
+						p.props.now,
+						model.route.search.operation
+					)
 				})),
-				routeMissing: notFound || Option.exists(timeline, TraceRead.isAnyOf(['Missing'])),
+				routeMissing: notFound || Option.exists(AsyncResult.value(traced.read), TraceRead.isAnyOf(['Missing'])),
 				routes,
 
 				section,
@@ -271,7 +303,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
 			Action: $ => back($, {dismissed: true}),
 			Back: $ => back($, {dismissed: false}),
-			BesideShown: ($, message) => $.evolve({besideShown: message.visible}),
+			BesideShown: ($, message) => show($, {besideShown: message.visible}),
 			ClearFailures: $ => navigate($, {...$.model.route.search, failures: Option.none()}),
 			Diagnostic: ($, message) =>
 				Option.match(
@@ -285,7 +317,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					? $.evolve({errors: message.result})
 					: $.model,
 			History: ($, message) =>
-				message.range === rangeOf($.model.route.search) ? $.evolve({history: message.result}) : $.model,
+				message.range === rangeOf($.model.route.search) ? show($, {history: message.result}) : $.model,
 			LogPage: ($, message) =>
 				Option.match(
 					changePage($.model.diagnostics, traceReadsOf($.model, shownSearch($.model)).diagnostics, message),
@@ -306,7 +338,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 			Overview: ($, message) => {
 				// An answer over another span than the one chosen never stands under its name.
 				if (message.range !== rangeOf($.model.route.search)) return $.model
-				return $.evolve({overview: message.result})
+				return show($, {overview: message.result})
 			},
 			PickApp: ($, message) => navigate($, {...canvasSearch($.model.route.search.range), app: message.app}),
 			PickRange: ($, message) =>
@@ -315,7 +347,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				// The run read stays while the detail still shows it, the URL's own or the one beside an Overview with nothing chosen: its read does not start again.
 				const shown = shownSearch({...$.model, route: message.route}).trace
 				return slide(
-					$.evolve({
+					show($, {
 						// Another span reads its figures afresh: the last span's never stand under the new one's name.
 						...(rangeOf($.model.route.search) !== rangeOf(message.route.search) && {
 							errors: AsyncResult.initial(),
@@ -339,6 +371,10 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 					message.route
 				)
 			},
+			RouteRead: ($, message) =>
+				Option.contains(routeQueryOf(AsyncResult.value($.model.overview), $.model.route.search), message.query)
+					? $.evolve({runs: Option.some({query: message.query, result: message.result})})
+					: $.model,
 			RouteRun: ($, message) =>
 				navigate(
 					$,
@@ -360,7 +396,9 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>) {
 				}
 				// Keep the waterfall in place while a different span of the same trace is pinned.
 				if (AsyncResult.isInitial(message.result) && Option.isSome(AsyncResult.value(traced.read))) return $.model
-				return $.evolve({trace: Option.some({id: message.query.id, result: message.result})})
+				return show($, {
+					trace: Option.some({id: message.query.id, result: message.result, route: traced.selected.activeKey})
+				})
 			}
 		}
 	})

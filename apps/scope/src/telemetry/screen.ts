@@ -23,8 +23,8 @@ import {observeRead, readState} from '@deslop/runtime/client/shell'
 
 import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
 
-import {DiagnosticLog, DiagnosticQuery, DiagnosticRead, LogCursor, SpanLocator, TraceRead} from './contract.ts'
-import type {Attributes, TraceId, TraceSpan} from './contract.ts'
+import {DiagnosticQuery, DiagnosticRead, LogCursor, LogId, LogLevel, SpanLocator, TraceRead} from './contract.ts'
+import type {Attributes, DiagnosticLog, TraceId, TraceSpan} from './contract.ts'
 import {HTTP_REASONS, failureMessage, failureSummary, httpStatusLabel, logLevelOf, logSummary} from './shared.ts'
 
 // The HTTP attributes a failed span's error line already reads, so its details do not repeat them.
@@ -43,11 +43,33 @@ export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, suc
 export type LogScope = typeof LogScope.Type
 export const LogScope = Schema.Literals(['span', 'trace'])
 
+// A log line as every surface draws it, with its level and the second it was written.
+export type LogEntry = typeof LogEntry.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
+export const LogEntry = Schema.Struct({
+	failed: Schema.Boolean,
+	id: LogId,
+	level: LogLevel,
+	text: Schema.String,
+	time: Schema.String
+})
+
+function entryOf(log: DiagnosticLog) {
+	const level = logLevelOf(log.severity)
+	return {
+		failed: level === 'error',
+		id: log.id,
+		level,
+		text: logSummary(log.message, level),
+		time: inZone(log.time, 'second')
+	} satisfies LogEntry
+}
+
 export type DiagnosticState = typeof DiagnosticState.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
 export const DiagnosticState = Schema.Struct({
-	// The entries of the pages already read past, kept above the page the cursor reads.
-	earlier: Schema.Array(DiagnosticLog),
+	// The lines of the pages already read past, worded once and kept above the page the cursor reads.
+	earlier: Schema.Array(LogEntry),
 	history: Schema.Array(LogCursor),
 	scope: Schema.String,
 	value: Schema.OptionFromOptionalKey(Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult}))
@@ -114,7 +136,7 @@ export function changePage(
 				({
 					...diagnostics,
 					[request.scope]: Option.some({
-						earlier: [...page.earlier, ...found.present.logs],
+						earlier: [...page.earlier, ...Array.map(found.present.logs, entryOf)],
 						history: [...page.history, found.next],
 						scope: page.scope,
 						value: page.value
@@ -204,23 +226,13 @@ export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
 	const result = Option.getOrUndefined(page)?.result ?? AsyncResult.initial()
 	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result) : undefined
 	return {
-		entries: pipe(
-			page,
-			Option.match({
-				onNone: Array.empty,
-				onSome: value => [
-					...value.earlier,
-					...Option.match(value.present, {onNone: Array.empty, onSome: found => found.logs})
-				]
-			}),
-			Array.map(log => ({
-				failed: log.severity >= 17,
-				id: `${log.id}`,
-				level: logLevelOf(log.severity),
-				text: logSummary(log.message, logLevelOf(log.severity)),
-				time: inZone(log.time, 'second')
-			}))
-		),
+		entries: Option.match(page, {
+			onNone: Array.empty<LogEntry>,
+			onSome: value => [
+				...value.earlier,
+				...Option.match(value.present, {onNone: Array.empty, onSome: found => Array.map(found.logs, entryOf)})
+			]
+		}),
 		more: Option.exists(
 			page,
 			value =>

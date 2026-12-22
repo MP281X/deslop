@@ -1,21 +1,8 @@
 import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
-import {
-	Operation,
-	OperationKey,
-	Overview,
-	RetainedService,
-	SpanLink,
-	SpanLocator,
-	TraceSpan,
-	TraceTree,
-	appName
-} from './contract.ts'
-import type {AppName, CountedOperation, OperationTrace, SpanMetadata, TraceId} from './contract.ts'
-import {OPERATION_STATE_RANK, brokenSpans} from './shared.ts'
-
-import {Count} from '#activity/contract.ts'
-import type {Use} from '#activity/contract.ts'
+import {SpanLink, SpanLocator, TraceSpan, TraceTree} from './contract.ts'
+import type {SpanMetadata, TraceId} from './contract.ts'
+import {brokenSpans} from './shared.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -160,94 +147,4 @@ export function traceTree(
 		spans: walked,
 		start: timing.start
 	})
-}
-
-// An operation's counts over the range and the traces kept of it.
-type CountedTraces = {
-	readonly operation: CountedOperation
-	readonly traces: Array.NonEmptyReadonlyArray<OperationTrace>
-}
-
-// Apps with failures lead, then the busiest; each app's operations count only the traces started in the page's time frame, so a quiet app keeps its tab with no rows.
-export function overviewOf(
-	operations: readonly CountedOperation[],
-	traces: HashMap.HashMap<OperationKey, Array.NonEmptyReadonlyArray<OperationTrace>>,
-	services: readonly RetainedService[]
-) {
-	const byApp = pipe(
-		// An operation without a kept trace has no row.
-		Array.flatMap(operations, operation =>
-			pipe(
-				HashMap.get(traces, OperationKey.of(operation)),
-				Option.map(kept => ({operation, traces: kept})),
-				Option.toArray
-			)
-		),
-		Array.groupBy(item => item.operation.app),
-		Record.map(group =>
-			pipe(
-				group,
-				Array.sort(
-					pipe(
-						Order.Number,
-						Order.mapInput((item: CountedTraces) => OPERATION_STATE_RANK[item.operation.state]),
-						Order.combine(Order.mapInput(Order.flip(DateTime.Order), (item: CountedTraces) => item.operation.latest))
-					)
-				),
-				Array.map(item =>
-					Operation.make({
-						...Struct.pick(item.operation, [
-							'count',
-							'failures',
-							'name',
-							'p50Ms',
-							'p95Ms',
-							'runtime',
-							'state',
-							'usualMs'
-						]),
-						traces: item.traces
-					})
-				)
-			)
-		)
-	)
-	return Overview.make({
-		apps: pipe(
-			Record.values(Array.groupBy(services, item => appName(item.service))),
-			Array.map(group => ({
-				...RetainedService.Total.combineAll(group),
-				name: appName(Array.headNonEmpty(group).service)
-			})),
-			Array.sort(
-				pipe(
-					Order.flip(Order.Number),
-					Order.mapInput((app: {count: number; failures: number}) => app.failures),
-					Order.combine(Order.mapInput(Order.flip(Order.Number), (app: {count: number; failures: number}) => app.count))
-				)
-			),
-			Array.map(app => ({
-				name: app.name,
-				operations: pipe(
-					byApp,
-					Record.get(app.name),
-					Option.getOrElse(() => [])
-				)
-			}))
-		)
-	})
-}
-
-// One app's slots, the operations of each slot added up, in slot order.
-export function appTotals(rows: Array.NonEmptyReadonlyArray<Use & {readonly app: AppName; readonly at: number}>) {
-	return {
-		name: rows[0].app,
-		slots: pipe(
-			rows,
-			Array.groupBy(row => `${row.at}`),
-			Record.values,
-			Array.map(group => Count.of({...Count.Total.combineAll(group), at: group[0].at})),
-			Array.sortWith(Struct.get('at'), Number.Order)
-		)
-	}
 }

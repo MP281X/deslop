@@ -1,11 +1,11 @@
-import {Array, DateTime, Duration, Function, Option, Order, Predicate, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Order, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
 import {READING, countFormat, countOf, durationOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import type {ListOverview, Search} from '#reads'
+import type {Search} from '#reads'
 import {ScopeRoute, levelOf, appOf} from '#reads'
 
 import {STATE_INFO, appTitle} from '#activity/shared.ts'
@@ -15,8 +15,11 @@ import type {Model} from '#operations/screen.ts'
 import type {OperationsAnswer} from '#search/contract.ts'
 import {
 	OperationKey,
+	TraceRead,
 	type AppName,
+	type Operation,
 	type OperationState,
+	type Overview,
 	type Runtime,
 	type SpanId,
 	type TraceId
@@ -26,28 +29,6 @@ import {OPERATION_STATE_RANK} from '#telemetry/shared.ts'
 
 // How many of the slowest routes the Overview lists after what needs a look.
 export const SLOWEST = 3
-
-export type Operation = ListOverview['apps'][number]['operations'][number]
-
-// The run a route's row opens: its newest failed run while it fails, else its slowest.
-function tellingOf(operation: Operation) {
-	const slowest = Array.reduce(operation.traces, Option.none<Operation['traces'][number]>(), (found, trace) =>
-		Option.exists(found, kept => Duration.isGreaterThanOrEqualTo(kept.duration, trace.duration))
-			? found
-			: Option.some(trace)
-	)
-	if (operation.state === 'slow' || operation.state === 'healthy') return slowest
-	return pipe(
-		operation.traces,
-		Array.reduce(Option.none<Operation['traces'][number]>(), (newest, trace) =>
-			Option.isNone(trace.failure) ||
-			Option.exists(newest, kept => DateTime.isGreaterThanOrEqualTo(kept.start, trace.start))
-				? newest
-				: Option.some(trace)
-		),
-		Option.orElse(() => slowest)
-	)
-}
 
 // What a route's line and figure are made of, from the page's overview or list_operations' answer alike.
 export type RouteFigures = {
@@ -99,47 +80,41 @@ function sidedName(name: string, runtime: Runtime, twins: number) {
 export type RouteRow = ReturnType<typeof routeRowsOf>[number]
 
 // Every route of the range as one row: its face, and the run it opens. A saved copy keeps no failure messages, so its failing routes say READING where the cause will land; a live read without one says none.
-export function routeRowsOf(overview: Option.Option<ListOverview>, read: {readonly saved: boolean}) {
+export function routeRowsOf(overview: Option.Option<Overview>, read: {readonly saved: boolean}) {
 	return pipe(
 		overview,
-		Option.match({onNone: Array.empty<ListOverview['apps'][number]>, onSome: Struct.get('apps')}),
+		Option.match({onNone: Array.empty<Overview['apps'][number]>, onSome: Struct.get('apps')}),
 		Array.flatMap(app => {
 			const names = Array.groupBy(app.operations, Struct.get('name'))
-			// A route kept without a run, as a saved copy can hold one, has nothing to open and is left out.
-			return Array.flatMap(app.operations, operation => {
+			return Array.map(app.operations, operation => {
 				// While the list is the saved copy, a failing route says its cause is on its way rather than nothing.
 				const reading =
 					read.saved && operation.state !== 'healthy' && operation.state !== 'slow'
 						? Option.some(READING)
 						: Option.none<string>()
-				return Option.toArray(
-					Option.map(tellingOf(operation), telling => {
-						const key = OperationKey.make({app: app.name, name: operation.name, runtime: operation.runtime})
-						return {
-							...routeFace({
-								app: app.name,
-								cause: Option.firstSomeOf([Option.map(telling.failure, causeOf), reading]),
-								failures: operation.failures,
-								name: sidedName(operation.name, operation.runtime, names[operation.name]?.length ?? 0),
-								p95: operation.p95Ms,
-								runs: operation.count,
-								state: operation.state,
-								usual: operation.usualMs
-							}),
-							failures: operation.failures,
-							id: `route:${OperationKey.id(key)}` as const,
-							key,
-							p95: operation.p95Ms,
-							// The run its row opens, with the span to open in it.
-							run: telling.id,
-							runs: operation.count,
-							runsInRange: operation.traces,
-							state: operation.state,
-							// When it last failed, which orders what needs a look.
-							when: telling.start
-						}
-					})
-				)
+				const key = OperationKey.make({app: app.name, name: operation.name, runtime: operation.runtime})
+				return {
+					...routeFace({
+						app: app.name,
+						cause: Option.firstSomeOf([Option.map(operation.telling.failure, causeOf), reading]),
+						failures: operation.failures,
+						name: sidedName(operation.name, operation.runtime, names[operation.name]?.length ?? 0),
+						p95: operation.p95Ms,
+						runs: operation.count,
+						state: operation.state,
+						usual: operation.usualMs
+					}),
+					failures: operation.failures,
+					id: `route:${OperationKey.id(key)}` as const,
+					key,
+					p95: operation.p95Ms,
+					// The run its row opens.
+					run: operation.telling.id,
+					runs: operation.count,
+					state: operation.state,
+					// When it last failed, which orders what needs a look.
+					when: operation.telling.start
+				}
 			})
 		})
 	)
@@ -240,6 +215,7 @@ export function linksOf(search: Search) {
 // The first failure or, on a healthy overview, the slowest route, while the Overview stands beside an empty detail.
 export function defaultSearch(model: {
 	readonly besideShown: boolean
+	readonly history?: Model['history']
 	readonly overview: Model['overview']
 	readonly route: ScopeRoute
 	readonly trace?: Model['trace']
@@ -249,15 +225,27 @@ export function defaultSearch(model: {
 	}
 	const rows = canvasRoutes(model)
 	const slowest = slowestOf(rows)
-	// Keep an inspected healthy run while it is still listed, even as the p95 order changes.
-	const current = Option.getOrUndefined(model.trace ?? Option.none())
-	const retained = Predicate.isUndefined(current)
-		? Option.none()
-		: pipe(
-				slowest,
-				Array.findFirst(row => Array.some(row.runsInRange, run => run.id === current.id)),
-				Option.map(row => ({key: row.key, run: current.id}))
+	// Keep an inspected healthy run while it is in the range and its route is still listed, even as the p95 order changes.
+	const since = Option.match(AsyncResult.value(model.history ?? AsyncResult.initial()), {
+		onNone: Function.constant(0),
+		onSome: history => history.first * history.slot
+	})
+	const retained = pipe(
+		model.trace ?? Option.none(),
+		Option.filter(shown =>
+			Option.exists(
+				AsyncResult.value(shown.result),
+				read => TraceRead.isAnyOf(['Present'])(read) && DateTime.toEpochMillis(read.trace.start) >= since
 			)
+		),
+		Option.flatMap(shown =>
+			pipe(
+				slowest,
+				Array.findFirst(row => Option.contains(shown.route, row.key)),
+				Option.map(row => ({key: row.key, run: shown.id}))
+			)
+		)
+	)
 	return Option.map(Option.firstSomeOf([Array.head(lookOf(rows)), retained, Array.head(slowest)]), row =>
 		select(model.route.search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})
 	)

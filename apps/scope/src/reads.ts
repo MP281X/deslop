@@ -4,6 +4,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	HashSet,
 	Layer,
 	Option,
@@ -38,12 +39,16 @@ import type {DiagnosticQuery, SourceLogQuery, TimelineQuery} from '#telemetry/co
 import {
 	AppName,
 	Operation,
+	OperationKey,
 	OperationTrace,
 	Overview,
+	RouteQuery,
+	RouteRuns,
 	Runtime,
 	SpanId,
 	SpanLocator,
 	TelemetryError,
+	TellingRun,
 	TraceId
 } from '#telemetry/contract.ts'
 
@@ -162,32 +167,66 @@ export function levelOf(search: Search) {
 	return opened(search) ? 1 : 0
 }
 
-export type ListOverview = typeof ListOverview.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- A saved overview drops its traces; the live Overview and the saved one both satisfy this wider shape.
-export const ListOverview = Overview.mapFields(() => ({
-	apps: Schema.Array(
-		Overview.fields.apps.value.mapFields(app => ({
-			...app,
-			operations: Schema.Array(Operation.mapFields(operation => ({...operation, traces: Schema.Array(OperationTrace)})))
-		}))
-	)
-}))
+// The route the URL opens, from the page's overview; a route without a side matches its name on any side, as a notification's link names it.
+export function openedRoute(overview: Option.Option<Overview>, search: Search) {
+	return Option.gen(function* () {
+		const app = yield* Array.findFirst((yield* overview).apps, item => Option.contains(search.source, item.name))
+		return {
+			app: app.name,
+			operation: yield* Array.findFirst(
+				app.operations,
+				item =>
+					Option.contains(search.operation, item.name) &&
+					Option.getOrElse(search.side, () => item.runtime) === item.runtime
+			)
+		}
+	})
+}
 
-// The order an operation's rows are kept in: failures first, then the newest.
+// The route the URL names, once its side is known: from the overview, else from the URL.
+export function routeKeyOf(overview: Option.Option<Overview>, search: Search) {
+	return Option.map(
+		Option.all({
+			app: search.source,
+			name: search.operation,
+			runtime: pipe(
+				openedRoute(overview, search),
+				Option.map(found => found.operation.runtime),
+				Option.orElse(() => search.side)
+			)
+		}),
+		OperationKey.of
+	)
+}
+
+// What the runs of the route the URL names are read by.
+export function routeQueryOf(overview: Option.Option<Overview>, search: Search) {
+	return Option.map(routeKeyOf(overview, search), key =>
+		RouteQuery.make({...Struct.pick(key, ['app', 'name', 'runtime']), range: rangeOf(search)})
+	)
+}
+
+// The order a route's kept runs are chosen in: failures first, then the newest.
 const recentFirst = pipe(
 	Order.flip(Order.Boolean),
 	Order.mapInput((trace: OperationTrace) => Option.isSome(trace.failure)),
 	Order.combine(Order.mapInput(Order.flip(DateTime.Order), (trace: OperationTrace) => trace.start))
 )
 
-// What the device keeps for the next launch, all of one range: the operations with a few safe trace rows, the runs, and the metrics and one metric's chart once read. No logs, spans, failure messages or trace labels.
+// A run's failure without its message.
+function placeOf(failure: OperationTrace['failure']) {
+	return Option.map(failure, found => ({error: Option.none(), span: found.span}))
+}
+
+// What the device keeps for the next launch, all of one range: the routes, the heat strip, the metrics, and the one route's runs and one metric's chart last read. No logs, spans, failure messages or trace labels.
 export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique symbol}>('scope/SavedScope')({
 	// Every app over the range, in 60 slots.
 	history: Schema.OptionFromOptionalKey(History),
 	metric: Schema.OptionFromOptionalKey(MetricDetail),
 	metrics: Schema.OptionFromOptionalKey(MetricList),
-	overview: ListOverview,
-	range: TimeFrame
+	overview: Overview,
+	range: TimeFrame,
+	route: Schema.OptionFromOptionalKey(Schema.Struct({key: OperationKey, runs: RouteRuns}))
 }) {
 	// The live reads of the route, each read the route doesn't watch kept from the copy before when it is of the same range.
 	static keep(
@@ -195,8 +234,9 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 			readonly history: Option.Option<History>
 			readonly metric: Option.Option<MetricDetail>
 			readonly metrics: Option.Option<MetricList>
-			readonly overview: ListOverview
+			readonly overview: Overview
 			readonly range: TimeFrame
+			readonly route: SavedScope['route']
 		},
 		previous: Option.Option<SavedScope>
 	) {
@@ -225,33 +265,45 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 				Option.orElse(() => Option.flatMap(kept, Struct.get('metrics'))),
 				Option.map(list => MetricList.make({metrics: Array.take(list.metrics, 200)}))
 			),
-			overview: {
+			overview: Overview.make({
 				apps: Array.map(
 					current.overview.apps,
 					Struct.evolve({
-						operations: Array.map(
-							Struct.evolve({
-								// Each operation's five most telling rows, failures then the newest, in the order the server sent them, with the timing and the span it broke at but not the failure's message or the trace's label.
-								traces: traces => {
-									const telling = HashSet.fromIterable(pipe(traces, Array.sort(recentFirst), Array.take(5)))
-									return pipe(
-										traces,
-										Array.filter(trace => HashSet.has(telling, trace)),
-										Array.map(trace =>
-											OperationTrace.make({
-												...Struct.pick(trace, ['duration', 'id', 'slowest', 'start']),
-												failure: Option.map(trace.failure, failure => ({error: Option.none(), span: failure.span})),
-												label: Option.none()
-											})
-										)
+						operations: Array.map(operation =>
+							Operation.make(
+								Struct.assign(operation, {
+									telling: TellingRun.make(
+										Struct.assign(operation.telling, {failure: placeOf(operation.telling.failure)})
 									)
-								}
-							})
+								})
+							)
 						)
 					})
 				)
-			},
-			range: current.range
+			}),
+			range: current.range,
+			// Its five most telling runs, failures then the newest, in the order the server sent them.
+			route: pipe(
+				current.route,
+				Option.orElse(() => Option.flatMap(kept, Struct.get('route'))),
+				Option.map(route => {
+					const telling = HashSet.fromIterable(pipe(route.runs.traces, Array.sort(recentFirst), Array.take(5)))
+					return {
+						key: route.key,
+						runs: RouteRuns.make(
+							Struct.assign(route.runs, {
+								traces: pipe(
+									route.runs.traces,
+									Array.filter(trace => HashSet.has(telling, trace)),
+									Array.map(trace =>
+										OperationTrace.make(Struct.assign(trace, {failure: placeOf(trace.failure), label: Option.none()}))
+									)
+								)
+							})
+						)
+					}
+				})
+			)
 		})
 	}
 
@@ -260,6 +312,15 @@ export class SavedScope extends Schema.Class<SavedScope, {readonly brand: unique
 		return Option.filter(
 			copy.metric,
 			detail => copy.range === query.range && detail.app === query.app && detail.name === query.name
+		)
+	}
+
+	// The runs of the route a query names, when the copy is of its range.
+	static routeOf(copy: SavedScope, query: RouteQuery) {
+		return pipe(
+			copy.route,
+			Option.filter(route => copy.range === query.range && Equal.equals(route.key, OperationKey.of(query))),
+			Option.map(Struct.get('runs'))
 		)
 	}
 }
@@ -277,11 +338,13 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Scope's metrics are watched per range, and one metric's detail per app and name.
 	const metricAtoms = Atom.family((query: MetricQuery) => liveAtom(shell, Client, 'metrics.read', query))
 	const metricsAtoms = Atom.family((range: TimeFrame) => liveAtom(shell, Client, 'metrics.watch', range))
+	const routeAtoms = Atom.family((query: RouteQuery) => liveAtom(shell, Client, 'telemetry.route', query))
 	const saved = yield* deviceView(shell, SavedScope, ScopeRoute, (read, route, previous) => {
 		if (!ScopeRoute.isAnyOf(['Home'])(route)) return Option.none()
 		const range = rangeOf(route.search)
 		const overview = Option.getOrUndefined(read(overviewAtoms(range)))
 		if (Predicate.isUndefined(overview)) return Option.none()
+		const opening = routeQueryOf(Option.some(overview), route.search)
 		const metric = Option.getOrUndefined(Option.all({app: route.search.source, name: route.search.metric}))
 		return Option.some(
 			SavedScope.keep(
@@ -292,7 +355,11 @@ const makeReads = Effect.fnUntraced(function* () {
 						: read(metricAtoms(MetricQuery.make({...metric, range}))),
 					metrics: read(metricsAtoms(range)),
 					overview,
-					range
+					range,
+					route: Option.all({
+						key: Option.map(opening, OperationKey.of),
+						runs: Option.flatMap(opening, query => read(routeAtoms(query)))
+					})
 				},
 				previous
 			)
@@ -312,10 +379,10 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved.read(metricsAtoms(range), copy => (copy.range === range ? copy.metrics : Option.none()))
 		),
 		overview: Atom.family((range: TimeFrame) =>
-			saved.read<ListOverview, ScopeReadFailure>(overviewAtoms(range), copy =>
-				copy.range === range ? Option.some(copy.overview) : Option.none()
-			)
+			saved.read(overviewAtoms(range), copy => (copy.range === range ? Option.some(copy.overview) : Option.none()))
 		),
+		// The runs of one route over a range.
+		route: Atom.family((query: RouteQuery) => saved.read(routeAtoms(query), copy => SavedScope.routeOf(copy, query))),
 		savedSignOut: () => registry.get(saved.signOut),
 		sourceLogs: Atom.family((query: SourceLogQuery) => liveAtom(shell, Client, 'telemetry.errors', query)),
 		trace: Atom.family((query: TimelineQuery) => liveAtom(shell, Client, 'telemetry.trace', query))

@@ -126,7 +126,7 @@ export function detail(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 			],
 			controls: deployLink(h, route.row.app),
 			lead: appMark(h, route.row.app),
-			read: READY,
+			read: route.read,
 			subtitle: route.line,
 			title: route.title
 		}

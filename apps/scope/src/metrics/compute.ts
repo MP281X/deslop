@@ -14,7 +14,14 @@ import type {MetricKindNumber, MetricTemporality} from './contract.ts'
 
 import {SLOTS} from '#activity/contract.ts'
 import {appName, type AppName, type Attributes, Runtime, ServiceName} from '#telemetry/contract.ts'
-import {counterSteps, histogram, histogramDeltas, histogramFigures, mergeHistograms} from '#telemetry/metrics.ts'
+import {
+	condensed,
+	counterSteps,
+	histogram,
+	histogramDeltas,
+	histogramFigures,
+	mergeHistograms
+} from '#telemetry/metrics.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
 const OK_WORDS = ['accepted', 'allowed', 'ok', 'interrupted', 'success', 'true']
@@ -61,28 +68,34 @@ export function windowOf(now: number, range: number): MetricWindow {
 	return {cutoff, first, now, slot, slots: Number.increment(Math.floor(now / slot) - first)}
 }
 
-// One stored point beside the series it belongs to, as the read query returns it.
+// One series in one slot as the read query returns it: its points as columns, the oldest first, led by the one before the slot when a running total counts from it. An interval in which nothing happened is only among its readings.
 export type MetricRow = {
 	readonly attributes: Attributes
-	readonly bounds: readonly number[]
-	readonly buckets: readonly number[]
-	readonly count: Option.Option<number>
+	readonly bounds: readonly (readonly number[])[]
+	readonly buckets: readonly (readonly number[])[]
+	readonly counts: readonly Option.Option<number>[]
 	// Whether Gateway identified a sender of the series' definition.
 	readonly identified: boolean
 	readonly kind: MetricKindNumber
-	readonly max: Option.Option<number>
+	// The value of its last point, that one included when nothing happened in it.
+	readonly level: Option.Option<number>
+	readonly maxes: readonly Option.Option<number>[]
 	readonly metric: number
-	readonly min: Option.Option<number>
+	readonly mins: readonly Option.Option<number>[]
 	readonly monotonic: boolean
 	readonly name: string
+	// How many readings it has in the slot.
+	readonly readings: number
 	readonly resource: number
 	readonly runtime: Runtime
 	readonly service: ServiceName
-	readonly sum: Option.Option<number>
+	readonly sums: readonly Option.Option<number>[]
 	readonly temporality: MetricTemporality
+	// When its last point was taken.
 	readonly time: DateTime.Utc
+	readonly times: readonly number[]
 	readonly unit: string
-	readonly value: Option.Option<number>
+	readonly values: readonly Option.Option<number>[]
 }
 
 // The series number of a kind, named as the list reads it.
@@ -92,49 +105,97 @@ function kindName(kind: MetricKindNumber) {
 	return 'histogram' as const
 }
 
-// Compute changes once per series, before grouping by outcome, method or any other label.
-function prepare(rows: Array.NonEmptyReadonlyArray<MetricRow>, cutoff: number, current: number) {
-	const first = rows[0]
-	// A point stored without a value is no reading of zero, and a histogram's missing extremes and sum stay unknown.
-	const numbers = Array.flatMap(rows, row =>
-		Option.toArray(Option.map(row.value, value => ({time: DateTime.toEpochMillis(row.time), value})))
+function extremeOf(readings: readonly number[], pick: (readings: Array.NonEmptyReadonlyArray<number>) => number) {
+	return pipe(readings, Option.liftPredicate(Array.isReadonlyArrayNonEmpty), Option.map(pick))
+}
+
+// What one series did in one slot: enough for every figure and chart, so a kept slot never reads its points again.
+export function slotOf(row: MetricRow, at: number, from: number) {
+	// The first point is the one before the slot, or the slot has none before it.
+	const cutoff = Array.head(row.times).pipe(
+		Option.filter(time => time < from),
+		Option.getOrElse(() => -Infinity)
 	)
-	const snapshots = Array.map(first.kind === 2 ? rows : [], row => ({
-		...Struct.pick(row, ['bounds', 'buckets', 'max', 'min', 'sum']),
-		count: Option.getOrElse(row.count, () => Number.sumAll(row.buckets)),
-		time: DateTime.toEpochMillis(row.time)
-	}))
-	const deltas = histogramDeltas(snapshots, cutoff, first.temporality)
-	const distribution = histogram()
-	for (const delta of deltas) distribution.add(delta)
-	const steps =
-		first.kind === 0 ? counterSteps(numbers, cutoff, {monotonic: first.monotonic, temporality: first.temporality}) : []
-	const samples = first.kind === 1 ? Array.filter(numbers, point => point.time > cutoff) : []
-	// Only the latest sender's last reading in the range is a gauge's current level.
-	const gauge =
-		Array.lastNonEmpty(rows).resource === current
-			? Option.map(Array.last(samples), Struct.get('value'))
-			: Option.none<number>()
-	const labelled = Array.some(FAILURE_KEYS, key => Option.exists(failureOf(first.attributes[key]), Function.identity))
-	// A failure label counts only while the range saw new failures: a counter's rise, a histogram's observations, a gauge's non-zero level.
-	const active = first.kind === 1 ? Option.exists(gauge, value => value !== 0) : Array.isReadonlyArrayNonEmpty(deltas)
-	const failing = labelled && (first.kind === 0 ? Array.some(steps, step => step.value > 0) : active)
+	// A point stored without a value is no reading of zero, and a histogram's missing extremes and sum stay unknown.
+	const numbers = Array.flatMap(row.kind === 2 ? [] : row.times, (time, index) =>
+		Array.get(row.values, index).pipe(
+			Option.flatten,
+			Option.map(value => ({time, value})),
+			Option.toArray
+		)
+	)
+	const snapshots = Array.map(row.kind === 2 ? row.times : [], (time, index) => {
+		const buckets = row.buckets[index] ?? []
+		return {
+			bounds: row.bounds[index] ?? [],
+			buckets,
+			count: Option.getOrElse(Option.flatten(Array.get(row.counts, index)), () => Number.sumAll(buckets)),
+			max: Option.flatten(Array.get(row.maxes, index)),
+			min: Option.flatten(Array.get(row.mins, index)),
+			sum: Option.flatten(Array.get(row.sums, index)),
+			time
+		}
+	})
+	const steps = row.kind === 0 ? counterSteps(numbers, cutoff, row) : []
+	const readings = Array.filter(numbers, point => point.time > cutoff)
+	const values = Array.map(readings, Struct.get('value'))
 	return {
-		attributes: first.attributes,
-		count: first.kind === 0 ? steps.length : samples.length,
-		deltas,
+		...Struct.pick(row, [
+			'attributes',
+			'identified',
+			'kind',
+			'metric',
+			'monotonic',
+			'name',
+			'readings',
+			'resource',
+			'runtime',
+			'service',
+			'time',
+			'unit'
+		]),
+		at,
+		deltas: condensed(histogramDeltas(snapshots, cutoff, row.temporality)),
+		level: Option.orElse(row.level, () => Option.map(Array.last(readings), Struct.get('value'))),
+		max: extremeOf(values, Array.max(Number.Order)),
+		min: extremeOf(values, Array.min(Number.Order)),
+		rose: Array.some(steps, step => step.value > 0),
+		total: Number.sumAll(Array.map(steps, Struct.get('value')))
+	}
+}
+
+export type SeriesSlot = ReturnType<typeof slotOf>
+
+const byTime = Order.mapInput(DateTime.Order, (slot: SeriesSlot) => slot.time)
+
+// One series over the range, before grouping by outcome, method or any other label; `current` is the sender whose gauges are live.
+function prepare(slots: Array.NonEmptyReadonlyArray<SeriesSlot>, current: number) {
+	const first = slots[0]
+	const distribution = histogram()
+	for (const slot of slots) {
+		for (const delta of slot.deltas) distribution.add(delta)
+	}
+	const latest = pipe(
+		slots,
+		Array.map(Struct.get('level')),
+		Array.getSomes,
+		Array.last,
+		// Only the latest sender's last reading in the range is a gauge's current level.
+		Option.filter(() => first.kind !== 1 || Array.lastNonEmpty(slots).resource === current)
+	)
+	// A failure label counts only while the range saw new failures: a counter's rise, a histogram's observations, a gauge's non-zero level.
+	const active =
+		first.kind === 1
+			? Option.exists(latest, value => value !== 0)
+			: distribution.totals.count > 0 || Array.some(slots, Struct.get('rose'))
+	return {
+		...Struct.pick(first, ['attributes', 'kind', 'monotonic', 'name', 'service', 'unit']),
+		count: first.kind === 2 ? 0 : Number.sumAll(Array.map(slots, Struct.get('readings'))),
 		distribution,
-		failing,
-		kind: first.kind,
-		// A counter's latest value is its newest point; a histogram has none.
-		latest: first.kind === 1 ? gauge : Option.map(Array.last(numbers), Struct.get('value')),
-		monotonic: first.monotonic,
-		name: first.name,
-		samples,
-		service: first.service,
-		steps,
-		total: Number.sumAll(Array.map(steps, Struct.get('value'))),
-		unit: first.unit
+		failing: active && Array.some(FAILURE_KEYS, key => Option.contains(failureOf(first.attributes[key]), true)),
+		latest,
+		slots,
+		total: Number.sumAll(Array.map(slots, Struct.get('total')))
 	}
 }
 
@@ -151,52 +212,45 @@ export type GaugeKey = typeof GaugeKey.Type
 // Keep historical gauge slots, but only the latest sender contributes to the current level.
 export const GaugeKey = Schema.fromJsonString(Schema.Tuple([ServiceName, Runtime, Schema.String]))
 
-export function seriesOf(rows: readonly MetricRow[], cutoff: number) {
+export function seriesOf(slots: readonly SeriesSlot[]) {
 	return pipe(
-		rows,
+		slots,
 		// One app's metric name means one kind: the definition an identified sender gave, else the one reported last, else the newest series.
-		Array.groupBy(row => `${appName(row.service)}\u0000${row.name}`),
+		Array.groupBy(slot => `${appName(slot.service)}\u0000${slot.name}`),
 		Record.values,
 		Array.flatMap(group => {
 			const preferred = Array.max(
 				group,
 				Order.combineAll([
-					Order.mapInput(Order.Boolean, (row: MetricRow) => row.identified),
-					Order.mapInput(DateTime.Order, (row: MetricRow) => row.time),
-					Order.mapInput(Order.Number, (row: MetricRow) => row.metric)
+					Order.mapInput(Order.Boolean, (slot: SeriesSlot) => slot.identified),
+					byTime,
+					Order.mapInput(Order.Number, (slot: SeriesSlot) => slot.metric)
 				])
 			)
-			return Array.filter(group, row => row.kind === preferred.kind)
+			return Array.filter(group, slot => slot.kind === preferred.kind)
 		}),
-		Array.groupBy(row => `${row.metric}`),
-		Record.values,
-		Array.groupBy(group => {
-			const first = group[0]
-			return first.kind === 1
+		Array.groupBy(slot =>
+			slot.kind === 1
 				? // oxlint-disable-next-line effecttsgo/schema-sync -- The group key is a tuple of three decoded strings. Array.groupBy requires a synchronous key.
-					Schema.encodeSync(GaugeKey)([first.service, first.runtime, first.name])
-				: `${first.metric}`
-		}),
+					Schema.encodeSync(GaugeKey)([slot.service, slot.runtime, slot.name])
+				: `${slot.metric}`
+		),
 		Record.values,
-		Array.flatMap(groups => {
-			const first = groups[0][0]
-			if (first.kind !== 1) return [prepare(groups[0], cutoff, first.resource)]
-			const current = pipe(
-				groups,
-				Array.map(Array.lastNonEmpty),
-				Array.max(Order.mapInput(DateTime.Order, (row: MetricRow) => row.time))
-			)
+		Array.flatMap(group => {
+			const current = Array.max(group, byTime).resource
+			if (group[0].kind !== 1) return [prepare(group, current)]
 			return pipe(
-				groups,
-				Array.groupBy(group => MetricAttributes.seriesKey(group[0].attributes)),
-				Record.values,
-				Array.map(group =>
-					prepare(
-						group.length === 1 ? group[0] : Array.sortWith(Array.flatten(group), Struct.get('time'), DateTime.Order),
-						cutoff,
-						current.resource
+				group,
+				// A restarted sender's gauge goes on under a new series.
+				Array.sort(
+					Order.combine(
+						byTime,
+						Order.mapInput(Order.Number, (slot: SeriesSlot) => slot.metric)
 					)
-				)
+				),
+				Array.groupBy(slot => MetricAttributes.seriesKey(slot.attributes)),
+				Record.values,
+				Array.map(found => prepare(found, current))
 			)
 		})
 	)
@@ -221,29 +275,26 @@ function figureOf(kind: MetricKindNumber, series: readonly ReturnType<typeof pre
 	} satisfies Figure
 }
 
-// A gauge contributes its last sample in each slot where it actually reported.
+// What a series adds to each slot. A gauge adds its last sample where it actually reported: its slots are in time order, so the last level in each stands.
+function sharesOf(item: ReturnType<typeof prepare>) {
+	if (item.kind !== 1) return Array.map(item.slots, slot => ({at: slot.at, deltas: slot.deltas, value: slot.total}))
+	return pipe(
+		item.slots,
+		Array.flatMap(slot => Option.toArray(Option.map(slot.level, value => ({at: slot.at, deltas: slot.deltas, value})))),
+		Record.fromIterableBy(share => `${share.at}`),
+		Record.values
+	)
+}
+
+// Each slot's total, summed gauge level or p95 over every series.
 function chartOf(series: readonly ReturnType<typeof prepare>[], window: MetricWindow) {
 	const slots = Array.makeBy(window.slots, () => ({distribution: histogram(), value: 0}))
-	for (const item of series) {
-		for (const step of item.steps) {
-			const target = slots[Math.floor(step.time / window.slot) - window.first]
-			if (Predicate.isNotUndefined(target)) target.value += step.value
+	for (const share of Array.flatMap(series, sharesOf)) {
+		const target = slots[share.at - window.first]
+		if (Predicate.isNotUndefined(target)) {
+			target.value += share.value
+			for (const delta of share.deltas) target.distribution.add(delta)
 		}
-		for (const delta of item.deltas) {
-			const target = slots[Math.floor(delta.time / window.slot) - window.first]
-			if (Predicate.isNotUndefined(target)) target.distribution.add(delta)
-		}
-		Array.forEach(item.samples, (sample, index) => {
-			const at = Math.floor(sample.time / window.slot)
-			const target = slots[at - window.first]
-			const next = item.samples[Number.increment(index)]
-			if (
-				Predicate.isNotUndefined(target) &&
-				(Predicate.isUndefined(next) || Math.floor(next.time / window.slot) !== at)
-			) {
-				target.value += sample.value
-			}
-		})
 	}
 	return Array.map(slots, (target, index) =>
 		MetricPoint.make({
@@ -252,7 +303,7 @@ function chartOf(series: readonly ReturnType<typeof prepare>[], window: MetricWi
 				target.distribution.totals.count > 0
 					? Option.match(histogramFigures(target.distribution).p95, {
 							onNone: Function.constant(0),
-							onSome: figure => figure.value
+							onSome: Struct.get('value')
 						})
 					: target.value
 		})
@@ -335,11 +386,7 @@ export function detailOf(
 	}
 	const kind = initial.kind
 	const latest = sumOfLatest(series)
-	const readings = pipe(
-		series,
-		Array.flatMap(item => Array.map(item.samples, Struct.get('value'))),
-		Array.match({onEmpty: Option.none, onNonEmpty: Option.some})
-	)
+	const slots = kind === 1 ? Array.flatMap(series, Struct.get('slots')) : []
 	const total = kind === 1 ? latest : Option.some(Number.sumAll(Array.map(series, Struct.get('total'))))
 	const state = mergeHistograms(Array.map(series, Struct.get('distribution')))
 	const figures =
@@ -356,8 +403,8 @@ export function detailOf(
 			: {
 					count: Number.sumAll(Array.map(series, Struct.get('count'))),
 					latest,
-					max: Option.map(readings, Array.max(Number.Order)),
-					min: Option.map(readings, Array.min(Number.Order)),
+					max: extremeOf(Array.getSomes(Array.map(slots, Struct.get('max'))), Array.max(Number.Order)),
+					min: extremeOf(Array.getSomes(Array.map(slots, Struct.get('min'))), Array.min(Number.Order)),
 					p50: Option.none(),
 					p95: Option.none(),
 					total

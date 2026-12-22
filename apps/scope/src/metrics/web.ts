@@ -3,7 +3,7 @@ import {String, Array, Function, Option, Predicate} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {ticksOf} from '@deslop/components/board'
-import {compactCountFormat, countPart, shortHash, noneWithin} from '@deslop/components/format'
+import {countPart, shortHash, noneWithin} from '@deslop/components/format'
 import {sectionOf} from '@deslop/components/sections'
 import {colors} from '@deslop/components/tokens'
 import {ChartBlock} from '@deslop/components/web/chart'
@@ -16,7 +16,7 @@ import type {ColumnOptions} from '@deslop/components/web/table'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import type {MetricDetail} from './contract.ts'
-import {chartBars, figureText, metricFigures, metricLine, failingName} from './screen.ts'
+import {chartBars, figureText, metricFigures, metricLine, failingName, scaleText} from './screen.ts'
 import type {ScopeMetric} from './screen.ts'
 
 import {SECTIONS, appTitle} from '#activity/shared.ts'
@@ -41,7 +41,8 @@ export function metricBlocks(h: WebHost, detail: MetricDetail, range: TimeFrame)
 					ChartBlock(h, {
 						chart: {
 							down: [],
-							grid: compactCountFormat.format,
+							// A slow metric's scale reads 15 s, never 15K.
+							grid: value => scaleText(value, detail.unit),
 							height: 'clamp(160px, 28dvh, 320px)',
 							label: `${detail.name} over ${range}`,
 							slots: detail.points.length,

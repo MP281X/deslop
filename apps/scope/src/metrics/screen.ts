@@ -24,6 +24,16 @@ import {Message} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
 import type {AppName} from '#telemetry/contract.ts'
 
+// The units of time a sender may report in, by their OpenTelemetry names, in milliseconds.
+const TIME_UNITS: Readonly<Record<string, number>> = {
+	h: 3_600_000,
+	min: 60_000,
+	ms: 1,
+	ns: 0.000001,
+	s: 1000,
+	us: 0.001
+}
+
 // The metric pane named by the URL, including its initial read.
 export type ScopeMetric = Option.Option.Value<ScopeScreen['metric']>
 
@@ -33,9 +43,10 @@ function kindOf(kind: MetricKind) {
 	return 'Histogram'
 }
 
-// A metric's figure in the unit it reports: milliseconds as a duration, counts as a compact number, its unit apart so a surface can set it dimmer.
+// A metric's figure in the unit it reports: a time as a duration, anything else as a compact number, its unit apart so a surface can set it dimmer.
 function metricFigure(value: number, unit: string) {
-	if (unit === 'ms') return durationFigure(Duration.millis(value))
+	const time = TIME_UNITS[unit]
+	if (Predicate.isNotUndefined(time)) return durationFigure(Duration.millis(value * time))
 	return Figure.make({
 		prefix: '',
 		slot: 'none',
@@ -59,6 +70,11 @@ function boundedFigure(figure: Option.Option<MetricFigure | number>, unit: strin
 // The figure as one line of text, its unit after a space no line breaks.
 export function figureText(figure: Option.Option<MetricFigure | number>, unit: string) {
 	return textOf(boundedFigure(figure, unit))
+}
+
+// A mark on a metric's scale: a time as a duration, anything else as the number alone, since the figures above say its unit.
+export function scaleText(value: number, unit: string) {
+	return Predicate.isUndefined(TIME_UNITS[unit]) ? compactCountFormat.format(value) : textOf(metricFigure(value, unit))
 }
 
 // A metric's row id, which the list's selection carries.

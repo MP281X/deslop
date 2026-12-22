@@ -37,6 +37,7 @@ import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow}
 import {LOG_LEVELS, Log, LogCursor, SourceLog, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {AppName, ServiceName, SourceLogQuery} from '#telemetry/contract.ts'
 import {paceOf, slotWake} from '#telemetry/live.ts'
+import {finite} from '#telemetry/numbers.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosticText, logLevelOf} from '#telemetry/shared.ts'
 
@@ -78,6 +79,8 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					${traceJoins}
 					WHERE ${sql.and([
 						sql`NOT traces.waits`,
+						finite(sql, sql`traces.start`),
+						finite(sql, sql`traces.duration`),
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
@@ -117,6 +120,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					SELECT ${telemetry.fragments.logColumns} ${telemetry.fragments.logFrom}
 					WHERE ${sql.and([
 						sql`logs.time >= ${query.cutoff}`,
+						finite(sql, sql`logs.time`),
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
 							Option.map(Option.fromNullOr(query.traceId), traceId => sql`traces.traceId = unhex(${traceId})`),
@@ -147,7 +151,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
 					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
-				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
+				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND ${finite(sql, sql`sample.duration`)} AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${serviceFilter(Option.fromNullOr(query.services))}
 			`
 		})
@@ -175,7 +179,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					nullif(lower(hex(traces.traceId)), '') AS trace, nullif(lower(hex(named.span)), '') AS span
 				${telemetry.fragments.logFrom}
 				LEFT JOIN spans AS named ON named.trace = logs.trace AND named.span = logs.span
-				WHERE logs.severity >= ${LOG_LEVELS.error} AND logs.time >= ${query.cutoff}
+				WHERE logs.severity >= ${LOG_LEVELS.error} AND logs.time >= ${query.cutoff} AND ${finite(sql, sql`logs.time`)}
 				AND ${serviceFilter(Option.fromNullOr(query.services))}
 				ORDER BY logs.time DESC, logs.id DESC LIMIT 5
 			`
@@ -205,13 +209,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				})
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				const page = yield* telemetry.readOverview(
-					input.since,
-					yield* servicesOf(input.app),
-					input.operation,
-					pickOperations(input)
-				)
-				return operationPage(page.overview, page.last)
+				return operationPage(yield* telemetry.readOperations(input.since, pickOperations(input)))
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {

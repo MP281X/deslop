@@ -1,3 +1,4 @@
+import type {Cause} from 'effect'
 import {
 	Number,
 	Array,
@@ -5,22 +6,23 @@ import {
 	Function,
 	Option,
 	Order,
+	Predicate,
 	RcMap,
 	Record,
 	Schema,
 	Stream,
+	String,
 	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
 
-import type {SqlClient} from 'effect/sql'
+import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
 
 import {
-	Attributes,
 	DiagnosticLog,
 	DiagnosticRead,
 	Log,
@@ -31,19 +33,31 @@ import {
 	SpanLink,
 	SpanLocator,
 	SpanMetadata,
+	StoredAttributes,
 	StoredSpanLink,
 	TelemetryError,
 	TraceId,
 	TraceIds,
 	TraceRead
 } from './contract.ts'
-import type {DiagnosticQuery, TimelineQuery} from './contract.ts'
+import type {DiagnosticQuery, TimelineQuery, Attributes} from './contract.ts'
+import {finite} from './numbers.ts'
+import {logLevelOf, logSummary} from './shared.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.
 export const TIMELINE_SPANS = 512
 
-export const UNAVAILABLE = 'The telemetry storage could not be read or written.'
+// A page of log lines: most runs fit in one.
+const LINES = 100
+
+// What a read's failure says to whoever asked: its own words where it has them, else that the store failed.
+export type ReadFailure = SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError
+export function toTelemetryError(cause: ReadFailure) {
+	return Predicate.isTagged(cause, 'TelemetryError')
+		? cause
+		: TelemetryError.make({cause: Option.some(cause), message: 'The telemetry storage could not be read or written.'})
+}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -66,7 +80,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
 			resources.service, resources.runtime, resources.run, substr(resources.version, 1, 512) AS version,
 			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
-			spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+			spans.start, CASE WHEN ${finite(sql, sql`spans.duration`)} THEN spans.duration END AS duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
 			substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
 		`
 	const spanFrom = sql`
@@ -228,7 +242,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const spanAttributes = SqlSchema.findOneOption({
 		Request: SpanLocator,
 		Result: Schema.Struct({
-			attributes: Schema.fromJsonString(Attributes),
+			attributes: StoredAttributes,
 			error: SpanMetadata.fields.error,
 			exception: SpanMetadata.fields.exception,
 			failed: Schema.BooleanFromBit,
@@ -336,7 +350,10 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	})
 
 	// Watch the entry even when it is absent. Linked keys change only when the component does.
-	function watchComponent<A, E>(id: TraceId, read: (ids: readonly TraceId[]) => Effect.Effect<A, E>) {
+	function watchComponent<A, E extends ReadFailure>(
+		id: TraceId,
+		read: (ids: readonly TraceId[]) => Effect.Effect<A, E>
+	) {
 		return Stream.unwrap(
 			Effect.map(SubscriptionRef.make<readonly TraceId[]>([id]), shown =>
 				SubscriptionRef.changes(shown).pipe(
@@ -349,7 +366,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 							return yield* read(ids)
 						})
 					),
-					Stream.mapError(cause => TelemetryError.make({cause: Option.some(cause), message: UNAVAILABLE}))
+					Stream.mapError(toTelemetryError)
 				)
 			)
 		)
@@ -393,8 +410,16 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 								)
 						})
 						if (Option.isSome(query.span) && Option.isNone(attributes)) return DiagnosticRead.cases.Missing.make({})
-						const page = yield* logsOf(ids, query.span, query.after, 20)
-						return DiagnosticRead.cases.Present.make({...Struct.pick(page, ['logs', 'next']), attributes})
+						const page = yield* logsOf(ids, query.span, query.after, LINES)
+						return DiagnosticRead.cases.Present.make({
+							attributes,
+							logs: Array.map(page.logs, log => {
+								// One record can be a megabyte, which only the tools read whole: a line on screen is cut to what it can hold.
+								const line = logSummary(log.message, logLevelOf(log.severity))
+								return DiagnosticLog.make(Struct.assign(log, {message: String.takeLeft(line, 1024)}))
+							}),
+							next: page.next
+						})
 					})
 				),
 				Schema.toEquivalence(DiagnosticRead)
