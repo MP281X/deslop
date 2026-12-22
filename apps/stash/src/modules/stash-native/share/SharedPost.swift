@@ -132,7 +132,8 @@ struct ShareSheet: View {
           .overlay { Image(uiImage: picture).resizable().scaledToFill() }
           .clipShape(.rect(cornerRadius: 24))
           .padding([.horizontal, .top], -10)
-          .transition(.opacity)
+          // Shown once the card has made its room: sooner, it would slide over the words.
+          .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.2).delay(0.25)), removal: .opacity))
           .accessibilityHidden(true)
       }
       HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -151,7 +152,8 @@ struct ShareSheet: View {
         }
       }
       .accessibilityElement(children: .combine)
-      // Its words move as one while the picture makes room.
+      // Its words wrap anew at once, and move as one while the picture makes room.
+      .transaction { $0.animation = nil }
       .geometryGroup()
     }
     .frame(maxWidth: .infinity, alignment: .leading)
