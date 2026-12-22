@@ -290,7 +290,7 @@ it('counts a chapter opened at its first page as part read, which makes nothing 
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(3), saved([{done: false, number: 243, page: 0}]))
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
-	assert.strictEqual(rows[2]?.progress?.line, 'Page 1 of 10')
+	assert.strictEqual(rows[2]?.word, 'Page 1 of 10')
 	assert.strictEqual(rows[2]?.progressRatio, 0.1)
 })
 

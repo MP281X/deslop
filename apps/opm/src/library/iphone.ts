@@ -1,4 +1,4 @@
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Option, pipe} from 'effect'
 
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import type {RowOptions} from '@deslop/components/native/rows'
@@ -12,7 +12,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS, COVER_SHAPE, FILTERS, LOADING_CHAPTERS, NO_CHAPTERS, gridOf, newCount, newIn} from './screen.ts'
+import {CHAPTERS, COVER_SHAPE, FILTERS, LOADING_CHAPTERS, NO_CHAPTERS, gridOf, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
@@ -41,16 +41,12 @@ const WAITING: readonly RowOptions[] = Array.makeBy(12, index => ({
 
 // The Duo's sidebar chooses what the grid holds: both series, or one alone with how many of its chapters are new.
 export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
-	return Array.map(FILTERS, filter => {
-		const count = filter.id === 'chapters' ? 0 : newIn(screen.shelves[filter.id])
-		return {
-			count,
-			id: filter.id,
-			label: count > 0 ? `${filter.label}, ${newCount(count)}` : filter.label,
-			mark: {kind: 'symbol', symbol: FILTER_SYMBOLS[filter.id]},
-			title: filter.label
-		}
-	})
+	return Array.map(FILTERS, filter => ({
+		count: filter.id === 'chapters' ? 0 : newIn(screen.shelves[filter.id]),
+		id: filter.id,
+		mark: {kind: 'symbol', symbol: FILTER_SYMBOLS[filter.id]},
+		title: filter.label
+	}))
 }
 
 // Every chapter as its cover: the one being read first and large, then what is new, then the rest.
@@ -61,17 +57,9 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 			key: 'chapters',
 			lost: screen.row.coverLost,
 			open: screen.row.open,
-			// Each account and series starts at its own top.
-			place: `${screen.owner}:${screen.section}`,
-			sections: [
-				{
-					id: 'chapters',
-					rows,
-					tiles: {...TILES, leads: options.leads},
-					// Said only while the covers are a copy: why, or since when.
-					title: screen.notice ?? (String.isEmpty(screen.headLine) ? undefined : screen.headLine)
-				}
-			],
+			// Each series starts at its own top.
+			place: screen.section,
+			sections: [{id: 'chapters', rows, tiles: {...TILES, leads: options.leads}, title: screen.staleLine}],
 			theme
 		})
 	}
@@ -81,7 +69,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 		Option.match({
 			onNone: () => {
 				if (screen.waiting) return grid(WAITING, {leads: true})
-				if (screen.chapters.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+				if (screen.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 				return grid(
 					Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
 					{leads: Option.isSome(screen.shelf.pinned)}

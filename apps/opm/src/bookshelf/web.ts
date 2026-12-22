@@ -56,7 +56,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				// Remember the scroll position for each filter.
 				listKey: screen.section,
 				name: 'OPM',
-				notice: screen.notice,
+				// Said only while the chapters are not current: why, or since when.
+				notice: screen.staleLine,
 				retry: screen.retry,
 				search: screen
 					.searchInput(SearchInput(h, {label: SEARCH_CHAPTERS, placeholder: SEARCH_OR_JUMP}), 'input')

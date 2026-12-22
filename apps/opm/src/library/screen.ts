@@ -21,7 +21,7 @@ import {
 
 import {Route} from 'effect/ui'
 
-import {countFormat, dayOf, noneYetOf, readingOf} from '@deslop/components/format'
+import {dayOf, noneYetOf, readingOf} from '@deslop/components/format'
 
 import {
 	ChapterNumberFromString,
@@ -143,7 +143,6 @@ function rowOf(
 		number: `${entry.number}`,
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
-		progress,
 		progressRatio,
 		series: entry.series,
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
@@ -279,10 +278,6 @@ export function gridOf(shelf: Shelf, failedArt: Grid['failedArt']) {
 // How many of a series' chapters are new.
 export function newIn(rows: readonly ChapterRow[]) {
 	return Array.countBy(rows, Struct.get('fresh'))
-}
-
-export function newCount(count: number) {
-	return `${countFormat.format(count)} new`
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}

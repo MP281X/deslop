@@ -340,7 +340,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 	const current = Option.map(model.reader, readingOf)
 	const shelves = shelvesOf(model, now)
 	const section = sectionOf(model.route)
-	const chapters = sectionRows(shelves, section)
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
 	const edge = Option.getOrUndefined(
@@ -365,8 +364,9 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			? `–${Number.increment(through.page)}`
 			: ''
 	return {
-		chapters: {empty: Array.isReadonlyArrayEmpty(chapters), rows: chapters},
 		edge,
+		// Whether the section has no chapters at all.
+		empty: Array.isReadonlyArrayEmpty(sectionRows(shelves, section)),
 		place:
 			Predicate.isUndefined(visible) || atEdge ? '' : `${Number.increment(visible.page)}${last} / ${visible.count}`,
 		reader: Option.getOrUndefined(

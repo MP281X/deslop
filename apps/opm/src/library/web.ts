@@ -48,8 +48,8 @@ export function chapterList(h: WebHost, screen: OpmScreen) {
 	if (Option.exists(screen.shelf.found, Array.isReadonlyArrayEmpty)) {
 		return Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('chapters', screen.query)})
 	}
-	// An empty section is a quiet state, as on the iPhone, not a failure.
-	if (screen.chapters.empty) return Empty(h, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+	// An empty section is a quiet state, as on the iPhone, not a failure; a search still finds the other series' chapters.
+	if (Option.isNone(screen.shelf.found) && screen.empty) return Empty(h, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 	return h.lazy(shelfTiles, screen.shelf, screen.row, screen.section, screen.failedArt)
 }
 

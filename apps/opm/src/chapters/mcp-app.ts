@@ -9,6 +9,7 @@ export const latestResource = layerMcpView({
 	resourceDomains: [
 		'https://cdn.imgchest.com',
 		'https://files.catbox.moe',
+		'https://i.imgur.com',
 		'https://mangaberri.com',
 		'https://opm-images.anwinsharon.com'
 	],
