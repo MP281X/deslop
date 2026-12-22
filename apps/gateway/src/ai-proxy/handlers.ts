@@ -69,7 +69,11 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 				return yield* renderMcp(h => keysAnswer(h, keys, spend))
 			}),
 			remove_ai_key: Effect.fnUntraced(function* (input) {
-				yield* ai.removeKey((yield* CurrentUser).id, input.provider, Option.none())
+				yield* ai.removeKey((yield* CurrentUser).id, {
+					id: Option.none(),
+					provider: input.provider,
+					revoke: Option.none()
+				})
 				return {provider: input.provider}
 			})
 		}
@@ -82,7 +86,7 @@ export const aiProxyHandlers = AiProxyRpcs.toLayer(
 		return AiProxyRpcs.of({
 			'ai-proxy.key': () => Stream.unwrap(Effect.map(CurrentUser, user => ai.key(user.id))),
 			'ai-proxy.removeKey': Effect.fnUntraced(function* (input) {
-				yield* ai.removeKey((yield* CurrentUser).id, input.provider, Option.some(input.addedAt))
+				yield* ai.removeKey((yield* CurrentUser).id, input)
 			}),
 			'ai-proxy.restoreKey': Effect.fnUntraced(function* (input) {
 				yield* ai.restoreKey((yield* CurrentUser).id, input)

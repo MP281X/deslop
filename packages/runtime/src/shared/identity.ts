@@ -169,8 +169,17 @@ export class SlotRequests extends Schema.Class<SlotRequests, {readonly brand: un
 	session: SessionId
 }) {}
 
+// One revoke, named by the screen it was made on, so an Undo brings back only what that very revoke took.
+export type RevokeId = typeof RevokeId.Type
+export const RevokeId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(64)), Schema.brand('RevokeId'))
+
 export const SessionsRpcs = RpcGroup.make(
-	Rpc.make('sessions.end', {error: AuthError, payload: {id: SessionId}, success: Schema.Void}),
+	// One sent without a name, as an iPhone app from before Undo does, ends the session all the same and has no Undo.
+	Rpc.make('sessions.end', {
+		error: AuthError,
+		payload: {id: SessionId, revoke: Schema.OptionFromOptionalKey(RevokeId)},
+		success: Schema.Void
+	}),
 	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)}),
 	Rpc.make('sessions.requests', {
 		error: AuthError,

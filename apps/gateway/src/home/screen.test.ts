@@ -16,7 +16,7 @@ import {GatewayRoute} from '#reads'
 
 import {chosenPerson, homeOf, leaveGone, seatsOf, linkedRequest} from './screen.ts'
 
-import {AiKeyEntry} from '#ai-proxy/contract.ts'
+import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes, answerOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
@@ -77,7 +77,14 @@ const lena = DirectorySession.make({
 	lastActivityAt: Option.none(),
 	userId: LENA
 })
-const key = AiKeyEntry.make({addedAt: hoursAgo(9), last4: 'abcd', lastStatus: Option.none(), provider: 'anthropic'})
+const keyId = AiKeyId.make('first')
+const key = AiKeyEntry.make({
+	addedAt: hoursAgo(9),
+	id: keyId,
+	last4: 'abcd',
+	lastStatus: Option.none(),
+	provider: 'anthropic'
+})
 const unavailable = AuthError.make({message: 'Unavailable', reason: AuthReason.cases.Unavailable.make({})})
 
 function modelOf(fields: Partial<Model> = {}) {
@@ -136,8 +143,6 @@ function allowed(from: Model) {
 function nameOf(person: UserId) {
 	return person === LENA ? Option.some('lena') : Option.none()
 }
-
-const keyId = `anthropic:${DateTime.toEpochMillis(key.addedAt)}`
 
 it('lists what each person is signed in on, their own by device and someone else’s by browser alone', () => {
 	const model = modelOf({
@@ -198,7 +203,7 @@ it('ends a key’s Undo once another is saved in its place, and no other Undo', 
 	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutKey, 'openai'))))
 	const withoutMac = answered(revoked(modelOf(), 'mac'), Option.none())
 	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutMac, 'anthropic'))))
-	const newer = AiKeyEntry.make(Struct.assign(key, {addedAt: now}))
+	const newer = AiKeyEntry.make(Struct.assign(key, {id: AiKeyId.make('second')}))
 	assert.deepStrictEqual(shown({...withoutKey, keys: AsyncResult.success([newer])}).keys, [newer])
 })
 

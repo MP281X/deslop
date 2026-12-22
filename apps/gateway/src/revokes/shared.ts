@@ -3,7 +3,7 @@ import {Function, Option, Schema, SchemaGetter, Tuple, pipe} from 'effect'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 
-import {AiKeyEntry} from '#ai-proxy/contract.ts'
+import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {DirectorySession} from '#sessions/contract.ts'
 import {UNKNOWN_BROWSER, browserOf, deviceOf} from '#sessions/shared.ts'
 
@@ -50,14 +50,10 @@ export class SignedBrowser extends Schema.Class<SignedBrowser, {readonly brand: 
 	}
 }
 
-export type RevocableKeyId = typeof RevocableKeyId.Type
-// A saved key by its provider and when it was saved.
-export const RevocableKeyId = Schema.String.pipe(Schema.brand('RevocableKeyId'))
-
 export type Revocable = typeof Revocable.Type
 // What revoking takes away at the tap, and Undo brings back: a saved key, or a browser signed in.
 export const Revocable = Schema.TaggedUnion({
-	Key: {id: RevocableKeyId, key: AiKeyEntry},
+	Key: {id: AiKeyId, key: AiKeyEntry},
 	Session: {id: SessionId, session: SignedBrowser}
 })
 

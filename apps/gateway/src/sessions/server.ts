@@ -26,7 +26,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
-import {ListedSession, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
+import {ListedSession, RevokeId, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {CookieSession, DirectorySession, LiveSession, RequestCount, RevokedSession} from './contract.ts'
@@ -93,10 +93,10 @@ export class Sessions extends Context.Service<
 		// Ends a session for good, with no Undo.
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
-		// Undoes a revoke, only by whoever did it, and only while nothing else has ended the session.
-		readonly restore: (act: SessionAct) => Effect.Effect<void, AuthError>
-		// Ends a session at once, keeping it a moment for Undo.
-		readonly revoke: (act: SessionAct) => Effect.Effect<void, AuthError>
+		// Undoes the revoke it names, only by whoever did it, and only while nothing else has ended the session.
+		readonly restore: (act: SessionAct, revoke: RevokeId) => Effect.Effect<void, AuthError>
+		// Ends a session at once, keeping it a moment for the Undo that names this revoke; one sent without a name has none.
+		readonly revoke: (act: SessionAct, revoke: Option.Option<RevokeId>) => Effect.Effect<void, AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/gateway/sessions/server/Sessions') {
@@ -374,10 +374,10 @@ export class Sessions extends Context.Service<
 							Stream.buffer({capacity: 1, strategy: 'sliding'})
 						),
 					restore: Effect.fn('Sessions.restore')(
-						function* (act) {
+						function* (act, revoke) {
 							const now = yield* DateTime.now
 							const back = yield* sql`INSERT INTO ${table} (${columns}) SELECT ${columns} FROM ${revoked}
-								WHERE id = ${act.id} AND userId = ${act.person} AND revokedBy = ${act.by}
+								WHERE id = ${act.id} AND userId = ${act.person} AND revokedBy = ${act.by} AND revokeId = ${revoke}
 								AND deleteAt > ${DateTime.toEpochMillis(now)} AND lastSeenAt > ${cutoff(now)} RETURNING id`
 							if (Array.isReadonlyArrayEmpty(back)) {
 								// Asked again for one already back, such as after an answer that was lost, there is nothing left to do.
@@ -393,14 +393,18 @@ export class Sessions extends Context.Service<
 						asAuthError('Cannot bring back the session; no changes committed')
 					),
 					revoke: Effect.fn('Sessions.revoke')(
-						function* (act) {
+						function* (act, named) {
+							const revoke = yield* Option.match(named, {
+								onNone: () => Effect.map(random.uuidV4(), id => RevokeId.make(id)),
+								onSome: Effect.succeed
+							})
 							const until = DateTime.toEpochMillis(yield* undoUntil)
-							const ended = yield* sql`INSERT INTO ${revoked} (${columns}, revokedBy, deleteAt)
-								SELECT ${columns}, ${act.by}, ${until} FROM ${table} WHERE id = ${act.id} AND userId = ${act.person} RETURNING id`
+							const ended = yield* sql`INSERT INTO ${revoked} (${columns}, revokedBy, revokeId, deleteAt)
+								SELECT ${columns}, ${act.by}, ${revoke}, ${until} FROM ${table} WHERE id = ${act.id} AND userId = ${act.person} RETURNING id`
 							if (Array.isReadonlyArrayEmpty(ended)) {
-								// Someone else already ended it: with both asking, neither may bring it back alone.
+								// Another revoke already ended it: asked for twice, neither Undo may bring it back alone.
 								const twice =
-									yield* sql`DELETE FROM ${revoked} WHERE id = ${act.id} AND userId = ${act.person} AND revokedBy <> ${act.by} RETURNING id`
+									yield* sql`DELETE FROM ${revoked} WHERE id = ${act.id} AND userId = ${act.person} AND revokeId <> ${revoke} RETURNING id`
 								if (Array.isReadonlyArrayEmpty(twice)) return yield* unavailable
 								return
 							}

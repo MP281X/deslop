@@ -23,6 +23,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER, SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {RevokeId} from '@deslop/runtime/shared/identity'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
@@ -303,25 +304,30 @@ it.layer(layer)(test =>
 			const before = yield* sessions.list(person)
 			const id = pipe(before, Array.map(Struct.get('id')), Array.join(''))
 			const act = {by: admin, id: SessionId.make(id), person}
+			const first = RevokeId.make('one')
+			const second = RevokeId.make('two')
 			const live = Effect.map(sessions.current(secret, 'verify'), Option.isSome)
 
-			yield* sessions.revoke(act)
+			yield* sessions.revoke(act, Option.some(first))
 			assert.isFalse(yield* live)
 			assert.strictEqual((yield* Effect.flip(sessions.count(id, true))).reason._tag, 'SignIn')
 			// Not its own person, another admin, or an id under someone else's name.
 			for (const other of [{by: person}, {by: UserId.make('github:22')}, {person: admin}]) {
-				yield* Effect.flip(sessions.restore({...act, ...other}))
+				yield* Effect.flip(sessions.restore({...act, ...other}, first))
 			}
 			assert.isFalse(yield* live)
 			yield* TestClock.adjust('29 seconds')
-			yield* sessions.restore(act)
+			yield* sessions.restore(act, first)
 			// An Undo whose answer was lost is asked for again.
-			yield* sessions.restore(act)
+			yield* sessions.restore(act, first)
 			assert.deepStrictEqual(yield* sessions.list(person), before)
 
-			yield* sessions.revoke(act)
+			// The first revoke's Undo, still on offer in another tab, does nothing to the second.
+			yield* sessions.revoke(act, Option.some(second))
+			yield* Effect.flip(sessions.restore(act, first))
+			assert.isFalse(yield* live)
 			yield* TestClock.adjust('30 seconds')
-			yield* Effect.flip(sessions.restore(act))
+			yield* Effect.flip(sessions.restore(act, second))
 			assert.isFalse(yield* live)
 		})
 	)
@@ -335,7 +341,10 @@ it.layer(layer)(test =>
 			const person = UserId.make('github:30')
 			const admin = UserId.make('github:31')
 			const reasons = {
-				'also revoked by an admin': (act: SessionAct) => sessions.revoke({...act, by: admin}),
+				'also revoked by an admin': (act: SessionAct) =>
+					sessions.revoke({...act, by: admin}, Option.some(RevokeId.make('admin'))),
+				'also revoked by an app from before Undo': (act: SessionAct) => sessions.revoke(act, Option.none()),
+				'also revoked in another tab': (act: SessionAct) => sessions.revoke(act, Option.some(RevokeId.make('other'))),
 				'its lease ran out': () => TestClock.adjust('20 seconds'),
 				'signed out from a notification': (act: SessionAct) => sessions.remove(act.id, person),
 				'signed out itself': (_act: SessionAct, secret: string) => sessions.forget(secret),
@@ -349,9 +358,9 @@ it.layer(layer)(test =>
 				const [row] = yield* sessions.list(person)
 				if (Predicate.isUndefined(row)) return assert.fail('Expected a session')
 				const act = {by: person, id: row.id, person}
-				yield* sessions.revoke(act)
+				yield* sessions.revoke(act, Option.some(RevokeId.make(reason)))
 				yield* reasons[reason](act, secret)
-				yield* Effect.flip(sessions.restore(act))
+				yield* Effect.flip(sessions.restore(act, RevokeId.make(reason)))
 				assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')), reason)
 				assert.deepStrictEqual(yield* sessions.list(person), [], reason)
 			}

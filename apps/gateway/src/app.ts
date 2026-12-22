@@ -152,7 +152,7 @@ type Step = Component.Step<Model, Message, never>
 
 function send(viewer: UserId, asked: {readonly attempt: number; readonly row: Revocable; readonly undo: boolean}) {
 	const own = Revocable.isAnyOf(['Key'])(asked.row) || asked.row.session.person === viewer
-	return Command.map(Revoke.make({own, row: asked.row, undo: asked.undo}), failure =>
+	return Command.map(Revoke.make({attempt: asked.attempt, own, row: asked.row, undo: asked.undo}), failure =>
 		(asked.undo ? Message.Restored : Message.Revoked)({attempt: asked.attempt, failure, viewer})
 	)
 }

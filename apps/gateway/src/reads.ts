@@ -8,8 +8,8 @@ import {
 	Match,
 	Option,
 	Predicate,
+	Random,
 	Schema,
-	Semaphore,
 	Struct,
 	pipe
 } from 'effect'
@@ -18,7 +18,7 @@ import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Route} from 'effect/ui'
 
-import {DeleteFailure} from '@deslop/components/undo'
+import {DeleteFailure, UNDO_SHOWN} from '@deslop/components/undo'
 import {blockingFailure, liveAtom} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -26,12 +26,22 @@ import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import type {SessionId} from '@deslop/runtime/shared/auth'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
-import {SignedAccount, Account, AdmitParams, ListedPerson, ListedSession, Role} from '@deslop/runtime/shared/identity'
+import {
+	SignedAccount,
+	Account,
+	AdmitParams,
+	ListedPerson,
+	ListedSession,
+	RevokeId,
+	Role
+} from '@deslop/runtime/shared/identity'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
 
 import {AiKeyEntry, AiSetKey} from '#ai-proxy/contract.ts'
+import type {KeyUndo} from '#ai-proxy/contract.ts'
 import {Revocable} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 
@@ -148,8 +158,13 @@ const makeReads = Effect.fnUntraced(function* () {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.admit', args))
 		}),
 		devices: deviceAtoms,
-		endSession: Effect.fnUntraced(function* (id: SessionId) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {id}))
+		endSession: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly revoke: RevokeId}) {
+			yield* writeOutcome(
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.end', {
+					id: input.id,
+					revoke: Option.some(input.revoke)
+				})
+			)
 		}),
 		keys: Atom.family((viewer: UserId) =>
 			saved.read(keyAtoms(viewer), copy => (copy.viewer.id === viewer ? copy.keys : Option.none()), 'afterAdmission')
@@ -166,30 +181,32 @@ const makeReads = Effect.fnUntraced(function* () {
 		remove: Effect.fnUntraced(function* (id: UserId) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('people.remove', {id}))
 		}),
-		removeKey: Effect.fnUntraced(function* (key: AiKeyEntry) {
+		removeKey: Effect.fnUntraced(function* (key: KeyUndo) {
 			yield* writeOutcome(
-				Context.get(yield* shell.writeContext(Client.runtime), Client)(
-					'ai-proxy.removeKey',
-					Struct.pick(key, ['addedAt', 'provider'])
-				)
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.removeKey', {
+					id: Option.some(key.id),
+					provider: key.provider,
+					revoke: Option.some(key.revoke)
+				})
 			)
 		}),
 		replaceKey: Effect.fnUntraced(function* (input: AiSetKey) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.setKey', input))
 		}),
-		restore: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly person: UserId}) {
+		restore: Effect.fnUntraced(function* (input: SessionUndo) {
 			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.restore', input))
 		}),
-		restoreKey: Effect.fnUntraced(function* (key: AiKeyEntry) {
-			yield* writeOutcome(
-				Context.get(yield* shell.writeContext(Client.runtime), Client)(
-					'ai-proxy.restoreKey',
-					Struct.pick(key, ['addedAt', 'provider'])
-				)
-			)
+		restoreKey: Effect.fnUntraced(function* (key: KeyUndo) {
+			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('ai-proxy.restoreKey', key))
 		}),
-		revoke: Effect.fnUntraced(function* (input: {readonly id: SessionId; readonly person: UserId}) {
-			yield* writeOutcome(Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.revoke', input))
+		revoke: Effect.fnUntraced(function* (input: SessionUndo) {
+			yield* writeOutcome(
+				Context.get(yield* shell.writeContext(Client.runtime), Client)('sessions.revoke', {
+					id: input.id,
+					person: input.person,
+					revoke: Option.some(input.revoke)
+				})
+			)
 		}),
 		sessions: Atom.family((viewer: UserId) =>
 			saved.read(
@@ -216,9 +233,9 @@ export class GatewayReads extends Context.Service<GatewayReads, Effect.Success<R
 export type GatewayWriteFailure = typeof GatewayWriteFailure.Type
 export const GatewayWriteFailure = Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
 
-// A revoke or its Undo that takes longer says it could not be confirmed: well within the time the server keeps what was revoked, so an Undo that waited for its revoke still finds it.
+// A revoke or its Undo that takes longer than Undo is offered says it could not be confirmed: well within the time the server keeps what was revoked, so an Undo that waited for its revoke still finds it.
 const confirmed = Effect.timeoutOrElse({
-	duration: '15 seconds',
+	duration: UNDO_SHOWN,
 	orElse: () =>
 		WriteError.make({
 			cause: 'timeout',
@@ -256,44 +273,65 @@ export class RevokeFailure extends Schema.Class<RevokeFailure, {readonly brand: 
 	'Gateway/RevokeFailure'
 )({kind: DeleteFailure, text: Schema.String}) {}
 
-// Takes a key or a browser session away at once, or with `undo` brings it back, and answers with what went wrong, if anything. They go one at a time, in the order asked: sent together, the server may run an Undo before its revoke, such as while it asks who the caller is.
+// The session a revoke ended, and that very revoke.
+type SessionUndo = {readonly id: SessionId; readonly person: UserId; readonly revoke: RevokeId}
+
+// What a revoke and its Undo ask of Gateway: for a key, one's own browser, and someone else's.
+type RevokeCalls = {
+	readonly endSession: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly removeKey: (key: KeyUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly restore: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly restoreKey: (key: KeyUndo) => Effect.Effect<void, GatewayWriteFailure>
+	readonly revoke: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
+}
+
+const revokeArgs = {attempt: Schema.Int, own: Schema.Boolean, row: Revocable, undo: Schema.Boolean}
+
+// Takes a key or a browser session away at once, or with `undo` brings it back, and answers with what went wrong, if anything. One key or browser takes its turn, since the server may run an Undo sent beside its revoke first; another never waits for it, however long that one hangs.
+export const revoker = Effect.fn('Gateway.revoker')(function* (reads: RevokeCalls) {
+	const turn = yield* keyedLock<string>()
+	// Names this screen's revokes apart from every other's, such as another tab's.
+	const screen = yield* Random.nextInt
+	return (request: Schema.Struct.Type<typeof revokeArgs>) => {
+		const revoke = RevokeId.make(`${screen}:${request.attempt}`)
+		return pipe(
+			Revocable.match(request.row, {
+				Key: found => {
+					const key = {id: found.id, provider: found.key.provider, revoke}
+					return request.undo ? reads.restoreKey(key) : reads.removeKey(key)
+				},
+				Session: found => {
+					const session = {id: found.id, person: found.session.person, revoke}
+					if (request.undo) return reads.restore(session)
+					return request.own ? reads.endSession(session) : reads.revoke(session)
+				}
+			}),
+			confirmed,
+			sent => turn(request.row.id, sent),
+			Effect.match({
+				onFailure: error =>
+					Option.some(
+						RevokeFailure.make({
+							kind: Match.value(error).pipe(
+								// A revoke nobody confirmed puts its row back, as one never sent does: what may still work must not look revoked.
+								Match.when({outcome: 'uncertain'}, () => (request.undo ? ('unsure' as const) : ('unsent' as const))),
+								Match.when(Schema.is(WriteError), Function.constant('unsent' as const)),
+								Match.orElse(Function.constant('refused' as const))
+							),
+							text: error.message
+						})
+					),
+				onSuccess: Option.none<RevokeFailure>
+			})
+		)
+	}
+})
+
 export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
-	args: {own: Schema.Boolean, row: Revocable, undo: Schema.Boolean},
+	args: revokeArgs,
 	success: Schema.Option(RevokeFailure)
 }) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* GatewayReads
-			const turns = yield* Semaphore.make(1)
-			return request =>
-				pipe(
-					Revocable.match(request.row, {
-						Key: found => (request.undo ? reads.restoreKey(found.key) : reads.removeKey(found.key)),
-						Session: found => {
-							const session = Struct.pick(found.session, ['id', 'person'])
-							if (request.undo) return reads.restore(session)
-							return request.own ? reads.endSession(session.id) : reads.revoke(session)
-						}
-					}),
-					confirmed,
-					Semaphore.withPermit(turns),
-					Effect.match({
-						onFailure: error =>
-							Option.some(
-								RevokeFailure.make({
-									kind: Match.value(error).pipe(
-										Match.when({outcome: 'uncertain'}, Function.constant('unsure' as const)),
-										Match.when(Schema.is(WriteError), Function.constant('unsent' as const)),
-										Match.orElse(Function.constant('refused' as const))
-									),
-									text: error.message
-								})
-							),
-						onSuccess: Option.none<RevokeFailure>
-					})
-				)
-		})
-	)
+	static readonly layer = this.toLayer(Effect.flatMap(GatewayReads, revoker))
 }
 
 export class ReplaceKey extends Command.Service<ReplaceKey>()('Gateway/ReplaceKey', {

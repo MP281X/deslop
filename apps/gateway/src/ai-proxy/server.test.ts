@@ -24,6 +24,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
+import {RevokeId} from '@deslop/runtime/shared/identity'
 
 import {AiSetKey} from './contract.ts'
 import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
@@ -131,7 +132,7 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'a removed key comes back whole, only to its owner and never over a newer one',
+		'a revoked key comes back whole, only to its owner, by that very revoke and never over a newer key',
 		Effect.fnUntraced(function* () {
 			const ai = yield* AiProxy
 			const owner = UserId.make('github:1')
@@ -143,21 +144,43 @@ it.layer(
 			const [first] = before
 			if (Predicate.isUndefined(first)) return assert.fail('Expected a key')
 
-			yield* ai.removeKey(owner, 'anthropic', Option.none())
+			const named = Struct.pick(first, ['id', 'provider'])
+			function undo(revoke: string) {
+				return {...named, revoke: RevokeId.make(revoke)}
+			}
+			function take(revoke: string) {
+				return ai.removeKey(owner, {
+					...undo(revoke),
+					id: Option.some(named.id),
+					revoke: Option.some(RevokeId.make(revoke))
+				})
+			}
+
+			yield* take('one')
 			assert.deepStrictEqual(yield* ai.keys(owner), [])
-			yield* Effect.flip(ai.restoreKey(UserId.make('github:2'), first))
-			yield* ai.restoreKey(owner, first)
+			yield* Effect.flip(ai.restoreKey(UserId.make('github:2'), undo('one')))
+			yield* ai.restoreKey(owner, undo('one'))
 			// An Undo whose answer was lost is asked for again.
-			yield* ai.restoreKey(owner, first)
+			yield* ai.restoreKey(owner, undo('one'))
 			assert.deepStrictEqual(yield* ai.keys(owner), before)
 
-			yield* ai.removeKey(owner, 'anthropic', Option.none())
-			yield* TestClock.adjust('1 second')
+			// The first revoke's Undo, still on offer in another tab, does nothing to the second.
+			yield* take('two')
+			yield* Effect.flip(ai.restoreKey(owner, undo('one')))
+			assert.deepStrictEqual(yield* ai.keys(owner), [])
+			// Revoked again meanwhile, neither brings it back.
+			yield* take('three')
+			yield* Effect.flip(ai.restoreKey(owner, undo('two')))
+			yield* Effect.flip(ai.restoreKey(owner, undo('three')))
+
+			// Saved in the same instant, the next is another key all the same: a late revoke of the first leaves it.
 			yield* save('sk-ant-second-00000002222')
-			yield* Effect.flip(ai.restoreKey(owner, first))
-			// Nor does a late revoke of the first take the second.
-			yield* Effect.flip(ai.removeKey(owner, 'anthropic', Option.some(first.addedAt)))
+			yield* Effect.flip(take('late'))
 			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['2222'])
+			// An iPhone app from before Undo names only the provider: it revokes, and nothing undoes that.
+			yield* ai.removeKey(owner, {id: Option.none(), provider: 'anthropic', revoke: Option.none()})
+			assert.deepStrictEqual(yield* ai.keys(owner), [])
+			yield* Effect.flip(ai.restoreKey(owner, undo('one')))
 		})
 	)
 )

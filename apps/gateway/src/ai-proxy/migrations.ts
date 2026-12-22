@@ -188,7 +188,7 @@ export const migrations = {
 		SqlClient.SqlClient,
 		sql => sql`CREATE TABLE revoked_keys (
 			id TEXT PRIMARY KEY, owner TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL, last4 TEXT NOT NULL,
-			lastStatus INTEGER, addedAt INTEGER NOT NULL, deleteAt INTEGER NOT NULL
+			lastStatus INTEGER, addedAt INTEGER NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL
 		) STRICT`
 	)
 }

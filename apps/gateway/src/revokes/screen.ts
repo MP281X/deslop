@@ -1,4 +1,4 @@
-import {Array, DateTime, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -15,9 +15,9 @@ import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
 
-import {Revocable, RevocableKeyId, SignedBrowser} from './shared.ts'
+import {Revocable, SignedBrowser} from './shared.ts'
 
-import {PROVIDERS} from '#ai-proxy/contract.ts'
+import {AiKeyId, PROVIDERS} from '#ai-proxy/contract.ts'
 import type {AiProvider} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 
@@ -31,7 +31,7 @@ export const revokeMessages = {
 	Restored: answer,
 	Revoke: {id: SessionId},
 	// The very key its dialog showed: one saved since stays.
-	RevokeKey: {id: RevocableKeyId},
+	RevokeKey: {id: AiKeyId},
 	Revoked: answer,
 	// The very revoke its offer was drawn for.
 	Undo: {attempt: Schema.Int},
@@ -49,13 +49,7 @@ export function listed(model: Model): readonly Revocable[] {
 		...pipe(
 			readValue(model.keys),
 			Option.getOrElse(Array.empty),
-			Array.map(key =>
-				// A key is known by when it was saved, so the one saved in its place is another.
-				Revocable.cases.Key.make({
-					id: RevocableKeyId.make(`${key.provider}:${DateTime.toEpochMillis(key.addedAt)}`),
-					key
-				})
-			)
+			Array.map(key => Revocable.cases.Key.make({id: key.id, key}))
 		),
 		...Option.match(viewer, {
 			onNone: () => [],
@@ -147,9 +141,10 @@ export function revokedText(row: Revocable, nameOf: (person: UserId) => Option.O
 	})
 }
 
+// Refused, unsent or never answered: whatever the reason, nobody should take it for gone.
 export function refusedTitle(row: Revocable) {
 	return Revocable.match(row, {
-		Key: found => `Couldn’t revoke the ${PROVIDERS[found.key.provider].name} key`,
-		Session: found => `Couldn’t sign out ${found.session.title}`
+		Key: found => `The ${PROVIDERS[found.key.provider].name} key may still work`,
+		Session: found => `${found.session.title} may still be signed in`
 	})
 }

@@ -19,7 +19,7 @@ export const sessionsMigrations = Layer.effectDiscard(
 			'0002_revoked_sessions': Effect.flatMap(
 				SqlClient.SqlClient,
 				sql =>
-					sql`CREATE TABLE revoked_sessions (id TEXT PRIMARY KEY, userId TEXT NOT NULL, address TEXT, browser TEXT NOT NULL, createdAt INTEGER NOT NULL, lastSeenAt INTEGER NOT NULL, lastActivityAt INTEGER, revokedBy TEXT NOT NULL, deleteAt INTEGER NOT NULL) STRICT`
+					sql`CREATE TABLE revoked_sessions (id TEXT PRIMARY KEY, userId TEXT NOT NULL, address TEXT, browser TEXT NOT NULL, createdAt INTEGER NOT NULL, lastSeenAt INTEGER NOT NULL, lastActivityAt INTEGER, revokedBy TEXT NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL) STRICT`
 			)
 		}),
 		table: 'cookie_sessions_migrations'

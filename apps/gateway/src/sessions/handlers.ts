@@ -56,7 +56,7 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 		return {
 			'sessions.end': Effect.fnUntraced(function* (input) {
 				const by = (yield* CurrentUser).id
-				yield* sessions.revoke({by, id: input.id, person: by})
+				yield* sessions.revoke({by, id: input.id, person: by}, input.revoke)
 			}),
 			'sessions.requests': input =>
 				Stream.unwrap(Effect.map(CurrentUser, user => sessions.requests(user.id, input.range))),
@@ -91,7 +91,7 @@ export const directoryHandlers = DirectorySessions.toLayer(
 			'sessions.restore': Effect.fnUntraced(function* (input) {
 				const user = yield* CurrentUser
 				if (input.person !== user.id) yield* requireAdmin(user, 'Only an admin can bring back someone else’s session')
-				yield* sessions.restore({by: user.id, id: input.id, person: input.person})
+				yield* sessions.restore({by: user.id, id: input.id, person: input.person}, input.revoke)
 			}),
 			'sessions.revoke': Effect.fnUntraced(function* (input) {
 				const by = (yield* CurrentAdmin).id
@@ -101,7 +101,7 @@ export const directoryHandlers = DirectorySessions.toLayer(
 						reason: AuthReason.cases.Failed.make({})
 					})
 				}
-				yield* sessions.revoke({by, id: input.id, person: input.person})
+				yield* sessions.revoke({by, id: input.id, person: input.person}, input.revoke)
 			})
 		}
 	})

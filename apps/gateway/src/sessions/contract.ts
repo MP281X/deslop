@@ -4,6 +4,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AuthError, RpcAdmin, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
+import {RevokeId} from '@deslop/runtime/shared/identity'
 
 // One browser signed in at Gateway; its cookie holds the secret whose hash is the id.
 export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
@@ -22,6 +23,7 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession')({
 	...CookieSession.fields,
 	deleteAt: Schema.DateTimeUtcFromMillis,
+	revokeId: RevokeId,
 	revokedBy: UserId
 }) {
 	static readonly table = 'revoked_sessions'
@@ -55,7 +57,10 @@ export const DirectorySessions = RpcGroup.make(
 	Rpc.make('sessions.others', {error: AuthError, stream: true, success: Schema.Array(DirectorySession)}).middleware(
 		RpcAdmin
 	),
-	// Undoes the caller's own `sessions.end` or `sessions.revoke`.
-	Rpc.make('sessions.restore', {error: AuthError, payload: {id: SessionId, person: UserId}}),
-	Rpc.make('sessions.revoke', {error: AuthError, payload: {id: SessionId, person: UserId}}).middleware(RpcAdmin)
+	// Undoes the caller's own `sessions.end` or `sessions.revoke`, the very one it names.
+	Rpc.make('sessions.restore', {error: AuthError, payload: {id: SessionId, person: UserId, revoke: RevokeId}}),
+	Rpc.make('sessions.revoke', {
+		error: AuthError,
+		payload: {id: SessionId, person: UserId, revoke: Schema.OptionFromOptionalKey(RevokeId)}
+	}).middleware(RpcAdmin)
 ).middleware(RpcMember)
