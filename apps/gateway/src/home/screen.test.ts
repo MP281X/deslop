@@ -20,7 +20,7 @@ import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes, answerOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
-import {canRevoke, listed, replaced, revokedText, settled, shown, undone} from '#revokes/screen.ts'
+import {canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -182,7 +182,7 @@ it('takes a key or a browser away at the tap, and brings it back in its place at
 	assert.deepStrictEqual(ids(gone), [keyId, 'phone', 'lena'])
 	// The server's list has let go of it before Undo is pressed.
 	const read = settled({...gone, sessions: AsyncResult.success([phone])})
-	const back = Option.getOrThrow(undoDelete(read.deletions))
+	const back = Option.getOrThrow(undoDelete(read.deletions, read.deletions.attempts))
 	assert.deepStrictEqual(ids({...read, deletions: back.deletions}), [keyId, 'phone', 'mac', 'lena'])
 	// Until the server has it back, it cannot be revoked again.
 	assert.deepStrictEqual(allowed({...read, deletions: back.deletions}), [keyId, 'lena'])
@@ -281,12 +281,4 @@ it('answers only the request its button was drawn for', () => {
 	const untimed = Schema.decodeSync(Answer)(answerId('deny', {id: LENA, requestedAt: Option.none()}))
 	assert.isTrue(answers(Option.none(), untimed))
 	assert.isFalse(answers(asked.requestedAt, untimed))
-})
-
-it('undoes only the revoke it was offered for', () => {
-	const first = answered(revoked(modelOf(), 'mac'), Option.none())
-	const both = answered(revoked(first, 'lena'), Option.none())
-	assert.isTrue(Option.isNone(undone(both, first.deletions.attempts)))
-	const back = Option.getOrThrow(undone(both, both.deletions.attempts))
-	assert.deepStrictEqual(ids({...both, deletions: back.deletions}), [keyId, 'phone', 'lena'])
 })

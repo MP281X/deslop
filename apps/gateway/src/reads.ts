@@ -274,10 +274,10 @@ export class RevokeFailure extends Schema.Class<RevokeFailure, {readonly brand: 
 )({kind: DeleteFailure, text: Schema.String}) {}
 
 // The session a revoke ended, and that very revoke.
-type SessionUndo = {readonly id: SessionId; readonly person: UserId; readonly revoke: RevokeId}
+export type SessionUndo = {readonly id: SessionId; readonly person: UserId; readonly revoke: RevokeId}
 
 // What a revoke and its Undo ask of Gateway: for a key, one's own browser, and someone else's.
-type RevokeCalls = {
+export type RevokeCalls = {
 	readonly endSession: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>
 	readonly removeKey: (key: KeyUndo) => Effect.Effect<void, GatewayWriteFailure>
 	readonly restore: (session: SessionUndo) => Effect.Effect<void, GatewayWriteFailure>

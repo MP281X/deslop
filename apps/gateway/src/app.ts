@@ -27,6 +27,7 @@ import {
 	isDeleting,
 	offeredUndo,
 	undoAnswered,
+	undoDelete,
 	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
@@ -102,8 +103,7 @@ import {
 	replacedKey,
 	revokedText,
 	settled,
-	shown,
-	undone
+	shown
 } from '#revokes/screen.ts'
 import {Revocable, SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
@@ -375,6 +375,7 @@ const Screen = Component.define({
 					offeredUndo(model.deletions),
 					item =>
 						({
+							attempt: item.attempt,
 							text: revokedText(item.row, person => (Option.contains(ownId, person) ? Option.none() : nameOf(person))),
 							undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
 						}) satisfies UndoOptions
@@ -794,13 +795,16 @@ const Screen = Component.define({
 		},
 		SignInFailed: ($, message) => $.evolve({signInError: Option.some(message.error.message)}),
 		Undo: ($, message) =>
-			Option.match(Option.all({undone: undone($.model, message.attempt), viewer: memberOf($.model.account)}), {
-				onNone: () => $.model,
-				onSome: found =>
-					$.evolve({deletions: found.undone.deletions}).run(
-						send(found.viewer.id, {attempt: found.undone.attempt, row: found.undone.row, undo: true})
-					)
-			}),
+			Option.match(
+				Option.all({undone: undoDelete($.model.deletions, message.attempt), viewer: memberOf($.model.account)}),
+				{
+					onNone: () => $.model,
+					onSome: found =>
+						$.evolve({deletions: found.undone.deletions}).run(
+							send(found.viewer.id, {attempt: found.undone.attempt, row: found.undone.row, undo: true})
+						)
+				}
+			),
 		UndoExpired: ($, message) =>
 			$.set(settled({...$.model, deletions: undoExpired($.model.deletions, message.attempt)})),
 		Usage: ($, message) => {

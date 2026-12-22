@@ -2,15 +2,7 @@ import {Array, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {
-	NO_DELETIONS,
-	deletionsOf,
-	offeredUndo,
-	rowsRead,
-	shownRows,
-	undoDelete,
-	undoExpired
-} from '@deslop/components/undo'
+import {NO_DELETIONS, deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
@@ -101,15 +93,6 @@ export function replacedKey(model: Model) {
 			Array.filter(Revocable.isAnyOf(['Key'])),
 			Array.findFirst(row => row.key.provider === provider && canRevoke(model, row))
 		)
-	)
-}
-
-// Undo of the revoke it was offered for; pressed after a newer one took the offer, it does nothing rather than bring that one back.
-export function undone(model: Pick<Model, 'deletions'>, attempt: number) {
-	return pipe(
-		offeredUndo(model.deletions),
-		Option.filter(item => item.attempt === attempt),
-		Option.flatMap(() => undoDelete(model.deletions))
 	)
 }
 
