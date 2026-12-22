@@ -1,8 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration} from 'effect'
+import {Array, DateTime, Duration, Schema} from 'effect'
 
 import {
+	asciiJson,
 	listOf,
 	capacityFigure,
 	clockIn,
@@ -177,4 +178,12 @@ it('gives a count its noun, one singular and every other count plural', () => {
 
 it('says how often in words up to twice', () => {
 	assert.deepStrictEqual(Array.map([1, 2, 3, 12], timesOf), ['once', 'twice', '3 times', '12 times'])
+})
+
+it('writes JSON in plain ASCII that reads back the same', () => {
+	const Row = Schema.fromJsonString(Schema.Struct({plain: Schema.String, title: Schema.String}))
+	const row = {plain: 'Milano "to" \\ Udine', title: 'Città “perché” 👩🏽‍🚀 — 東京'}
+	const written = asciiJson(Schema.encodeSync(Row)(row))
+	assert.match(written, /^[\0-\x7F]+$/u)
+	assert.deepStrictEqual(Schema.decodeSync(Row)(written), row)
 })

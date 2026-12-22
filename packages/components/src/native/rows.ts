@@ -5,8 +5,11 @@ import type {Leaf} from './pane.ts'
 import {packageView} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
 
+import {asciiJson} from '#src/shared/format.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {State, iphonePalettes} from '#src/shared/tokens.ts'
+
+const PICTURE_NAMES: Record<string, string> = {}
 
 // The ink of a state's words; the app's own tint marks what is new or to pick up.
 export type RowTone = typeof RowTone.Type
@@ -147,10 +150,13 @@ export function inksOf(theme: Theme, accent: string) {
 	return {accent, ...Struct.pick(iphonePalettes[theme.scheme], ['error', 'healthy', 'warning'])}
 }
 
+export type PlainData = typeof PlainData.Type
+export const PlainData = Schema.fromJsonString(Schema.Unknown)
+
 // Plain data for a Swift view, which reads one item only when it draws it.
 export function encodeJson(value: object) {
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
-	return Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(value)
+	return Schema.encodeSync(PlainData)(value)
 }
 
 type MarkedOptions = {
@@ -160,13 +166,18 @@ type MarkedOptions = {
 	readonly mark?: ItemMarkOptions | undefined
 }
 
-type SentItem = {readonly line: string; readonly pictures: readonly string[]}
+// A row's line, and the inline pictures it draws, each under its name.
+type SentItem = {readonly line: string; readonly pictures: Readonly<Record<string, string>>}
 
 const sentItems = new WeakMap<MarkedOptions, SentItem>()
 
-// Inline data, such as a bundled logo, crosses once under a name, however many rows draw it.
+// Inline data, such as a bundled logo, crosses once under a name, however many rows draw it. The name is worked out once too: reading a whole picture for each of thousands of rows is most of a second on a phone.
 function pictureName(source: string) {
-	return `#${Hash.string(source)}.${source.length}`
+	const known = PICTURE_NAMES[source]
+	if (Predicate.isNotUndefined(known)) return known
+	const name = `#${Hash.string(source)}.${source.length}`
+	PICTURE_NAMES[source] = name
+	return name
 }
 
 function sentItem(item: MarkedOptions) {
@@ -178,26 +189,26 @@ function sentItem(item: MarkedOptions) {
 		Record.filter(mark => String.startsWith(mark.source ?? '', 'data:'))
 	)
 	const sent = {
-		line: `${item.id}\t${encodeJson({
-			...item,
-			...Record.map(marks, mark => ({...mark, source: pictureName(mark.source ?? '')}))
-		})}`,
-		pictures: Array.map(Record.values(marks), mark => mark.source ?? '')
+		line: `${item.id}\t${asciiJson(
+			encodeJson({...item, ...Record.map(marks, mark => ({...mark, source: pictureName(mark.source ?? '')}))})
+		)}`,
+		pictures: Record.mapEntries(marks, mark => [pictureName(mark.source ?? ''), mark.source ?? ''])
 	} satisfies SentItem
 	sentItems.set(item, sent)
 	return sent
 }
 
-// Every item as one text, a line each, and the pictures they share: thousands reach Swift as one value, and the same text again changes nothing. An item already sent as the same object is not written again, which `rowsOf` keeps true of a list's rows.
+// Every item as one text, a line each, and the pictures they share: thousands reach Swift as one value, and the same text again changes nothing. An item already sent as the same object is not written again, which `rowsOf` keeps true of a list's rows. Pictures are told apart by their short names, never by comparing the pictures of every row.
 export function encodeItems(items: readonly MarkedOptions[]) {
 	const sent = Array.map(items, sentItem)
 	return {
 		items: pipe(sent, Array.map(Struct.get('line')), Array.join('\n')),
 		pictures: pipe(
 			sent,
-			Array.flatMap(Struct.get('pictures')),
-			Array.dedupe,
-			Array.map(source => `${pictureName(source)}\t${source}`),
+			Array.flatMap(item => Record.toEntries(item.pictures)),
+			Record.fromEntries,
+			Record.toEntries,
+			Array.map(Array.join('\t')),
 			Array.join('\n')
 		)
 	}
