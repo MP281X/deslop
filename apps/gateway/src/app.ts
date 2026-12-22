@@ -115,7 +115,7 @@ function readKeyEntry(text: Parameters<ToolbarOptions['choose']>[2], message: (e
 }
 
 export type KeyToolbarChoice = typeof KeyToolbarChoice.Type
-export const KeyToolbarChoice = Schema.Union([Answer, Schema.Literals(['submit-key', 'revoke-key'])])
+export const KeyToolbarChoice = Schema.Union([Answer, Schema.Literal('submit-key')])
 
 // What a row offers, by its id: an answer to a request, or signing a browser out.
 export type RowChoice = typeof RowChoice.Type
@@ -233,7 +233,6 @@ const Screen = Component.define({
 
 		const choose = p.part(
 			chooseToolbar(KeyToolbarChoice, choice => {
-				if (choice.id === 'revoke-key') return Message.RevokeKey()
 				if (choice.id === 'submit-key') {
 					return Option.getOrUndefined(Option.map(model.keyDraft, entry => Message.KeyEdited({entry, submit: true})))
 				}

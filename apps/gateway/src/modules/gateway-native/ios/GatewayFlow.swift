@@ -88,6 +88,8 @@ struct SpendView: ExpoSwiftUI.View {
       }
     }
     .padding(.top, 8)
+    // Three columns of names share the width, so past this size words would only break or cover one another; the total above grows on.
+    .dynamicTypeSize(...DynamicTypeSize.xxLarge)
     .opacity(page?.pending == true ? 0.5 : 1)
     .onChange(of: props.page, initial: true) { _, source in
       guard let next = try? JSONDecoder().decode(SpendPage.self, from: Data(source.utf8)) else { return }
@@ -184,7 +186,7 @@ private struct SpendFlow: View {
   @Environment(\.openURL) private var openURL
 
   // How tall a name of two lines with its mark and figure stands.
-  private static let label: CGFloat = 80
+  @ScaledMetric(relativeTo: .caption) private var label: CGFloat = 80
   // Half the width a column's names take.
   private static let half: CGFloat = 40
 
@@ -200,14 +202,14 @@ private struct SpendFlow: View {
       .padding(.vertical, 8)
     } else {
       GeometryReader { bounds in drawing(bounds.size) }
-        .frame(height: max(width == .regular ? 320 : 268, CGFloat(rows) * 88))
+        .frame(height: max(width == .regular ? 320 : 268, CGFloat(rows) * (label + 8)))
     }
   }
 
   private func drawing(_ size: CGSize) -> some View {
     let columns = [page.apps, page.models, page.keys]
-    let scale = columns.map { Self.scale($0, height: size.height) }.min() ?? 0
-    let centers = columns.map { Self.centers($0, height: size.height, scale: scale) }
+    let scale = columns.map { self.scale($0, height: size.height) }.min() ?? 0
+    let centers = columns.map { self.centers($0, height: size.height, scale: scale) }
     let xs = [size.width * 0.1, size.width * 0.5, size.width * 0.89]
     return ZStack {
       ribbons(page.left, from: page.apps, to: page.models, starts: centers[0], ends: centers[1], scale: scale, x: (xs[0] + Self.half - 6, xs[1] - Self.half))
@@ -221,7 +223,7 @@ private struct SpendFlow: View {
   }
 
   // The most points a whole spend can take in a column that also keeps every name whole.
-  private static func scale(_ nodes: [SpendPage.Node], height: CGFloat) -> CGFloat {
+  private func scale(_ nodes: [SpendPage.Node], height: CGFloat) -> CGFloat {
     var large = nodes.map { CGFloat($0.share) }.filter { $0 > 0 }.sorted()
     var room = height * 0.98 - CGFloat(nodes.count - large.count) * label
     var scale = height * 0.56
@@ -234,7 +236,7 @@ private struct SpendFlow: View {
     return max(scale, 0)
   }
 
-  private static func centers(_ nodes: [SpendPage.Node], height: CGFloat, scale: CGFloat) -> [String: CGFloat] {
+  private func centers(_ nodes: [SpendPage.Node], height: CGFloat, scale: CGFloat) -> [String: CGFloat] {
     let heights = nodes.map { max(CGFloat($0.share) * scale, label) }
     let gap = max(height - heights.reduce(0, +), 0) / CGFloat(max(nodes.count, 1))
     var top = gap / 2
@@ -293,7 +295,8 @@ private struct SpendFlow: View {
   private func name(_ node: SpendPage.Node) -> some View {
     VStack(spacing: 2) {
       if let mark = node.mark { ItemMarkView(mark: mark, size: 26) }
-      Text(verbatim: node.title).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
+      // One word shrinks a little before it would break.
+      Text(verbatim: node.title).font(.caption.weight(.medium)).lineLimit(node.title.contains { $0 == " " || $0 == "-" } ? 2 : 1).minimumScaleFactor(0.75).multilineTextAlignment(.center)
       Text(verbatim: node.value).font(.caption2).monospacedDigit().foregroundStyle(inks.style(node.tone, else: .secondary)).lineLimit(1)
         .contentTransition(.numericText())
     }
