@@ -1,5 +1,6 @@
 import {Array, Equal, HashSet, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
+import {tripNumberOf} from '#flights/contract.ts'
 import type {Flight, Traveller} from '#flights/contract.ts'
 import {ridersOf, wordsOf} from '#flights/shared.ts'
 
@@ -21,87 +22,94 @@ function nameOf(traveller: Traveller) {
 	return pipe(traveller.name, Option.match({onNone: Array.empty<string>, onSome: wordsOf}), HashSet.fromIterable)
 }
 
-// One place a page may name someone, by the words it takes.
-type Mention = {readonly at: number; readonly end: number; readonly seat: boolean; readonly traveller: Traveller}
-
-// Who these mentions name, and whether they stand in one order throughout: a buyer printed above the travellers, or two people whose names share their words, leaves it untold.
-function orderOf(mentions: readonly Mention[]) {
-	const turns = Array.dedupeAdjacentWith(mentions, (one, other) => one.traveller === other.traveller)
-	const people = pipe(
-		turns,
-		Array.map(Struct.get('traveller')),
-		Array.dedupeWith((one, other) => one === other)
-	)
-	return {
-		clear:
-			Array.dedupe(Array.map(turns, Struct.get('at'))).length === turns.length &&
-			Number.remainder(turns.length, people.length) === 0 &&
-			Array.every(turns, (turn, index) => turn.traveller === people[index % people.length]),
-		people
-	}
-}
+// One place a page may print something of someone's, by the words it takes.
+type Spot = {readonly at: number; readonly end: number; readonly traveller: Traveller}
 
 type Owned = {readonly code: TicketCode; readonly owner: Option.Option<Traveller>}
 
-// Whose each of a page's codes is, when it names as many people as it holds codes and prints them, and their seats, in one order; else nobody's. `gone` are those who no longer travel on this leg, whose codes must never stand in for another's: a page that may name one of them holds none to show, since the ticket itself still opens.
+// Whose each of a page's codes is, told only by the plainest page: as many names as codes, each printed once and followed by nobody else's seat or ticket number; else nobody's. `gone` are those who no longer travel on this leg, whose codes must never stand in for another's: a page that may name one of them holds none to show, since the ticket itself still opens.
 function ownedOn(
 	codes: readonly TicketCode[],
 	here: readonly Traveller[],
 	gone: readonly Traveller[],
 	options: {readonly mixed: boolean; readonly namesOnly: boolean}
 ) {
-	// Without its times, whose minutes would read as seats.
-	const words = wordsOf(String.replaceAll(codes[0]?.text ?? '', /\d{1,2}:\d{2}/gu, ' '))
+	// Without its times, whose minutes would read as seats, nor the zeros one print pads a seat with and another drops.
+	const words = pipe(codes[0]?.text ?? '', String.replaceAll(/\d{1,2}:\d{2}/gu, ' '), wordsOf, Array.map(tripNumberOf))
 	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
 	function named(people: readonly Traveller[]) {
-		return Array.flatMap(people, traveller => {
-			const name = nameOf(traveller)
-			const size = HashSet.size(name)
-			return pipe(
-				words,
-				Array.map((_, at) => ({at, end: at + size, seat: false, traveller}) satisfies Mention),
-				Array.filter(
-					spot =>
-						size > 0 &&
-						pipe(words, Array.drop(spot.at), Array.take(size), HashSet.fromIterable, run => HashSet.isSubset(name, run))
+		return pipe(
+			people,
+			Array.flatMap(traveller => {
+				const name = nameOf(traveller)
+				const size = HashSet.size(name)
+				return pipe(
+					words,
+					Array.map((_, at) => ({at, end: at + size, traveller}) satisfies Spot),
+					Array.filter(
+						spot =>
+							size > 0 &&
+							pipe(words, Array.drop(spot.at), Array.take(size), HashSet.fromIterable, run =>
+								HashSet.isSubset(name, run)
+							)
+					)
 				)
-			)
-		})
+			}),
+			Array.sortWith(Struct.get('at'), Order.Number)
+		)
 	}
 	const printed = named(here)
 	const unknown = Array.isReadonlyArrayNonEmpty(words) && Array.isReadonlyArrayEmpty(printed)
 	if (Array.isReadonlyArrayNonEmpty(named(gone)) || (options.namesOnly && (unknown || options.mixed))) return []
-	const order = orderOf(Array.sortWith(printed, Struct.get('at'), Order.Number))
-	// Names alone say who stands where. A seat never does, since another coach or a platform has its number too, but one printed out of their turn says the codes may be as well: each stands next after its own name, or all of them once more in the order of the names.
-	const [, loose] = pipe(
-		here,
-		Array.flatMap(traveller =>
-			pipe(
-				words,
-				Array.map((_, at) => ({at, end: Number.increment(at), seat: true, traveller}) satisfies Mention),
-				Array.filter(spot => Option.exists(traveller.seat, seat => String.toUpperCase(seat) === words[spot.at]))
-			)
-		),
-		Array.appendAll(printed),
-		Array.sortWith(Struct.get('at'), Order.Number),
-		Array.mapAccum(Option.none<Traveller>(), (holder, spot) => {
-			if (!spot.seat) return [Option.some(spot.traveller), Option.none()]
-			return [
-				Option.none(),
-				Option.liftPredicate(spot.traveller, one => !Option.exists(holder, owner => owner === one))
-			]
-		})
+	// One printed name reads twice where a family name stands on both its sides; the one name of a page may also be printed again.
+	const turns = Array.dedupeAdjacentWith(
+		printed,
+		(one, other) => one.traveller === other.traveller && (codes.length === 1 || other.at < one.end)
 	)
-	const seats = Array.getSomes(loose)
+	const labels = Array.flatMap(here, traveller =>
+		pipe(
+			[
+				Option.map(traveller.seat, seat => tripNumberOf(String.toUpperCase(seat))),
+				Option.map(traveller.ticket, ticket => tripNumberOf(String.replaceAll(ticket, /\D/gu, '')))
+			],
+			Array.getSomes,
+			Array.filter(String.isNonEmpty),
+			Array.map(label =>
+				pipe(
+					words,
+					Array.map((_, at) => ({at, end: Number.increment(at), traveller}) satisfies Spot),
+					// A ticket number may be printed in two parts, or without its airline's three digits.
+					Array.filter(spot => {
+						const word = words[spot.at] ?? ''
+						return (
+							word === label ||
+							`${word}${words[spot.end] ?? ''}` === label ||
+							(word.length >= 8 && String.endsWith(label, word))
+						)
+					})
+				)
+			)
+		)
+	)
 	const told =
 		!options.mixed &&
-		order.clear &&
-		order.people.length === codes.length &&
-		(Array.isReadonlyArrayEmpty(seats) || seats.length === order.people.length) &&
-		Array.every(seats, (traveller, index) => traveller === order.people[index]) &&
+		turns.length === codes.length &&
+		Array.dedupeWith(turns, (one, other) => one.traveller === other.traveller).length === turns.length &&
 		// One name inside another tells neither apart.
 		!Array.some(printed, one =>
 			Array.some(printed, other => one.traveller !== other.traveller && other.at <= one.at && one.end <= other.end)
+		) &&
+		Array.every(
+			labels,
+			spots =>
+				(codes.length === 1 || spots.length <= 1) &&
+				Array.every(spots, spot =>
+					pipe(
+						turns,
+						Array.findLast(turn => turn.at <= spot.at),
+						Option.exists(turn => turn.traveller === spot.traveller)
+					)
+				)
 		)
 	return Array.map(
 		codes,
@@ -109,8 +117,9 @@ function ownedOn(
 			({
 				code,
 				owner: pipe(
-					order.people,
+					turns,
 					Array.get(index),
+					Option.map(Struct.get('traveller')),
 					Option.filter(() => told)
 				)
 			}) satisfies Owned

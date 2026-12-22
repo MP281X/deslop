@@ -256,7 +256,7 @@ function printed(page: string) {
 	return seats(codesOf([{codes: [code('a', page), code('b', page)], served: [FIRST]}], FIRST))
 }
 
-it('takes the order of names for the order of codes only when every mention agrees', () => {
+it('tells the codes of one page apart only by names printed once, each before its own labels', () => {
 	const untold = [
 		['a', 'everyone'],
 		['b', 'everyone']
@@ -266,10 +266,29 @@ it('takes the order of names for the order of codes only when every mention agre
 	assert.deepStrictEqual(printed('Alex Bianchi 7C, Sam Rossi 7B / Seat 7B / Seat 7C'), untold)
 	// A platform with a seat's number never sets the order.
 	assert.deepStrictEqual(printed('Platform 7C / Sam Rossi 7B / Alex Bianchi 7C / Platform 7B'), untold)
-	assert.deepStrictEqual(printed('Alex Bianchi, Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), [
+	assert.deepStrictEqual(printed('Alex Bianchi, Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), untold)
+	assert.deepStrictEqual(printed('Paid by Alex Bianchi / Sam Rossi 7B / Alex Bianchi 7C / Lead Sam Rossi'), untold)
+	assert.deepStrictEqual(printed('Alex Bianchi 7C, Sam Rossi 7B / Seat 07B / Seat 07C'), untold)
+	assert.deepStrictEqual(printed('Alex Bianchi 7C / Sam Rossi 7B'), [
 		['b', '7B'],
 		['a', '7C']
 	])
+	// Nor do the ticket numbers beside the codes, in one part or two.
+	const numbered = train(
+		'1',
+		'9737',
+		Array.map([SAM, ALEX], (traveller, index) =>
+			Traveller.make({
+				...Struct.pick(traveller, Struct.keys(Traveller.fields)),
+				ticket: Option.some(`125-234567890${index}`)
+			})
+		)
+	)
+	const page = 'Sam Rossi, Alex Bianchi / Ticket 125 2345678901 / Ticket 1252345678900'
+	assert.deepStrictEqual(
+		seats(codesOf([{codes: [code('a', page), code('b', page)], served: [numbered]}], numbered)),
+		untold
+	)
 })
 
 it('never shows the old code of a traveller who moved to another train as another’s', () => {
