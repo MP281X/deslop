@@ -124,7 +124,7 @@ public struct SidebarPage<Content: View>: View {
   let inks: AppInks
   let open: (String) -> Void
   let act: (String) -> Void
-  let bringBack: () -> Void
+  let bringBack: (Int) -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -132,7 +132,7 @@ public struct SidebarPage<Content: View>: View {
   public init(
     account: SidebarAccount?, items: [SidebarItem], selected: String?, inks: AppInks, open: @escaping (String) -> Void,
     signOut: @escaping () -> Void, controls: [SidebarControl] = [], act: @escaping (String) -> Void = { _ in },
-    undo: UndoOffer? = nil, bringBack: @escaping () -> Void = {}, @ViewBuilder content: @escaping (PagePose) -> Content
+    undo: UndoOffer? = nil, bringBack: @escaping (Int) -> Void = { _ in }, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
       account: account, controls: controls, items: SidebarItems(items), selected: selected, undo: undo, inks: inks, open: open,
@@ -141,7 +141,7 @@ public struct SidebarPage<Content: View>: View {
 
   init(
     account: SidebarAccount?, controls: [SidebarControl], items: SidebarItems, selected: String?, undo: UndoOffer?, inks: AppInks,
-    open: @escaping (String) -> Void, act: @escaping (String) -> Void, bringBack: @escaping () -> Void,
+    open: @escaping (String) -> Void, act: @escaping (String) -> Void, bringBack: @escaping (Int) -> Void,
     signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account

@@ -295,13 +295,14 @@ const Screen = Component.define({
 				offeredUndo(model.deletions),
 				item =>
 					({
+						attempt: item.attempt,
 						// Offered again after it failed, it says why.
 						text: pipe(
 							model.problem,
 							Option.filter(() => item.stage === 'unsure'),
 							Option.getOrElse(() => `Deleted “${libraryRow(item.row, p.props.now).title}”`)
 						),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo()))
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
 					}) satisfies UndoOptions
 			),
 			// A picture of the open note tapped, which the viewer shows over everything.
@@ -565,7 +566,8 @@ const Screen = Component.define({
 		SearchText: ($, input) => searchFor($, input.text),
 		Settled: ($, input) =>
 			pipe(
-				undoDelete($.model.deletions),
+				$.model.deletions.offered,
+				Option.flatMap(offered => undoDelete($.model.deletions, offered)),
 				Option.filter(
 					undone =>
 						Action.isAnyOf(['Capture'])(input.action) &&
@@ -606,8 +608,8 @@ const Screen = Component.define({
 					Option.isNone(input.file) && Option.contains($.model.viewing, input.key) ? Option.none() : $.model.viewing
 			}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
-		Undo: $ =>
-			Option.match(undoDelete($.model.deletions), {
+		Undo: ($, input) =>
+			Option.match(undoDelete($.model.deletions, input.attempt), {
 				onNone: () => $.model,
 				onSome: undone => {
 					const next = {

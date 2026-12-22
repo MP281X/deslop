@@ -539,8 +539,8 @@ struct PaneSplitView: ExpoSwiftUI.View {
     split.tint(Color(uiColor: .label))
       // Clear of the search at the foot.
       .undoBar(
-        props.undo.isEmpty ? nil : UndoOffer(text: props.undo), inks: AppInks(accent: accent), foot: props.search ? 68 : 12
-      ) { props.onUndo([:]) }
+        UndoOffer(props.undo), inks: AppInks(accent: accent), foot: props.search ? 68 : 12
+      ) { props.onUndo(["attempt": $0]) }
   }
 
   @ViewBuilder

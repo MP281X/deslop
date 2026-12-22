@@ -11,6 +11,7 @@ import type {AccountOptions, ColumnLayout, Writes} from './split.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
+import {encodeUndo, undoEvent, undoPressed} from './undo.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, Press, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
@@ -59,7 +60,7 @@ const page = packageView<SidebarPageEncoded>('SidebarPageView', {
 	topLost: (node, payload: unknown, host) => host.fire(node, 'lost', payload),
 	topOpen: (node, payload: unknown, host) => host.fire(node, 'open', payload),
 	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
-	topUndo: (node, payload: unknown, host) => host.fire(node, 'undo', payload),
+	topUndo: undoPressed,
 	topWants: (node, payload: unknown, host) => host.fire(node, 'wants', payload)
 })
 
@@ -194,7 +195,7 @@ export function sidebarPage<M>(
 					)
 				)
 				.prop('controls', encodeJson(controlsOf(options)))
-				.prop('undo', options.undo?.text ?? '')
+				.prop('undo', encodeUndo(options))
 				.prop('writeCount', options.writes?.count ?? 0)
 				.prop('writeFeedback', options.writes?.feedback ?? 'success')
 				.children(
@@ -211,7 +212,7 @@ export function sidebarPage<M>(
 					Predicate.isNotUndefined(options.over) &&
 						pagePart<M>().key('over').prop('part', 'over').children(options.over)
 				)
-			const undo = Predicate.isUndefined(options.undo) ? view : options.undo.undo(view, 'undo')
+			const undo = Predicate.isUndefined(options.undo) ? view : options.undo.undo(view, undoEvent(options.undo.attempt))
 			const range = Predicate.isUndefined(options.range)
 				? undo
 				: options.range.choose(undo, 'range', chosenPick('range'))

@@ -2,14 +2,20 @@ import SwiftUI
 
 // What the last delete took away, for as long as Undo can bring it back.
 public struct UndoOffer: Decodable, Equatable, Sendable {
+  // Which delete it takes back, so a press says what it was pressed on.
+  let attempt: Int
   let text: String
 
-  public init(text: String) { self.text = text }
+  // From a view's prop, empty while there is none.
+  init?(_ json: String) {
+    guard !json.isEmpty, let offer = try? JSONDecoder().decode(Self.self, from: Data(json.utf8)) else { return nil }
+    self = offer
+  }
 }
 
 extension View {
   // The one Undo over a page's foot, under the thumb. It stands while there is something to bring back; a later delete takes its place.
-  public func undoBar(_ offer: UndoOffer?, inks: AppInks, foot: CGFloat = 12, undo: @escaping () -> Void) -> some View {
+  public func undoBar(_ offer: UndoOffer?, inks: AppInks, foot: CGFloat = 12, undo: @escaping (Int) -> Void) -> some View {
     modifier(UndoBar(offer: offer, inks: inks, foot: foot, undo: undo))
   }
 }
@@ -18,7 +24,7 @@ private struct UndoBar: ViewModifier {
   let offer: UndoOffer?
   let inks: AppInks
   let foot: CGFloat
-  let undo: () -> Void
+  let undo: (Int) -> Void
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -46,7 +52,7 @@ private struct UndoBar: ViewModifier {
         .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
         .truncationMode(.middle)
         .contentTransition(.opacity)
-      Button("Undo", action: undo)
+      Button("Undo") { undo(offer.attempt) }
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(inks.accent)
         .buttonStyle(.plain)

@@ -76,8 +76,8 @@ struct SidebarPageView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: account, controls: controls, items: items, selected: chosen ?? props.selected, undo: props.undo.isEmpty ? nil : UndoOffer(text: props.undo), inks: props.inks,
-      open: open, act: { props.onAct(["act": $0]) }, bringBack: { props.onUndo([:]) }, signOut: { props.onSignOut([:]) }
+      account: account, controls: controls, items: items, selected: chosen ?? props.selected, undo: UndoOffer(props.undo), inks: props.inks,
+      open: open, act: { props.onAct(["act": $0]) }, bringBack: { props.onUndo(["attempt": $0]) }, signOut: { props.onSignOut([:]) }
     ) { pose in
       page(pose).environment(\.pageReturns, returns)
     }

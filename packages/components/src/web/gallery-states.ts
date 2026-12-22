@@ -1755,7 +1755,7 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 				{label: 'rest', view: toast(h, {action: Button(h, {variant: 'ghost'}).children('Undo'), text: 'Saved'})},
 				{
 					label: 'undo',
-					view: UndoToast(h, {text: 'Deleted “Milano to Udine”', undo: still}).style({
+					view: UndoToast(h, {attempt: 1, text: 'Deleted “Milano to Udine”', undo: still}).style({
 						position: 'static',
 						transform: 'none'
 					})

@@ -11,6 +11,7 @@ import type {PlaceholderOptions} from './states.ts'
 import {neutralTint, packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import {toolbarControl} from './toolbar-control.ts'
+import {encodeUndo, undoEvent, undoPressed} from './undo.ts'
 
 import {listTitle} from '#src/shared/format.ts'
 import {Profile, checkedActions} from '#src/shared/model.ts'
@@ -309,7 +310,7 @@ const split = packageView<{
 	topSearchText: (node, payload: unknown, host) => host.fire(node, 'searchText', payload),
 	topSection: (node, payload: unknown, host) => host.fire(node, 'section', payload),
 	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
-	topUndo: (node, payload: unknown, host) => host.fire(node, 'undo', payload)
+	topUndo: undoPressed
 })
 
 // What the Swift split is given, each option with its default.
@@ -424,7 +425,7 @@ export function splitPane<M>(
 				.prop('prompt', props.prompt)
 				.prop('compactDetail', props.compactDetail)
 				.prop('single', props.single)
-				.prop('undo', options.undo?.text ?? '')
+				.prop('undo', encodeUndo(options))
 				.prop('listPlace', props.listPlace)
 				.prop('listWidth', props.listWidth)
 				.prop('detailPlace', props.detailPlace)
@@ -449,7 +450,9 @@ export function splitPane<M>(
 					Struct.get('section')
 				)
 			)
-			const offered = Predicate.isUndefined(options.undo) ? sectioned : options.undo.undo(sectioned, 'undo')
+			const offered = Predicate.isUndefined(options.undo)
+				? sectioned
+				: options.undo.undo(sectioned, undoEvent(options.undo.attempt))
 			const chosen = Predicate.isUndefined(options.account) ? offered : options.account.press(offered, 'signOut')
 			return ui
 				.Host<M>()

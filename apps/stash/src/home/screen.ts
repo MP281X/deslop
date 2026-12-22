@@ -175,7 +175,7 @@ export const Message = UiSchema.TaggedEnum({
 	// The home's verdict opens or closes what needs a look.
 	ToggleLook: {},
 	// Brings back the note deleted last.
-	Undo: {},
+	Undo: {attempt: Schema.Int},
 	UndoExpired: {attempt: Schema.Int},
 	// A retried note never seen being read stops reading after a while: the server may have answered with the note as it was.
 	Unstick: {id: NoteId},
