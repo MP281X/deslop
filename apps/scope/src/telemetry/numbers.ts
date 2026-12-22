@@ -12,9 +12,10 @@ function finiteList(sql: SqlClient.SqlClient, text: Statement.Fragment) {
 	) ELSE 0 END)`
 }
 
-// Whether a metric's point can be read. The reads and the slots' journal agree on it, since a running total counts from the last point that can.
+// Whether a metric's point can be read. The reads and the slots' journal agree on it, since a running total counts from the last point that can. SQLite keeps what is no number at all as an absent one, so a point needs its value or its count.
 export function readablePoint(sql: SqlClient.SqlClient) {
 	return sql.and([
+		sql`coalesce(point.value, point.count) IS NOT NULL`,
 		finite(sql, sql`point.time`),
 		finite(sql, sql`point.value`),
 		finite(sql, sql`point.count`),

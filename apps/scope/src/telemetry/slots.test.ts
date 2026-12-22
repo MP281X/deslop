@@ -66,7 +66,7 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const sql = yield* SqlClient.SqlClient
 			yield* sql`CREATE TABLE metrics (id INTEGER PRIMARY KEY, unit TEXT)`
-			yield* sql`CREATE TABLE metric_points (id INTEGER PRIMARY KEY, metric INTEGER, time REAL, value REAL, count REAL, sum REAL, min REAL, max REAL, bounds TEXT DEFAULT '[]', buckets TEXT DEFAULT '[]')`
+			yield* sql`CREATE TABLE metric_points (id INTEGER PRIMARY KEY, metric INTEGER, time REAL, value REAL DEFAULT 1, count REAL, sum REAL, min REAL, max REAL, bounds TEXT DEFAULT '[]', buckets TEXT DEFAULT '[]')`
 			const reads = MutableList.make<number>()
 			const readsNow = pipe(
 				yield* (yield* slotJournal(sql, 'metrics'))(MINUTE, bounds => {

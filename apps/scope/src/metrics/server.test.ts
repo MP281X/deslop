@@ -21,7 +21,7 @@ const layer = MetricReads.layer.pipe(
 	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
-// Readings nothing can use: a number too large to be one, which SQLite keeps as an infinity, and lists that hold something else.
+// Readings nothing can use: a number too large to be one, which SQLite keeps as an infinity, none at all, which it keeps as absent, and lists that hold something else.
 const BROKEN = [
 	['buckets', '[1e999]'],
 	['buckets', '[-1e999]'],
@@ -32,6 +32,7 @@ const BROKEN = [
 	['buckets', '2'],
 	['buckets', '[1,'],
 	['bounds', '[1e999]'],
+	['value', Infinity - Infinity],
 	['value', Infinity],
 	['value', -Infinity],
 	['count', Infinity],
