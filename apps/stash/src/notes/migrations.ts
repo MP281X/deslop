@@ -117,7 +117,7 @@ export const indexNotes = Effect.fn('Notes.indexNotes')(function* (
 			Result: Schema.Struct({rowid: Schema.Int, tags: Schema.String, text: Schema.String}),
 			execute: () => sql`
 			SELECT rowid,
-				concat_ws(' ', title, summary, author, text, content, topics, body, screenText, transcript, url, document) AS text,
+				concat_ws(' ', title, summary, author, text, url, document) AS text,
 				coalesce((SELECT group_concat(tag, ' ') FROM note_tags WHERE noteId = notes.id), '') AS tags
 			FROM notes WHERE ${condition}
 		`
@@ -540,6 +540,14 @@ export function migrations(files: Context.Context<NoteFiles>) {
 				yield* sql`ALTER TABLE notes ADD COLUMN savedAgainAs TEXT`
 				yield* sql`CREATE INDEX notes_by_deletion ON notes (deleteAt) WHERE deleteAt IS NOT NULL`
 				yield* sql`CREATE VIEW saved_notes AS SELECT rowid, * FROM notes WHERE deleteAt IS NULL`
+			}),
+			// Every note is read whole, so the texts of the reads before documents go, with what read those notes again.
+			'0024_documents_only': Effect.gen(function* () {
+				const sql = yield* SqlClient.SqlClient
+				yield* sql`DROP INDEX notes_by_unread`
+				for (const column of ['body', 'content', 'rereadIssue', 'screenText', 'topics', 'transcript']) {
+					yield* sql`ALTER TABLE notes DROP COLUMN ${sql(column)}`
+				}
 			})
 		}),
 		table: 'notes_migrations'

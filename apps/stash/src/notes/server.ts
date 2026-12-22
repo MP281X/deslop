@@ -319,7 +319,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				return yield* Effect.scoped(receive(userId, input))
 			}, withReactivity),
 			current: writes.current,
-			defer: writes.defer,
 			directories,
 			findNote: writes.findNote,
 			get,

@@ -32,7 +32,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 		const ready = yield* Queue.unbounded<void>()
 		// A signal only says when to look for organizing notes, so signals sent while a claim runs wait as one.
 		const signals = yield* Queue.sliding<void>(1)
-		const rereads = yield* Queue.sliding<void>(1)
 		// Claims, starts, stops, removals and a run's writes take turns, so no claim starts a note that is being stopped or deleted.
 		const dispatch = yield* Semaphore.make(1)
 		const reading = yield* Semaphore.make(8)
@@ -88,8 +87,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 				Option.map(request, span => MutableHashMap.set(requests, id, span))
 				return yield* Queue.offer(signals, undefined)
 			}),
-			// A manual retry wakes the saved-copy reader. The periodic scan also resumes interrupted updates.
-			reread: Queue.offer(rereads, undefined),
 			signals: Stream.fromQueue(signals),
 			// Starts the queued note that was saved last, once a worker is free, so fresh captures jump ahead of the resumed backlog.
 			start: Effect.fn('Runs.start')(function* <A, E, R>(organize: (id: NoteId) => Effect.Effect<A, E, R>) {
@@ -115,7 +112,6 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 			),
 			// The run ended without recording its outcome.
 			unrecord: Effect.fn('Runs.unrecord')((id: NoteId) => Effect.sync(() => MutableHashSet.add(unrecorded, id))),
-			waitForReread: Effect.timeoutOption(Queue.take(rereads), '1 minute'),
 			// A worker waits here for a queued note.
 			waiting: Stream.fromQueue(ready)
 		}

@@ -74,14 +74,11 @@ it('starts a failed note over for whoever asked and publishes the note read whol
 	const failed = changeNote(NOTE, NoteChange.cases.fail.make({failure: 'Transient', issue: 'Offline'}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(failed)) return assert.fail('Expected a failed note')
 	const other = UserId.make('github:2')
-	const retried = changeNote(
-		Note.make({...failed.note, transcript: Option.some('Recovered words.')}),
-		NoteChange.cases.retry.make({requester: other})
-	)
+	const retried = changeNote(Note.make(failed.note), NoteChange.cases.retry.make({requester: other}))
 	if (!NoteChangeResult.isAnyOf(['Changed'])(retried)) return assert.fail('Expected a retry')
 	assert.deepStrictEqual(
-		[retried.note.status, retried.note.issue, retried.note.requester, retried.note.transcript],
-		['organizing', Option.none(), other, Option.some('Recovered words.')]
+		[retried.note.status, retried.note.issue, retried.note.requester],
+		['organizing', Option.none(), other]
 	)
 	const ready = changeNote(
 		Note.make(retried.note),
@@ -96,7 +93,7 @@ it('starts a failed note over for whoever asked and publishes the note read whol
 	)
 	if (!NoteChangeResult.isAnyOf(['Changed'])(ready)) return assert.fail('Expected a read note')
 	assert.deepStrictEqual(
-		[ready.note.status, ready.note.title, ready.note.summary, ready.note.document, ready.note.transcript],
-		['ready', 'Soup', 'Lentil soup', Option.some('# Soup'), Option.none()]
+		[ready.note.status, ready.note.title, ready.note.summary, ready.note.document],
+		['ready', 'Soup', 'Lentil soup', Option.some('# Soup')]
 	)
 })

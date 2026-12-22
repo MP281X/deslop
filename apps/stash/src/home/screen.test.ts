@@ -56,7 +56,6 @@ function note(status: NoteItem['status']) {
 		openUrl: Option.none(),
 		picture: Option.none(),
 		pictures: 0,
-		reread: 'none',
 		retryAt: Option.none(),
 		status,
 		summary: '',

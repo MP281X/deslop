@@ -234,13 +234,13 @@ function writtenNote(action: Action) {
 // Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
 const sameRead = Schema.toEquivalence(
 	NoteItem.json.mapFields(
-		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'reread', 'retryAt', 'status', 'summary', 'title'])
+		Struct.pick(['coverRevision', 'failure', 'issue', 'pictures', 'retryAt', 'status', 'summary', 'title'])
 	)
 )
 
-// Whether the server is reading a note now: a first read, or a kept copy being read again.
+// Whether the server is reading a note now.
 export function isReading(note: NoteItem) {
-	return note.status === 'organizing' || note.reread === 'reading'
+	return note.status === 'organizing'
 }
 
 // Whether a retried note's read is over: gone, or no longer reading once it was seen reading or came back changed.

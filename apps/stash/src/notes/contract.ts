@@ -130,13 +130,11 @@ export const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
 // One row of `notes`, and what the server, the web and the phone know a note by: absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Note extends Model.Class<Note>('Note')({
 	author: Model.FieldOption(Schema.String),
-	body: Model.FieldOption(Schema.String),
-	content: Schema.String,
 	coverRevision: Model.FieldOption(CoverRevision),
 	createdAt: Model.DateTimeInsertFromNumber,
 	// When a deleted note goes for good; until then Undo, or saving it again, brings it back.
 	deleteAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
-	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until read the new way.
+	// The whole post as Markdown, its pictures inline as `picture:N`, and the pages it led to; absent until it is read.
 	document: Model.FieldOption(Schema.String),
 	// How a failed read's issue was classified, so retrying never guesses from its words.
 	failure: Model.FieldOption(Failure),
@@ -156,20 +154,15 @@ export class Note extends Model.Class<Note>('Note')({
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
 	requester: Model.Sensitive(User.fields.id),
-	// Why reading a note saved before documents again found nothing, such as a post that is gone; it keeps what it had.
-	rereadIssue: Model.FieldOption(Schema.String),
 	retries: Model.Field({select: Schema.Natural}),
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The share that saved the note again after it was deleted: Undo in the share sheet belongs to that share alone from then on.
 	savedAgainAs: Model.Field({select: Schema.OptionFromNullOr(NoteId)}),
-	screenText: Model.FieldOption(Schema.String),
 	source: Source,
 	status: NoteStatus,
 	summary: Schema.String,
 	text: Schema.String,
 	title: Schema.String,
-	topics: Model.FieldOption(Schema.String),
-	transcript: Model.FieldOption(Schema.String),
 	url: Model.FieldOption(Schema.String)
 }) {
 	static readonly table = 'notes'
@@ -178,8 +171,6 @@ export class Note extends Model.Class<Note>('Note')({
 // What the list shows per note: the note without its long texts and requester, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
-		'body',
-		'content',
 		'deleteAt',
 		'document',
 		'identity',
@@ -188,23 +179,17 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'openUrlOrder',
 		'readAt',
 		'requester',
-		'rereadIssue',
 		'retries',
 		'retryAt',
 		'savedAgainAs',
-		'screenText',
 		'source',
 		'status',
-		'text',
-		'topics',
-		'transcript'
+		'text'
 	]),
 	// The first picture of the document, the cover of a note not read whole yet.
 	picture: Model.FieldOption(Schema.String),
 	// How many pictures the read document keeps, counted from its pictures; none before it is read whole. A copy saved before the count was sent reads as none, so it still opens offline.
 	pictures: Schema.Int.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-	// Only the state of a saved copy's update goes over the wire. The provider's message stays private.
-	reread: Schema.Literals(['none', 'reading', 'failed']),
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	status: NoteStatus,
@@ -397,7 +382,7 @@ export class Organization extends Schema.Class<Organization, {readonly brand: un
 export type NoteChange = typeof NoteChange.Type
 export const NoteChange = Schema.TaggedUnion({
 	fail: {failure: Failure, issue: Schema.String},
-	// The note read whole: its document replaces what an older read left, which it keeps until then.
+	// The note read whole.
 	read: {
 		author: Schema.Option(Schema.String),
 		document: Schema.String,
@@ -407,8 +392,6 @@ export const NoteChange = Schema.TaggedUnion({
 		title: Schema.String
 	},
 	remove: {into: Schema.Option(NoteId)},
-	// A note saved before documents whose post could not be read again.
-	reread: {issue: Schema.String},
 	// Organizing again on behalf of whoever asked, whose keys pay for it.
 	retry: {requester: UserId},
 	share: {capture: Capture, location: Schema.OptionFromOptional(CaptureLocation)},

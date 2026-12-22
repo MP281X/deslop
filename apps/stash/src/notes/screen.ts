@@ -121,7 +121,6 @@ function reasonOf(note: NoteItem) {
 }
 
 export const WAITING_TO_READ: Indicator = {label: 'Waiting to read', state: 'progress'}
-export const UPDATE_FAILED: Indicator = {label: 'Update failed', state: 'error'}
 
 // A row's line: its state word first while it has one, then the rest, as `Reading · example.com`.
 export function lineOf(state: string, detail: string) {
@@ -144,8 +143,7 @@ function makeRow(note: NoteItem, now: DateTime.Utc) {
 			status: note.status
 		}
 	}
-	const update = note.reread === 'failed' ? UPDATE_FAILED : undefined
-	const indicator = note.status === 'organizing' || note.reread === 'reading' ? READING : update
+	const indicator = note.status === 'organizing' ? READING : undefined
 	const state = indicator?.label ?? ''
 	return {...row, detail: row.facts, indicator, line: lineOf(state, row.facts), reason: '', state, status: note.status}
 }

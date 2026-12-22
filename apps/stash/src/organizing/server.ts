@@ -8,7 +8,6 @@ import {
 	Metric,
 	Option,
 	Predicate,
-	Result,
 	Schema,
 	Stream,
 	Struct
@@ -125,39 +124,6 @@ export const layerOrganizing = Layer.effectDiscard(
 				{concurrency: 8, unordered: true}
 			),
 			Stream.runDrain,
-			Effect.forkScoped
-		)
-
-		// A pre-document note keeps its old content on failure. Only that note waits for its next model attempt.
-		const unread = SqlSchema.findOneOption({
-			Request: Schema.DateTimeUtcFromMillis,
-			Result: Schema.Struct({...NoteChangeVersion.fields, retries: Schema.Int}),
-			execute: now => sql`SELECT id, version, retries FROM saved_notes JOIN note_changes USING (id)
-				WHERE document IS NULL AND rereadIssue IS NULL AND status = 'ready' AND (retryAt IS NULL OR retryAt <= ${now})
-				ORDER BY createdAt, id LIMIT 1`
-		})
-		yield* Effect.gen(function* () {
-			const note = Option.getOrUndefined(yield* asNotesError(unread(yield* DateTime.now)))
-			if (Predicate.isUndefined(note)) return yield* runs.waitForReread
-			const outcome = yield* Effect.result(
-				detached('Notes.reread', withOutcome(readNote(Struct.pick(note, ['id', 'version']))), {
-					attributes: {'note.id': note.id}
-				})
-			)
-			if (Result.isSuccess(outcome)) return yield* pages.touched
-			// The AI's setup was the model's reason before it had its own, so both still wait for the next attempt.
-			if (
-				Option.exists(outcome.failure.reason, reason => reason === 'Model' || reason === 'Unavailable') &&
-				note.retries < 2
-			) {
-				return yield* notes.defer(note.id, note.version)
-			}
-			yield* notes.persist(note.id, NoteChange.cases.reread.make({issue: outcome.failure.message}), note.version)
-		}).pipe(
-			Effect.catch(error =>
-				Effect.andThen(Effect.logWarning('A saved note was not read again', error), Effect.sleep('1 minute'))
-			),
-			Effect.forever,
 			Effect.forkScoped
 		)
 	})
