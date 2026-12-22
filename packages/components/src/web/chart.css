@@ -89,8 +89,8 @@
 }
 
 .ui-bars[data-grid] {
-	/* The label gutter, room for a tick label such as "1,836". */
-	padding-inline-end: 32px;
+	/* The label gutter, room for a tick label such as "300 ms". */
+	padding-inline-end: calc(40px + 4px);
 }
 
 /* Room for "500 MB", or for "20.0 GB" in every chart of a page that has one, so their hours stay in line. */
