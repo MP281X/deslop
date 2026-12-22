@@ -22,6 +22,7 @@ import type {Attribute, ExportedLog, LogsRequest, Resource, TracesRequest} from 
 
 import {Log, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
 import type {Attributes, LogId} from '#telemetry/contract.ts'
+import {publicText, wordsIn} from '#telemetry/shared.ts'
 
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 export function attributesOf(attributes: readonly Attribute[]) {
@@ -107,13 +108,6 @@ export function senderOf(resource: Option.Option<Resource>) {
 			Option.map(version => ReleaseVersion.make(version))
 		)
 	}
-}
-
-function leaves(value: Schema.Json): string[] {
-	if (Array.isArray<Schema.Json>(value)) return Array.flatMap(value, leaves)
-	if (String.isString(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return [`${value}`]
-	if (Predicate.isNull(value)) return []
-	return Array.flatMap(Record.values(value), leaves)
 }
 
 export function readRecords<A>(candidates: readonly Option.Option<A>[]) {
@@ -232,7 +226,9 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 									Option.filter(String.isNonEmpty),
 									Option.match({onNone: () => value, onSome: path => `${value} ${path}`})
 								)
-							})
+							}),
+							// Nor does a name keep what an address or a private key in it carries.
+							publicText
 						),
 						parentSpanId: span.parentSpanId,
 						spanId: span.spanId,
@@ -289,7 +285,7 @@ export function logOf(
 		...sender,
 		attributes: attributesOf(Option.getOrElse(log.attributes, Array.empty)),
 		id,
-		message: Option.match(log.body, {onNone: Function.constant(''), onSome: body => Array.join(leaves(body), ' ')}),
+		message: Option.match(log.body, {onNone: Function.constant(''), onSome: body => wordsIn(body)}),
 		receivedAt,
 		// A severity as OTLP's number; a record with only a text level maps onto the same scale.
 		severity: Option.getOrElse(log.severityNumber, () => {

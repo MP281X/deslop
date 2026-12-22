@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {ServiceName, Span, SpanId, SpanLink, SpanMetadata, TraceId} from './contract.ts'
+import {ServiceName, Span, SpanId, SpanLink, SpanLocator, SpanMetadata, TraceId} from './contract.ts'
 import {traceTree} from './tree.ts'
 
 const A = '00000000000000000000000000000001'
@@ -106,4 +106,31 @@ it('does not blame a failed parent when a gap separates it from the cause', () =
 	const tree = traceTree(TraceId.make(A), [root, cause], DateTime.makeUnsafe(0), [], 3)
 	assert.strictEqual(tree.omitted, 1)
 	assert.deepStrictEqual(Option.map(tree.failure, Struct.get('spanId')), Option.some(cause.spanId))
+})
+
+it('names, times and blames a trace by its own spans before those of a trace joined to it', () => {
+	const other = spanOf({name: 'other', status: 'failed', traceId: B})
+	// Its parent never came, so the span sent without one names the trace though it started later.
+	const orphan = spanOf({name: 'orphan', parentSpanId: '0000000000000009', spanId: '0000000000000005', start: 1})
+	const root = spanOf({name: 'root', spanId: '0000000000000004', start: 5, status: 'failed'})
+	const tree = traceTree(TraceId.make(A), [other, orphan, root], DateTime.makeUnsafe(0), [])
+	assert.deepStrictEqual(
+		[tree.failure, tree.root],
+		[Option.some(SpanLocator.of(root)), Option.some(SpanLocator.of(root))]
+	)
+	const calm = traceTree(TraceId.make(A), [other, orphan], DateTime.makeUnsafe(0), [])
+	assert.deepStrictEqual(
+		[calm.failure, calm.root],
+		[Option.some(SpanLocator.of(other)), Option.some(SpanLocator.of(orphan))]
+	)
+})
+
+it('blames a failed trace itself though the trace joined under it failed too', () => {
+	const own = spanOf({name: 'own', status: 'failed'})
+	const under = spanOf({name: 'under', spanId: '0000000000000002', start: 5, status: 'failed', traceId: B})
+	const links = Schema.decodeSync(Schema.Array(SpanLink))([
+		{linkedSpanId: own.spanId, linkedTraceId: A, spanId: under.spanId, traceId: B}
+	])
+	const tree = traceTree(TraceId.make(A), [own, under], DateTime.makeUnsafe(0), links)
+	assert.deepStrictEqual(tree.failure, Option.some(SpanLocator.of(own)))
 })

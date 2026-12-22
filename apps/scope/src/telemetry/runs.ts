@@ -7,7 +7,6 @@ import {
 	Number,
 	Option,
 	Order,
-	Predicate,
 	Schema,
 	Struct,
 	pipe
@@ -108,7 +107,9 @@ export type SlotUse = {
 	readonly durationMs: Duration.Duration
 	readonly failures: number
 	readonly key: OperationKey
+	readonly newestFailure: Option.Option<Run>
 	readonly runs: number
+	readonly slowest: Run
 }
 
 // One slot as a range keeps it. A slot whose runs have all settled adds up once.
@@ -130,7 +131,9 @@ export function runSlot(at: number, until: Option.Option<DateTime.Utc>, runs: re
 								durationMs: Duration.millis(rankOf(tally.durations, 95)),
 								failures: tally.failures,
 								key: OperationKey.of(tally.columns),
-								runs: tally.count
+								newestFailure: tally.newestFailure,
+								runs: tally.count,
+								slowest: tally.slowest
 							}) satisfies SlotUse
 					)
 				)
@@ -197,50 +200,3 @@ export function countedRuns(
 }
 
 export type CountedRuns = ReturnType<typeof countedRuns>
-
-const byStart = Order.mapInput(Order.Number, (run: Run) => run.start)
-const byArrival = Order.mapInput(Order.Number, (run: Run) => run.id)
-const slowestFirst = Order.combineAll([
-	Order.mapInput(Order.flip(Order.Number), (run: Run) => run.duration),
-	byStart,
-	byArrival
-])
-const newestFirst = Order.flip(Order.combine(byStart, byArrival))
-const newestFailureFirst = Order.combine(Order.flip(byStart), slowestFirst)
-
-// The first runs in an order without sorting them all: a busy route runs hundreds of thousands of times a month.
-function leading(limit: number, order: Order.Order<Run>) {
-	const held = Array.empty<Run>()
-	return {
-		add(run: Run) {
-			const last = held[Number.decrement(limit)]
-			if (Predicate.isNotUndefined(last) && order(run, last) >= 0) return
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- One held array, changed in place in a loop over every run.
-			held.splice(
-				Array.countBy(held, kept => order(kept, run) <= 0),
-				0,
-				run
-			)
-			held.length = Number.min(held.length, limit)
-		},
-		held
-	}
-}
-
-// The runs a route lists, twenty at most and the slowest first: its ten newest failures, its five newest runs, then its slowest.
-export function keptRuns(slots: readonly RunColumns[], settled: Settled) {
-	const failures = leading(10, newestFailureFirst)
-	const newest = leading(5, newestFirst)
-	const slowest = leading(20, slowestFirst)
-	eachRun(slots, settled, run => {
-		if (run.failed) failures.add(run)
-		newest.add(run)
-		slowest.add(run)
-	})
-	return pipe(
-		[...failures.held, ...newest.held, ...slowest.held],
-		Array.dedupeWith((left, right) => left.id === right.id),
-		Array.take(20),
-		Array.sort(slowestFirst)
-	)
-}

@@ -21,8 +21,8 @@ import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {WATERFALL} from './mcp-app.ts'
-import {landedPage, landedTrace} from './screen.ts'
-import {traceContent} from './web.ts'
+import {landedPage, outcomeOf} from './screen.ts'
+import {traceView} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
@@ -123,11 +123,7 @@ function brokenSetOf(tree: TraceTree) {
 }
 
 function selectTimeline(tree: TraceTree) {
-	const root = pipe(
-		tree.spans,
-		Array.findFirst(span => span.depth === 0),
-		Option.orElse(() => Array.head(tree.spans))
-	)
+	const root = outcomeOf(tree).root
 	const broken = brokenSetOf(tree)
 	const rootKey = Option.map(root, SpanLocator.key)
 	// Exclude a non-broken root wrapper when children exist so the waterfall never duplicates the header operation.
@@ -187,7 +183,7 @@ export function verdictOf(
 	return TraceVerdict.make({
 		app: traceApp,
 		id: tree.id,
-		ms: Duration.toMillis(tree.durationMs),
+		ms: Duration.toMillis(outcomeOf(tree).duration),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
 		operation: Option.map(plan.root, span => diagnosticText(span.name)),
 		span: Option.none(),
@@ -232,7 +228,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			)
 		})
 		const verdict = Effect.fnUntraced(function* (id: TraceId) {
-			const read = yield* telemetry.readTimeline(id, {slowest: true})
+			const read = yield* telemetry.readTimeline(id)
 			const logs = yield* Option.match(read.tree.failure, {
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
 				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
@@ -250,7 +246,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			return verdictOf(read.tree, logs, Record.fromEntries(Array.getSomes(attributeRows)))
 		}, asTelemetryError)
 		const spanDetail = Effect.fnUntraced(function* (id: TraceId, spanId: SpanId) {
-			const read = yield* telemetry.readTimeline(id, {spanId})
+			const read = yield* telemetry.readTimeline(id, Option.some(spanId))
 			const found = Array.findFirst(read.tree.spans, span => span.spanId === spanId && span.traceId === id)
 			if (Option.isNone(found)) {
 				return yield* TelemetryError.make({message: `Trace ${id} has no span ${spanId}; take one from its timeline.`})
@@ -265,10 +261,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			const failed = found.value.status === 'failed' || HashSet.has(broken, SpanLocator.key(found.value))
 			return SpanDetail.make({
 				app: appName(found.value.service),
-				attributes: Option.getOrElse(
-					attributesFlat(kept.value.attributes, kept.value.name, {failedSpan: kept.value.failed}),
-					() => ({})
-				),
+				attributes: Option.getOrElse(attributesFlat(kept.value.attributes, kept.value.name), () => ({})),
 				error: failed
 					? Option.map(
 							spanFailureText(found.value, Option.some(kept.value.attributes), failureMessage(kept.value)).error,
@@ -291,12 +284,9 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				() => DiagnosticRead.cases.Missing.make({})
 			)
 		})
-		// The trace as its page draws it, with one span open in place: the span asked for, else where it broke.
+		// The run as its answer, one step of it read whole: the span asked for, which starts open, else where it broke.
 		const drawTrace = Effect.fnUntraced(function* (id: TraceId, asked: Option.Option<SpanId>) {
-			const read = yield* telemetry.readTimeline(
-				id,
-				Option.match(asked, {onNone: () => ({slowest: true}), onSome: spanId => ({spanId})})
-			)
+			const read = yield* telemetry.readTimeline(id, asked)
 			const open = Option.match(asked, {
 				onNone: () => read.tree.failure,
 				onSome: spanId =>
@@ -312,13 +302,12 @@ export const traceAppHandlers = traceAppTools.toLayer(
 					landedPage(id, Option.some(span), yield* landed(id, Option.some(span)))
 				)
 			})
-			const [logs, opened] = yield* Effect.all(
-				[landed(id, Option.none()), Effect.forEach(Option.toArray(open), openPage, {concurrency: 1})],
-				{concurrency: 'unbounded'}
-			)
-			const ready = landedTrace(read.tree, logs)
-			const pages = Record.fromEntries(opened)
-			return yield* renderMcp(h => traceContent(h, ready, {page: key => Option.getOrUndefined(Record.get(pages, key))}))
+			const pages = Record.fromEntries(yield* Effect.forEach(Option.toArray(open), openPage, {concurrency: 1}))
+			const options = {
+				asked: Option.filter(open, () => Option.isSome(asked)),
+				page: (key: string) => Option.getOrUndefined(Record.get(pages, key))
+			}
+			return yield* renderMcp(h => traceView(h, read.tree, options))
 		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: input =>

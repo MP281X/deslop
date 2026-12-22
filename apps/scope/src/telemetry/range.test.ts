@@ -4,9 +4,9 @@ import {Array, Function, Option, String, Struct} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 
-import {RetainedService, ServiceName, TraceId} from './contract.ts'
-import {foundOperations, overviewOf} from './range.ts'
-import {countedRuns, keptRuns, talliesOf} from './runs.ts'
+import {OperationKey, RetainedService, RunBehind, ServiceName, TraceId} from './contract.ts'
+import {foundOperations, overviewOf, runBehind, trendsOf} from './range.ts'
+import {countedRuns, runSlot, talliesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'
 
 // The whole range has settled.
@@ -101,7 +101,48 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 })
 
 it('leaves out a run whose root may still arrive, until its minute is up', () => {
-	const pending = {...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}
-	assert.deepStrictEqual(keptRuns([pending], {cutoff: 0, settledBefore: 10}), [])
-	assert.lengthOf(keptRuns([pending], {cutoff: 0, settledBefore: 11}), 1)
+	const slot = runSlot(1, Option.none(), [{...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}])
+	assert.deepStrictEqual(slot.uses({cutoff: 0, settledBefore: 10}), [])
+	assert.lengthOf(slot.uses({cutoff: 0, settledBefore: 11}), 1)
+})
+
+it('opens a bar on its newest failure, else its slowest run, within the app or route it is drawn for', () => {
+	const slot = runSlot(7, Option.none(), [
+		columnsOf('stash', 'read', [broke(1, 10, 5), broke(2, 20, 1), passed(3, 30, 90)]),
+		columnsOf('stash', 'list', [passed(4, 40, 60), passed(5, 50, 20)]),
+		columnsOf('trips', 'sync', [broke(6, 60, 2)])
+	])
+	const all = RunBehind.make({app: Option.none(), at: 7, operation: Option.none(), range: '1h'})
+	const stash = RunBehind.make(Struct.assign(all, {app: Option.some(AppName.make('stash'))}))
+	const list = OperationKey.make({app: AppName.make('stash'), name: 'list', runtime: 'server'})
+	const bars = [
+		all,
+		stash,
+		RunBehind.make(Struct.assign(stash, {operation: Option.some(list)})),
+		RunBehind.make(Struct.assign(all, {at: 8}))
+	]
+	assert.deepStrictEqual(
+		Array.map(bars, bar => runBehind({uses: slot.uses(SETTLED)}, bar)),
+		[Option.some(6), Option.some(2), Option.some(4), Option.none()]
+	)
+})
+
+it('draws each route of one app small, a quiet slot apart from a quick one and every failure marked', () => {
+	const uses = [
+		...runSlot(5, Option.none(), [
+			columnsOf('stash', 'read', [passed(1, 10, 1000)]),
+			columnsOf('trips', 'sync', [passed(2, 10, 5)])
+		]).uses(SETTLED),
+		...runSlot(7, Option.none(), [columnsOf('stash', 'read', [broke(3, 20, 1)])]).uses(SETTLED)
+	]
+	const trends = trendsOf({first: 4, uses}, AppName.make('stash'))
+	assert.deepStrictEqual(Array.map(trends, Struct.pick(['failed', 'name'])), [{failed: [3], name: 'read'}])
+	assert.deepStrictEqual(
+		Array.flatMap(trends, trend => Array.take(trend.slots, 5)),
+		[0, 100, 0, 1, 0]
+	)
+	assert.deepStrictEqual(
+		Array.map(trends, trend => trend.slots.length),
+		[60]
+	)
 })

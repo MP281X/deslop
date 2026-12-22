@@ -3,25 +3,21 @@ import {Option, Predicate, Stream} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 
-import {observeDetailPane, observeRead} from '@deslop/runtime/client/shell'
+import {observeRead} from '@deslop/runtime/client/shell'
 
-import {ScopeReads, ScopeRoute, rangeOf, appOf, routeQueryOf} from '#reads'
+import {EVERYTHING, ScopeReads, ScopeRoute, rangeOf, routeQueryOf} from '#reads'
 
-import {shownSearch} from '#directory/screen.ts'
-import {MetricQuery} from '#metrics/contract.ts'
-import {Message, routeDepth, traceReadsOf} from '#operations/screen.ts'
+import {Message, routeDepth, tracedOf} from '#operations/screen.ts'
 import type {Model} from '#operations/screen.ts'
-import {OperationKey, SourceLogQuery, SpanLocator, TimelineQuery} from '#telemetry/contract.ts'
-import {diagnosticSubscriptions} from '#telemetry/screen.ts'
+import {pageAt, shownSearch} from '#page/screen.ts'
+import {OperationKey, SpanLocator, TimelineQuery, TrendQuery} from '#telemetry/contract.ts'
 
-export function subscriptionsOf(model: Model) {
-	const traced = traceReadsOf(model, shownSearch(model))
-	const trace = Option.getOrUndefined(
-		Option.map(traced.id, id => TimelineQuery.make({id, page: model.tracePageIndex, span: traced.selected.pickedSpan}))
-	)
+export function subscriptionsOf(model: Model, options: {readonly detailed: boolean}) {
+	const traced = tracedOf(model, shownSearch(model))
+	const trace = Option.getOrUndefined(Option.map(traced.id, id => TimelineQuery.make({id, span: traced.span})))
 	const watching = Predicate.isNotUndefined(routeDepth(model.route))
 	const range = rangeOf(model.route.search)
-	const errors = SourceLogQuery.make({app: appOf(model.route.search), range})
+	const place = pageAt(model).place
 	return [
 		watching &&
 			Subscription.make('Scope/History', range, () =>
@@ -38,13 +34,6 @@ export function subscriptionsOf(model: Model) {
 				)
 			)
 		),
-		// Whether the detail column stands beside the list, so the Overview shows what needs a look before a tap.
-		Subscription.make(
-			'Scope/Beside',
-			observeDetailPane(visible => Message.BesideShown({visible}))
-		),
-		// Each expanded span owns its diagnostic subscription.
-		...diagnosticSubscriptions(traced.diagnostics, Message.Diagnostic),
 		watching &&
 			Subscription.make('Scope/Overview', range, () =>
 				observeRead(
@@ -52,31 +41,19 @@ export function subscriptionsOf(model: Model) {
 					result => Message.Overview({range, result})
 				)
 			),
+		// The small charts beside the routes of the app shown, once it is known.
 		watching &&
-			Subscription.make('Scope/Errors', [range, ...Option.toArray(errors.app)], () =>
-				observeRead(
-					ScopeReads.useSync(reads => reads.sourceLogs(errors)),
-					result => Message.Errors({query: errors, result})
+			options.detailed &&
+			place !== EVERYTHING &&
+			Option.isSome(AsyncResult.value(model.overview)) &&
+			Subscription.make('Scope/Trends', [place, range], () => {
+				const query = TrendQuery.make({app: place, range})
+				return observeRead(
+					ScopeReads.useSync(reads => reads.trends(query)),
+					result => Message.Trends({query, result})
 				)
-			),
-		watching &&
-			Subscription.make('Scope/Metrics', range, () =>
-				observeRead(
-					ScopeReads.useSync(reads => reads.metrics(range)),
-					result => Message.Metrics({range, result})
-				)
-			),
-		...Option.toArray(
-			Option.map(Option.all({app: model.route.search.source, name: model.route.search.metric}), query =>
-				Subscription.make('Scope/Metric', [query.app, query.name, range], () =>
-					observeRead(
-						ScopeReads.useSync(reads => reads.metric(MetricQuery.make({app: query.app, name: query.name, range}))),
-						result => Message.MetricRead({app: query.app, name: query.name, range, result})
-					)
-				)
-			)
-		),
-		// The runs of the route the URL names, which stay one Back behind a run of it.
+			}),
+		// The slots of the route the URL names, which its chart draws.
 		...Option.toArray(
 			Option.map(routeQueryOf(AsyncResult.value(model.overview), model.route.search), query =>
 				Subscription.make('Scope/Route', [OperationKey.id(query), range], () =>
@@ -88,14 +65,11 @@ export function subscriptionsOf(model: Model) {
 			)
 		),
 		Predicate.isNotUndefined(trace) &&
-			Subscription.make(
-				'Scope/Trace',
-				[trace.id, trace.page, ...Option.toArray(Option.map(trace.span, SpanLocator.key))],
-				() =>
-					observeRead(
-						ScopeReads.useSync(reads => reads.trace(trace)),
-						result => Message.TraceRead({query: trace, result})
-					)
+			Subscription.make('Scope/Trace', [trace.id, ...Option.toArray(Option.map(trace.span, SpanLocator.key))], () =>
+				observeRead(
+					ScopeReads.useSync(reads => reads.trace(trace)),
+					result => Message.TraceRead({query: trace, result})
+				)
 			),
 		Router.subscription(ScopeRoute, model.route, route => Message.Route({route}))
 	]

@@ -25,13 +25,14 @@ import {
 	histogramFigures,
 	mergeHistograms
 } from '#telemetry/metrics.ts'
+import {diagnosticText, isPrivateAttribute} from '#telemetry/shared.ts'
 
 const FAILURE_KEYS = ['outcome', 'result', 'status']
 const OK_WORDS = ['accepted', 'allowed', 'ok', 'interrupted', 'success', 'true']
 
-// A label value as a row reads it; anything richer than a primitive is no value to break down.
+// A label value as a row reads it, without a credential in it; anything richer than a primitive is no value to break down.
 function labelTextOf(value: unknown) {
-	if (Predicate.isString(value)) return value
+	if (Predicate.isString(value)) return diagnosticText(value)
 	if (Predicate.isNumber(value) || Predicate.isBoolean(value)) return `${value}`
 	return ''
 }
@@ -412,7 +413,13 @@ export function detailOf(
 					p95: Option.none(),
 					total
 				}
-	const labelKeys = Array.sort(Array.dedupe(Array.flatMap(series, item => Record.keys(item.attributes))), Order.String)
+	const labelKeys = pipe(
+		series,
+		Array.flatMap(item => Record.keys(item.attributes)),
+		Array.dedupe,
+		Array.filter(key => !isPrivateAttribute(key)),
+		Array.sort(Order.String)
+	)
 	return Option.some(
 		MetricDetail.make({
 			app: query.app,

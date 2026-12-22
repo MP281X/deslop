@@ -220,8 +220,6 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 	),
 	id: TraceId,
 	label: Schema.OptionFromOptionalKey(Schema.String),
-	// Where the run spent its time: the span whose own time is longest, the root left out.
-	slowest: Schema.OptionFromOptionalKey(Schema.Struct({durationMs: DurationFromFiniteMillis, name: Schema.String})),
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
@@ -238,6 +236,7 @@ export class Operation extends Schema.Class<Operation, {readonly brand: unique s
 	count: Schema.Int,
 	failures: Schema.Int,
 	name: Schema.String,
+	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
 	state: OperationState,
@@ -265,6 +264,8 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
+	// The span the trace is named and timed by, among those of traces joined to it.
+	root: Schema.OptionFromOptionalKey(SpanLocator).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	spans: Schema.Array(TraceSpan),
 	start: DateTimeUtcFromFiniteMillis
 }) {}
@@ -430,50 +431,54 @@ export class RouteQuery extends Schema.Class<RouteQuery, {readonly brand: unique
 	range: TimeFrame
 }) {}
 
-// A route's p95 in one slot of the range, whether any run failed in it.
+// The bar of a latency chart pointed at: its slot's number counted from the epoch, and the app or the route the chart is of, none of them for every app.
+export class RunBehind extends Schema.Class<RunBehind, {readonly brand: unique symbol}>('scope/RunBehind')({
+	app: Schema.OptionFromOptionalKey(AppName),
+	at: Schema.Int,
+	operation: Schema.OptionFromOptionalKey(OperationKey),
+	range: TimeFrame
+}) {}
+
+// How long a route's slowest run took in one slot of the range, and whether any run failed in it.
 export class RouteSlot extends Schema.Class<RouteSlot, {readonly brand: unique symbol}>('scope/RouteSlot')({
 	at: Schema.Int,
 	durationMs: DurationFromFiniteMillis,
 	failed: Schema.Boolean
 }) {}
 
-// What a route opened adds to its row: its p95 in each slot it ran in, and the runs it lists, the slowest first.
+// What a route opened adds to its row: its slowest run in each slot it ran in.
 export class RouteRuns extends Schema.Class<RouteRuns, {readonly brand: unique symbol}>('scope/RouteRuns')({
 	// The number of the slot the range starts in, counted from the epoch, and one slot's length in milliseconds.
 	first: Schema.Int,
 	slot: Schema.Finite,
-	slots: Schema.Array(RouteSlot),
-	traces: Schema.Array(OperationTrace),
-	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
+	slots: Schema.Array(RouteSlot)
 }) {}
 
-export class SourceLogQuery extends Schema.Class<SourceLogQuery, {readonly brand: unique symbol}>(
-	'scope/SourceLogQuery'
-)({
-	// None searches every app.
-	app: Schema.OptionFromOptionalKey(AppName),
+export class TrendQuery extends Schema.Class<TrendQuery, {readonly brand: unique symbol}>('scope/TrendQuery')({
+	app: AppName,
 	range: TimeFrame
 }) {}
 
-export class SourceLog extends Schema.Class<SourceLog, {readonly brand: unique symbol}>('scope/SourceLog')({
-	id: LogId,
-	level: LogLevel,
-	message: Schema.String,
-	service: Span.fields.service,
-	span: Schema.OptionFromNullOr(SpanId),
-	time: StoredLog.fields.time,
-	trace: Schema.OptionFromNullOr(TraceId)
+// A route's small chart: how long its runs took in each of the range's 60 slots, as a hundredth of its slowest slot, and which of the slots saw a failure. Every route of an app has one, so it is sent as small as it is drawn.
+export class RouteTrend extends Schema.Class<RouteTrend, {readonly brand: unique symbol}>('scope/RouteTrend')({
+	failed: Schema.Array(Schema.Natural),
+	name: Schema.String,
+	runtime: Runtime,
+	slots: Schema.Array(Schema.Natural)
 }) {}
 
 export const TelemetryRpcs = RpcGroup.make(
-	Rpc.make('telemetry.errors', {
-		error: TelemetryError,
-		payload: SourceLogQuery,
-		stream: true,
-		success: Schema.Array(SourceLog)
-	}),
 	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
+	// The run a chart's bar opens: its newest failure, else its slowest; none once its slot left the range.
+	Rpc.make('telemetry.behind', {error: TelemetryError, payload: RunBehind, success: Schema.OptionFromNullOr(TraceId)}),
 	Rpc.make('telemetry.route', {error: TelemetryError, payload: RouteQuery, stream: true, success: RouteRuns}),
+	// The small charts beside an app's routes.
+	Rpc.make('telemetry.trends', {
+		error: TelemetryError,
+		payload: TrendQuery,
+		stream: true,
+		success: Schema.Array(RouteTrend)
+	}),
 	Rpc.make('telemetry.trace', {error: TelemetryError, payload: TimelineQuery, stream: true, success: TraceRead}),
 	Rpc.make('telemetry.diagnostic', {
 		error: TelemetryError,

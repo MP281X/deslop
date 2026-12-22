@@ -1,10 +1,8 @@
 import {Array, Order, Predicate, Record, Schema, pipe} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Attributes} from '#telemetry/contract.ts'
@@ -155,8 +153,3 @@ export class MetricDetail extends Schema.Class<MetricDetail, {readonly brand: un
 	total: Schema.OptionFromOptionalKey(Schema.Finite),
 	unit: Schema.String
 }) {}
-
-export const MetricRpcs = RpcGroup.make(
-	Rpc.make('metrics.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: MetricList}),
-	Rpc.make('metrics.read', {error: TelemetryError, payload: MetricQuery, stream: true, success: MetricDetail})
-).middleware(RpcMember)

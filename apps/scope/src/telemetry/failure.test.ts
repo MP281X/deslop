@@ -41,4 +41,12 @@ it('ignores a retry warning once a request has a final status and preserves coun
 	assert.isFalse(
 		Option.exists(failureSummary('Error: Authorization: Bearer private-key').detail, String.includes('private-key'))
 	)
+	// What is data and not a sentence, or carries a credential, never becomes the cause.
+	assert.strictEqual(failureSummary('{"token":"demo-value"}').headline, 'Operation failed')
+	assert.deepStrictEqual(failureSummary('Request failed: {"access_token": "demo-value"}'), {
+		detail: Option.none(),
+		headline: 'Request failed'
+	})
+	assert.strictEqual(failureSummary('Request to https://example.com/?key=demo-value failed').headline, 'Request failed')
+	assert.strictEqual(logSummary('Sent token=demo-value', 'warn'), 'Sent [private]')
 })

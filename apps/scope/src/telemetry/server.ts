@@ -28,11 +28,11 @@ import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/sh
 
 import {
 	OperationKey,
-	OperationTrace,
 	Overview,
 	RetainedOperations,
 	RetainedService,
 	RouteRuns,
+	RouteTrend,
 	ServiceName,
 	Span,
 	Trace,
@@ -40,12 +40,22 @@ import {
 	ourService,
 	traceDetailFields
 } from './contract.ts'
-import type {RouteQuery, CountedOperation} from './contract.ts'
+import type {CountedOperation, RouteQuery, RunBehind, TrendQuery} from './contract.ts'
 import {diagnosticReads, toTelemetryError, type ReadFailure} from './diagnostics.ts'
 import {paceOf, rangeChanges, sharedTail} from './live.ts'
 import {migrations} from './migrations.ts'
 import {finite} from './numbers.ts'
-import {activityOf, foundOperations, historyOf, overviewOf, routeOf, routeRuns, tellingOf, usualOf} from './range.ts'
+import {
+	activityOf,
+	foundOperations,
+	historyOf,
+	overviewOf,
+	routeOf,
+	runBehind,
+	trendsOf,
+	tellingOf,
+	usualOf
+} from './range.ts'
 import type {RangeFrame, Usual} from './range.ts'
 import {RunColumns, countedRuns, runSlot, talliesOf} from './runs.ts'
 import {effectiveRuntime} from './senders.ts'
@@ -173,33 +183,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 			`
 		})
-		const listRunDetails = SqlSchema.findAll({
-			Request: Arrivals,
-			Result: Schema.Struct({
-				...traceDetailFields,
-				...Struct.pick(OperationTrace.fields, ['duration', 'start']),
-				slowest: Schema.OptionFromNullOr(
-					Schema.fromJsonString(Schema.Struct({durationMs: DurationFromFiniteMillis, name: Schema.String}))
-				)
-			}),
-			execute: arrivals => sql`
-				SELECT lower(hex(traces.traceId)) AS id, traces.start, traces.duration, traces.label,
-					broken.name AS broken, broken.error, broken.exception,
-					-- Where the run spent its time: the span whose length less its children's is longest, the root left out.
-					(SELECT json_object('name', own.name, 'durationMs', own.ms) FROM (
-						SELECT span.name, max(0, coalesce(span.duration, 0) - coalesce((
-							SELECT sum(coalesce(child.duration, 0)) FROM spans AS child
-							WHERE child.trace = span.trace AND child.parent = span.span AND ${finite(sql, sql`child.duration`)}
-						), 0)) AS ms
-						FROM spans AS span WHERE span.trace = traces.id AND span.span IS NOT traces.root
-						AND ${finite(sql, sql`span.duration`)}
-						ORDER BY ms DESC LIMIT 1
-					) AS own) AS slowest
-				FROM json_each(${arrivals}) AS picked CROSS JOIN traces ON traces.id = picked.value
-				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
-				ORDER BY picked.key
-			`
-		})
 		const listRetainedServices = SqlSchema.findAll({
 			Request: Trace.fields.start,
 			Result: RetainedService,
@@ -302,9 +285,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				yield* listRetainedServices(DateTime.makeUnsafe(frame.settled.settledBefore))
 			)
 		})
-		const readRoute = Effect.fnUntraced(function* (frame: RangeFrame, key: OperationKey) {
-			return routeOf(frame, key, yield* listRunDetails(Array.map(routeRuns(frame, key), Struct.get('id'))))
-		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
 			range: TimeFrame,
@@ -337,6 +317,27 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					)
 				)
 		})
+		// The run behind a chart's bar.
+		const behind = Effect.fn('Telemetry.behind')(
+			function* (bar: RunBehind) {
+				// The range as its watchers last had it, which the chart tapped was drawn from.
+				const frame = yield* Stream.runHead(yield* RcMap.get(frames, bar.range))
+				return Option.map(
+					Array.head(
+						yield* listFailures(
+							pipe(
+								frame,
+								Option.flatMap(read => runBehind(read, bar)),
+								Option.toArray
+							)
+						)
+					),
+					Struct.get('id')
+				)
+			},
+			Effect.scoped,
+			asTelemetryError
+		)
 		// What the watchers of one answer share: it is drawn from the range as it is read, and sent only when it changed.
 		function drawn<A, E extends ReadFailure>(options: {
 			readonly draw: (frame: RangeFrame) => Effect.Effect<A, E>
@@ -373,21 +374,32 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const routes = yield* RcMap.make({
 			lookup: (query: RouteQuery) =>
 				drawn({
-					draw: frame => readRoute(frame, OperationKey.of(query)),
+					draw: frame => Effect.sync(() => routeOf(frame, OperationKey.of(query))),
 					range: query.range,
 					same: Schema.toEquivalence(RouteRuns),
 					span: 'Telemetry.watchRoute'
 				})
 		})
+		const trends = yield* RcMap.make({
+			lookup: (query: TrendQuery) =>
+				drawn({
+					draw: frame => Effect.sync(() => trendsOf(frame, query.app)),
+					range: query.range,
+					same: Schema.toEquivalence(Schema.Array(RouteTrend)),
+					span: 'Telemetry.watchTrends'
+				})
+		})
 		const diagnostics = yield* diagnosticReads(sql)
 		return {
 			...diagnostics,
+			behind,
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
 			readOperations,
 			watch: (range: TimeFrame) => Stream.unwrap(RcMap.get(overviews, range)),
 			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range)),
 			watchHistory: (range: TimeFrame) => Stream.unwrap(RcMap.get(histories, range)),
-			watchRoute: (query: RouteQuery) => Stream.unwrap(RcMap.get(routes, query))
+			watchRoute: (query: RouteQuery) => Stream.unwrap(RcMap.get(routes, query)),
+			watchTrends: (query: TrendQuery) => Stream.unwrap(RcMap.get(trends, query))
 		}
 	})
 }) {
