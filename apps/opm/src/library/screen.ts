@@ -31,7 +31,7 @@ import {
 	isNewRelease,
 	lastFinished,
 	keyOf,
-	readingAt,
+	type ProgressPoint,
 	Position,
 	ChapterIdentity,
 	SERIES_NAMES,
@@ -39,7 +39,7 @@ import {
 	type SeriesLatest
 } from '#chapters/contract.ts'
 import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
-import type {Progress, Places} from '#chapters/shared.ts'
+import type {Place, Places, Progress} from '#chapters/shared.ts'
 
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
 	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
@@ -308,37 +308,57 @@ export function newCount(count: number) {
 }
 
 export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
-type Rows = Selection & {readings: readonly Option.Option<Position>[]; rows: readonly ChapterRow[]; today: string}
+// Where one chapter stands, with what it was read from.
+type Mark = {
+	readonly place: Option.Option<Place>
+	readonly point: Option.Option<ProgressPoint>
+	readonly reading: Option.Option<Position>
+}
+type Rows = Selection & {
+	readonly finished: Option.Option<ChapterNumber>
+	readonly marks: readonly Mark[]
+	readonly rows: readonly ChapterRow[]
+	readonly today: string
+}
 const cachedRows = new WeakMap<readonly ChapterEntry[], Rows>()
 
-// Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed, and the clock only on a new day.
+// Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed, and the clock only on a new day. A save that moves no row leaves the same list, so nothing drawn from it is drawn again.
 export function libraryRows(library: Library, series: Series, now: DateTime.Utc, saved: Selection) {
 	const entries = library[series]
 	const today = dayOf(now, now)
 	const previous = cachedRows.get(entries)
 	const kept = previous?.today === today ? previous : undefined
 	if (kept?.places === saved.places && kept.positions === saved.positions) return kept.rows
-	const readings = Array.map(entries, (chapter, index) => {
+	const marks = Array.map(entries, (chapter, index) => {
 		// A row keeps its key, whose hash is worked out once.
 		const key = previous?.rows[index]?.identity ?? keyOf(chapter)
+		const place = HashMap.get(saved.places, key)
+		const point = HashMap.get(saved.positions, key)
+		const was = previous?.marks[index]
+		if (Predicate.isNotUndefined(was) && Equal.equals(was.place, place) && Equal.equals(was.point, point)) return was
 		// The reader moves immediately. The shelf reports a finish only once acknowledged.
-		const committed = pipe(
-			saved.places,
-			HashMap.get(key),
-			Option.filter(place => PlaceState.isAnyOf(['Saved'])(place.state))
-		)
-		return shownReading(committed, readingAt(saved.positions, key))
+		const committed = Option.filter(place, found => PlaceState.isAnyOf(['Saved'])(found.state))
+		const reading = shownReading(committed, Option.flatMap(point, Struct.get('reading')))
+
+		return {
+			place,
+			point,
+			reading: Predicate.isNotUndefined(was) && Equal.equals(was.reading, reading) ? was.reading : reading
+		} satisfies Mark
 	})
-	const states = Array.map(readings, reading => Position.reading(reading))
-	const finished = lastFinished(entries, (_, index) => states[index] ?? 'unread')
-	const rows = Array.map(entries, (chapter, index) => {
-		const reading = readings[index] ?? Option.none()
-		const fresh = isNewRelease(states[index] ?? 'unread', chapter.number, finished)
+	const finished = lastFinished(entries, (_, index) => Position.reading(marks[index]?.reading ?? Option.none()))
+	const lasts = Equal.equals(kept?.finished, finished)
+	const drawn = Array.map(entries, (chapter, index) => {
+		const reading = marks[index]?.reading ?? Option.none()
 		const cached = kept?.rows[index]
-		if (cached?.fresh === fresh && Equal.equals(kept?.readings[index], reading)) return cached
+		const moved = kept?.marks[index]?.reading !== reading
+		if (Predicate.isNotUndefined(cached) && lasts && !moved) return cached
+		const fresh = isNewRelease(Position.reading(reading), chapter.number, finished)
+		if (cached?.fresh === fresh && !moved) return cached
 		return rowOf(chapter, now, reading, {fresh})
 	})
-	cachedRows.set(entries, {...saved, readings, rows, today})
+	const rows = Array.every(drawn, (row, index) => row === kept?.rows[index]) ? (kept?.rows ?? drawn) : drawn
+	cachedRows.set(entries, {...saved, finished, marks, rows, today})
 	return rows
 }
 

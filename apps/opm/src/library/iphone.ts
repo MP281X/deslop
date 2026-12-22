@@ -21,11 +21,11 @@ const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fil
 const TILES = {narrow: 3, shape: 0.71, wide: 5}
 
 // A cover under its number, dimmed once read; the ones begun show how far.
-const tile = rowsOf((chapter: ChapterRow, look: {readonly failed: boolean}) => ({
+const tile = rowsOf((chapter: ChapterRow, failed: boolean) => ({
 	dimmed: chapter.muted,
 	id: chapter.data.id,
 	label: chapter.spoken,
-	mark: {kind: 'picture', source: look.failed ? undefined : chapter.cover},
+	mark: {kind: 'picture', source: failed ? undefined : chapter.cover},
 	progress: chapter.progressRatio,
 	title: chapter.name,
 	value: chapter.number
@@ -59,8 +59,8 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 		return rowList<never>({
 			accent: APP_TINTS.opm[theme.scheme],
 			key: 'chapters',
-			lost: screen.coverLost,
-			open: screen.chapterChosen,
+			lost: screen.row.coverLost,
+			open: screen.row.open,
 			// Each account and series starts at its own top.
 			place: `${screen.owner}:${screen.section}`,
 			sections: [
@@ -84,9 +84,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 				if (screen.chapters.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
 				return grid(
 					Array.map(gridOf(screen.shelf), chapter =>
-						tile(chapter, {
-							failed: Predicate.isNotUndefined(chapter.cover) && HashSet.has(screen.failedArt, chapter.cover)
-						})
+						tile(chapter, Predicate.isNotUndefined(chapter.cover) && HashSet.has(screen.failedArt, chapter.cover))
 					),
 					{leads: Option.isSome(screen.shelf.pinned)}
 				)
