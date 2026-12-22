@@ -17,7 +17,7 @@ import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {focusStop, rowAfter} from './focus.ts'
-import {holdPlace, observeByFrame, standingOf, watch} from './layout.ts'
+import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
@@ -218,7 +218,22 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				Option.filter(found => found.isConnected && found.checkVisibility() && !found.matches(DESTRUCTIVE)),
 				Option.orElse(() => fallback(pane))
 			)
-			Option.map(target, focusStop)
+			Option.map(target, found => {
+				const box = found.getBoundingClientRect()
+				const scroller = scrollerOf(found)
+				const seen = scroller.getBoundingClientRect()
+				// Folded as one, the page scrolls under its bar.
+				const from = Option.match(Option.fromNullishOr(scroller.querySelector(':scope > header')), {
+					onNone: () => seen.top,
+					onSome: bar => bar.getBoundingClientRect().bottom
+				})
+				// The pane is back where it was left: a row that shows, even one cut by its end, moves nothing.
+				if (box.bottom - from > 1 && seen.bottom - box.top > 1 && !found.matches(':disabled')) {
+					found.focus({preventScroll: true})
+				} else {
+					focusStop(found)
+				}
+			})
 			return Option.isSome(target)
 		}
 		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
