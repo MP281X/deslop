@@ -57,6 +57,8 @@ struct SpendPage: Decodable, Equatable {
   let selected: String
   let spoken: String
   let ticks: [Tick]
+  // Whether the keys are the reader's own to manage; on another person's page they only name what was charged.
+  let manageable: Bool
   let writable: Bool
 }
 
@@ -267,26 +269,36 @@ private struct SpendFlow: View {
     .accessibilityHidden(true)
   }
 
+  // A name with nothing behind it is words alone, never a faded button.
+  @ViewBuilder
   private func button(_ node: SpendPage.Node, key: Bool) -> some View {
     let selected = !key && node.path.isEmpty && !page.selected.isEmpty && node.id == page.selected
-    return Button {
-      if let url = URL(string: "scope://" + node.path), !node.path.isEmpty { openURL(url) } else { pick(key ? "provider" : "model", node.id) }
-    } label: {
-      VStack(spacing: 2) {
-        if let mark = node.mark { ItemMarkView(mark: mark, size: 26) }
-        Text(verbatim: node.title).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
-        Text(verbatim: node.value).font(.caption2).monospacedDigit().foregroundStyle(inks.style(node.tone, else: .secondary)).lineLimit(1)
-          .contentTransition(.numericText())
+    if node.id.isEmpty || (key && !page.manageable) {
+      name(node).accessibilityElement(children: .combine)
+    } else {
+      Button {
+        if let url = URL(string: "scope://" + node.path), !node.path.isEmpty { openURL(url) } else { pick(key ? "provider" : "model", node.id) }
+      } label: {
+        name(node)
+          .background(selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
+          .contentShape(.rect)
       }
-      .padding(.vertical, 2)
-      .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
-      .background(selected ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: .rect(cornerRadius: 10))
-      .contentShape(.rect)
+      .buttonStyle(.plain)
+      .disabled(key && !page.writable)
+      .accessibilityHint(key ? "Manage your key" : node.path.isEmpty ? "Highlight model" : "Open traces in Scope")
+      .accessibilityAddTraits(selected ? .isSelected : [])
     }
-    .buttonStyle(.plain)
-    .disabled(node.id.isEmpty || (key && !page.writable))
-    .accessibilityHint(key ? "Manage your key" : node.path.isEmpty ? "Highlight model" : "Open traces in Scope")
-    .accessibilityAddTraits(selected ? .isSelected : [])
+  }
+
+  private func name(_ node: SpendPage.Node) -> some View {
+    VStack(spacing: 2) {
+      if let mark = node.mark { ItemMarkView(mark: mark, size: 26) }
+      Text(verbatim: node.title).font(.caption.weight(.medium)).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.center)
+      Text(verbatim: node.value).font(.caption2).monospacedDigit().foregroundStyle(inks.style(node.tone, else: .secondary)).lineLimit(1)
+        .contentTransition(.numericText())
+    }
+    .padding(.vertical, 2)
+    .frame(minWidth: 44, maxWidth: .infinity, minHeight: 44)
   }
 }
 

@@ -53,6 +53,7 @@ export function spend(screen: ListedScreen, theme: Theme) {
 		})),
 		keys: Array.map(screen.flow.targets, node => ({...nodeOf(node), tone: node.refused ? 'error' : undefined})),
 		left: Array.map(screen.flow.left, linkOf),
+		manageable: screen.flow.manageable,
 		models: Array.map(screen.flow.models, nodeOf),
 		pending: screen.pending,
 		readouts: Array.map(usage?.readouts ?? [], (readout, at) => ({at, label: `${readout.label} ${readout.value}`})),
@@ -62,7 +63,7 @@ export function spend(screen: ListedScreen, theme: Theme) {
 			? ''
 			: `${figureText(usage.total.spend)} over ${screen.range}, ${spendContext(usage, screen.range)}`,
 		ticks: usage?.ticks ?? [],
-		writable: screen.flow.manageable && screen.keys.writable && !screen.keys.busy
+		writable: screen.keys.writable && !screen.keys.busy
 	}
 	const view = spendView<never>()
 		.key('spend')

@@ -1,4 +1,4 @@
-import {Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Struct, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
 import {figureText, noneWithin} from '@deslop/components/format'
@@ -102,13 +102,15 @@ function seats(person: Person, options: {readonly named: boolean}) {
 
 function lead(screen: ListedScreen) {
 	const notice = paneNotice(screen)
+	const answered = Option.flatMap(screen.linked, Struct.get('answered'))
 	return {
 		line: Option.getOrElse(notice, () =>
 			Option.exists(screen.usage, Struct.get('empty'))
 				? `${screen.spender} · ${noneWithin('AI calls', screen.range)}`
 				: screen.spender
 		),
-		lineTone: Option.isSome(notice) ? ('warning' as const) : undefined,
+		// What became of a request is news, not a fault.
+		lineTone: Option.isSome(notice) && !Equal.equals(notice, answered) ? ('warning' as const) : undefined,
 		title: Option.match(screen.usage, {onNone: Function.constant('—'), onSome: usage => figureText(usage.total.spend)})
 	}
 }
