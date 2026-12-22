@@ -8,15 +8,9 @@ export const Scheme = Schema.Literals(['light', 'dark'])
 export type Tone = typeof Tone.Type
 export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
 
-export type MeterTone = typeof MeterTone.Type
-export const MeterTone = Schema.Literals([...Tone.literals, 'ink'])
-
-// On the web, a value or meter can also take the app's own tint (`--accent`) where it marks what to pick up or what is new to the app, such as reading progress and a new chapter.
+// On the web, a value can also take the app's own tint (`--accent`) where it marks what to pick up or what is new to the app, such as reading progress and a new chapter.
 export type TextTone = typeof TextTone.Type
 export const TextTone = Schema.Literals([...Tone.literals, 'accent'])
-
-export type WebMeterTone = typeof WebMeterTone.Type
-export const WebMeterTone = Schema.Literals([...MeterTone.literals, 'accent'])
 
 // Every state has its own tone beside the five shared ones: scheduled work is teal, and new work takes the text colour as a filled mark.
 export type State = typeof State.Type

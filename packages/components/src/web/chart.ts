@@ -116,13 +116,7 @@ function chartSlider<M>(
 	)
 }
 
-function half<M>(
-	h: Html.H<M>,
-	bars: readonly PlotPoint[],
-	slots: number,
-	options: {readonly up: boolean; readonly width?: number}
-) {
-	const width = options.width ?? BAR
+function half<M>(h: Html.H<M>, bars: readonly PlotPoint[], slots: number, options: {readonly up: boolean}) {
 	// Bars of one colour share a path.
 	const groups = Array.groupBy(mirrorSpans(bars), Struct.get('color'))
 	return h
@@ -139,7 +133,7 @@ function half<M>(
 							Array.map(span => {
 								const top = options.up ? (1 - span.to) * 100 : span.from * 100
 								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-								return `M${(span.x + (1 - width) / 2).toFixed(2)} ${top.toFixed(2)}h${width}v${((span.to - span.from) * 100).toFixed(2)}h-${width}z`
+								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
 							}),
 							Array.join('')
 						),

@@ -569,9 +569,6 @@
 		--over: var(--bar);
 		scroll-margin-top: var(--bar);
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list]:has(> [data-head]) {
-		--over: calc(var(--bar) + var(--control));
-	}
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;
 		grid-row: 3;

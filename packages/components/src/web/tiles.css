@@ -27,11 +27,11 @@
 /* The first, as large as four: its cover grows to end level with the second of the two beside it, and their lines stand level too. */
 .ui-tiles[data-leads] > .ui-tiles-grid:first-child > :first-child {
 	grid-area: span 2 / span 2;
+	place-self: stretch;
 }
 
 .ui-tiles[data-leads] > .ui-tiles-grid:first-child > .ui-tile:first-child {
 	display: grid;
-	align-self: stretch;
 
 	> a {
 		grid-template-rows: 1fr auto;

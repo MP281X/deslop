@@ -3,7 +3,6 @@ import './icon.css'
 import {Schema, String, type Record} from 'effect'
 
 import airplaneLandingSvg from '@phosphor-icons/core/regular/airplane-landing.svg'
-import airplaneTakeoffSvg from '@phosphor-icons/core/regular/airplane-takeoff.svg'
 import airplaneSvg from '@phosphor-icons/core/regular/airplane.svg'
 import appWindowSvg from '@phosphor-icons/core/regular/app-window.svg'
 import arrowCircleDownSvg from '@phosphor-icons/core/regular/arrow-circle-down.svg'
@@ -19,7 +18,6 @@ import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
 import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
 import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
-import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
 import codeSvg from '@phosphor-icons/core/regular/code.svg'
 import copySvg from '@phosphor-icons/core/regular/copy.svg'
@@ -28,15 +26,12 @@ import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
 import cursorSvg from '@phosphor-icons/core/regular/cursor.svg'
 import desktopSvg from '@phosphor-icons/core/regular/desktop.svg'
 import deviceMobileSvg from '@phosphor-icons/core/regular/device-mobile.svg'
-import doorOpenSvg from '@phosphor-icons/core/regular/door-open.svg'
-import dotSvg from '@phosphor-icons/core/regular/dot.svg'
 import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
 import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
-import funnelSimpleSvg from '@phosphor-icons/core/regular/funnel-simple.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
@@ -58,7 +53,6 @@ import plusSvg from '@phosphor-icons/core/regular/plus.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
 import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
-import sealCheckSvg from '@phosphor-icons/core/regular/seal-check.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
 import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
@@ -89,7 +83,6 @@ function embedded(svg: string) {
 const images = {
 	airplane: embedded(airplaneSvg),
 	'airplane.arrival': embedded(airplaneLandingSvg),
-	'airplane.departure': embedded(airplaneTakeoffSvg),
 	ant: embedded(bugSvg),
 	app: embedded(appWindowSvg),
 	'arrow.clockwise': embedded(arrowClockwiseSvg),
@@ -100,22 +93,18 @@ const images = {
 	calendar: embedded(calendarSvg),
 	checkmark: embedded(checkSvg),
 	'checkmark.circle': embedded(checkCircleSvg),
-	'checkmark.seal': embedded(sealCheckSvg),
 	'chevron.down': embedded(caretDownSvg),
 	'chevron.left': embedded(caretLeftSvg),
 	'chevron.left.forwardslash.chevron.right': embedded(codeSvg),
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
-	'circle.fill': embedded(dotSvg),
 	clock: embedded(clockSvg),
-	'clock.arrow.circlepath': embedded(clockCounterClockwiseSvg),
 	cpu: embedded(cpuSvg),
 	cube: embedded(cubeSvg),
 	cursorarrow: embedded(cursorSvg),
 	desktopcomputer: embedded(desktopSvg),
 	display: embedded(monitorSvg),
 	'doc.text': embedded(fileTextSvg),
-	'door.left.hand.open': embedded(doorOpenSvg),
 	ellipsis: embedded(dotsThreeSvg),
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.circle': embedded(warningCircleSvg),
@@ -128,7 +117,6 @@ const images = {
 	key: embedded(keySvg),
 	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
-	'line.3.horizontal.decrease': embedded(funnelSimpleSvg),
 	link: embedded(linkSvg),
 	'list.bullet': embedded(listBulletsSvg),
 	location: embedded(navigationArrowSvg),
@@ -159,7 +147,6 @@ const images = {
 	'waveform.path.ecg': embedded(pulseSvg),
 	'wifi.slash': embedded(wifiSlashSvg),
 	xmark: embedded(xSvg),
-	'xmark.circle': embedded(xCircleSvg),
 	'xmark.octagon': embedded(xCircleSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
