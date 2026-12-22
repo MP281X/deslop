@@ -4,8 +4,9 @@ import UserNotifications
 // A share sheet with nothing to see: it queues what was shared and closes at once, and the app sends it. Only a share that cannot be queued stays, to say why.
 class ShareAndForgetController: UIViewController {
   private let spinner = UIActivityIndicatorView(style: .large)
-  // Set once the sheet closes or says why it cannot, which it does once.
-  private var done = false
+  // How the sheet ends, set once: it closes, or says why it cannot.
+  private var end: (() -> Void)?
+  private var appeared = false
 
   override init(nibName: String?, bundle: Bundle?) {
     super.init(nibName: nibName, bundle: bundle)
@@ -34,30 +35,46 @@ class ShareAndForgetController: UIViewController {
     let queueing = Task {
       do {
         try await queue(context)
-        if done { return }
-        done = true
-        context.completeRequest(returningItems: nil)
+        finish { context.completeRequest(returningItems: nil) }
       } catch { tell(error, in: context) }
     }
     Task {
       // A copy that takes this long, such as a photo still in iCloud, holds the sheet open, which has to show for it.
       try await Task.sleep(for: .seconds(1))
-      if !done { spinner.startAnimating() }
+      if end == nil { spinner.startAnimating() }
       // One the other app never hands over does not hold it for good.
       try await Task.sleep(for: .seconds(29))
       queueing.cancel()
       tell(NotHandedOver(), in: context)
+      // Nor does a sheet that never came up.
+      settle()
     }
+  }
+
+  // Never before the sheet is up: the app that shared would leave it standing over its page for good.
+  private func finish(_ end: @escaping () -> Void) {
+    if self.end != nil { return }
+    self.end = end
+    spinner.stopAnimating()
+    if appeared { settle() }
+  }
+
+  private func settle() {
+    appeared = true
+    guard let end else { return }
+    // It ran, and lets go of the sheet.
+    self.end = {}
+    end()
   }
 
   // The app that shared hears of a cancel, never a success.
   private func tell(_ error: Error, in context: NSExtensionContext) {
-    if done { return }
-    done = true
-    spinner.stopAnimating()
-    let alert = UIAlertController(title: failure, message: error.localizedDescription, preferredStyle: .alert)
-    alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in context.cancelRequest(withError: CocoaError(.userCancelled)) })
-    present(alert, animated: true)
+    finish { [self] in
+      guard view.window != nil else { return context.cancelRequest(withError: error) }
+      let alert = UIAlertController(title: failure, message: error.localizedDescription, preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in context.cancelRequest(withError: CocoaError(.userCancelled)) })
+      present(alert, animated: true)
+    }
   }
 
   // iOS lays every share over a full, filled sheet; cleared, the app that shared stays in view.
@@ -69,6 +86,7 @@ class ShareAndForgetController: UIViewController {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     clearSheet()
+    if !appeared { settle() }
   }
 
   private func clearSheet() {
