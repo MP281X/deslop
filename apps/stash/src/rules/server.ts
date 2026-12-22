@@ -17,7 +17,6 @@ import {
 	pipe
 } from 'effect'
 
-import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -29,12 +28,6 @@ import {citingLive, pageMarkdown} from './shared.ts'
 import {Lesson, NamedTag, NoteId, NotesError, Page, PageRevision, Rule, TagName} from '#notes/contract.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Organizer} from '#tags/server.ts'
-
-declare module 'effect/reactivity/Reactivity' {
-	interface Keys {
-		readonly pages: never
-	}
-}
 
 class Revision extends Schema.Class<Revision, {readonly brand: unique symbol}>('stash/Revision')({
 	createdAt: Schema.DateTimeUtcFromMillis,
@@ -157,8 +150,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					yield* markWritten({name: tag.name, writtenAt: newest})
 				}),
 				sql.withTransaction,
-				asNotesError,
-				Reactivity.mutation(['pages'])
+				asNotesError
 			)
 			return true
 		}, Effect.withSpan('Pages.write'))
@@ -197,8 +189,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 					definition: Option.flatMap(row, Struct.get('definition')),
 					revision: Option.match(revision, {onNone: Function.constant(0), onSome: found => found.revision}),
 					rules: shown.rules,
-					tag,
-					updatedAt: Option.map(revision, Struct.get('createdAt'))
+					tag
 				}),
 				titles: shown.titles
 			}

@@ -50,9 +50,7 @@ import type {asStorageNotesError} from './writes.ts'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly noteDetail: NoteId
-		readonly noteRetirements: never
 		readonly notes: never
-		readonly stashGallery: string
 	}
 }
 

@@ -443,8 +443,7 @@ export class Page extends Schema.Class<Page, {readonly brand: unique symbol}>('s
 	definition: Schema.Option(Schema.String),
 	revision: Schema.Int,
 	rules: Schema.Array(Rule),
-	tag: TagName,
-	updatedAt: Schema.Option(Schema.DateTimeUtcFromMillis)
+	tag: TagName
 }) {}
 
 export const NotesRpcs = RpcGroup.make(

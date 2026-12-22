@@ -42,9 +42,7 @@ const read = Effect.fnUntraced(function* (
 	chunks: Parameters<typeof recoverSpeech>[0] = NORMAL
 ) {
 	const service = yield* Speech
-	return yield* Effect.result(
-		recoverSpeech(chunks, 290, (_file, _duration, index) => service.read(answers, index), Option.none())
-	)
+	return yield* Effect.result(recoverSpeech(chunks, (_file, _duration, index) => service.read(answers, index)))
 })
 
 it.layer(Speech.layer)(test => {
@@ -57,7 +55,7 @@ it.layer(Speech.layer)(test => {
 
 	test.effect('keeps speech recovered before a refusal without asking for later chunks', () =>
 		Effect.map(read([Result.succeed(speech('Recovered words.')), Result.fail(REFUSAL)]), answer =>
-			assert.deepStrictEqual(answer, Result.succeed({complete: false, text: Option.some('[00:02] Recovered words.\n')}))
+			assert.deepStrictEqual(answer, Result.succeed(Option.some('[00:02] Recovered words.\n')))
 		)
 	)
 
@@ -75,18 +73,14 @@ it.layer(Speech.layer)(test => {
 				Result.succeed(speech('Final words.'))
 			]),
 			answer =>
-				assert.deepStrictEqual(
-					answer,
-					Result.succeed({complete: false, text: Option.some('[00:02] Recovered words.\n[04:02] Final words.\n')})
-				)
+				assert.deepStrictEqual(answer, Result.succeed(Option.some('[00:02] Recovered words.\n[04:02] Final words.\n')))
 		)
 	)
 
 	test.effect('keeps gaps in the audio timeline', () =>
 		Effect.map(
 			read([Result.succeed({kind: 'silence'}), Result.succeed(speech('After the gap.')), Result.fail(REFUSAL)], GAPPED),
-			answer =>
-				assert.deepStrictEqual(answer, Result.succeed({complete: false, text: Option.some('[02:02] After the gap.\n')}))
+			answer => assert.deepStrictEqual(answer, Result.succeed(Option.some('[02:02] After the gap.\n')))
 		)
 	)
 
@@ -102,11 +96,7 @@ it.layer(Speech.layer)(test => {
 				}),
 				Result.fail(REFUSAL)
 			]),
-			answer =>
-				assert.deepStrictEqual(
-					answer,
-					Result.succeed({complete: false, text: Option.some('[00:08] Go first.\n[00:50] Then return.\n')})
-				)
+			answer => assert.deepStrictEqual(answer, Result.succeed(Option.some('[00:08] Go first.\n[00:50] Then return.\n')))
 		)
 	)
 })

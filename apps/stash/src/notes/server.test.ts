@@ -545,11 +545,11 @@ it.layer(notesLayer)(test =>
 			const gone = yield* Deferred.make<void>()
 			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
 			yield* readWith(notes, [jpeg], 'interface')
-			const stop = (yield* Reactivity.Reactivity).registerUnsafe(['noteRetirements'], () => {
+			yield* notes.remove(FIRST)
+			const stop = (yield* Reactivity.Reactivity).registerUnsafe(['notes'], () => {
 				Deferred.doneUnsafe(gone, Effect.void)
 			})
 			yield* Effect.addFinalizer(() => Effect.sync(stop))
-			yield* notes.remove(FIRST)
 			yield* TestClock.adjust('29 seconds')
 			assert.deepStrictEqual(yield* files(), [1, 1])
 			assert.isFalse(yield* Deferred.isDone(gone))

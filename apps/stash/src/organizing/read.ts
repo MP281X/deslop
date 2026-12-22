@@ -104,26 +104,24 @@ function* makeReader() {
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts.read(budget, userId, url, Option.some(video)).pipe(
-					Effect.flatMap(found =>
-						Effect.map(
-							found.transcript(() => Effect.void),
-							answer => Heard.make({info: found.info, transcript: Option.getOrElse(answer.text, Function.constant(''))})
-						)
-					),
-					Effect.mapError(cause => {
-						if (Option.contains(cause.reason, 'Unconfirmed')) {
+					Effect.mapBoth({
+						onFailure: cause => {
+							if (Option.contains(cause.reason, 'Unconfirmed')) {
+								return NotesError.make({
+									cause: Option.some(cause),
+									message: UNCONFIRMED,
+									reason: Option.some('Unconfirmed')
+								})
+							}
+							const refused = Option.contains(cause.reason, 'Refused')
 							return NotesError.make({
 								cause: Option.some(cause),
-								message: UNCONFIRMED,
-								reason: Option.some('Unconfirmed')
+								message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
+								reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
 							})
-						}
-						const refused = Option.contains(cause.reason, 'Refused')
-						return NotesError.make({
-							cause: Option.some(cause),
-							message: refused ? Struct.get(cause, 'message') : 'Stash could not hear the video.',
-							reason: Option.some(refused ? 'Unavailable' : 'Unreachable')
-						})
+						},
+						onSuccess: found =>
+							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 					}),
 					effect => step(name, Heard, effect)
 				),

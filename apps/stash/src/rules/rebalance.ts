@@ -146,7 +146,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 			}),
 			sql.withTransaction,
 			asNotesError,
-			Effect.tap(changed => (changed ? Reactivity.invalidate({noteDetail: ids, notes: [], pages: []}) : Effect.void))
+			Effect.tap(changed => (changed ? Reactivity.invalidate({noteDetail: ids, notes: []}) : Effect.void))
 		)
 	})
 

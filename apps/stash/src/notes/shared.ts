@@ -479,10 +479,6 @@ export function inlineRuns(text: string, owner: PictureOwner) {
 	return runsOf(text, owner, {keepCover: false})
 }
 
-export function runsText(runs: readonly MarkdownRun[]) {
-	return pipe(runs, Array.map(Struct.get('text')), Array.join(''))
-}
-
 function blank(kind: MarkdownKind, fields: Partial<MarkdownBlock> = {}) {
 	return {
 		items: fields.items ?? Array.empty<string>(),

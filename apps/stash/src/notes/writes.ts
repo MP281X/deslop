@@ -259,7 +259,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 							)
 						})
 					),
-					Reactivity.mutation({...detailKeys(note.id), noteRetirements: []}),
+					Reactivity.mutation(detailKeys(note.id)),
 					Effect.as(true)
 				)
 			),
@@ -403,7 +403,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 			)
 		}),
 		listTagEntries,
-		organizeLater,
 		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
 		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange, version: number) {
 			return yield* Effect.when(changeIn(id, update), current(id, version)).pipe(

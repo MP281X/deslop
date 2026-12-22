@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, HashSet, Option, Struct} from 'effect'
+import {Array, HashSet, Option, Struct, pipe} from 'effect'
 
 import {NoteId} from './contract.ts'
 import {
@@ -14,11 +14,14 @@ import {
 	namesLink,
 	openTarget,
 	pictureGroups,
-	picturesOf,
-	runsText
+	picturesOf
 } from './shared.ts'
 
 const OWNER = {id: NoteId.make('00000000-0000-4000-8000-000000000001'), picture: Option.none<string>()}
+
+function wordsOf(runs: ReturnType<typeof inlineRuns>) {
+	return pipe(runs, Array.map(Struct.get('text')), Array.join(''))
+}
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -92,7 +95,7 @@ it('reads saved Markdown as styled text and blocks, keeping the labels of untrus
 		]
 	)
 	assert.strictEqual(
-		runsText(inlineRuns('Read [the note](https://example.com) with **bold** and `code` and ![picture](x).', OWNER)),
+		wordsOf(inlineRuns('Read [the note](https://example.com) with **bold** and `code` and ![picture](x).', OWNER)),
 		'Read the note with bold and code and picture.'
 	)
 })
@@ -122,7 +125,7 @@ it('reads a caption that flattened its list as its lead, its items and its hasht
 		{items: [], kind: 'paragraph', level: 0, text: 'Price 2 * 3 is six.'}
 	])
 	assert.strictEqual(
-		runsText(inlineRuns('Use * this * and snake_case_name, *not* _that_.', OWNER)),
+		wordsOf(inlineRuns('Use * this * and snake_case_name, *not* _that_.', OWNER)),
 		'Use * this * and snake_case_name, not that.'
 	)
 })
@@ -142,7 +145,7 @@ it('only activates web links without credentials and resolves pictures against t
 	assert.deepStrictEqual(Array.getSomes(Array.map(runs, Struct.get('image'))), [
 		{alt: 'Map', size: Option.none(), src: `/api/notes/${id}/pictures/2?v=.read-A1`}
 	])
-	assert.strictEqual(runsText(runs), 'See a page, http://example.com.  no no Hidden Bad')
+	assert.strictEqual(wordsOf(runs), 'See a page, http://example.com.  no no Hidden Bad')
 })
 
 it('preserves fenced code and separates adjacent headings, lists and quotes', () => {

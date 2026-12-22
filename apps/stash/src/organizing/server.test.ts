@@ -126,14 +126,9 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Transcripts, {
 					read: () =>
-						Effect.succeed({
-							info: 'Video info',
-							title: 'Video',
-							transcript: () =>
-								Predicate.isNotUndefined(options.transcriptFailure)
-									? Effect.fail(options.transcriptFailure)
-									: Effect.succeed({complete: true, text: Option.some('[00:00] Spoken words.\n')})
-						})
+						Predicate.isNotUndefined(options.transcriptFailure)
+							? Effect.fail(options.transcriptFailure)
+							: Effect.succeed({info: 'Video info', transcript: Option.some('[00:00] Spoken words.\n')})
 				})
 			])
 		)
