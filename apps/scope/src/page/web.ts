@@ -41,9 +41,6 @@ const APP = {
 // How much of a route's name the headline carries: one unbroken path never makes a narrow page wider than its pane. Its row has the whole.
 const ROUTE_LETTERS = 36
 
-// The routes listed before the rest take a press, so the list of apps under a narrow page stays near.
-const ROUTES = 10
-
 const ROUTE = {
 	failed: {end: true, label: STATUS.failed, width: 'max-content'},
 	median: {end: true, label: 'Median', optional: true, width: 'max-content'},
@@ -214,13 +211,6 @@ export function pagePane(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 	const title = page.lead.title
 	// Every app at once, and an app that ran nothing, lead with their name.
 	const answered = !page.quiet && (page.place !== EVERYTHING || Option.exists(page.run, Struct.get('chosen')))
-	// The route shown stays listed when it comes after the first ones.
-	const routes = screen.allRoutes
-		? page.routes
-		: Array.filter(
-				page.routes,
-				(row, index) => index < ROUTES || Option.exists(page.route, shown => shown.id === row.id)
-			)
 	if (isUnknown(page.place)) {
 		return {
 			content: () =>
@@ -318,12 +308,8 @@ export function pagePane(h: WebHost, screen: ScopeScreen): PaneOptions<never> {
 								],
 								key: 'table',
 								label: 'Routes',
-								rows: Array.map(routes, row => routeRow(h, screen, row))
-							}),
-							page.routes.length > routes.length &&
-								screen
-									.showAllRoutes(Button(h, {variant: 'ghost'}), 'click')
-									.children(countOf(page.routes.length - routes.length, 'more route', 'more routes'))
+								rows: Array.map(page.routes, row => routeRow(h, screen, row))
+							})
 						)
 			),
 		// The list of apps follows a narrow page that nothing opened, so that page waits for its answer whole.

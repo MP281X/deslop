@@ -67,7 +67,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 	}).make({
 		init: $ => ({
 			account: AsyncResult.initial(),
-			allRoutes: false,
 			allSteps: false,
 			history: AsyncResult.initial(),
 			home: Option.none(),
@@ -84,7 +83,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 		parts: (p, model) => {
 			const page = pageOf(model)
 			return {
-				allRoutes: model.allRoutes,
 				// The way out of a route or a run chosen, back to what its place opens on.
 				controls: {
 					actions:
@@ -140,7 +138,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 					)
 				),
 				selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
-				showAllRoutes: p.part((el, event: string) => el.on(event, Message.AllRoutes())),
 				showAllSteps: p.part((el, event: string) => el.on(event, Message.AllSteps())),
 				signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
 				// The bar of the iPhone's chart under a sliding finger, by its place on it, below zero once the finger lifts.
@@ -169,7 +166,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 		subscriptions: $ => subscriptionsOf($.model, options),
 		update: {
 			Account: ($, message) => $.evolve({account: message.result, savedSignOut: message.savedSignOut}),
-			AllRoutes: $ => $.evolve({allRoutes: true}),
 			AllSteps: $ => $.evolve({allSteps: true}),
 			Back: $ =>
 				navigate(
@@ -223,7 +219,6 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 							overview: AsyncResult.initial(),
 							trends: Option.none()
 						}),
-						allRoutes: $.model.allRoutes && Equal.equals($.model.route.search.app, message.route.search.app),
 						allSteps: $.model.allSteps && Equal.equals(before, shown),
 						route: message.route,
 						// The run read stays while the page still shows it: its read does not start again.
