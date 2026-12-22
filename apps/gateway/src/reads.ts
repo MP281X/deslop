@@ -1,4 +1,17 @@
-import {Array, Cause, Context, Effect, Function, Layer, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Schema,
+	Semaphore,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -13,7 +26,6 @@ import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import type {SessionId} from '@deslop/runtime/shared/auth'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {SignedAccount, Account, AdmitParams, ListedPerson, ListedSession, Role} from '@deslop/runtime/shared/identity'
-import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
@@ -203,9 +215,9 @@ export class GatewayReads extends Context.Service<GatewayReads, Effect.Success<R
 export type GatewayWriteFailure = typeof GatewayWriteFailure.Type
 export const GatewayWriteFailure = Schema.Union([AuthError, WriteError, Schema.declare(Cause.isNoSuchElementError)])
 
-// A revoke gets a minute, then says it could not be confirmed.
+// A revoke or its Undo that takes longer says it could not be confirmed: well within the time the server keeps what was revoked, so an Undo that waited for its revoke still finds it.
 const confirmed = Effect.timeoutOrElse({
-	duration: '1 minute',
+	duration: '15 seconds',
 	orElse: () =>
 		WriteError.make({
 			cause: 'timeout',
@@ -243,7 +255,7 @@ export class RevokeFailure extends Schema.Class<RevokeFailure, {readonly brand: 
 	'Gateway/RevokeFailure'
 )({kind: DeleteFailure, text: Schema.String}) {}
 
-// Takes a key or a browser session away at once, or with `undo` brings it back, and answers with what went wrong, if anything. An Undo waits for its revoke to end: sent together, the server may run it first, such as while it asks who the caller is.
+// Takes a key or a browser session away at once, or with `undo` brings it back, and answers with what went wrong, if anything. They go one at a time, in the order asked: sent together, the server may run an Undo before its revoke, such as while it asks who the caller is.
 export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
 	args: {own: Schema.Boolean, row: Revocable, undo: Schema.Boolean},
 	success: Schema.Option(RevokeFailure)
@@ -251,7 +263,7 @@ export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* GatewayReads
-			const inTurn = yield* keyedLock<Revocable['id']>()
+			const turns = yield* Semaphore.make(1)
 			return request =>
 				pipe(
 					Revocable.match(request.row, {
@@ -263,7 +275,7 @@ export class Revoke extends Command.Service<Revoke>()('Gateway/Revoke', {
 						}
 					}),
 					confirmed,
-					sent => inTurn(request.row.id, sent),
+					Semaphore.withPermit(turns),
 					Effect.match({
 						onFailure: error =>
 							Option.some(
