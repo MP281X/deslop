@@ -494,7 +494,7 @@ private struct SidebarRail: View {
 
   var body: some View {
     Group {
-      if scrolls { scroller } else { list.gesture(slide).padding(across ? .horizontal : .vertical, Self.margin) }
+      if scrolls { scroller } else { list.highPriorityGesture(slide).padding(across ? .horizontal : .vertical, Self.margin) }
     }
     // Turned or folded, a list that scrolls starts again at the item on show.
     .id(scrolls ? "\(window) \(room)" : window)
@@ -528,7 +528,7 @@ private struct SidebarRail: View {
     .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
   }
 
-  // Where they all fit nothing scrolls, so the thumb slides as soon as it moves.
+  // Where they all fit nothing scrolls, so the thumb slides as soon as it moves, before an item takes it for a tap: a tap may lift further off than the next item.
   private var slide: some Gesture {
     DragGesture(minimumDistance: 6).updating($sliding) { _, on, _ in on = true }.onChanged { moved($0.location) }
       // A fast thumb lifts further along than it was last seen.
