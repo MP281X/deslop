@@ -286,11 +286,17 @@ private struct QueuedUpload: @unchecked Sendable {
   func undo() async throws {
     let manager = FileManager.default
     let outcome = ShareAnswer.file(for: body)
-    // Gone once the app has sent it and let it go.
-    let queued = manager.fileExists(atPath: body.path)
-    try? manager.removeItem(at: body)
-    // Its file would be sent again, so it is not taken back while that stands.
-    if manager.fileExists(atPath: body.path) { throw UndoFailed() }
+    // One of the two removes it: here, or the app once Stash took it. Where it is removed here, the app leaves its answer.
+    let queued: Bool
+    do {
+      try manager.removeItem(at: body)
+      queued = true
+    } catch CocoaError.fileNoSuchFile {
+      queued = false
+    } catch {
+      // Its file would be sent again, so it is not taken back while that stands.
+      throw UndoFailed()
+    }
     task.cancel()
     // How much was sent is known only once the upload has ended.
     for _ in 0..<40 where task.state != .completed { try? await Task.sleep(for: .milliseconds(50)) }

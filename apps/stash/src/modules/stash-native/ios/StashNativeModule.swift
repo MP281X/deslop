@@ -131,8 +131,11 @@ private actor PendingShares {
     var refused: [[String: String]] = []
     for body in bodies {
       guard let route = Self.route(for: body) else {
-        // A background upload that answers after its resend did records an answer for a body already let go.
-        if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent) {
+        // An answer whose body was already let go, by a resend or an Undo, which reads it within seconds.
+        let written = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
+        if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent),
+          now.timeIntervalSince(written) > Self.backgroundGrace
+        {
           try? manager.removeItem(at: body)
         }
         continue
@@ -168,11 +171,11 @@ private actor PendingShares {
   private static func send(_ body: URL, route: (path: String, type: String), store: ShareStore) async throws
     -> ShareAnswer
   {
-    ShareAnswer.resending.record(for: body)
+    try ShareAnswer.resending.record(for: body)
     let (data, response) = try await StashServer.foreground.upload(
       for: store.request(route.path, type: route.type), fromFile: body)
     let answer = ShareAnswer(data: data, response: response)
-    answer.record(for: body)
+    try? answer.record(for: body)
     return answer
   }
 
@@ -193,8 +196,9 @@ private actor PendingShares {
     } catch CocoaError.fileNoSuchFile {}
   }
 
+  // An Undo that removed the body first still has the answer to read.
   private static func remove(_ body: URL) {
-    try? FileManager.default.removeItem(at: body)
+    guard (try? FileManager.default.removeItem(at: body)) != nil else { return }
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
   }
 

@@ -161,8 +161,8 @@ struct ShareAnswer: Codable {
     self.status = status
   }
 
-  func record(for body: URL) {
-    if let encoded = try? JSONEncoder().encode(self) { try? encoded.write(to: Self.file(for: body), options: .atomic) }
+  func record(for body: URL) throws {
+    try JSONEncoder().encode(self).write(to: Self.file(for: body), options: .atomic)
   }
 
   static func file(for body: URL) -> URL {
@@ -201,7 +201,7 @@ final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @un
     guard FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path) else { return }
     // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
     let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    ShareAnswer(data: data, response: response).record(for: folder.appendingPathComponent(name))
+    try? ShareAnswer(data: data, response: response).record(for: folder.appendingPathComponent(name))
   }
 
   func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

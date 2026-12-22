@@ -78,8 +78,7 @@ final class SharedPost {
       try await undo()
       phase = .undone(kept: nil)
     } catch {
-      // Stash still has it, so the app that shared hears of a success, and the card stays to say so even when it was asked to close.
-      undone = false
+      // Stash may still have it: the card stays to say so even when it was asked to close.
       leaving = nil
       phase = .failed(error.localizedDescription, again: false)
     }
