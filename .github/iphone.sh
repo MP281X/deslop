@@ -13,9 +13,10 @@ prepare_iphone() {
   scheme=$(basename "$workspace" .xcworkspace)
   # Xcode keys each compilation by its inputs' content and its compiler, with the app's folders mapped out of the key,
   # so every app and later run on this Xcode shares the store. A changed input misses.
+  # The whole checkout is mapped too: replaying a Swift warning crashes Xcode when one batch mixes mapped and unmapped files, such as ios and src/modules.
   cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/native-cache/cas" COMPILATION_CACHE_LIMIT_SIZE=4G
     CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES
-    COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
+    "SWIFT_OTHER_PREFIX_MAPPINGS=$DESLOP_ROOT=/^repo" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
   reuse_jsi_slice
 }
 
@@ -160,12 +161,25 @@ pack_native_cache() {
   echo "name=$(native_cache_name "$1")" >> "$GITHUB_OUTPUT"
 }
 
+# After prepare_iphone: xcodebuild with the compile cache. A stored compilation that crashes Xcode does so on every read,
+# so that crash alone builds once more, without the cache. A compile error fails at once.
+xcodebuild_cached() {
+  local log=$RUNNER_TEMP/xcodebuild.log status=0
+  xcodebuild "$@" "${cache[@]}" 2>&1 | tee "$log" || status=$?
+  if ((status != 0)) && grep -q 'The Xcode build system has crashed' "$log"; then
+    echo "::warning::Xcode crashed building $scheme; building it again without the native cache"
+    status=0
+    xcodebuild "$@" || status=$?
+  fi
+  return "$status"
+}
+
 # From an app's folder after prepare_iphone: the Simulator app as the Mac builds it in full. Its definition is part of each app's native key.
 # Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
 build_simulator_app() {
   TIMEFORMAT='Xcode Simulator build: %3Rs'
-  time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$1" ARCHS=arm64 CODE_SIGN_IDENTITY=- "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" "${cache[@]}" build
+  time xcodebuild_cached build -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath "$1" ARCHS=arm64 CODE_SIGN_IDENTITY=- "DEVELOPMENT_TEAM=$APPLE_TEAM_ID"
   products="$1/Build/Products/Release-iphonesimulator"
 }
 
@@ -176,9 +190,9 @@ archive_iphone() {
   plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
   plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
   TIMEFORMAT='Xcode archive: %3Rs'
-  time xcodebuild -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
+  time xcodebuild_cached archive -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
     -archivePath "$1" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
-    "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER" "${cache[@]}" archive
+    "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER"
   keep_jsi_slice
 }
 
