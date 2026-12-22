@@ -54,11 +54,10 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 	function grid(rows: readonly RowOptions[], options: {readonly leads: boolean}) {
 		return rowList<never>({
 			accent: APP_TINTS.opm[theme.scheme],
-			key: 'chapters',
+			// A list of its own for each series starts at its own top, however far down the other was.
+			key: screen.section,
 			lost: screen.row.coverLost,
 			open: screen.row.open,
-			// Each series starts at its own top.
-			place: screen.section,
 			sections: [{id: 'chapters', rows, tiles: {...TILES, leads: options.leads}, title: screen.staleLine}],
 			theme
 		})
