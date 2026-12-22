@@ -26,7 +26,7 @@ export function layerOtlp(
 			}
 			return Otlp.layerJson({
 				baseUrl: url,
-				metricsExportInterval: Duration.seconds(30),
+				metricsExportInterval: Duration.minutes(5),
 				metricsTemporality: 'delta',
 				resource
 			})

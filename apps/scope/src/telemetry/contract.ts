@@ -109,6 +109,8 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	duration: Schema.DurationFromMillis,
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
+	// Whether it was kept when it turned a day old; until then it may still be dropped as routine.
+	judged: Model.BooleanSqlite,
 	label: Model.FieldOption(Schema.String),
 	name: Schema.String,
 	receivedAt: Schema.DateTimeUtcFromMillis,

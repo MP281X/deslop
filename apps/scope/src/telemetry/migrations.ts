@@ -305,5 +305,11 @@ export const migrations = {
 			UPDATE metrics SET attributes = labels.value FROM json_each(${keys}) AS labels
 			WHERE metrics.id = labels.key AND metrics.attributes <> labels.value
 		`
+	}),
+	// Each trace is judged once, a day after it arrived: a routine success goes, the rest stay their thirty days. What is stored already is judged in the same small batches.
+	'0017_judged_traces': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE traces ADD COLUMN judged INTEGER NOT NULL DEFAULT 0`
+		yield* sql`CREATE INDEX traces_unjudged ON traces (receivedAt, id) WHERE NOT judged`
 	})
 }

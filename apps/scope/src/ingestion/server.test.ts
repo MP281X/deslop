@@ -21,7 +21,7 @@ import {
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the disk guard fires only past 4 GiB, so the eviction test drives the store's batch directly.
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {type Attribute, LogsRequest, MetricsRequest, TracesRequest} from './contract.ts'
@@ -39,6 +39,7 @@ import {Telemetry} from '#telemetry/server.ts'
 const RECEIVED_NS = 3_600_000_000_000n
 const FAST_NS = 86_400_000_000_000n
 const MINUTE_NS = 60_000_000_000n
+const OWN_ID = '0000000000000001'
 
 const TRACES = Schema.decodeSync(TracesRequest)({
 	resourceSpans: [
@@ -48,7 +49,11 @@ const TRACES = Schema.decodeSync(TracesRequest)({
 				{
 					spans: [
 						{
-							attributes: [{key: 'db.query.text', value: {stringValue: 'SELECT 42'}}],
+							// A request's, which stays its thirty days.
+							attributes: [
+								{key: 'db.query.text', value: {stringValue: 'SELECT 42'}},
+								{key: 'rpc.method', value: {stringValue: 'notes.capture'}}
+							],
 							endTimeUnixNano: '10000000',
 							name: 'Notes.capture',
 							spanId: '1111111111111111',
@@ -334,6 +339,7 @@ it.layer(layer)(test =>
 			const telemetry = yield* Telemetry
 			const id = TraceId.make('fffffffffffffffffffffffffffffffa')
 			const span = {
+				attributes: [{key: 'rpc.method', value: {stringValue: 'sessions.list'}}],
 				endTimeUnixNano: '10000000',
 				name: 'guess',
 				spanId: '1111111111111111',
@@ -640,6 +646,78 @@ const metricLayer = Ingestion.layer.pipe(
 	Layer.provideMerge(Telemetry.layer),
 	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 	Layer.provide(NodeCrypto.layer)
+)
+
+// A span in the trace of this number, its first one unless it names its own id.
+function spanIn(trace: number, fields: object) {
+	return {
+		endTimeUnixNano: '1000000',
+		spanId: OWN_ID,
+		startTimeUnixNano: '0',
+		traceId: String.padStart(`${trace}`, 32, 'c'),
+		...fields
+	}
+}
+
+function attribute(key: string, value: string) {
+	return {key, value: {stringValue: value}}
+}
+
+it.layer(metricLayer)(test =>
+	test.effect(
+		'drops a successful pass or handshake after a day and keeps failures, requests and what they started',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			const mcp = {attributes: [attribute('http.request.method', 'POST'), attribute('http.route', '/mcp')]}
+			const called = {parentSpanId: OWN_ID, spanId: '0000000000000002'}
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/stash-server', [
+					spanIn(1, {name: 'Push.round'}),
+					spanIn(2, {name: 'Push.failed', status: {code: 2}}),
+					spanIn(3, {
+						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/runtime')],
+						name: 'GET /api/runtime'
+					}),
+					spanIn(4, {
+						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/notes')],
+						name: 'GET /api/notes'
+					}),
+					spanIn(5, {attributes: [attribute('rpc.method', 'notes.capture')], name: 'notes.capture'}),
+					spanIn(6, {links: [{spanId: OWN_ID, traceId: String.padStart('5', 32, 'c')}], name: 'Notes.organize'}),
+					spanIn(7, {...mcp, name: 'POST /mcp'}),
+					spanIn(7, {...called, attributes: [attribute('mcp.method.name', 'tools/list')], name: 'tools/list'}),
+					spanIn(8, {...mcp, name: 'POST /mcp'}),
+					spanIn(8, {...called, attributes: [attribute('mcp.method.name', 'tools/call')], name: 'tools/call'}),
+					// Its parent has not arrived, so nothing says it is a pass.
+					spanIn(9, {name: 'Notes.read', parentSpanId: '9999999999999999'})
+				]),
+				'identified'
+			)
+			const left = Effect.map(
+				SqlSchema.findAll({
+					Request: Schema.Void,
+					Result: Schema.Struct({name: Schema.String, spans: Schema.Int}),
+					execute: () =>
+						sql`SELECT name, (SELECT count(*) FROM spans WHERE trace = traces.id) AS spans FROM traces ORDER BY id`
+				})(),
+				Array.map(row => [row.name, row.spans])
+			)
+			yield* TestClock.adjust('23 hours')
+			assert.lengthOf(yield* left, 9)
+			yield* TestClock.adjust('2 hours')
+			assert.deepStrictEqual(yield* left, [
+				['Push.failed', 1],
+				['GET /api/notes', 1],
+				['notes.capture', 1],
+				['Notes.organize', 1],
+				['POST /mcp', 2],
+				['Notes.read', 1]
+			])
+			yield* TestClock.adjust('29 days')
+			assert.deepStrictEqual(yield* left, [])
+		})
+	)
 )
 
 function gaugeExport(name: string, unit: string, value: number, attributes: readonly Attribute[] = []) {

@@ -48,7 +48,8 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 		Stream.switchMap(now => Stream.concat(Stream.make(now), Stream.unfold(now, passing))),
 		// What failed is tried again.
 		Stream.merge(Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now)),
-		Stream.runForEach(sweep),
+		// The app's start runs it for good: each pass is a trace of its own.
+		Stream.runForEach(passed => Effect.withSpan(sweep(passed), 'Deletions.pass', {attributes: {table}, root: true})),
 		// A database busy for a moment must not end the sweep until the next restart.
 		Effect.catch(error =>
 			Effect.andThen(

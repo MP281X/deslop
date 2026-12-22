@@ -35,6 +35,8 @@ import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest metrics, then the oldest traces, go first.
 const RETAINED_BYTES = 4 * 1024 ** 3
+// Between two batches of a clean-up, which leaves most of the time to everyone else.
+const PAUSE = Duration.millis(20)
 
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
@@ -78,22 +80,24 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			if (metrics) yield* Reactivity.invalidate(['metrics'])
 			return change.changed || metrics
 		}, sql.withTransaction)
-		// Thirty days of telemetry cover the longest time frame. Each expiry batch gives the writer back to exporters.
-		const prune = pipe(
-			Effect.gen(function* () {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, Duration.days(30))
-				while (yield* pruneBatch(cutoff)) yield* Effect.yieldNow
-				yield* sql.withTransaction(boundSize)
-			}),
+		// Successful passes and handshakes are most of what arrives and tell nothing once their day is over.
+		const dropBatch = Effect.fnUntraced(function* (cutoff: DateTime.Utc) {
+			const change = yield* store.dropRoutine(cutoff)
+			yield* publish(change)
+			return change.judged > 0
+		}, sql.withTransaction)
+		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
+		yield* Effect.gen(function* () {
+			const now = yield* DateTime.now
+			while (yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) yield* Effect.sleep(PAUSE)
+			while (yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1)))) yield* Effect.sleep(PAUSE)
+			yield* sql.withTransaction(boundSize)
+		}).pipe(
 			asTelemetryError,
 			withReactivity,
-			Effect.withSpan('Ingestion.prune')
-		)
-
-		yield* prune
-		yield* prune.pipe(
+			Effect.withSpan('Ingestion.prune'),
 			Effect.ignore({log: 'Error', message: 'Expired telemetry could not be deleted'}),
-			Effect.schedule(Schedule.spaced(Duration.hours(1))),
+			Effect.repeat(Schedule.fixed(Duration.hours(1))),
 			Effect.forkScoped
 		)
 

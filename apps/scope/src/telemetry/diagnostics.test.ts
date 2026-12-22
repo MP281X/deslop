@@ -26,6 +26,7 @@ const LINKED = TraceId.make('10000000000000000000000000000002')
 const SPAN = SpanId.make('1000000000000001')
 
 const records = {
+	attributes: [{key: 'rpc.method', value: {stringValue: 'notes.capture'}}],
 	endTimeUnixNano: '2000000',
 	links: [{spanId: SPAN, traceId: LINKED}],
 	name: 'root',

@@ -4,11 +4,14 @@ import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {SERVICE_NAMES} from '@deslop/components/apps'
+import {IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
+import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 
 import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'
 
 import {
+	LOG_LEVELS,
 	Log,
 	Span,
 	SpanLink,
@@ -21,7 +24,27 @@ import {
 	Trace,
 	TraceId
 } from '#telemetry/contract.ts'
+import {effectiveRuntime} from '#telemetry/senders.ts'
 
+// What an MCP client asks before it uses a tool. A method not listed here counts as a request.
+const MCP_LISTINGS = [
+	'initialize',
+	'notifications/cancelled',
+	'notifications/initialized',
+	'ping',
+	'prompts/list',
+	'resources/list',
+	'resources/templates/list',
+	'server/discover',
+	'subscriptions/listen',
+	'tools/list'
+]
+
+// How many spans one batch deletes, so it gives the database back within a few milliseconds.
+export const REMOVED_SPANS = 512
+
+// The requests one app sends another by itself: which release answers, and who a caller is.
+const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`]
 export type TraceChange = typeof TraceChange.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const TraceChange = Schema.Struct({trace: Schema.Int})
@@ -34,6 +57,12 @@ export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
 
 function decodeChanges(rows: unknown) {
 	return Schema.decodeUnknownEffect(Schema.Array(TraceChange))(rows)
+}
+
+function decodeSpans(rows: unknown) {
+	return Schema.decodeUnknownEffect(
+		Schema.Array(Schema.Struct({resource: Schema.Int, statement: Schema.OptionFromNullOr(Schema.Int)}))
+	)(rows)
 }
 
 function decodeEndpoints(rows: unknown) {
@@ -320,11 +349,24 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM metrics WHERE resource = resources.id)`
 	})
-	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
-		const rows = yield* findVictims(cutoff)
+	// A sender or statement stays while a row left names it.
+	const deleteOrphans = Effect.fnUntraced(function* (rows: Effect.Success<ReturnType<typeof decodeSpans>>) {
+		yield* deleteOrphanResources(Array.dedupe(Array.map(rows, Struct.get('resource'))))
+		yield* sql`DELETE FROM statements
+			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.dedupe(Array.getSomes(Array.map(rows, Struct.get('statement')))))}))
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
+	})
+	// Deletes these traces with all they hold. One can hold a hundred thousand spans, so a batch lets go of a bounded number: while more are left, the traces and their roots stay for the next one.
+	const removeTraces = Effect.fnUntraced(function* (rows: readonly TraceChange[]) {
 		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
 		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
-
+		const some = yield* decodeSpans(
+			yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE id IN (
+				SELECT spans.id FROM traces CROSS JOIN spans ON spans.trace = traces.id
+				WHERE traces.id IN ${victims} AND spans.span IS NOT traces.root LIMIT ${REMOVED_SPANS}
+			) RETURNING resource, statement`
+		)
+		yield* deleteOrphans(some)
 		const keys = yield* changesOf(
 			rows,
 			yield* decodeEndpoints(
@@ -336,29 +378,59 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		`
 			)
 		)
-		const candidates = yield* Schema.decodeUnknownEffect(
-			Schema.Array(Schema.Struct({id: Schema.Int, statement: Schema.BooleanFromBit}))
-		)(
+		if (some.length === REMOVED_SPANS) return keys
+		const rest = yield* decodeSpans(
 			yield* sql`
-			SELECT resource AS id, 0 AS statement FROM traces WHERE id IN ${victims}
-			UNION SELECT resource, 0 FROM spans WHERE trace IN ${victims}
-			UNION SELECT resource, 0 FROM logs WHERE trace IN ${victims}
-			UNION SELECT statement, 1 FROM spans WHERE trace IN ${victims} AND statement IS NOT NULL
+			SELECT resource, NULL AS statement FROM traces WHERE id IN ${victims}
+			UNION SELECT resource, statement FROM spans WHERE trace IN ${victims}
+			UNION SELECT resource, NULL FROM logs WHERE trace IN ${victims}
 		`
 		)
 		yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
 		yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims}`
 		yield* sql`DELETE FROM ${sql(StoredSpan.table)} WHERE trace IN ${victims}`
 		yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
-		const [resources, statements] = Array.partition(
-			candidates,
-			Filter.fromPredicate(row => !row.statement)
-		)
-		yield* deleteOrphanResources(Array.map(resources, Struct.get('id')))
-		yield* sql`DELETE FROM statements
-			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(statements, Struct.get('id')))}))
-			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
+		yield* deleteOrphans(rest)
 		return keys
+	})
+	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
+		return yield* removeTraces(yield* findVictims(cutoff))
+	})
+	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, whole, passed and without a warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came.
+	const findUnjudged = SqlSchema.findAll({
+		Request: Trace.fields.receivedAt,
+		Result: Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit}),
+		execute: cutoff => sql`
+			SELECT traces.id AS trace, coalesce(
+				traces.broken IS NULL AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
+				AND CASE
+					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN 1
+					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN NOT EXISTS (
+						SELECT 1 FROM spans WHERE trace = traces.id AND attributes ->> '$."mcp.method.name"' NOT IN ${sql.in(MCP_LISTINGS)}
+					)
+					ELSE traces.rooted AND root.attributes ->> '$."http.request.method"' IS NULL
+						AND root.attributes ->> '$."rpc.method"' IS NULL
+						AND NOT EXISTS (SELECT 1 FROM span_links WHERE trace = traces.id)
+				END
+				AND NOT EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND status != 0)
+				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn}), 0) AS routine
+			FROM (
+				SELECT * FROM traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff} ORDER BY receivedAt, id LIMIT 128
+			) AS traces
+			JOIN resources ON resources.id = traces.resource
+			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root`
+	})
+	// Drops the routine ones among the next traces to judge and marks the others kept; none once all that arrived before `cutoff` are judged.
+	const dropRoutine = Effect.fnUntraced(function* (cutoff: Trace['receivedAt']) {
+		const [routine, kept] = Array.partition(
+			yield* findUnjudged(cutoff),
+			Filter.fromPredicate(row => row.routine)
+		)
+		if (Array.isReadonlyArrayNonEmpty(kept)) {
+			yield* sql`UPDATE traces SET judged = 1
+				WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(kept, Struct.get('trace')))}))`
+		}
+		return {...(yield* removeTraces(routine)), judged: kept.length + routine.length}
 	})
 	const retainedSize = SqlSchema.findOne({
 		Request: Schema.Void,
@@ -373,6 +445,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 
 	return {
 		deleteTraces,
+		dropRoutine,
 		listRuns: serviceRuns(sql),
 		retainedSize,
 		saveExport,
