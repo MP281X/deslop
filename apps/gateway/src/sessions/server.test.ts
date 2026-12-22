@@ -14,7 +14,6 @@ import {
 	Option,
 	Predicate,
 	Queue,
-	Result,
 	Stream,
 	Struct,
 	pipe
@@ -29,7 +28,7 @@ import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import type {AccessChange, SessionId} from '@deslop/runtime/shared/auth'
 
 import type {ListedSession} from './contract.ts'
-import {Sessions, whileOpen} from './server.ts'
+import {Sessions} from './server.ts'
 
 import {RevokeId} from '#revokes/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
@@ -254,51 +253,6 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('30 seconds')
 			yield* Effect.flip(sessions.restore(second))
 			assert.isFalse(yield* live)
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'a page still open stops the moment its own session ends, however it ends, and no other does',
-		Effect.fnUntraced(function* () {
-			const sessions = yield* Sessions
-			const [revoked, signedOut, kept] = yield* Effect.all(
-				[sessions.create(browser('Firefox')), sessions.create(browser('Safari')), sessions.create(browser('Chrome'))],
-				{concurrency: 1}
-			)
-			const started = yield* Queue.unbounded<string>()
-			const stopped = yield* Queue.unbounded<string>()
-			for (const secret of [revoked, signedOut, kept, 'opens nothing']) {
-				yield* whileOpen(sessions.open(secret), pipe(started, Queue.offer(secret), Effect.andThen(Effect.never))).pipe(
-					Effect.catchTag('AuthError', () => Queue.offer(stopped, secret)),
-					Effect.forkScoped
-				)
-			}
-			assert.strictEqual((yield* Queue.takeN(started, 4)).length, 4)
-			const row = yield* Effect.flatMap(sessions.current(revoked, 'use'), Effect.fromOption)
-			yield* sessions.revoke({id: row.id, revoke: RevokeId.make('one')})
-			assert.strictEqual(yield* Queue.take(stopped), revoked)
-			yield* sessions.forget(signedOut)
-			assert.strictEqual(yield* Queue.take(stopped), signedOut)
-			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
-			assert.strictEqual(yield* Queue.size(stopped), 0)
-			yield* sessions.remove((yield* Effect.flatMap(sessions.current(kept, 'use'), Effect.fromOption)).id)
-			assert.strictEqual(yield* Queue.take(stopped), kept)
-			// What opened no session to begin with goes on.
-			assert.strictEqual(yield* Queue.size(stopped), 0)
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'a session that ends while its page is still being let in stops it too',
-		Effect.fnUntraced(function* () {
-			const sessions = yield* Sessions
-			const secret = yield* sessions.create(browser('Firefox'))
-			const asked = Effect.andThen(sessions.forget(secret), Effect.never)
-			assert.isTrue(Result.isFailure(yield* Effect.result(whileOpen(sessions.open(secret), asked))))
 		})
 	)
 )

@@ -11,7 +11,7 @@ import {Button, SegmentButton, Segmented} from '@deslop/components/web/controls'
 import {Empty, UndoToast} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
-import {Cell, Meta, Table, TableGroup, TableRow} from '@deslop/components/web/table'
+import {Cell, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 
 import {BROWSERS} from './screen.ts'
 import type {GatewayScreen} from './screen.ts'
@@ -21,6 +21,7 @@ import {SpendRange} from '#usage/contract.ts'
 import {spendBars, spendFlow, spendLead} from '#usage/web.ts'
 
 const BROWSER = {label: 'Browser', width: 'minmax(0, 1fr)'}
+const ACTIVE = {end: true, label: 'Active', optional: true, width: 'max-content'}
 const SIGNED_OUT = {end: true, label: SIGN_OUT.label, width: 'max-content'}
 
 // The shared drawing the shell's problem is made of.
@@ -58,15 +59,14 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 						Array.isReadonlyArrayEmpty(screen.browsers)
 							? Empty(h, {title: noneYetOf('browsers')})
 							: Table(h, {
-									columns: [BROWSER, SIGNED_OUT],
+									columns: [BROWSER, ACTIVE, SIGNED_OUT],
 									groups: [
 										TableGroup(h, {
 											key: 'browsers',
 											rows: Array.map(screen.browsers, browser =>
 												TableRow(h, {key: browser.id, lines: 1}).children(
-													Cell(h, BROWSER, {name: true})
-														.attr('aria-label', browser.label)
-														.children(browser.title, Meta(h, browser.value)),
+													Cell(h, BROWSER, {name: true}).attr('aria-label', browser.label).children(browser.title),
+													Cell(h, ACTIVE).children(browser.value),
 													Cell(h, SIGNED_OUT).children(
 														...Array.map(Option.toArray(browser.signOut), act =>
 															screen

@@ -2,10 +2,8 @@ import {
 	Array,
 	Context,
 	DateTime,
-	Deferred,
 	Duration,
 	Effect,
-	Function,
 	Layer,
 	Metric,
 	Option,
@@ -13,8 +11,7 @@ import {
 	Schedule,
 	Schema,
 	Stream,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
@@ -59,28 +56,6 @@ const readable = Effect.fnUntraced(function* (rows: readonly unknown[]) {
 	return read
 })
 
-// Runs what a browser asked for no longer than its session: the moment that ends, so does this, and the browser has to be let in anew. A secret that opens no session holds nothing back.
-export function whileOpen<A, E, R>(open: Stream.Stream<boolean, AuthError>, asked: Effect.Effect<A, E, R>) {
-	return Effect.flatMap(Deferred.make<void>(), followed =>
-		pipe(
-			// Followed before the caller is checked, so an end between the two is seen as well.
-			Deferred.await(followed),
-			Effect.andThen(asked),
-			Effect.raceFirst(
-				open.pipe(
-					Stream.tap(() => Deferred.succeed(followed, undefined)),
-					Stream.dropWhile(live => !live),
-					Stream.takeWhile(Function.identity),
-					Stream.runDrain,
-					Effect.andThen(
-						AuthError.make({message: 'The session ended; connect again', reason: AuthReason.cases.Unavailable.make({})})
-					)
-				)
-			)
-		)
-	)
-}
-
 // The browsers signed in at Gateway. Every read and write but `current` touches the owner's sessions alone.
 export class Sessions extends Context.Service<
 	Sessions,
@@ -99,9 +74,9 @@ export class Sessions extends Context.Service<
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
+		// The same changes, for the pages Gateway itself has open.
+		readonly ended: Stream.Stream<AccessChange>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
-		// Whether this secret opens a session: now, and again after any session changes.
-		readonly open: (secret: string) => Stream.Stream<boolean, AuthError>
 		// Ends a session for good, with no Undo.
 		readonly remove: (id: string) => Effect.Effect<void, AuthError>
 		// Undoes the revoke it names, only while nothing else has ended the session.
@@ -243,6 +218,7 @@ export class Sessions extends Context.Service<
 						}
 						return found
 					}, asAuthError('Cannot read the session')),
+					ended: Stream.fromPubSub(told),
 					forget: Effect.fn('Sessions.forget')(
 						function* (secret) {
 							const id = yield* hash(secret)
@@ -255,20 +231,6 @@ export class Sessions extends Context.Service<
 						sql.withTransaction,
 						asAuthError('Cannot sign out; no changes committed')
 					),
-					open: secret =>
-						Stream.unwrap(
-							Effect.map(hash(secret), id =>
-								sql.reactive(
-									['sessions'],
-									Effect.gen(function* () {
-										const since = cutoff(yield* DateTime.now)
-										return Array.isReadonlyArrayNonEmpty(
-											yield* sql`SELECT id FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
-										)
-									}).pipe(asAuthError('Cannot read the session'))
-								)
-							).pipe(asAuthError('Cannot read the session'))
-						),
 					remove: Effect.fn('Sessions.remove')(
 						function* (id) {
 							const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`

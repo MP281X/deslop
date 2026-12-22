@@ -1,15 +1,17 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Context, Effect, Layer, Option, Redacted, Schema, pipe} from 'effect'
+import {Effect, Layer, Schema, Stream} from 'effect'
 
 import {McpServer} from 'effect/ai'
+import {Digest} from 'effect/crypto'
 import {FetchHttpClient, HttpServerResponse} from 'effect/http'
-import {RpcSchema} from 'effect/rpc'
+import type {Headers} from 'effect/http'
 
-import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
+import {Auth} from '@deslop/runtime/server/auth'
+import {makeChanges} from '@deslop/runtime/server/changes'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {RpcContracts} from '#contracts'
 
@@ -22,7 +24,7 @@ import {AllowedAccount, GitHub} from '#github/server.ts'
 import {identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
 import {sessionsHandlers, sessionsHttp} from '#sessions/handlers.ts'
-import {Sessions, whileOpen} from '#sessions/server.ts'
+import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
@@ -40,26 +42,16 @@ const layerIdentity = SignIns.layer.pipe(
 runApp({
 	auth: Effect.gen(function* () {
 		const identity = yield* Identity
-		const sessions = yield* Sessions
-		const context = Auth.makeContext((headers, purpose) =>
-			Effect.withSpan(identity.caller(headers, purpose), 'Identity.account')
+		// What the apps hear over their connection, Gateway's own pages hear here.
+		const changes = makeChanges(yield* Digest.Digest)
+		yield* (yield* Sessions).ended.pipe(
+			Stream.runForEach(change => Effect.sync(() => changes.heard(change))),
+			Effect.forkScoped({startImmediately: true})
 		)
-		const member = Context.get(context, RpcMember)
-		// The shared check looks at an open subscription every five minutes; Gateway knows at once that its session ended.
-		return Context.add(
-			context,
-			RpcMember,
-			RpcMember.of((effect, request) =>
-				pipe(
-					identifyRequestOf(request.headers, 'verify').session,
-					Option.filter(() => RpcSchema.isStreamSchema(request.rpc.successSchema)),
-					Option.match({
-						onNone: () => member(effect, request),
-						onSome: secret => whileOpen(sessions.open(Redacted.value(secret)), member(effect, request))
-					})
-				)
-			)
-		)
+		function identify(headers: Headers.Headers, purpose: IdentifyPurpose) {
+			return Effect.withSpan(identity.caller(headers, purpose), 'Identity.account')
+		}
+		return Auth.makeContext(identify, identify, changes)
 	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
 	// Nothing here can be pressed through a framing site.
