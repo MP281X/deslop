@@ -2,15 +2,7 @@ import {Array, Duration, Function, Number, Option, Order, Predicate, Record, Str
 
 import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
-import {
-	CompactLog,
-	McpServerName,
-	McpToolName,
-	OperationCursor,
-	OperationRow,
-	OperationsAnswer,
-	TraceRow
-} from './contract.ts'
+import {CompactLog, OperationCursor, OperationRow, OperationsAnswer, TraceRow} from './contract.ts'
 import type {FoundTrace, ListOperationsParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
@@ -60,7 +52,6 @@ export function phrase(text: string) {
 
 export function traceRow(row: FoundTrace) {
 	const side = sideOf(row.service, row.runtime)
-	const relay = Option.flatMap(row.relay, attributes => attributesFlat(attributes, 'Gateway.call'))
 	const error = Option.map(failureMessage(row), diagnosticText)
 	return TraceRow.make({
 		app: appName(row.service),
@@ -72,20 +63,8 @@ export function traceRow(row: FoundTrace) {
 		id: row.id,
 		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
 		operation: diagnosticText(row.name),
-		server: pipe(
-			relay,
-			Option.flatMap(Record.get('mcp.server')),
-			Option.filter(Predicate.isString),
-			Option.map(name => McpServerName.make(name))
-		),
 		side,
-		spans: row.spans,
-		tool: pipe(
-			relay,
-			Option.flatMap(Record.get('mcp.tool')),
-			Option.filter(Predicate.isString),
-			Option.map(name => McpToolName.make(name))
-		)
+		spans: row.spans
 	})
 }
 

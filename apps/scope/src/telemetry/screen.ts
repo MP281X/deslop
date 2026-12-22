@@ -36,8 +36,6 @@ const HTTP_ATTRIBUTES = [
 
 export type DiagnosticResult = typeof DiagnosticResult.Type
 export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
-export type LogScope = typeof LogScope.Type
-export const LogScope = Schema.Literals(['span', 'trace'])
 
 // A log line as every surface draws it, with its level and the second it was written.
 export type LogEntry = typeof LogEntry.Type
@@ -71,21 +69,9 @@ export const DiagnosticState = Schema.Struct({
 	value: Schema.OptionFromOptionalKey(Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult}))
 })
 
-export type DiagnosticStates = typeof DiagnosticStates.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
-export const DiagnosticStates = Schema.Struct({
-	span: Schema.OptionFromOptionalKey(DiagnosticState),
-	trace: Schema.OptionFromOptionalKey(DiagnosticState)
-})
-
 export type DiagnosticUpdate = typeof DiagnosticUpdate.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- The fields of the Diagnostic message, which Effect UI builds as its own tagged record.
-export const DiagnosticUpdate = Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult, scope: LogScope})
-
-export type DiagnosticSelection = {
-	span: Option.Option<ReturnType<typeof diagnosticOf>>
-	trace: Option.Option<ReturnType<typeof diagnosticOf>>
-}
+export const DiagnosticUpdate = Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult})
 
 export function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Option.Option<DiagnosticState>) {
 	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${SpanLocator.key(locator)}`})
@@ -119,75 +105,47 @@ export function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, stat
 	}
 }
 
-// The next page of a scope's entries joins those shown, which stay in place above it while it loads.
-export function changePage(
-	diagnostics: DiagnosticStates,
-	reads: DiagnosticSelection,
-	request: {readonly scope: LogScope}
-) {
-	return Option.flatMap(reads[request.scope], page =>
-		Option.map(
-			Option.all({next: page.next, present: page.present}),
-			found =>
-				({
-					...diagnostics,
-					[request.scope]: Option.some({
-						earlier: [...page.earlier, ...Array.map(found.present.logs, entryOf)],
-						history: [...page.history, found.next],
-						scope: page.scope,
-						value: page.value
-					} satisfies DiagnosticState)
-				}) satisfies DiagnosticStates
+export type DiagnosticPage = ReturnType<typeof diagnosticOf>
+
+// The next page of entries joins those shown, which stay in place above it while it loads.
+export function changePage(page: DiagnosticPage): Option.Option<DiagnosticState> {
+	return Option.map(Option.all({next: page.next, present: page.present}), found => ({
+		earlier: [...page.earlier, ...Array.map(found.present.logs, entryOf)],
+		history: [...page.history, found.next],
+		scope: page.scope,
+		value: page.value
+	}))
+}
+
+export function diagnosticSubscription<M>(page: DiagnosticPage, receive: (update: DiagnosticUpdate) => M) {
+	// Capture just the query for the stream, leaving earlier pages collectible.
+	const key: DiagnosticQuery = page.key
+	const deps = Option.match(key.after, {
+		onNone: () => [page.scope],
+		onSome: cursor => [page.scope, cursor.id, DateTime.toEpochMillis(cursor.time)]
+	})
+	return Subscription.make(`Scope/Diagnostic/${page.scope}`, deps, () =>
+		observeRead(
+			ScopeReads.useSync(reads => reads.diagnostic(key)),
+			result => receive({key, result})
 		)
 	)
 }
 
-function diagnosticSubscription<M>(
-	receive: (update: DiagnosticUpdate) => M,
-	scope: LogScope,
-	page: Option.Option<ReturnType<typeof diagnosticOf>>
-) {
-	return Option.map(page, value => {
-		// Capture just the query for the stream, leaving earlier pages collectible.
-		const key: DiagnosticQuery = value.key
-		const deps = Option.match(key.after, {
-			onNone: () => [value.scope],
-			onSome: cursor => [value.scope, cursor.id, DateTime.toEpochMillis(cursor.time)]
-		})
-		return Subscription.make(`Scope/Diagnostic/${scope}/${value.scope}`, deps, () =>
-			observeRead(
-				ScopeReads.useSync(reads => reads.diagnostic(key)),
-				result => receive({key, result, scope})
-			)
-		)
-	})
-}
-
-export function diagnosticSubscriptions<M>(reads: DiagnosticSelection, receive: (update: DiagnosticUpdate) => M) {
-	return Array.getSomes([
-		diagnosticSubscription(receive, 'span', reads.span),
-		diagnosticSubscription(receive, 'trace', reads.trace)
-	])
-}
-
-export function recordDiagnostic(diagnostics: DiagnosticStates, reads: DiagnosticSelection, update: DiagnosticUpdate) {
-	return pipe(
-		reads[update.scope],
-		Option.filter(page => Equal.equals(page.key, update.key)),
-		Option.map(page => ({
-			...diagnostics,
-			[update.scope]: Option.some({
-				earlier: page.earlier,
-				history: page.history,
-				scope: page.scope,
-				value: Option.some({key: page.key, result: update.result})
-			} satisfies DiagnosticState)
-		}))
+export function recordDiagnostic(page: DiagnosticPage, update: DiagnosticUpdate): Option.Option<DiagnosticState> {
+	return Option.liftPredicate(
+		{
+			earlier: page.earlier,
+			history: page.history,
+			scope: page.scope,
+			value: Option.some({key: page.key, result: update.result})
+		},
+		() => Equal.equals(page.key, update.key)
 	)
 }
 
 // A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. Reconnecting resumes the cursor after the entries already read.
-export function logRows(page: Option.Option<ReturnType<typeof diagnosticOf>>) {
+export function logRows(page: Option.Option<DiagnosticPage>) {
 	const result = Option.getOrUndefined(page)?.result ?? AsyncResult.initial()
 	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result) : undefined
 	return {
@@ -297,7 +255,7 @@ export function spanFailureText(
 }
 
 // Only human-facing views condense process output. The tool result keeps the diagnostic.
-export function spanSummary(span: TraceSpan, attributes: Option.Option<Attributes> = Option.none()) {
+export function spanSummary(span: TraceSpan, attributes: Option.Option<Attributes>) {
 	const cause = spanFailureText(span, attributes)
 	const summary = Option.map(cause.error, failureSummary)
 	return {
@@ -342,7 +300,6 @@ export function spanDetail(span: TraceSpan, values: Attributes) {
 				attribute =>
 					attribute.value !== span.name &&
 					attribute.value !== span.spanId &&
-					attribute.key !== 'trace.label' &&
 					Option.isNone(
 						String.match(
 							attribute.key,

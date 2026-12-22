@@ -30,26 +30,28 @@ export function routeFace(route: RouteFigures) {
 	const title = appTitle(route.app)
 	const runs = countOf(route.runs, 'run', 'runs')
 	const failing = route.state !== 'healthy' && route.state !== 'slow'
-	const failedCount = `${countFormat.format(route.failures)}/${countFormat.format(route.runs)} failed`
 	const facts = failing
-		? [failedCount, title, ...Option.toArray(route.cause)]
+		? [
+				`${countFormat.format(route.failures)}/${countFormat.format(route.runs)} failed`,
+				title,
+				...Option.toArray(route.cause)
+			]
 		: [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
-	const word =
-		route.state === 'healthy' || route.state === 'failing' ? Option.none() : Option.some(STATE_INFO[route.state].label)
-	const line = Array.join([...Option.toArray(word), ...facts], ' · ')
+	const line = Array.join(
+		[...(route.state === 'healthy' || route.state === 'failing' ? [] : [STATE_INFO[route.state].label]), ...facts],
+		' · '
+	)
 	const figure = durationOf(route.p95)
 	return {
 		app: route.app,
 		appTitle: title,
 		cause: route.cause,
-		failedCount,
 		failing,
 		figure,
 		label: `${route.name}, ${line}, p95 ${figure}`,
 		line,
 		name: route.name,
-		tone: STATE_INFO[route.state].tone,
-		word
+		tone: STATE_INFO[route.state].tone
 	}
 }
 

@@ -230,7 +230,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 				)
 			},
 			RouteRead: ($, message) =>
-				Option.contains(routeQueryOf(AsyncResult.value($.model.overview), $.model.route.search), message.query)
+				Option.contains(routeQueryOf($.model.route.search), message.query)
 					? $.evolve({runs: Option.some({query: message.query, result: message.result})})
 					: $.model,
 			RouteRun: ($, message) =>

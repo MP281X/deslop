@@ -239,12 +239,11 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			attributes: StoredAttributes,
 			error: SpanMetadata.fields.error,
 			exception: SpanMetadata.fields.exception,
-			failed: Schema.BooleanFromBit,
 			name: Schema.String,
 			statement: Schema.OptionFromNullOr(Schema.String)
 		}),
 		execute: locator => sql`
-				SELECT spans.attributes, spans.error, spans.exception, spans.name, spans.status = 1 AS failed, statements.text AS statement
+				SELECT spans.attributes, spans.error, spans.exception, spans.name, statements.text AS statement
 				FROM traces JOIN spans ON spans.trace = traces.id
 				LEFT JOIN statements ON spans.statement = statements.id
 				WHERE traces.traceId = unhex(${locator.traceId}) AND spans.span = unhex(${locator.spanId})
@@ -319,7 +318,6 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			}),
 			error: row.error,
 			exception: row.exception,
-			failed: row.failed,
 			name: row.name
 		}))
 	})

@@ -15,8 +15,7 @@ export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow
 
 // One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
-	// The route's latest incident: a chain of failures, each less than ten minutes after the one before, that met the rule once; its first failure, its count and whether it is still going.
-	chainFailures: Schema.Int,
+	// The route's latest incident: a chain of failures, each less than ten minutes after the one before, that met the rule once; its first failure and whether it is still going.
 	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	error: Schema.OptionFromNullOr(Schema.String),
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
@@ -81,14 +80,14 @@ export const routeIncidents = Effect.gen(function* () {
 				FROM chained
 				WINDOW within AS (PARTITION BY service, runtime, name, chain ORDER BY minute RANGE BETWEEN ${window} PRECEDING AND CURRENT ROW)
 			), incidents AS (
-				SELECT service, runtime, name, min(start) AS chainStart, count(*) AS chainFailures, max(start) AS chainEnd,
+				SELECT service, runtime, name, min(start) AS chainStart, max(start) AS chainEnd,
 					row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) AS position
 				FROM met GROUP BY service, runtime, name, chain
 				-- One that reaches past the read and most of the way through it met the rule before, or has failed all day without.
 				HAVING max(meets) OR (min(start) < ${end - Duration.toMillis(CHAIN_LOOKBACK) + quiet}
 					AND max(start) - min(start) >= ${Duration.toMillis(CHAIN_LOOKBACK) / 2})
 			), chains AS (
-				SELECT service, runtime, name, chainStart, chainFailures, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
+				SELECT service, runtime, name, chainStart, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
 				FROM incidents WHERE position = 1
 			), newest AS (
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, lower(hex(broken)) AS span, failingSpan, error,
@@ -96,7 +95,7 @@ export const routeIncidents = Effect.gen(function* () {
 				FROM runs WHERE failed
 			)
 			SELECT runs.service, runs.runtime, runs.name,
-				coalesce(chains.chainFailures, 0) AS chainFailures, CAST(CASE WHEN chains.chainStart < ${end - Duration.toMillis(CHAIN_LOOKBACK) + quiet}
+				CAST(CASE WHEN chains.chainStart < ${end - Duration.toMillis(CHAIN_LOOKBACK) + quiet}
 					THEN 0 ELSE chains.chainStart END AS INTEGER) AS chainStart,
 				coalesce(chains.incident, 0) AS incident, coalesce(chains.open, 0) AS open,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,

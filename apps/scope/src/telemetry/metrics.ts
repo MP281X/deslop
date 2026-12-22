@@ -37,11 +37,6 @@ export function counterSteps(
 	)
 }
 
-// A sum's total change over `(cutoff, now]`, whether its sender exported delta intervals or cumulative totals.
-export function counterDelta(points: readonly NumberSnapshot[], cutoff: number, shape: SumShape) {
-	return Number.sumAll(Array.map(counterSteps(points, cutoff, shape), Struct.get('value')))
-}
-
 function sameBounds(left: readonly number[], right: readonly number[]) {
 	return left.length === right.length && Array.every(left, (value, index) => value === right[index])
 }
@@ -253,14 +248,6 @@ export function histogramFigures(distribution: ReturnType<typeof histogram>) {
 		p95: known ? quantileOf(intervals, distribution.totals.count, 0.95, max) : Option.none<MetricFigure>(),
 		sum: known ? distribution.totals.sum : Option.none<number>()
 	}
-}
-
-export function histogramState(snapshots: readonly HistogramSnapshot[], cutoff: number) {
-	const state = histogram()
-	for (const snapshot of snapshots) {
-		if (snapshot.time > cutoff) state.add(snapshot)
-	}
-	return histogramFigures(state)
 }
 
 export function mergeHistograms(states: readonly ReturnType<typeof histogram>[]) {

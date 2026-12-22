@@ -132,7 +132,7 @@ export function tracedOf(model: Model, search: Search) {
 	const id = Predicate.isUndefined(routeDepth(model.route)) ? Option.none<TraceId>() : search.trace
 	return {
 		id,
-		key: routeKeyOf(AsyncResult.value(model.overview), search),
+		key: routeKeyOf(search),
 		read: pipe(
 			model.trace,
 			Option.filter(trace => Option.contains(id, trace.id)),

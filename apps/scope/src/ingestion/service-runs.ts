@@ -10,7 +10,7 @@ import {ServiceRun} from './contract.ts'
 
 import {ServiceName, appName} from '#telemetry/contract.ts'
 import {finite} from '#telemetry/numbers.ts'
-import {effectiveRuntime} from '#telemetry/senders.ts'
+import {appOf, effectiveRuntime} from '#telemetry/senders.ts'
 
 export function serviceRuns(sql: SqlClient.SqlClient) {
 	return SqlSchema.findAll({
@@ -18,11 +18,6 @@ export function serviceRuns(sql: SqlClient.SqlClient) {
 		Result: ServiceRun,
 		execute: app => {
 			const service = sql`resources.service`
-			const packageName = sql`CASE WHEN substr(${service}, 1, 8) = '@deslop/' THEN substr(${service}, 9) ELSE ${service} END`
-			const canonical = sql`CASE
-				WHEN (${packageName}) GLOB '*-server' OR (${packageName}) GLOB '*-client' THEN substr((${packageName}), 1, length((${packageName})) - 7)
-				WHEN (${packageName}) GLOB '*-ios' THEN substr((${packageName}), 1, length((${packageName})) - 4)
-				ELSE (${packageName}) END`
 			const where = Option.match(Option.fromNullOr(app), {
 				onNone: () => sql`true`,
 				onSome: name =>
@@ -36,7 +31,7 @@ export function serviceRuns(sql: SqlClient.SqlClient) {
 			})
 			return sql`
 				WITH recent AS MATERIALIZED (
-					SELECT resources.*, ${canonical} AS app,
+					SELECT resources.*, ${appOf(sql, service)} AS app,
 						${effectiveRuntime(sql, service, sql`resources.runtime`)} AS side,
 						(SELECT start FROM spans WHERE resource = resources.id AND ${finite(sql, sql`start`)}
 							ORDER BY start DESC LIMIT 1) AS lastSpan,

@@ -311,5 +311,9 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE traces ADD COLUMN judged INTEGER NOT NULL DEFAULT 0`
 		yield* sql`CREATE INDEX traces_unjudged ON traces (receivedAt, id) WHERE NOT judged`
+	}),
+	// No read showed a trace's label, and nothing sends one.
+	'0018_trace_label': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`ALTER TABLE traces DROP COLUMN label`
 	})
 }

@@ -24,7 +24,7 @@ import {
 	Trace,
 	TraceId
 } from '#telemetry/contract.ts'
-import {effectiveRuntime} from '#telemetry/senders.ts'
+import {appOf, arrivingSender, effectiveRuntime} from '#telemetry/senders.ts'
 
 // What an MCP client asks before it uses a tool. A method not listed here counts as a request.
 const MCP_LISTINGS = [
@@ -97,24 +97,15 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent run or version. Only our apps' senders are stored: another program exporting to the receiver is dropped here, before anything joins it.
 	function saveResources(batch: string, path: string) {
 		const service = sql`value ->> 'service'`
-		const bare = sql`CASE WHEN substr(${service}, 1, 8) = '@deslop/' THEN substr(${service}, 9) ELSE ${service} END`
-		const app = sql`CASE
-			WHEN (${bare}) GLOB '*-server' OR (${bare}) GLOB '*-client' THEN substr((${bare}), 1, length((${bare})) - 7)
-			WHEN (${bare}) GLOB '*-ios' THEN substr((${bare}), 1, length((${bare})) - 4)
-			ELSE (${bare}) END`
 		return sql`
 			INSERT INTO ${sql(StoredResource.table)} (service, runtime, run, version)
 			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'run', value ->> 'version'
 			FROM json_each(${batch}, ${path})
-			WHERE (${app}) IN ${sql.in(SERVICE_NAMES)}
+			WHERE (${appOf(sql, service)}) IN ${sql.in(SERVICE_NAMES)}
 			ON CONFLICT DO NOTHING
 		`
 	}
-	// The stored sender an arriving row names; an absent run or release matches only another absence.
-	const arrivingSender = sql`
-		resources.service = arriving.value ->> 'service' AND resources.runtime = arriving.value ->> 'runtime'
-		AND resources.run IS arriving.value ->> 'run' AND resources.version IS arriving.value ->> 'version'
-	`
+	const sender = arrivingSender(sql)
 	const arrivingAttributes = sql`(arriving.value ->> 'attributes')`
 	// A span's own kind, from what it carries: the constant keys it reads are never stripped from stored attributes.
 	function kindOf(attributes: Statement.Fragment, name: Statement.Fragment) {
@@ -150,7 +141,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'start'), 0, 0, 0, 1,
 						${batch} ->> 'receivedAt', min(arriving.value ->> 'start')
-					FROM json_each(${batch}, '$.spans') AS arriving JOIN resources ON ${arrivingSender}
+					FROM json_each(${batch}, '$.spans') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
 					ON CONFLICT (traceId) DO NOTHING
@@ -182,7 +173,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						${batch} ->> 'identified'
 					FROM json_each(${batch}, '$.spans') AS arriving
 					JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
-					JOIN resources ON ${arrivingSender}
+					JOIN resources ON ${sender}
 					LEFT JOIN statements ON statements.text = ${arrivingAttributes} ->> '$."db.query.text"'
 					WHERE true
 					ON CONFLICT (trace, span) DO UPDATE SET
@@ -220,7 +211,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				yield* sql`
 						UPDATE traces SET start = root.start, duration = max(traces.end - root.start, 0),
 							resource = root.resource, name = root.name,
-							label = CASE WHEN json_type(root.attributes, '$."trace.label"') = 'text' THEN root.attributes ->> '$."trace.label"' END,
 							waits = coalesce(root.attributes ->> '$."rpc.stream"' = 1, 0)
 								OR coalesce(substr(root.name, 1, 14) = 'Machine.invoke' AND root.attributes ->> '$."machine.invoke.kind"' = 'Timer', 0)
 								OR EXISTS (SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = root.span
@@ -303,7 +293,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'time'), 0, 0, 0, 1,
 						min(arriving.value ->> 'receivedAt'), min(arriving.value ->> 'time')
-					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${arrivingSender}
+					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
 					WHERE NOT EXISTS (SELECT 1 FROM logs WHERE id = arriving.value ->> 'id')
 					GROUP BY arriving.value ->> 'traceId'
 					ON CONFLICT (traceId) DO NOTHING
@@ -321,7 +311,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						unhex(arriving.value ->> 'spanId'), resources.id, arriving.value ->> 'time',
 						arriving.value ->> 'severity', arriving.value ->> 'message', arriving.value ->> 'attributes',
 						${batch} ->> 'identified'
-					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${arrivingSender}
+					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					ON CONFLICT DO NOTHING
 					RETURNING trace

@@ -4,6 +4,7 @@ import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {StoredMetric, StoredMetricPoint} from '#metrics/contract.ts'
+import {arrivingSender} from '#telemetry/senders.ts'
 
 // How many points one eviction batch deletes.
 export const EVICTED_POINTS = 1024
@@ -15,11 +16,7 @@ export function metricStorage(
 	deleteOrphanResources: (ids: readonly number[]) => Effect.Effect<unknown, SqlError.SqlError | Schema.SchemaError>
 ) {
 	const Resources = Schema.Array(Schema.Struct({resource: Schema.Int}))
-	// The stored sender an arriving row names; an absent run or release matches only another absence.
-	const sender = sql`
-		resources.service = arriving.value ->> 'service' AND resources.runtime = arriving.value ->> 'runtime'
-		AND resources.run IS arriving.value ->> 'run' AND resources.version IS arriving.value ->> 'version'
-	`
+	const sender = arrivingSender(sql)
 	return {
 		// The oldest points go first, a bounded batch at a time, as traces do; a series goes with its last point.
 		deleteMetrics: Effect.fnUntraced(function* (cutoff: Option.Option<DateTime.Utc>) {

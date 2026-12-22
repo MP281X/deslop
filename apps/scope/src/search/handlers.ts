@@ -37,7 +37,7 @@ class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/Se
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first; rows include MCP server/tool identity when recorded. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
+		'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	// The window searched as well, which the view's line for no runs names.
