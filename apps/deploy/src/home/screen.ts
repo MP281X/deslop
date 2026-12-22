@@ -576,22 +576,17 @@ export function heatLine(app: ReturnType<typeof listItem>) {
 	)
 }
 
-// What follows a failed job's state: why, and when it runs next.
+// What follows a failed job's state: when it runs next, then why it failed, which a narrow row cuts first.
 export function failedRun(app: ReturnType<typeof listItem>) {
 	if (!app.job || app.item.health === 'quiet') return []
-	return Array.getSomes([Option.fromUndefinedOr(app.reason), Option.map(app.item.next, () => app.next.text)])
+	return Array.getSomes([Option.map(app.item.next, () => app.next.text), Option.fromUndefinedOr(app.reason)])
 }
 
-// What a row says under its name: a job when it runs next, after what went wrong in its last run.
+// What a row says under its name: a job when it runs next, after its state where its last run went wrong.
 export function rowLine(app: ReturnType<typeof listItem>) {
 	if (!app.job) return heatLine(app)
 	if (app.item.health === 'quiet') return Option.some(app.trailing)
-	return pipe(
-		[heatLine(app), Option.map(app.item.next, () => app.next.text)],
-		Array.getSomes,
-		Array.join(' · '),
-		Option.liftPredicate(String.isNonEmpty)
-	)
+	return Option.some(pipe([app.status.text, ...failedRun(app)], Array.dedupe, Array.join(' · ')))
 }
 
 // A state worth its ink in a row's line: a failure or a warning; a spike says itself in its figure.

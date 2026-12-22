@@ -56,7 +56,7 @@ it('leads with failures, then repeated restarts, keeping the order within each',
 	])
 })
 
-it('says a failed job failed, why, and when it runs next, and only its next run once it is well', () => {
+it('says a failed job failed, when it runs next and why, and only its next run once it is well', () => {
 	const next = Option.some(DateTime.add(NOW, {hours: 1}))
 	function job(options: {readonly failed: boolean}) {
 		const row = app('backup', {failed: options.failed})
@@ -70,6 +70,6 @@ it('says a failed job failed, why, and when it runs next, and only its next run 
 			)
 		)
 	}
-	assert.isTrue(String.startsWith(job({failed: true}), 'Failed · Killed by SIGKILL · Next '))
+	assert.match(job({failed: true}), /^Failed · Next [^·]+ · Killed by SIGKILL/u)
 	assert.isTrue(String.startsWith(job({failed: false}), 'Next '))
 })
