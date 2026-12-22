@@ -1,10 +1,24 @@
-import {Array, Effect, Equal, Function, Option, Predicate, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Equal, Function, Option, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
 
 import {ownKey, pageKeys} from '@deslop/components/keys'
 import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {
+	OPEN_SETTLES,
+	UNDO_SHOWN,
+	deleteAnswered,
+	deleteRow,
+	offeredUndo,
+	openSettled,
+	rowsRead,
+	undoAnswered,
+	undoDelete,
+	undoExpired
+} from '@deslop/components/undo'
+import type {UndoOptions} from '@deslop/components/undo'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
@@ -16,6 +30,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
 	Action,
+	Delete,
 	ReadDrop,
 	Run,
 	Settle,
@@ -53,7 +68,8 @@ import {
 	unstuck,
 	waitingNotes,
 	withTag,
-	writing
+	writing,
+	written
 } from '#home/screen.ts'
 import {SECTIONS, matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
@@ -65,29 +81,57 @@ import {
 	back,
 	homeOf,
 	isDetail,
+	listedNotes,
 	noteRowId,
 	openArticle,
 	reading,
 	selected,
 	settled,
+	showInstead,
 	showing,
 	shownArticle
 } from '#saved/screen.ts'
 
 type Step = Component.Step<Model, Message, never>
 
-// Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable. A deleted save leaves at once, so the detail that showed it goes Back with it.
+// Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable.
 function start($: Step, action: Action) {
-	const leaving = Action.isAnyOf(['Remove'])(action) && Option.contains(articleOf($.model.route), action.id)
 	return Option.match(begin($.model, action), {
 		onNone: () => $.model,
-		onSome: next => {
-			const send = Command.map(Run.make({action}), answer => Message.Settled({action, attempt: next.asked, ...answer}))
-			return leaving
-				? $.set(showing($.model, next)).run(send, navigation.issue('back', $.model.route, parentOf($.model.route)))
-				: $.set(showing($.model, next)).run(send)
-		}
+		onSome: next =>
+			$.set(showing($.model, next)).run(
+				Command.map(Run.make({action}), answer => Message.Settled({action, attempt: next.asked, ...answer}))
+			)
 	})
+}
+
+// Asks the server to bring a deleted note back.
+function restore(id: NoteId, attempt: number) {
+	return Command.map(Delete.make({id, undo: true}), problem => Message.Restored({attempt, problem}))
+}
+
+// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
+function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
+	return Option.match(
+		deleteRow($.model.deletions, {id, open: shownArticle($.model), rows: listedNotes($.model, now)}),
+		{
+			onNone: () => $.model,
+			onSome: gone => {
+				const next = {
+					...$.model,
+					deletions: gone.deletions,
+					// A read again of it answers nothing any more.
+					waiting: Array.filter($.model.waiting, found => found.id !== id)
+				}
+				return Option.match(gone.opens, {
+					onNone: () => $.set(showing($.model, next)),
+					onSome: instead => showInstead($, next, Option.map(instead, Struct.get('id')))
+				}).run(
+					Command.map(Delete.make({id, undo: false}), problem => Message.Deleted({attempt: gone.attempt, problem}))
+				)
+			}
+		}
+	)
 }
 
 // The route without its search's `q`, the only part typing changes.
@@ -188,6 +232,8 @@ const Screen = Component.define({
 			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
 			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
 			confirmDelete: p.part((el, event: string, id: NoteId) => el.on(event, Message.ConfirmDelete({id}))),
+			// Deletes a note at once, with Undo to take it back.
+			deleteNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.DeleteNote({id}))),
 			deleting: model.deleting,
 			deletingFrom: model.deletingFrom,
 			// The note Delete asks about, as its row reads.
@@ -253,6 +299,15 @@ const Screen = Component.define({
 			// The web viewer's turns, each the `src` of the picture it shows, so a new pane reopens on it.
 			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
 				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
+			),
+			// The note deleted last, while it can still be brought back.
+			undo: Option.map(
+				offeredUndo(model.deletions),
+				item =>
+					({
+						text: `Deleted “${libraryRow(item.row, p.props.now).title}”`,
+						undo: p.part((el, event: string) => el.on(event, Message.Undo()))
+					}) satisfies UndoOptions
 			),
 			// A picture of the open note tapped, which the viewer shows over everything.
 			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
@@ -330,6 +385,27 @@ const Screen = Component.define({
 					Stream.fromEffect(Effect.as(Effect.sleep('15 seconds'), Message.Unstick({id: found})))
 				)
 			),
+			...Option.toArray(
+				Option.map($.model.deletions.offered, attempt =>
+					Subscription.make('undo', attempt, offered =>
+						Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), Message.UndoExpired({attempt: offered})))
+					)
+				)
+			),
+			// A note opened in a deleted one's place can be deleted in turn a moment after its text is there, or will not come.
+			...Option.toArray(
+				pipe(
+					$.model.deletions.settling,
+					Option.filter(() => !AsyncResult.isInitial($.model.article)),
+					Option.map(id =>
+						Subscription.make(
+							'openSettled',
+							id,
+							Function.constant(Stream.fromEffect(Effect.as(Effect.sleep(OPEN_SETTLES), Message.OpenSettled())))
+						)
+					)
+				)
+			),
 			// A failed picture can recover while the notes stream stays connected.
 			Record.some($.model.thumbnails, result => result === 'failed') &&
 				Subscription.make(
@@ -351,16 +427,25 @@ const Screen = Component.define({
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
 		ApplyTag: ($, input) => searchFor($, withTag($.model.search.text, input.tag)),
-		Article: ($, input) =>
-			Option.contains(shownArticle($.model), input.id) ? $.evolve({article: input.result}) : $.model,
+		Article: ($, input) => {
+			if (!Option.contains(shownArticle($.model), input.id)) return $.model
+			return $.evolve({article: input.result})
+		},
 		AskDelete: ($, input) => $.evolve({deleting: Option.some(input.id), deletingFrom: input.from}),
 		Back: back,
 		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
 		CloseViewer: $ => $.evolve({viewing: Option.none()}),
 		ConfirmDelete: ($, input) =>
 			Option.contains($.model.deleting, input.id)
-				? start($.evolve({deleting: Option.none()}), Action.cases.Remove.make({id: input.id}))
+				? deleteNote($.evolve({deleting: Option.none()}), input.id, $.props.now)
 				: $.model,
+		DeleteNote: ($, input) => deleteNote($, input.id, $.props.now),
+		Deleted: ($, input) => {
+			const answered = deleteAnswered($.model.deletions, {attempt: input.attempt, failed: Option.isSome(input.problem)})
+			return $.evolve({deletions: answered.deletions, ...written($.model, input.problem)}).run(
+				...Array.map(Option.toArray(answered.restore), row => restore(row.id, input.attempt))
+			)
+		},
 		DismissDelete: $ => $.evolve({deleting: Option.none()}),
 		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		DropRead: ($, input) =>
@@ -395,8 +480,17 @@ const Screen = Component.define({
 				Option.match({onNone: () => $.model, onSome: url => start($, Action.cases.OpenLink.make({url}))})
 			),
 		OpenSearch: $ => $.run(SearchField.focus),
+		OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
+		Restored: ($, input) => {
+			const deletions = undoAnswered($.model.deletions, {
+				attempt: input.attempt,
+				failed: Option.isSome(input.problem),
+				listed: valueOf($.model.notes)
+			})
+			return $.set(showing($.model, {...$.model, deletions, ...written($.model, input.problem)}))
+		},
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
@@ -439,6 +533,19 @@ const Screen = Component.define({
 					Option.isNone(input.file) && Option.contains($.model.viewing, input.key) ? Option.none() : $.model.viewing
 			}),
 		ToggleLook: $ => $.evolve({lookOpen: !$.model.lookOpen}),
+		Undo: $ =>
+			Option.match(undoDelete($.model.deletions), {
+				onNone: () => $.model,
+				onSome: undone => {
+					const next = {...$.model, deletions: undone.deletions}
+					return Option.match(undone.opens, {
+						onNone: () => $.set(showing($.model, next)),
+						onSome: row => showInstead($, next, Option.some(row.id))
+					}).run(...(undone.restore ? [restore(undone.row.id, undone.attempt)] : []))
+				}
+			}),
+		UndoExpired: ($, input) =>
+			$.evolve({deletions: rowsRead(undoExpired($.model.deletions, input.attempt), valueOf($.model.notes))}),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
 		ViewPicture: ($, input) => {
 			const viewed = $.evolve({viewing: Option.some(input.src)})

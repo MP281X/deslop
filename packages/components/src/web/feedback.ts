@@ -1,15 +1,18 @@
 import './system.css'
 
-import {Array, Function, Option, Predicate} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Stream, String, pipe} from 'effect'
 
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {Button} from './controls.ts'
 import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
+import type {UndoOptions} from '#src/shared/undo.ts'
 
 // An empty, failed or waiting place: its symbol, what it is, why, and what to do about it, centred where the content would be.
 export function Empty<M>(
@@ -76,6 +79,40 @@ export function Toast<M>(
 			h.p.attr('role', options.tone === 'error' ? 'alert' : 'status').children(options.text),
 			options.action
 		)
+}
+
+// ⌘Z, or Ctrl+Z, presses the button it stands on, unless a field is being typed in, whose own undo it is.
+const UndoKey = Mount.makeStream('DeslopUndoKey', {args: {}}, (button: HTMLElement) =>
+	pipe(
+		Stream.fromEventListener<KeyboardEvent>(document, 'keydown'),
+		Stream.filter(
+			event =>
+				String.toLowerCase(event.key) === 'z' &&
+				(event.metaKey || event.ctrlKey) &&
+				!event.shiftKey &&
+				!event.altKey &&
+				!(event.target instanceof Element && event.target.matches('input, textarea, select, [contenteditable]'))
+		),
+		Stream.tap(event =>
+			Effect.sync(() => {
+				event.preventDefault()
+				button.click()
+			})
+		),
+		Stream.drain
+	)
+)
+
+// What a delete leaves behind for eight seconds: what went, and the one press, or ⌘Z, that brings it back. A page draws one, for its latest delete, and a failure takes its place.
+export function UndoToast<M>(h: Html.H<M>, offer: UndoOptions) {
+	return Toast(h, {
+		action: offer
+			.undo(Button(h, {variant: 'ghost'}), 'click')
+			.attr('aria-keyshortcuts', 'Meta+Z Control+Z')
+			.onMount(UndoKey({}))
+			.children('Undo'),
+		text: offer.text
+	}).key(`undo:${offer.text}`)
 }
 
 // What is asked over the page: a titled modal with its answers at the foot.

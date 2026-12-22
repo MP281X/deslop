@@ -1,28 +1,29 @@
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
-import {ACTION_FAILED, failureAlert, DELETE} from '@deslop/components/components'
+import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {NEEDS_LOOK, RESULTS, couldNotLoad, countFormat, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
+import type {MenuItem} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Button, SearchInput} from '@deslop/components/web/controls'
-import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
-import type {DialogOptions} from '@deslop/components/web/feedback'
+import {SearchInput} from '@deslop/components/web/controls'
+import {Empty, Notice, UndoToast} from '@deslop/components/web/feedback'
+import {List} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell, navSections} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Matched, Meta, RowTarget, Table, TableGroup, TableRow, VerdictRow} from '@deslop/components/web/table'
+import {Cell, Matched, Meta, RowTarget, Table, TableRow, VerdictRow} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
 
 import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
 
-import {ALL, DELETE_IMPACT, NOTES, NOTE_WORDS, TAGS, filterBy} from '#notes/screen.ts'
-import {COLUMNS, TRACKS, filterHref, image, tagHref} from '#notes/web.ts'
-import {article, entry, notesTable} from '#saved/web.ts'
+import {ALL, NOTES, TAGS, filterBy} from '#notes/screen.ts'
+import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, tagHref} from '#notes/web.ts'
+import {article, entry, noteActions, notesList} from '#saved/web.ts'
 
 // What a drop on the page does, said where the list would be while it holds no note.
 const DROP_CAUSE = 'Drop a link or photo anywhere on this page, or share one to Stash from your iPhone.'
@@ -45,45 +46,48 @@ export function noNotes(h: WebHost, query: Option.Option<string>) {
 function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const loading = Predicate.isTagged(results.read, 'Loading')
 	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
+	// Each a press from filtering by it.
+	const tags = Array.map(results.tags, tag => ({
+		draw: () =>
+			TableRow(h, {key: `tag:${tag}`}).children(
+				Cell(h, COLUMNS.name, {name: true}).children(
+					Mark(h, {symbol: 'tag'}),
+					RowTarget(
+						h,
+						{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
+						{label: filterBy(tag)}
+					).children(Matched(h, screen.matchText(`#${tag}`))),
+					Meta(h, filterBy(tag))
+				),
+				Cell(h, COLUMNS.picture),
+				Cell(h, COLUMNS.figure)
+			),
+		id: `tag:${tag}`,
+		items: Array.empty<MenuItem>(),
+		label: filterBy(tag)
+	}))
+	const notes = Array.map(results.rows, note => ({
+		draw: () => entry(h, note, {screen}),
+		id: note.id,
+		items: noteActions(screen, note),
+		label: note.title
+	}))
 	return [
 		Predicate.isTagged(results.read, 'Failed') &&
 			Notice(h, {text: `${couldNotLoad(results.read.noun)}: ${results.read.cause}`, tone: 'error'}).key('failed'),
 		!nothing &&
-			Table(h, {
+			List(h, {
 				columns: TRACKS,
+				current: Option.map(screen.article, shown => shown.note.id),
 				groups: [
-					Array.isReadonlyArrayNonEmpty(results.tags) &&
-						TableGroup(h, {
-							count: results.tags.length,
-							key: 'tags',
-							rows: Array.map(results.tags, tag =>
-								TableRow(h, {key: `tag:${tag}`}).children(
-									Cell(h, COLUMNS.name, {name: true}).children(
-										Mark(h, {symbol: 'tag'}),
-										RowTarget(
-											h,
-											{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
-											{label: filterBy(tag)}
-										).children(Matched(h, screen.matchText(`#${tag}`))),
-										Meta(h, filterBy(tag))
-									),
-									Cell(h, COLUMNS.picture),
-									Cell(h, COLUMNS.figure)
-								)
-							),
-							title: TAGS
-						}),
-					Array.isReadonlyArrayNonEmpty(results.rows) &&
-						TableGroup(h, {
-							count: results.rows.length,
-							key: 'notes',
-							rows: Array.map(results.rows, note => entry(h, note, {screen})),
-							title: NOTES
-						})
+					{count: results.tags.length, key: 'tags', rows: tags, title: TAGS},
+					{count: results.rows.length, key: 'notes', rows: notes, title: NOTES}
 				],
-				headless: true,
 				key: 'found',
-				label: RESULTS
+				label: RESULTS,
+				menu: found => ({choose: screen.rowChoice, items: found.items, label: found.label}),
+				row: found => found.draw(),
+				rowHeight: ROW_HEIGHT
 			}),
 		!Predicate.isTagged(results.read, 'Failed') &&
 			nothing &&
@@ -170,7 +174,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 							onNone: () =>
 								Array.isReadonlyArrayEmpty(screen.home.notes)
 									? [noNotes(h, Option.none())]
-									: [notesTable(h, screen.home.rows, {screen})],
+									: [notesList(h, screen.home.rows, {screen})],
 							onSome: results => searchResults(h, screen, results)
 						})
 					],
@@ -202,41 +206,16 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					press: () => screen.openHome
 				})
 			}),
-			// Delete's question over the page, over the note's picture so the right one goes; closed, it stays drawn so it can fade out.
-			Dialog(
-				h,
-				Option.match(screen.deletingRow, {
-					onNone: () =>
-						({
-							actions: [],
-							body: [],
-							dismiss: screen.dismissDelete,
-							label: DELETE.label,
-							open: false,
-							pending: false,
-							text: DELETE_IMPACT
-						}) satisfies DialogOptions<never>,
-					onSome: note =>
-						({
-							actions: [
-								screen.dismissDelete(Button(h), 'click').children('Cancel'),
-								screen.confirmDelete(Button(h, {variant: 'danger'}), 'click', note.id).children(DELETE.label)
-							],
-							body: image(h, screen, note),
-							dismiss: screen.dismissDelete,
-							label: NOTE_WORDS.delete(note.title),
-							open: true,
-							pending: false,
-							text: DELETE_IMPACT
-						}) satisfies DialogOptions<never>
-				})
-			),
-			...Option.toArray(
-				Option.match(screen.actionProblem, {
-					onNone: () => accountNotice(h, screen.accountSignOut),
-					onSome: cause =>
-						Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
-				})
+			Option.getOrUndefined(
+				pipe(
+					screen.actionProblem,
+					Option.match({
+						onNone: () => accountNotice(h, screen.accountSignOut),
+						onSome: cause =>
+							Option.some(failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})))
+					}),
+					Option.orElse(() => Option.map(screen.undo, offer => UndoToast(h, offer)))
+				)
 			)
 		)
 	)

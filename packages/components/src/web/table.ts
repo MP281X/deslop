@@ -39,7 +39,43 @@ function tracks(columns: readonly ColumnOptions[]) {
 	return pipe(columns, Array.map(Struct.get('width')), Array.join(' '))
 }
 
-// The column table: the header line, then the rows, or groups of rows under their names.
+// The header line over the rows: each column's label, or the control standing in for it, such as a sort button.
+export function tableHead<M>(
+	h: Html.H<M>,
+	columns: readonly ColumnOptions[],
+	controls: Option.Option<readonly View.Input<M>[]>
+) {
+	return h.div
+		.key('head')
+		.class('ui-tr')
+		.attrs({'aria-hidden': Option.isNone(controls) ? 'true' : undefined, 'data-head': ''})
+		.children(
+			Array.map(columns, (column, index) =>
+				h.span
+					.key(`${index}`)
+					.class('ui-cell')
+					.attrs({
+						'data-align': column.end === true ? 'end' : undefined,
+						'data-optional': column.optional === true ? '' : undefined
+					})
+					.children(
+						pipe(
+							controls,
+							Option.flatMap(Array.get(index)),
+							Option.getOrElse(() => column.label)
+						)
+					)
+			)
+		)
+}
+
+// The tracks its columns take, and those left where a narrow column moves the optional ones under the name.
+export function tableTracks(columns: readonly ColumnOptions[]) {
+	const narrow = Array.filter(columns, column => column.optional !== true)
+	return {'--columns': tracks(columns), '--narrow': narrow.length === columns.length ? undefined : tracks(narrow)}
+}
+
+// The column table for a few rows, such as a detail's: the header line, then the rows, or groups of rows under their names. A pane's list, or anything that can grow, is a `List`.
 export function Table<M>(
 	h: Html.H<M>,
 	options: {
@@ -54,35 +90,15 @@ export function Table<M>(
 		readonly rows?: View.Input<M>
 	}
 ) {
-	const narrow = Array.filter(options.columns, column => column.optional !== true)
 	return (
 		h.div
 			.key(options.key)
 			.class('ui-table')
 			// One table, whose groups the arrow keys move through as one run.
 			.attr('data-table', '')
-			.style({
-				'--columns': tracks(options.columns),
-				'--narrow': narrow.length === options.columns.length ? undefined : tracks(narrow)
-			})
+			.style(tableTracks(options.columns))
 			.children(
-				options.headless !== true &&
-					h.div
-						.key('head')
-						.class('ui-tr')
-						.attrs({'aria-hidden': Predicate.isUndefined(options.head) ? 'true' : undefined, 'data-head': ''})
-						.children(
-							Array.map(options.columns, (column, index) =>
-								h.span
-									.key(`${index}`)
-									.class('ui-cell')
-									.attrs({
-										'data-align': column.end === true ? 'end' : undefined,
-										'data-optional': column.optional === true ? '' : undefined
-									})
-									.children(options.head?.[index] ?? column.label)
-							)
-						),
+				options.headless !== true && tableHead(h, options.columns, Option.fromUndefinedOr(options.head)),
 				Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
 				...(options.groups ?? [])
 			)

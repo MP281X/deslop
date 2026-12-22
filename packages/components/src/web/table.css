@@ -11,6 +11,40 @@
 	display: contents;
 }
 
+/* A list of any length, where only the rows in view exist: each row lays out its own columns, and a group's heading stays on top while its rows scroll under it. */
+.ui-table[data-list] {
+	display: block;
+}
+
+.ui-table[data-list] .ui-tr {
+	grid-template-columns: var(--columns);
+	/* A row brought into view clears the heading over it. */
+	scroll-margin-top: var(--control);
+}
+
+.ui-list > .ui-group {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
+}
+
+.ui-table:has(> [data-head]) > .ui-list > .ui-group {
+	top: var(--control);
+}
+
+.ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {
+	background: var(--fill);
+}
+
+@media (pointer: coarse) {
+	/* A finger resting on a row opens its menu, not the browser's own. */
+	.ui-table[data-menus] .ui-tr {
+		-webkit-touch-callout: none;
+		user-select: none;
+	}
+}
+
 /* A value in a state's colour, such as a failing count, in a row or among a detail's facts. */
 .ui-tr [data-tone='error'],
 .ui-text[data-tone='error'] {
@@ -27,6 +61,10 @@
 .ui-tr [data-tone='progress'],
 .ui-text[data-tone='progress'] {
 	color: light-dark(color-mix(in srgb, var(--progress), var(--ink) 35%), var(--progress));
+}
+/* What is over, such as a past trip. */
+.ui-text[data-tone='inactive'] {
+	color: var(--muted);
 }
 /* The app's own tint, where it marks what is new to it. */
 .ui-text[data-tone='accent'] {
@@ -407,6 +445,9 @@ button.ui-group {
 /* A narrow column keeps the name and the essential columns on the row's line; each other value moves under the name with its column's label, as `Gate 7`, so no answer is lost. */
 @container pane (width < 480px) {
 	.ui-table {
+		grid-template-columns: var(--narrow, var(--columns));
+	}
+	.ui-table[data-list] .ui-tr {
 		grid-template-columns: var(--narrow, var(--columns));
 	}
 	.ui-table [data-head] [data-optional] {

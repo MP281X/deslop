@@ -113,7 +113,7 @@ export function rowMessage(choice: RowChoice) {
 	// Delete from an open note's own More asks from the note, not from its row.
 	if (kind === 'delete') return Message.AskDelete({from: 'detail', id})
 	if (kind === 'open') return Message.OpenOriginal({id})
-	return Message.Run({action: kind === 'retry' ? Action.cases.Retry.make({id}) : Action.cases.Remove.make({id})})
+	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
 }
 
 function reasonOf(note: NoteItem) {

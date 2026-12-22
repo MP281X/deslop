@@ -1,4 +1,19 @@
-import {Array, Cause, Equal, Filter, Function, HashSet, Option, Result, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Equal,
+	Filter,
+	Function,
+	HashMap,
+	HashSet,
+	Option,
+	Result,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -88,7 +103,7 @@ export function shownArticle(model: Model) {
 // A note's row as every list draws it: one whose write waits reads as Reading, and a note Stash already had when it was dropped again says so first.
 export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	const row = libraryRow(note, now)
-	const waiting = Array.findFirst(model.waiting, found => found.id === note.id && !found.removal)
+	const waiting = Array.findFirst(model.waiting, found => found.id === note.id)
 	if (Option.isSome(waiting)) {
 		return {
 			...row,
@@ -159,6 +174,18 @@ export function homeOf(model: Model, now: DateTime.Utc) {
 	}
 }
 
+// The notes the home lists, in the order it shows them, which says which note follows a deleted one.
+export function listedNotes(model: Model, now: DateTime.Utc) {
+	const home = homeOf(model, now)
+	const notes = HashMap.fromIterable(Array.map(home.notes, note => Tuple.make(note.id, note)))
+	return pipe(
+		home.results,
+		Option.match({onNone: () => [...home.look.notes, ...home.rows], onSome: results => results.rows}),
+		Array.map(row => HashMap.get(notes, row.id)),
+		Array.getSomes
+	)
+}
+
 // An opened note shows its gist at once and its full text below it when it lands, so nothing above moves; the gist is all there is only when the text will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = shownArticle(model)
@@ -225,6 +252,20 @@ export const isDetail = StashRoute.isAnyOf(['Article'])
 // A different note's body starts unread.
 export function showing(model: Model, next: Model) {
 	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
+}
+
+// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list.
+export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
+	const shown = {...next, lastOpen: id, viewing: Option.none<string>()}
+	if (!isDetail($.model.route)) return $.set(showing($.model, shown))
+	const route = Option.match(id, {
+		onNone: () => parentOf($.model.route),
+		onSome: found =>
+			StashRoute.Article({params: {id: found}, search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
+	})
+	return $.set(showing($.model, {...shown, route})).run(
+		navigation.issue(Option.isSome(id) ? 'select' : 'back', $.model.route, route)
+	)
 }
 
 export function openArticle($: Component.Step<Model, Message, never>, id: NoteId) {

@@ -1,9 +1,9 @@
 import {Number, Option, Predicate} from 'effect'
 
+import type {ListColumnOptions} from '@deslop/components/web/list'
 import type {WebHost} from '@deslop/components/web/page'
 import {PhotoOpen} from '@deslop/components/web/photos'
 import {Mark, Picture} from '@deslop/components/web/status'
-import type {ColumnOptions} from '@deslop/components/web/table'
 
 import type {StashScreen} from '#app'
 import {StashRoute} from '#reads'
@@ -27,10 +27,13 @@ const TALLEST = 320
 
 // A note's columns, on the web and in the notes view: its source's mark, title and line, the state word first while it has one; its picture at one size; then when it was saved, as `2 h` or `13 Dec`. Nothing an answer needs is ever dropped: a narrow pane sets the figure under the name.
 export const COLUMNS = {
-	figure: {end: true, label: 'Saved', width: 'max-content'},
+	figure: {end: true, label: 'Saved', width: '48px'},
 	name: {label: 'Note', width: 'minmax(0, 1fr)'},
-	picture: {end: true, label: 'Picture', width: 'max-content'}
-} satisfies Record<string, ColumnOptions>
+	picture: {end: true, label: 'Picture', width: '32px'}
+} satisfies Record<string, ListColumnOptions>
+
+// A note's row: its title over its line.
+export const ROW_HEIGHT = 53
 
 export const TRACKS = [COLUMNS.name, COLUMNS.picture, COLUMNS.figure]
 
@@ -83,13 +86,6 @@ export function cover(
 					)
 				)
 		)
-	)
-}
-
-// A note's picture at its own shape, no taller than 320 px, such as the one Delete asks about; one that fails gives way to the next the note keeps.
-export function image(h: WebHost, screen: StashScreen, note: ReturnType<typeof noteRow>, alt = '') {
-	return Option.getOrUndefined(
-		Option.map(screen.picture(note), src => screen.pictureFailed(Picture(h, src, {alt}), 'error', src))
 	)
 }
 

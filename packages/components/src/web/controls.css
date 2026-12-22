@@ -223,6 +223,7 @@
 }
 
 @media (hover: none), (pointer: coarse) {
+	.ui-menu-item > .ui-kbd,
 	.ui-search > .ui-kbd {
 		display: none;
 	}
@@ -590,6 +591,14 @@
 	height: 1px;
 	margin: 4px -4px;
 	background: var(--line);
+}
+
+/* A row's menu opens where it was asked, which its list sets. */
+.ui-menu[data-list-menu] {
+	position: fixed;
+	margin: 0;
+	position-area: none;
+	position-try-fallbacks: none;
 }
 
 /* A header's actions. A narrow header keeps its first and folds the rest into one More menu. */

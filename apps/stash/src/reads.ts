@@ -246,6 +246,13 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
+		restore: Effect.fnUntraced(function* (id: NoteId) {
+			const context = yield* shell.writeContext(Client.runtime)
+			return yield* Effect.flatMap(Client, call => call('notes.restore', {id})).pipe(
+				Effect.provideContext(context),
+				writeOutcome
+			)
+		}),
 		retry: Effect.fnUntraced(function* (id: NoteId) {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.retry', {id})).pipe(
@@ -326,7 +333,6 @@ export const Action = Schema.TaggedUnion({
 	Capture: {id: NoteId, input: DroppedItem},
 	Discard: {id: ShareId},
 	OpenLink: {url: Schema.String},
-	Remove: {id: NoteId},
 	Retry: {id: NoteId}
 })
 
@@ -337,6 +343,16 @@ function problemText(cause: Cause.Cause<unknown>) {
 	if (Predicate.hasProperty(error, 'message') && Predicate.isString(error.message)) return error.message
 	return 'Stash could not complete this action.'
 }
+
+// Every write gets a minute, then says it could not be confirmed.
+const confirmed = Effect.timeoutOrElse({
+	duration: '1 minute',
+	orElse: () =>
+		NotesError.make({
+			message: 'Stash could not confirm the action. Check your notes before repeating it.',
+			reason: Option.none()
+		})
+})
 
 // Runs what the person asked, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
@@ -360,17 +376,9 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						}),
 					Discard: input => use.device.discardShare(input.id),
 					OpenLink: input => use.device.openLink(input.url),
-					Remove: input => use.reads.remove(input.id),
 					Retry: input => use.reads.retry(input.id)
 				}).pipe(
-					Effect.timeoutOrElse({
-						duration: '1 minute',
-						orElse: () =>
-							NotesError.make({
-								message: 'Stash could not confirm the action. Check your notes before repeating it.',
-								reason: Option.none()
-							})
-					}),
+					confirmed,
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
 						onSuccess: answer => ({
@@ -378,6 +386,28 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							saved: Option.liftPredicate(answer, Schema.is(NoteId))
 						})
 					})
+				)
+		)
+	)
+}
+
+// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
+export class Delete extends Command.Service<Delete>()('Stash/Delete', {
+	args: {id: NoteId, undo: Schema.Boolean},
+	success: Schema.OptionFromUndefinedOr(Schema.String)
+}) {
+	static readonly layer = this.toLayer(
+		Effect.map(
+			StashReads,
+			reads => request =>
+				(request.undo
+					? Effect.filterOrFail(reads.restore(request.id), Function.identity<boolean>, () =>
+							NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
+						)
+					: reads.remove(request.id)
+				).pipe(
+					confirmed,
+					Effect.matchCause({onFailure: cause => Option.some(problemText(cause)), onSuccess: Option.none<string>})
 				)
 		)
 	)
@@ -441,6 +471,6 @@ function depthOf(route: StashRoute) {
 export const navigation = workspaceNavigation(StashRoute, depthOf, (previous, target) => previous._tag === target._tag)
 
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(LoadPicture.layer, Run.layer, ReadDrop.layer, Settle.layer),
+	Layer.mergeAll(Delete.layer, LoadPicture.layer, Run.layer, ReadDrop.layer, Settle.layer),
 	StashReads.layer
 )

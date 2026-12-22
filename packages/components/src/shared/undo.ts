@@ -5,6 +5,9 @@ import type {Press} from './model.ts'
 // How long a screen offers Undo; the server keeps what was deleted for longer, so a slow Undo still finds it.
 export const UNDO_SHOWN = Duration.seconds(8)
 
+// How long the item opened in a deleted one's place is on screen before Delete acts on it, however fast it loaded: a double press takes one item, never two.
+export const OPEN_SETTLES = Duration.millis(500)
+
 // The one Undo a screen offers, on both platforms: what was deleted, such as `Deleted “Milano to Udine”`, and the press that brings it back.
 export type UndoOptions = {readonly text: string; readonly undo: Press}
 
