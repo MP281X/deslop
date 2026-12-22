@@ -1,8 +1,5 @@
 // Written from apps/*/package.json by tools/create/src/app-catalog.ts; `vp create app` and `deslop-lint manifests --fix` rewrite it.
 
-// The names Scope knows a service by.
-export const SERVICE_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
-
 // Apps with a web client and an iPhone target.
 export const APP_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips'] as const
 

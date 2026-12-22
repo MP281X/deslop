@@ -70,9 +70,6 @@ export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: st
 	const entries = yield* appManifests(root)
 	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
 
-// The names Scope knows a service by.
-export const SERVICE_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
-
 // Apps with a web client and an iPhone target.
 export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
