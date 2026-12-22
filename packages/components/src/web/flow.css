@@ -116,7 +116,13 @@
 	}
 }
 
-/* A logo on its own ground stands alone. */
+/* A name's mark is a step larger, and a logo on its own ground stands alone. */
+.ui-flow .ui-mark,
+.ui-flow .ui-mark:not([data-pale]) > img {
+	width: 24px;
+	height: 24px;
+}
+
 .ui-flow .ui-mark:not([data-pale]) {
 	background: none;
 }

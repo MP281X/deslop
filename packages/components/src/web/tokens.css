@@ -2,7 +2,7 @@
 :root {
 	color-scheme: light dark;
 
-	/* Surfaces: the bar sits on the canvas, columns on the panel, a chosen segment or an overlay on the raised surface. */
+	/* Surfaces: the page and its bar on the panel, a preview on the canvas, a chosen segment or an overlay on the raised surface. */
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
 	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
@@ -47,8 +47,6 @@
 	--row: 40px;
 	--gutter: 16px;
 	--list: 350px;
-	/* The one round corner, drawn by a page's panel alone. */
-	--page-corner: 10px;
 }
 
 /* The app's one muted tint, on the control that is active and, where an app asks, on its reading progress and what is new to it; the label colour until an app names its own. Without specificity, so a page's own accent, such as Portfolio's orange, wins whatever order the sheets load in. */
@@ -80,4 +78,12 @@
 :root[data-app='trips'],
 [data-app='trips'] {
 	--accent: light-dark(#3c6a4d, #8fb39b);
+}
+
+/* Every scrollbar is thin and stands on the page's own surface. Its colour is inherited, and its width, which is not, has no specificity, so a strip that hides its own wins. */
+:root {
+	scrollbar-color: var(--quiet) transparent;
+}
+:where(*) {
+	scrollbar-width: thin;
 }

@@ -86,7 +86,7 @@ export function readout(h: WebHost) { return h.span.style({font: '500 24px/28px 
 				rejected: [
 					{
 						'packages/components/src/web/label.ts': `import type {WebHost} from '@deslop/components/web/page'
-export function body(h: WebHost) { return h.span.style({fontSize: '14px'}) }`,
+export function body(h: WebHost) { return h.span.style({fontSize: '15px'}) }`,
 						'page.d.ts': `declare module '@deslop/components/web/page' {
 	type Element = {readonly style: (value: object) => object}
 	export type WebHost = {readonly div: Element; readonly h1: Element; readonly span: Element}

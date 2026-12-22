@@ -77,15 +77,15 @@
 .ui-article {
 	box-sizing: border-box;
 	min-width: 0;
-	max-width: calc(72ch + 2 * var(--gutter));
-	padding: 24px var(--gutter) 32px;
+	max-width: calc(72ch + 2 * 32px);
+	padding: calc(24px + 4px) 32px calc(32px + 8px);
 }
 
 .ui-article-head {
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	margin-bottom: 24px;
+	gap: 16px;
+	margin-bottom: 32px;
 }
 
 .ui-article-head > h2 {
@@ -106,15 +106,13 @@
 	text-decoration: none;
 }
 
-/* On a page with room, the words stand back from its edges. */
-@container pane (width >= 900px) {
-	.ui-shell .ui-article {
-		max-width: calc(72ch + 2 * (32px + 24px));
-		padding: calc(32px + 16px) calc(32px + 24px);
+@container pane (width < 480px) {
+	.ui-article {
+		padding: 24px 16px 32px;
 	}
-	.ui-shell .ui-article-head {
-		gap: 16px;
-		margin-bottom: 32px;
+	.ui-article-head {
+		gap: 8px;
+		margin-bottom: 24px;
 	}
 }
 

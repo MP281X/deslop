@@ -6,7 +6,7 @@
 	gap: 24px;
 	box-sizing: border-box;
 	max-width: 1120px;
-	padding: calc(16px + 4px) 24px 32px;
+	padding: calc(24px + 4px) 32px calc(32px + 8px);
 	container: answer / inline-size;
 }
 
@@ -27,8 +27,9 @@
 	border-bottom: 0;
 }
 
-/* With no inset to stand in, an open row's fill and its mark reach past its words. */
+/* With no inset to stand in, an open row's fill and its mark reach past its words, and no line crosses it. */
 .ui-shell .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
+	border-bottom-color: transparent;
 	background: var(--selected);
 	box-shadow:
 		-8px 0 var(--selected),

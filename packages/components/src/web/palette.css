@@ -31,7 +31,6 @@
 	/* The bar keeps its own lane inside the dialog, so it never covers an entry's kind or meets the rounded edge. */
 	scroll-padding-block: 4px;
 	scrollbar-gutter: stable;
-	scrollbar-width: thin;
 }
 
 /* An entry is a row: a row's height, its mark and label on the search field's edge and its kind on the gutter. */
