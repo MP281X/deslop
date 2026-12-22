@@ -3,6 +3,7 @@ import {
 	Clock,
 	Context,
 	DateTime,
+	Deferred,
 	Duration,
 	Effect,
 	Function,
@@ -73,6 +74,28 @@ export const readable = Effect.fn('Sessions.readable')(function* <S extends Sche
 	return read
 })
 
+// Runs what a browser asked for no longer than its session: the moment that ends, so does this, and the browser has to be let in anew. A secret that opens no session holds nothing back.
+export function whileOpen<A, E, R>(open: Stream.Stream<boolean, AuthError>, asked: Effect.Effect<A, E, R>) {
+	return Effect.flatMap(Deferred.make<void>(), followed =>
+		pipe(
+			// Followed before the caller is checked, so an end between the two is seen as well.
+			Deferred.await(followed),
+			Effect.andThen(asked),
+			Effect.raceFirst(
+				open.pipe(
+					Stream.tap(() => Deferred.succeed(followed, undefined)),
+					Stream.dropWhile(live => !live),
+					Stream.takeWhile(Function.identity),
+					Stream.runDrain,
+					Effect.andThen(
+						AuthError.make({message: 'The session ended; connect again', reason: AuthReason.cases.Unavailable.make({})})
+					)
+				)
+			)
+		)
+	)
+}
+
 export class Sessions extends Context.Service<
 	Sessions,
 	{
@@ -85,12 +108,12 @@ export class Sessions extends Context.Service<
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
-		// One answer, once this secret opens no session: at once when it already opens none.
-		readonly ended: (secret: string) => Stream.Stream<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
 		readonly live: Effect.Effect<LiveSession[], AuthError>
+		// Whether this secret opens a session: now, and again after any session changes.
+		readonly open: (secret: string) => Stream.Stream<boolean, AuthError>
 		// Every live session, whoever it belongs to, for the people list.
 		readonly others: (viewer: UserId) => Stream.Stream<readonly DirectorySession[], AuthError>
 		// Ends a session for good, with no Undo.
@@ -308,18 +331,6 @@ export class Sessions extends Context.Service<
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
-					ended: secret =>
-						Stream.unwrap(
-							Effect.map(hash(secret), id =>
-								sql.reactive(
-									['sessions'],
-									Effect.flatMap(
-										DateTime.now,
-										now => sql`SELECT id FROM ${table} WHERE id = ${id} AND lastSeenAt > ${cutoff(now)}`
-									).pipe(asAuthError('Cannot read the session'))
-								)
-							).pipe(asAuthError('Cannot read the session'))
-						).pipe(Stream.filter(Array.isReadonlyArrayEmpty), Stream.take(1), Stream.map(Function.constVoid)),
 					forget: Effect.fn('Sessions.forget')(
 						function* (secret) {
 							const id = yield* hash(secret)
@@ -348,6 +359,20 @@ export class Sessions extends Context.Service<
 					),
 					list,
 					live: everyLive,
+					open: secret =>
+						Stream.unwrap(
+							Effect.map(hash(secret), id =>
+								sql.reactive(
+									['sessions'],
+									Effect.gen(function* () {
+										const since = cutoff(yield* DateTime.now)
+										return Array.isReadonlyArrayNonEmpty(
+											yield* sql`SELECT id FROM ${table} WHERE id = ${id} AND lastSeenAt > ${since}`
+										)
+									}).pipe(asAuthError('Cannot read the session'))
+								)
+							).pipe(asAuthError('Cannot read the session'))
+						),
 					others: viewer => {
 						const read = Effect.gen(function* () {
 							const since = cutoff(yield* DateTime.now)

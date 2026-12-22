@@ -13,7 +13,6 @@ import {
 	Redacted,
 	Result,
 	Schema,
-	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -27,7 +26,6 @@ import {
 	CLIENT_HEADER,
 	GitHubId,
 	IdentifyRequest,
-	SESSION_COOKIE,
 	SessionId,
 	User,
 	UserId,
@@ -141,9 +139,7 @@ function layer(
 							userId: ID
 						})
 					)
-				},
-				// Every session is over by the time it is asked about.
-				ended: () => Stream.make(undefined)
+				}
 			})
 		),
 		Layer.provide(
@@ -408,39 +404,6 @@ it.layer(
 					Recipient.make({owner: admin.id, session: Option.none()})
 				]),
 				['admin', 'denied']
-			)
-		})
-	)
-)
-
-it.layer(layer([]))(test =>
-	test.effect(
-		'an open page whose session ended goes on only for the person its own device lets in',
-		Effect.fnUntraced(function* () {
-			const identity = yield* Identity
-			const own = User.make({admin: false, id: UserId.make('github:3'), name: 'person'})
-			function goesOn(address: string, found: User) {
-				return pipe(
-					identity.ended(Headers.fromInput({[CLIENT_HEADER]: address, cookie: `${SESSION_COOKIE}=over`}), found),
-					Stream.runDrain,
-					Effect.result,
-					Effect.map(Result.isSuccess)
-				)
-			}
-			assert.deepStrictEqual(
-				yield* Effect.all(
-					[
-						// The device is that person's own.
-						goesOn('100.64.0.1', own),
-						// Someone else signed in on that device, or the same person had other access.
-						goesOn('100.64.0.1', User.make({admin: false, id: ID, name: 'person'})),
-						goesOn('100.64.0.1', User.make({admin: true, id: own.id, name: 'person'})),
-						// No device lets this one in.
-						goesOn('8.8.8.8', own)
-					],
-					{concurrency: 1}
-				),
-				[true, false, false, false]
 			)
 		})
 	)
