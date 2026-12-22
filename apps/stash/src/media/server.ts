@@ -334,7 +334,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			lengthOf,
 			probe,
 			run,
-			// A picture small enough to send inside a page that loads nothing itself: 88 × 66 for a 44 × 33 mark on a dense screen, cropped near its top, where a post's face or headline sits.
+			// A picture small enough to send inside a page that loads nothing itself: 72 × 72 for a 36 × 36 mark on a dense screen, cropped near its top, where a post's face or headline sits.
 			thumbnail: Effect.fn('Media.thumbnail')(
 				function* (picture: Image) {
 					const own = yield* allowance
@@ -351,7 +351,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							'-i',
 							input,
 							'-vf',
-							'scale=88:66:force_original_aspect_ratio=increase,crop=88:66:(iw-88)/2:(ih-66)/5',
+							'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
 							'-frames:v',
 							'1',
 							'-q:v',

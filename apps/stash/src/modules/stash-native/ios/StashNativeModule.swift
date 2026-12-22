@@ -30,7 +30,7 @@ public final class StashNativeModule: Module {
       try await Thumbnails.file(key: key)
     }
 
-    ExpoUIView(PhotoViewerView.self)
+    ExpoUIView(NotePageView.self)
   }
 }
 

@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, String} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema, String, Struct} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
@@ -11,9 +11,10 @@ import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Action, ShareId} from '#reads'
 import type {SearchQuery, TagFilter} from '#reads'
 
-import {NoteId, PHOTO_TOO_LARGE} from './contract.ts'
+import {NoteId, PHOTO_TOO_LARGE, TagName} from './contract.ts'
 import type {NoteItem} from './contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from './shared.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED, inlineRuns, markdownBlocks, runGroups} from './shared.ts'
+import type {MarkdownRun, PictureOwner} from './shared.ts'
 
 import {Message, localToday, noteRow} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
@@ -63,7 +64,7 @@ export type Indicator = {readonly label: string; readonly state: State}
 export const READING: Indicator = {label: STATUS.reading, state: 'progress'}
 export const FAILED: Indicator = {label: STATUS.failed, state: 'error'}
 export const READ_AGAIN = 'Read again'
-// What VoiceOver and the web's label name, Read again by the note's title.
+// Read again as VoiceOver and the web's label name it, by the note's title.
 export const NOTE_WORDS = {
 	// A picture tapped opens the viewer on it, named by what it shows where its alt says.
 	openPicture: (alt: string) => (String.isEmpty(String.trim(alt)) ? 'Open picture' : `Open ${String.trim(alt)}`),
@@ -76,8 +77,8 @@ export const PICTURES = 'Pictures'
 // The one word for what Stash keeps, on every surface, and what heads its tags.
 export const NOTES = 'Notes'
 export const TAGS = 'Tags'
-// The open note's menu at its bar's end, where Delete waits, and the rail's choice of every note.
-export const MORE = 'More'
+export const TAG = 'Tag'
+// The tag rail's choice of every note.
 export const ALL = 'All'
 // The web's words, which the iPhone says the same way.
 export const ALREADY_SAVED = 'Already saved'
@@ -101,6 +102,10 @@ export const RowChoice = Schema.Union([
 	Schema.TemplateLiteralParser([Schema.Literals(['retry', 'remove', 'open']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
+
+export type TagChoice = typeof TagChoice.Type
+// What the iPhone's tag menu narrows the notes to, by its choice's id.
+export const TagChoice = Schema.Union([Schema.Literal('all'), Schema.TemplateLiteralParser(['tag:', TagName])])
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
@@ -148,11 +153,6 @@ function makeRow(note: NoteItem, now: DateTime.Utc) {
 	return {...row, detail: row.facts, indicator, line: lineOf(state, row.facts), reason: '', state, status: note.status}
 }
 
-// Whether a note needs a look: a read that failed, for good or until the scheduler's next attempt, or an update of a kept copy that failed; Read again answers both, as shares Stash can't take yet stay under the verdict until retried.
-export function needsLook(note: ReturnType<typeof makeRow>) {
-	return note.indicator?.state === 'error' || note.status === 'failed'
-}
-
 // A note keeps the very row it had until its words change: a row past its first day changes only with the day, and a newer one only when its age reads differently, so a clock tick redraws no other row.
 const rows = new WeakMap<
 	NoteItem,
@@ -175,4 +175,127 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 			: made
 	rows.set(note, {now, row, today})
 	return row
+}
+
+// A note that needs a look, by its ink: one Stash reads again by itself, or one that waits for the reader.
+export function noteTone(note: ReturnType<typeof makeRow>) {
+	return Option.liftPredicate<State>(
+		note.indicator?.state === 'error' ? 'error' : 'warning',
+		() => note.indicator?.state === 'error' || note.status === 'failed'
+	)
+}
+
+export type Told = typeof Told.Type
+export const Told = Schema.OptionFromOptionalKey(Schema.String)
+
+export type Picture = typeof Picture.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
+export const Picture = Schema.Struct({
+	alt: Schema.String,
+	height: Schema.OptionFromOptionalKey(Schema.Finite),
+	key: Schema.String,
+	width: Schema.OptionFromOptionalKey(Schema.Finite)
+})
+
+export type PageBlock = typeof PageBlock.Type
+// A part of the note's text as the page sets it, by its place in the text, which a fold goes back to.
+// oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
+export const PageBlock = Schema.Struct({
+	id: Schema.Int,
+	kind: Schema.Literals(['code', 'heading', 'item', 'paragraph', 'pictures', 'quote']),
+	level: Schema.OptionFromOptionalKey(Schema.Int),
+	mark: Told,
+	pictures: Schema.OptionFromOptionalKey(Schema.Array(Picture)),
+	runs: Schema.OptionFromOptionalKey(
+		Schema.Array(
+			Schema.Struct({
+				bold: Schema.Boolean,
+				code: Schema.Boolean,
+				href: Told,
+				italic: Schema.Boolean,
+				text: Schema.String
+			})
+		)
+	)
+})
+
+type PagePart = Omit<PageBlock, 'id'>
+
+const EMPTY = {level: Option.none(), mark: Option.none(), pictures: Option.none(), runs: Option.none()} as const
+
+function worded(runs: readonly MarkdownRun[], part: Partial<PagePart> & Pick<PagePart, 'kind'>) {
+	const words = Array.map(runs, Struct.pick(['bold', 'code', 'href', 'italic', 'text']))
+	return Array.some(words, run => String.isNonEmpty(String.trim(run.text)))
+		? [{...EMPTY, ...part, runs: Option.some(words)} satisfies PagePart]
+		: []
+}
+
+// A stretch of the text in reading order: its words, and each set of pictures standing in it as a part of its own.
+function partsOf(text: string, owner: PictureOwner, part: Partial<PagePart> & Pick<PagePart, 'kind'>) {
+	return Array.flatMap(runGroups(inlineRuns(text, owner)), group =>
+		Array.isReadonlyArrayEmpty(group.pictures)
+			? worded(group.runs, part)
+			: [
+					{
+						...EMPTY,
+						kind: 'pictures',
+						pictures: Option.some(
+							Array.map(group.pictures, found => ({
+								alt: found.alt,
+								height: Option.map(found.size, Struct.get('height')),
+								key: found.src,
+								width: Option.map(found.size, Struct.get('width'))
+							}))
+						)
+					} satisfies PagePart
+				]
+	)
+}
+
+// A note's text as the page's parts, without the note's own picture, which leads the page.
+export function pageBlocks(gist: string, body: string, owner: PictureOwner): readonly PageBlock[] {
+	const text = Array.flatMap(markdownBlocks(body, {owner}), block => {
+		if (block.kind === 'rule') return []
+		if (block.kind === 'code') {
+			return worded(
+				[{bold: false, code: true, href: Option.none(), image: Option.none(), italic: false, text: block.text}],
+				{kind: 'code'}
+			)
+		}
+		if (block.kind === 'list' || block.kind === 'ordered') {
+			return Array.flatMap(block.items, (item, at) =>
+				partsOf(item, owner, {
+					kind: 'item',
+					mark: Option.some(block.kind === 'ordered' ? `${Number.increment(at)}.` : '•')
+				})
+			)
+		}
+		return partsOf(block.text, owner, {
+			kind: block.kind,
+			level: Option.liftPredicate(block.level, () => block.kind === 'heading')
+		})
+	})
+	// The gist keeps the first place whether or not it is there, so the text landing under it moves nothing.
+	return [
+		...Array.map(partsOf(gist, owner, {kind: 'paragraph'}), part => ({...part, id: 0})),
+		...Array.map(text, (part, at) => ({...part, id: Number.increment(at)}))
+	]
+}
+
+// The parts of the note on show, kept until its text changes, so a clock tick never reads a long note again.
+const articles = new WeakMap<
+	ReturnType<typeof makeRow>,
+	{readonly blocks: readonly PageBlock[]; readonly body: string}
+>()
+
+export function blocksOf(shown: {
+	readonly body: string
+	readonly gist: string
+	readonly note: ReturnType<typeof makeRow>
+}) {
+	const known = articles.get(shown.note)
+	if (Predicate.isNotUndefined(known) && known.body === shown.body) return known.blocks
+	const blocks = pageBlocks(shown.gist, shown.body, shown.note)
+	articles.set(shown.note, {blocks, body: shown.body})
+	return blocks
 }

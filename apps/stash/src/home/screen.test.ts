@@ -129,13 +129,13 @@ it('keeps a deleted share hidden until a read of the shares omits it, and shows 
 	assert.deepStrictEqual(shownShares(answer(sent, discard, Option.some('The file is busy.'))), [share])
 })
 
-it('opens the note that follows a deleted one as the home orders them, what needs a look first, also in a search', () => {
+it('lists every note newest first, a failed one in its place, and opens the one that follows a deleted one, also in a search', () => {
 	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const third = NoteId.make('00000000-0000-4000-8000-000000000003')
 	const kept = NoteItem.make(note('ready'))
 	const other = NoteItem.make({...note('ready'), id: second})
 	const home = listing(AsyncResult.success([kept, other, NoteItem.make({...note('failed'), id: third})]))
-	assert.deepStrictEqual(Array.map(listedNotes(home, DateTime.makeUnsafe(0)), Struct.get('id')), [third, ID, second])
+	assert.deepStrictEqual(Array.map(listedNotes(home, DateTime.makeUnsafe(0)), Struct.get('id')), [ID, second, third])
 	assert.deepStrictEqual(Option.map(Option.flatten(removed(home, ID).opens), Struct.get('id')), Option.some(second))
 	// The last of a search goes back to the one before it, and leaves the results at once.
 
@@ -156,16 +156,16 @@ it('wakes a retried note at once when its write fails, and says why', () => {
 	assert.deepStrictEqual(answered.writes, {count: 1, feedback: 'error'})
 })
 
-// What needs a look, by id and by the state word each row says.
-function lookIds(model: Model) {
-	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).look.notes, Struct.get('id'))
+// The notes the home lists, by id and by the state word each row says.
+function listedIds(model: Model) {
+	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).listed, Struct.get('id'))
 }
 
 function states(model: Model) {
-	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).look.notes, Struct.get('state'))
+	return Array.map(homeOf(model, DateTime.makeUnsafe(0)).listed, Struct.get('state'))
 }
 
-it('keeps a retried note reading in its place under the verdict, undimmed, from the tap until its read lands', () => {
+it('keeps a retried note reading in its place, undimmed, from the tap until its read lands', () => {
 	const retry = Action.cases.Retry.make({id: ID})
 	const failed = AsyncResult.success([NoteItem.make(note('failed'))])
 	const sent = asked(listing(failed), retry)
@@ -173,19 +173,18 @@ it('keeps a retried note reading in its place under the verdict, undimmed, from 
 	assert.deepStrictEqual(rereadingNotes(sent), [ID])
 	// The write answers before the server shows the read: the row still reads Reading, in the same place.
 	const answered = answer(sent, retry, Option.none())
-	assert.deepStrictEqual(lookIds(answered), [ID])
+	assert.deepStrictEqual(listedIds(answered), [ID])
 	assert.deepStrictEqual(states(answered), ['Reading'])
 	// The server reads it: still in place.
 	const read = landed(answered, AsyncResult.success([NoteItem.make(note('organizing'))]))
-	assert.deepStrictEqual(lookIds(read), [ID])
+	assert.deepStrictEqual(listedIds(read), [ID])
 	assert.deepStrictEqual(states(read), ['Reading'])
 	// It fails again, even exactly as before: the row says so where it stood.
 	const again = landed(read, failed)
 	assert.deepStrictEqual(rereadingNotes(again), [])
-	assert.deepStrictEqual(lookIds(again), [ID])
+	assert.deepStrictEqual(listedIds(again), [ID])
 	assert.deepStrictEqual(states(again), ['Failed'])
-	// A success takes it out of what needs a look.
-	assert.deepStrictEqual(lookIds(landed(read, AsyncResult.success([NoteItem.make(note('ready'))]))), [])
+	assert.deepStrictEqual(states(landed(read, AsyncResult.success([NoteItem.make(note('ready'))]))), [''])
 })
 
 it('ends a retry whose read already landed when the write answers, and one never seen reading once it is unstuck', () => {
@@ -221,7 +220,7 @@ it('lets a read the server showed decide its row when the write fails afterwards
 		Option.some('Stash did not answer in time.')
 	)
 	assert.deepStrictEqual(rereadingNotes(dropped), [ID])
-	assert.deepStrictEqual(lookIds(dropped), [ID])
+	assert.deepStrictEqual(listedIds(dropped), [ID])
 	assert.deepStrictEqual(dropped.problem, Option.none())
 	// A repeat share moves only the original link: the read is still under way.
 	const moved = AsyncResult.success([
@@ -363,7 +362,7 @@ it('opens the home on the newest note that opens and keeps its body when that no
 	const chosen = showing(read, {...read, route: StashRoute.Article({params: {id: second}, search: {}})})
 	assert.strictEqual(Option.getOrThrow(reading(chosen, tagged.createdAt).article).body, 'The body')
 	const unread = listing(AsyncResult.success([note('failed')]))
-	assert.deepStrictEqual(shownArticle(unread), Option.none())
+	assert.deepStrictEqual(shownArticle(unread), Option.some(ID))
 })
 
 it('shows the summary while the body loads, and calls it a summary only when the body will not come', () => {
@@ -531,15 +530,19 @@ it('searches offline by where a note comes from', () => {
 	assert.deepStrictEqual(savedMatches([tiktok, site], 'from:example'), [site])
 })
 
-it('leads the home with its verdict over failed reads and refused shares, the rest newest first, and its line counting only reads while live', () => {
+it('lists the notes newest first, a failed one in its place, apart from the shares not taken yet', () => {
 	const now = DateTime.makeUnsafe(60_000)
 	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const third = NoteId.make('00000000-0000-4000-8000-000000000003')
-	const failed = {...note('failed'), issue: Option.some('The link could not be loaded.'), title: 'Broken'}
-	const inRead = {...note('organizing'), id: second, title: 'Still reading'}
 	const ready = {...note('ready'), id: third, tags: [TRAVEL], title: 'Kept'}
 	const model = {
-		...listing(AsyncResult.success([failed, inRead, ready])),
+		...listing(
+			AsyncResult.success([
+				{...note('failed'), issue: Option.some('The link could not be loaded.'), title: 'Broken'},
+				{...note('organizing'), id: second, title: 'Still reading'},
+				ready
+			])
+		),
 		refused: [
 			Refused.make({
 				id: ShareId.make('a'),
@@ -551,21 +554,22 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 		]
 	}
 	const home = homeOf(model, now)
-	assert.strictEqual(home.verdict.title, '2 need a look')
-	assert.strictEqual(home.verdict.line, 'Broken and Big file')
-	assert.deepStrictEqual(Array.map(home.look.notes, Struct.get('id')), [ID])
-	assert.deepStrictEqual(Array.map(home.look.shares, Struct.get('title')), ['Big file'])
+	// One list, a failed note in its place; the shares Stash could not take stand apart from it.
+	assert.deepStrictEqual(Array.map(home.listed, Struct.get('id')), [ID, second, third])
+	assert.deepStrictEqual(Array.map(home.refused, Struct.get('title')), ['Big file'])
 	assert.deepStrictEqual(Array.map(home.sending, Struct.get('title')), ['On its way'])
-	assert.deepStrictEqual(Array.map(home.rows, Struct.get('line')), ['Reading · example.com', 'example.com'])
-	assert.strictEqual(home.headLine, '1 reading')
-	assert.strictEqual(homeOf(listing(AsyncResult.success([ready])), now).headLine, '')
-	assert.isTrue(homeOf(listing(AsyncResult.success([ready])), now).verdict.ok)
+	assert.deepStrictEqual(Array.map(home.listed, Struct.get('line')), [
+		'Failed · The link could not be loaded.',
+		'Reading · example.com',
+		'example.com'
+	])
 	// A link dropped again says so on its row, where it stands, until the next drop.
-	assert.deepStrictEqual(Array.map(homeOf({...model, duplicate: Option.some(third)}, now).rows, Struct.get('line')), [
+	assert.deepStrictEqual(Array.map(homeOf({...model, duplicate: Option.some(third)}, now).listed, Struct.get('line')), [
+		'Failed · The link could not be loaded.',
 		'Reading · example.com',
 		'Already saved · example.com'
 	])
-	// Read again keeps the note under the verdict, saying Reading, until the read lands.
+	// Read again keeps the note in its place, saying Reading, until the read lands.
 	const retried = homeOf(
 		{
 			...model,
@@ -573,7 +577,11 @@ it('leads the home with its verdict over failed reads and refused shares, the re
 		},
 		now
 	)
-	assert.deepStrictEqual(Array.map(retried.look.notes, Struct.get('line')), ['Reading · example.com'])
+	assert.deepStrictEqual(Array.map(retried.listed, Struct.get('line')), [
+		'Reading · example.com',
+		'Reading · example.com',
+		'example.com'
+	])
 })
 
 it('narrows the home to the tag its rail chose, on the device, the most used tags first', () => {
@@ -588,7 +596,7 @@ it('narrows the home to the tag its rail chose, on the device, the most used tag
 	const chosen = {...model, route: StashRoute.Home({search: {q: Option.none(), tag: Option.some(DESIGN)}})}
 	const tagged = homeOf(chosen, now)
 	assert.deepStrictEqual(tagged.rail.chosen, Option.some(DESIGN))
-	assert.deepStrictEqual(Array.map(tagged.rows, Struct.get('id')), [both.id])
+	assert.deepStrictEqual(Array.map(tagged.listed, Struct.get('id')), [both.id])
 	// The tag lists in place, with no search to wait for or open; the open note is the first it keeps.
 	assert.isTrue(Option.isNone(tagged.results))
 	assert.deepStrictEqual(shownArticle(chosen), Option.some(both.id))
@@ -609,7 +617,7 @@ it('narrows the home to the tag its rail chose, on the device, the most used tag
 		now
 	)
 	assert.isTrue(Option.isNone(gone.rail.chosen))
-	assert.strictEqual(gone.rows.length, 2)
+	assert.strictEqual(gone.listed.length, 2)
 	const lone = listing(
 		AsyncResult.success([trip, {...note('ready'), id: NoteId.make('00000000-0000-4000-8000-000000000003')}])
 	)
