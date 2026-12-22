@@ -11,7 +11,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Cell, RowTarget, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions, Target} from '@deslop/components/web/table'
-import {CodeRow, CodeTile, Journey, SeatTile, TripLeg} from '@deslop/components/web/trip'
+import {CodeRow, CodeTile, Journey, SeatTile, TripLeg, TripLegs} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app'
 
@@ -148,69 +148,71 @@ export function tripPage(h: WebHost, trip: Trip, screen: TripsScreen) {
 				weight: leg.weight
 			}))
 		}),
-		...Array.map(trip.legs, leg =>
-			TripLeg(h, {
-				body: [
-					boarding(h, leg, screen),
-					...Option.toArray(
-						pipe(
-							screen.tickets,
-							Array.findFirst(doc => doc.flightId === leg.id && doc.mime === 'application/vnd.apple.pkpass'),
-							Option.filter(() =>
-								Option.exists(screen.codes(leg.id, screen.preview.codes), Array.isReadonlyArrayEmpty)
-							),
-							Option.map(doc =>
-								Wrap(h).children(
-									screen
-										.act(Button(h, {disabled: Option.contains(screen.openingDocument, doc.id)}), 'click', () =>
-											Option.some(`${leg.id}:ticket:${doc.id}`)
-										)
-										.children('Open in Wallet')
+		TripLegs(h).children(
+			Array.map(trip.legs, leg =>
+				TripLeg(h, {
+					body: [
+						boarding(h, leg, screen),
+						...Option.toArray(
+							pipe(
+								screen.tickets,
+								Array.findFirst(doc => doc.flightId === leg.id && doc.mime === 'application/vnd.apple.pkpass'),
+								Option.filter(() =>
+									Option.exists(screen.codes(leg.id, screen.preview.codes), Array.isReadonlyArrayEmpty)
+								),
+								Option.map(doc =>
+									Wrap(h).children(
+										screen
+											.act(Button(h, {disabled: Option.contains(screen.openingDocument, doc.id)}), 'click', () =>
+												Option.some(`${leg.id}:ticket:${doc.id}`)
+											)
+											.children('Open in Wallet')
+									)
 								)
 							)
 						)
-					)
-				],
-				// What it offers beyond its codes, behind one button: its ticket first, its delete last.
-				controls: Toolbar(h, {
-					actions: [
-						Control.cases.Menu.make({
-							disabled: false,
-							id: `more:${leg.id}`,
-							items: Array.map(screen.actions(leg.id), action =>
-								Option.match(action.href, {
-									onNone: () =>
-										Control.cases.Command.make({
-											destructive: action.destructive,
-											disabled: false,
-											id: action.id,
-											label: action.label,
-											symbol: Option.some(action.symbol)
-										}),
-									onSome: href =>
-										Control.cases.Link.make({
-											disabled: false,
-											href,
-											id: action.id,
-											label: action.label,
-											symbol: Option.some(action.symbol)
-										})
-								})
-							),
-							label: `More for ${leg.number}`,
-							symbol: Option.some('ellipsis')
-						})
 					],
-					choose: screen.act
-				}),
-				dimmed: leg.past,
-				key: leg.id,
-				label: leg.label,
-				places: leg.places,
-				post: postOf(leg),
-				symbol: leg.symbol,
-				title: leg.number
-			})
+					// What it offers beyond its codes, behind one button: its ticket first, its delete last.
+					controls: Toolbar(h, {
+						actions: [
+							Control.cases.Menu.make({
+								disabled: false,
+								id: `more:${leg.id}`,
+								items: Array.map(screen.actions(leg.id), action =>
+									Option.match(action.href, {
+										onNone: () =>
+											Control.cases.Command.make({
+												destructive: action.destructive,
+												disabled: false,
+												id: action.id,
+												label: action.label,
+												symbol: Option.some(action.symbol)
+											}),
+										onSome: href =>
+											Control.cases.Link.make({
+												disabled: false,
+												href,
+												id: action.id,
+												label: action.label,
+												symbol: Option.some(action.symbol)
+											})
+									})
+								),
+								label: `More for ${leg.number}`,
+								symbol: Option.some('ellipsis')
+							})
+						],
+						choose: screen.act
+					}),
+					dimmed: leg.past,
+					key: leg.id,
+					label: leg.label,
+					places: leg.places,
+					post: postOf(leg),
+					symbol: leg.symbol,
+					title: leg.number
+				})
+			)
 		)
 	)
 }

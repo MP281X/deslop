@@ -100,7 +100,7 @@ final class SharedBooking {
         default: first.message.isEmpty ? "Trips could not read this ticket." : first.message
         }
       phase = .failed(
-        queued.sent.count == 1 ? cause : "\(refused.count) of \(queued.sent.count) tickets: \(cause)",
+        refused.count == queued.sent.count ? cause : "\(refused.count) of \(queued.sent.count) tickets: \(cause)",
         again: refused.contains(where: \.passing))
       return
     }

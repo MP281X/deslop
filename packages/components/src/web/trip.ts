@@ -53,6 +53,11 @@ export function Journey<M>(
 		)
 }
 
+// A trip's legs, side by side where they fit.
+export function TripLegs<M>(h: Html.H<M>) {
+	return h.div.class('ui-trip-legs')
+}
+
 // One leg of a trip: its service and places, where to stand at its end, and what it is boarded with under them.
 export function TripLeg<M>(
 	h: Html.H<M>,

@@ -14,7 +14,7 @@ import {Icon} from './icon.ts'
 import {Shell, navSections} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
-import {CodeRow, Journey, SeatTile, TripLeg} from './trip.ts'
+import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
@@ -309,18 +309,20 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						}
 					]
 				}),
-				TripLeg(h, {
-					body: CodeRow(h).children(
-						SeatTile(h, {name: 'Ada', seat: '61'}).key('ada'),
-						SeatTile(h, {name: 'Noor', seat: '62'}).key('noor')
-					),
-					key: 'leg',
-					label: 'IC 712, platform 9, was 7',
-					places: 'Coach 4',
-					post: Option.some({quiet: false, tone: Option.some('warning'), value: 'Platform 9', was: Option.some('7')}),
-					symbol: 'tram.fill',
-					title: 'IC 712'
-				})
+				TripLegs(h).children(
+					TripLeg(h, {
+						body: CodeRow(h).children(
+							SeatTile(h, {name: 'Ada', seat: '61'}).key('ada'),
+							SeatTile(h, {name: 'Noor', seat: '62'}).key('noor')
+						),
+						key: 'leg',
+						label: 'IC 712, platform 9, was 7',
+						places: 'Coach 4',
+						post: Option.some({quiet: false, tone: Option.some('warning'), value: 'Platform 9', was: Option.some('7')}),
+						symbol: 'tram.fill',
+						title: 'IC 712'
+					})
+				)
 			)
 		),
 		Block(h, {key: 'timeline', label: 'Timeline'}).children(

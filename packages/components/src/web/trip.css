@@ -51,9 +51,18 @@
 	background: var(--error);
 }
 
+/* The legs side by side where two fit, each no wider than its codes need, so its platform stays beside them. */
+.ui-trip-legs {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+	gap: 32px 40px;
+}
+
 .ui-trip-leg {
 	display: grid;
+	align-content: start;
 	gap: 16px;
+	min-width: 0;
 }
 
 .ui-trip-leg[data-dimmed] {
@@ -109,10 +118,11 @@
 
 .ui-code {
 	display: grid;
-	flex: 0 1 184px;
+	flex: 1 1 184px;
 	gap: 8px;
 	box-sizing: border-box;
 	min-width: 136px;
+	max-width: 240px;
 	padding: 12px;
 	border: 1px solid var(--line);
 	background: white;
@@ -181,7 +191,6 @@
 	.ui-code {
 		flex: 1 1 0;
 		min-width: 0;
-		max-width: 240px;
 	}
 }
 

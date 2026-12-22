@@ -844,6 +844,11 @@
 	.ui-shell[data-bar][data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
+	/* A search is about the list, so its matches take the page's place until it is cleared. */
+	.ui-shell[data-bar][data-beside]:not([data-open]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
+		> [data-pane='detail'] {
+		display: none;
+	}
 	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
 	.ui-shell[data-bar][data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
 		> .ui-pane:not([data-pane='detail']) {
