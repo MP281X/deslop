@@ -162,11 +162,11 @@ const makeReads = Effect.fnUntraced(function* () {
 			})
 		),
 		Effect.fnUntraced(function* (generation, progress) {
-			yield* snapshot.remember(generation, {progress})
-			// Before anything shows this progress, so a place it outdates is never taken for the server's.
+			// First of all, so a place this progress outdates is never taken for the server's, and no later answer comes before it.
 			if (generation === owner.get(snapshot.shell.credentials)) {
 				owner.set(unsentAtom, reconciled(owner.get(unsentAtom), progress))
 			}
+			yield* snapshot.remember(generation, {progress})
 			yield* Queue.offer(rounds, undefined)
 		})
 	)
