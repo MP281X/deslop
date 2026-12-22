@@ -62,12 +62,12 @@ export function LoadPlot(h: WebHost, chart: LoadChart, options: LoadPlotOptions)
 	})
 }
 
-// The measure under its name and its peak in its own unit.
+// The measure under its name, with why there is nothing to draw while there is not.
 export function LoadBlock(h: WebHost, chart: LoadChart, options: LoadPlotOptions) {
 	return Stack(h)
 		.key(chart.title)
 		.children(
-			BlockLabel(h, {label: chart.title, trailing: chart.read ? `peak ${chart.peakAmount}` : chart.note}),
+			BlockLabel(h, {label: chart.title, trailing: chart.read ? undefined : chart.note}),
 			LoadPlot(h, chart, options)
 		)
 }
