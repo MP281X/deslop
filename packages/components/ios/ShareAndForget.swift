@@ -82,6 +82,11 @@ private struct NotHandedOver: LocalizedError {
 
 // Tells of a queued share that did not arrive, once its sheet is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
 public enum ShareFailure {
+  // For an app that asks for alerts for no other reason; iOS puts the question once.
+  public static func ask() {
+    UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+  }
+
   public static func tell(_ id: String, title: String, cause: String) {
     let content = UNMutableNotificationContent()
     content.title = title

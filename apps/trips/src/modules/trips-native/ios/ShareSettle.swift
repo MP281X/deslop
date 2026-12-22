@@ -69,6 +69,7 @@ actor PendingShares {
   private static let pause: TimeInterval = 300
 
   func settle() async throws -> [String: Any] {
+    ShareFailure.ask()
     let queue = try ShareQueue(app: .main)
     let manager = FileManager.default
     guard manager.fileExists(atPath: queue.folder.path) else { return ["accepted": 0, "queued": []] }
