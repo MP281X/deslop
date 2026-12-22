@@ -74,7 +74,9 @@ final class SharedPost {
       try await undo()
       phase = .undone(kept: nil)
     } catch {
+      // The card stays to say so, even when it was asked to close.
       undone = false
+      leaving = nil
       phase = .failed(error.localizedDescription, again: false)
     }
   }
