@@ -13,7 +13,7 @@ import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS, FILTERS, SEARCH_CHAPTERS, sectionPath} from '#library/screen.ts'
+import {CHAPTERS, COVER_SHAPE, FILTERS, SEARCH_CHAPTERS, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'
 import {ChapterReader} from '#reader/web.ts'
 
@@ -30,6 +30,8 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				// Keep the chapters mounted so Back restores their scroll position.
 				hidden: Predicate.isNotUndefined(screen.reader),
 				list: {
+					// Covers stand where they will land, the one being read first and large.
+					bones: {rows: 40, tiles: {leads: true, shape: COVER_SHAPE}},
 					content: () => chapterList(h, screen),
 					// A search spans both series whatever the bar has chosen.
 					filters:
