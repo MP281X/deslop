@@ -27,7 +27,9 @@ private enum SharedTicket {
         || $0.hasItemConformingToTypeIdentifier(UTType.image.identifier)
     }
     // An image takes the words beside it as its own, and does without a message's it cannot read. Beside any other ticket, a calendar event or a file is one more; the words of a message are not.
-    let captioned = attachments.count == 1 && attachments[0].hasItemConformingToTypeIdentifier(UTType.image.identifier)
+    // One that also offers a pass or a PDF is read as that.
+    let captioned = attachments.count == 1
+      && !["com.apple.pkpass", UTType.pdf.identifier].contains { attachments[0].hasItemConformingToTypeIdentifier($0) }
     let files = providers.filter { provider in
       !attachments.contains { $0 === provider }
         && [UTType.calendarEvent, .fileURL].contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
