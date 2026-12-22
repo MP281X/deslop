@@ -36,16 +36,6 @@ export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession'
 	static readonly table = 'revoked_sessions'
 }
 
-// The release before this one counted requests here and would again if it were put back, so its table stays, empty.
-export class SessionRequest extends Model.Class<SessionRequest>('SessionRequest')({
-	allowed: Schema.Int,
-	denied: Schema.Int,
-	minute: Schema.Int,
-	sessionId: SessionId
-}) {
-	static readonly table = 'session_requests'
-}
-
 // The session a revoke ends or its Undo brings back, and that very revoke.
 export const sessionRevoke = {id: SessionId, revoke: RevokeId}
 export type SessionRevoke = Schema.Struct.Type<typeof sessionRevoke>

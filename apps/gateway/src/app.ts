@@ -373,11 +373,13 @@ const Screen = Component.define({
 		},
 		Sessions: ($, message) => $.set(settled($.model, {...$.model, sessions: message.result})),
 		Undo: ($, message) =>
-			Option.match(undoDelete($.model.deletions, message.attempt), {
-				onNone: () => $.model,
-				onSome: undone =>
+			pipe(
+				undoDelete($.model.deletions, message.attempt),
+				Option.map(undone =>
 					$.evolve({deletions: undone.deletions}).run(send({attempt: undone.attempt, row: undone.row, undo: true}))
-			}),
+				),
+				Option.getOrElse(() => $.model)
+			),
 		UndoExpired: ($, message) => $.evolve({deletions: undoExpired($.model.deletions, message.attempt)}),
 		Usage: ($, message) => {
 			if (

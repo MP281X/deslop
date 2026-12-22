@@ -131,6 +131,8 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		execute: () => sql`
 			SELECT name FROM pragma_table_list
 			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_migrations'
+				-- Empty and unread: Gateway keeps it only so that the release before can be put back.
+				AND name <> 'session_requests'
 			ORDER BY name
 		`
 	})()

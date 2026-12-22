@@ -94,11 +94,6 @@ export const SYSTEM_CONTROL_SYMBOLS: readonly string[] = [
 	'xmark'
 ]
 
-// The one question asked before an act, since removing a person cannot be undone. Everything else happens at once, with Undo where it can be taken back.
-export function removeTitle(name: string) {
-	return `Remove ${name}?`
-}
-
 // What a failed write is titled when it has no name of its own, on every surface.
 export const ACTION_FAILED = 'Couldn’t complete the action'
 

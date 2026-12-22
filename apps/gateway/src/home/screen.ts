@@ -23,9 +23,6 @@ import {usageFields, usageMessages} from '#usage/screen.ts'
 // What the list beside the spend is of.
 export const BROWSERS = 'Browsers'
 
-export type AccountRead = typeof AccountRead.Type
-export const AccountRead = AsyncResult.Schema({error: GatewayReadFailure, success: Account})
-
 // How many key saves and revokes have finished, and how the last one ended: the iPhone plays one haptic for each.
 export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('gateway/Writes')({
 	count: Schema.Finite,
@@ -35,6 +32,9 @@ export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}
 		return Writes.make({count: Number.increment(writes.count), feedback})
 	}
 }
+
+export type AccountRead = typeof AccountRead.Type
+export const AccountRead = AsyncResult.Schema({error: GatewayReadFailure, success: Account})
 
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- effect/ui's evolve rebuilds the model as a plain record.
