@@ -5,6 +5,7 @@ import type {AtomRegistry} from 'effect/reactivity'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {Modifier} from '@deslop/components/native/modifiers'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -34,37 +35,40 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				items: seriesItems(screen),
 				main: () => chapterGrid(screen, theme),
 				open: screen.chooseSeries,
-				over: Predicate.isUndefined(page) ? presentation : undefined,
 				selected: screen.section,
 				theme
 			})
-			// The stack is there to push a chapter. Without one it would hold the grid alone, and a cold launch on a folded Duo would draw nothing until a resize.
-			const stack = Predicate.isUndefined(page)
-				? shelf
-				: system
-						.Host<never>()
-						.key('host')
-						.style({flex: 1})
-						.children(
-							screen.readerPath(
+			// The same stack stands with and without a chapter, so the grid behind it is never built again and keeps its place.
+			const stack = system
+				.Host<never>()
+				.key('host')
+				.style({flex: 1})
+				.children(
+					screen.readerPath(
+						system
+							.Navigation<never>()
+							.key('pages')
+							// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
+							.prop('path', Predicate.isUndefined(page) ? [] : [page.id])
+							.children(
+								// The shelf finds the camera's strip only in the whole screen, not in what a safe area leaves of it.
 								system
-									.Navigation<never>()
-									.key('pages')
-									// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
-									.prop('path', [page.id])
-									.children(
-										shelf,
-										system
-											.Slot<never>()
-											.key('chapter')
-											.prop('name', 'destination')
-											.prop('extraProps', {value: page.id})
-											.children(Reader(screen, page))
-									),
-								'pathChange'
+									.Group<never>()
+									.key('shelf')
+									.prop('modifiers', [Modifier.cases.ignoreSafeArea.make({edges: Option.none()})])
+									.children(shelf),
+								Predicate.isNotUndefined(page) &&
+									system
+										.Slot<never>()
+										.key('chapter')
+										.prop('name', 'destination')
+										.prop('extraProps', {value: page.id})
+										.children(Reader(screen, page))
 							),
-							presentation
-						)
+						'pathChange'
+					),
+					presentation
+				)
 			return sized.style(frame(theme)).children(stack)
 		})
 	})
