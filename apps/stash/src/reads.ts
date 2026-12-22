@@ -20,6 +20,7 @@ import {
 	Tuple,
 	pipe
 } from 'effect'
+import type {Duration} from 'effect'
 
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
@@ -346,16 +347,18 @@ function problemText(cause: Cause.Cause<unknown>) {
 	return 'Stash could not complete this action.'
 }
 
-// Every write gets a minute, then says it could not be confirmed.
-const confirmed = Effect.timeoutOrElse({
-	duration: '1 minute',
-	orElse: () =>
-		WriteError.make({
-			cause: 'timeout',
-			message: 'Stash could not confirm the action. Check your notes before repeating it.',
-			outcome: 'uncertain'
-		})
-})
+// A write not answered in its time says it could not be confirmed.
+function confirmed(duration: Duration.Input) {
+	return Effect.timeoutOrElse({
+		duration,
+		orElse: () =>
+			WriteError.make({
+				cause: 'timeout',
+				message: 'Stash could not confirm the action. Check your notes before repeating it.',
+				outcome: 'uncertain'
+			})
+	})
+}
 
 // Runs what the person asked, and answers with what went wrong, if anything.
 export class Run extends Command.Service<Run>()('Stash/Run', {
@@ -381,7 +384,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 					OpenLink: input => use.device.openLink(input.url),
 					Retry: input => use.reads.retry(input.id)
 				}).pipe(
-					confirmed,
+					confirmed('1 minute'),
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
 						onSuccess: answer => ({
@@ -416,7 +419,8 @@ export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 								NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
 							)
 						: reads.remove(request.id),
-					confirmed,
+					// Well within the time the server keeps the note, so an Undo that waited for its delete still finds it.
+					confirmed('15 seconds'),
 					sent => inTurn(request.id, sent),
 					Effect.matchCause({
 						onFailure: cause =>

@@ -21,6 +21,7 @@ import type {Component} from 'effect/ui'
 
 import {inZone} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {gotBack} from '@deslop/components/undo'
 import {Freshness, headLine, verdictOf} from '@deslop/components/verdict'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead, readFreshness} from '@deslop/runtime/client/snapshot'
@@ -288,7 +289,14 @@ export function settled($: Component.Step<Model, Message, never>, input: Extract
 	if (!Action.isAnyOf(['Capture'])(input.action) || !Option.contains($.model.capturing, input.action.id)) {
 		return next
 	}
-	const done = next.evolve({capturing: Option.none()})
+	const done = next.evolve({
+		capturing: Option.none(),
+		// Saved again, a note just deleted is back.
+		deletions: Option.match(input.saved, {
+			onNone: () => $.model.deletions,
+			onSome: id => gotBack($.model.deletions, id)
+		})
+	})
 	if (Option.contains(input.saved, input.action.id)) return done
 	// A link Stash already kept opens its note, marked as already saved, wherever its row sits.
 	const marked = done.evolve({duplicate: input.saved})

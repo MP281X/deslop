@@ -125,14 +125,14 @@ function without<Row extends DeletedRow>(state: Deletions<Row>, attempt: number)
 	return Array.filter(state.items, item => item.attempt !== attempt)
 }
 
-// Delete, at the tap. `rows` are those on screen in their order and `open` the item on show. `opens` says where the screen goes when the open item is the one that left: to a neighbour, which was not opened by the person and must not be marked so, or to its empty state. None when there is nothing to do: the item already left, was only just opened in another's place, or its last Undo has not landed, so what a list says is never of two deletes at once.
+// Delete, at the tap. `rows` are those on screen in their order and `open` the item on show. `opens` says where the screen goes when the open item is the one that left: to a neighbour, which was not opened by the person and must not be marked so, or to its empty state. None when there is nothing to do: the item already left, was only just opened in another's place, or its last Undo is unanswered.
 export function deleteRow<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	input: {readonly id: string; readonly open: Option.Option<string>; readonly rows: readonly Row[]}
 ) {
 	if (
 		Option.contains(state.settling, input.id) ||
-		Array.some(state.items, item => item.row.id === input.id && !isAway(item))
+		Array.some(state.items, item => item.row.id === input.id && item.stage === 'restoring')
 	) {
 		return Option.none()
 	}
@@ -226,7 +226,7 @@ export function deleteAnswered<Row extends DeletedRow>(
 	)
 }
 
-// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden; one that had let it go and has it again got it back, by Undo or from elsewhere, such as the same link saved again.
+// The list was read again: what it already says is no longer held here. A list read before a delete landed still has the row, which stays hidden, as does every row Undo is still offered for, since what a late list says may be about an earlier delete; after that, one that had let it go and has it again got it from elsewhere. One unsure, or whose Undo is on its way, is let go as soon as it came back; once an Undo was answered, the next list decides.
 export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: readonly DeletedRow[]): Deletions<Row> {
 	if (Array.isReadonlyArrayEmpty(state.items)) return state
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
@@ -235,9 +235,10 @@ export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: 
 		items: pipe(
 			state.items,
 			Array.filter(item => {
-				if (HashSet.has(ids, item.row.id)) return !item.missing && item.stage !== 'restored'
-				// Kept while Undo can still bring it back.
-				return !isAway(item) || Option.contains(state.offered, item.attempt)
+				if (item.stage === 'restored') return false
+				const cameBack = HashSet.has(ids, item.row.id) && item.missing
+				if (item.stage === 'restoring' || item.stage === 'unsure') return !cameBack
+				return Option.contains(state.offered, item.attempt) || (HashSet.has(ids, item.row.id) && !item.missing)
 			}),
 			Array.map(item => (HashSet.has(ids, item.row.id) ? item : {...item, missing: true}))
 		)
@@ -254,20 +255,27 @@ export function undoAnswered<Row extends DeletedRow>(
 	}
 ) {
 	// The list had it back before the answer came.
-	if (Option.isNone(find(state, reply.attempt))) return {deletions: state, failed: false}
+	const found = find(state, reply.attempt)
+	if (Option.isNone(found)) return {deletions: state, failed: false}
+	const listed = Option.exists(found, item => Array.some(reply.listed, row => row.id === item.row.id))
 	return {
-		deletions: rowsRead(
-			Option.match(reply.failure, {
-				onNone: () => ({...state, items: staged(state, reply.attempt, 'restored')}),
-				onSome: failure =>
-					failure === 'refused' || Option.isSome(state.offered)
-						? {...state, items: without(state, reply.attempt)}
-						: {...state, items: staged(state, reply.attempt, 'unsure'), offered: Option.some(reply.attempt)}
+		deletions: Option.match(reply.failure, {
+			onNone: () => ({
+				...state,
+				items: listed ? without(state, reply.attempt) : staged(state, reply.attempt, 'restored')
 			}),
-			reply.listed
-		),
+			onSome: failure =>
+				failure === 'refused' || Option.isSome(state.offered)
+					? {...state, items: without(state, reply.attempt)}
+					: {...state, items: staged(state, reply.attempt, 'unsure'), offered: Option.some(reply.attempt)}
+		}),
 		failed: Option.isSome(reply.failure)
 	}
+}
+
+// The person got the item back another way, such as by saving the same link again: it shows, and nothing is left to undo.
+export function gotBack<Row extends DeletedRow>(state: Deletions<Row>, id: string): Deletions<Row> {
+	return {...state, items: Array.filter(state.items, item => item.row.id !== id)}
 }
 
 // The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it, but for one still unanswered.

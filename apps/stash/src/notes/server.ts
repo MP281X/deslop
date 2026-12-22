@@ -235,12 +235,12 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			)
 		})
 
-		// Changes a note in one turn with its run, stopping the run, and waits for it to end.
+		// Changes a note in one turn with its run, and stops the run; the fiber given back is the run's, until its cleanup ends.
 		const stopping = Effect.fnUntraced(function* <A, E extends Parameters<typeof asStorageNotesError>[0], R>(
 			id: NoteId,
 			change: Effect.Effect<Option.Option<A>, E, R>
 		) {
-			const outcome = yield* pipe(
+			return yield* pipe(
 				change,
 				Effect.flatMap(
 					Effect.fnUntraced(function* (changed) {
@@ -254,8 +254,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.uninterruptible,
 				runs.exclusive
 			)
-			if (Option.isSome(outcome) && Option.isSome(outcome.value.run)) yield* Fiber.await(outcome.value.run.value)
-			return Option.map(outcome, Struct.get('changed'))
 		})
 
 		// Deletes a note and its files for good, retiring its id so queued resends do not bring it back.
@@ -271,7 +269,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					return Option.some({folder: Option.map(first, Struct.get('folder')), note: current})
 				})
 			)
-			if (Option.isSome(purged)) yield* publication(id, forgetFiles(purged.value.note, purged.value.folder))
+			if (Option.isNone(purged)) return
+			// The run writes the note's files, so they go once it ended.
+			if (Option.isSome(purged.value.run)) yield* Fiber.await(purged.value.run.value)
+			yield* publication(id, forgetFiles(purged.value.changed.note, purged.value.changed.folder))
 		}, withReactivity)
 		yield* sweepDeletions(Note.table, {
 			id: NoteId,
@@ -368,7 +369,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
-			// Hides the note everywhere at once; the sweep deletes it unless it is brought back first.
+			// Hides the note everywhere at once; the sweep deletes it unless it is brought back first. It answers without waiting for a run's cleanup, which may outlast the time an Undo has.
 			remove: Effect.fn('Notes.remove')(function* (id: NoteId) {
 				return Option.isSome(
 					yield* stopping(
