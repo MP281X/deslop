@@ -323,15 +323,24 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			return [yield* changesOf([...removed, ...added])]
 		})
 	})
+	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or one that holds more by itself.
+	function oldest(traces: Statement.Fragment) {
+		return sql`(
+			SELECT * FROM (
+				SELECT *, sum(spans) OVER (ORDER BY receivedAt, id) AS held FROM (SELECT * FROM ${traces} ORDER BY receivedAt, id LIMIT 128)
+			) WHERE held <= ${REMOVED_ROWS} OR held = spans
+		)`
+	}
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.OptionFromNullOr(Trace.fields.receivedAt),
 		Result: TraceChange,
-		execute: cutoff => sql`SELECT id AS trace FROM traces
-			${Option.match(Option.fromNullOr(cutoff), {
-				onNone: () => sql``,
-				onSome: before => sql`WHERE receivedAt < ${before}`
-			})}
-			ORDER BY receivedAt, id LIMIT 128`
+		execute: cutoff =>
+			sql`SELECT id AS trace FROM ${oldest(
+				Option.match(Option.fromNullOr(cutoff), {
+					onNone: () => sql`traces`,
+					onSome: before => sql`traces WHERE receivedAt < ${before}`
+				})
+			)}`
 	})
 	// A sender stays while a trace, span, log or metric names it.
 	const deleteOrphanResources = Effect.fnUntraced(function* (ids: readonly number[]) {
@@ -426,9 +435,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						ORDER BY earlier.start DESC LIMIT ${RECOVERY_PASSES}
 					) WHERE broken IS NOT NULL
 				), 0) AS routine
-			FROM (
-				SELECT * FROM traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff} ORDER BY receivedAt, id LIMIT 128
-			) AS traces
+			FROM ${oldest(sql`traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff}`)} AS traces
 			JOIN resources ON resources.id = traces.resource
 			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root`
 	})
