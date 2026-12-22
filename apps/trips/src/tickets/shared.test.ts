@@ -272,11 +272,17 @@ it('never shows the old code of a traveller who moved to another train as anothe
 	const list = [code('c', 'Passengers Sam Rossi 7B, Alex Bianchi 7C / Boarding pass 7B')]
 	assert.deepStrictEqual(codesOf([{...both, codes: list}], left, board), [])
 	assert.deepStrictEqual(seats(codesOf([{...both, codes: list}, hers], left, board)), [['b', '7C']])
-	// A page that names nobody known must at least print Alex's seat, since Sam's name may be spelled another way.
+	// A page that names nobody riding may be Sam's under another spelling, whatever seat it prints.
 	assert.deepStrictEqual(codesOf([{...both, codes: [code('c', 'S. Rosi 7B')]}], left, board), [])
-	assert.deepStrictEqual(seats(codesOf([{...both, codes: [code('c', 'Boarding pass 7C')]}], left, board)), [
-		['c', '7C']
-	])
+	assert.deepStrictEqual(codesOf([{...both, codes: [code('c', 'Coach 9 Seat 7C')]}], left, board), [])
+	// Somebody booked without a name shows what their own page prints, and never Sam's.
+	const blank = Traveller.make({...Struct.pick(ALEX, Struct.keys(Traveller.fields)), name: Option.none()})
+	const unnamed = train('1', '9737', [blank])
+	assert.deepStrictEqual(codesOf([{...old, served: [unnamed]}], unnamed, board), [])
+	const plain = {codes: [code('c', 'FR 9737 one adult')], served: [unnamed]}
+	assert.deepStrictEqual(seats(codesOf([plain], unnamed, board)), [['c', '7C']])
+	const beside = train('1', '9737', [blank, seated('Sam Rossi', '2A', 'cancelled')])
+	assert.deepStrictEqual(codesOf([{...plain, served: [beside]}], beside), [])
 })
 
 it('reads a name as the booking does, without accents or titles', () => {

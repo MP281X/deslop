@@ -44,7 +44,12 @@ function orderOf(mentions: readonly Mention[]) {
 type Owned = {readonly code: TicketCode; readonly owner: Option.Option<Traveller>; readonly sure: boolean}
 
 // Whose each of a page's codes is, when it names as many people as it holds codes, in one order; else nobody's. `gone` are those who no longer travel on this leg, whose codes must never stand in for another's: whatever may name one of them withholds what is not certain, since the ticket itself still opens.
-function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone: readonly Traveller[]) {
+function ownedOn(
+	codes: readonly TicketCode[],
+	here: readonly Traveller[],
+	gone: readonly Traveller[],
+	options: {readonly namesOnly: boolean}
+) {
 	const words = wordsOf(codes[0]?.text ?? '')
 	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
 	function named(people: readonly Traveller[]) {
@@ -83,15 +88,8 @@ function ownedOn(codes: readonly TicketCode[], here: readonly Traveller[], gone:
 					(left ? one.at < other.end && other.at < one.end : other.at <= one.at && one.end <= other.end)
 			)
 		)
-	// With someone gone, a page that prints neither a traveller's name nor their seat may be theirs under another spelling.
-	const known =
-		Array.isReadonlyArrayEmpty(gone) ||
-		Array.isReadonlyArrayEmpty(words) ||
-		Array.isReadonlyArrayNonEmpty(named(here)) ||
-		Array.some(here, traveller =>
-			Option.exists(traveller.seat, seat => Array.contains(words, String.toUpperCase(seat)))
-		)
-	if (!told && (left || !known)) return []
+	const unknown = Array.isReadonlyArrayNonEmpty(words) && Array.isReadonlyArrayEmpty(named(here))
+	if (!told && (left || (options.namesOnly && unknown))) return []
 	return pipe(
 		codes,
 		Array.map((code, index) => ({
@@ -128,22 +126,22 @@ export function boardingCodes(
 ): readonly BoardingCode[] {
 	const booked = ridersOf(flight)
 	const cancelled = Array.filter(flight.travellers, traveller => traveller.status === 'cancelled')
-	// Anyone may be the rider booked without a name, so nobody is a stranger beside one.
-	const riders = Array.map(booked, nameOf)
-	const elsewhere = Array.some(riders, name => HashSet.size(name) === 0)
-		? []
-		: pipe(
-				board,
-				Array.flatMap(Struct.get('travellers')),
-				Array.filter(traveller => !Array.contains([...riders, ...Array.map(cancelled, nameOf)], nameOf(traveller)))
-			)
+	const riders = HashSet.fromIterable(Array.map([...booked, ...cancelled], nameOf))
+	const elsewhere = pipe(
+		board,
+		Array.flatMap(Struct.get('travellers')),
+		Array.filter(traveller => HashSet.size(nameOf(traveller)) > 0 && !HashSet.has(riders, nameOf(traveller)))
+	)
 	const gone = Array.dedupeWith([...cancelled, ...elsewhere], (one, other) => Equal.equals(nameOf(one), nameOf(other)))
+	// With someone gone, a page that names nobody riding may be theirs under another spelling. One booked without a name has none to print, so their page may stay silent until someone cancels.
+	const nameless = Array.some(booked, traveller => HashSet.size(nameOf(traveller)) === 0)
+	const namesOnly = Array.isReadonlyArrayNonEmpty(cancelled) || (Array.isReadonlyArrayNonEmpty(elsewhere) && !nameless)
 	const own = Array.map(tickets, ticket =>
 		pipe(
 			legCodes(ticket.codes, flight, ticket.served, flight.travellers.length),
 			Array.groupBy(Struct.get('text')),
 			Record.values,
-			Array.flatMap(page => ownedOn(page, booked, gone))
+			Array.flatMap(page => ownedOn(page, booked, gone, {namesOnly}))
 		)
 	)
 	const all = Array.flatten(own)
