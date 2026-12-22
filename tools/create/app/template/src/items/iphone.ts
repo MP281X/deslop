@@ -8,7 +8,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {section} from '@deslop/components/native/pane'
-import type {Content} from '@deslop/components/native/pane'
+import type {Content, Leaf} from '@deslop/components/native/pane'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {loadingView, unavailable} from '@deslop/components/native/states'
@@ -55,6 +55,14 @@ function itemPage(screen: ItemsScreen, theme: Theme, item: Item) {
 		],
 		selected: item.id,
 		theme
+	})
+}
+
+// An old list may miss the item a link names, or every item: it says so and offers Retry.
+function orOutdated(screen: ItemsScreen, current: () => Leaf<never>) {
+	return Option.match(staleLine(screen), {
+		onNone: current,
+		onSome: title => unavailable<never>(system, {retry: screen.retry, symbol: STATE_SYMBOLS.failed, title})
 	})
 }
 
@@ -108,55 +116,54 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 							open: true
 						}) satisfies SheetOptions<Content<never>>
 				)
-				return h.view.style(frame(theme)).children(
-					sidebarPage<never>(h, system, {
-						accent,
-						account: screen.accountSignOut,
-						beside: Array.isReadonlyArrayNonEmpty(screen.list)
-							? () =>
-									rowList<never>({
-										accent,
-										key: 'items',
-										open: screen.chosen,
-										sections: [everyItem(screen)],
-										selected,
-										theme
-									})
-							: undefined,
-						breadth: 340,
-						controls: addToolbar(screen),
-						items: Array.map(screen.list, item => ({id: item.id, mark: MARK, title: item.title})),
-						main: () =>
-							Option.match(paneProblem(read), {
-								onNone: () =>
-									Shown.match(shownDetail(screen, read), {
-										Item: found => itemPage(screen, theme, found.item),
-										Missing: () => unavailable<never>(system, {symbol: STATE_SYMBOLS.missing, title: NOT_FOUND}),
-										Nothing: () => unavailable<never>(system, {symbol: SECTIONS[0].symbol, title: noneOf('items')}),
-										// An old list may miss the item a link names: say so and offer Retry rather than load forever.
-										Read: () =>
-											Option.match(staleLine(screen), {
-												onNone: () => loadingView<never>(system),
-												onSome: title =>
-													unavailable<never>(system, {retry: screen.retry, symbol: STATE_SYMBOLS.failed, title})
-											})
-									}),
-								onSome: problem =>
-									unavailable<never>(system, {
-										cause: problem.cause,
-										retry: problem.retry ? screen.retry : undefined,
-										symbol: STATE_SYMBOLS.failed,
-										title: problem.title
-									})
-							}),
-						open: screen.chosen,
-						over:
-							overlay(h, system, {sheet: Option.getOrUndefined(sheet)}) ??
-							accountAlert<never>(system, screen.accountSignOut),
-						selected,
-						theme
-					})
-				)
+				return h.view
+					.style(frame(theme))
+					.children(
+						sidebarPage<never>(h, system, {
+							accent,
+							account: screen.accountSignOut,
+							beside: Array.isReadonlyArrayNonEmpty(screen.list)
+								? () =>
+										rowList<never>({
+											accent,
+											key: 'items',
+											open: screen.chosen,
+											sections: [everyItem(screen)],
+											selected,
+											theme
+										})
+								: undefined,
+							breadth: 340,
+							controls: addToolbar(screen),
+							items: Array.map(screen.list, item => ({id: item.id, mark: MARK, title: item.title})),
+							main: () =>
+								Option.match(paneProblem(read), {
+									onNone: () =>
+										Shown.match(shownDetail(screen, read), {
+											Item: found => itemPage(screen, theme, found.item),
+											Missing: () => unavailable<never>(system, {symbol: STATE_SYMBOLS.missing, title: NOT_FOUND}),
+											Nothing: () =>
+												orOutdated(screen, () =>
+													unavailable<never>(system, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
+												),
+											Read: () => orOutdated(screen, () => loadingView<never>(system))
+										}),
+									onSome: problem =>
+										unavailable<never>(system, {
+											cause: problem.cause,
+											retry: problem.retry ? screen.retry : undefined,
+											symbol: STATE_SYMBOLS.failed,
+											title: problem.title
+										})
+								}),
+							open: screen.chosen,
+							over:
+								overlay(h, system, {sheet: Option.getOrUndefined(sheet)}) ??
+								accountAlert<never>(system, screen.accountSignOut),
+							selected,
+							theme
+						})
+					)
 			},
 			onSome: Function.identity
 		})

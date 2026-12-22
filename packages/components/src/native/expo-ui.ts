@@ -102,19 +102,13 @@ export const ExpoView = Schema.Literals([
 	'Alert',
 	'Button',
 	'Column',
-	'Confirmation',
-	'ContextMenu',
-	'DisclosureGroup',
 	'Field',
 	'Group',
 	'Host',
 	'Image',
-	'Labeled',
 	'List',
 	'Menu',
 	'Navigation',
-	'Overlay',
-	'Picker',
 	'Progress',
 	'RNHost',
 	'Scroll',
@@ -124,9 +118,6 @@ export const ExpoView = Schema.Literals([
 	'Slot',
 	'Spacer',
 	'Stack',
-	'Swipe',
-	'Tab',
-	'Tabs',
 	'Text',
 	'Toggle',
 	'Toolbar',
@@ -157,37 +148,15 @@ const EXPO_VIEWS = {
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	},
 	Column: {events: contentEvents, name: 'VStackView'},
-	// A tap outside the dialog closes it, which Effect hears as `isPresentedChange`.
-	Confirmation: {
-		events: {topIsPresentedChange: (node, payload, host) => host.fire(node, 'isPresentedChange', payload)},
-		name: 'ConfirmationDialogView'
-	},
-	ContextMenu: {name: 'ContextMenu'},
-	DisclosureGroup: {
-		events: {topIsExpandedChange: (node, payload, host) => host.fire(node, 'isExpandedChange', payload)},
-		name: 'DisclosureGroupView'
-	},
 	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},
 	Image: {name: 'ImageView'},
-	Labeled: {name: 'LabeledContentView'},
-	List: {
-		events: {
-			...contentEvents,
-			topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)
-		},
-		name: 'ListView'
-	},
+	List: {events: contentEvents, name: 'ListView'},
 	Menu: {name: 'MenuView'},
 	Navigation: {
 		events: {topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)},
 		name: 'NavigationStackView'
-	},
-	Overlay: {name: 'ZStackView'},
-	Picker: {
-		events: {topSelectionChange: (node, payload, host) => host.fire(node, 'selectionChange', payload)},
-		name: 'PickerView'
 	},
 	Progress: {name: 'ProgressView'},
 	RNHost: {name: 'RNHostView'},
@@ -199,9 +168,6 @@ const EXPO_VIEWS = {
 	Slot: {name: 'SlotView'},
 	Spacer: {name: 'SpacerView'},
 	Stack: {name: 'HStackView'},
-	Swipe: {name: 'SwipeActionsView'},
-	Tab: {name: 'Tab'},
-	Tabs: {name: 'TabView'},
 	Text: {name: 'TextView'},
 	Toggle: {
 		events: {topIsOnChange: (node, payload, host) => host.fire(node, 'isOnChange', payload)},
