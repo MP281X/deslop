@@ -28,7 +28,8 @@ export function sidebarItems(screen: ListedScreen): readonly SidebarItemOptions[
 		{
 			count: waiting > 0 ? waiting : undefined,
 			id: EVERYONE,
-			label: waiting > 0 ? `${EVERYONE}, ${waiting} waiting for access` : EVERYONE,
+			// The count is read out after it.
+			label: waiting > 0 ? `${EVERYONE}, waiting for access` : EVERYONE,
 			mark: {kind: 'symbol', symbol: 'person.2.fill'},
 			title: EVERYONE
 		},
@@ -112,6 +113,11 @@ function lead(screen: ListedScreen) {
 	}
 }
 
+// The request a link opened on stands out among the others.
+function linkedRow(screen: ListedScreen) {
+	return Option.getOrUndefined(Option.map(screen.linked, Struct.get('id')))
+}
+
 // The spend, then who wants access or, on one person's page, what they are signed in on. Open wide, both stand beside it instead.
 export function main(screen: ListedScreen, theme: Theme) {
 	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system, {grouped: true})
@@ -132,6 +138,7 @@ export function main(screen: ListedScreen, theme: Theme) {
 				onSome: person => [{...seats(person, {named: false}), shown: 'narrow' as const}]
 			})
 		],
+		selected: linkedRow(screen),
 		theme
 	})
 }
@@ -151,6 +158,7 @@ export function beside(screen: ListedScreen, theme: Theme, _layout: ColumnLayout
 				Array.map(person => seats(person, {named: true}))
 			)
 		],
+		selected: linkedRow(screen),
 		theme
 	})
 }
