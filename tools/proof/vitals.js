@@ -1,4 +1,4 @@
-// INP and CLS of each app's main web journey, under fixed viewport, CPU and network conditions, on scratch data.
+// First load, INP and CLS of each app's main web journey, under fixed viewport, CPU and network conditions, on scratch data.
 // Usage: node tools/proof/vitals.js [--runs 5] [--viewport 1512x982] [--out results.json] [--shots dir] [--builds dir] [--before dir] [app ...]
 //        node tools/proof/vitals.js --keep dir
 //        node tools/proof/vitals.js --serve app
@@ -7,12 +7,12 @@
 // Build first (`vp run build`, or `deslop-web` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
-import {createServer} from 'node:net'
 import {homedir, tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as sleep} from 'node:timers/promises'
 
+import {freePort} from './ports.js'
 import {journeys} from './vitals-journeys.js'
 
 const root = join(import.meta.dirname, '../..')
@@ -110,9 +110,9 @@ async function launchChrome(profile) {
 }
 
 // The page's own observers, installed before any app script runs, and a socket that answers one fixed round trip later.
-function collector(socketMs) {
+function collector(socketMs, first) {
 	return `(() => {
-	const vitals = (window.__vitals = {events: [], input: 0, shifts: []})
+	const vitals = (window.__vitals = {events: [], first: null, input: 0, shifts: []})
 	// When the last press or key went down, which a result's time counts from.
 	for (const type of ['pointerdown', 'keydown']) addEventListener(type, event => { vitals.input = event.timeStamp }, true)
 	// A target is a CSS selector, an exact label (text, aria-label or title), or \`~text\` for the deepest element containing it.
@@ -136,6 +136,8 @@ function collector(socketMs) {
 		}
 		check(performance.now())
 	})
+	// No input yet, so this counts from the navigation: when the first load shows what the journey starts from.
+	vitals.until(${JSON.stringify(first)}, true, 30000).then(ms => { vitals.first = ms })
 	new PerformanceObserver(list => {
 		for (const entry of list.getEntries()) {
 			if (entry.interactionId) vitals.events.push({duration: entry.duration, id: entry.interactionId, name: entry.name, start: entry.startTime})
@@ -223,15 +225,6 @@ function stage(apps, builds) {
 	return home
 }
 
-// A port the system just handed out, so a busy machine's other servers never collide with a run.
-async function freePort() {
-	const server = createServer()
-	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
-	const {port} = server.address()
-	await new Promise(resolve => server.close(resolve))
-	return port
-}
-
 // A journey's stand-ins for host commands, such as Deploy's systemctl: Node scripts on the server's PATH ahead of the host's own.
 function toolsDir(home, server) {
 	if (!server.tools) return undefined
@@ -316,6 +309,11 @@ async function runOnce(app, journey, seed, options, run) {
 		const {sessionId} = await client.send('Target.attachToTarget', {flatten: true, targetId: page.targetId})
 		const send = (method, params) => client.send(method, params, sessionId)
 		const [width, height] = options.viewport
+		// What the first load took off the network, as it was sent.
+		let received = 0
+		client.listeners.add(message => {
+			if (message.method === 'Network.loadingFinished') received += message.params.encodedDataLength
+		})
 		await send('Page.enable')
 		await send('Runtime.enable')
 		await send('Network.enable')
@@ -327,11 +325,12 @@ async function runOnce(app, journey, seed, options, run) {
 			offline: false,
 			uploadThroughput: (CONDITIONS.upKbps * 1024) / 8
 		})
-		await send('Page.addScriptToEvaluateOnNewDocument', {source: collector(CONDITIONS.socketMs)})
+		await send('Page.addScriptToEvaluateOnNewDocument', {source: collector(CONDITIONS.socketMs, journey.steps[0].wait)})
 		const shown = journey.servers.at(-1).app
 		const driver = pageDriver(send, options.shots && join(options.shots, `${app}-${run}`))
 		await send('Page.navigate', {url: `http://127.0.0.1:${ports[shown]}${journey.path ?? '/'}`})
 		const folded = width < 700
+		let loaded
 		for (const step of journey.steps.filter(found => found.folded === undefined || found.folded === folded)) {
 			await driver.step(step).catch(async error => {
 				await driver.capture('failed')
@@ -339,6 +338,7 @@ async function runOnce(app, journey, seed, options, run) {
 					`${app} run ${run}: ${error.message}\n${await driver.evaluate(`[...document.querySelectorAll('button, a, [role], dialog')].filter(e => e.checkVisibility()).map(e => e.tagName + ' ' + (e.getAttribute('aria-label') ?? '') + ' | ' + e.textContent.trim().slice(0, 40)).join('\\n')`)}`
 				)
 			})
+			loaded ??= received
 		}
 		// Late answers and their shifts land inside the window too.
 		await sleep(journey.settle ?? 2500)
@@ -347,6 +347,8 @@ async function runOnce(app, journey, seed, options, run) {
 		return {
 			...inpOf(vitals.events),
 			cls: clsOf(vitals.shifts),
+			first: vitals.first,
+			loaded,
 			result: driver.results.reduce((sum, ms) => sum + ms, 0),
 			shifts: vitals.shifts
 		}
@@ -457,7 +459,7 @@ function pageDriver(send, shots) {
 	return {capture, evaluate, results, step}
 }
 
-// One side's runs as INP, CLS and time to result at the 75th percentile.
+// One side's runs as first load, INP, CLS and time to result at the 75th percentile.
 function summaryOf(runs) {
 	return {
 		cls: {
@@ -474,6 +476,16 @@ function summaryOf(runs) {
 			)
 		},
 		interactions: runs.map(run => run.count),
+		load: {
+			bytes: percentile(
+				runs.map(run => run.loaded),
+				75
+			),
+			p75: percentile(
+				runs.map(run => run.first),
+				75
+			)
+		},
 		result: {
 			p75: percentile(
 				runs.map(run => run.result),
@@ -488,6 +500,7 @@ function line(app, side, found) {
 	return [
 		app,
 		side,
+		`first load p75 ${Math.round(found.load.p75)} ms, ${Math.round(found.load.bytes / 1000)} KB`,
 		`INP p75 ${Math.round(found.inp.p75)} ms`,
 		`CLS p75 ${found.cls.p75.toFixed(3)}`,
 		`max ${found.cls.max.toFixed(3)}`,

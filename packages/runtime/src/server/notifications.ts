@@ -33,6 +33,7 @@ import {identifyRequestOf, route} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
+import {SCRATCH_PORTS} from '#server/scratch.ts'
 import {dataDirectory} from '#server/store.ts'
 import type {ApnsToken} from '#shared/apns.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
@@ -390,7 +391,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					(yield* Apns).enabled &&
 					Option.isSome(domain) &&
 					Option.exists(home, root => directory === path.join(root, '.deslop', options.app)) &&
-					!Number.between(yield* Config.Port('PORT'), {maximum: 29_999, minimum: 20_000})
+					!Number.between(yield* Config.Port('PORT'), SCRATCH_PORTS)
 				// Mutes are per person and incident, and as disposable as the hour they last.
 				const mutes = MutableHashMap.empty<string, number>()
 				// A pressed button checks again at once, so its effect reaches the phone without waiting for the next tick.

@@ -187,6 +187,18 @@ function seedGateway(db, now) {
 	}
 }
 
+// An invented tailnet of one person and two devices, so no real device or login reaches a capture.
+function gatewayTools() {
+	const peer = (name, os) => ({DNSName: `${name}.example.ts.net.`, InNetworkMap: true, OS: os, Online: true, UserID: 1})
+	const status = {
+		BackendState: 'Running',
+		Peer: {laptop: peer('scratch-laptop', 'macOS'), phone: peer('scratch-phone', 'iOS')},
+		Self: {DNSName: 'scratch.example.ts.net.', UserID: 1},
+		User: {1: {DisplayName: 'Scratch Owner', ID: 1, LoginName: 'scratch@example.com'}}
+	}
+	return {tailscale: `process.stdout.write(${JSON.stringify(JSON.stringify(status))})`}
+}
+
 // Deploy reads the machine through these commands; each run answers them with the same invented apps, so both builds list the same inventory on any host, and no real unit, process or workload name reaches a capture.
 const SCRATCH_APPS = [
 	'atlas',
@@ -241,6 +253,7 @@ else if (args.some(arg => arg.includes('FragmentPath')))
 		systemctl,
 		tailscale: `process.stdout.write(process.argv.includes('serve') ? '{}' : ${JSON.stringify(
 			JSON.stringify({
+				BackendState: 'Running',
 				Self: {
 					DNSName: 'scratch.example.ts.net.',
 					HostName: 'scratch',
@@ -364,23 +377,18 @@ const allowAda = 'button:is([aria-label="Allow @ada"], [aria-label="Approve @ada
 
 export const journeys = {
 	deploy: {
-		name: 'Open an app row, then another',
-		// The Apps page lists every app; the home ranks only by the metric chosen.
-		path: '/?page=apps',
+		name: 'Open a service, then another',
 		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
-			{label: 'apps', wait: 'atlas'},
-			{click: 'atlas', label: 'open atlas', result: true, until: '[data-pane="detail"] h1[title="atlas"]'},
-			// Folded, the detail stands alone, so the list is a Back away.
-			{click: 'Back to Apps', folded: true, label: 'back', until: 'beacon'},
-			{click: 'beacon', label: 'open beacon', result: true, until: '[data-pane="detail"] h1[title="beacon"]'}
+			{label: 'services', wait: 'fjord'},
+			{click: 'fjord', label: 'open fjord', result: true, until: '~peak 2.4\u00a0GB'},
+			{click: 'willow', label: 'open willow', result: true, until: '~peak 4.5\u00a0GB'}
 		]
 	},
 	gateway: {
 		name: 'Allow a waiting request',
 		// Match the same request on both sides of the action’s rename.
-		path: '/?section=people',
-		servers: [{app: 'gateway', seed: seedGateway}],
+		servers: [{app: 'gateway', seed: seedGateway, tools: gatewayTools}],
 		steps: [
 			{label: 'requests', wait: allowAda},
 			{click: allowAda, label: 'approve', gone: allowAda, result: true}
@@ -404,11 +412,15 @@ export const journeys = {
 		]
 	},
 	scope: {
-		name: "Open an app's routes",
+		name: 'Open a failing route, then another',
 		servers: [{app: 'scope', ingest: ingestScope}],
 		steps: [
-			{label: 'apps', wait: '~Partial failure'},
-			{click: 'Show the routes of Stash', label: 'open app', result: true, until: '~RPC notes.list'}
+			{label: 'overview', wait: '~RPC board.read'},
+			{click: '~RPC board.read', label: 'open board.read', result: true, until: '~board.read.step3'},
+			// Folded, the run stands alone: Back leads to its route's runs, then to the overview.
+			{click: '[data-back]', folded: true, label: 'back to runs', until: 'Back to Scope'},
+			{click: '[data-back]', folded: true, label: 'back to overview', until: '~RPC chapters.read'},
+			{click: '~RPC chapters.read', label: 'open chapters.read', result: true, until: '~chapters.read.step3'}
 		]
 	},
 	stash: {

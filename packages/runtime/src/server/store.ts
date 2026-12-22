@@ -20,13 +20,17 @@ const checkoutRoot = Effect.fnUntraced(function* (
 	return yield* checkoutRoot(path.dirname(directory))
 })
 
-export const dataDirectory = Effect.gen(function* () {
+// Where this app keeps its data; naming it creates and changes nothing.
+export const dataPath = Effect.gen(function* () {
 	const path = yield* Path.Path
 	const name = yield* appName
-	const directory = yield* Option.match(yield* checkoutRoot(packageRoot), {
-		onNone: () => Effect.map(Config.String('HOME'), home => path.join(home, '.deslop', name)),
-		onSome: root => Effect.succeed(path.join(root, '.deslop', name))
-	})
+	const root = yield* checkoutRoot(packageRoot)
+	if (Option.isNone(root)) return yield* Effect.map(Config.String('HOME'), home => path.join(home, '.deslop', name))
+	return yield* Effect.succeed(path.join(root.value, '.deslop', name))
+})
+
+export const dataDirectory = Effect.gen(function* () {
+	const directory = yield* dataPath
 	yield* (yield* FileSystem.FileSystem).makeDirectory(directory, {mode: 0o700, recursive: true})
 	yield* (yield* FileSystem.FileSystem).chmod(directory, 0o700)
 	return directory
