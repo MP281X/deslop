@@ -43,16 +43,6 @@ export function Button<M>(h: Html.H<M>, options: ButtonOptions = {}) {
 		.attrs({'data-variant': variantOf(Option.fromUndefinedOr(options.variant)), form: options.form})
 }
 
-// A button in an MCP view that calls one of its app's tools through the host with `arguments`, the tool's input encoded as JSON by its own schema, then draws the view again from the opening tool's fresh answer, such as Mark read on a chapter. Outside a view it does nothing.
-export function ToolButton<M>(
-	h: Html.H<M>,
-	options: {readonly arguments: string; readonly label: string; readonly tool: Lowercase<string>}
-) {
-	return Button(h, {variant: 'ghost'})
-		.attrs({'data-arguments': options.arguments, 'data-tool': options.tool})
-		.children(options.label)
-}
-
 // A link that looks like a button, such as Download; `external` opens it in a new tab.
 export function LinkButton<M>(
 	h: Html.H<M>,

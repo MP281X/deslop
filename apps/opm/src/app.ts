@@ -19,6 +19,7 @@ import {
 	followed,
 	forgetChapters,
 	isChapter,
+	liveness,
 	manifested,
 	readerFor,
 	refreshArt,
@@ -166,6 +167,8 @@ const Screen = Component.define({
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
 			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
+			// Out of reach, every cover not kept fails, and none of them is broken.
+			if (!liveness($.model.catalogue).live) return failed
 			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
 			if (Predicate.isUndefined(entry)) return failed
 			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))

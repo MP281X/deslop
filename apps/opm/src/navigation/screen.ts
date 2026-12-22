@@ -1,5 +1,4 @@
 import {
-	DateTime,
 	HashSet,
 	Equal,
 	Array,
@@ -19,13 +18,13 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, lostPicture, searchEdit} from '@deslop/components/model'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
-import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -34,7 +33,7 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads'
 
 import {ChapterKey, ChapterIdentity, ReadingIntent, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf, openedOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, liveness, nextTargetOf, openedOf} from '#chapters/screen.ts'
 import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
@@ -174,25 +173,23 @@ export function chapterSubscriptions(model: Model) {
 	]
 }
 
-// The catalogue's freshness: live while it streams or before its first answer, the time of the copy shown while it is away, else offline.
-function liveness(read: Model['catalogue']) {
-	if (AsyncResult.isInitial(read) || (AsyncResult.isSuccess(read) && !isSavedRead(read))) {
-		return {live: true, updated: Option.none<DateTime.Utc>()}
-	}
-	return {
-		live: false,
-		updated: AsyncResult.isFailure(read)
-			? Option.map(read.previousSuccess, success => DateTime.makeUnsafe(success.timestamp))
-			: Option.none<DateTime.Utc>()
-	}
-}
-
 export type Parts = Component.PartsHelper<Message, {readonly now: DateTimeUtcFromFiniteMillis}, View.Elements>
 
 function rowParts(p: Parts) {
 	return {
 		coverFailed: p.part((el, event: string, id: ChapterKey, src: string) =>
 			el.on(event, Message.CoverFailed({id, src}))
+		),
+		// The same of the iPhone's grid, which names the chapter itself, and the chapter a tap there opens.
+		coverLost: p.part(
+			lostPicture<Message>(lost =>
+				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
+			)
+		),
+		open: p.part(
+			chooseRow<Message>({
+				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
+			})
 		),
 		select: p.part((el, event: string, id: string) =>
 			el.on(event, Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
@@ -241,31 +238,28 @@ export function chapterParts(p: Parts, model: Model) {
 				)
 		})
 	)
+	const notice = pipe(
+		[model.catalogue, model.manifest, model.progress],
+		Array.findFirst(savedNotice),
+		Option.getOrUndefined
+	)
 	return {
 		...chapters,
-		// The chapter a native list's selection opens.
-		chapterChosen: p.part(
+		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
+		// The Duo's sidebar opens one series, or both.
+		chooseSeries: p.part(
 			chooseRow<Message>({
-				open: id => Option.some(Message.Select({chapter: Schema.decodeUnknownOption(ChapterKey)(id)}))
+				open: id => Option.map(Schema.decodeUnknownOption(SectionId)(id), series => Message.Chosen({id: series}))
 			})
 		),
-		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
 		failedArt: model.failed,
 		failure,
-		// The line under the title only when the catalogue is not current: when it last answered, or offline. Live, the title stands alone.
-		headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
-		notice: pipe(
-			[model.catalogue, model.manifest, model.progress],
-			Array.findFirst(savedNotice),
-			Option.getOrUndefined
-		),
+		notice,
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
 		offline: Option.isSome(model.offline),
-		// Whose library is on screen, so a split mounted in this one's place resumes a column only for the same account; none until the account is read.
-		owner: pipe(viewer, Option.map(Struct.get('id')), Option.getOrElse(Function.constant(''))),
 		// What the search looks for, across both series.
 		query: model.query,
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
@@ -343,6 +337,8 @@ export function chapterParts(p: Parts, model: Model) {
 		// The section's list: the chapter to pick up, then what is new, then the rest; or what a search found.
 		shelf: shelfOf(chapters.shelves, chapters.section, model.query),
 		signedIn: signedIn({account: AsyncResult.value(model.account), saved: Option.contains(model.offline, true)}),
+		// Said only while the chapters are not current: why, or when they last were.
+		staleLine: notice ?? (Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? undefined : headLine(freshness, [])),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)

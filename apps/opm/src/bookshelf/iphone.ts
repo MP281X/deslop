@@ -1,84 +1,74 @@
-import {Function, Option, Predicate} from 'effect'
+import {Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
-import {sectionsOf, splitPane} from '@deslop/components/native/split'
+import {Modifier} from '@deslop/components/native/modifiers'
+import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 import type {OpmReads} from '#reads'
 
-import {chapterList, chapterListPlaceholder, placeOf} from '#library/iphone.ts'
-import {CHAPTERS, FILTERS} from '#library/screen.ts'
+import {chapterGrid, seriesItems} from '#library/iphone.ts'
 import {Reader} from '#reader/iphone.ts'
 
-// One list in every pose. The reader pushes over it so the system edge swipe can return to it.
+// One grid in every pose, under the sidebar that chooses the series. The reader pushes over both, so the system's edge swipe returns to them.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.getOrElse(shellProblem(h, ui, screen), () => {
-			// Until the chapters are read there is nothing to list.
-			const waited = screen.waiting ? LOADING : READY
-			const read = Option.getOrElse(screen.failure, () => waited)
 			const page: OpmScreen['reader'] = screen.reader
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
-			const pane = splitPane<never>(h, system, {
+			const shelf = sidebarPage<never>(h, system, {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
-				detail: {content: Function.constUndefined, read: READY, title: ''},
-				list: {
-					content: () => chapterList(screen, theme),
-					notice: screen.notice,
-					place: placeOf(screen, `chapters:${screen.section}`),
-					read,
-					subtitle: screen.headLine,
-					title: CHAPTERS.label,
-					// Its first read waits in inset-grouped cover rows matching the real chapter row height.
-					waiting: () => chapterListPlaceholder(theme)
-				},
-				presentation: Predicate.isUndefined(page) ? presentation : undefined,
-				retry: screen.retry,
-				sections: sectionsOf(FILTERS, {choose: screen.choose, selected: screen.section}),
-				single: true
+				items: seriesItems(screen),
+				main: () => chapterGrid(screen, theme),
+				open: screen.chooseSeries,
+				selected: screen.section,
+				theme
 			})
-			// The stack is there to push a chapter. Without one it would hold the split alone, and a cold launch on a folded Duo would draw nothing until a resize.
-			const stack = Predicate.isUndefined(page)
-				? pane
-				: system
-						.Host<never>()
-						.key('host')
-						.style({flex: 1})
-						.children(
-							screen.readerPath(
+			// The same stack stands with and without a chapter, so the grid behind it is never built again and keeps its place.
+			const stack = system
+				.Host<never>()
+				.key('host')
+				.style({flex: 1})
+				.children(
+					screen.readerPath(
+						system
+							.Navigation<never>()
+							.key('pages')
+							// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
+							.prop('path', Predicate.isUndefined(page) ? [] : [page.id])
+							.children(
+								// The shelf finds the camera's strip only in the whole screen, not in what a safe area leaves of it.
 								system
-									.Navigation<never>()
-									.key('pages')
-									// The chapter is the stack's top page, so the system's edge swipe pops it and goes back.
-									.prop('path', [page.id])
-									.children(
-										pane,
-										system
-											.Slot<never>()
-											.key('chapter')
-											.prop('name', 'destination')
-											.prop('extraProps', {value: page.id})
-											.children(Reader(screen, page))
-									),
-								'pathChange'
+									.Group<never>()
+									.key('shelf')
+									.prop('modifiers', [Modifier.cases.ignoreSafeArea.make({edges: Option.none()})])
+									.children(shelf),
+								Predicate.isNotUndefined(page) &&
+									system
+										.Slot<never>()
+										.key('chapter')
+										.prop('name', 'destination')
+										.prop('extraProps', {value: page.id})
+										.children(Reader(screen, page))
 							),
-							presentation
-						)
+						'pathChange'
+					),
+					presentation
+				)
 			return sized.style(frame(theme)).children(stack)
 		})
 	})

@@ -1,10 +1,28 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, Option, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Struct, Tuple, pipe} from 'effect'
 
-import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
+import {
+	ProgressPoint,
+	ChapterEntry,
+	ChapterNumber,
+	ChapterRow,
+	Position,
+	SeriesLatest,
+	keyOf
+} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
-import {indexLibrary, libraryRows, matchingChapters, resumeOf, rowMeta, sectionRows, shelfOf} from '#library/screen.ts'
+import {
+	gridOf,
+	indexLibrary,
+	latestCovers,
+	libraryRows,
+	matchingChapters,
+	newIn,
+	resumeOf,
+	sectionRows,
+	shelfOf
+} from '#library/screen.ts'
 
 const DAY = 86_400_000
 
@@ -72,12 +90,7 @@ it('marks the unread chapters after the last one finished as new and fills each 
 		])
 	)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, false, true, false])
-	assert.deepStrictEqual(Array.map(rows, Struct.get('line')), [
-		'New · Manga',
-		'Page 4 of 10 · Manga',
-		'New · Manga',
-		'Read · Manga'
-	])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('word')), ['New', 'Page 4 of 10', 'New', 'Read'])
 })
 
 it('keeps a skipped chapter new, dated or not and whole or decimal, until a later one is finished', () => {
@@ -118,7 +131,7 @@ it('keeps every row a mark does not touch, and the whole list while nothing chan
 const both = indexLibrary([
 	...Array.map([245, 244, 243], (number, index) =>
 		ChapterEntry.make({
-			cover: Option.none<string>(),
+			cover: Option.some(`cover:${number}`),
 			number: ChapterNumber.make(number),
 			pageCount: 10,
 			postedAt: Option.some(DateTime.makeUnsafe((30 - index * 7) * DAY)),
@@ -167,7 +180,7 @@ it('lists both series on the home, newest first by the day each came out, and on
 		'manga:243'
 	])
 	assert.deepStrictEqual(idsOf(sectionRows(shelves, 'webcomic')), ['webcomic:160', 'webcomic:159'])
-	assert.strictEqual(sectionRows(shelves, 'webcomic')[0]?.line, 'Unread · Paper Kites · Webcomic · 28 Jan')
+	assert.strictEqual(sectionRows(shelves, 'webcomic')[0]?.spoken, 'Chapter 160, Unread, Paper Kites, Webcomic, 28 Jan')
 })
 
 it('pins the chapter to pick up, then lists what is new, then the rest, each chapter once', () => {
@@ -184,6 +197,19 @@ it('pins the chapter to pick up, then lists what is new, then the rest, each cha
 	assert.deepStrictEqual(idsOf(shelf.fresh), ['manga:245', 'webcomic:160'])
 	assert.deepStrictEqual(idsOf(shelf.earlier), ['webcomic:159', 'manga:243'])
 	assert.deepStrictEqual(shelf.found, Option.none())
+	assert.deepStrictEqual(idsOf(gridOf(shelf, HashSet.empty())), [
+		'manga:244',
+		'manga:245',
+		'webcomic:160',
+		'webcomic:159',
+		'manga:243'
+	])
+	// A cover that failed is left out, so its chapter's name stands there.
+	const drawn = Array.map(gridOf(shelf, HashSet.make('cover:244')), Struct.get('cover'))
+	assert.deepStrictEqual(drawn, [undefined, 'cover:245', undefined, undefined, 'cover:243'])
+	// Each series counts its own new chapters, and none before one of its chapters is finished.
+	assert.strictEqual(newIn(shelves.manga), 1)
+	assert.strictEqual(newIn(shelvesOf([]).manga), 0)
 	// Nothing part read in a series pins nothing: what is new leads.
 	const webcomic = shelfOf(shelves, 'webcomic', '')
 	assert.deepStrictEqual(webcomic.pinned, Option.none())
@@ -264,14 +290,42 @@ it('counts a chapter opened at its first page as part read, which makes nothing 
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(3), saved([{done: false, number: 243, page: 0}]))
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
-	assert.strictEqual(rows[2]?.progress?.line, 'Page 1 of 10')
-	assert.strictEqual(rows[2]?.progressShort, '1/10')
+	assert.strictEqual(rows[2]?.word, 'Page 1 of 10')
 	assert.strictEqual(rows[2]?.progressRatio, 0.1)
 })
 
-it('omits the series name from row metadata inside a single-series section', () => {
-	const webcomic = shelvesOf([]).webcomic[0]
-	assert.isDefined(webcomic)
-	assert.strictEqual(rowMeta(webcomic, 'chapters'), 'Paper Kites · Webcomic · 28 Jan')
-	assert.strictEqual(rowMeta(webcomic, 'webcomic'), 'Paper Kites · 28 Jan')
+function answered(series: Series, number: number, posted: string) {
+	return ChapterRow.make({
+		number: ChapterNumber.make(number),
+		page: 0,
+		pages: 10,
+		posted: Option.some(posted),
+		reading: 'unread',
+		series,
+		title: ''
+	})
+}
+
+it('gives an answer’s chapters their covers, newest first, and shows one missing from the catalogue without a cover', () => {
+	const manga = SeriesLatest.make({
+		latest: Option.some(answered('manga', 245, '1970-01-31T00:00:00.000Z')),
+		name: 'Manga',
+		newer: 2,
+		resume: Option.some(answered('manga', 9, '1970-01-10T00:00:00.000Z')),
+		series: 'manga'
+	})
+	const webcomic = SeriesLatest.make({
+		latest: Option.some(answered('webcomic', 160, '1970-01-28T00:00:00.000Z')),
+		name: 'Webcomic',
+		newer: 0,
+		resume: Option.none(),
+		series: 'webcomic'
+	})
+	const covers = latestCovers([manga, webcomic], [...both.manga, ...both.webcomic])
+	assert.deepStrictEqual(Array.map(covers, Struct.get('number')), ['245', '160', '9'])
+	assert.deepStrictEqual(Array.map(covers, Struct.get('cover')), [
+		Option.some('cover:245'),
+		Option.none(),
+		Option.none()
+	])
 })

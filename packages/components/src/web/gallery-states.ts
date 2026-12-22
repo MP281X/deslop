@@ -15,7 +15,6 @@ import {
 	Input,
 	Kbd,
 	LinkButton,
-	ToolButton,
 	Menu,
 	Search,
 	SearchInput,
@@ -711,26 +710,6 @@ export function States<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['ch
 					view: LinkButton(h, {href: '#'})
 						.attr('data-force', press.force)
 						.children(Icon(h, 'arrow.down.circle'), 'Download')
-				}))
-			]
-		}),
-		primitive(h, {
-			data: [
-				{
-					label: 'long',
-					view: ToolButton(h, {arguments: '{}', label: 'Mark every chapter of this series read', tool: 'mark_chapter'})
-				}
-			],
-			label: 'ToolButton',
-			none: 'No loading or failed state: the MCP host runs the tool and the view reads again.',
-			states: [
-				{label: 'rest', view: ToolButton(h, {arguments: '{}', label: 'Mark read', tool: 'mark_chapter'})},
-				...Array.map(PRESSES, press => ({
-					label: press.label,
-					view: ToolButton(h, {arguments: '{}', label: 'Mark read', tool: 'mark_chapter'}).attr(
-						'data-force',
-						press.force
-					)
 				}))
 			]
 		}),

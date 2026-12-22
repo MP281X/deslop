@@ -333,6 +333,17 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 	assert.isUndefined(pageOf(refused))
 })
 
+it('asks again for every picture that failed once the catalogue streams again', () => {
+	const first = manga(253, ['253/1'])
+	const listed = AsyncResult.success([entry(first)])
+	const live = {...catalogued(open(first), listed), failed: HashSet.make('253/1')}
+	// A list that streams on leaves a broken picture out.
+	assert.deepStrictEqual(catalogued(live, AsyncResult.success([entry(first)])).failed, live.failed)
+	const lost = catalogued(live, AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'}))))
+	assert.deepStrictEqual(lost.failed, live.failed)
+	assert.isTrue(HashSet.isEmpty(catalogued(lost, listed).failed))
+})
+
 function waitingOf(model: ChaptersModel) {
 	return chaptersScreen(model, DateTime.makeUnsafe(0), {viewer: true}).waiting
 }
