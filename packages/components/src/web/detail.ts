@@ -191,9 +191,9 @@ export function Wrap<M>(h: Html.H<M>) {
 	return h.div.class('ui-wrap')
 }
 
-// Items stacked on the grid, such as a form's fields.
-export function Stack<M>(h: Html.H<M>) {
-	return h.div.class('ui-stack')
+// Items stacked on the grid, such as a form's fields. With `beside`, only shown while the list stands beside the page or an item is open: folded, where the list follows the page in one scroll, a long part such as every route would push it out of reach.
+export function Stack<M>(h: Html.H<M>, options: {readonly beside?: boolean | undefined} = {}) {
+	return h.div.class('ui-stack').attr('data-beside-list', options.beside === true ? '' : undefined)
 }
 
 // Code or a payload, kept as written.

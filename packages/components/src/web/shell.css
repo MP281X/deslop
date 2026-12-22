@@ -591,6 +591,10 @@
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
+	/* What is only shown beside the list, such as every route, waits until an item is opened. */
+	.ui-shell[data-beside]:not([data-open], [data-list-alone]) [data-beside-list] {
+		display: none;
+	}
 	/* A search is about the list, so its matches take the page's place until it is cleared. */
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
 		> [data-pane='detail'] {
