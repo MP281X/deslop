@@ -190,5 +190,12 @@ export const migrations = {
 			id TEXT PRIMARY KEY, owner TEXT NOT NULL, provider TEXT NOT NULL, secret TEXT NOT NULL, last4 TEXT NOT NULL,
 			lastStatus INTEGER, addedAt INTEGER NOT NULL, revokeId TEXT NOT NULL, deleteAt INTEGER NOT NULL
 		) STRICT`
-	)
+	),
+	// Nothing read when a key was saved, nor which key a call was made with.
+	'0018_unread_columns': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE ai_keys DROP COLUMN addedAt`
+		yield* sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
+		yield* sql`ALTER TABLE ai_calls DROP COLUMN keyId`
+	})
 }

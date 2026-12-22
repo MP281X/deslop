@@ -13,7 +13,7 @@ import {KEYS} from './mcp-app.ts'
 import {AiProxy} from './server.ts'
 import {keysAnswer} from './web.ts'
 
-import {AiMetering, EVERYONE} from '#ai-metering/server.ts'
+import {AiMetering} from '#ai-metering/server.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
 import {usageOf} from '#usage/screen.ts'
 
@@ -58,9 +58,8 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 			}),
 			list_ai_keys_view: Effect.fnUntraced(function* () {
 				const keys = yield* rows()
-				const user = yield* CurrentUser
 				const spend = Option.map(
-					yield* Stream.runHead(metering.usage(user.admin ? EVERYONE : user.id, SPEND_RANGE)).pipe(
+					yield* Stream.runHead(metering.usage((yield* CurrentUser).id, SPEND_RANGE)).pipe(
 						Effect.option,
 						Effect.map(Option.flatten)
 					),
@@ -69,11 +68,7 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 				return yield* renderMcp(h => keysAnswer(h, keys, spend))
 			}),
 			remove_ai_key: Effect.fnUntraced(function* (input) {
-				yield* ai.removeKey((yield* CurrentUser).id, {
-					id: Option.none(),
-					provider: input.provider,
-					revoke: Option.none()
-				})
+				yield* ai.forgetKey((yield* CurrentUser).id, input.provider)
 				return {provider: input.provider}
 			})
 		}

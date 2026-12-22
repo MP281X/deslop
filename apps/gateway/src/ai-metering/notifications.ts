@@ -1,16 +1,12 @@
-import {Array, Clock, DateTime, Duration, Effect, Function, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {figureText, usdFigure} from '@deslop/components/format'
-import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
-import {AdmitParams} from '@deslop/runtime/shared/identity'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
-import {RequestTime, requestPath} from '#people/contract.ts'
-import {adminIds, isAdmin, People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
@@ -20,7 +16,7 @@ export function unusualSpend(recent: number, previous: number) {
 	return recent >= 5 && recent > (3 * previous) / 24
 }
 
-// A payer's last hour of priced spend against the day before, with what spent most of it.
+// The last hour of priced spend against the day before, with what spent most of it.
 export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>('gateway/Spend')({
 	app: Schema.OptionFromNullOr(Schema.String),
 	estimated: Schema.BooleanFromBit,
@@ -28,13 +24,6 @@ export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>(
 	previous: Schema.Finite,
 	provider: Schema.OptionFromNullOr(AiProvider),
 	recent: Schema.Finite
-}) {}
-
-// A person waiting for an admin after a GitHub sign-in.
-export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('gateway/Waiting')({
-	id: UserId,
-	name: Schema.String,
-	requestedAt: Schema.DateTimeUtcFromMillis
 }) {}
 
 // A browser session made in the last day, wherever it signed in from.
@@ -53,31 +42,13 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)
 
-export type AccessNotice = typeof AccessNotice.Type
-// A waiting request's notice, by who asked and when.
-export const AccessNotice = Schema.TemplateLiteralParser(['access:', UserId, ':', RequestTime])
-
-// What Gateway owes its people now: each waiting request to the admins, and to each payer their spike, refused keys and sign-ins from outside the tailnet.
+// What Gateway owes its owner now: a spending spike, refused keys and sign-ins from outside the tailnet.
 export function gatewayNotices(state: {
 	readonly keys: readonly RefusedKey[]
 	readonly sessions: readonly NewSession[]
 	readonly spend: readonly Spend[]
-	readonly waiting: readonly Waiting[]
 }) {
 	return [
-		...Array.map(state.waiting, person =>
-			Notice.make({
-				actions: Option.some('access'),
-				audience: 'admin',
-				body: 'Signed in with GitHub',
-				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
-				level: 'time-sensitive',
-				path: Option.some(requestPath({id: person.id, requestedAt: Option.some(person.requestedAt)})),
-				subject: Option.some(person.id),
-				thread: 'access',
-				title: `${person.name} wants access`
-			})
-		),
 		...pipe(
 			state.spend,
 			Array.filter(row => unusualSpend(row.recent, row.previous)),
@@ -88,7 +59,6 @@ export function gatewayNotices(state: {
 					Option.map(row.app, app => `called by ${String.capitalize(app)}`)
 				])
 				return Notice.make({
-					audience: {owner: row.owner},
 					body: Array.join(
 						[
 							`${row.estimated ? '~' : ''}${figureText(usdFigure(row.recent))} in the last hour`,
@@ -109,7 +79,6 @@ export function gatewayNotices(state: {
 		),
 		...Array.map(state.keys, key =>
 			Notice.make({
-				audience: {owner: key.owner},
 				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
 				id: NoticeId.make(`key:${key.provider}`),
 				path: Option.some('/'),
@@ -123,11 +92,10 @@ export function gatewayNotices(state: {
 			Array.map(session =>
 				Notice.make({
 					actions: Option.some('session'),
-					audience: {owner: session.userId},
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some(`/?person=${encodeURIComponent(session.userId)}`),
+					path: Option.some('/'),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(
@@ -158,12 +126,6 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 				total(costUsd) FILTER (WHERE at < ${since}) AS previous, lead.provider, lead.app
 			FROM calls LEFT JOIN lead ON lead.owner = calls.owner AND lead.position = 1 GROUP BY calls.owner`
 	})()
-	const admins = yield* adminIds
-	const waiting = yield* SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Waiting,
-		execute: () => sql`SELECT id, name, requestedAt FROM members WHERE status = 'Waiting' AND requestedAt IS NOT NULL`
-	})()
 	const keys = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RefusedKey,
@@ -179,33 +141,20 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 				UNION ALL SELECT id, userId, address, browser, createdAt FROM revoked_sessions WHERE deleteAt > ${now}
 			) WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
-	return {keys, sessions, spend, waiting: Array.filter(waiting, person => !isAdmin(admins, person.id))}
+	return {keys, sessions, spend}
 })
 
-// Approve and Deny answer the request as the admin who pressed them; Sign out ends that one session of its owner.
+// Sign out on a notification ends the one session it tells of.
 export const gatewayNotifications = Layer.unwrap(
 	Effect.gen(function* () {
-		const people = yield* People
 		const sessions = yield* Sessions
 		return layerNotifications({
 			act: Effect.fnUntraced(function* (request) {
-				const subject = yield* Effect.fromOption(request.notice.subject)
-				if (request.action === 'sign-out') return yield* sessions.remove(subject, request.owner)
-				if (request.action !== 'approve' && request.action !== 'deny') return
-				const admin = yield* requireAdmin(
-					User.make({admin: true, id: request.owner, name: request.owner}),
-					'Only an admin can answer an access request'
-				)
-				// The request it told of, so an old notice never answers a newer one from the same person.
-				const asked = yield* Schema.decodeUnknownEffect(AccessNotice)(request.notice.id)
-				yield* people.admit(
-					AdmitParams.make({allow: request.action === 'approve', id: asked[1], requestedAt: Option.some(asked[3])}),
-					admin
-				)
+				if (request.action !== 'sign-out') return
+				yield* sessions.remove(yield* Effect.fromOption(request.notice.subject))
 			}),
 			app: 'gateway',
 			cooldown: '15 minutes',
-			eligible: Function.constTrue,
 			events: Stream.tick('30 seconds'),
 			read: owners => Effect.map(readState(owners), gatewayNotices)
 		})

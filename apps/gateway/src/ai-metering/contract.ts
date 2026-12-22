@@ -4,10 +4,10 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
+import {AiProvider} from '#ai-proxy/contract.ts'
 import {SpendRange, UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
@@ -44,36 +44,19 @@ export class AppSpend extends Schema.Class<AppSpend, {readonly brand: unique sym
 	uncertain: Schema.Array(Schema.Int)
 }) {}
 
-// What one person's calls came to over the span.
-export class PersonSpend extends Schema.Class<PersonSpend, {readonly brand: unique symbol}>('gateway/PersonSpend')({
-	...useFields,
-	person: UserId
-}) {}
-
-// A span's spend, by route, by app over time and, for an admin, by person: all sum the same calls, so the figure, its chart and the people always agree.
+// A span's spend, by route and by app over time: both sum the same calls, so the figure and its chart always agree.
 export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
 	'gateway/AiUsageWindow'
-)({
-	apps: Schema.Array(AppSpend),
-	people: Schema.Array(PersonSpend),
-	range: UsageRange,
-	routes: Schema.Array(AiUsageRoute)
-}) {}
+)({apps: Schema.Array(AppSpend), range: UsageRange, routes: Schema.Array(AiUsageRoute)}) {}
 
 export const AiMeteringRpcs = RpcGroup.make(
-	// Everyone's spend for an admin and the caller's own for anyone else, unless it names a person, whose spend only they and an admin may read.
-	Rpc.make('ai-metering.usage', {
-		error: AuthError,
-		payload: {person: Schema.OptionFromOptionalKey(UserId), range: SpendRange},
-		stream: true,
-		success: AiUsageWindow
-	})
+	Rpc.make('ai-metering.usage', {error: AuthError, payload: {range: SpendRange}, stream: true, success: AiUsageWindow})
 ).middleware(RpcMember)
 
 export type AiCallId = typeof AiCallId.Type
 export const AiCallId = Schema.NonEmptyString.pipe(Schema.brand('AiCallId'))
 
-// One person's call, attributed to the billed balance or provider key.
+// One call, attributed to the billed balance or provider key.
 export class AiCall extends Model.Class<AiCall>('AiCall')({
 	app: Model.FieldOption(AiApp),
 	at: Schema.DateTimeUtcFromMillis,
@@ -81,7 +64,6 @@ export class AiCall extends Model.Class<AiCall>('AiCall')({
 	costUsd: Schema.Finite,
 	estimated: Schema.BooleanFromBit,
 	id: Model.FieldOption(AiCallId),
-	keyId: Model.FieldOption(AiKeyId),
 	model: Model.FieldOption(AiModelId),
 	owner: Model.Sensitive(User.fields.id),
 	provider: Model.FieldOption(AiProvider),

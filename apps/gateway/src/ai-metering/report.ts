@@ -1,8 +1,6 @@
 import {Array, DateTime, Duration, Effect, Function, Option, Record, Schema, Struct, pipe} from 'effect'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
-import {AppSpend, AiUsageRoute, AiUsageWindow, PersonSpend, UseSum} from './contract.ts'
+import {AppSpend, AiUsageRoute, AiUsageWindow, UseSum} from './contract.ts'
 
 import type {UsageRange} from '#usage/contract.ts'
 
@@ -15,23 +13,13 @@ export class SpendBucket extends Schema.Class<SpendBucket, {readonly brand: uniq
 	tokensUncertain: Schema.BooleanFromBit
 }) {}
 
-// One slot of one person's calls, for everyone's report. A stored person who no longer reads is left out, while their calls still count above.
-export class PersonBucket extends Schema.Class<PersonBucket, {readonly brand: unique symbol}>('gateway/PersonBucket')({
-	...Struct.omit(PersonSpend.fields, ['person']),
-	at: Schema.Finite,
-	costUncertain: Schema.BooleanFromBit,
-	person: Schema.OptionFromNullOr(UserId).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
-	tokensUncertain: Schema.BooleanFromBit
-}) {}
-
-export type SpendRead = {readonly people: readonly PersonBucket[]; readonly routes: readonly SpendBucket[]}
-export function spendWindow(range: UsageRange, read: SpendRead) {
+export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) {
 	const from = DateTime.toEpochMillis(range.from)
 	const size = Duration.toMillis(range.size)
 	const length = (DateTime.toEpochMillis(range.to) - from) / size
 	return AiUsageWindow.make({
 		apps: pipe(
-			read.routes,
+			buckets,
 			Array.groupBy(bucket => Option.getOrElse(bucket.app, Function.constant(''))),
 			Record.values,
 			Array.map(found => {
@@ -52,21 +40,9 @@ export function spendWindow(range: UsageRange, read: SpendRead) {
 				})
 			})
 		),
-		people: pipe(
-			read.people,
-			Array.flatMap(bucket => Option.toArray(Option.map(bucket.person, person => ({bucket, person})))),
-			Array.groupBy(Struct.get('person')),
-			Record.values,
-			Array.map(found =>
-				PersonSpend.make({
-					...UseSum.combineAll(Array.map(found, Struct.get('bucket'))),
-					person: Array.headNonEmpty(found).person
-				})
-			)
-		),
 		range,
 		routes: pipe(
-			read.routes,
+			buckets,
 			Array.groupBy(bucket =>
 				pipe(
 					[bucket.app, bucket.provider, bucket.model],

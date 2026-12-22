@@ -34,7 +34,6 @@ import {
 } from 'effect/http'
 import type {HttpClientError} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
-import {Model} from 'effect/schema'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
@@ -42,7 +41,6 @@ import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
-import {RevokeId} from '@deslop/runtime/shared/identity'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {admit} from './admission.ts'
@@ -58,11 +56,12 @@ import {
 	keyVerdict,
 	RevokedKey
 } from './contract.ts'
-import type {AiSetKey, KeyRevoke, KeyUndo} from './contract.ts'
+import type {AiSetKey, KeyRevoke} from './contract.ts'
 import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
+import {RevokeId} from '#revokes/contract.ts'
 
 // The headers a provider's API reads; proxy metadata, Tailscale identity, cookies and trace ids stay here.
 const REQUEST_PREFIXES: Record<AiProvider, readonly string[]> = {
@@ -170,6 +169,13 @@ const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaErr
 	})
 )
 
+function noKey(provider: AiProvider) {
+	return AuthError.make({
+		message: `No ${provider} key is saved. Nothing changed.`,
+		reason: AuthReason.cases.Failed.make({})
+	})
+}
+
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly aiKeys: UserId
@@ -199,7 +205,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Result: AiKeyEntry,
 			execute: owner =>
 				// Even a short, rejected key must hide something between the longest prefix (sk-ant-) and its suffix.
-				sql`SELECT addedAt, keyId AS id, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus
+				sql`SELECT keyId AS id, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus
 					FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
 		})
 		const findKey = SqlSchema.findOneOption({
@@ -213,8 +219,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			execute: row => sql`
 				INSERT INTO ${sql(AiKey.table)} ${sql.insert(row)}
 				ON CONFLICT (owner, provider) DO UPDATE SET
-					addedAt = excluded.addedAt, keyId = excluded.keyId, last4 = excluded.last4,
-					lastStatus = excluded.lastStatus, secret = excluded.secret
+					keyId = excluded.keyId, last4 = excluded.last4, lastStatus = excluded.lastStatus, secret = excluded.secret
 				WHERE secret <> excluded.secret
 			`
 		})
@@ -228,24 +233,17 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 		// Named by its id, only that key goes, never one saved in its place meanwhile.
 		const revokeKey = Effect.fnUntraced(function* (owner: UserId, asked: KeyRevoke) {
 			const until = DateTime.toEpochMillis(yield* undoUntil)
-			const revoke = yield* Option.match(asked.revoke, {
-				onNone: () => Effect.map(random.uuidV4(), id => RevokeId.make(id)),
-				onSome: Effect.succeed
-			})
-			function named(column: string) {
-				return Option.match(asked.id, {onNone: () => sql`true`, onSome: id => sql`${sql(column)} = ${id}`})
-			}
 			if (
 				Array.isReadonlyArrayEmpty(
-					yield* sql`INSERT INTO ${revoked} (id, owner, provider, secret, last4, lastStatus, addedAt, revokeId, deleteAt)
-						SELECT keyId, owner, provider, secret, last4, lastStatus, addedAt, ${revoke}, ${until} FROM ${sql(AiKey.table)}
-						WHERE owner = ${owner} AND provider = ${asked.provider} AND ${named('keyId')} RETURNING id`
+					yield* sql`INSERT INTO ${revoked} (id, owner, provider, secret, last4, lastStatus, revokeId, deleteAt)
+						SELECT keyId, owner, provider, secret, last4, lastStatus, ${asked.revoke}, ${until} FROM ${sql(AiKey.table)}
+						WHERE owner = ${owner} AND provider = ${asked.provider} AND keyId = ${asked.id} RETURNING id`
 				)
 			) {
 				// Another revoke already took it: asked for twice, neither Undo may bring it back.
 				return Array.isReadonlyArrayNonEmpty(
 					yield* sql`DELETE FROM ${revoked} WHERE owner = ${owner} AND provider = ${asked.provider}
-						AND ${named('id')} AND revokeId <> ${revoke} RETURNING id`
+						AND id = ${asked.id} AND revokeId <> ${asked.revoke} RETURNING id`
 				)
 			}
 			yield* sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${owner} AND provider = ${asked.provider}`
@@ -260,12 +258,12 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				revoke: RevokeId
 			}),
 			Result: Schema.Struct({id: AiKeyId}),
-			execute: key => sql`INSERT INTO ${sql(AiKey.table)} (owner, provider, secret, last4, lastStatus, keyId, addedAt)
-				SELECT owner, provider, secret, last4, lastStatus, id, addedAt FROM ${revoked}
+			execute: key => sql`INSERT INTO ${sql(AiKey.table)} (owner, provider, secret, last4, lastStatus, keyId)
+				SELECT owner, provider, secret, last4, lastStatus, id FROM ${revoked}
 				WHERE id = ${key.id} AND owner = ${key.owner} AND revokeId = ${key.revoke} AND deleteAt > ${key.now}
 				ON CONFLICT DO NOTHING RETURNING keyId AS id`
 		})
-		const bringBack = Effect.fnUntraced(function* (owner: UserId, key: KeyUndo) {
+		const bringBack = Effect.fnUntraced(function* (owner: UserId, key: KeyRevoke) {
 			const found = yield* restoreRevoked({id: key.id, now: yield* DateTime.now, owner, revoke: key.revoke})
 			if (Option.isSome(found)) {
 				yield* sql`DELETE FROM ${revoked} WHERE id = ${found.value.id}`
@@ -286,6 +284,16 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			`
 		})
 		return {
+			// Removes whichever key is saved for good, for an agent asked to: there is no Undo to offer it.
+			forgetKey: Effect.fn('AiProxy.forgetKey')(function* (id: UserId, provider: AiProvider) {
+				const gone = yield* pipe(
+					sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${id} AND provider = ${provider} RETURNING keyId`,
+					Reactivity.mutation({aiKeys: [id]}),
+					withReactivity,
+					asAuthError
+				)
+				if (Array.isReadonlyArrayEmpty(gone)) return yield* noKey(provider)
+			}),
 			key: (id: UserId) =>
 				sql.reactive({aiKeys: [id]}, asAuthError(listKeys(id))).pipe(
 					// A slow reader gets only the newest list.
@@ -407,13 +415,10 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						asAuthError
 					))
 				) {
-					return yield* AuthError.make({
-						message: `No ${asked.provider} key is saved. Nothing changed.`,
-						reason: AuthReason.cases.Failed.make({})
-					})
+					return yield* noKey(asked.provider)
 				}
 			}),
-			restoreKey: Effect.fn('AiProxy.restoreKey')(function* (id: UserId, key: KeyUndo) {
+			restoreKey: Effect.fn('AiProxy.restoreKey')(function* (id: UserId, key: KeyRevoke) {
 				yield* Effect.annotateCurrentSpan('userId', id)
 				if (!(yield* pipe(bringBack(id, key), Reactivity.mutation({aiKeys: [id]}), withReactivity, asAuthError))) {
 					return yield* AuthError.make({
@@ -424,7 +429,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			}),
 			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, input: AiSetKey) {
 				yield* Effect.annotateCurrentSpan('userId', id)
-				const addedAt = Model.Override(yield* DateTime.now)
 				const keyId = AiKeyId.make(yield* random.uuidV4())
 				const provider = keyProvider(Redacted.value(input.secret))
 				return yield* pipe(
@@ -432,7 +436,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					sql`DELETE FROM ${sql(RevokedKey.table)} WHERE owner = ${id} AND provider = ${provider}`,
 					Effect.andThen(
 						saveKey({
-							addedAt,
 							keyId,
 							last4: String.slice(Redacted.value(input.secret), -4),
 							lastStatus: Option.none(),

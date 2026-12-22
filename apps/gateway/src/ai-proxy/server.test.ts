@@ -10,7 +10,6 @@ import {
 	Metric,
 	MutableRef,
 	Number,
-	Option,
 	Predicate,
 	Redacted,
 	Ref,
@@ -24,10 +23,11 @@ import {TestClock} from 'effect/testing'
 
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
-import {RevokeId} from '@deslop/runtime/shared/identity'
 
 import {AiSetKey} from './contract.ts'
 import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
+
+import {RevokeId} from '#revokes/contract.ts'
 
 it.effect(
 	'ends each upstream body once for completion, cancellation, failure or a skipped body',
@@ -149,11 +149,7 @@ it.layer(
 				return {...named, revoke: RevokeId.make(revoke)}
 			}
 			function take(revoke: string) {
-				return ai.removeKey(owner, {
-					...undo(revoke),
-					id: Option.some(named.id),
-					revoke: Option.some(RevokeId.make(revoke))
-				})
+				return ai.removeKey(owner, undo(revoke))
 			}
 
 			yield* take('one')
@@ -177,10 +173,11 @@ it.layer(
 			yield* save('sk-ant-second-00000002222')
 			yield* Effect.flip(take('late'))
 			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['2222'])
-			// An iPhone app from before Undo names only the provider: it revokes, and nothing undoes that.
-			yield* ai.removeKey(owner, {id: Option.none(), provider: 'anthropic', revoke: Option.none()})
+			// An agent asked to remove it names only the provider, and nothing undoes that.
+			yield* ai.forgetKey(owner, 'anthropic')
 			assert.deepStrictEqual(yield* ai.keys(owner), [])
 			yield* Effect.flip(ai.restoreKey(owner, undo('one')))
+			yield* Effect.flip(ai.forgetKey(owner, 'anthropic'))
 		})
 	)
 )
