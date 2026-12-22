@@ -7,6 +7,8 @@ import SwiftUI
 struct NotePicture: Decodable, Equatable, Identifiable {
   let key: String
   let alt: String
+  // The note's saved copy of it, shown when the picture itself cannot load.
+  var instead: String?
   var width: Double?
   var height: Double?
 
@@ -103,6 +105,63 @@ final class NotePageProps: UIBaseViewProps {
   }
 }
 
+// Where a note is being read: the block at the top and how much of it has passed, which a fold or a turn goes back to.
+@MainActor
+private final class ReadingPlace {
+  // The page's own coordinates, which a scroll does not change.
+  nonisolated static let page = "page"
+  static let lead = -2
+  static let words = -1
+
+  // Whether the person is scrolling: nothing else moves the place.
+  var moving = false
+  private(set) var at: (block: Int, passed: CGFloat)?
+  // The blocks that are laid out now.
+  private var frames: [Int: CGRect] = [:]
+  private var room = CGSize.zero
+  // While the page takes its new size, its offset says nothing of the reading.
+  private var settling = Date.distantPast
+
+  func gone(_ block: Int) { frames[block] = nil }
+
+  // Whether the block read has moved because the page changed its size.
+  func laid(_ block: Int, _ frame: CGRect) -> Bool {
+    frames[block] = frame
+    return block == at?.block && settling > .now
+  }
+
+  func resized() { settling = .now + 0.3 }
+
+  func scrolled(to top: CGFloat, in room: CGSize) {
+    if room != self.room {
+      self.room = room
+      resized()
+    }
+    guard moving, settling < .now else { return }
+    let read = frames.filter { $0.value.maxY > top }.min { $0.value.minY < $1.value.minY }
+    at = read.map { ($0.key, max(top - $0.value.minY, 0) / max($0.value.height, 1)) }
+  }
+
+  // How far down the place is now, once its block is laid out.
+  func top(of block: Int, passed: CGFloat) -> CGFloat? { frames[block].map { $0.minY + $0.height * passed } }
+}
+
+// A block of the page that tells the place where it lies.
+private struct Placed: ViewModifier {
+  let block: Int
+  let place: ReadingPlace
+  let moved: () -> Void
+
+  func body(content: Content) -> some View {
+    content
+      .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(ReadingPlace.page)) } action: {
+        if place.laid(block, $0) { moved() }
+      }
+      .onDisappear { place.gone(block) }
+      .id(block)
+  }
+}
+
 // A note read whole: its picture first, then its headline, where it is from and its text. On the open Duo in landscape its pictures stand beside the text.
 struct NotePageView: ExpoSwiftUI.View {
   @ObservedObject var props: NotePageProps
@@ -161,9 +220,7 @@ private struct NoteReader: View {
   let zoom: Namespace.ID
   let act: (String) -> Void
   let view: (NotePicture) -> Void
-  // The block at the top once a scroll settles, which a fold or a turn goes back to.
-  @State private var reading: Int?
-  @State private var seen: [Int] = []
+  @State private var reading = ReadingPlace()
   @State private var place = ScrollPosition(idType: Int.self)
 
   // The note's own picture could not load: the page starts at its headline until it can.
@@ -201,19 +258,44 @@ private struct NoteReader: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           if beside.isEmpty, let own = page.lead {
             PictureTile(picture: own, width: column, tallest: room.height * 0.62, zoom: zoom, view: view, missing: { leadless = $0 })
+              // Another picture in its place loads from the start.
+              .id(own.key)
               .frame(maxWidth: .infinity)
+              .modifier(Placed(block: ReadingPlace.lead, place: reading, moved: goBack))
           }
           words(top: lead == nil || !beside.isEmpty ? top : 20, width: column)
         }
         .scrollTargetLayout()
+        .coordinateSpace(.named(ReadingPlace.page))
       }
       .scrollPosition($place, anchor: .top)
-      .onScrollTargetVisibilityChange(idType: Int.self, threshold: 0.05) { seen = $0 }
-      .onScrollPhaseChange { _, phase in if phase == .idle { reading = seen.min() } }
-      .onChange(of: room) { if let reading, reading >= 0 { place.scrollTo(id: reading, anchor: .top) } }
+      .onScrollPhaseChange { _, phase in reading.moving = phase != .idle && phase != .animating }
+      .onScrollGeometryChange(for: CGRect.self) { CGRect(origin: $0.contentOffset, size: $0.containerSize) } action: {
+        reading.scrolled(to: $1.minY, in: $1.size)
+      }
+      .onChange(of: room) {
+        reading.resized()
+        goBack()
+      }
+      .onChange(of: page.lead?.key) { leadless = false }
       .contentMargins(.bottom, foot, for: .scrollContent)
       .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > 40 } action: { past = $1 }
       .scrollEdgeEffectHidden(lead != nil && beside.isEmpty && !past, for: .top)
+    }
+  }
+
+  // Back to the place read, at the page's new size.
+  private func goBack() {
+    guard let at = reading.at else { return }
+    // Beside the text its pictures have left it: the text that follows them is where the reading goes on.
+    if !beside.isEmpty, at.block == ReadingPlace.lead { return place.scrollTo(edge: .top) }
+    let kept = page.blocks.filter { beside.isEmpty || $0.kind != .pictures }
+    let stands = at.block < 0 || kept.contains { $0.id == at.block }
+    let block = stands ? at.block : kept.first { $0.id > at.block }?.id ?? kept.last?.id ?? ReadingPlace.words
+    if let top = reading.top(of: block, passed: stands ? at.passed : 0) {
+      place.scrollTo(y: top)
+    } else {
+      place.scrollTo(id: block, anchor: .top)
     }
   }
 
@@ -241,14 +323,14 @@ private struct NoteReader: View {
     }
     .padding(.top, top)
     .modifier(Measure())
-    .id(-1)
+    .modifier(Placed(block: ReadingPlace.words, place: reading, moved: goBack))
     ForEach(page.blocks) { block in
       // Beside the text, a picture stands in the grid instead.
       if block.kind != .pictures || beside.isEmpty {
         NoteBlock(block: block, inks: inks, width: min(width, 680) - 40, zoom: zoom, view: view)
           .padding(.top, block.kind == .item ? 8 : block.kind == .heading ? 26 : 16)
           .modifier(Measure())
-          .id(block.id)
+          .modifier(Placed(block: block.id, place: reading, moved: goBack))
       }
     }
     if page.pending {
@@ -405,7 +487,7 @@ private struct NoteShares: View {
   }
 }
 
-// Pictures that stand together, two across, each whole; the first leads across both when it is the note's own.
+// Pictures that stand together, two across, each whole; the first leads across both when it is the note's own. A note may hold hundreds, so only those near the screen are loaded.
 private struct PictureGrid: View {
   let pictures: [NotePicture]
   let leads: Bool
@@ -422,7 +504,7 @@ private struct PictureGrid: View {
 
   var body: some View {
     let half = max((width - 4) / 2, 0)
-    VStack(spacing: 4) {
+    LazyVStack(spacing: 4) {
       ForEach(across) { PictureTile(picture: $0, width: width, tallest: tallest, zoom: zoom, view: view) }
       ForEach(pairs, id: \.first?.key) { pair in
         HStack(spacing: 4) {
@@ -446,8 +528,11 @@ private struct PictureTile: View {
   var missing: ((Bool) -> Void)?
   @State private var load = PictureLoad()
 
+  // One on its way back into view is drawn at once while it is still kept.
+  private var image: UIImage? { load.image ?? PictureLoad.kept(picture.key) }
+
   private var size: CGSize {
-    let shape = load.image?.size ?? picture.shape ?? CGSize(width: 4, height: 3)
+    let shape = image?.size ?? PictureLoad.shape(picture.key) ?? picture.shape ?? CGSize(width: 4, height: 3)
     let scale = min(width / shape.width, tallest / shape.height)
     return CGSize(width: max(shape.width * scale, 1), height: max(shape.height * scale, 1))
   }
@@ -468,7 +553,7 @@ private struct PictureTile: View {
         Button { view(picture) } label: {
           ZStack {
             Color(uiColor: .secondarySystemBackground)
-            if let image = load.image { Image(uiImage: image).resizable() }
+            if let image { Image(uiImage: image).resizable() }
           }
           .frame(width: size.width, height: size.height)
           .clipShape(.rect(cornerRadius: 6))
@@ -476,14 +561,31 @@ private struct PictureTile: View {
         }
         .buttonStyle(.plain)
         .matchedTransitionSource(id: picture.key, in: zoom) { $0.clipShape(.rect(cornerRadius: 6)) }
-        .disabled(load.image == nil)
+        .disabled(image == nil)
         .accessibilityLabel(picture.alt.isEmpty ? "Picture" : picture.alt)
         .accessibilityAddTraits(.isImage)
       }
     }
-    .task(id: picture.key) { await load.start(picture.key) }
+    .task(id: picture.key) { await load.start(picture) }
+    // Off screen it holds no picture, which its cache may then let go.
+    .onDisappear { load.rest() }
     .onChange(of: load.failed) { missing?($1) }
   }
+}
+
+extension NotePicture {
+  // The picture, else its saved copy, decoded away from the screen's own thread.
+  func read(pixels: Int = Thumbnails.reader) async -> UIImage? {
+    for key in [key, instead].compactMap(\.self) where !Task.isCancelled {
+      guard let file = try? await Thumbnails.file(key: key, pixels: pixels), let url = URL(string: file) else { continue }
+      let read = Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }
+      if let image = await read.value { return image }
+    }
+    return nil
+  }
+
+  // How long a missing picture waits before each time it is asked for again.
+  static let waits = [0, 2, 10, 30, 60]
 }
 
 // One of the note's pictures, kept on the device once it was fetched, and asked for again while it is missing.
@@ -492,28 +594,38 @@ private struct PictureTile: View {
 final class PictureLoad {
   private(set) var image: UIImage?
   private(set) var failed = false
-  @ObservationIgnored private static let cache = NSCache<NSString, UIImage>()
+  // About thirty pictures at the reader's size; the rest are read again from the device.
+  @ObservationIgnored private static let cache = {
+    let cache = NSCache<NSString, UIImage>()
+    cache.totalCostLimit = 120_000_000
+    return cache
+  }()
+  // Every picture's shape once it was drawn, so one that comes back takes the room it had.
+  @ObservationIgnored private static var shapes: [String: CGSize] = [:]
 
   static func kept(_ key: String) -> UIImage? { cache.object(forKey: key as NSString) }
+  static func shape(_ key: String) -> CGSize? { shapes[key] }
 
-  func start(_ key: String) async {
-    if let known = Self.kept(key) {
-      image = known
-      return
-    }
-    for wait in [0, 2, 10, 30, 60] {
+  func rest() { image = nil }
+
+  func start(_ picture: NotePicture) async {
+    if let known = Self.kept(picture.key) { return show(known) }
+    for wait in NotePicture.waits {
       try? await Task.sleep(for: .seconds(wait))
       if Task.isCancelled { return }
-      if let file = try? await Thumbnails.file(key: key), let url = URL(string: file),
-        let read = await Task.detached(priority: .userInitiated, operation: { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }).value
-      {
-        Self.cache.setObject(read, forKey: key as NSString)
-        image = read
-        failed = false
-        return
-      }
+      let read = await picture.read()
       if Task.isCancelled { return }
+      if let read {
+        Self.cache.setObject(read, forKey: picture.key as NSString, cost: (read.cgImage?.bytesPerRow ?? 0) * (read.cgImage?.height ?? 0))
+        Self.shapes[picture.key] = read.size
+        return show(read)
+      }
       failed = true
     }
+  }
+
+  private func show(_ picture: UIImage) {
+    image = picture
+    failed = false
   }
 }

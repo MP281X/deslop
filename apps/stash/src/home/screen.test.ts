@@ -8,7 +8,7 @@ import {Socket} from 'effect/socket'
 
 import {dayOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {deleteAnswered, deleteRow} from '@deslop/components/undo'
+import {deleteAnswered, deleteRow, undoAnswered, undoDelete} from '@deslop/components/undo'
 
 import {Action, Refused, SavedArticle, SavedStash, ShareId, StashRoute, parentOf} from '#reads'
 
@@ -40,7 +40,7 @@ import {matchText, savedMatches} from './shared.ts'
 
 import {NoteId, NoteItem, TagName} from '#notes/contract.ts'
 import {libraryRow} from '#notes/screen.ts'
-import {homeOf, listedNotes, reading, showing, shownArticle} from '#saved/screen.ts'
+import {homeOf, leftOpen, listedNotes, reading, showing, shownArticle} from '#saved/screen.ts'
 
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 
@@ -110,6 +110,40 @@ it('takes a deleted note out of every list as it is asked, until the server stop
 	assert.deepStrictEqual(shownNotes(landed(late, AsyncResult.success([]))), [])
 	// A copy that has not loaded lists nothing yet, and says nothing about the note.
 	assert.strictEqual(landed(answered, AsyncResult.initial()).deletions.items.length, 1)
+})
+
+it('gives the page of a note whose Undo failed to the note after it', () => {
+	const now = DateTime.makeUnsafe(0)
+	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const kept = NoteItem.make({...note('ready'), id: second})
+	const undone = pipe(
+		{
+			...listing(AsyncResult.success([NoteItem.make(note('ready')), kept])),
+			route: StashRoute.Article({params: {id: ID}, search: {}})
+		},
+		open => removed(open, ID).model,
+		gone => ({...gone, deletions: Option.getOrThrow(undoDelete(gone.deletions, 1)).deletions})
+	)
+	function answered(failure: Parameters<typeof undoAnswered>[1]['failure'], listed: readonly NoteItem[]) {
+		return {
+			...undone,
+			deletions: undoAnswered(undone.deletions, {attempt: 1, failure, listed}).deletions,
+			notes: AsyncResult.success(listed)
+		}
+	}
+	assert.deepStrictEqual(
+		leftOpen(undone, answered(Option.some('unsent'), [kept]), now),
+		Option.some(Option.some(second))
+	)
+	assert.deepStrictEqual(
+		leftOpen(undone, answered(Option.some('refused'), [kept]), now),
+		Option.some(Option.some(second))
+	)
+	// The server never deleted it, or gave it back: it stays open.
+	assert.isTrue(
+		Option.isNone(leftOpen(undone, answered(Option.some('refused'), [NoteItem.make(note('ready')), kept]), now))
+	)
+	assert.isTrue(Option.isNone(leftOpen(undone, answered(Option.none(), [kept]), now)))
 })
 
 it('keeps a deleted share hidden until a read of the shares omits it, and shows it again if the delete fails', () => {

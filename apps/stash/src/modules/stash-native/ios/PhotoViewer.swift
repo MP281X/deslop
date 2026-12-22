@@ -37,7 +37,7 @@ struct PhotoViewer: View {
           LazyHStack(spacing: 0) {
             ForEach(pictures) { picture in
               ZoomablePicture(
-                key: picture.key, alt: picture.alt,
+                picture: picture, near: abs((pictures.firstIndex(of: picture) ?? 0) - at) < 2,
                 zoomed: Binding(get: { picture.key == shown && zoomed }, set: { if picture.key == shown { zoomed = $0 } })
               )
               .frame(width: screen.size.width, height: screen.size.height)
@@ -128,13 +128,37 @@ struct PhotoViewer: View {
 
 // One picture, fitted whole, that a pinch or double tap zooms and a drag then pans: the rendition the page
 // drew shows at once, then the viewer's sharper one takes its place.
-private struct ZoomablePicture: UIViewRepresentable {
-  let key: String
-  let alt: String
+private struct ZoomablePicture: View {
+  let picture: NotePicture
+  // The page shown and those beside it hold their pictures; one further off lets go of its own.
+  let near: Bool
   @Binding var zoomed: Bool
+  @State private var missing = false
+
+  var body: some View {
+    ZoomScroll(picture: picture, near: near, zoomed: $zoomed, missing: $missing)
+      .overlay {
+        // Its words, as the note says them, until it can load.
+        if missing {
+          Text(picture.alt.isEmpty ? "Picture unavailable" : picture.alt)
+            .font(.body)
+            .foregroundStyle(.white.opacity(0.7))
+            .multilineTextAlignment(.center)
+            .padding(32)
+            .accessibilityHidden(true)
+        }
+      }
+  }
+}
+
+private struct ZoomScroll: UIViewRepresentable {
+  let picture: NotePicture
+  let near: Bool
+  @Binding var zoomed: Bool
+  @Binding var missing: Bool
 
   func makeCoordinator() -> Coordinator {
-    Coordinator(zoomed: $zoomed)
+    Coordinator(zoomed: $zoomed, missing: $missing)
   }
 
   func makeUIView(context: Context) -> UIScrollView {
@@ -164,40 +188,51 @@ private struct ZoomablePicture: UIViewRepresentable {
   func updateUIView(_ scroll: UIScrollView, context: Context) {
     let coordinator = context.coordinator
     coordinator.zoomed = $zoomed
-    coordinator.image?.accessibilityLabel = alt.isEmpty ? "Picture" : alt
-    coordinator.show(key: key, in: scroll)
+    coordinator.missing = $missing
+    coordinator.image?.accessibilityLabel = picture.alt.isEmpty ? "Picture" : picture.alt
+    coordinator.show(near ? picture : nil, in: scroll)
     // A page turned away from is shown whole again.
     if !zoomed, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
   }
 
   final class Coordinator: NSObject, UIScrollViewDelegate {
     var zoomed: Binding<Bool>
+    var missing: Binding<Bool>
     weak var image: UIImageView?
-    private var key = ""
+    private var picture: NotePicture?
     private var fitted = CGSize.zero
     private var task: Task<Void, Never>?
 
-    init(zoomed: Binding<Bool>) {
+    init(zoomed: Binding<Bool>, missing: Binding<Bool>) {
       self.zoomed = zoomed
+      self.missing = missing
     }
 
     deinit { task?.cancel() }
 
-    func show(key: String, in scroll: UIScrollView) {
+    func show(_ picture: NotePicture?, in scroll: UIScrollView) {
       layout(scroll)
-      guard key != self.key else { return }
-      self.key = key
-      // The page's own rendition shows until the sharper one is here.
-      image?.image = PictureLoad.kept(key)
+      guard picture?.key != self.picture?.key else { return }
+      self.picture = picture
       task?.cancel()
+      // The page's own rendition shows until the sharper one is here.
+      image?.image = picture.flatMap { PictureLoad.kept($0.key) }
+      guard let picture else { return }
       task = Task { @MainActor [weak self, weak scroll] in
-        guard let found = try? await Thumbnails.file(key: key, pixels: Thumbnails.viewer),
-          let url = URL(string: found),
-          let picture = await Task.detached(priority: .userInitiated, operation: { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }).value,
-          let self, !Task.isCancelled, self.key == key
-        else { return }
-        self.image?.image = picture
-        if let scroll { self.layout(scroll) }
+        for wait in NotePicture.waits {
+          try? await Task.sleep(for: .seconds(wait))
+          if Task.isCancelled { return }
+          let sharp = await picture.read(pixels: Thumbnails.viewer)
+          // The rendition the note draws may be on the device when the sharper one is not.
+          let found = if let sharp { sharp } else if self?.image?.image == nil { await picture.read() } else { UIImage?.none }
+          guard let self, !Task.isCancelled else { return }
+          if let found {
+            self.image?.image = found
+            if let scroll { self.layout(scroll) }
+          }
+          self.missing.wrappedValue = self.image?.image == nil
+          if sharp != nil { return }
+        }
       }
     }
 

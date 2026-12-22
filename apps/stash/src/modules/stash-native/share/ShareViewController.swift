@@ -33,6 +33,12 @@ final class ShareViewController: ShareCardController {
   private func detail(_ context: NSExtensionContext, _ show: @MainActor (SharePreview) -> Void) async {
     var read = preview(context)
     let providers = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
+    // Text that only its attachment holds.
+    if read.source.isEmpty, let words = await SharedText.words(of: providers) {
+      read.source = read.title
+      read.title = words
+      show(read)
+    }
     let hasPicture = providers.contains {
       $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
     }
@@ -278,11 +284,20 @@ private struct QueuedUpload: @unchecked Sendable {
   let task: URLSessionUploadTask
 
   func undo() async throws {
-    let answer = ShareAnswer.file(for: body)
-    let left = FileManager.default.fileExists(atPath: answer.path) || task.countOfBytesSent > 0
-    try? FileManager.default.removeItem(at: body)
+    let manager = FileManager.default
+    let outcome = ShareAnswer.file(for: body)
+    // None once the app has sent it and let it go.
+    let payload = try? Data(contentsOf: body)
+    try? manager.removeItem(at: body)
+    // Its file would be sent again, so it is not taken back while that stands.
+    if manager.fileExists(atPath: body.path) { throw UndoFailed() }
     task.cancel()
-    try? FileManager.default.removeItem(at: answer)
+    // How much was sent is known only once the upload has ended.
+    for _ in 0..<40 where task.state != .completed { try? await Task.sleep(for: .milliseconds(50)) }
+    let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: outcome))
+    try? manager.removeItem(at: outcome)
+    let refused = answer?.final == true
+    let arrived = payload == nil || answer?.accepted == true || (!refused && task.countOfBytesSent > 0)
     // Stash also refuses the upload if it arrives later, so the request is sent even when nothing seems to have left.
     do {
       let (_, response) = try await StashServer.foreground.data(for: store.undoRequest(id))
@@ -291,7 +306,13 @@ private struct QueuedUpload: @unchecked Sendable {
       }
     } catch {
       // A share that never left the phone has nothing on the server to take back.
-      if left { throw UndoFailed() }
+      guard arrived else { return }
+      // Whether Stash has it is not known, so it is sent again: what the card says is then true.
+      if let payload {
+        try? JSONEncoder().encode(ShareAnswer(data: Data(), response: nil)).write(to: outcome, options: .atomic)
+        try? payload.write(to: body, options: .atomic)
+      }
+      throw UndoFailed()
     }
   }
 }
@@ -338,10 +359,7 @@ private enum SharedText {
           providers.timedOut = true
         } catch { try Task.checkCancellation() }
       }
-      if let type = provider.registeredTypeIdentifiers.first(where: {
-        UTType($0)?.conforms(to: .plainText) == true
-          || ["public.json", "public.comma-separated-values-text", "com.apple.ical.ics", "net.daringfireball.markdown"].contains($0)
-      }) {
+      if let type = plainType(of: provider) {
         do {
           texts.append(try await registeredText(type, from: provider, until: providers.deadline(for: provider)))
         } catch is ProviderFailure {
@@ -371,6 +389,22 @@ private enum SharedText {
     let body = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     let extra = links.filter { link in !body.contains { $0.contains(link) } }
     return ((body + extra).joined(separator: "\n"), !links.isEmpty)
+  }
+
+  // What the card names plain text by when only its attachment holds it.
+  static func words(of providers: [NSItemProvider]) async -> String? {
+    guard let provider = providers.first, let type = plainType(of: provider),
+      let text = try? await registeredText(type, from: provider, until: .now() + 3)
+    else { return nil }
+    let words = text.prefix(400).trimmingCharacters(in: .whitespacesAndNewlines)
+    return words.isEmpty ? nil : words
+  }
+
+  private static func plainType(of provider: NSItemProvider) -> String? {
+    provider.registeredTypeIdentifiers.first {
+      UTType($0)?.conforms(to: .plainText) == true
+        || ["public.json", "public.comma-separated-values-text", "com.apple.ical.ics", "net.daringfireball.markdown"].contains($0)
+    }
   }
 
   // An RTF or RTFD document, such as one shared from Files or Pages, which the system reads as styled text.

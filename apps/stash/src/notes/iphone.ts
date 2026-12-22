@@ -117,6 +117,7 @@ export function notePage(screen: StashScreen, theme: Theme) {
 				Option.map(key => ({
 					alt: shown.note.title,
 					height: Option.map(shown.size, Struct.get('height')),
+					instead: Option.filter(shown.note.cover, cover => cover !== key),
 					key,
 					width: Option.map(shown.size, Struct.get('width'))
 				}))

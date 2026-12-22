@@ -23,6 +23,7 @@ import type {Component} from 'effect/ui'
 
 import {STATUS} from '@deslop/components/format'
 import {PaneRead, READY} from '@deslop/components/panes'
+import {openAfterDelete} from '@deslop/components/undo'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -182,6 +183,18 @@ export function listedNotes(model: Model, now: DateTime.Utc) {
 		Option.match({onNone: () => home.listed, onSome: results => results.rows}),
 		Array.map(row => HashMap.get(notes, row.id)),
 		Array.getSomes
+	)
+}
+
+// What takes the place of the open note once it left the notes: the one that followed it, else the one before, else none. None at all while the open note is still there, or was not there before.
+export function leftOpen(before: Model, after: Model, now: DateTime.Utc) {
+	return pipe(
+		shownArticle(before),
+		Option.filter(
+			id =>
+				Array.some(shownNotes(before), note => note.id === id) && !Array.some(shownNotes(after), note => note.id === id)
+		),
+		Option.map(id => Option.map(openAfterDelete(listedNotes(before, now), id), Struct.get('id')))
 	)
 }
 

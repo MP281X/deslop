@@ -53,4 +53,21 @@ it.layer(Layer.provide(Pictures.layer, layerDevice))(test => {
 			)
 		})
 	)
+
+	test.effect(
+		'loads every picture asked for, also when another ask is given up while it waits',
+		Effect.fnUntraced(function* () {
+			const pictures = yield* Pictures
+			const heard = yield* pipe(pictures.arrivals, Stream.take(1), Stream.runCollect, Effect.forkChild)
+			yield* TestClock.adjust(Duration.millis(1))
+			const asks = yield* Effect.forEach(
+				['h', 'i', 'j', 'wanted', 'gone'],
+				key => Effect.forkChild(pictures.fetch(key), {startImmediately: true}),
+				{concurrency: 1}
+			)
+			yield* Fiber.interrupt(Option.getOrThrow(Array.last(asks)))
+			yield* TestClock.adjust(Duration.seconds(1))
+			assert.include(Array.map(Array.flatten(yield* Fiber.join(heard)), Struct.get('key')), 'wanted')
+		})
+	)
 })

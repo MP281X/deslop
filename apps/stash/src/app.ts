@@ -74,7 +74,7 @@ import {
 	writing,
 	written
 } from '#home/screen.ts'
-import {SECTIONS, matchText} from '#home/shared.ts'
+import {matchText} from '#home/shared.ts'
 import {NoteId} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
 import {RowChoice, TagChoice, admittedToStash, libraryRow, rowMessage} from '#notes/screen.ts'
@@ -84,6 +84,7 @@ import {
 	back,
 	homeOf,
 	isDetail,
+	leftOpen,
 	listedNotes,
 	noteRowId,
 	openArticle,
@@ -226,8 +227,6 @@ const Screen = Component.define({
 			),
 			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
 			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
-			// Deletes a note at once, with Undo to take it back.
-			deleteNote: p.part((el, event: string, id: NoteId) => el.on(event, Message.DeleteNote({id}))),
 			// OK on the alert that says why an action failed.
 			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
 			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
@@ -246,7 +245,6 @@ const Screen = Component.define({
 			),
 			matchText: Option.getOrElse(rows.found, () => matchText('')),
 			notesRead: paneOf(model.notes),
-			openHome: p.part((el, event: string) => el.on(event, Message.Home())),
 			parent: StashRoute.print(parentOf(model.route)),
 			pending: writing(model),
 			// The tag the iPhone's menu narrows the notes to, or all of them.
@@ -281,8 +279,6 @@ const Screen = Component.define({
 			searchField: p.part(el => el.ref(SearchField.ref)),
 			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
 			searchText: model.search.text,
-			// Stash's one section, Notes, which the iPhone's menu and the web's sidebar open on the home.
-			section: p.part(chooseToolbar(Schema.Literal(SECTIONS[0].id), () => Message.Home())),
 			selection: selection(p, {
 				back: Message.Back(),
 				id: Option.map(articleOf(model.route), noteRowId),
@@ -501,14 +497,6 @@ const Screen = Component.define({
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
 		Filter: ($, input) => chooseTag($, input.tag),
-		Home: $ =>
-			$.run(
-				navigation.issue(
-					'select',
-					$.model.route,
-					StashRoute.Home({search: {q: queryParam($.model.search.text), tag: tagOf($.model.route)}})
-				)
-			),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const next = $.set(showing($.model, landed($.model, input.result)))
@@ -529,8 +517,8 @@ const Screen = Component.define({
 		OpenSettled: $ => $.evolve({deletions: openSettled($.model.deletions)}),
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
-		Restored: ($, input) =>
-			toldDelete(
+		Restored: ($, input) => {
+			const told = toldDelete(
 				$,
 				undoAnswered($.model.deletions, {
 					attempt: input.attempt,
@@ -538,7 +526,13 @@ const Screen = Component.define({
 					listed: valueOf($.model.notes)
 				}),
 				input.failure
-			),
+			)
+			// An Undo that failed takes the note away again, and its page goes to the next one, as when it was deleted.
+			return Option.match(leftOpen($.model, told.model, $.props.now), {
+				onNone: () => told,
+				onSome: instead => showInstead(told, {...told.model, closed: articleOf($.model.route)}, instead)
+			})
+		},
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.

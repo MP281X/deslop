@@ -26,7 +26,13 @@ it('sets a note as parts in reading order, its own picture left to lead the page
 	])
 	assert.deepStrictEqual(Array.getSomes(Array.map(blocks, Struct.get('mark'))), ['1.', '2.'])
 	assert.deepStrictEqual(Array.flatten(Array.getSomes(Array.map(blocks, Struct.get('pictures')))), [
-		{alt: 'A chart', height: Option.some(400), key: `/api/notes/${ID}/pictures/1`, width: Option.some(300)}
+		{
+			alt: 'A chart',
+			height: Option.some(400),
+			instead: Option.none(),
+			key: `/api/notes/${ID}/pictures/1`,
+			width: Option.some(300)
+		}
 	])
 })
 

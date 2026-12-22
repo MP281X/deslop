@@ -142,8 +142,6 @@ export const Message = UiSchema.TaggedEnum({
 	Dropped: {offer: CaptureOffer},
 	// The tag rail's choice: one tag narrows the notes to it, none shows them all.
 	Filter: {tag: Schema.Option(TagName)},
-	// The app's mark: the notes with nothing open.
-	Home: {},
 	// The pictures of the rows on screen, asked for together.
 	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},

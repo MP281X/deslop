@@ -6,6 +6,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Fiber,
 	Function,
 	HashSet,
 	Layer,
@@ -324,6 +325,7 @@ const ARRIVALS = Duration.millis(250)
 export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/Pictures', {
 	make: Effect.gen(function* () {
 		const device = yield* Device
+		const scope = yield* Effect.scope
 		const slots = yield* Semaphore.make(3)
 		const asked = yield* Ref.make<readonly string[]>([])
 		const fetched = yield* Queue.unbounded<Fetched>()
@@ -337,7 +339,7 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 				}),
 			timeToLive: 0
 		})
-		// Each turn loads the last one asked for, whichever ask it was.
+		// Each turn loads the last one asked for, whichever ask it was, so every ask's turn runs to its end, also when who asked is gone.
 		const turn = Semaphore.withPermit(
 			slots,
 			Effect.gen(function* () {
@@ -350,7 +352,7 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 			arrivals: Stream.fromEffectRepeat(Effect.andThen(Effect.sleep(ARRIVALS), Queue.takeAll(fetched))),
 			fetch: Effect.fn('Pictures.fetch')(function* (key: string) {
 				yield* Ref.update(asked, Array.append(key))
-				yield* turn
+				yield* Fiber.join(yield* Effect.forkIn(turn, scope, {startImmediately: true}))
 			})
 		}
 	})
