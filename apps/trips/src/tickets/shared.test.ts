@@ -150,6 +150,11 @@ it('takes the minutes of a time for no seat', () => {
 		['a', '45'],
 		['b', '46']
 	])
+	const turned = 'Alex Bianchi 46, Sam Rossi 45 / Coach 8 - 45 / Coach 8 - 46'
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', turned), code('b', turned)], served: [plain]}], plain)), [
+		['a', 'everyone'],
+		['b', 'everyone']
+	])
 })
 
 it('never shows the code of a traveller who cancelled as another’s', () => {
@@ -259,6 +264,8 @@ it('takes the order of names for the order of codes only when every mention agre
 	assert.deepStrictEqual(printed('Paid by Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), untold)
 	// Seats out of turn say the codes may be too, while the minutes of a time are no seat.
 	assert.deepStrictEqual(printed('Alex Bianchi 7C, Sam Rossi 7B / Seat 7B / Seat 7C'), untold)
+	// A platform with a seat's number never sets the order.
+	assert.deepStrictEqual(printed('Platform 7C / Sam Rossi 7B / Alex Bianchi 7C / Platform 7B'), untold)
 	assert.deepStrictEqual(printed('Alex Bianchi, Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), [
 		['b', '7B'],
 		['a', '7C']

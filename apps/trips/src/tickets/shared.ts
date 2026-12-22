@@ -22,7 +22,7 @@ function nameOf(traveller: Traveller) {
 }
 
 // One place a page may name someone, by the words it takes.
-type Mention = {readonly at: number; readonly end: number; readonly traveller: Traveller}
+type Mention = {readonly at: number; readonly end: number; readonly seat: boolean; readonly traveller: Traveller}
 
 // Who these mentions name, and whether they stand in one order throughout: a buyer printed above the travellers, or two people whose names share their words, leaves it untold.
 function orderOf(mentions: readonly Mention[]) {
@@ -50,7 +50,8 @@ function ownedOn(
 	gone: readonly Traveller[],
 	options: {readonly mixed: boolean; readonly namesOnly: boolean}
 ) {
-	const words = wordsOf(codes[0]?.text ?? '')
+	// Without its times, whose minutes would read as seats.
+	const words = wordsOf(String.replaceAll(codes[0]?.text ?? '', /\d{1,2}:\d{2}/gu, ' '))
 	// Every place the page may name one of them. A name's own words stand side by side, in either order, so two people of one family are never taken for each other.
 	function named(people: readonly Traveller[]) {
 		return Array.flatMap(people, traveller => {
@@ -58,7 +59,7 @@ function ownedOn(
 			const size = HashSet.size(name)
 			return pipe(
 				words,
-				Array.map((_, at) => ({at, end: at + size, traveller}) satisfies Mention),
+				Array.map((_, at) => ({at, end: at + size, seat: false, traveller}) satisfies Mention),
 				Array.filter(
 					spot =>
 						size > 0 &&
@@ -70,32 +71,34 @@ function ownedOn(
 	const printed = named(here)
 	const unknown = Array.isReadonlyArrayNonEmpty(words) && Array.isReadonlyArrayEmpty(printed)
 	if (Array.isReadonlyArrayNonEmpty(named(gone)) || (options.namesOnly && (unknown || options.mixed))) return []
-	// A seat says nothing alone, since another coach has it too, but one printed out of turn says the codes may be as well. The minutes of a time are no seat.
-	const seats = Array.flatMap(here, traveller =>
-		pipe(
-			words,
-			Array.map((_, at) => ({at, end: Number.increment(at), traveller}) satisfies Mention),
-			Array.filter(
-				spot =>
-					Option.exists(traveller.seat, seat => String.toUpperCase(seat) === words[spot.at]) &&
-					Option.isNone(
-						pipe(
-							words,
-							Array.drop(Number.decrement(spot.at)),
-							Array.take(2),
-							Array.join(' '),
-							String.match(/^\d+ \d+$/u)
-						)
-					)
+	const order = orderOf(Array.sortWith(printed, Struct.get('at'), Order.Number))
+	// Names alone say who stands where. A seat never does, since another coach or a platform has its number too, but one printed out of their turn says the codes may be as well: each stands next after its own name, or all of them once more in the order of the names.
+	const [, loose] = pipe(
+		here,
+		Array.flatMap(traveller =>
+			pipe(
+				words,
+				Array.map((_, at) => ({at, end: Number.increment(at), seat: true, traveller}) satisfies Mention),
+				Array.filter(spot => Option.exists(traveller.seat, seat => String.toUpperCase(seat) === words[spot.at]))
 			)
-		)
+		),
+		Array.appendAll(printed),
+		Array.sortWith(Struct.get('at'), Order.Number),
+		Array.mapAccum(Option.none<Traveller>(), (holder, spot) => {
+			if (!spot.seat) return [Option.some(spot.traveller), Option.none()]
+			return [
+				Option.none(),
+				Option.liftPredicate(spot.traveller, one => !Option.exists(holder, owner => owner === one))
+			]
+		})
 	)
-	const everyone = orderOf(Array.sortWith([...printed, ...seats], Struct.get('at'), Order.Number))
+	const seats = Array.getSomes(loose)
 	const told =
 		!options.mixed &&
-		everyone.clear &&
-		everyone.people.length === codes.length &&
-		orderOf(printed).people.length === codes.length &&
+		order.clear &&
+		order.people.length === codes.length &&
+		(Array.isReadonlyArrayEmpty(seats) || seats.length === order.people.length) &&
+		Array.every(seats, (traveller, index) => traveller === order.people[index]) &&
 		// One name inside another tells neither apart.
 		!Array.some(printed, one =>
 			Array.some(printed, other => one.traveller !== other.traveller && other.at <= one.at && one.end <= other.end)
@@ -106,7 +109,7 @@ function ownedOn(
 			({
 				code,
 				owner: pipe(
-					everyone.people,
+					order.people,
 					Array.get(index),
 					Option.filter(() => told)
 				)
