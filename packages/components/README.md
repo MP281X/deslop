@@ -6,6 +6,8 @@ Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@
 - **MCP views.** Reuse the web primitives through `<tool>_view`; pass `resourceDomains` to `layerMcpView` for images served from other hosts.
 - **Cross-platform details.** Pair iPhone `native/tile` (`LogoTile`, `thumbnail`) with `web/status` (`Mark`, `Picture`, `Avatar`), and iPhone `native/commands` (`swipeRow`) with the same actions in the web row; `native/split` owns the screen/toolbar and `native/pane` owns rows (custom rows take a stable `rowAnchor` key across folds). A meter draws a circle with `ring`: `{size, symbol}` on iPhone, `true` on web.
 - **iPhone page.** `SidebarPage` (`ios/SidebarPage.swift`) stands an app's items and account in the Duo's sidebar and hands its content the pose; `ShareCard` (`ios/ShareCard.swift`) is a share extension's card, from reading to Undo. An extension lists the shared Swift files it needs under `iphone.sharedSwift` as `@deslop/components/ios/<file>`.
+- **Lists.** `web/list` draws only the rows in view, with the arrow keys and one menu per row on a right click, a resting finger or its own keys; use it for anything that can grow and `web/table` for a few rows inside an item. Widths are fixed per column, and the browser's own find sees only the rows drawn.
+- **Delete.** Delete acts at once: `shared/undo` keeps what left and what opens next, and `UndoToast` offers it back for 8 s. Ask first only for what cannot be undone.
 - **Answer first.** `Shell` with `bar` puts one bar over list and detail; `web/answer` leads a page or an MCP view with the one thing to know, then a line per part.
 
 Preview all primitives in light and dark with `vp run --filter @deslop/components gallery`, or in a consuming app.

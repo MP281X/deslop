@@ -11,11 +11,14 @@ import {Block, BlockLabel, Code, Facts, Prose, Readout, Readouts, Stack} from '.
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {GALLERY_SECTIONS, States, galleryAccount} from './gallery-states.ts'
 import {Icon} from './icon.ts'
+import {List} from './list.ts'
 import {Shell, navSections} from './shell.ts'
 import {Chip, Mark, meter} from './status.ts'
 import {Cell, Meta, RowFold, RowFoldGap, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 import {CodeRow, Journey, SeatTile, TripLeg, TripLegs} from './trip.ts'
 
+import {deleteItem} from '#src/shared/components.ts'
+import {Control} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import {Tone} from '#src/shared/tokens.ts'
@@ -36,6 +39,8 @@ const ROWS = [
 	{cpu: Array.makeBy(60, () => Option.none<number>()), meta: '', name: 'nightly-backup', tone: 'scheduled'},
 	{cpu: WAVE, meta: 'Exited (1)', name: 'minecraft', tone: 'error'}
 ] as const
+
+const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, title: `Note ${number}`}))
 
 const PROCESSES = [
 	{depth: 0, expanded: true, name: 'node server.js'},
@@ -136,6 +141,32 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		],
 		key: 'table',
 		label: 'Apps'
+	})
+	// Rows of any number under headings that stay on top, each offering its menu on a right click.
+	const list = List(h, {
+		columns: [
+			{label: 'Name', width: 'minmax(0, 1fr)'},
+			{end: true, label: 'Saved', width: '48px'}
+		],
+		current: Option.some('note-2'),
+		groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
+		key: 'list',
+		label: 'Notes',
+		menu: note => ({
+			choose,
+			items: [
+				Control.cases.Command.make({id: `copy:${note.id}`, label: 'Copy link', symbol: Option.some('link')}),
+				deleteItem(`remove:${note.id}`, {disabled: false})
+			],
+			label: note.title
+		}),
+		row: note =>
+			TableRow(h, {key: note.id}).children(
+				Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
+					RowTarget(h, {href: `#${note.id}`, open: link => link}, {current: note.id === 'note-2'}).children(note.title)
+				),
+				Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
+			)
 	})
 	// A process tree: a parent open over its children, one closed, and a leaf in the place a disclosure would take, so the marks line up.
 	const tree = Table(h, {
@@ -394,7 +425,7 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						},
 						detailKey: Option.some('scope'),
 						list: {
-							content: () => [table, tree, controls, status, feedback],
+							content: () => [table, list, tree, controls, status, feedback],
 							controls: Button(h, {variant: 'primary'}).children('Add'),
 							filters: Segmented(h, 'Filter').children(
 								SegmentButton(h, {count: 4, current: true, label: 'All'}),

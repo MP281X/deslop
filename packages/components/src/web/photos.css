@@ -120,7 +120,9 @@
 	width: 100%;
 	height: 100%;
 	margin: 0;
-	padding: calc(var(--bar) + env(safe-area-inset-top)) 0 env(safe-area-inset-bottom);
+	/* The bar's room above and below, so the picture stands in the middle of the window. */
+	padding-inline: 0;
+	padding-block: max(calc(var(--bar) + env(safe-area-inset-top)), env(safe-area-inset-bottom));
 	scroll-snap-align: start;
 	scroll-snap-stop: always;
 }
