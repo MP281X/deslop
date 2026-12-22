@@ -22,10 +22,11 @@ import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {CLIENT_HEADER, UserId} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
+import type {SessionAct} from './contract.ts'
 import {Sessions} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
@@ -286,6 +287,72 @@ it.layer(layer)(test =>
 			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
 			yield* TestClock.adjust('30 days')
 			assert.strictEqual(yield* live(), 0)
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a revoked session stops at once, and only whoever revoked it brings it back, whole and in time',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const person = UserId.make('github:20')
+			const admin = UserId.make('github:21')
+			const secret = yield* sessions.create(person, Option.some('192.0.2.1'), 'Safari')
+			const before = yield* sessions.list(person)
+			const id = pipe(before, Array.map(Struct.get('id')), Array.join(''))
+			const act = {by: admin, id: SessionId.make(id), person}
+			const live = Effect.map(sessions.current(secret, 'verify'), Option.isSome)
+
+			yield* sessions.revoke(act)
+			assert.isFalse(yield* live)
+			assert.strictEqual((yield* Effect.flip(sessions.count(id, true))).reason._tag, 'SignIn')
+			// Not its own person, another admin, or an id under someone else's name.
+			for (const other of [{by: person}, {by: UserId.make('github:22')}, {person: admin}]) {
+				yield* Effect.flip(sessions.restore({...act, ...other}))
+			}
+			assert.isFalse(yield* live)
+			yield* TestClock.adjust('29 seconds')
+			yield* sessions.restore(act)
+			// An Undo whose answer was lost is asked for again.
+			yield* sessions.restore(act)
+			assert.deepStrictEqual(yield* sessions.list(person), before)
+
+			yield* sessions.revoke(act)
+			yield* TestClock.adjust('30 seconds')
+			yield* Effect.flip(sessions.restore(act))
+			assert.isFalse(yield* live)
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'Undo never brings back a session that ended for another reason meanwhile',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const person = UserId.make('github:30')
+			const admin = UserId.make('github:31')
+			const reasons = {
+				'also revoked by an admin': (act: SessionAct) => sessions.revoke({...act, by: admin}),
+				'its lease ran out': () => TestClock.adjust('20 seconds'),
+				'signed out itself': (_act: SessionAct, secret: string) => sessions.forget(secret),
+				'the person lost access': () => sessions.forgetPerson(person)
+			}
+			for (const reason of Struct.keys(reasons)) {
+				const secret = yield* sessions.create(person, Option.none(), reason)
+				if (reason === 'its lease ran out') {
+					yield* TestClock.adjust(Duration.subtract(Duration.days(30), Duration.seconds(10)))
+				}
+				const [row] = yield* sessions.list(person)
+				if (Predicate.isUndefined(row)) return assert.fail('Expected a session')
+				const act = {by: person, id: row.id, person}
+				yield* sessions.revoke(act)
+				yield* reasons[reason](act, secret)
+				yield* Effect.flip(sessions.restore(act))
+				assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')), reason)
+				assert.deepStrictEqual(yield* sessions.list(person), [], reason)
+			}
 		})
 	)
 )

@@ -11,6 +11,7 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -18,11 +19,12 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {APP_NAMES, APP_TITLES} from '@deslop/components/apps'
 import {Figure, compactCountFormat, figureText, inZone, noneWithin, usdFigure} from '@deslop/components/format'
-import {Range} from '@deslop/components/range'
+import type {Range} from '@deslop/components/range'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {GatewayReadFailure, readValue} from '#reads'
 
+import {SpendRange} from './contract.ts'
 import {type UsageLine, modelOf, routesOf} from './shared.ts'
 
 import {AiUsageWindow, UseSum} from '#ai-metering/contract.ts'
@@ -31,11 +33,18 @@ import type {AiUsageRoute, AiUse} from '#ai-metering/contract.ts'
 export type UsageRead = typeof UsageRead.Type
 export const UsageRead = AsyncResult.Schema({error: GatewayReadFailure, success: AiUsageWindow})
 
-// The AI spend over the span shown, everyone's for an admin, with the message that fills it.
-export const usageFields = {highlight: Schema.String, usage: UsageRead}
+// Whose spend and over which span: everyone's an admin may read, or the reader's own, unless it names a person.
+export class SpendScope extends Schema.Class<SpendScope, {readonly brand: unique symbol}>('gateway/SpendScope')({
+	person: Schema.OptionFromOptional(UserId),
+	range: SpendRange
+}) {}
+export const isSameScope = Schema.toEquivalence(SpendScope)
+
+// The AI spend and what it covers, with the messages that fill them: the last one read stays until the one picked arrives.
+export const usageFields = {highlight: Schema.String, usage: UsageRead, usageScope: SpendScope}
 export const usageMessages = {
-	PickRange: {range: Range},
-	Usage: {admin: Schema.Boolean, range: Range, result: UsageRead, viewer: UserId}
+	PickRange: {range: SpendRange},
+	Usage: {admin: Schema.Boolean, result: UsageRead, scope: SpendScope, viewer: UserId}
 }
 
 // What the spend says, on the web, the iPhone and the MCP view.
@@ -103,39 +112,66 @@ export function appTitle(app: string) {
 	return pipe(String.split(app, '-'), Array.map(String.capitalize), Array.join(' '))
 }
 
+// When a slot starts: its hour within a day, else its day.
+function slotLabel(window: AiUsageWindow, range: SpendRange, index: number) {
+	return inZone(
+		DateTime.addDuration(window.range.from, Duration.times(window.range.size, index)),
+		range === '24h' ? 'minute' : 'day'
+	)
+}
+
 // What the spend shows over its span: every call's, its chart slot by slot, oldest first, with its costliest slot, then each app's and each model's. A slot with no calls spent nothing.
-function figuresOf(window: AiUsageWindow, range: Range) {
+function figuresOf(window: AiUsageWindow, range: SpendRange) {
+	const apps = linesBy(window.routes, Struct.get('app'), appTitle)
+	const spent = Record.fromIterableWith(window.apps, found =>
+		Tuple.make(Option.getOrElse(found.app, Function.constant('')), found.slots)
+	)
+	const points = Array.makeBy(
+		pipe(window.range.from, DateTime.distance(window.range.to), Duration.toMillis) /
+			Duration.toMillis(window.range.size),
+		index => Number.sumAll(Array.map(window.apps, found => found.slots[index] ?? 0))
+	)
 	return {
-		apps: linesBy(window.routes, Struct.get('app'), appTitle),
+		apps,
+		// Each app's spend slot by slot, in the order of the apps, for one stacked bar a slot.
+		bars: Array.map(apps, line => ({id: line.id, name: line.name, slots: spent[line.id] ?? []})),
 		empty: Array.isReadonlyArrayEmpty(window.routes),
 		models: linesBy(window.routes, modelOf, Function.identity),
 		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
 		peak: pipe(
-			window.slots,
+			points,
 			Array.map((value, index) => ({index, value})),
 			Array.filter(slot => slot.value > 0),
 			Array.match({
 				onEmpty: () => Option.none<{readonly index: number; readonly value: number}>(),
 				onNonEmpty: slots => Option.some(Array.max(slots, Order.mapInput(Order.Number, Struct.get('value'))))
 			}),
-			Option.map(
-				slot =>
-					`peak ${figureText(usdFigure(slot.value))} at ${inZone(
-						DateTime.addDuration(window.range.from, Duration.times(window.range.size, slot.index)),
-						range === '7d' || range === '30d' ? 'day' : 'minute'
-					)}`
-			)
+			Option.map(slot => `peak ${figureText(usdFigure(slot.value))} at ${slotLabel(window, range, slot.index)}`)
 		),
-		points: window.slots,
+		points,
+		providers: linesBy(window.routes, Struct.get('provider'), Function.identity),
+		// What each slot spent and when, as the chart reads it out: `9 Dec $3.28`.
+		readouts: Array.map(points, (value, index) => ({
+			at: index,
+			label: `${slotLabel(window, range, index)} ${figureText(usdFigure(value))}`
+		})),
 		routes: routesOf(window.routes),
+		// Three slots named under the chart: eight hours, three days or ten apart.
+		ticks: Array.makeBy(3, index => {
+			const at = index * {'7d': 12, '24h': 8, '30d': 10}[range]
+			return {at, label: slotLabel(window, range, at)}
+		}),
 		total: lineOf('total', USAGE_WORDS.total, UseSum.combineAll(window.routes))
 	}
 }
 
 // A page update that leaves the spend's read and span alone, such as answering a request, reuses its figures.
-const figures = new WeakMap<AiUsageWindow, {readonly figures: ReturnType<typeof figuresOf>; readonly range: Range}>()
+const figures = new WeakMap<
+	AiUsageWindow,
+	{readonly figures: ReturnType<typeof figuresOf>; readonly range: SpendRange}
+>()
 
-export function usageOf(window: AiUsageWindow, range: Range) {
+export function usageOf(window: AiUsageWindow, range: SpendRange) {
 	const cached = figures.get(window)
 	if (Predicate.isNotUndefined(cached) && cached.range === range) return cached.figures
 	const found = figuresOf(window, range)
@@ -146,6 +182,6 @@ export function usageOf(window: AiUsageWindow, range: Range) {
 export type Usage = ReturnType<typeof usageOf>
 
 // What the spend shows from its read, once the read holds a window.
-export function usageShown(read: UsageRead, range: Range) {
+export function usageShown(read: UsageRead, range: SpendRange) {
 	return Option.map(readValue(read), window => usageOf(window, range))
 }

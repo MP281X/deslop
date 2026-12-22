@@ -2,7 +2,7 @@ import {Array, Clock, DateTime, Duration, Effect, Function, Layer, Option, Schem
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {figureText, inZone, usdFigure} from '@deslop/components/format'
+import {figureText, usdFigure} from '@deslop/components/format'
 import {requireAdmin} from '@deslop/runtime/server/auth'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
@@ -64,7 +64,7 @@ export function gatewayNotices(state: {
 			Notice.make({
 				actions: Option.some('access'),
 				audience: 'admin',
-				body: `GitHub sign-in · waiting since ${inZone(person.requestedAt, 'minute')}`,
+				body: 'Signed in with GitHub',
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
 				// The overview lists waiting requests directly under spend.
@@ -94,8 +94,8 @@ export function gatewayNotices(state: {
 						' · '
 					),
 					id: NoticeId.make('spend'),
-					// The spend over the hour the spike is in.
-					path: Option.some('/?range=1h'),
+					// The spend over the day the spike is in.
+					path: Option.some('/?range=24h'),
 					reopen: Option.some(Duration.hours(3)),
 					thread: 'spend',
 					// The running amount stays in the body, so the hour's calls never sound it again.
@@ -123,7 +123,7 @@ export function gatewayNotices(state: {
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some(`/?session=${encodeURIComponent(session.id)}`),
+					path: Option.some(`/?person=${encodeURIComponent(session.userId)}`),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(

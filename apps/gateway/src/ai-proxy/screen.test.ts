@@ -7,24 +7,23 @@ import {keyLine, replaceOutcome, replaceWords} from './screen.ts'
 
 const at = DateTime.makeUnsafe('2026-12-16T15:00:00Z')
 
-it('always lists the three fixed providers in order, masked when saved and marked when refused', () => {
+it('always lists the three fixed providers in order, masked when saved, untested until a call uses them', () => {
 	const rows = fixedKeyRows([
 		AiKeyEntry.make({addedAt: at, last4: '6120', lastStatus: Option.none(), provider: 'opencode'}),
 		AiKeyEntry.make({addedAt: at, last4: '1773', lastStatus: Option.some(401), provider: 'anthropic'})
 	])
 	assert.deepStrictEqual(
-		Array.map(rows, row => [row.provider, row.name, row.masked, row.saved, row.problem]),
+		Array.map(rows, row => [row.provider, row.name, row.masked, row.state]),
 		[
-			['anthropic', 'Anthropic', '•••• 1773', true, Option.some('Refused (401)')],
-			['openai', 'OpenAI', 'Not set', false, Option.none()],
-			['opencode', 'OpenCode', '•••• 6120', true, Option.none()]
+			['anthropic', 'Anthropic', '•••• 1773', 'Refused'],
+			['openai', 'OpenAI', '', 'Not set'],
+			['opencode', 'OpenCode', '•••• 6120', 'Untested']
 		]
 	)
-	// Each key's line leads with its state in one word: refused, saved or not set.
 	assert.deepStrictEqual(Array.map(rows, keyLine), [
-		{line: 'Refused (401) · •••• 1773', refused: true},
+		{line: 'Refused · •••• 1773', refused: true},
 		{line: 'Not set', refused: false},
-		{line: 'Saved · •••• 6120', refused: false}
+		{line: 'Untested · •••• 6120', refused: false}
 	])
 })
 

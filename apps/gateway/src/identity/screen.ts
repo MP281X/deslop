@@ -1,7 +1,7 @@
 import {Number, Option, Schema, Stream, Struct, pipe, Array, Function} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Router, Subscription, UiSchema} from 'effect/ui'
+import {Command, Subscription, UiSchema} from 'effect/ui'
 
 import type {MessageOptions} from '@deslop/components/components'
 import {NOT_FOUND} from '@deslop/components/format'
@@ -9,40 +9,27 @@ import type {Press} from '@deslop/components/model'
 import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import type {SessionId} from '@deslop/runtime/shared/auth'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
-import {
-	Admit,
-	GatewayReadFailure,
-	GatewayReads,
-	GatewayRoute,
-	GatewaySection,
-	Remove,
-	ReturnTo,
-	isHome,
-	navigation,
-	readValue
-} from '#reads'
+import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo, isHome, readValue} from '#reads'
 
 import {WAITING_TITLE} from './shared.ts'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {Fold, foldId, foldOfRoute, toggleRoute} from '#home/screen.ts'
+import {revokeFields, revokeMessages} from '#home/revoke.ts'
 import {Asking, fits, isPending, peopleFields, peopleMessages, questionOf, shownAnswers} from '#people/screen.ts'
-import type {Answer, PeopleRead} from '#people/screen.ts'
+import type {Answer} from '#people/screen.ts'
 import {sessionsFields, sessionsMessages} from '#sessions/screen.ts'
-import type {SessionsRead} from '#sessions/screen.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {usageFields, usageMessages} from '#usage/screen.ts'
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: GatewayReadFailure, success: Schema.Option(SignedAccount)})
 
-// How many answers, key saves and session ends have finished, and how the last one ended: the iPhone plays one haptic for each.
+// How many answers, key saves and revokes have finished, and how the last one ended: the iPhone plays one haptic for each.
 export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('gateway/Writes')({
 	count: Schema.Finite,
 	feedback: Schema.Literals(['error', 'success'])
@@ -78,6 +65,7 @@ export const Model = Schema.Struct({
 	...identityFields,
 	...keysFields,
 	...peopleFields,
+	...revokeFields,
 	...sessionsFields,
 	...usageFields,
 	route: GatewayRoute
@@ -88,21 +76,20 @@ export const Message = UiSchema.TaggedEnum({
 	...identityMessages,
 	...keysMessages,
 	...peopleMessages,
+	...revokeMessages,
 	...sessionsMessages,
 	...usageMessages,
 	Back: {},
 	// The bar's query, edited.
 	Highlight: {model: Schema.String},
-	// A page chosen from the web's sidebar or the iPhone's section menu.
-	Pick: {section: GatewaySection},
-	Route: {route: GatewayRoute},
-	// A row opened in place, or shut again by a second press.
-	Toggle: {fold: Fold}
+	// A person an admin opens, or everyone.
+	Pick: {person: Schema.OptionFromOptional(UserId)},
+	Route: {route: GatewayRoute}
 })
 
 // The screens that show the authenticated workspace.
 export type DirectoryScreen = Extract<GatewayScreen, {kind: 'directory'}>
-export type ListedScreen = DirectoryScreen | Extract<GatewayScreen, {kind: 'sessions'}>
+export type ListedScreen = DirectoryScreen | Extract<GatewayScreen, {kind: 'own'}>
 export type AccessScreen = Extract<GatewayScreen, {kind: 'access'}>
 
 export function signed(result: AccountRead) {
@@ -259,71 +246,10 @@ export function accessProblem(screen: AccessScreen) {
 	} satisfies AccessProblemOptions
 }
 
-export function pickStep(model: Model) {
-	if (!isHome(model.route)) return Option.none()
-	return Option.some(
-		navigation.issue(
-			'select',
-			model.route,
-			GatewayRoute.Home({
-				search: {...model.route.search, person: Option.none<UserId>(), session: Option.none<SessionId>()}
-			})
-		)
-	)
-}
-// Shut a person or session open in place once the live reads no longer list it, as a second press does.
-export function leaveGone(
-	route: GatewayRoute,
-	reads: {readonly people?: PeopleRead; readonly sessions?: SessionsRead}
-) {
-	if (!isHome(route)) return []
-	return pipe(
-		foldOfRoute(route),
-		Option.filter(fold =>
-			Fold.match(fold, {
-				Person: found =>
-					pipe(
-						Option.fromUndefinedOr(reads.people),
-						Option.filter(read => !isSavedRead(read)),
-						Option.flatMap(readValue),
-						Option.exists(rows => !Array.some(rows, person => person.id === found.id))
-					),
-				Session: found =>
-					pipe(
-						Option.fromUndefinedOr(reads.sessions),
-						Option.filter(read => !isSavedRead(read)),
-						Option.flatMap(readValue),
-						Option.exists(rows => !Array.some(rows, session => session.id === found.id))
-					)
-			})
-		),
-		Option.match({
-			onNone: () => [],
-			onSome: fold => [Command.asNoop(Router.Replace.make({route: toggleRoute(route, fold)}))]
-		})
-	)
-}
-
-// What failed on an item, shown as a notice/alert.
+// The write that failed last, shown as an alert.
 export function failureOf(model: Model) {
-	return pipe(
-		model.endFailed,
-		Option.map(failure => ({
-			cause: failure.error,
-			id: foldId(Fold.cases.Session.make({id: failure.id})),
-			text: failure.error,
-			title: 'Session update'
-		})),
-		Option.orElse(() =>
-			Option.flatMap(model.admission, found =>
-				Option.map(found.error, text => ({
-					cause: text,
-					id: foldId(Fold.cases.Person.make({id: found.id})),
-					text,
-					title: 'Access update'
-				}))
-			)
-		)
+	return Option.orElse(model.refused, () =>
+		Option.flatMap(model.admission, found => Option.map(found.error, text => ({text, title: 'Access update'})))
 	)
 }
 

@@ -20,7 +20,7 @@ import {usageOf} from '#usage/screen.ts'
 const listAiKeys = Tool.make('list_ai_keys', {
 	dependencies: [CurrentUser],
 	description:
-		'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists OpenCode, Anthropic and OpenAI with whether each key is saved and was last accepted.',
+		'Use when the user asks which AI provider keys they saved in Gateway or why their AI calls are refused; lists OpenCode, Anthropic and OpenAI, each Not set, Untested until a call uses it, Accepted or Refused.',
 	failure: AuthError,
 	parameters: Tool.EmptyParams,
 	success: Schema.Struct({keys: Schema.Array(AiKeyState)})
@@ -54,11 +54,7 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 		})
 		return {
 			list_ai_keys: Effect.fnUntraced(function* () {
-				return {
-					keys: Array.map(yield* rows(), row =>
-						AiKeyState.make(Struct.pick(row, ['name', 'problem', 'provider', 'saved']))
-					)
-				}
+				return {keys: Array.map(yield* rows(), row => AiKeyState.make(Struct.pick(row, ['name', 'provider', 'state'])))}
 			}),
 			list_ai_keys_view: Effect.fnUntraced(function* () {
 				const keys = yield* rows()
@@ -73,7 +69,7 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 				return yield* renderMcp(h => keyOverview(h, keys, spend))
 			}),
 			remove_ai_key: Effect.fnUntraced(function* (input) {
-				yield* ai.removeKey((yield* CurrentUser).id, input.provider)
+				yield* ai.removeKey((yield* CurrentUser).id, input.provider, Option.none())
 				return {provider: input.provider}
 			})
 		}
@@ -86,7 +82,10 @@ export const aiProxyHandlers = AiProxyRpcs.toLayer(
 		return AiProxyRpcs.of({
 			'ai-proxy.key': () => Stream.unwrap(Effect.map(CurrentUser, user => ai.key(user.id))),
 			'ai-proxy.removeKey': Effect.fnUntraced(function* (input) {
-				yield* ai.removeKey((yield* CurrentUser).id, input.provider)
+				yield* ai.removeKey((yield* CurrentUser).id, input.provider, Option.some(input.addedAt))
+			}),
+			'ai-proxy.restoreKey': Effect.fnUntraced(function* (input) {
+				yield* ai.restoreKey((yield* CurrentUser).id, input)
 			}),
 			'ai-proxy.setKey': Effect.fnUntraced(function* (input) {
 				yield* ai.setKey((yield* CurrentUser).id, input)

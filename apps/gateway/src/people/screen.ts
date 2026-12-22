@@ -18,7 +18,7 @@ import {
 import {AsyncResult} from 'effect/reactivity'
 
 import {confirmTitle} from '@deslop/components/components'
-import {RECONNECTING, STATUS, ageOf} from '@deslop/components/format'
+import {RECONNECTING, STATUS, ageOf, agoOf} from '@deslop/components/format'
 import {Control, accountLabel} from '@deslop/components/model'
 import {blockingFailure, isDeniedCause, needsSignInCause} from '@deslop/runtime/client/live-stream'
 import {savedNotice, isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -33,7 +33,7 @@ import {
 	personSessions,
 	PersonAct
 } from '@deslop/runtime/shared/identity'
-import type {Role, SignedAccount} from '@deslop/runtime/shared/identity'
+import type {Role} from '@deslop/runtime/shared/identity'
 
 import type {Reader} from '#reads'
 import {GatewayReadFailure, readValue} from '#reads'
@@ -172,6 +172,8 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 		name: person.name,
 		role: person.role,
 		source,
+		// How long a request has waited, as its row says it: `2h ago`.
+		waited: Option.match(asked, {onNone: () => STATUS.waiting, onSome: at => agoOf(at, now)}),
 		waiting
 	}
 }
@@ -233,7 +235,8 @@ export function answeredRows(rows: readonly PersonRow[], answers: readonly Answe
 					...row,
 					answered: Option.some(act),
 					brief: ANSWERED[act],
-					line: `${ANSWERED[act]} · ${row.source}`
+					line: `${ANSWERED[act]} · ${row.source}`,
+					waited: ANSWERED[act]
 				})),
 				Option.getOrElse(() => row)
 			)
@@ -309,19 +312,4 @@ export function personCommands(
 			symbol: Option.some(ACTS[act].symbol)
 		})
 	)
-}
-
-// Whose spend a line is, by name: You for whoever reads it, a person by the name People lists, and anyone it no longer lists by their account, such as `GitHub 5`.
-export function personNames(people: PeopleRead, viewer: Option.Option<SignedAccount>) {
-	const listed = Option.getOrElse(readValue(people), Array.empty)
-	return (owner: UserId) => {
-		if (Option.exists(viewer, found => found.id === owner)) return 'You'
-		return pipe(
-			Array.findFirst(listed, person => person.id === owner),
-			Option.map(Struct.get('name')),
-			Option.getOrElse(() =>
-				String.startsWith(owner, 'github:') ? `GitHub ${String.slice(owner, 'github:'.length)}` : owner
-			)
-		)
-	}
 }

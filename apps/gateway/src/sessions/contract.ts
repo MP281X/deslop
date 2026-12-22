@@ -24,6 +24,9 @@ export class LiveSession extends Schema.Class<LiveSession, {readonly brand: uniq
 	userId: CookieSession.fields.userId
 }) {}
 
+// Who asks to end or bring back whose session.
+export type SessionAct = {readonly by: UserId; readonly id: SessionId; readonly person: UserId}
+
 // What one session sent in one clock minute as stored, the minute counted in whole minutes since the epoch.
 export class RequestCount extends Model.Class<RequestCount>('RequestCount')({
 	allowed: Schema.Int,
@@ -40,8 +43,10 @@ export class DirectorySession extends Schema.Class<DirectorySession, {readonly b
 )({...LiveSession.fields, browser: Schema.String, createdAt: CookieSession.fields.createdAt, id: SessionId}) {}
 
 export const DirectorySessions = RpcGroup.make(
-	Rpc.make('sessions.others', {error: AuthError, stream: true, success: Schema.Array(DirectorySession)}),
-	Rpc.make('sessions.revoke', {error: AuthError, payload: {id: SessionId, person: UserId}})
-)
-	.middleware(RpcAdmin)
-	.middleware(RpcMember)
+	Rpc.make('sessions.others', {error: AuthError, stream: true, success: Schema.Array(DirectorySession)}).middleware(
+		RpcAdmin
+	),
+	// Undoes the caller's own `sessions.end` or `sessions.revoke`.
+	Rpc.make('sessions.restore', {error: AuthError, payload: {id: SessionId, person: UserId}}),
+	Rpc.make('sessions.revoke', {error: AuthError, payload: {id: SessionId, person: UserId}}).middleware(RpcAdmin)
+).middleware(RpcMember)

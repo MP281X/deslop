@@ -4,22 +4,21 @@ import type {Scope} from 'effect'
 import {Reactivity} from 'effect/reactivity'
 
 import {liveRead} from '@deslop/runtime/shared/live-read'
-import {type TimeFrame, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {UsageRange} from './contract.ts'
+import type {SpendRange} from './contract.ts'
 
-// The spacing of the UTC-aligned buckets shown on the dashboard.
-const BUCKETS: Record<TimeFrame, Duration.Duration> = {
-	'1h': Duration.minutes(1),
-	'7d': Duration.hours(1),
-	'10m': Duration.minutes(1),
-	'24h': Duration.minutes(15),
-	'30d': Duration.hours(12)
+// One bar of the spend over each span, UTC-aligned: about thirty, which a folded phone draws apart.
+const BUCKETS: Record<SpendRange, Duration.Duration> = {
+	'7d': Duration.hours(6),
+	'24h': Duration.hours(1),
+	'30d': Duration.days(1)
 }
 
 // A committed call updates the current report; without one only a bucket rollover changes which calls belong to it.
 export function usageWindow<A, E, R>(
-	frame: TimeFrame,
+	frame: SpendRange,
 	keys: Reactivity.KeysInput,
 	read: (range: UsageRange) => Effect.Effect<A, E, R>
 ) {

@@ -25,7 +25,6 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {AiCall, AiCallId} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
@@ -34,6 +33,7 @@ import {SpendBucket, spendWindow} from './report.ts'
 
 import type {AiKeyIdentity} from '#ai-proxy/contract.ts'
 import {UsageRange} from '#usage/contract.ts'
+import type {SpendRange} from '#usage/contract.ts'
 import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
@@ -41,7 +41,7 @@ import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 // Whose calls a report sums: one person's, or everyone's, which only an admin reads.
 export const EVERYONE = 'everyone'
 export type UsageOwner = UserId | typeof EVERYONE
-type UsageScope = {readonly id: UsageOwner; readonly period: TimeFrame}
+type UsageScope = {readonly id: UsageOwner; readonly period: SpendRange}
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -201,7 +201,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				)
 			}, Effect.uninterruptible),
 			// One person's calls, or everyone's for an admin.
-			usage: (id: UsageOwner, period: TimeFrame) =>
+			usage: (id: UsageOwner, period: SpendRange) =>
 				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
 					attributes: {period, 'rpc.stream': true, userId: id}
 				})

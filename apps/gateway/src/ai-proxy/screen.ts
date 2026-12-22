@@ -1,21 +1,20 @@
-import {Array, Option, Predicate, Redacted, Result, Schema} from 'effect'
+import {Array, Predicate, Option, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {confirmTitle} from '@deslop/components/components'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {GatewayReadFailure, readValue} from '#reads'
+import {GatewayReadFailure} from '#reads'
 
-import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, PROVIDERS, fixedKeyRows, keyProvider} from './contract.ts'
+import {AiKeyEntry, AiKeySecret, AiProvider, AiSetKey, PROVIDERS, keyProvider} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 
-// A key's line on every surface, its state first: Refused with the provider's status, Saved, or Not set, then the masked key when there is one.
+// A key's line on every surface: what its last call said of it, then the masked key when there is one.
 export function keyLine(key: FixedKeyRow) {
-	return Option.match(key.problem, {
-		onNone: () => ({line: key.saved ? `Saved · ${key.masked}` : 'Not set', refused: false}),
-		onSome: problem => ({line: `${problem} · ${key.masked}`, refused: true})
-	})
+	return {
+		line: pipe([key.state, key.masked], Array.filter(String.isNonEmpty), Array.join(' · ')),
+		refused: key.state === 'Refused'
+	}
 }
 
 export function inputValue(payload: unknown) {
@@ -38,8 +37,7 @@ export const keysFields = {
 	keyError: Schema.OptionFromOptional(Schema.String),
 	keyVersion: Schema.Int,
 	keys: KeysRead,
-	replacing: Schema.OptionFromOptional(AiProvider),
-	revoking: Schema.Boolean
+	replacing: Schema.OptionFromOptional(AiProvider)
 }
 
 export const keysMessages = {
@@ -48,12 +46,7 @@ export const keysMessages = {
 	KeySaveFailed: {error: Schema.String, viewer: UserId},
 	KeySaved: {viewer: UserId},
 	Keys: {result: KeysRead, viewer: UserId},
-	OpenReplaceKey: {provider: AiProvider},
-	RevokeKey: {}
-}
-
-export function keysOf(keys: KeysRead) {
-	return Option.match(readValue(keys), {onNone: Array.empty<FixedKeyRow>, onSome: fixedKeyRows})
+	OpenReplaceKey: {provider: AiProvider}
 }
 
 export function replaceWords(provider: AiProvider, options: {readonly saved: boolean}) {
@@ -62,7 +55,7 @@ export function replaceWords(provider: AiProvider, options: {readonly saved: boo
 	return {
 		field: `New ${meta.name} key`,
 		hint: `Paste a key starting with ${meta.prefix}`,
-		revoke: confirmTitle('Revoke', `${meta.name} key`),
+		revoke: `Revoke ${meta.name} key`,
 		// What the key's row says while the new key is on its way.
 		saving: 'Saving…',
 		submit: verb,

@@ -1,4 +1,4 @@
-import {Array, HashMap, Option, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, Option, Schema, String, Struct, Tuple} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -46,6 +46,21 @@ export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique
 	provider: AiProvider
 }) {}
 
+// What a saved key's last answers say of it: nothing yet, or whether its provider took it.
+export type KeyState = typeof KeyState.Type
+export const KeyState = Schema.Literals(['Not set', 'Untested', 'Accepted', 'Refused'])
+
+export function keyState(key: Option.Option<AiKeyEntry>): KeyState {
+	return Option.match(key, {
+		onNone: Function.constant('Not set'),
+		onSome: entry =>
+			Option.match(entry.lastStatus, {
+				onNone: Function.constant<KeyState>('Untested'),
+				onSome: status => (Array.contains(REFUSED_STATUSES, status) ? 'Refused' : 'Accepted')
+			})
+	})
+}
+
 // The status to keep from a provider's answer, when it says anything about the key: refused, or accepted for a call. A rate limit, a provider error or OpenCode's catalogue, which answers anyone, leaves the last one standing.
 export function keyVerdict(method: string, status: number) {
 	return Option.liftPredicate(
@@ -54,66 +69,55 @@ export function keyVerdict(method: string, status: number) {
 	)
 }
 
-// Why a saved key no longer works, from the last answer that said so.
-export function keyProblem(entry: AiKeyEntry) {
-	return pipe(
-		entry.lastStatus,
-		Option.filter(status => Array.contains(REFUSED_STATUSES, status)),
-		Option.map(status => `Refused (${status})`)
-	)
+// A key is saved unless there is none to say anything of.
+export function isSaved(row: FixedKeyRow) {
+	return row.state !== 'Not set'
 }
 
 export type FixedKeyRow = {
 	readonly added: Option.Option<AiKeyEntry['addedAt']>
 	readonly masked: string
 	readonly name: string
-	readonly problem: Option.Option<string>
 	readonly provider: AiProvider
-	readonly saved: boolean
+	readonly state: KeyState
 }
 
 // Always lists all three fixed providers, masked when present.
 export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[] {
 	const byProvider = HashMap.fromIterable(Array.map(keys, entry => Tuple.make(entry.provider, entry)))
-	return Array.map(AiProvider.literals, provider =>
-		pipe(
-			byProvider,
-			HashMap.get(provider),
-			Option.match({
-				onNone: () =>
-					({
-						added: Option.none(),
-						masked: 'Not set',
-						name: PROVIDERS[provider].name,
-						problem: Option.none(),
-						provider,
-						saved: false
-					}) satisfies FixedKeyRow,
-				onSome: entry =>
-					({
-						added: Option.some(entry.addedAt),
-						masked: String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`,
-						name: PROVIDERS[provider].name,
-						problem: keyProblem(entry),
-						provider,
-						saved: true
-					}) satisfies FixedKeyRow
-			})
-		)
-	)
+	return Array.map(AiProvider.literals, provider => {
+		const key = HashMap.get(byProvider, provider)
+		return {
+			added: Option.map(key, Struct.get('addedAt')),
+			masked: Option.match(key, {
+				onNone: Function.constant(''),
+				onSome: entry => (String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`)
+			}),
+			name: PROVIDERS[provider].name,
+			provider,
+			state: keyState(key)
+		} satisfies FixedKeyRow
+	})
 }
 
-// A key as an agent sees it: whether it is saved and was last accepted, never any of its characters.
+// A key as an agent sees it: whether it is saved and what its last call said of it, never any of its characters.
 export class AiKeyState extends Schema.Class<AiKeyState, {readonly brand: unique symbol}>('gateway/AiKeyState')({
 	name: Schema.String,
-	problem: Schema.OptionFromOptionalKey(Schema.String),
 	provider: AiProvider,
-	saved: Schema.Boolean
+	state: KeyState
 }) {}
 
 export const AiProxyRpcs = RpcGroup.make(
 	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
-	Rpc.make('ai-proxy.removeKey', {error: AuthError, payload: {provider: AiProvider}}),
+	// Both name the key by when it was saved, so neither ever reaches the one saved in its place.
+	Rpc.make('ai-proxy.removeKey', {
+		error: AuthError,
+		payload: {addedAt: DateTimeUtcFromFiniteMillis, provider: AiProvider}
+	}),
+	Rpc.make('ai-proxy.restoreKey', {
+		error: AuthError,
+		payload: {addedAt: DateTimeUtcFromFiniteMillis, provider: AiProvider}
+	}),
 	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
 ).middleware(RpcMember)
 

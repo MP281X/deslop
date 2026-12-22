@@ -1,3 +1,4 @@
+import {NodeCrypto} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
 import {
@@ -5,20 +6,27 @@ import {
 	Duration,
 	Effect,
 	Fiber,
+	Layer,
 	Metric,
 	MutableRef,
 	Number,
+	Option,
 	Predicate,
+	Redacted,
 	Ref,
 	Stream,
 	Struct,
 	Tracer
 } from 'effect'
 
-import {Headers, HttpClientError, HttpClientRequest} from 'effect/http'
+import {FetchHttpClient, Headers, HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {AI_TRANSPORT_FAILURES, observedAnswer, providerAnswer} from './server.ts'
+import {layerMemoryStore} from '@deslop/runtime/server/store'
+import {UserId} from '@deslop/runtime/shared/auth'
+
+import {AiSetKey} from './contract.ts'
+import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
 
 it.effect(
 	'ends each upstream body once for completion, cancellation, failure or a skipped body',
@@ -114,4 +122,42 @@ it.effect(
 		assert.strictEqual(unreachable.status, 502)
 		assert.strictEqual(yield* failures('unreachable'), 1)
 	})
+)
+
+it.layer(
+	AiProxy.layer.pipe(
+		Layer.provideMerge(layerMemoryStore),
+		Layer.provide(Layer.mergeAll(NodeCrypto.layer, FetchHttpClient.layer))
+	)
+)(test =>
+	test.effect(
+		'a removed key comes back whole, only to its owner and never over a newer one',
+		Effect.fnUntraced(function* () {
+			const ai = yield* AiProxy
+			const owner = UserId.make('github:1')
+			function save(secret: string) {
+				return ai.setKey(owner, AiSetKey.make({secret: Redacted.make(secret)}))
+			}
+			yield* save('sk-ant-first-000000001111')
+			const before = yield* ai.keys(owner)
+			const [first] = before
+			if (Predicate.isUndefined(first)) return assert.fail('Expected a key')
+
+			yield* ai.removeKey(owner, 'anthropic', Option.none())
+			assert.deepStrictEqual(yield* ai.keys(owner), [])
+			yield* Effect.flip(ai.restoreKey(UserId.make('github:2'), first))
+			yield* ai.restoreKey(owner, first)
+			// An Undo whose answer was lost is asked for again.
+			yield* ai.restoreKey(owner, first)
+			assert.deepStrictEqual(yield* ai.keys(owner), before)
+
+			yield* ai.removeKey(owner, 'anthropic', Option.none())
+			yield* TestClock.adjust('1 second')
+			yield* save('sk-ant-second-00000002222')
+			yield* Effect.flip(ai.restoreKey(owner, first))
+			// Nor does a late revoke of the first take the second.
+			yield* Effect.flip(ai.removeKey(owner, 'anthropic', Option.some(first.addedAt)))
+			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['2222'])
+		})
+	)
 )

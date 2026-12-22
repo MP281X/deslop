@@ -76,6 +76,23 @@ it.layer(layer())(test =>
 	)
 )
 
+it.layer(layer())(test =>
+	test.effect(
+		'the first answer to a request stands: a second tap or another admin’s later one is refused and changes nothing',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const user = {id: UserId.make('github:7'), name: 'asks'}
+			const first = yield* requireAdmin(User.make({admin: true, id: UserId.make('github:1'), name: 'admin'}), 'Admin')
+			const second = yield* requireAdmin(User.make({admin: true, id: UserId.make('github:8'), name: 'other'}), 'Admin')
+			yield* people.register(user, Option.none(), false)
+			yield* people.admit(AdmitParams.make({allow: true, id: user.id}), first)
+			yield* Effect.flip(people.admit(AdmitParams.make({allow: true, id: user.id}), first))
+			yield* Effect.flip(people.admit(AdmitParams.make({allow: false, id: user.id}), second))
+			assert.deepStrictEqual(Option.flatMap(yield* people.find(user.id), Struct.get('status')), Option.some('Allowed'))
+		})
+	)
+)
+
 const forgotten = MutableRef.make(Array.empty<UserId>())
 
 it.layer(layer(forgotten))(test =>

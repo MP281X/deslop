@@ -23,12 +23,14 @@ import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {AuthError, AuthReason, SessionId, UserId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {ListedSession, SlotRequests, IDLE_DAYS, SLOTS, SLOT_MINUTES} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
 import {CookieSession, DirectorySession, LiveSession, RequestCount} from './contract.ts'
+import type {SessionAct} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import type {Machine} from '#tailnet/server.ts'
@@ -76,8 +78,13 @@ export class Sessions extends Context.Service<
 		readonly live: Effect.Effect<LiveSession[], AuthError>
 		// Every live session, whoever it belongs to, for the people list.
 		readonly others: (viewer: UserId) => Stream.Stream<readonly DirectorySession[], AuthError>
+		// Ends a session for good, with no Undo.
 		readonly remove: (id: string, user: UserId) => Effect.Effect<void, AuthError>
 		readonly requests: (user: UserId, range: TimeFrame) => Stream.Stream<readonly SlotRequests[], AuthError>
+		// Undoes a revoke, only by whoever did it, and only while nothing else has ended the session.
+		readonly restore: (act: SessionAct) => Effect.Effect<void, AuthError>
+		// Ends a session at once, keeping it a moment for Undo.
+		readonly revoke: (act: SessionAct) => Effect.Effect<void, AuthError>
 		readonly watch: (user: UserId, secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/gateway/sessions/server/Sessions') {
@@ -96,6 +103,18 @@ export class Sessions extends Context.Service<
 				}
 				const table = sql(CookieSession.table)
 				const counts = sql(RequestCount.table)
+				const revoked = sql('revoked_sessions')
+				const columns = sql.literal('id, userId, address, browser, createdAt, lastSeenAt, lastActivityAt')
+				yield* sweepDeletions('revoked_sessions', {
+					id: SessionId,
+					keys: ['sessions'],
+					purge: (id, due) =>
+						sql`DELETE FROM ${revoked} WHERE id = ${id} AND deleteAt <= ${DateTime.toEpochMillis(due)}`
+				})
+				const unavailable = AuthError.make({
+					message: 'Session no longer available.',
+					reason: AuthReason.cases.Failed.make({})
+				})
 				function changed(user: UserId, options: {readonly identity: boolean}) {
 					const keys = options.identity ? ['sessions', sessionRows(user)] : [sessionRows(user)]
 					return sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(keys)))
@@ -128,7 +147,7 @@ export class Sessions extends Context.Service<
 					Effect.flatMap(now =>
 						Effect.andThen(
 							sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`,
-							sql`DELETE FROM ${counts} WHERE minute < ${minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))} OR sessionId NOT IN (SELECT id FROM ${table})`
+							sql`DELETE FROM ${counts} WHERE minute < ${minuteOf(DateTime.subtract(now, {days: KEPT_DAYS}))} OR sessionId NOT IN (SELECT id FROM ${table} UNION ALL SELECT id FROM ${revoked})`
 						)
 					),
 					Effect.withSpan('Sessions.sweep'),
@@ -281,6 +300,8 @@ export class Sessions extends Context.Service<
 					forget: Effect.fn('Sessions.forget')(function* (secret) {
 						const id = yield* hash(secret)
 
+						// Signing out itself also takes back an Undo someone else may still have.
+						yield* sql`DELETE FROM ${revoked} WHERE id = ${id}`
 						const row = yield* SqlSchema.findOneOption({
 							Request: Schema.Void,
 							Result: Schema.Struct({userId: UserId}),
@@ -290,6 +311,8 @@ export class Sessions extends Context.Service<
 					}, asAuthError('Cannot sign out; no changes committed')),
 					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
 						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
+						// No Undo outlives the person losing access.
+						yield* sql`DELETE FROM ${revoked} WHERE userId = ${user}`
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the person; no changes committed')),
 					list,
@@ -316,12 +339,7 @@ export class Sessions extends Context.Service<
 					},
 					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
 						const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user} RETURNING userId`
-						if (Array.isReadonlyArrayEmpty(removed)) {
-							return yield* AuthError.make({
-								message: 'Session no longer available.',
-								reason: AuthReason.cases.Failed.make({})
-							})
-						}
+						if (Array.isReadonlyArrayEmpty(removed)) return yield* unavailable
 						yield* changed(user, {identity: true})
 					}, asAuthError('Cannot sign out the session; no changes committed')),
 					requests: (user, range) =>
@@ -335,6 +353,43 @@ export class Sessions extends Context.Service<
 							Stream.changesWith(Schema.toEquivalence(Schema.Array(SlotRequests))),
 							Stream.buffer({capacity: 1, strategy: 'sliding'})
 						),
+					restore: Effect.fn('Sessions.restore')(
+						function* (act) {
+							const now = yield* DateTime.now
+							const back = yield* sql`INSERT INTO ${table} (${columns}) SELECT ${columns} FROM ${revoked}
+								WHERE id = ${act.id} AND userId = ${act.person} AND revokedBy = ${act.by}
+								AND deleteAt > ${DateTime.toEpochMillis(now)} AND lastSeenAt > ${cutoff(now)} RETURNING id`
+							if (Array.isReadonlyArrayEmpty(back)) {
+								// Asked again for one already back, such as after an answer that was lost, there is nothing left to do.
+								const live = yield* sql`SELECT id FROM ${table}
+									WHERE id = ${act.id} AND userId = ${act.person} AND lastSeenAt > ${cutoff(now)}`
+								if (Array.isReadonlyArrayEmpty(live)) return yield* unavailable
+								return
+							}
+							yield* sql`DELETE FROM ${revoked} WHERE id = ${act.id}`
+							yield* changed(act.person, {identity: true})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot bring back the session; no changes committed')
+					),
+					revoke: Effect.fn('Sessions.revoke')(
+						function* (act) {
+							const until = DateTime.toEpochMillis(yield* undoUntil)
+							const ended = yield* sql`INSERT INTO ${revoked} (${columns}, revokedBy, deleteAt)
+								SELECT ${columns}, ${act.by}, ${until} FROM ${table} WHERE id = ${act.id} AND userId = ${act.person} RETURNING id`
+							if (Array.isReadonlyArrayEmpty(ended)) {
+								// Someone else already ended it: with both asking, neither may bring it back alone.
+								const twice =
+									yield* sql`DELETE FROM ${revoked} WHERE id = ${act.id} AND userId = ${act.person} AND revokedBy <> ${act.by} RETURNING id`
+								if (Array.isReadonlyArrayEmpty(twice)) return yield* unavailable
+								return
+							}
+							yield* sql`DELETE FROM ${table} WHERE id = ${act.id}`
+							yield* changed(act.person, {identity: true})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot sign out the session; no changes committed')
+					),
 					watch: (user, secret) =>
 						Stream.unwrap(
 							Effect.gen(function* () {

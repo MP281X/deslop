@@ -1,4 +1,4 @@
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -18,7 +18,6 @@ import {replaceDialog} from '#ai-proxy/web.ts'
 import {paneNotice} from '#home/screen.ts'
 import {page, sidebar} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
-import {endingDialog} from '#sessions/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
 
@@ -52,16 +51,13 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			listKey: 'gateway',
 			monochromeMarks: true,
 			name: 'Gateway',
-			notice: paneNotice(screen),
+			notice: Option.getOrUndefined(paneNotice(screen)),
 			retry: screen.retry,
 			sections: sidebar(screen)
 		}),
 		replaceDialog(h, screen),
-		Dialog(
-			h,
-			Option.getOrElse(screen.kind === 'directory' ? askDialog(h, screen) : Option.none(), () =>
-				endingDialog(h, screen)
-			)
+		...Array.map(Option.toArray(screen.kind === 'directory' ? askDialog(h, screen) : Option.none()), asked =>
+			Dialog(h, asked)
 		),
 		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; a failed read is the pane's notice.
 		...Option.toArray(
@@ -69,7 +65,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				onNone: () => accountNotice(h, screen.accountSignOut),
 				onSome: found =>
 					Option.some(
-						failureToast(h, failureAlert({cause: found.cause, dismiss: screen.failureDismiss, title: found.title}))
+						failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
 					)
 			})
 		)

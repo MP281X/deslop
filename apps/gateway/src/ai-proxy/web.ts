@@ -8,6 +8,7 @@ import {Mark} from '@deslop/components/web/status'
 import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
+import {isSaved} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
 import {inputValue, keyLine, replaceWords} from './screen.ts'
 
@@ -38,22 +39,11 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 			onSome: provider => {
 				// A provider with no key yet is added, not replaced, as its button said.
 				const words = replaceWords(provider, {
-					saved: Array.some(keys.rows, row => row.provider === provider && row.saved)
+					saved: Array.some(keys.rows, row => row.provider === provider && isSaved(row))
 				})
 				const disabled = keys.busy || !keys.writable
-				const saved = Array.findFirst(keys.rows, row => row.provider === provider && row.saved)
+				const saved = Array.findFirst(keys.rows, row => row.provider === provider && isSaved(row))
 				const revoke = keys.revoke(Button(h, {disabled, variant: 'danger'}), 'click').children('Revoke')
-				if (keys.revoking) {
-					return {
-						actions: [keys.dismiss(Button(h, {disabled: keys.busy}), 'click').children('Cancel'), revoke],
-						body: [],
-						dismiss: keys.dismiss,
-						label: words.revoke,
-						open: true,
-						pending: keys.busy,
-						text: 'Calls using this key will stop.'
-					} satisfies DialogOptions<never>
-				}
 				return {
 					actions: [
 						...Option.toArray(Option.map(saved, () => revoke)),

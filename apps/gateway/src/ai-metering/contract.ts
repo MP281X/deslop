@@ -4,11 +4,11 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {AuthError, RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AiKeyId, AiProvider} from '#ai-proxy/contract.ts'
-import {UsageRange} from '#usage/contract.ts'
+import {SpendRange, UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
 export const SpendSource = Schema.Literals(['balance', 'byok', 'openai', 'free', 'go', 'go-plus'])
@@ -36,18 +36,25 @@ export class AiUsageRoute extends Schema.Class<AiUsageRoute, {readonly brand: un
 	provider: Schema.OptionFromNullOr(AiProvider)
 }) {}
 
-// A span's spend, by route and by slot: both sum the same calls, so the figure, its chart and its peak always agree.
-export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
-	'gateway/AiUsageWindow'
-)({
-	range: UsageRange,
-	routes: Schema.Array(AiUsageRoute),
-	// What each of the range's slots cost, oldest first.
+// What one app's calls cost in each of the range's slots, oldest first.
+export class AppSpend extends Schema.Class<AppSpend, {readonly brand: unique symbol}>('gateway/AppSpend')({
+	app: Schema.OptionFromNullOr(AiApp),
 	slots: Schema.Array(Schema.Finite)
 }) {}
 
+// A span's spend, by route and by app over time: both sum the same calls, so the figure and its chart always agree.
+export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
+	'gateway/AiUsageWindow'
+)({apps: Schema.Array(AppSpend), range: UsageRange, routes: Schema.Array(AiUsageRoute)}) {}
+
 export const AiMeteringRpcs = RpcGroup.make(
-	Rpc.make('ai-metering.usage', {error: AuthError, payload: TimeFrame, stream: true, success: AiUsageWindow})
+	// Everyone's spend for an admin and the caller's own for anyone else, unless it names a person, whose spend only they and an admin may read.
+	Rpc.make('ai-metering.usage', {
+		error: AuthError,
+		payload: {person: Schema.OptionFromOptionalKey(UserId), range: SpendRange},
+		stream: true,
+		success: AiUsageWindow
+	})
 ).middleware(RpcMember)
 
 export type AiCallId = typeof AiCallId.Type

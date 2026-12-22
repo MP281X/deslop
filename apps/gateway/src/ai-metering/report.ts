@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Effect, Function, Option, Record, Schema, Struct, pipe} from 'effect'
 
-import {AiUsageRoute, AiUsageWindow, UseSum} from './contract.ts'
+import {AppSpend, AiUsageRoute, AiUsageWindow, UseSum} from './contract.ts'
 
 import type {UsageRange} from '#usage/contract.ts'
 
@@ -16,12 +16,21 @@ export class SpendBucket extends Schema.Class<SpendBucket, {readonly brand: uniq
 export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) {
 	const from = DateTime.toEpochMillis(range.from)
 	const size = Duration.toMillis(range.size)
-	const slots = Array.replicate(0, (DateTime.toEpochMillis(range.to) - from) / size)
-	for (const bucket of buckets) {
-		const slot = Math.floor((bucket.at - from) / size)
-		slots[slot] = (slots[slot] ?? 0) + bucket.costUsd
-	}
+	const length = (DateTime.toEpochMillis(range.to) - from) / size
 	return AiUsageWindow.make({
+		apps: pipe(
+			buckets,
+			Array.groupBy(bucket => Option.getOrElse(bucket.app, Function.constant(''))),
+			Record.values,
+			Array.map(found => {
+				const slots = Array.replicate(0, length)
+				for (const bucket of found) {
+					const slot = Math.floor((bucket.at - from) / size)
+					slots[slot] = (slots[slot] ?? 0) + bucket.costUsd
+				}
+				return AppSpend.make({app: Array.headNonEmpty(found).app, slots})
+			})
+		),
 		range,
 		routes: pipe(
 			buckets,
@@ -39,7 +48,6 @@ export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) 
 					...UseSum.combineAll(found)
 				})
 			)
-		),
-		slots
+		)
 	})
 }
