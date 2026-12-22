@@ -82,12 +82,14 @@ function send(asked: {readonly attempt: number; readonly row: Revocable; readonl
 	)
 }
 
-// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment. The row that moves up in its place counts as opened there, so a double press takes one, never two.
+// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment. The row that moves up counts as opened in its place, and until that settles nothing else goes, since the list may also have been sorted anew: a double press takes one, never two.
 function revoke($: Step, id: string) {
 	const rows = shown($.model).rows
 	return Option.match(
 		Option.all({
-			gone: deleteRow($.model.deletions, {id, open: Option.some(id), rows}),
+			gone: Option.filter(deleteRow($.model.deletions, {id, open: Option.some(id), rows}), () =>
+				Option.isNone($.model.deletions.settling)
+			),
 			row: Array.findFirst(rows, row => row.id === id && canRevoke($.model, row))
 		}),
 		{
