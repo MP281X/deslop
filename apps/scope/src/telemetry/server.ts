@@ -44,6 +44,7 @@ import type {RouteQuery, CountedOperation} from './contract.ts'
 import {diagnosticReads, toTelemetryError, type ReadFailure} from './diagnostics.ts'
 import {paceOf, rangeChanges, sharedTail} from './live.ts'
 import {migrations} from './migrations.ts'
+import {finite} from './numbers.ts'
 import {activityOf, foundOperations, historyOf, overviewOf, routeOf, routeRuns, tellingOf, usualOf} from './range.ts'
 import type {RangeFrame, Usual} from './range.ts'
 import {RunColumns, countedRuns, runSlot, talliesOf} from './runs.ts'
@@ -67,8 +68,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The trace beside its root's sender, and the span where it broke.
 		const traceFrom = sql`FROM traces JOIN resources AS root ON root.id = traces.resource`
 		// Keep unrouted HTTP traces searchable, but scanners are not application operations.
-		// A duration without end is no measure of one.
-		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)' AND abs(traces.duration) < 9e999`
+		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'
+			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
 		// Nearest-rank latency of a measured span, zero without samples.
 		const percentiles = sql`
 			coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
@@ -188,10 +189,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					(SELECT json_object('name', own.name, 'durationMs', own.ms) FROM (
 						SELECT span.name, max(0, coalesce(span.duration, 0) - coalesce((
 							SELECT sum(coalesce(child.duration, 0)) FROM spans AS child
-							WHERE child.trace = span.trace AND child.parent = span.span AND abs(child.duration) < 9e999
+							WHERE child.trace = span.trace AND child.parent = span.span AND ${finite(sql, sql`child.duration`)}
 						), 0)) AS ms
 						FROM spans AS span WHERE span.trace = traces.id AND span.span IS NOT traces.root
-						AND abs(coalesce(span.duration, 0)) < 9e999
+						AND ${finite(sql, sql`span.duration`)}
 						ORDER BY ms DESC LIMIT 1
 					) AS own) AS slowest
 				FROM json_each(${arrivals}) AS picked CROSS JOIN traces ON traces.id = picked.value

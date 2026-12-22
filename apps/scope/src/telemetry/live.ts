@@ -8,6 +8,7 @@ import {TIME_FRAME_DURATIONS, type TimeFrame} from '@deslop/runtime/shared/time'
 
 import {Span} from './contract.ts'
 import {toTelemetryError, type ReadFailure} from './diagnostics.ts'
+import {finite} from './numbers.ts'
 
 import {SLOTS} from '#activity/contract.ts'
 
@@ -35,8 +36,9 @@ export function rangeChanges(sql: SqlClient.SqlClient, range: TimeFrame) {
 			unsettled: Schema.OptionFromNullOr(Span.fields.start)
 		}),
 		execute: query => sql`SELECT
-			(SELECT min(start) FROM traces WHERE NOT waits AND start >= ${query.cutoff}) AS oldest,
-			(SELECT min(start) FROM traces WHERE NOT waits AND NOT rooted AND start >= ${query.settledBefore}) AS unsettled`
+			(SELECT min(start) FROM traces WHERE NOT waits AND start >= ${query.cutoff} AND ${finite(sql, sql`start`)}) AS oldest,
+			(SELECT min(start) FROM traces WHERE NOT waits AND NOT rooted AND start >= ${query.settledBefore}
+				AND ${finite(sql, sql`start`)}) AS unsettled`
 	})
 	const deadlines = Stream.fromEffectRepeat(
 		Effect.gen(function* () {

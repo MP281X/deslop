@@ -41,6 +41,7 @@ import {
 	TraceRead
 } from './contract.ts'
 import type {DiagnosticQuery, TimelineQuery, Attributes} from './contract.ts'
+import {finite} from './numbers.ts'
 import {logLevelOf, logSummary} from './shared.ts'
 import {traceTree} from './tree.ts'
 
@@ -79,7 +80,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
 			resources.service, resources.runtime, resources.run, substr(resources.version, 1, 512) AS version,
 			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
-			spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+			spans.start, CASE WHEN ${finite(sql, sql`spans.duration`)} THEN spans.duration END AS duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
 			substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
 		`
 	const spanFrom = sql`

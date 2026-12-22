@@ -18,6 +18,8 @@ import {
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
+import {readablePoint} from './numbers.ts'
+
 // The journal names what a write touched by the minute.
 const MINUTE = 60_000
 
@@ -84,14 +86,6 @@ const keptSlots = Effect.fnUntraced(function* <A, E, R, E2>(
 			turn.withPermits(1)
 		)
 })
-
-// Whether a point can be read: its bounds and buckets are lists of numbers. The reads and the journal agree on it, since a running total counts from the last point that can.
-export function readablePoint(sql: SqlClient.SqlClient) {
-	return sql`json_valid(point.bounds) AND json_valid(point.buckets)
-		-- One bracket, then nothing but numbers.
-		AND point.bounds GLOB '[[]*' AND point.bounds NOT GLOB '?*[^]0-9.,eE+ -]*'
-		AND point.buckets GLOB '[[]*' AND point.buckets NOT GLOB '?*[^]0-9.,eE+ -]*'`
-}
 
 // A range is read slot by slot and each slot is kept, so an update reads the slots a write touched instead of the whole range again. The connection's own temporary triggers name those slots: they see every write, a rollback takes their marks back, and nothing of them is stored.
 export const slotJournal = Effect.fn('Slots.slotJournal')(function* (sql: SqlClient.SqlClient, journal: Journal) {

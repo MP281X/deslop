@@ -33,8 +33,9 @@ import {SLOTS} from '#activity/contract.ts'
 import {AppName, ServiceName, StoredResource, TelemetryError, ourService} from '#telemetry/contract.ts'
 import type {ReadFailure} from '#telemetry/diagnostics.ts'
 import {paceOf, sharedTail, slotWake} from '#telemetry/live.ts'
+import {readablePoint} from '#telemetry/numbers.ts'
 import {asTelemetryError} from '#telemetry/server.ts'
-import {readablePoint, slotJournal, type SlotBounds} from '#telemetry/slots.ts'
+import {slotJournal, type SlotBounds} from '#telemetry/slots.ts'
 
 function columnOf<S extends Schema.Constraint>(item: S) {
 	return Schema.fromJsonString(Schema.Array(item))
