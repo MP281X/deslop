@@ -169,8 +169,11 @@ public struct SidebarPage<Content: View>: View {
             .undoBar(undo, inks: inks, foot: pose.across ? pose.foot : 12, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-              profile
-              actions
+              // The window in each shape has buttons of its own. While it folds or turns, the bar going out and the one coming in ask for the same button's one view; shared, it left with the old bar and the new one stood empty.
+              ForEach([pose.window], id: \.self) { _ in
+                profile
+                actions
+              }
             }
         }
         if items.ids.count > 1 {
@@ -278,6 +281,8 @@ public struct PagePose {
   public let wide: Bool
   // With no strip at the side, the items lie across the foot; a page keeps this much clear for them.
   public var foot: CGFloat { across ? 84 : 20 }
+  // The window's shape, and the side its strip is on.
+  let window: String
   let across: Bool
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   let leading: Bool
@@ -296,6 +301,8 @@ public struct PagePose {
     across = strip < 40 || (open && !wide)
     // The strip's upper part is the system's: its clock, the account, and a Live Activity that pushes them down.
     short = !across && height < 500 ? height : nil
+    // Whole points, so a keyboard that moves the safe area never counts as another shape.
+    window = "\(Int((bounds.size.width + insets.leading + insets.trailing).rounded()))x\(Int(height.rounded())) \(leading)"
     room = across ? min(SidebarRail.length(9), bounds.size.width - 40) : SidebarRail.length(open ? 9 : 7)
     railOffset = across ? 0 : (leading ? -1 : 1) * (strip / 2 + SidebarRail.breadth / 2 - 5)
   }
@@ -562,14 +569,25 @@ private struct AccountPicture: View {
   let avatar: URL?
   let initial: String?
   @State private var picture: UIImage?
+  // The picture as last loaded, so the button a fold makes anew has it from its first frame.
+  private static var loaded: (avatar: URL, picture: UIImage)?
+
+  init(avatar: URL?, initial: String?) {
+    self.avatar = avatar
+    self.initial = initial
+    _picture = State(initialValue: Self.loaded.flatMap { $0.avatar == avatar ? $0.picture : nil })
+  }
 
   var body: some View {
     Group {
       if picture != nil || initial != nil { Image(uiImage: round) } else { Image(systemName: "person.crop.circle") }
     }
     .task(id: avatar) {
-      guard let avatar, let (data, _) = try? await URLSession.shared.data(from: avatar) else { return }
-      picture = UIImage(data: data)
+      guard let avatar, Self.loaded?.avatar != avatar, let (data, _) = try? await URLSession.shared.data(from: avatar),
+        let loaded = UIImage(data: data)
+      else { return }
+      Self.loaded = (avatar, loaded)
+      picture = loaded
     }
   }
 
