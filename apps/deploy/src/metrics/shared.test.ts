@@ -26,38 +26,17 @@ import {
 	roundedPercent
 } from './shared.ts'
 
-import {AppId, Process, ProcessId, ProcessLabel} from '#inventory/contract.ts'
+import {AppId, Process, ProcessId} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 it('counts flat role totals from the original rows, not their subtrees', () => {
 	const tracks = processTrackUsage([
-		Process.make({
-			cpu: Option.some(3),
-			label: ProcessLabel.make({detail: '', name: 'A'}),
-			memory: 3,
-			name: 'A',
-			parent: ProcessId.make(0),
-			pid: ProcessId.make(1)
-		}),
-		Process.make({
-			cpu: Option.some(2),
-			label: ProcessLabel.make({detail: '', name: 'B'}),
-			memory: 2,
-			name: 'B',
-			parent: ProcessId.make(1),
-			pid: ProcessId.make(2)
-		}),
-		Process.make({
-			cpu: Option.none(),
-			label: ProcessLabel.make({detail: '', name: 'A'}),
-			memory: 1,
-			name: 'A',
-			parent: ProcessId.make(2),
-			pid: ProcessId.make(3)
-		})
+		Process.make({cpu: Option.some(3), memory: 3, name: 'A', parent: ProcessId.make(0), pid: ProcessId.make(1)}),
+		Process.make({cpu: Option.some(2), memory: 2, name: 'B', parent: ProcessId.make(1), pid: ProcessId.make(2)}),
+		Process.make({cpu: Option.none(), memory: 1, name: 'A', parent: ProcessId.make(2), pid: ProcessId.make(3)})
 	])
 	assert.deepStrictEqual(
-		Array.map(tracks, track => [track.label.name, track.memory, track.cpu]),
+		Array.map(tracks, track => [track.name, track.memory, track.cpu]),
 		[
 			['A', 4, Option.none()],
 			['B', 2, Option.some(2)]

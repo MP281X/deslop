@@ -15,7 +15,7 @@ export const exposuresTools = Toolkit.make(
 	Tool.make('create_exposure', {
 		dependencies: [CurrentUser],
 		description:
-			'Give a listening local port an HTTPS address under the ownership name: tailnet serves it at this machine’s Tailscale name and the port; public serves a Deslop app at its own name on its domain, and nothing else. Caddy’s admin port is refused, and a Deslop app’s port is published only under the app’s own name and only when it runs with a domain. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
+			'Publish a Deslop app that listens on a local port at its own name on its domain, open to the internet. The name must be the app’s own; an app without a domain, any other listener and Caddy’s admin port are refused. Returns the URL, adds no authentication and starts no application; list_apps shows owned exposures.',
 		failure: Schema.Union([AuthError, DeployError]),
 		parameters: ExposeInput,
 		success: Schema.Struct({url: Schema.String})
@@ -25,7 +25,7 @@ export const exposuresTools = Toolkit.make(
 	Tool.make('remove_exposure', {
 		dependencies: [CurrentUser],
 		description:
-			'Remove an HTTPS exposure Deploy owns by name from list_apps, not its backend. Externally changed Tailscale mappings are refused; an accepted removal is saved first, finishes on its own when this call fails and is never undone.',
+			'Remove an HTTPS exposure Deploy owns by name from list_apps, not its backend. An accepted removal is saved first, finishes on its own when this call fails and is never undone.',
 		failure: Schema.Union([AuthError, DeployError]),
 		parameters: Schema.Struct({name: ExposureName.check(Schema.isNonEmpty())}),
 		success: Schema.Struct({name: ExposureName})

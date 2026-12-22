@@ -8,7 +8,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, RowExternal, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {ACCESS} from '#inventory/screen.ts'
+import {PUBLIC} from '#inventory/screen.ts'
 import {LoadBlock} from '#load/web.ts'
 import {bytesLabel} from '#metrics/screen.ts'
 import {chartTone} from '#overview/screen.ts'
@@ -140,7 +140,7 @@ export function appPage(h: WebHost, page: AppPage) {
 				end: pipe(
 					first,
 					Option.map(site => [
-						site.line === ACCESS.public && Meta(h, ACCESS.public),
+						site.line === PUBLIC && Meta(h, PUBLIC),
 						ExternalLink(h, {href: site.url, title: site.line}).children(site.title)
 					]),
 					Option.orElse(() => Option.map(page.next, next => [Meta(h, `Next run ${next}`)])),

@@ -1,6 +1,6 @@
-import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Layer, Option, Schema, Stream, Struct, pipe} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
@@ -16,7 +16,6 @@ import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {RpcContracts} from '#contracts'
 
 import {InventoryRow, InventoryWatch, ItemId, SourceRead} from '#inventory/contract.ts'
-import type {InventoryItem} from '#inventory/contract.ts'
 import {inventoryFrames} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {HistoryQuery, MachineHistory} from '#metrics/contract.ts'
@@ -133,9 +132,6 @@ const makeReads = Effect.fnUntraced(function* () {
 			SavedDeploy.keep(watch, {machine: read(historyAtoms(range)), range}, previous)
 		)
 	})
-	const signedInAtom = Atom.readable(get =>
-		Option.liftPredicate(get(shell.credentials), () => !get(shell.blocked) && AsyncResult.isSuccess(get(shell.account)))
-	)
 	return {
 		account: shell.account,
 		failures: Atom.family((range: Range) => liveAtom(shell, Client, 'inventory.failures', range)),
@@ -145,7 +141,6 @@ const makeReads = Effect.fnUntraced(function* () {
 			saved.read(historyAtoms(range), copy => (copy.range === range ? copy.machine : Option.none()))
 		),
 		savedSignOut: () => registry.get(saved.signOut),
-		signedInAtom,
 		starts: startsAtom
 	}
 })
@@ -158,15 +153,3 @@ export class DeployReads extends Context.Service<DeployReads, Effect.Success<Ret
 
 // Deploy's own part of what an app mounts on: its reads.
 export const layerDeploy = DeployReads.layer
-
-export function scopeApp(item: InventoryItem) {
-	if (item.kind !== 'service' || !Option.contains(item.owned, true) || !Option.contains(item.scope, 'user')) {
-		return Option.none<string>()
-	}
-	return pipe(
-		item.name,
-		// Ownership comes from the collector; the unit carries the exact package name without its scope prefix.
-		String.match(/^deslop-(?<source>[a-z0-9-]+)\.service$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['source']))
-	)
-}

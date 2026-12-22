@@ -10,7 +10,7 @@ import {MachineHistory} from '#metrics/contract.ts'
 const now = DateTime.makeUnsafe('2026-12-14T12:00:00Z')
 
 const watch = InventoryWatch.make({
-	host: Option.none(),
+	host: 'orion',
 	rows: [
 		InventoryRow.make({
 			exposures: [],

@@ -27,9 +27,7 @@ function unit(name: string, health: InventoryItem['health'], memory: number) {
 		id: ItemId.make(`user:${name}.service`),
 		kind: 'service',
 		name: UnitId.make(`${name}.service`),
-		processes: Option.some([
-			Schema.decodeSync(ProcessTrack)({key: 'executable:node', label: {detail: '', name: 'node'}, memory})
-		]),
+		processes: Option.some([Schema.decodeSync(ProcessTrack)({key: 'executable:node', memory, name: 'node'})]),
 		scope: Option.some('user'),
 		state: 'active',
 		url: Option.none()
@@ -53,7 +51,7 @@ it('lists problems first, then by name, whatever memory each holds', () => {
 it('only confirms a missing or filtered row after its collector succeeds', () => {
 	const filtered = {...SERVICE, active: false, state: 'inactive'}
 	const snapshot = InventoryWatch.make({
-		host: Option.none<string>(),
+		host: 'orion',
 		rows: Array.map(workloads([filtered]), listRow),
 		scopeOrigin: Option.none<string>(),
 		sources: [SourceRead.make({error: Option.none<string>(), name: 'User services'})],

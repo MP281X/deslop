@@ -71,7 +71,7 @@ it.layer(NodeServices.layer)(test => {
 						files,
 						Layer.mock(Inventory, {
 							ensureFresh: Effect.void,
-							snapshot: Effect.map(DateTime.now, time => Snapshot.make({items: [], sources: [], time}))
+							snapshot: Effect.map(DateTime.now, time => Snapshot.make({host: 'orion', items: [], sources: [], time}))
 						}),
 						Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {spawn: Function.constant(Effect.never)})
 					]),

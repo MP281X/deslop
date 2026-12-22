@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Effect, Equal, HashMap, Number, Option, Schema, Stream, Struct, pipe} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId, Process, ProcessLabel, ProcessTrack, Program, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, Process, ProcessTrack, Program, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {inventoryFrames, listRow, packInventory, steadyRows, workloads} from './shared.ts'
 
@@ -37,26 +37,13 @@ const SERVICE = InventoryItem.make({
 
 const EXPOSURE = InventoryItem.make({
 	detail: '',
-	id: ItemId.make('tailscale:exposure'),
+	id: ItemId.make('exposure:app'),
 	kind: 'exposure',
 	name: ExposureName.make('app'),
-	owned: Option.some(true),
 	port: Option.some(5173),
 	state: 'active',
-	url: Option.some('https://dev.tailnet.ts.net:5173/')
+	url: Option.some('https://app.example.com')
 })
-
-// The exposure ids shown on the row of a service with its listener.
-function joined(...exposures: InventoryItem[]) {
-	return Array.map(
-		workloads([
-			SERVICE,
-			{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('app.service'))},
-			...exposures
-		]),
-		row => Array.map(row.exposures, Struct.get('id'))
-	)
-}
 
 // A service of one name under a manager.
 function service(name: string, scope: ServiceScope) {
@@ -72,10 +59,6 @@ function service(name: string, scope: ServiceScope) {
 	})
 }
 
-function label(name: string, detail = '') {
-	return ProcessLabel.make({detail, name})
-}
-
 function keys(nodes: readonly ProcessNode[]): string[] {
 	return Array.flatMap(nodes, node => [node.key, ...keys(node.children)])
 }
@@ -87,9 +70,9 @@ function treeOf(rows: readonly Process[]) {
 
 function reads(parent: number) {
 	return Schema.decodeSync(Schema.Array(Process))([
-		{label: label('server'), memory: 5, name: 'server', parent: 0, pid: parent},
-		{label: label('worker'), memory: 3, name: 'worker', parent, pid: Number.increment(parent)},
-		{label: label('worker'), memory: 2, name: 'worker', parent, pid: parent + 2}
+		{memory: 5, name: 'server', parent: 0, pid: parent},
+		{memory: 3, name: 'worker', parent, pid: Number.increment(parent)},
+		{memory: 2, name: 'worker', parent, pid: parent + 2}
 	])
 }
 
@@ -115,19 +98,6 @@ it('joins a service with its listener and exposure', () => {
 		),
 		[[SERVICE.id, [LISTENER.id], [EXPOSURE.id]]]
 	)
-})
-
-it('shows a public mapping of an owned private address beside the owned exposure', () => {
-	const owned = {...EXPOSURE, publicAccess: Option.some(false)}
-	const observed = {
-		...EXPOSURE,
-		id: ItemId.make('tailscale:observed'),
-		owned: Option.some(false),
-		publicAccess: Option.some(true),
-		state: 'observed'
-	}
-	assert.deepStrictEqual(joined(owned, observed), [[owned.id, observed.id]])
-	assert.deepStrictEqual(joined(owned, {...observed, publicAccess: Option.some(false)}), [[owned.id]])
 })
 
 it('matches published container routes only to host TCP bindings', () => {
@@ -207,67 +177,56 @@ it('lists an owned exposure on its own when the service it reaches is hidden', (
 it('nests children heaviest first and keeps every process exactly once', () => {
 	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 1, label: label('node'), memory: 100, name: 'node', parent: 0, pid: 1},
-			{cpu: 4, label: label('claude', 'opus'), memory: 300, name: 'claude', parent: 1, pid: 2},
-			{cpu: 0, label: label('chrome'), memory: 200, name: 'chrome', parent: 1, pid: 3},
-			{cpu: 0, label: label('chrome', 'gpu'), memory: 50, name: 'chrome', parent: 3, pid: 4}
+			{cpu: 1, memory: 100, name: 'node', parent: 0, pid: 1},
+			{cpu: 4, memory: 300, name: 'claude', parent: 1, pid: 2},
+			{cpu: 0, memory: 200, name: 'chrome', parent: 1, pid: 3},
+			{cpu: 0, memory: 50, name: 'chrome', parent: 3, pid: 4}
 		])
 	)
 	assert.lengthOf(tree, 1)
 	assert.strictEqual(tree[0]?.memory, 650)
 	assert.deepStrictEqual(tree[0]?.cpu, Option.some(5))
-	assert.deepStrictEqual(
-		Array.map(tree[0]?.children ?? [], node => node.label.name),
-		['Claude Code', 'Chrome']
-	)
+	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), ['Claude Code', 'Chrome'])
 	assert.lengthOf(Array.dedupe(keys(tree)), 4)
 })
 
-it('keeps a child with its parent’s label and its own descendants', () => {
+it('keeps a child with its parent’s name and its own descendants', () => {
 	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 1, label: label('claude', 'opus'), memory: 10, name: 'sh', parent: 0, pid: 1},
-			{cpu: 2, label: label('claude', 'opus'), memory: 20, name: 'claude', parent: 1, pid: 2},
-			{cpu: 3, label: label('tool'), memory: 30, name: 'tool', parent: 2, pid: 3}
+			{cpu: 1, memory: 10, name: 'claude', parent: 0, pid: 1},
+			{cpu: 2, memory: 20, name: 'claude', parent: 1, pid: 2},
+			{cpu: 3, memory: 30, name: 'tool', parent: 2, pid: 3}
 		])
 	)
 	assert.strictEqual(tree[0]?.key, 'executable:instance:1')
-	assert.deepStrictEqual(tree[0]?.label, label('Claude Code'))
+	assert.strictEqual(tree[0]?.name, 'Claude Code')
 	assert.strictEqual(tree[0]?.memory, 60)
 	assert.deepStrictEqual(tree[0]?.cpu, Option.some(6))
-	assert.deepStrictEqual(
-		Array.map(tree[0]?.children ?? [], node => node.label.name),
-		['Claude Code']
-	)
+	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), ['Claude Code'])
 	assert.lengthOf(Array.dedupe(keys(tree)), 3)
 })
 
 it('lists children heaviest first and folds none away', () => {
 	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 2, label: label('postgres'), memory: 1000, name: 'postgres', parent: 0, pid: 1},
-			{cpu: 0, label: label('writer'), memory: 300, name: 'writer', parent: 1, pid: 2},
-			...Array.makeBy(3, index => ({
-				cpu: 0,
-				label: label('worker'),
-				memory: 1,
-				name: 'worker',
-				parent: 1,
-				pid: index + 3
-			}))
+			{cpu: 2, memory: 1000, name: 'postgres', parent: 0, pid: 1},
+			{cpu: 0, memory: 300, name: 'writer', parent: 1, pid: 2},
+			...Array.makeBy(3, index => ({cpu: 0, memory: 1, name: 'worker', parent: 1, pid: index + 3}))
 		])
 	)
-	assert.deepStrictEqual(
-		Array.map(tree[0]?.children ?? [], node => node.label.name),
-		['writer', 'worker 1', 'worker 2', 'worker 3']
-	)
+	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), [
+		'writer',
+		'worker 1',
+		'worker 2',
+		'worker 3'
+	])
 })
 
 it('keeps unknown CPU unknown and terminates cyclic source relationships', () => {
 	const tree = treeOf(
 		Schema.decodeSync(Schema.Array(Process))([
-			{label: label('node'), memory: 1, name: 'node', parent: 2, pid: 1},
-			{label: label('node', 'worker'), memory: 2, name: 'node', parent: 1, pid: 2}
+			{memory: 1, name: 'node', parent: 2, pid: 1},
+			{memory: 2, name: 'node', parent: 1, pid: 2}
 		])
 	)
 	assert.lengthOf(tree, 1)
@@ -282,7 +241,7 @@ it('keeps executable totals for snapshots without instance identities', () => {
 	assert.deepStrictEqual(
 		pipe(
 			before,
-			Array.findFirst(track => track.label.name === 'worker'),
+			Array.findFirst(track => track.name === 'worker'),
 			Option.map(Struct.get('memory'))
 		),
 		Option.some(5)
@@ -306,7 +265,7 @@ function running(memory: number, ...names: readonly string[]) {
 		owned: Option.some(true),
 		processes: Option.some(
 			Array.map(names, name =>
-				ProcessTrack.make({cpu: Option.some(memory), key: `executable:instance:${name}`, label: label(name), memory})
+				ProcessTrack.make({cpu: Option.some(memory), key: `executable:instance:${name}`, memory, name})
 			)
 		)
 	})
@@ -342,12 +301,7 @@ it('says what an app runs as finely as it is shown, and keeps the very row while
 it.effect(
 	'sends a changed or gone row alone, and the reader holds the list in order',
 	Effect.fnUntraced(function* () {
-		const status = {
-			host: Option.none<string>(),
-			scopeOrigin: Option.none<string>(),
-			sources: [],
-			time: DateTime.makeUnsafe(0)
-		}
+		const status = {host: 'orion', scopeOrigin: Option.none<string>(), sources: [], time: DateTime.makeUnsafe(0)}
 		const first = steadyRows(workloads([SERVICE, running(1, 'node'), service('zeta.service', 'user')]), HashMap.empty())
 		const second = steadyRows(workloads([SERVICE, {...service('zeta.service', 'user'), health: 'error'}]), first)
 		const frames = yield* historyFrames(Stream.make({rows: first, status}, {rows: second, status}), {

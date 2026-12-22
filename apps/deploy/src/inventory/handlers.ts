@@ -64,14 +64,15 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				const [snapshot, storage] = yield* Effect.all([services.machine.snapshot, services.metrics.appStorage], {
 					concurrency: 'unbounded'
 				})
-				return inventoryPage(snapshot, input, {
-					includeProcesses: false,
-					storage: pipe(
+				return inventoryPage(
+					snapshot,
+					input,
+					pipe(
 						storage,
 						Option.getOrElse(Array.empty<AppStorage>),
 						Record.fromIterableWith(app => Tuple.make(app.id, app.used))
 					)
-				})
+				)
 			}),
 			// What the model received: the machine's items it names, how each is and its last hour.
 			list_apps_view: Effect.fnUntraced(function* (input) {

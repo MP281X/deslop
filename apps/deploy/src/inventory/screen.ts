@@ -17,10 +17,8 @@ import type {Row} from './shared.ts'
 const ROW_SOURCES: Readonly<Record<string, string>> = {
 	docker: 'Docker',
 	exposure: 'Exposures',
-	peer: 'Tailnet',
 	port: 'Listening ports',
 	system: 'System services',
-	tailscale: 'Tailscale Serve',
 	user: 'User services'
 }
 
@@ -57,11 +55,7 @@ export function reasonOf(item: InventoryItem) {
 export type Status = {readonly text: string; readonly tone: State}
 
 // Who can reach an exposure, in the one word every surface gives it.
-export const ACCESS = {public: 'Public', tailnet: 'Tailnet'} as const
-
-export function accessLabel(site: InventoryItem) {
-	return Option.contains(site.publicAccess, true) ? ACCESS.public : ACCESS.tailnet
-}
+export const PUBLIC = 'Public'
 
 // A job's next run, or a dash while none is planned.
 export function schedule(next: Option.Option<DateTime.Utc>) {
@@ -99,9 +93,7 @@ export function listItem(row: Omit<Row, 'listeners'>, now: DateTime.Utc, starts:
 		job: Option.contains(row.item.scheduled, true),
 		restarts: Array.countBy(starts, at => Duration.toHours(DateTime.distance(at, now)) <= 1),
 		sites: Array.getSomes(
-			Array.map(row.exposures, site =>
-				Option.map(site.url, url => ({access: accessLabel(site), id: site.id, label: host(url), url}))
-			)
+			Array.map(row.exposures, site => Option.map(site.url, url => ({id: site.id, label: host(url), url})))
 		),
 		status: itemStatus(row.item),
 		title: workloadTitle(row.item)

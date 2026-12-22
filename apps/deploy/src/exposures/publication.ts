@@ -1,11 +1,11 @@
-import {HashSet, Array, Effect, Function, Option, Record, Ref, Result, Struct, Tuple, pipe} from 'effect'
+import {HashSet, Array, Effect, Function, Option, Record, Ref, Struct, Tuple, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
-import {exposureUrl, ownsMapping, servesPort} from './policy.ts'
+import {exposureUrl} from './policy.ts'
 
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
-import {DeployError} from '#machine/contract.ts'
+import type {DeployError} from '#machine/contract.ts'
 import type {Proxies} from '#proxies/server.ts'
 
 export function exposureItems(
@@ -16,15 +16,13 @@ export function exposureItems(
 	return Array.map(current, row => {
 		const problem = Option.orElse(failure, () => Record.get(failing, row.name))
 		return InventoryItem.make({
-			detail: `${row.kind} → 127.0.0.1:${row.port}`,
+			detail: `127.0.0.1:${row.port}`,
 			failure: Option.map(problem, reason => ({at: Option.none(), reason})),
 			health: Option.isSome(problem) ? ('warning' as const) : ('quiet' as const),
 			id: ItemId.make(`exposure:${row.name}`),
 			kind: 'exposure',
 			name: row.name,
-			owned: Option.some(true),
 			port: Option.some(row.port),
-			publicAccess: Option.some(row.kind === 'public'),
 			state: row.state === 'removing' ? 'removing' : 'configured; check backend',
 			url: Option.some(exposureUrl(row))
 		})
@@ -35,7 +33,7 @@ export function decision(row: Exposure, held: Option.Option<string>, options: {r
 	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable: options.unreadable}
 }
 
-// Caddy loads the public rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
+// Caddy loads the rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
 export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* (
 	proxies: Proxies['Service'],
 	loaded: Ref.Ref<Option.Option<readonly Exposure[]>>,
@@ -93,55 +91,5 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 				onSome: reason => `${reason}. Caddy has not loaded this yet: ${problem}`
 			})
 		)
-	)
-})
-
-// Invalidate after every Serve command, including a failed one that may have landed.
-export const reconcileTailnet = Effect.fn('Publication.reconcileTailnet')(function* (
-	proxies: Proxies['Service'],
-	deleting: (name: ExposureName) => Effect.Effect<void, DeployError>,
-	rows: readonly ReturnType<typeof decision>[]
-) {
-	if (!Array.isReadonlyArrayNonEmpty(rows)) return Record.empty<ExposureName, string>()
-
-	const [status, invalidate] = yield* Effect.cachedInvalidateWithTTL(proxies.serveStatus, '1 second')
-	return Record.fromIterableWith(
-		Array.getSomes(
-			Array.zipWith(
-				rows,
-				yield* Effect.forEach(
-					rows,
-					Effect.fnUntraced(function* (entry) {
-						const current = yield* status
-						const present = servesPort(current, entry.row.port)
-						const funnel = Option.exists(
-							current.AllowFunnel,
-							grants => grants[`${entry.row.hostname}:${entry.row.port}`] === true
-						)
-						if (entry.publish && (funnel || (present && !ownsMapping(current, entry.row)))) {
-							return yield* DeployError.make({
-								message: 'This Tailscale mapping was changed outside Deploy, so Deploy leaves it alone'
-							})
-						}
-						if (entry.publish && !present) {
-							yield* Effect.ensuring(proxies.serve(entry.row.port), invalidate)
-							if (!ownsMapping(yield* status, entry.row)) {
-								return yield* DeployError.make({message: 'Tailscale configured a different hostname or target'})
-							}
-						}
-						if (!entry.publish && present && ownsMapping(current, entry.row)) {
-							yield* Effect.ensuring(proxies.unserve(entry.row.port), invalidate)
-							if (ownsMapping(yield* status, entry.row)) {
-								return yield* DeployError.make({message: 'Tailscale still serves this mapping'})
-							}
-						}
-						if (entry.row.state === 'removing') yield* deleting(entry.row.name)
-					}, Effect.result),
-					{concurrency: 1}
-				),
-				(entry, outcome) => Option.map(Result.getFailure(outcome), cause => Tuple.make(entry.row.name, cause.message))
-			)
-		),
-		Function.identity
 	)
 })

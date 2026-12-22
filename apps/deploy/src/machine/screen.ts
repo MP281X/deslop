@@ -35,10 +35,7 @@ export function machineDetail(list: Pick<InventoryWatch, 'host'>, history: Optio
 			Option.getOrElse(Function.constant(0))
 		),
 		memoryTotal: Option.match(latest, {onNone: Function.constant(0), onSome: Struct.get('memoryTotal')}),
-		name: Option.match(list.host, {
-			onNone: Function.constant('Machine'),
-			onSome: hostname => Array.headNonEmpty(String.split(hostname, '.'))
-		})
+		name: list.host
 	}
 }
 

@@ -19,7 +19,7 @@ import {scopePath} from '@deslop/runtime/shared/activity'
 
 import {MACHINE} from '#inventory/contract.ts'
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
-import {OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner, workloadTitle} from '#inventory/shared.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner, workloadTitle} from '#inventory/shared.ts'
 import type {AppStarts, Disk} from '#metrics/contract.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
@@ -114,16 +114,6 @@ export function keepUsage(history: readonly Usage[], reading: Usage) {
 		: Array.append(fresh, reading)
 }
 
-// Scope names a Deslop app by its unit, `deslop-<app>.service`.
-function scopeSource(item: InventoryItem) {
-	if (item.kind !== 'service') return Option.none<string>()
-	return pipe(
-		Option.getOrElse(item.unit, () => item.name),
-		String.match(/^deslop-(?<app>[a-z0-9-]+)\.service$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['app']))
-	)
-}
-
 // The newest run something went wrong in.
 function crashed(app: AppStarts['apps'][number]) {
 	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
@@ -140,7 +130,7 @@ export function crashesOf(starts: AppStarts['apps'], items: readonly InventoryIt
 				name: workloadTitle(found.item),
 				reason: Option.map(crashed(app), Struct.get('reason')),
 				restarts: app.at.length,
-				source: scopeSource(found.item),
+				source: deslopApp(found.item),
 				steady: found.loop.steady
 			})),
 			Result.fromOption(Function.constVoid)

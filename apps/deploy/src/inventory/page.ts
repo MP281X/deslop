@@ -3,7 +3,7 @@ import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, Reco
 
 import {ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
 import type {AppId, InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
-import {healthRank, important, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
+import {healthRank, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
 import {processTree} from '#processes/shared.ts'
@@ -16,8 +16,6 @@ function failureOf(item: InventoryItem) {
 			Option.match(item.failure, {
 				onNone: () => {
 					if (item.kind === 'port') return 'listening'
-					if (item.kind === 'exposure' && Option.contains(item.owned, true)) return 'configured'
-					if (item.kind === 'exposure' && Option.contains(item.publicAccess, true)) return 'public permission'
 					return item.state
 				},
 				onSome: stop => stop.reason
@@ -35,9 +33,8 @@ function summaryOf(node: ProcessNode): ProcessSummary {
 			Option.map(children => Array.map(children, summaryOf))
 		),
 		cpu: Option.map(node.cpu, cpu => Number.round(cpu, 1)),
-		detail: Option.liftPredicate(node.label.detail, String.isNonEmpty),
 		mib: Number.round(node.memory / 1024 ** 2, 0),
-		name: node.label.name,
+		name: node.name,
 		program: node.program
 	})
 }
@@ -57,7 +54,7 @@ function processPaths(tree: readonly ProcessSummary[], prefix: string): readonly
 
 const cursorOrder: Order.Order<InventoryCursor> = Order.Tuple([Order.String, Order.String])
 
-// The page's list its apps and scheduled jobs, the URLs it owns or can reach, and only the failures it would mark.
+// The page's list its apps and scheduled jobs, the URLs it owns, and only the failures it would mark.
 export function inventoryPage(
 	snapshot: Snapshot,
 	input: Schema.Struct.Type<typeof InventoryQuery.fields> & {
@@ -66,7 +63,7 @@ export function inventoryPage(
 		processLimit: number
 		processOffset: number
 	},
-	options: {includeProcesses: boolean; storage: Readonly<Record<AppId, number>>}
+	storage: Readonly<Record<AppId, number>>
 ) {
 	const app = Option.filter(input.app, String.isNonEmpty)
 	const query = Option.getOrUndefined(Option.map(app, String.toLowerCase))
@@ -98,7 +95,7 @@ export function inventoryPage(
 			return ManagedApp.make({
 				...failureOf(row.item),
 				diskMib: pipe(
-					options.storage,
+					storage,
 					Record.get(itemOwner(row.item)),
 					Option.map(bytes => Number.round(bytes / 1024 ** 2, 0))
 				),
@@ -107,9 +104,7 @@ export function inventoryPage(
 				ports: Option.liftPredicate(reachable, Array.isReadonlyArrayNonEmpty),
 				processes: pipe(
 					row.item.processes,
-					Option.filter(
-						processes => (options.includeProcesses || Option.isSome(app)) && Array.isReadonlyArrayNonEmpty(processes)
-					),
+					Option.filter(processes => Option.isSome(app) && Array.isReadonlyArrayNonEmpty(processes)),
 					Option.map(processes => Array.map(processTree(processes), summaryOf))
 				),
 				state: row.item.state,
@@ -133,15 +128,14 @@ export function inventoryPage(
 			})
 		)
 	)
-	// Every exposure the machine owns or opens to the public, whether or not an app row shows it, so remove_exposure can find it by name.
+	// Every exposure the machine owns, whether or not an app row shows it, so remove_exposure can find it by name.
 	const exposures = pipe(
 		snapshot.items,
 		Array.flatMap(item => {
-			if (item.kind !== 'exposure' || (onlyFailing && item.health === 'quiet') || !important(item)) return []
+			if (item.kind !== 'exposure' || (onlyFailing && item.health === 'quiet')) return []
 			return Option.toArray(
 				Option.map(item.url, url =>
 					HttpsExposure.make({
-						access: Option.contains(item.publicAccess, true) ? 'public' : 'tailnet',
 						failure: failureOf(item).failure,
 						id: item.id,
 						name: ExposureName.make(item.name),

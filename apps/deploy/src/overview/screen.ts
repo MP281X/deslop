@@ -6,15 +6,13 @@ import {countOf, dayOf, inZone, isSameDay, listOf, nounOf, timesOf} from '@deslo
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {scopePath} from '@deslop/runtime/shared/activity'
 
-import {scopeApp} from '#reads'
-
 import type {Alarm, Metric} from '#home/screen.ts'
 import {lookRank, timeline} from '#home/screen.ts'
 import {MACHINE} from '#inventory/contract.ts'
 import type {FailureCount, ItemId} from '#inventory/contract.ts'
-import {accessLabel, host, listItem, reasonOf, workloadCover, rowsOf} from '#inventory/screen.ts'
+import {PUBLIC, host, listItem, reasonOf, workloadCover, rowsOf} from '#inventory/screen.ts'
 import type {InventoryRead} from '#inventory/screen.ts'
-import {OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN, deslopApp, itemOwner} from '#inventory/shared.ts'
 import {loadChart, sparkOf} from '#load/screen.ts'
 import type {LoadChart, HistoryState} from '#load/screen.ts'
 import type {Board, machineDetail} from '#machine/screen.ts'
@@ -83,7 +81,7 @@ export function nextRun(at: DateTime.Utc, now: DateTime.Utc) {
 
 // What stands under a calm app's name: how long it has run, or when a job runs next.
 function calmLine(app: ReturnType<typeof listItem>, now: DateTime.Utc) {
-	if (app.item.kind === 'exposure') return Option.some(accessLabel(app.item))
+	if (app.item.kind === 'exposure') return Option.some(PUBLIC)
 	if (app.status.tone === 'progress') return Option.some(app.status.text)
 	if (app.item.running) return Option.map(app.item.started, at => `Up ${lengthOf(DateTime.distance(at, now))}`)
 	return pipe(
@@ -121,7 +119,7 @@ export function appsOf(inventory: InventoryRead, look: Look) {
 				// A port of no service is there only while it listens.
 				running: app.item.running || app.item.kind === 'port',
 				// Its page in Scope over the span, with how many of its requests failed when any did; none for what Scope doesn't know.
-				scope: Option.map(Option.all({app: scopeApp(app.item), origin: look.scopeOrigin}), found => {
+				scope: Option.map(Option.all({app: deslopApp(app.item), origin: look.scopeOrigin}), found => {
 					const failures = pipe(
 						look.failures,
 						Option.flatMap(Array.findFirst(count => count.app === found.app)),
@@ -249,7 +247,7 @@ function appPage(entry: AppEntry, context: Context) {
 				Option.toArray(
 					Option.map(site.url, url => ({
 						id: site.id,
-						line: site.health === 'quiet' ? accessLabel(site) : reasonOf(site),
+						line: site.health === 'quiet' ? PUBLIC : reasonOf(site),
 						title: host(url),
 						tone: site.health === 'quiet' ? Option.none<Alarm>() : Option.some<Alarm>(site.health),
 						url

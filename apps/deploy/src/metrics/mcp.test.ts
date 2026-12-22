@@ -19,17 +19,8 @@ const T3 = AppId.make('service:user:t3code.service')
 const STASH = AppId.make('service:user:deslop-stash.service')
 
 const snapshot = Snapshot.make({
+	host: 'worker',
 	items: [
-		{
-			detail: 'Tailnet peer',
-			hostname: Option.some('worker.tailnet.ts.net'),
-			id: ItemId.make('peer:self'),
-			kind: 'peer',
-			name: 'worker',
-			self: Option.some(true),
-			state: 'online',
-			url: Option.none()
-		},
 		{
 			active: true,
 			detail: 'Gateway',
@@ -152,7 +143,7 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 3, minutes: 60, sort: 'cpu'})
 	const result = focusedResourceHistory({history, snapshot}, input)
 
-	assert.deepStrictEqual(result.host, Option.some('worker'))
+	assert.strictEqual(result.host, 'worker')
 	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['gateway', 'T3 Code', 'scope'])
 	assert.deepStrictEqual(result.apps[0]?.cpu, Option.some(20))
 	assert.deepStrictEqual(result.apps[0]?.cpuMax, Option.some(40))

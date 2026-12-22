@@ -17,7 +17,7 @@ it.effect(
 		const sources = yield* inventorySources(
 			name => {
 				if (name === 'docker') return docker
-				return Effect.succeed(name === 'tailscale' ? '{}' : '[]')
+				return Effect.succeed('[]')
 			},
 			Effect.succeed({rows: [], unreadable: 0})
 		)
@@ -50,7 +50,7 @@ it.effect(
 		const sources = yield* inventorySources(
 			name => {
 				if (name === 'docker') return docker
-				return Effect.succeed(name === 'tailscale' ? '{}' : '[]')
+				return Effect.succeed('[]')
 			},
 			Effect.succeed({rows: [], unreadable: 0})
 		)
