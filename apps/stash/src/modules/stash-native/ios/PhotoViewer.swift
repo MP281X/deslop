@@ -37,9 +37,10 @@ struct PhotoViewerView: ExpoSwiftUI.View {
 private struct PhotoPager: View {
   @ObservedObject var props: PhotoViewerProps
   let close: () -> Void
-  // The key of the picture shown, which the strip is scrolled to: a swipe sets it, and it holds its place when the phone
-  // folds or the note gains or loses another picture.
+  // The key of the picture shown. Only a swipe that settles changes it; when the phone folds or turns, or the note gains or
+  // loses another picture, the strip goes back to it.
   @State private var shown: String?
+  @State private var place: ScrollPosition
   @State private var zoomed = false
   @State private var drop: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -50,7 +51,9 @@ private struct PhotoPager: View {
   init(props: PhotoViewerProps, close: @escaping () -> Void) {
     self.props = props
     self.close = close
-    _shown = State(initialValue: props.keys.indices.contains(props.index) ? props.keys[props.index] : props.keys.first)
+    let first = props.keys.indices.contains(props.index) ? props.keys[props.index] : props.keys.first
+    _shown = State(initialValue: first)
+    _place = State(initialValue: ScrollPosition(id: first ?? ""))
   }
 
   var body: some View {
@@ -78,10 +81,23 @@ private struct PhotoPager: View {
           .scrollTargetLayout()
         }
         .scrollTargetBehavior(.paging)
-        .scrollPosition(id: $shown)
+        .scrollPosition($place)
         .scrollIndicators(.hidden)
         // A zoomed picture pans under the finger; the strip waits until it is whole again.
         .scrollDisabled(zoomed)
+        .onScrollPhaseChange { _, phase, context in
+          let page = context.geometry.containerSize.width
+          // A swipe the fold cut short stands between two pages of the size before it, so it turns nothing.
+          guard phase == .idle, page > 0, page == screen.size.width else { return }
+          let at = Int((context.geometry.contentOffset.x / page).rounded())
+          if props.keys.indices.contains(at) { shown = props.keys[at] }
+        }
+        // A page of another size fits its picture whole again.
+        .onChange(of: screen.size) {
+          zoomed = false
+          stay()
+        }
+        .onChange(of: props.keys) { stay() }
       }
       .ignoresSafeArea()
       .offset(y: drop)
@@ -96,6 +112,10 @@ private struct PhotoPager: View {
       zoomed = false
       props.onTurn(["src": key])
     }
+  }
+
+  private func stay() {
+    if let shown { place.scrollTo(id: shown) }
   }
 
   // Where it stands, as `2 of 4`, and ✕ along the top, both on Liquid Glass over the picture.
