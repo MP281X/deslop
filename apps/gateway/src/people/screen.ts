@@ -1,7 +1,7 @@
-import type {DateTime} from 'effect'
 import {
 	Array,
 	Cause,
+	DateTime,
 	Filter,
 	Function,
 	Option,
@@ -39,7 +39,12 @@ import type {Role} from '@deslop/runtime/shared/identity'
 import type {Reader} from '#reads'
 import {GatewayReadFailure, readValue} from '#reads'
 
+import {RequestTime} from './contract.ts'
+
 import {lastActiveOf} from '#sessions/screen.ts'
+
+// What a button writes for a request whose time was never recorded, and for someone who asks for nothing.
+const UNTIMED = 'untimed'
 
 export type PeopleRead = typeof PeopleRead.Type
 export const PeopleRead = AsyncResult.Schema({
@@ -84,11 +89,19 @@ export class Admission extends Schema.Class<Admission, {readonly brand: unique s
 }
 
 export type Answer = typeof Answer.Type
+// A press on a person's button, naming the very request it was drawn for: a newer one from the same person needs its own.
 export const Answer = pipe(
-	Schema.TemplateLiteralParser([PersonAct, ':', UserId]),
-	Schema.decodeTo(Schema.toType(Schema.Struct({act: PersonAct, id: UserId})), {
-		decode: SchemaGetter.transform(parts => ({act: parts[0], id: parts[2]})),
-		encode: SchemaGetter.transform(answer => Tuple.make(answer.act, ':', answer.id))
+	// The time stands last, since an id holds a colon too.
+	Schema.TemplateLiteralParser([PersonAct, ':', UserId, ':', Schema.Union([Schema.Literal(UNTIMED), RequestTime])]),
+	Schema.decodeTo(Schema.toType(Schema.Struct(AdmissionTarget.fields)), {
+		decode: SchemaGetter.transform(parts => ({
+			act: parts[0],
+			id: parts[2],
+			requestedAt: parts[4] === UNTIMED ? Option.none() : Option.some(parts[4])
+		})),
+		encode: SchemaGetter.transform(answer =>
+			Tuple.make(answer.act, ':', answer.id, ':', Option.getOrElse(answer.requestedAt, Function.constant(UNTIMED)))
+		)
 	})
 )
 
@@ -179,6 +192,8 @@ function personRow(person: ListedPerson, now: DateTime.Utc) {
 		// Up to two initials, such as `NV` for Nora Vance, where they have no picture.
 		mark: {initial: ListedPerson.initials(person), url: Option.none<string>()},
 		name: person.name,
+		// Which request its buttons answer.
+		requestedAt: person.requestedAt,
 		role: person.role,
 		source,
 		// How long a request has waited, as its row says it: `2h ago`.
@@ -303,6 +318,10 @@ export function actionLabel(act: PersonAct) {
 }
 
 // What an act's control names, which `Answer` reads back.
-export function answerId(act: PersonAct, id: UserId) {
-	return `${act}:${id}` as const
+export function answerId(
+	act: PersonAct,
+	person: {readonly id: UserId; readonly requestedAt?: ListedPerson['requestedAt']}
+) {
+	const asked = Option.flatten(Option.fromUndefinedOr(person.requestedAt))
+	return `${act}:${person.id}:${Option.match(asked, {onNone: Function.constant(UNTIMED), onSome: DateTime.toEpochMillis})}` as const
 }

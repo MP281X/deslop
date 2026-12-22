@@ -74,9 +74,10 @@ export function shown(model: Model) {
 	}
 }
 
-// Whether the server's own list, not a saved copy, says this can go; the browser in use signs out from the account instead.
+// Whether the server's own list, not a saved copy, says this can go, once no Undo of it is still on its way; the browser in use signs out from the account instead.
 export function canRevoke(model: Model, row: Revocable) {
 	if (!AsyncResult.isSuccess(model.account)) return false
+	if (Array.some(model.deletions.items, item => item.row.id === row.id && item.stage === 'restoring')) return false
 	const viewer = model.account.value
 	return Revocable.match(row, {
 		Key: () => AsyncResult.isSuccess(model.keys),
@@ -86,6 +87,16 @@ export function canRevoke(model: Model, row: Revocable) {
 				? AsyncResult.isSuccess(model.sessions)
 				: AsyncResult.isSuccess(model.others))
 	})
+}
+
+// The key the open dialog is about, while it can be revoked.
+export function replacedKey(model: Model) {
+	return Option.flatMap(model.replacing, provider =>
+		Array.findFirst(
+			shown(model).rows,
+			row => Revocable.isAnyOf(['Key'])(row) && row.key.provider === provider && canRevoke(model, row)
+		)
+	)
 }
 
 // The reads moved on: what they already say is no longer held.

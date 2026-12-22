@@ -42,7 +42,9 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 				})
 				const disabled = keys.busy || !keys.writable
 				const saved = Array.findFirst(keys.rows, row => row.provider === provider && isSaved(row))
-				const revoke = keys.revoke(Button(h, {disabled, variant: 'danger'}), 'click').children('Revoke')
+				const revoke = keys
+					.revoke(Button(h, {disabled: !keys.revocable, variant: 'danger'}), 'click')
+					.children('Revoke')
 				return {
 					actions: [
 						...Option.toArray(Option.map(saved, () => revoke)),

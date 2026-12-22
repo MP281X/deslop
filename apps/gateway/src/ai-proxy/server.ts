@@ -307,16 +307,18 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Match.when(String.startsWith('openai/'), Function.constant('openai' as const)),
 						Match.orElse(Function.constant('opencode' as const))
 					)
+					const savedKey = Effect.map(asAuthError(findKey({owner: person.id, provider})), Option.getOrUndefined)
+					const missing = failure(
+						`Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`,
+						402
+					)
+					// Without a key nothing is uploaded, which would hold a place others wait for.
+					if (Predicate.isUndefined(yield* savedKey)) return missing
 					yield* admit(admission)
 					const sent = yield* prepareInference(request, rest)
-					// Read only now that the whole upload is in, so a key revoked meanwhile never starts a call.
-					const foundKey = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider})))
-					if (Predicate.isUndefined(foundKey)) {
-						return failure(
-							`Save your ${{anthropic: 'Anthropic API', openai: 'OpenAI API', opencode: 'OpenCode service account'}[provider]} key in Gateway`,
-							402
-						)
-					}
+					// Read again now that the whole upload is in, so a key revoked meanwhile never starts a call.
+					const foundKey = yield* savedKey
+					if (Predicate.isUndefined(foundKey)) return missing
 					const key = AiKeyIdentity.make({keyId: foundKey.keyId, owner: foundKey.owner, provider: foundKey.provider})
 					const forwarded = kept(request.headers, REQUEST_HEADERS, REQUEST_PREFIXES[provider])
 					const answer = yield* Effect.withSpan(

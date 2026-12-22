@@ -29,7 +29,7 @@ export function personAction(h: WebHost, screen: ListedScreen, person: PersonRow
 		.choose(
 			Button(h, {disabled, variant: VARIANTS[act]}).key(act).attrs({'aria-label': label, title: label}),
 			'click',
-			() => Option.some(answerId(act, person.id))
+			() => Option.some(answerId(act, person))
 		)
 		.children(actionLabel(act))
 }

@@ -94,7 +94,17 @@ import {
 	questionOf
 } from '#people/screen.ts'
 import type {PersonRow} from '#people/screen.ts'
-import {canRevoke, forgotten, listed, refusedTitle, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
+import {
+	canRevoke,
+	forgotten,
+	listed,
+	refusedTitle,
+	replaced,
+	replacedKey,
+	revokedText,
+	settled,
+	shown
+} from '#revokes/screen.ts'
 import {Revocable, SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 import {SpendScope, isSameScope, usageShown} from '#usage/screen.ts'
@@ -251,6 +261,7 @@ const Screen = Component.define({
 				),
 				error: model.keyError,
 				replacing: model.replacing,
+				revocable: !model.keyBusy && Option.isSome(replacedKey(model)),
 				revoke: p.part((el, event: string) => el.on(event, Message.RevokeKey())),
 				rows: keyRows,
 				submit: p.part((el, event: string, text: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -597,7 +608,7 @@ const Screen = Component.define({
 		Back: $ => $.run(inPlace(GatewayRoute.Home({search: {}}))),
 		CancelAsk: $ => $.evolve({asking: Option.none()}),
 		Confirm: ($, message) =>
-			Option.match(answerOf($.model, message), {
+			Option.match(answerOf($.model, {act: message.act, id: message.id, requestedAt: Option.none()}), {
 				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: found =>
 					$.evolve({
@@ -719,11 +730,8 @@ const Screen = Component.define({
 		Revoke: ($, message) => revoke($, message.id),
 		RevokeKey: $ =>
 			pipe(
-				$.model.replacing,
+				replacedKey($.model),
 				Option.filter(() => !$.model.keyBusy),
-				Option.flatMap(provider =>
-					Array.findFirst(shown($.model).rows, row => Revocable.isAnyOf(['Key'])(row) && row.key.provider === provider)
-				),
 				Option.match({
 					onNone: () => $.model,
 					onSome: row =>

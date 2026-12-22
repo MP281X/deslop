@@ -68,7 +68,7 @@ function requestRow(h: WebHost, screen: ListedScreen, person: Request) {
 function personEnd(h: WebHost, screen: ListedScreen, person: Person) {
 	const spent = Option.getOrUndefined(Option.flatMap(screen.usage, usage => Record.get(usage.people, person.id)))
 	if (!person.removable) return {trailing: spent}
-	const id = answerId('remove', person.id)
+	const id = answerId('remove', person)
 	const label = `${ACTS.remove.label} ${person.name}`
 	const disabled = Option.isSome(screen.answering)
 	return {

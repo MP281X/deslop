@@ -9,7 +9,7 @@ import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
 import {AdmitParams} from '@deslop/runtime/shared/identity'
 
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
-import {requestPath} from '#people/contract.ts'
+import {RequestTime, requestPath} from '#people/contract.ts'
 import {adminIds, isAdmin, People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
@@ -49,10 +49,6 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 	owner: UserId,
 	provider: AiProvider
 }) {}
-
-export type RequestTime = typeof RequestTime.Type
-// A request's time as a notice's id writes it.
-export const RequestTime = Schema.FiniteFromString.pipe(Schema.decodeTo(Schema.DateTimeUtcFromMillis))
 
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)

@@ -36,3 +36,7 @@ export class Binding extends Model.Class<Binding>('Binding')({tailnetId: Tailnet
 export function requestPath(id: UserId) {
 	return `/?request=${encodeURIComponent(id)}`
 }
+
+export type RequestTime = typeof RequestTime.Type
+// When a request was made, as the ids of its notice and its buttons write it.
+export const RequestTime = Schema.FiniteFromString.pipe(Schema.decodeTo(Schema.DateTimeUtcFromMillis))

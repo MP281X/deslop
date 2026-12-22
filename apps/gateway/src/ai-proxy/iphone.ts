@@ -64,7 +64,7 @@ export function replaceSheet(h: PhoneHost, screen: ListedScreen, theme: Theme, p
 					...Array.map(Option.toArray(saved), () =>
 						Control.cases.Command.make({
 							destructive: true,
-							disabled: keys.busy || !keys.writable,
+							disabled: !keys.revocable,
 							id: 'revoke-key',
 							label: words.revoke,
 							symbol: Option.some('trash')

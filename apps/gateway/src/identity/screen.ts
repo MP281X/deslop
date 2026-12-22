@@ -10,7 +10,7 @@ import {observe} from '@deslop/runtime/client/atom'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, UserId} from '@deslop/runtime/shared/auth'
-import {SignedAccount} from '@deslop/runtime/shared/identity'
+import {SignedAccount, isSameRequest} from '@deslop/runtime/shared/identity'
 
 import type {GatewayScreen, ShellScreen} from '#app'
 import {Admit, GatewayReadFailure, GatewayReads, GatewayRoute, Remove, ReturnTo, isHome, readValue} from '#reads'
@@ -146,7 +146,7 @@ export function answeringAdmin(model: Model) {
 	)
 }
 
-// The act a choice gives an admin, on the request its person has open, while no other write is on its way and the act still fits the person.
+// The act a choice gives an admin, on the request it was drawn for, while no other write is on its way and the act still fits the person.
 export function answerOf(model: Model, answer: Answer) {
 	return Option.all({
 		admin: answeringAdmin(model),
@@ -155,10 +155,13 @@ export function answerOf(model: Model, answer: Answer) {
 			Option.filter(() => !isPending(model.admission)),
 			Option.flatMap(
 				Array.findFirst(
-					person => person.id === answer.id && fits(person, answer.act, shownAnswers(model.answered, model.admission))
+					person =>
+						person.id === answer.id &&
+						fits(person, answer.act, shownAnswers(model.answered, model.admission)) &&
+						(answer.act === 'remove' || isSameRequest(person.requestedAt, answer.requestedAt))
 				)
 			),
-			Option.map(person => AdmissionTarget.make({...answer, requestedAt: person.requestedAt}))
+			Option.map(() => AdmissionTarget.make(answer))
 		)
 	})
 }

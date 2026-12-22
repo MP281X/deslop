@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -18,8 +18,8 @@ import {chosenPerson, homeOf, leaveGone, seatsOf, linkedRequest} from './screen.
 
 import {AiKeyEntry} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
-import {Writes} from '#identity/screen.ts'
-import {peopleRows} from '#people/screen.ts'
+import {Writes, answerOf} from '#identity/screen.ts'
+import {Answer, answerId, peopleRows} from '#people/screen.ts'
 import {canRevoke, listed, replaced, revokedText, settled, shown} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
@@ -179,6 +179,8 @@ it('takes a key or a browser away at the tap, and brings it back in its place at
 	const read = settled({...gone, sessions: AsyncResult.success([phone])})
 	const undone = Option.getOrThrow(undoDelete(read.deletions))
 	assert.deepStrictEqual(ids({...read, deletions: undone.deletions}), [keyId, 'phone', 'mac', 'lena'])
+	// Until the server has it back, it cannot be revoked again.
+	assert.deepStrictEqual(allowed({...read, deletions: undone.deletions}), [keyId, 'lena'])
 	assert.deepStrictEqual(shown(revoked(model, keyId)).keys, [])
 	assert.deepStrictEqual(ids(answered(revoked(model, 'lena'), Option.some('refused'))), ids(model))
 })
@@ -257,4 +259,21 @@ it('opens a link on its own waiting request, and says so once somebody answered 
 	assert.deepStrictEqual(opened('Waiting', LENA), Option.none())
 	assert.deepStrictEqual(opened('Member', LENA), Option.some('lena already has access'))
 	assert.deepStrictEqual(opened('Waiting', UserId.make('github:9')), Option.some('That request was already answered'))
+})
+
+it('answers only the request its button was drawn for', () => {
+	const asked = Struct.assign(personOf(LENA, 'lena', 'Waiting'), {requestedAt: Option.some(hoursAgo(2))})
+	const press = Schema.decodeSync(Answer)(answerId('approve', asked))
+	assert.deepStrictEqual(press, {act: 'approve', id: LENA, requestedAt: asked.requestedAt})
+	function answers(requestedAt: ListedPerson['requestedAt'], answer = press) {
+		const people = AsyncResult.success([ListedPerson.make({...asked, requestedAt})])
+		return Option.isSome(answerOf(modelOf({people}), answer))
+	}
+	assert.isTrue(answers(asked.requestedAt))
+	// They asked again before the press arrived.
+	assert.isFalse(answers(Option.some(now)))
+	// A request kept from before times were recorded has none, nor does its button.
+	const untimed = Schema.decodeSync(Answer)(answerId('deny', {id: LENA, requestedAt: Option.none()}))
+	assert.isTrue(answers(Option.none(), untimed))
+	assert.isFalse(answers(asked.requestedAt, untimed))
 })

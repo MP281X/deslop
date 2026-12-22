@@ -47,7 +47,7 @@ const requestRow = rowsOf((person: PersonRow, look: {readonly held: boolean; rea
 		? []
 		: Array.map(['deny', 'approve'] as const, act => ({
 				disabled: look.held,
-				id: answerId(act, person.id),
+				id: answerId(act, person),
 				label: actionLabel(act),
 				leads: act === 'approve',
 				place: 'button',

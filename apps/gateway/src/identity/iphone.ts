@@ -122,7 +122,7 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 						Control.cases.Command.make({
 							destructive: true,
 							disabled: Option.isSome(screen.answering),
-							id: answerId('remove', person.id),
+							id: answerId('remove', person),
 							label: `${ACTS.remove.label} ${person.name}`,
 							symbol: Option.some(ACTS.remove.symbol)
 						})
