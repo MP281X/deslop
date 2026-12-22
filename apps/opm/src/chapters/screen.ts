@@ -17,6 +17,8 @@ import {denied} from '#offline/screen.ts'
 export const emptyPositions = HashMap.empty<ChapterKey, ProgressPoint>()
 
 export class ReadingState extends Schema.Class<ReadingState, {readonly brand: unique symbol}>('opm/ReadingState')({
+	// The strip ends with a chapter that arrived ahead and was not turned to yet.
+	ahead: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	expired: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
@@ -122,6 +124,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 						reader: Option.some(
 							ReadingState.make(
 								Struct.assign(reader, {
+									ahead: true,
 									strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
 								})
 							)
@@ -320,5 +323,26 @@ export function manifested<Model extends ChaptersModel>(
 		if (denied(result)) return forgetChapters({...model, nextManifest: result})
 		return opened({...model, nextManifest: result})
 	}
-	return model
+	// A chapter that arrived ahead is entered at its place, which can still change elsewhere while it waits. Its art is refreshed on its own.
+	const selection = Option.getOrUndefined(selected(result, key))
+	const reader = Option.getOrUndefined(Option.filter(model.reader, Struct.get('ahead')))
+	const waiting = Option.getOrUndefined(
+		Option.flatMap(Option.fromUndefinedOr(reader), found => Array.last(found.strip))
+	)
+	if (
+		Predicate.isUndefined(selection) ||
+		Predicate.isUndefined(reader) ||
+		Predicate.isUndefined(waiting) ||
+		!Equal.equals(keyOf(waiting), key) ||
+		!Equal.equals(waiting.pages, selection.pages) ||
+		(Equal.equals(waiting.base, selection.base) && Equal.equals(waiting.reading, selection.reading))
+	) {
+		return model
+	}
+	return {
+		...model,
+		reader: Option.some(
+			ReadingState.make(Struct.assign(reader, {strip: [...Array.dropRight(reader.strip, 1), selection]}))
+		)
+	}
 }

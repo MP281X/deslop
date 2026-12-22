@@ -9,46 +9,80 @@ import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, readingOf} from '#chapters/screen.ts'
-import {PlaceState, basedTurn, bookOf, isPending, problemOf, turnPage, turnsOf} from '#chapters/shared.ts'
+import {
+	PlaceState,
+	basedTurn,
+	bookOf,
+	isPending,
+	openedPlace,
+	problemOf,
+	savedPage,
+	turnPage,
+	turnsOf
+} from '#chapters/shared.ts'
 import {libraryRows, sectionOf, sectionRows} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
 
+type Landing = Option.Option<{readonly first: number; readonly page: number}>
+type Strip = {landing: Landing; pages: ReadingPages; turns: ReturnType<typeof turnsOf>}
+
 const cachedStrips = new WeakMap<
 	readonly ReadingChapter[],
-	{pages: ReadingPages; spread: boolean; turns: ReturnType<typeof turnsOf>; wide: ChaptersModel['widePages']}
+	Strip & {spread: boolean; wide: ChaptersModel['widePages']}
 >()
 
-function viewOf(found: {pages: ReadingPages; turns: ReturnType<typeof turnsOf>}, current: number) {
+function viewOf(found: Strip, current: number) {
 	const turn = pipe(
 		found.turns,
 		Array.findFirstIndex(pair => Array.contains(pair, current)),
 		Option.getOrElse(Function.constant(-1))
 	)
-	return {pages: found.pages, turn, turns: found.turns}
+	return {landing: found.landing, pages: found.pages, turn, turns: found.turns}
 }
 
-function stripView(model: ChaptersModel, strip: readonly ReadingChapter[], page: number) {
+function stripView(model: ChaptersModel, reader: ReadingState, page: number) {
+	// Where turning on enters the chapter that arrived ahead: its kept place while it is part read, as opening it does, else its first page. None once it was turned to.
+	const landing: Landing = pipe(
+		Array.last(reader.strip),
+		Option.filter(Function.constant(reader.ahead)),
+		Option.map(next => {
+			const first = pipe(
+				Array.dropRight(reader.strip, 1),
+				Array.map(chapter => chapter.pages.length),
+				Number.sumAll
+			)
+			const place = openedPlace(next, model.places, AsyncResult.value(model.progress))
+			return {first, page: Option.exists(place.reading, kept => !kept.done) ? first + savedPage(place) : first}
+		})
+	)
 	const spread = bookOf(model.readerSize)
-	const cached = cachedStrips.get(strip)
-	if (cached?.spread === spread && cached.wide === model.widePages) return viewOf(cached, page)
+	const cached = cachedStrips.get(reader.strip)
+	if (cached?.spread === spread && cached.wide === model.widePages && Equal.equals(cached.landing, landing)) {
+		return viewOf(cached, page)
+	}
 	const entry = {
+		landing,
 		pages:
 			cached?.pages ??
-			Array.flatMap(strip, chapter =>
+			Array.flatMap(reader.strip, chapter =>
 				Array.map(chapter.pages, (src, at) => ({chapter: keyOf(chapter), count: chapter.pages.length, page: at, src}))
 			),
 		spread,
-		turns: turnsOf(strip, {spread}, model.widePages),
+		// The pages before the landing join the strip once the chapter is turned to, so the page that slides in is the one that stays.
+		turns: Array.filter(turnsOf(reader.strip, {spread}, model.widePages), pages => {
+			const last = Array.lastNonEmpty(pages)
+			return !Option.exists(landing, found => last >= found.first && last < found.page)
+		}),
 		wide: model.widePages
 	}
-	cachedStrips.set(strip, entry)
+	cachedStrips.set(reader.strip, entry)
 	return viewOf(entry, page)
 }
 
 export function chapterView(model: ChaptersModel) {
 	return Option.getOrUndefined(
-		Option.flatMap(model.reader, reader => Option.map(reader.page, page => stripView(model, reader.strip, page)))
+		Option.flatMap(model.reader, reader => Option.map(reader.page, page => stripView(model, reader, page)))
 	)
 }
 
@@ -113,7 +147,15 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	const pages = reading.turns[index]
 	if (Predicate.isUndefined(pages)) return model
 	const progress = AsyncResult.value(model.progress)
-	const turned = Option.getOrUndefined(turnPage(current, {opened: current.opened.number, pages}))
+	const landing = Option.filter(reading.landing, found => Array.lastNonEmpty(pages) >= found.first)
+	const turned = pipe(
+		landing,
+		// A chapter entered at its kept place keeps that very page, also as half of a spread.
+		Option.filter(found => Array.contains(pages, found.page)),
+		Option.match({onNone: Function.constant(pages), onSome: found => Array.of(found.page)}),
+		shown => turnPage(current, {opened: current.opened.number, pages: shown}),
+		Option.getOrUndefined
+	)
 	if (Predicate.isUndefined(turned)) return model
 	// Crossing only finishes a chapter when its final turn was the one actually read.
 	const before = reading.turns[reading.turn]
@@ -148,11 +190,41 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 			)
 		)
 	)
+	// A swipe back right after entering a chapter at its kept place can come before the iPhone's pager holds the pages in front of it, and shows the chapter before. That one stays, and turning on enters the kept place again.
+	const from = Predicate.isUndefined(before) ? undefined : reading.pages[Array.headNonEmpty(before)]
+	const left = pipe(
+		current.strip,
+		Array.findFirstIndex(chapter => Equal.equals(keyOf(chapter), from?.chapter)),
+		Option.filter(
+			() =>
+				model.native &&
+				index < reading.turn &&
+				(from?.page ?? 0) > 0 &&
+				!Equal.equals(reading.pages[turned.index]?.chapter, from?.chapter)
+		)
+	)
 	return opened({
 		...model,
+		// A chapter that leaves the strip again is asked for afresh, as its art or place may have changed since.
+		nextManifest: Option.isSome(left) ? AsyncResult.initial() : model.nextManifest,
 		reader: Option.some(
 			ReadingState.make(
-				Struct.assign(current, {edge: false, inView: turned.next.inView, page: Option.some(turned.index), pending})
+				Struct.assign(current, {
+					ahead: Option.isSome(left) || (current.ahead && Option.isNone(landing)),
+					edge: false,
+					inView: turned.next.inView,
+					page: Option.some(turned.index),
+					pending,
+					// The web's strip is told to stay on the page shown as those before it come in. The iPhone's pager stays by itself, and a swipe on its way goes on.
+					placed:
+						!model.native && Option.exists(landing, found => found.page > found.first)
+							? Number.increment(current.placed)
+							: current.placed,
+					strip: Option.match(left, {
+						onNone: Function.constant(current.strip),
+						onSome: at => Array.take(current.strip, Number.increment(at))
+					})
+				})
 			)
 		)
 	})
@@ -172,9 +244,15 @@ export function replaced<Model extends ChaptersModel>(model: Model): Model {
 // Where the pager rests among the turns: a turn's place, or one past the last for the next chapter's.
 function placeOf(reading: NonNullable<ReturnType<typeof chapterView>>, page: number) {
 	if (page === reading.pages.length) return reading.turns.length
+	// The place that waited for a chapter's first page is where that chapter is entered.
+	const shown = pipe(
+		reading.landing,
+		Option.filter(landing => page >= landing.first),
+		Option.match({onNone: Function.constant(page), onSome: landing => Number.max(page, landing.page)})
+	)
 	return pipe(
 		reading.turns,
-		Array.findFirstIndex(pair => Array.contains(pair, page)),
+		Array.findFirstIndex(pair => Array.contains(pair, shown)),
 		Option.getOrElse(Function.constant(-1))
 	)
 }
@@ -232,7 +310,10 @@ export function settleTurn<Model extends ChaptersModel & {renderer: number}>(
 	if (reader.edge) {
 		if (from !== reading.pages.length) return replaced(model)
 	} else if (!Array.contains(reading.turns[reading.turn] ?? [], from)) {
-		return replaced(model)
+		// A swipe that began on the place waiting for a chapter names its first page, though the chapter was entered further on meanwhile.
+		const origin = reading.pages[from]
+		const shown = reading.pages[reading.turns[reading.turn]?.[0] ?? -1]
+		if (origin?.page !== 0 || !Equal.equals(origin.chapter, shown?.chapter)) return replaced(model)
 	}
 	// A rapid sequence may settle only once. The starting slot and placement are verified above,
 	// so take the final known slot directly, without marking intermediate pages as seen.
