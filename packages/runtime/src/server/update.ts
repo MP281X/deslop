@@ -119,16 +119,23 @@ export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: stri
 })
 
 const serving = Effect.fnUntraced(function* (url: string, name: string, version: AppVersion) {
-	return yield* fetchDecoded(
-		HttpClientRequest.get(url),
-		response =>
-			Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-		'30 seconds'
-	).pipe(
-		Effect.filterOrFail(
+	function ask(address: string) {
+		return Effect.filterOrFail(
+			fetchDecoded(
+				HttpClientRequest.get(address),
+				response =>
+					Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+				'30 seconds'
+			),
 			release => release.name === name && release.version === version,
 			() => AppError.make({exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
-		),
+		)
+	}
+	// Without a domain and with Tailscale offline, the app listens on loopback alone, whatever its host.
+	const here = new URL(url)
+	here.hostname = '127.0.0.1'
+	return yield* ask(url).pipe(
+		Effect.catchTag('HttpClientError', error => (here.href === url ? Effect.fail(error) : ask(here.href))),
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
 			schedule: Schedule.spaced('1 second'),

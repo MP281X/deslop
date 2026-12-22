@@ -52,7 +52,7 @@ it.effect(
 		// Stopped, it still knows its last name; a name that is no host name is no address.
 		yield* Ref.set(printed, Option.some('{"BackendState":"Stopped","Self":{"DNSName":"old.example.ts.net."}}'))
 		yield* TestClock.adjust('10 seconds')
-		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"not a name"}}'))
+		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.123."}}'))
 		yield* TestClock.adjust('10 seconds')
 		assert.strictEqual((yield* Ref.get(events)).length, 1)
 		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.example.ts.net."}}'))

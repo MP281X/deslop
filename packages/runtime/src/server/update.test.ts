@@ -32,11 +32,12 @@ it.effect(
 	})
 )
 
-// A service whose releases 0.1.1 and 0.1.2 are on disk, and whose 0.1.2 never answers; `restarts` counts what the service manager was asked.
+// A service whose releases 0.1.1 and 0.1.2 are on disk, which answers on loopback alone and whose 0.1.2 never answers; `restarts` counts what the service manager was asked.
 const service = Effect.fnUntraced(function* (links: {
 	readonly current: string
 	readonly latest?: string
 	readonly unconfirmed: string
+	readonly url?: string
 }) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -64,7 +65,7 @@ const service = Effect.fnUntraced(function* (links: {
 			return HttpClientResponse.fromWeb(
 				request,
 				HttpServerResponse.toWeb(
-					running === '0.1.2'
+					running === '0.1.2' || !String.startsWith(request.url, 'http://127.0.0.1:')
 						? HttpServerResponse.empty({status: 503})
 						: HttpServerResponse.jsonUnsafe({name: 'app', version: running})
 				)
@@ -94,7 +95,7 @@ const service = Effect.fnUntraced(function* (links: {
 	return {
 		restarts,
 		root,
-		run: updateRelease('app', 'http://127.0.0.1:5101/api/runtime').pipe(
+		run: updateRelease('app', links.url ?? 'http://127.0.0.1:5101/api/runtime').pipe(
 			Effect.provideService(HttpClient.HttpClient, apple),
 			Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 			Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({HOME: home}))
@@ -141,6 +142,15 @@ it.layer(NodeServices.layer)(test => {
 				path.basename(yield* (yield* FileSystem.FileSystem).readLink(path.join(app.root, 'current'))),
 				'0.1.1'
 			)
+		})
+	)
+
+	test.effect(
+		'finds a release that listens on loopback alone while Tailscale is offline, whatever its host',
+		Effect.fnUntraced(function* () {
+			const app = yield* service({current: '0.1.2', unconfirmed: '0.1.2', url: 'http://[::1]:5101/api/runtime'})
+			assert.include(yield* settle(app.run), '0.1.2 did not serve')
+			assert.strictEqual(yield* Ref.get(app.restarts), 1)
 		})
 	)
 })

@@ -70,6 +70,9 @@ const resolved = Effect.fnUntraced(function* (
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	if ((yield* fs.exists(place)) || path.dirname(place) === place) return yield* fs.realPath(place)
+	// A link to nothing yet is still a link: opening it would create what it names.
+	const target = yield* Effect.option(fs.readLink(place))
+	if (Option.isSome(target)) return yield* resolved(path.resolve(path.dirname(place), target.value))
 	return path.join(yield* resolved(path.dirname(place)), path.basename(place))
 })
 

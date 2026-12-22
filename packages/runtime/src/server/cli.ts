@@ -78,14 +78,7 @@ const domainOrigins = Effect.fnUntraced(function* (domain: string) {
 export type TailnetName = typeof TailnetName.Type
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
 export const TailnetName = Schema.fromJsonString(
-	Schema.Struct({
-		BackendState: Schema.Literal('Running'),
-		Self: Schema.Struct({
-			DNSName: Schema.String.check(
-				Schema.isPattern(/^[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+\.?$/iu)
-			)
-		})
-	})
+	Schema.Struct({BackendState: Schema.Literal('Running'), Self: Schema.Struct({DNSName: Schema.NonEmptyString})})
 )
 
 // Without a domain, Tailscale Serve publishes the app on this machine's tailnet name at the same port, as worker Deploys and previews do.
@@ -93,10 +86,10 @@ const tailnetOrigins = Effect.fnUntraced(function* (port: string) {
 	const status = yield* Schema.decodeEffect(TailnetName)(
 		yield* executeProcess('tailscale', ['status', '--json'], {timeout: '5 seconds'})
 	)
-	return Origins.of({
-		app: new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`),
-		domain: Option.none()
-	})
+	const app = yield* Effect.fromOption(
+		Option.liftThrowable(() => new URL(`https://${String.replace(status.Self.DNSName, /\.$/u, '')}:${port}`))()
+	)
+	return Origins.of({app, domain: Option.none()})
 })
 
 // Serves on this machine's tailnet name. While Tailscale cannot name it, the app listens on loopback alone, whatever HOST says, so nobody but this machine reaches it; once named, it starts over under that name, because its layers read their address once.
