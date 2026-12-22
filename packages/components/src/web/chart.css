@@ -139,6 +139,19 @@
 	touch-action: pan-y;
 }
 
+.ui-bars-scrub::-webkit-slider-thumb {
+	appearance: none;
+	width: calc(100% / var(--slots));
+	height: 100%;
+}
+
+.ui-bars-scrub::-moz-range-thumb {
+	box-sizing: border-box;
+	width: calc(100% / var(--slots));
+	height: 100%;
+	border: 0;
+}
+
 .ui-bars-picked {
 	position: absolute;
 	inset-block: 0;

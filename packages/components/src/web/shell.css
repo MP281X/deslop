@@ -808,11 +808,20 @@
 	flex: 0 0 auto;
 }
 
-.ui-shell[data-bar] > .ui-bar .ui-tag-rail {
+.ui-bar-filters {
+	display: flex;
 	flex: 0 1 auto;
-	gap: 4px;
 	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	overscroll-behavior-x: contain;
+}
+
+.ui-bar-filters > .ui-tag-rail {
+	flex: none;
+	gap: 4px;
 	padding: 0;
+	overflow: visible;
 }
 
 /* In the bar a filter is quiet, the one shown filled like a range beside it. */
@@ -876,8 +885,8 @@
 		inset: calc(env(safe-area-inset-top) + var(--bar)) 8px auto auto;
 	}
 	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
-	.ui-shell[data-bar][data-open] > .ui-bar .ui-tag-rail,
-	.ui-shell[data-bar]:is([data-open], :has(> .ui-bar .ui-tag-rail):has(> .ui-bar .ui-segmented))
+	.ui-shell[data-bar][data-open] > .ui-bar .ui-bar-filters,
+	.ui-shell[data-bar]:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
 		.ui-home
 		> span:last-child {
 		display: none;
@@ -886,10 +895,10 @@
 	.ui-shell[data-bar] > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell[data-bar]:not([data-open]):has(> .ui-bar .ui-tag-rail) > .ui-bar {
+	.ui-shell[data-bar]:not([data-open]):has(> .ui-bar .ui-bar-filters) > .ui-bar {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell[data-bar] > .ui-bar .ui-segmented {
+	.ui-shell[data-bar] > .ui-bar > .ui-bar-end > .ui-segmented {
 		flex: 0 1 auto;
 		min-width: 0;
 		overflow-x: auto;

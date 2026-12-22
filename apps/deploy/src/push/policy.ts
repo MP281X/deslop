@@ -15,6 +15,7 @@ import {
 
 import {capacityFigure, figureText, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
+import {scopeLogsPath} from '@deslop/runtime/shared/activity'
 
 import type {AppId, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {itemOwner, workloadName} from '#inventory/shared.ts'
@@ -197,7 +198,7 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				// Scope's iPhone app, at the app's logs.
-				link: Option.map(crash.source, source => `scope:///?source=${encodeURIComponent(source)}&view=logs`),
+				link: Option.map(crash.source, source => `scope://${scopeLogsPath(source)}`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps crashing`

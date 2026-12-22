@@ -9,6 +9,9 @@ import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 import {reportDetailPane} from '#src/shared/panes.ts'
 
+// What scrolls in a page's two columns, from its shell.
+const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
+
 // A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail, a strip of readouts such as a machine's hosts or an app's heat, or a hero card such as a headline figure.
 export type BoneSlot = typeof BoneSlot.Type
 export const BoneSlot = Schema.Literals(['hero', 'rail', 'strip'])
@@ -290,6 +293,65 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			node.removeEventListener('scroll', scrolled, {capture: true})
 			node.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', focusOut)
+		}
+	})
+)
+
+// A one-bar page scrolls as two columns, or folded as one: the page, then the list under it. On its bar, a fold, an unfold and Back each find the place last looked at in the other shape: how far into the list, or down the page.
+export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unknown) =>
+	watch<never>(() => {
+		if (!(node instanceof HTMLElement) || Predicate.isNull(node.parentElement)) {
+			throw new TypeError('The page needs its bar on it')
+		}
+		const bar = node
+		const shell = node.parentElement
+		function scrollsAsOne() {
+			return shell.hasAttribute('data-bar') && getComputedStyle(shell).overflowY === 'auto'
+		}
+		const place = {inList: 0, inPage: 0, list: false, one: scrollsAsOne()}
+		// Where the list starts in the one scroll, under the bar.
+		function listStart() {
+			const list = shell.querySelector(LIST_SCROLL)
+			if (Predicate.isNull(list)) return 0
+			return shell.scrollTop + list.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+		}
+		function scrolled(event: Event) {
+			// What a change of shape itself scrolls says nothing, nor does an opened item's own scroll.
+			if (!(event.target instanceof HTMLElement) || place.one !== scrollsAsOne()) return
+			if (place.one && event.target === shell) {
+				place.list = shell.scrollTop > listStart()
+				if (place.list) place.inList = shell.scrollTop - listStart()
+				else place.inPage = shell.scrollTop
+			} else if (!place.one && event.target.matches(`[data-pane="list"] > *`)) {
+				place.list = true
+				place.inList = event.target.scrollTop
+			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
+				place.list = false
+				place.inPage = event.target.scrollTop
+			}
+		}
+		function settle() {
+			if (place.one === scrollsAsOne()) return
+			place.one = !place.one
+			if (place.one) {
+				shell.scrollTop = place.list ? listStart() + place.inList : place.inPage
+				return
+			}
+			shell.querySelector(LIST_SCROLL)?.scrollTo({top: place.inList})
+			if (!shell.hasAttribute('data-open')) {
+				shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')?.scrollTo({top: place.inPage})
+			}
+		}
+		const resized = new ResizeObserver(settle)
+		resized.observe(shell)
+		// Opening an item and Back change the shape without a resize.
+		const opened = new MutationObserver(settle)
+		opened.observe(shell, {attributeFilter: ['data-open']})
+		shell.addEventListener('scroll', scrolled, {capture: true, passive: true})
+		return () => {
+			resized.disconnect()
+			opened.disconnect()
+			shell.removeEventListener('scroll', scrolled, {capture: true})
 		}
 	})
 )

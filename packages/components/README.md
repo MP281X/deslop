@@ -11,6 +11,6 @@ Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@
 - **One page.** `Shell` with `bar` puts one bar over list and item: the list's `filters` after the app's name, the item's and the list's `controls` before the account; `listAtEnd` stands the list on the right. `Columns` (`web/detail`) gives an item a side column where there is room.
 - **Answer first.** `web/answer` leads an item or an MCP view with the one thing to know, then a line per part (`AnswerRows`) or covers (`AnswerTiles`); an MCP view draws nothing around them.
 - **Charts.** `Plot` draws lines on one scale, such as an app's before its machine's, `Bars` one bar per slot. `hover` says what a slot reads under the pointer; its key is the chart's own. A `Spark` of bars takes `marked`: those slots in its tone, the others quiet, as `var(--quiet)` draws a `Bars`' own; `RowUnder` stands it on a row's second line. With a `moment` and `watch` too, a click or an arrow key picks a slot, which `picked` marks and a screen reader hears.
-- **Links between apps.** `appHref` (`web/links`) is another app's address, on its subdomain or its port.
+- **Links between apps.** `appHref` (`web/links`) is another app's address, on its subdomain or its port. `scopePath` (`@deslop/runtime/shared/activity`) is the one place that knows Scope's own address.
 
 Preview all primitives in light and dark with `vp run --filter @deslop/components gallery`, or in a consuming app.

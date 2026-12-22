@@ -104,19 +104,23 @@ function chartSlider<M>(
 	moment: NonNullable<BarsOptions['moment']>
 ) {
 	const held = options.held === true
-	return h.input
-		.key('scrub')
-		.class('ui-bars-scrub')
-		.attrs({
-			'aria-disabled': held ? 'true' : undefined,
-			'aria-label': options.label,
-			'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
-			max: String.String(Number.decrement(options.slots)),
-			min: '0',
-			step: '1',
-			type: 'range'
-		})
-		.value(String.String(moment.index))
+	return (
+		h.input
+			.key('scrub')
+			.class('ui-bars-scrub')
+			.attrs({
+				'aria-disabled': held ? 'true' : undefined,
+				'aria-label': options.label,
+				'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
+				max: String.String(Number.decrement(options.slots)),
+				min: '0',
+				step: '1',
+				type: 'range'
+			})
+			// Its thumb is a slot wide, so a press lands on the slot under it.
+			.style({'--slots': String.String(options.slots)})
+			.value(String.String(moment.index))
+	)
 }
 
 function half<M>(

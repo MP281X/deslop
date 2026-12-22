@@ -10,7 +10,7 @@ import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import {DetailDrawn, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
+import {DetailDrawn, KeepPage, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
 import type {BonesOptions} from './place.ts'
 import {MOD_KEY, keyLabel} from './platform.ts'
 import {Avatar} from './status.ts'
@@ -315,6 +315,7 @@ function appBar<M>(
 	return h.header
 		.key('bar')
 		.class('ui-bar')
+		.onMount(KeepPage({}))
 		.children(
 			h.div.class('ui-bar-start').children(
 				Option.getOrUndefined(Option.map(options.back, back => backLink(h, back))),
@@ -337,7 +338,9 @@ function appBar<M>(
 							.class('ui-home')
 							.attrs({'aria-current': homeCurrent})
 							.children(mark, h.span.children(options.name)),
-				options.filters
+				Predicate.isNotUndefined(options.filters) &&
+					options.filters !== false &&
+					h.div.class('ui-bar-filters').children(options.filters)
 			),
 			h.nav
 				.key('tabs')

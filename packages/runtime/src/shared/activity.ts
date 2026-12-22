@@ -64,3 +64,18 @@ export const ActivityWatch = Rpc.make('activity.watch', {
 	stream: true,
 	success: ActivityOverview
 })
+
+export type ScopePathOptions = {
+	// Only what failed.
+	readonly failures?: boolean | undefined
+	readonly range: string
+}
+
+// Scope's address for one app over a range, and for its logs. Every app that links to Scope builds it here, for its page through `appHref` or for its iPhone app after `scope://`.
+export function scopePath(app: string, options: ScopePathOptions) {
+	return `/?app=${encodeURIComponent(app)}${options.failures === true ? '&failures=1' : ''}&range=${options.range}`
+}
+
+export function scopeLogsPath(app: string) {
+	return `/?source=${encodeURIComponent(app)}&view=logs`
+}
