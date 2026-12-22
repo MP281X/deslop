@@ -316,8 +316,8 @@ struct RowListView: ExpoSwiftUI.View {
       if block.section.bare != true { drawing(block) }
       if let tiles = block.section.tiles {
         ForEach(TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)) { line in
-          TileLineView(line: line, shape: tiles.shape, inks: props.inks, send: send).equatable().bareRow()
-            .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 10, trailing: 0))
+          TileLineView(line: line, shape: tiles.shape, inks: props.inks, send: send).equatable()
+            .padding(.bottom, 10).bareRow()
         }
       } else {
         ForEach(block.rows) { row in
@@ -761,7 +761,7 @@ private struct TileView: View {
             .clipShape(.rect(cornerRadius: 14))
             .opacity(content.dimmed == true ? 0.55 : 1)
         }
-        .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+        .contentShape([.interaction, .accessibility, .contextMenuPreview], .rect(cornerRadius: 14))
       }
       .buttonStyle(.plain)
       .disabled(content.still == true)
@@ -774,7 +774,7 @@ private struct TileView: View {
   private func picture(_ content: RowContent, _ size: CGSize) -> some View {
     ZStack {
       Color(uiColor: .tertiarySystemFill)
-      if let mark = content.mark { TilePicture(mark: mark, title: content.title) } else { Text(content.title).padding(8) }
+      if let mark = content.mark { TilePicture(mark: mark, title: content.title, read: content.progress != nil) } else { Text(content.title).padding(8) }
     }
     .frame(width: size.width, height: size.height)
   }
@@ -783,6 +783,8 @@ private struct TileView: View {
 private struct TilePicture: View {
   let mark: ItemMark
   let title: String
+  // How far it was read lies along its foot.
+  let read: Bool
 
   var body: some View {
     Group {
@@ -793,7 +795,8 @@ private struct TilePicture: View {
 
   // The chapter's name stands in its picture's place until it is there.
   private var words: some View {
-    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(8)
+    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).multilineTextAlignment(.center)
+      .padding(8).padding(.bottom, read ? 16 : 0)
       .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
   }
 }

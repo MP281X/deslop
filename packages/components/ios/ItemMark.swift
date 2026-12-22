@@ -196,7 +196,10 @@ struct MarkPicture<Rest: View>: View {
     Color.clear
       .overlay {
         if let known {
+          // A picture that fills reaches past its frame; only its frame takes a tap or is read out.
           Image(uiImage: known).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         } else {
           rest
         }
