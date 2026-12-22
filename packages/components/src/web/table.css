@@ -24,9 +24,11 @@
 
 .ui-list > .ui-group {
 	position: sticky;
-	top: 0;
+	/* A pixel under the scroller's edge, filled by its own colour: flush with it, the list takes the heading that stands there for the place it was scrolled to, and jumps back to the group's start. */
+	top: 1px;
 	z-index: 1;
 	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
+	box-shadow: 0 -1px color-mix(in srgb, var(--ink) 3%, var(--panel));
 }
 
 .ui-table:has(> [data-head]) > .ui-list > .ui-group {
