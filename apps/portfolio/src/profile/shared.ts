@@ -1,7 +1,6 @@
 import {Array, Predicate, Schema, pipe} from 'effect'
 
 import {SymbolName} from '@deslop/components/model'
-import {sections} from '@deslop/components/sections'
 
 const CV_PATH = '/cv'
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
@@ -149,9 +148,6 @@ export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
 
 // One way to reach the person: what it is called, where it goes and its mark.
 export type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
-
-// Portfolio's one section on the iPhone, declared once.
-export const SECTIONS = sections([{id: 'cv', label: 'CV', symbol: 'doc.text'}] as const)
 
 export const ProfileScreen = {
 	contacts: CONTACTS,

@@ -5,6 +5,9 @@ import {Number, Equal, Schema} from 'effect'
 import {Component, UiSchema} from 'effect/ui'
 import {Dimensions as Window} from 'react-native'
 
+// Whether two parts stand side by side.
+export type ColumnLayout = {readonly beside: boolean}
+
 class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('components/Layout')({
 	beside: Schema.Boolean,
 	rail: Schema.Boolean
@@ -18,7 +21,7 @@ class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('comp
 export type BesideMessage = typeof BesideMessage.Type
 export const BesideMessage = UiSchema.TaggedEnum({Arranged: {layout: Layout}})
 
-// The same size change drives the native split and toolbar placement.
+// The same size change drives what stands beside the page.
 export const Beside = Component.define({
 	message: BesideMessage,
 	model: Layout,

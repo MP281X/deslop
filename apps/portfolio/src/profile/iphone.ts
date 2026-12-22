@@ -9,17 +9,15 @@ import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
 import {anchoredPage} from '@deslop/components/native/page'
 import type {Leaf} from '@deslop/components/native/pane'
 import {MONO_LINE, chipFlow, turningChevron} from '@deslop/components/native/pane'
-import {sectionsOf, splitPane} from '@deslop/components/native/split'
-import type {ColumnOptions} from '@deslop/components/native/split'
+import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
-import {READY} from '@deslop/components/panes'
 import {iphonePalettes} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
 
 import type {PortfolioScreen} from '#app'
 
-import {ProfileScreen, SECTION_TITLES, SECTIONS} from './shared.ts'
+import {ProfileScreen, SECTION_TITLES} from './shared.ts'
 import type {ReachMark} from './shared.ts'
 
 // Portfolio's own accent, the web's primary in each appearance: it marks the current job alone.
@@ -178,12 +176,37 @@ function lookingRow(screen: PortfolioScreen) {
 		)
 }
 
-// Portfolio's one screen, the same page folded and open: who is looking, then the CV read straight down, Print in the bar. The line under the name says how current it is and how many look now. Every job's lines stand in view on a timeline, the current one marked in the accent.
+// The name over the page, as large as every app's first words, and under it how current the page is and how many look now, whose line keeps its room while there is nothing to say.
+function nameLines(screen: PortfolioScreen) {
+	return system
+		.Column<never>()
+		.prop('alignment', 'leading')
+		.prop('spacing', 2)
+		.prop('modifiers', [FILL, GUTTER, Modifier.cases.padding.make({bottom: Option.some(12)})])
+		.children(
+			text(ProfileScreen.name, [
+				Modifier.cases.font.make({textStyle: Option.some('largeTitle'), weight: Option.some('bold')}),
+				Modifier.cases.accessibilityAddTraits.make({traits: ['isHeader']})
+			]),
+			text(String.isEmpty(screen.looking.line) ? ' ' : screen.looking.line, [
+				SUBHEADLINE,
+				SECONDARY,
+				Modifier.cases.lineLimit.make({limit: 1})
+			])
+		)
+}
+
+// Portfolio's one screen, the same page folded and open: the name, who is looking, then the CV read straight down, with the account and Print in the Duo's sidebar. Every job's lines stand in view on a timeline, the current one marked in the accent.
 export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 	return NativeTheme(h, theme => {
 		const palette = iphonePalettes[theme.scheme]
 		const lines: readonly Leaf<never>[] = [
-			lookingRow(screen),
+			system
+				.Column<never>()
+				.prop('alignment', 'leading')
+				.prop('spacing', 0)
+				.prop('modifiers', [FILL])
+				.children(nameLines(screen), lookingRow(screen)),
 			system
 				.Column<never>()
 				.prop('alignment', 'leading')
@@ -332,29 +355,16 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 					)
 			)
 		]
-		const page = {
-			content: () =>
-				// One continuous part keeps each line anchored across folds without reserving room to bring the last heading to the top.
-				anchoredPage<never>(h, system, {
-					key: 'cv',
-					moved: screen.moved,
-					parts: [{id: 'cv', lines}],
-					place: `cv:${screen.place}`
-				}),
-			read: READY,
-			subtitle: screen.looking.line,
-			// Who is looking lands after the page shows, so its line is held from the first frame.
-			subtitled: true,
-			title: ProfileScreen.name,
-			toolbar: screen.toolbar
-		} satisfies ColumnOptions<never>
 		return h.view.style(frame(theme)).children(
-			splitPane<never>(h, system, {
+			sidebarPage<never>(h, system, {
+				accent: palette.ink,
 				account: screen.accountSignOut,
-				// Nothing opens beside the page: it fills the window in both poses.
-				detail: {content: () => system.Spacer<never>(), read: READY, title: ProfileScreen.name},
-				list: page,
-				presentation:
+				controls: screen.toolbar,
+				// One page has nothing to move between.
+				items: [],
+				main: () =>
+					anchoredPage<never>(h, system, {key: 'cv', lines, moved: screen.moved, place: `cv:${screen.place}`}),
+				over:
 					overlay(h, system, {
 						sheet: Option.getOrUndefined(
 							Option.map(screen.openProblem, problem =>
@@ -367,15 +377,7 @@ export function Directory(h: PhoneHost, screen: PortfolioScreen) {
 							)
 						)
 					}) ?? accountAlert<never>(system, screen.accountSignOut),
-				// The profile ships inside the app, so nothing it reads can fail and ask to be tried again; who is looking reads again from its own row.
-				retry: screen.retryOpen,
-				// Portfolio's one section draws no tab bar or menu; who is looking stays in the row at the top of the page.
-				sections: sectionsOf(SECTIONS, {
-					choose: screen.toolbar.choose,
-					line: () => ({figure: Option.none(), summary: screen.looking.summary}),
-					selected: 'cv'
-				}),
-				single: true,
+				theme,
 				// A link the system refused plays the error haptic as its alert opens.
 				writes: {count: screen.failures, feedback: 'error'}
 			})

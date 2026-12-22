@@ -37,7 +37,7 @@ function namesOf(people: readonly Looker[]) {
 		: listOf(names)
 }
 
-// The figures the header and the section Menu read: how many look now, and how many of them have the CV open.
+// The figures the line under the name reads: how many look now, and how many of them have the CV open.
 function factsOf(people: readonly Looker[]) {
 	if (Array.isReadonlyArrayEmpty(people)) return [NOBODY]
 	const onCv = Array.countBy(people, Struct.get('onCv'))
@@ -47,7 +47,7 @@ function factsOf(people: readonly Looker[]) {
 	]
 }
 
-// What the owner's iPhone says of who is looking, and what a tap on its row does (opens the names, signs in, reads again, or nothing): the line under the title, the Menu's summary, and the row at the top of the page, which never leaves its place; only its words change.
+// What the owner's iPhone says of who is looking, and what a tap on its row does (opens the names, signs in, reads again, or nothing): the line under the name, and the row at the top of the page, which never leaves its place; only its words change.
 export function lookingOf(read: LookingRead, updated: Option.Option<DateTime.Utc>) {
 	const people = Option.match(AsyncResult.value(read), {
 		onNone: () => Array.empty<Looker>(),
@@ -61,12 +61,7 @@ export function lookingOf(read: LookingRead, updated: Option.Option<DateTime.Utc
 			freshnessOf({live: AsyncResult.isSuccess(read), updated, waiting: AsyncResult.isInitial(read)}),
 			facts
 		),
-		people: Array.map(people, person => ({id: person.id, name: person.name, where: whereOf(person)})),
-		summary: pipe(
-			facts,
-			Array.join(' · '),
-			Option.liftPredicate(() => known)
-		)
+		people: Array.map(people, person => ({id: person.id, name: person.name, where: whereOf(person)}))
 	}
 	if (AsyncResult.isFailure(read) && !known) {
 		if (needsSignInCause(read.cause)) {

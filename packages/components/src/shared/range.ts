@@ -7,7 +7,7 @@ import type {SymbolName, ToolbarOptions} from './model.ts'
 export type Range = typeof Range.Type
 export const Range = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
 
-// A page's one range menu, in its header on the web and under its title on the iPhone: the spans it offers, the one shown, and how a pick reaches the screen by the span's id, such as `7d`.
+// A page's one range menu, in its header on the web and in the sidebar on the iPhone: the spans it offers, the one shown, and how a pick reaches the screen by the span's id, such as `7d`.
 export type RangeOptions = {
 	readonly choose: ToolbarOptions['choose']
 	readonly ranges: Array.NonEmptyReadonlyArray<Range>
@@ -51,9 +51,4 @@ export function rangePick(options: RangeOptions): PickOptions {
 		selected: options.selected,
 		symbol: 'calendar'
 	}
-}
-
-// The menu both platforms draw for a range.
-export function rangeMenu(options: RangeOptions) {
-	return pickMenu(rangePick(options))
 }

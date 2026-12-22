@@ -14,7 +14,7 @@ import type {ItemsScreen} from '#app'
 
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
 
-// The app's one section: the iPhone's section Menu, and the mark of an empty list on both platforms.
+// What the app lists: the mark of an item on the iPhone, and of an empty list on both platforms.
 export const SECTIONS = sections([{id: 'items', label: 'Items', symbol: 'doc.text'}] as const)
 
 export type ItemsRead = typeof ItemsRead.Type
@@ -84,9 +84,6 @@ export function paneRead(screen: {readonly listProblem: ListProblem; readonly lo
 		})
 	)
 }
-
-// The key of the line a failed refresh puts above the list, beside Retry. No item has its id.
-export const STALE = 'stale'
 
 export function staleLine(screen: {readonly listProblem: ListProblem}) {
 	return pipe(
