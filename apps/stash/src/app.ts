@@ -132,7 +132,7 @@ function deleteNote($: Step, id: NoteId, now: DateTime.Utc) {
 					// A read again of it answers nothing any more.
 					waiting: Array.filter($.model.waiting, found => found.id !== id)
 				}
-				const send = Command.map(Delete.make({id, undo: Option.none()}), failure =>
+				const send = Command.map(Delete.make({id, undo: false}), failure =>
 					Message.Deleted({attempt: gone.attempt, failure})
 				)
 				return Option.match(gone.opens, {
@@ -575,7 +575,7 @@ const Screen = Component.define({
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
 					}).run(
-						Command.map(Delete.make({id: undone.row.id, undo: Option.some(undone.progress)}), failure =>
+						Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
 							Message.Restored({attempt: undone.attempt, failure})
 						)
 					)

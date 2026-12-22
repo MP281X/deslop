@@ -190,6 +190,14 @@ it('leaves an unsure delete to the list once a later one takes its offer, and of
 	)
 })
 
+it('ignores Delete on a row until its Undo landed', () => {
+	const undone = Option.getOrThrow(undoDelete(deleted(none, 'a', {}).deletions)).deletions
+	const again = {id: 'a', open: Option.none(), rows: LISTED}
+	assert.deepStrictEqual(deleteRow(undone, again), Option.none())
+	const back = undoAnswered(undone, {attempt: 1, failure: Option.none(), listed: LISTED}).deletions
+	assert.isTrue(Option.isSome(deleteRow(back, again)))
+})
+
 it('expires only the delete whose offer ran out', () => {
 	const left = deleted(none, 'b', {})
 

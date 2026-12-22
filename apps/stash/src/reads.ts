@@ -24,13 +24,13 @@ import {
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
 
-import {DeleteFailure, DeleteProgress} from '@deslop/components/undo'
+import {DeleteFailure} from '@deslop/components/undo'
 import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {workspaceNavigation} from '@deslop/runtime/client/workspace'
-import {deletionOrder} from '@deslop/runtime/shared/deletion-order'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
@@ -400,33 +400,24 @@ export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: un
 	text: Schema.String
 }) {}
 
-// Deletes a note, or, told how far its delete is, brings it back while the server still keeps it; answers with what went wrong, if anything.
+// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything. An Undo waits for its note's delete to end: sent together, the server may run it first, such as while it asks who the caller is.
 export class Delete extends Command.Service<Delete>()('Stash/Delete', {
-	args: {id: NoteId, undo: Schema.Option(DeleteProgress)},
+	args: {id: NoteId, undo: Schema.Boolean},
 	success: Schema.Option(WriteFailure)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* StashReads
-			const order = yield* deletionOrder
-			return (request: {readonly id: NoteId; readonly undo: Option.Option<DeleteProgress>}) =>
+			const inTurn = yield* keyedLock<NoteId>()
+			return (request: {readonly id: NoteId; readonly undo: boolean}) =>
 				pipe(
-					request.undo,
-					Option.match({
-						onNone: () => order.remove(request.id, confirmed(reads.remove(request.id))),
-						onSome: progress =>
-							order.restore(
-								request.id,
-								progress,
-								pipe(
-									reads.restore(request.id),
-									Effect.filterOrFail(Function.identity<boolean>, () =>
-										NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
-									),
-									confirmed
-								)
+					request.undo
+						? Effect.filterOrFail(reads.restore(request.id), Function.identity<boolean>, () =>
+								NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
 							)
-					}),
+						: reads.remove(request.id),
+					confirmed,
+					sent => inTurn(request.id, sent),
 					Effect.matchCause({
 						onFailure: cause =>
 							Option.some(
