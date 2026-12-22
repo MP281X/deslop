@@ -11,6 +11,7 @@ import {
 	HashSet,
 	MutableRef,
 	Option,
+	Schema,
 	Semaphore,
 	pipe
 } from 'effect'
@@ -19,11 +20,14 @@ import {AsyncResult} from 'effect/reactivity'
 import type {Atom, AtomRegistry} from 'effect/reactivity'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {WriteError} from '@deslop/runtime/client/protocol'
 
 import {ReadingIntent, ReadingWrite, ReadingSave} from '#chapters/contract.ts'
-import type {ChapterKey, ProgressVersion} from '#chapters/contract.ts'
-import {Place, PlaceState, pendingPlaces, settlePlace} from '#chapters/shared.ts'
+import type {ChapterKey, Position, ProgressVersion} from '#chapters/contract.ts'
+import {Place, PlaceState, Unsent, pendingPlaces, settlePlace} from '#chapters/shared.ts'
 import type {PlannedSave, Places, Progress} from '#chapters/shared.ts'
+import {isSettled, rebased} from '#progress/shared.ts'
+import type {UnsentPlaces} from '#progress/shared.ts'
 
 // The versions each chapter was opened at and last saved over, for the reader's current sign-in.
 type Chain = {
@@ -146,6 +150,87 @@ export function progressWrites<E extends {readonly message: string}, P>(
 				}),
 				{concurrency: 1, discard: true}
 			)
+		)
+	})
+}
+
+// How a kept place stands after one send: again when the server's answer leaves something to send at once, later when it gave none.
+export type SendStep = typeof SendStep.Type
+export const SendStep = Schema.Literals(['again', 'done', 'later'])
+
+// Sends the places an iPhone kept, one at a time. A round answers whether it is done: whatever the server neither took nor refused stays kept and is tried again.
+export function unsentWrites<E>(
+	registry: AtomRegistry.AtomRegistry,
+	access: {active: (generation: number) => boolean; recheck: () => void},
+	unsentAtom: Atom.Writable<UnsentPlaces, UnsentPlaces>,
+	write: (save: ReadingSave, active: () => boolean) => Effect.Effect<ReadingWrite, E>
+) {
+	// What the live progress said first already moved the place on, or left it for a page turned since; a later answer says nothing about that one.
+	function change(key: ChapterKey, over: ProgressVersion, next: (place: Unsent) => Option.Option<Unsent>) {
+		registry.set(
+			unsentAtom,
+			HashMap.modifyAt(
+				registry.get(unsentAtom),
+				key,
+				Option.flatMap(kept => (Equal.equals(kept.base, over) ? next(kept) : Option.some(kept)))
+			)
+		)
+	}
+	const send = Effect.fnUntraced(function* (generation: number, key: ChapterKey) {
+		const place = Option.getOrUndefined(HashMap.get(registry.get(unsentAtom), key))
+		if (Predicate.isUndefined(place) || isSettled(place) || !access.active(generation)) return 'done' as const
+		const position: Position = place.position
+		// Marked before it leaves: the app can close, or the connection drop, with the server already standing there.
+		change(key, place.base, kept =>
+			Option.some(Unsent.make(Struct.assign(kept, {sent: Array.dedupe([...kept.sent, position])})))
+		)
+		const result = yield* Effect.exit(
+			write(
+				ReadingSave.make({
+					base: place.base,
+					intent: ReadingIntent.cases.Resume.make({chapter: key, done: position.done, page: position.page})
+				}),
+				() => access.active(generation)
+			)
+		)
+		// Another sign-in by now has places of its own, which this answer says nothing about.
+		if (!access.active(generation)) return 'done' as const
+		if (Exit.isFailure(result)) {
+			if (isDeniedCause(result.cause)) {
+				registry.set(unsentAtom, HashMap.empty())
+				access.recheck()
+				return 'done' as const
+			}
+			// The request never left, so the server cannot stand at this place.
+			if (
+				Option.exists(
+					Cause.findErrorOption(result.cause),
+					error => Schema.is(WriteError)(error) && error.outcome === 'unchanged'
+				)
+			) {
+				change(key, place.base, kept => Option.some(Unsent.make(Struct.assign(kept, {sent: place.sent}))))
+			}
+			return 'later' as const
+		}
+		const answer = result.value
+		change(key, place.base, kept =>
+			ReadingWrite.match(answer, {
+				Saved: saved =>
+					Option.some(Unsent.make(Struct.assign(kept, {base: saved.base, seen: Option.some(position), sent: []}))),
+				Stale: server => rebased(kept, server)
+			})
+		)
+		return 'again' as const
+	})
+	return Effect.fnUntraced(function* (generation: number) {
+		// One chapter the server cannot take now does not hold back the others.
+		return Array.every(
+			yield* Effect.forEach(
+				HashMap.keys(registry.get(unsentAtom)),
+				key => Effect.repeat(send(generation, key), {until: (step: SendStep) => step !== 'again'}),
+				{concurrency: 1}
+			),
+			step => step === 'done'
 		)
 	})
 }

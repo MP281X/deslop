@@ -2,8 +2,6 @@ import {Function, Option, Predicate} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {failureAlert} from '@deslop/components/components'
-import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -33,13 +31,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			// The page's size is the screen's, so a fold or a rotation keeps the place.
 			const view = Predicate.isUndefined(page) ? h.view : screen.readerLayout(h.view, 'layout')
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
-			const presentation =
-				// A turn whose place could not be saved is the system's alert, once per failed write.
-				overlay(h, system, {
-					sheet: Option.getOrUndefined(
-						Option.map(screen.saveAlert, issue => failureAlert({...issue, dismiss: screen.saveSeen}))
-					)
-				}) ?? accountAlert<never>(system, screen.accountSignOut)
+			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
+			const presentation = accountAlert<never>(system, screen.accountSignOut)
 			const pane = splitPane<never>(h, system, {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,

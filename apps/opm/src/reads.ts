@@ -1,5 +1,9 @@
 import {
+	Array,
 	Struct,
+	Tuple,
+	Queue,
+	Schedule,
 	Cause,
 	Context,
 	Effect,
@@ -11,7 +15,8 @@ import {
 	Predicate,
 	Redacted,
 	Schema,
-	Stream
+	Stream,
+	pipe
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
@@ -28,7 +33,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {RpcContracts} from '#contracts'
 
 import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, ProgressVersion, keyOf} from '#chapters/contract.ts'
-import type {ChapterKey} from '#chapters/contract.ts'
+import type {ChapterKey, ReadingSave} from '#chapters/contract.ts'
 import {
 	Catalogue,
 	PlannedSave,
@@ -40,7 +45,9 @@ import {
 } from '#chapters/shared.ts'
 import type {Places} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
-import {progressWrites} from '#progress/screen.ts'
+import {progressWrites, unsentWrites} from '#progress/screen.ts'
+import {isSettled, manifestWithUnsent, reconciled, recorded, stillUnsent, withUnsent} from '#progress/shared.ts'
+import type {UnsentPlaces} from '#progress/shared.ts'
 import type {ChapterBundle} from '#push/contract.ts'
 
 export type ReadError = typeof ReadError.Type
@@ -62,6 +69,7 @@ const NO_PROGRESS = Progress.make({epoch: '', positions: HashMap.empty(), versio
 
 const makeReads = Effect.fnUntraced(function* () {
 	const snapshot = yield* chapterSnapshot
+	const owner = yield* AtomRegistry.AtomRegistry
 
 	class Client extends AtomRpc.Service<Client>()('Opm/Rpc', {
 		group: RpcContracts.middleware(RpcStream),
@@ -77,12 +85,25 @@ const makeReads = Effect.fnUntraced(function* () {
 			(ctx, next) => ctx.setSelf(next)
 		)
 	)
+	// What an iPhone read that the server has not taken, from the copy reopened at launch on, for as long as the sign-in lasts.
+	const unsentAtom = Atom.keepAlive(
+		Atom.writable<UnsentPlaces, UnsentPlaces>(
+			get => {
+				get(snapshot.shell.credentials)
+				return HashMap.fromIterable(Array.map(snapshot.held().unsent, place => Tuple.make(place.key, place)))
+			},
+			(ctx, next) => ctx.setSelf(next)
+		)
+	)
 	const signedInAtom = Atom.readable(get =>
 		Option.liftPredicate(
 			get(snapshot.shell.credentials),
 			() => !get(snapshot.shell.blocked) && AsyncResult.isSuccess(get(snapshot.shell.account))
 		)
 	)
+
+	// Asks for another round of sending what an iPhone kept: a page was read, or the server answers again.
+	const rounds = yield* Queue.sliding<void>(1)
 
 	function liveRead<A, E>(
 		source: Stream.Stream<A, E, Client>,
@@ -97,6 +118,7 @@ const makeReads = Effect.fnUntraced(function* () {
 					Stream.tapCause(cause => {
 						if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
 						get.set(placesAtom, HashMap.empty())
+						get.set(unsentAtom, HashMap.empty())
 						get.set(snapshot.refusedAtom, Option.some(generation))
 						MutableRef.set(snapshot.remembered, {
 							...MutableRef.get(snapshot.remembered),
@@ -139,12 +161,19 @@ const makeReads = Effect.fnUntraced(function* () {
 				)
 			})
 		),
-		(generation, progress) => snapshot.remember(generation, {progress})
+		Effect.fnUntraced(function* (generation, progress) {
+			// First of all, so a place this progress outdates is never taken for the server's, and no later answer comes before it.
+			if (generation === owner.get(snapshot.shell.credentials)) {
+				owner.set(unsentAtom, reconciled(owner.get(unsentAtom), progress))
+			}
+			yield* snapshot.remember(generation, {progress})
+			yield* Queue.offer(rounds, undefined)
+		})
 	)
 	const manifestAtoms = Atom.family((chapter: ChapterIdentity) => {
 		const key = keyOf(chapter)
 		const updates = Stream.unwrap(Effect.map(Client, call => call('chapters.manifest', chapter)))
-		return snapshot.withCopy(
+		const manifestAtom = snapshot.withCopy(
 			Atom.setIdleTTL(
 				liveRead(updates, (generation, manifest) => {
 					if (Predicate.isUndefined(snapshot.device)) return Effect.void
@@ -154,39 +183,89 @@ const makeReads = Effect.fnUntraced(function* () {
 			),
 			saved => savedManifest(saved, key)
 		)
+		return Atom.readable(
+			get => AsyncResult.map(get(manifestAtom), manifestWithUnsent(get(unsentAtom))),
+			refresh => refresh(manifestAtom)
+		)
 	})
 	const chaptersViewAtom = snapshot.withCopy(chaptersAtom, saved => Option.map(saved.catalogue, Struct.get('entries')))
 	const progressView = snapshot.withCopy(progressAtom, saved => saved.progress)
 	const progressViewAtom = Atom.make(get => {
 		const progress = get(progressView)
-		return {places: pendingPlaces(get(placesAtom), AsyncResult.value(progress)), progress}
+		const committed = AsyncResult.value(progress)
+		return {
+			places: pendingPlaces(get(placesAtom), committed),
+			progress: AsyncResult.map(progress, shown => withUnsent(shown, stillUnsent(get(unsentAtom), committed)))
+		}
 	})
 
-	const owner = yield* AtomRegistry.AtomRegistry
-	const save = progressWrites(
-		owner,
-		{
-			// Writes need an admitted account that is in reach; nothing is written offline.
-			active: generation =>
-				generation === owner.get(snapshot.shell.credentials) &&
-				!owner.get(snapshot.shell.blocked) &&
-				owner.get(snapshot.shell.reachable) &&
-				AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
-			recheck: snapshot.shell.recheck
-		},
-		placesAtom,
-		progressAtom,
-		Effect.fnUntraced(function* (update, active) {
-			const context = yield* AtomRegistry.getResult(owner, Client.runtime)
-			if (!active()) {
-				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
-			}
-			return yield* Client.pipe(
-				Effect.flatMap(call => call('chapters.write', update)),
-				Effect.provideContext(context)
-			)
-		}, writeOutcome)
-	)
+	const access = {
+		// Writes need an admitted account that is in reach; nothing is written offline.
+		active: (generation: number) =>
+			generation === owner.get(snapshot.shell.credentials) &&
+			!owner.get(snapshot.shell.blocked) &&
+			owner.get(snapshot.shell.reachable) &&
+			AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
+		recheck: snapshot.shell.recheck
+	}
+	const write = Effect.fnUntraced(function* (update: ReadingSave, active: () => boolean) {
+		const context = yield* AtomRegistry.getResult(owner, Client.runtime)
+		if (!active()) {
+			return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
+		}
+		return yield* Client.pipe(
+			Effect.flatMap(call => call('chapters.write', update)),
+			Effect.provideContext(context)
+		)
+	}, writeOutcome)
+	const save = progressWrites(owner, access, placesAtom, progressAtom, write)
+
+	// An iPhone keeps every page first and sends it after, so being out of reach or closed loses none.
+	const keep = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedSave[]}) {
+		if (request.generation !== owner.get(snapshot.shell.credentials) || owner.get(snapshot.shell.blocked)) return
+		if (Option.contains(owner.get(snapshot.refusedAtom), request.generation)) return
+		owner.set(unsentAtom, Array.reduce(request.updates, owner.get(unsentAtom), recorded))
+		yield* Queue.offer(rounds, undefined)
+	})
+	if (Predicate.isNotUndefined(snapshot.device)) {
+		const send = unsentWrites(owner, access, unsentAtom, write)
+		// The account can answer after the progress does, and only then may anything be sent.
+		const reached = Atom.toStream(
+			Atom.readable(get => get(snapshot.shell.reachable) && Option.isSome(get(signedInAtom)))
+		)
+		yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(
+			// A new round waits for the write on its way, never for the pause before a retry.
+			Stream.switchMap(() =>
+				Stream.fromEffectDrain(
+					Effect.repeat(Effect.uninterruptible(Effect.suspend(() => send(owner.get(snapshot.shell.credentials)))), {
+						schedule: Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')]),
+						times: 10,
+						until: (done: boolean) => done
+					})
+				)
+			),
+			Stream.runDrain,
+			Effect.forkScoped
+		)
+		yield* Atom.toStream(
+			// Read together, so a place is only ever saved for the sign-in it was read under.
+			Atom.readable(get => ({
+				generation: get(snapshot.shell.credentials),
+				unsent: pipe(
+					get(unsentAtom),
+					HashMap.values,
+					Array.fromIterable,
+					Array.filter(place => !isSettled(place))
+				)
+			}))
+		).pipe(
+			Stream.drop(1),
+			// Online, the answer usually comes first and nothing is written.
+			Stream.debounce('300 millis'),
+			Stream.runForEach(kept => snapshot.remember(kept.generation, {unsent: kept.unsent})),
+			Effect.forkScoped
+		)
+	}
 
 	function isSignedIn(registry: AtomRegistry.AtomRegistry, generation: number) {
 		return Option.contains(registry.get(signedInAtom), generation)
@@ -229,7 +308,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				{log: 'Warn', message: 'The dead page report was not sent'}
 			)
 		}),
-		save,
+		save: Predicate.isUndefined(snapshot.device) ? save : keep,
 		signedInAtom
 	}
 })

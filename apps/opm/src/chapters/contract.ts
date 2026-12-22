@@ -98,11 +98,12 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 	static readonly table = 'reading'
 }
 
-// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish and a Read end on the last page, an Unread forgets the chapter.
+// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish and a Read end on the last page, an Unread forgets the chapter, and a Resume is the whole place an iPhone kept while the server was out of reach.
 export type ReadingIntent = typeof ReadingIntent.Type
 export const ReadingIntent = Schema.TaggedUnion({
 	Finish: {chapter: ChapterIdentity},
 	Mark: {chapter: ChapterIdentity, read: Schema.Boolean},
+	Resume: {chapter: ChapterIdentity, done: Schema.Boolean, page: Schema.Natural},
 	Turn: {chapter: ChapterIdentity, page: Schema.Natural}
 })
 
@@ -117,15 +118,21 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 	// The position an intent commits over the one before it, none for Unread; a failure when the chapter has no such page.
 	static commit(intent: ReadingIntent, pages: number, before: Option.Option<Position>) {
 		const last = Position.makeOption({done: true, page: Number.decrement(pages)})
+		function turned(from: Option.Option<Position>, page: number) {
+			return Option.match(Position.turn(from, page, pages), {
+				onNone: () => Result.fail('missing-page' as const),
+				onSome: position => Result.succeed(Option.some(position))
+			})
+		}
 		if (Option.isNone(last)) return Result.fail('missing-page' as const)
 		return ReadingIntent.match(intent, {
 			Finish: () => Result.succeed<Option.Option<Position>>(last),
 			Mark: mark => Result.succeed(mark.read ? last : Option.none<Position>()),
-			Turn: turn =>
-				Option.match(Position.turn(before, turn.page, pages), {
-					onNone: () => Result.fail('missing-page' as const),
-					onSome: position => Result.succeed(Option.some(position))
-				})
+			Resume: kept => {
+				const done = kept.done || Option.exists(before, position => position.done)
+				return turned(Option.some(Position.make({done, page: kept.page})), kept.page)
+			},
+			Turn: turn => turned(before, turn.page)
 		})
 	}
 
@@ -203,7 +210,11 @@ export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: uniq
 }) {}
 
 export type ReadingWrite = typeof ReadingWrite.Type
-export const ReadingWrite = Schema.TaggedUnion({Saved: {base: ProgressVersion}, Stale: {base: ProgressVersion}})
+// A Stale answer says where the server stands, so an iPhone can tell its own earlier save from another reader's.
+export const ReadingWrite = Schema.TaggedUnion({
+	Saved: {base: ProgressVersion},
+	Stale: {base: ProgressVersion, reading: Schema.OptionFromOptionalKey(Position)}
+})
 
 // A chapter is new while unread and after the last one finished in its series; before any is finished, none is.
 export function isNewRelease(reading: Reading, number: ChapterNumber, finished: Option.Option<ChapterNumber>) {

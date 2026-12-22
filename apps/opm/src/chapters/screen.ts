@@ -6,7 +6,7 @@ import {CatalogueRead, ManifestRead, ProgressRead} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
 import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingIntent, keyOf} from './contract.ts'
-import {PlannedSave, Places, openedPlace, savedPage} from './shared.ts'
+import {PlannedSave, Places, basedTurn, openedPlace, savedPage} from './shared.ts'
 
 import {targetOf, Library, emptyLibrary, indexLibrary} from '#library/screen.ts'
 import type {OpmRoute} from '#library/screen.ts'
@@ -132,18 +132,24 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 				onSome: chapter => {
 					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
 					// Preloading a neighbour must never count as opening it.
-					const pending: readonly PlannedSave[] =
-						Option.isNone(shown.reading) &&
-						AsyncResult.isSuccess(model.manifest) &&
-						!HashMap.has(model.places, keyOf(shown))
-							? [
-									PlannedSave.make({
-										base: shown.base,
-										intent: ReadingIntent.cases.Turn.make({chapter: keyOf(shown), page: 0}),
-										pages: shown.pages.length
-									})
-								]
-							: []
+					const pending = pipe(
+						Option.some(
+							basedTurn(
+								{base: shown.base, intent: ReadingIntent.cases.Turn.make({chapter: keyOf(shown), page: 0})},
+								shown,
+								AsyncResult.value(model.progress)
+							)
+						),
+						Option.filter(
+							first =>
+								Option.isNone(shown.reading) &&
+								Option.isNone(first.seen) &&
+								// An iPhone keeps what it reads from its saved copy too.
+								(model.native || AsyncResult.isSuccess(model.manifest)) &&
+								!HashMap.has(model.places, keyOf(shown))
+						),
+						Option.toArray
+					)
 					return {
 						...model,
 						reader: Option.some(

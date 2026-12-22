@@ -64,7 +64,8 @@ function turnSave(version: number, page: number, epoch = 'server', pages = 3) {
 	return PlannedSave.make({
 		base: ProgressVersion.make({epoch, version}),
 		intent: ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page}),
-		pages
+		pages,
+		seen: Option.none()
 	})
 }
 
@@ -149,6 +150,28 @@ it('opens straight from its manifest and only takes a revision the next time it 
 	assert.strictEqual(manifested(model, keyOf(first), answer(shortened)).reader, model.reader)
 	assert.deepStrictEqual(artIn(open(shortened)), ['253/new-1'])
 	assert.strictEqual(pageOf(open(shortened)), 0)
+})
+
+it('counts page 1 of an unread chapter opened from the saved copy on the iPhone, never on the web', () => {
+	const chapter = manga(253, ['253/1', '253/2', '253/3'])
+	const outOfReach = AsyncResult.failureWithPrevious(Cause.fail(ChaptersError.make({message: 'Out of reach'})), {
+		previous: Option.some(answer(chapter))
+	})
+	const art = {aspect: 0.7, index: 0, src: '253/1'}
+	function savesOn(on: Partial<ChaptersModel>) {
+		return visibleSaves(imageOf(manifested<ChaptersModel>({...empty(), ...on}, keyOf(chapter), outOfReach), art))
+			.updates
+	}
+	assert.deepStrictEqual(savesOn({native: true}), [turnSave(0, 0)])
+	assert.deepStrictEqual(savesOn({native: false}), [])
+	// The saved page list can be from before a restart that the saved progress is from after.
+	assert.deepStrictEqual(savesOn({native: true, progress: progressAt(Option.none(), 1, 'restarted')}), [
+		turnSave(1, 0, 'restarted')
+	])
+	assert.deepStrictEqual(
+		savesOn({native: true, progress: progressAt(Option.some(Position.make({done: false, page: 2})), 1, 'restarted')}),
+		[]
+	)
 })
 
 it('extends an open strip when an adjacent manifest arrives but never fills a gap inside it', () => {
@@ -424,14 +447,17 @@ it('opens at the newer saved place when a delayed manifest was sampled before th
 it('bases the next turn on remote progress without rebasing a turn waiting for its art', () => {
 	const model = open(manga(253, ['253/1', '253/2', '253/3']))
 	const turning = moved(model, 1)
-	const progress = progressAt(Option.some(Position.make({done: true, page: 2})), 2)
+	const remote = Option.some(Position.make({done: true, page: 2}))
+	const progress = progressAt(remote, 2)
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
 	assert.strictEqual(
 		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]?.src,
 		'253/1'
 	)
-	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [turnSave(2, 1)])
+	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [
+		PlannedSave.make(Struct.assign(turnSave(2, 1), {seen: remote}))
+	])
 })
 
 it('uses the restarted server’s witness without reopening the art', () => {

@@ -1,5 +1,5 @@
-import type {Effect} from 'effect'
 import {
+	Effect,
 	Predicate,
 	Struct,
 	Context,
@@ -150,10 +150,29 @@ export function catalogueWith(previous: Catalogue, event: CatalogueEvent) {
 	return Catalogue.make({entries: reduceChapters(previous.entries, event), revision: event.revision})
 }
 
+// The place an iPhone reached in a chapter that the server has not acknowledged, one for each chapter.
+export class Unsent extends Schema.Class<Unsent, {readonly brand: unique symbol}>('opm/Unsent')({
+	// The version it was read over, and the place the server held there.
+	base: ProgressVersion,
+	key: ChapterKey,
+	position: Position,
+	seen: Schema.OptionFromOptionalKey(Position),
+	// The places sent without an answer: the server may stand at any of them.
+	sent: Schema.Array(Position)
+}) {}
+
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Catalogue),
 	manifests: Schema.Array(Manifest),
-	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress))
+	progress: Schema.OptionFromOptionalKey(Schema.toCodecJson(Progress)),
+	unsent: Schema.Array(Unsent).pipe(
+		Schema.withConstructorDefault(Effect.succeed([])),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed([]))
+	),
+	// When the server last changed this copy, as places read out of reach are saved in it too.
+	updatedAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	)
 }) {}
 
 // Where a save stands. Only a save on its way or acknowledged shows as progress; a failed or outdated one stays, unsent, until a later intent for its chapter replaces it or the committed place already agrees with it.
@@ -177,7 +196,9 @@ export class Place extends Schema.Class<Place, {readonly brand: unique symbol}>(
 // A save as the reader plans it: the intent, its witness and the chapter's page count.
 export class PlannedSave extends Schema.Class<PlannedSave, {readonly brand: unique symbol}>('opm/PlannedSave')({
 	...ReadingSave.fields,
-	pages: Schema.Natural
+	pages: Schema.Natural,
+	// The place the server held at that witness.
+	seen: Schema.OptionFromOptionalKey(Position)
 }) {}
 
 // The saved copy of a chapter's page list, at the place the saved progress holds for it.
@@ -301,14 +322,18 @@ export function settlePlace(places: Places, key: ChapterKey, sequence: number, s
 // A fresh gesture is decided against the latest committed version. Its witness then stays fixed while art loads and the write waits.
 export function basedTurn(
 	save: Schema.Struct.Type<typeof ReadingSave.fields>,
+	chapter: ReadingChapter,
 	latest: Option.Option<Progress>
-): ReadingSave {
+) {
+	const planned = {intent: save.intent, pages: chapter.pages.length}
 	return Option.match(latest, {
-		onNone: () => ReadingSave.make(save),
+		onNone: () => PlannedSave.make({...planned, base: save.base, seen: chapter.reading}),
 		onSome: progress => {
 			const base = baseOf(progress, save.intent.chapter)
-			if (progress.epoch === save.base.epoch && base.version <= save.base.version) return ReadingSave.make(save)
-			return ReadingSave.make({...save, base})
+			if (progress.epoch === save.base.epoch && base.version <= save.base.version) {
+				return PlannedSave.make({...planned, base: save.base, seen: chapter.reading})
+			}
+			return PlannedSave.make({...planned, base, seen: readingAt(progress.positions, save.intent.chapter)})
 		}
 	})
 }
