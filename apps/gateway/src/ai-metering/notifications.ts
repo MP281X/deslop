@@ -166,11 +166,14 @@ const readState = Effect.fnUntraced(function* (owners: readonly UserId[]) {
 		execute: () =>
 			sql`SELECT owner, provider FROM ai_keys WHERE owner IN ${sql.in(owners)} AND lastStatus IN (401, 403)`
 	})()
+	// One waiting for Undo keeps its notice, so its owner can still end it for good.
 	const sessions = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: NewSession,
-		execute: () => sql`SELECT id, userId, address, browser FROM cookie_sessions
-			WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
+		execute: () => sql`SELECT id, userId, address, browser FROM (
+				SELECT id, userId, address, browser, createdAt FROM cookie_sessions
+				UNION ALL SELECT id, userId, address, browser, createdAt FROM revoked_sessions WHERE deleteAt > ${now}
+			) WHERE userId IN ${sql.in(owners)} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
 	return {keys, sessions, spend, waiting: Array.filter(waiting, person => !isAdmin(admins, person.id))}
 })

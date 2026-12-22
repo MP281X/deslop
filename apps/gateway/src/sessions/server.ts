@@ -297,24 +297,32 @@ export class Sessions extends Context.Service<
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
-					forget: Effect.fn('Sessions.forget')(function* (secret) {
-						const id = yield* hash(secret)
+					forget: Effect.fn('Sessions.forget')(
+						function* (secret) {
+							const id = yield* hash(secret)
 
-						// Signing out itself also takes back an Undo someone else may still have.
-						yield* sql`DELETE FROM ${revoked} WHERE id = ${id}`
-						const row = yield* SqlSchema.findOneOption({
-							Request: Schema.Void,
-							Result: Schema.Struct({userId: UserId}),
-							execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
-						})()
-						if (Option.isSome(row)) yield* changed(row.value.userId, {identity: true})
-					}, asAuthError('Cannot sign out; no changes committed')),
-					forgetPerson: Effect.fn('Sessions.forgetPerson')(function* (user) {
-						yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
-						// No Undo outlives the person losing access.
-						yield* sql`DELETE FROM ${revoked} WHERE userId = ${user}`
-						yield* changed(user, {identity: true})
-					}, asAuthError('Cannot sign out the person; no changes committed')),
+							// Signing out itself also takes back an Undo someone else may still have, in one transaction, so no revoke or Undo lands between the two.
+							yield* sql`DELETE FROM ${revoked} WHERE id = ${id}`
+							const row = yield* SqlSchema.findOneOption({
+								Request: Schema.Void,
+								Result: Schema.Struct({userId: UserId}),
+								execute: () => sql`DELETE FROM ${table} WHERE id = ${id} RETURNING userId`
+							})()
+							if (Option.isSome(row)) yield* changed(row.value.userId, {identity: true})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot sign out; no changes committed')
+					),
+					forgetPerson: Effect.fn('Sessions.forgetPerson')(
+						function* (user) {
+							yield* sql`DELETE FROM ${table} WHERE userId = ${user}`
+							// No Undo outlives the person losing access.
+							yield* sql`DELETE FROM ${revoked} WHERE userId = ${user}`
+							yield* changed(user, {identity: true})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot sign out the person; no changes committed')
+					),
 					list,
 					live: everyLive,
 					others: viewer => {
@@ -337,13 +345,17 @@ export class Sessions extends Context.Service<
 							Stream.changesWith(Schema.toEquivalence(Schema.Array(DirectorySession)))
 						)
 					},
-					remove: Effect.fn('Sessions.remove')(function* (id: string, user: UserId) {
-						const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user} RETURNING userId`
-						// One already revoked can no longer come back either.
-						const waiting = yield* sql`DELETE FROM ${revoked} WHERE id = ${id} AND userId = ${user} RETURNING id`
-						if (Array.isReadonlyArrayEmpty(removed) && Array.isReadonlyArrayEmpty(waiting)) return yield* unavailable
-						yield* changed(user, {identity: true})
-					}, asAuthError('Cannot sign out the session; no changes committed')),
+					remove: Effect.fn('Sessions.remove')(
+						function* (id: string, user: UserId) {
+							const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${user} RETURNING userId`
+							// One already revoked can no longer come back either.
+							const waiting = yield* sql`DELETE FROM ${revoked} WHERE id = ${id} AND userId = ${user} RETURNING id`
+							if (Array.isReadonlyArrayEmpty(removed) && Array.isReadonlyArrayEmpty(waiting)) return yield* unavailable
+							yield* changed(user, {identity: true})
+						},
+						sql.withTransaction,
+						asAuthError('Cannot sign out the session; no changes committed')
+					),
 					requests: (user, range) =>
 						sql.reactive([sessionRows(user)], counted(user, range)).pipe(
 							Stream.merge(
