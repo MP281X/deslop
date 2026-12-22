@@ -172,7 +172,7 @@ const images = {
 	tag: embedded(tagSvg),
 	terminal: embedded(terminalWindowSvg),
 	ticket: embedded(ticketSvg),
-	'train.side.front.car': embedded(trainSvg),
+	'tram.fill': embedded(trainSvg),
 	trash: embedded(trashSvg),
 	'waveform.path.ecg': embedded(pulseSvg),
 	'wifi.slash': embedded(wifiSlashSvg),

@@ -26,7 +26,7 @@ import type {Delivered} from '@deslop/runtime/shared/apns'
 
 import {refreshActiveActivities} from './active.ts'
 import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId, ShowAction} from './contract.ts'
-import type {Leg} from './contract.ts'
+import type {ActivityLeg} from './contract.ts'
 import {ACTIVITY_CATEGORIES, holds, ridingAlerts, showPlan, startAlert, urgencyOf} from './policy.ts'
 import type {Span} from './policy.ts'
 import {alertText, projection} from './projection.ts'
@@ -43,7 +43,14 @@ import type {Alert} from '#push/policy.ts'
 import {Push, asPushReadError, asPushSaveError} from '#push/server.ts'
 
 // The day an activity shows, and the flight it is at.
-type Showing = {flight: Flight; journey: Journey; leg: Leg; now: DateTime.Utc; props: ActivityProps; window: Span}
+type Showing = {
+	flight: Flight
+	journey: Journey
+	leg: ActivityLeg
+	now: DateTime.Utc
+	props: ActivityProps
+	window: Span
+}
 // A change the activity tells as its own alert, with the flight it is about.
 type Riding = {alert: Alert; flightId: FlightId}
 export type RoundState = {activities: readonly Activity[]; devices: readonly Device[]}
@@ -355,7 +362,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			// Shows the day on each app: refreshes the activity that covers the window, or starts one on the app's start token.
 			show: Effect.fn('Activities.show')(function* (
 				journey: Journey,
-				window: Span & {leg: Leg},
+				window: Span & {leg: ActivityLeg},
 				now: DateTime.Utc,
 				state: RoundState,
 				context: {alerts: Record.ReadonlyRecord<string, readonly Alert[]>}

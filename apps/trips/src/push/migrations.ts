@@ -216,5 +216,17 @@ export const migrations = {
 			ON CONFLICT (channel) DO NOTHING
 		`
 		yield* sql`DELETE FROM activities WHERE json_type(props, '$.legs') IS NULL`
+	}),
+	// The activity tells one moment at a time, from what each leg says before it leaves and on board, so every saved frame is outdated: each channel is deleted and the day starts afresh.
+	'0017_activity_moments': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		const now = DateTime.toEpochMillis(yield* DateTime.now)
+		yield* sql`UPDATE retirements SET props = NULL`
+		yield* sql`
+			INSERT INTO retirements (bundle, channel, props, retiredAt)
+			SELECT bundle, channel, NULL, ${now} FROM activities WHERE endedAt IS NULL
+			ON CONFLICT (channel) DO NOTHING
+		`
+		yield* sql`DELETE FROM activities`
 	})
 }

@@ -155,15 +155,16 @@ function upcomingOf(flights: FlightList, now: DateTime.Utc) {
 	return Array.filter(flightIndex(flights).ordered, flight => !afterArrival(flight, now))
 }
 
-// Flights that landed in the last thirty days, latest first.
+// Whether Trips still lists a flight: every one ahead, and those that landed in the last thirty days.
+export function onBoard(flight: Flight, now: DateTime.Utc) {
+	return DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
+}
+
+// Flights that landed and are still listed, latest first.
 export function pastOf(flights: FlightList, now: DateTime.Utc) {
 	return pipe(
 		flightIndex(flights).ordered,
-		Array.filter(
-			flight =>
-				afterArrival(flight, now) &&
-				DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
-		),
+		Array.filter(flight => afterArrival(flight, now) && onBoard(flight, now)),
 		Array.reverse
 	)
 }

@@ -131,12 +131,18 @@ function scopeTraces() {
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
 const hoursAhead = hours => Date.now() + hours * 3_600_000
 
-// A train leg tomorrow on the scratch board, so the itinerary draws the page's own day rail.
-const SCRATCH_LEG = '00000000-0000-4000-8000-00000000beef'
+// A trip of two trains within the hour on the scratch board, the first late and moved to another platform, so the itinerary draws what a traveller has to look at.
+const SCRATCH_LEGS = ['00000000-0000-4000-8000-00000000beef', '00000000-0000-4000-8000-00000000bee2']
 const PLACES = {
 	milan: JSON.stringify({city: 'Milan', name: 'Milano Centrale', timeZone: 'Europe/Rome'}),
-	rome: JSON.stringify({city: 'Rome', name: 'Roma Termini', timeZone: 'Europe/Rome'})
+	udine: JSON.stringify({city: 'Udine', name: 'Udine', timeZone: 'Europe/Rome'}),
+	verona: JSON.stringify({city: 'Verona', name: 'Verona Porta Nuova', timeZone: 'Europe/Rome'})
 }
+const seated = (coach, ...seats) =>
+	JSON.stringify(
+		seats.map((seat, n) => ({boardingPass: false, coach, name: `Scratch ${n}`, seat, status: 'confirmed'}))
+	)
+const report = live => JSON.stringify({checkedAt: Date.now(), state: 'scheduled', ...live})
 // Three scratch saves the notes view reads again by id: one ready with tags, one still reading, one failed with a long title.
 const NOTES = [
 	{
@@ -185,8 +191,8 @@ const VIEWS = [
 		app: 'trips',
 		args: {},
 		scratch: {
-			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${SCRATCH_LEG}', 'Frecciarossa', 'FR', '9515', ${quoted(PLACES.milan)}, ${quoted(PLACES.rome)}, ${hoursAhead(20)}, ${hoursAhead(23)}, NULL, '[]', 'train')`,
-			undo: `DELETE FROM flights WHERE id = '${SCRATCH_LEG}'`
+			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B', '7C'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A', '12B'))}, 'train')`,
+			undo: `DELETE FROM flights WHERE id IN (${SCRATCH_LEGS.map(quoted)})`
 		},
 		tool: 'show_itinerary'
 	},
@@ -516,7 +522,7 @@ async function settled(browser, timeout = 60_000) {
   const out = document.getElementById('out'), problem = document.getElementById('problem')
   if (!out || (out.getAttribute('aria-busy') !== 'false' && !problem.textContent)) return null
   await document.fonts.ready
-  return JSON.stringify({problem: problem.textContent, height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
+  return JSON.stringify({problem: problem.textContent || (out.textContent.trim() ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
 })()`,
 					returnByValue: true
 				})

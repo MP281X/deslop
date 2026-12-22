@@ -18,11 +18,14 @@ import {clockIn} from '@deslop/components/format'
 
 import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from './contract.ts'
 
+// Titles a pass prints after a name, which say nothing about who travels.
+const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
+
 // A coach, a place on a map and a day's heading as every surface words them.
 export const PLACE_WORDS = {
 	coach: (coach: string) => `Coach ${coach}`,
 	day: (day: {readonly destination: string; readonly title: string}) => `${day.title} · ${day.destination}`,
-	maps: (name: string) => `Open ${name} in Apple Maps`
+	maps: (name: string) => `Map of ${name}`
 } as const
 
 export const HOUR = Duration.hours(1)
@@ -52,23 +55,32 @@ export function placeOf(traveller: Traveller, mode: Mode) {
 	return {coach: Option.some(pipe(parts, Array.dropRight(1), Array.join(' '))), seat: Array.last(parts)}
 }
 
-// A traveller's place in one value: "7 9A" for a coach and seat, "Coach 7" for a coach alone, else the seat.
-export function placeLabel(traveller: Traveller, mode: Mode) {
-	const place = placeOf(traveller, mode)
-	return Option.match(place.coach, {
-		onNone: () => place.seat,
-		onSome: coach =>
-			Option.some(
-				Option.match(place.seat, {onNone: () => PLACE_WORDS.coach(coach), onSome: seat => `${coach} ${seat}`})
-			)
-	})
+// The words of a name or a page in any script, without case, accents or titles, so José García and JOSE GARCIA MR read alike.
+export function wordsOf(text: string) {
+	return pipe(
+		text,
+		String.normalize('NFD'),
+		String.replaceAll(/[\u0300-\u036F]/gu, ''),
+		String.normalize('NFC'),
+		String.toUpperCase,
+		String.split(/[^\p{L}\p{M}\p{N}]+/u),
+		Array.filter(word => String.isNonEmpty(word) && !Array.contains(TITLES, word))
+	)
+}
+
+// Everyone booked on a flight, by seat as they sit side by side, whatever order the booking names them in.
+export function ridersOf(flight: Flight) {
+	return pipe(
+		flight.travellers,
+		Array.filter(isBooked),
+		Array.sortWith(rider => placeOf(rider, flight.mode).seat, Option.makeOrder(Order.String))
+	)
 }
 
 // What the travellers still booked share, such as their seats, each told once: "14C, 14D".
 export function travellersLine(flight: Flight, field: (traveller: Traveller) => Option.Option<string>) {
 	return pipe(
-		flight.travellers,
-		Array.filter(isBooked),
+		ridersOf(flight),
 		Array.filterMap(traveller =>
 			Option.match(field(traveller), {onNone: () => Result.failVoid, onSome: Result.succeed})
 		),
@@ -144,17 +156,15 @@ export function postOf(flight: Flight) {
 	return flight.mode === 'train' ? 'Platform' : 'Gate'
 }
 
-// A service's number as a departures board prints it, its designator joined to its digits: "178" and "BA 178" both read "BA178", a Frecciarossa "FR9515". An operator named in a word, such as Italo, keeps its space.
+// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
 export function titleOf(flight: Flight) {
 	if (String.isEmpty(flight.number)) return flight.airline
-	const printed = String.startsWith(flight.number, flight.airlineCode)
-		? flight.number
-		: `${flight.airlineCode} ${flight.number}`
-	if (flight.mode === 'train' && String.isNonEmpty(flight.airlineCode)) {
-		const number = String.trim(String.slice(printed, flight.airlineCode.length))
-		return String.isEmpty(number) ? flight.airlineCode : `${flight.airlineCode} ${number}`
-	}
-	return flight.airlineCode.length > 3 ? printed : String.replaceAll(printed, /\s+/gu, '')
+	const number = String.trim(
+		String.startsWith(flight.number, flight.airlineCode)
+			? String.slice(flight.number, flight.airlineCode.length)
+			: flight.number
+	)
+	return String.trim(`${flight.airlineCode} ${number}`)
 }
 
 export function cityOf(place: Place) {
@@ -165,19 +175,6 @@ export function cityOf(place: Place) {
 export function routeOf(flight: Flight) {
 	if (cityOf(flight.from) === cityOf(flight.to)) return `${flight.from.name} → ${flight.to.name}`
 	return `${cityOf(flight.from)} → ${cityOf(flight.to)}`
-}
-
-// The two ends in short: a flight's airport codes, else its cities; a train's province codes while they tell its stations apart, else the stations' names.
-export function endsOf(flight: Flight) {
-	if (flight.mode === 'bus') return {from: cityOf(flight.from), to: cityOf(flight.to)}
-	const codes = Option.all({from: flight.from.code, to: flight.to.code})
-	if (flight.mode === 'train' && !Option.exists(codes, found => found.from !== found.to)) {
-		return {from: flight.from.name, to: flight.to.name}
-	}
-	return {
-		from: Option.getOrElse(flight.from.code, () => cityOf(flight.from)),
-		to: Option.getOrElse(flight.to.code, () => cityOf(flight.to))
-	}
 }
 
 export const HORIZON = Duration.hours(47)

@@ -1,28 +1,43 @@
-import {Function, Option, pipe} from 'effect'
+import {Function, Option, String, pipe} from 'effect'
 
 import {ACTION_FAILED, confirmTitle, failureAlert, DELETE} from '@deslop/components/components'
-import {listTitle} from '@deslop/components/format'
+import {NOT_FOUND, listTitle} from '@deslop/components/format'
+import {LOADING, READY} from '@deslop/components/panes'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SearchInput} from '@deslop/components/web/controls'
-import {Dialog as Modal} from '@deslop/components/web/feedback'
+import {Empty, Dialog as Modal} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
-import {Mark} from '@deslop/components/web/status'
 
 import type {TripsScreen} from '#app'
 
 import {Dialog} from './screen.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS} from '#home/screen.ts'
-import {directory} from '#home/web.ts'
+import {directory, tripPage} from '#home/web.ts'
 import {TripsRoute, home} from '#itinerary/contract.ts'
 import {deleteImpact} from '#pass/screen.ts'
-import {detail} from '#pass/web.ts'
-import {zoomedTicket} from '#tickets/web.ts'
+import {openedTicket} from '#tickets/web.ts'
 
-// Trips' one screen: the next train and every trip, and beside them the day a train opens, its timeline and tickets together. Bookings arrive by sharing them, so there is no Add.
+function detailPane(h: WebHost, screen: TripsScreen) {
+	return {
+		content: () =>
+			Option.match(screen.trip, {
+				onNone: () =>
+					screen.missing
+						? Empty(h, {cause: 'This trip is no longer in Trips.', symbol: STATE_SYMBOLS.missing, title: NOT_FOUND})
+						: undefined,
+				onSome: trip => tripPage(h, trip, screen)
+			}),
+		read: screen.loading ? LOADING : READY,
+		title: Option.match(screen.trip, {onNone: () => NOT_FOUND, onSome: trip => trip.lead.note})
+	}
+}
+
+// Trips' one screen: every trip, and beside them the one on show with its codes. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () => {
@@ -74,26 +89,27 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					press: screen.showList,
 					symbol: TRIPS_SYMBOL
 				})),
-				// The day beside the board, from the first frame while the board loads, so the list never snaps narrower when it lands.
-				beside: Option.isSome(screen.board) || screen.loading,
-				detail: detail(h, screen),
+				bar: true,
+				// The trip beside the list, from the first frame while the board loads, so the list never snaps narrower when it lands.
+				beside: Option.isSome(screen.trip) || screen.loading || screen.missing,
+				detail: detailPane(h, screen),
 				detailKey: screen.selection.id,
 				list: {
-					// Headless rows under their day, led on Upcoming by the next train's card, so the rows land where the bones stood.
-					bones: {slots: ['hero']},
+					bones: {},
 					content: () =>
 						Option.match(screen.itinerary, {
 							onNone: Function.constUndefined,
 							onSome: flights => directory(h, flights, screen)
 						}),
-					lead: Mark(h, {symbol: TRIPS_SYMBOL}),
 					read: screen.listRead,
-					subtitle: screen.headLine,
-					subtitled: true,
 					title: listTitle('Trips', screen.query)
 				},
 				name: 'Trips',
-				notice: screen.notice,
+				notice: Option.getOrUndefined(
+					Option.orElse(Option.fromUndefinedOr(screen.notice), () =>
+						Option.liftPredicate(screen.headLine, String.isNonEmpty)
+					)
+				),
 				retry: screen.reload,
 				// The same search the iPhone's bar sends: every train, upcoming and past, by its stations or number.
 				search: screen
@@ -103,7 +119,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				sections: []
 			}),
 			Modal(h, asked),
-			zoomedTicket(h, screen),
+			openedTicket(h, screen),
 			...Option.toArray(
 				Option.match(failed, {
 					onNone: () => accountNotice(h, screen.accountSignOut),

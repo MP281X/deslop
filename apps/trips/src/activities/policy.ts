@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Redacted, Result, String, Struct, pipe} from 'effect'
 
 import {ShowAction} from '#activities/contract.ts'
-import type {Activity, ActivityProps, Leg} from '#activities/contract.ts'
+import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
 import type {Flight} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
@@ -97,7 +97,7 @@ export function ridingAlerts(
 	)
 }
 
-export type ActivityWindow = {end: DateTime.Utc; leg: Leg; start: DateTime.Utc}
+export type ActivityWindow = {end: DateTime.Utc; leg: ActivityLeg; start: DateTime.Utc}
 
 // The day's activity, from its start to a quarter of an hour after the last landing, or an hour after a cancellation was read. A day longer than ActivityKit's eight hours hands over to a second activity at a moment both can cover: the last takeoff then, or else midway, so neither runs out on a late start. Longer journeys keep alternating slots at the same cadence.
 
@@ -151,7 +151,7 @@ export function showPlan(
 	devices: readonly Device[],
 	activities: readonly Activity[],
 	journey: Journey,
-	window: Span & {leg: Leg}
+	window: Span & {leg: ActivityLeg}
 ) {
 	const id = Array.headNonEmpty(journey).id
 	const starters = Array.filter(devices, device => device.kind === 'start' && !Array.every(journey, cancelledOf))
@@ -205,13 +205,13 @@ export function startAlert(flight: Flight, now: DateTime.Utc) {
 	}
 }
 
-// A new phase, gate, problem or five more minutes of delay comes at once; anything else may wait for the phone.
+// A new phase, platform, problem or five more minutes of delay comes at once; anything else may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
 	return {
 		delay: Number.round(Duration.toMinutes(props.delay) / 5, 0),
-		gate: props.gate,
 		held: props.held,
 		phase: props.phase,
-		problems: Array.getSomes(Array.map(props.steps, Struct.get('problem')))
+		posts: Array.map(props.legs, leg => Option.flatMap(leg.post, Struct.get('value'))),
+		problems: Array.map(props.legs, leg => [leg.problem, Option.flatMap(leg.ahead, Struct.get('tone'))])
 	}
 }

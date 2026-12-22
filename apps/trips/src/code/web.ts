@@ -1,4 +1,8 @@
-import {Array, Effect, Function, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Effect, Function, MutableRef, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
+
+import {Base64} from 'effect/encoding'
+
+import type {TicketCode} from '#tickets/shared.ts'
 
 // Locate the three square finder patterns without decoding or re-encoding a ticket's bytes.
 // Across the middle of a finder, black/white runs have widths 1:1:3:1:1 in both directions.
@@ -92,25 +96,54 @@ const squares = Effect.fnUntraced(
 	)
 )
 
+type Box = {readonly left: number; readonly size: number; readonly top: number}
+
 const crop = Effect.fnUntraced(function* (image: HTMLImageElement) {
 	const scale = Number.min(1, 2048 / Number.max(image.width, image.height))
 	const width = Number.round(image.width * scale, 0)
 	const height = Number.round(image.height * scale, 0)
 	const context = new OffscreenCanvas(width, height).getContext('2d')
-	if (Predicate.isNull(context)) return Option.none<OffscreenCanvas>()
+	if (Predicate.isNull(context)) return Array.empty<OffscreenCanvas>()
 	context.drawImage(image, 0, 0, width, height)
-	const boxes = yield* squares(context.getImageData(0, 0, width, height))
-	if (boxes.length > 1) return yield* Effect.fail('Ambiguous ticket')
-	return Option.flatMap(Array.head(boxes), box => {
-		const pad = Math.ceil(box.size / 5)
-		const canvas = new OffscreenCanvas(box.size + pad * 2, box.size + pad * 2)
-		const target = canvas.getContext('2d')
-		if (Predicate.isNull(target)) return Option.none<OffscreenCanvas>()
-		target.fillStyle = 'white'
-		target.fillRect(0, 0, canvas.width, canvas.height)
-		target.drawImage(context.canvas, box.left, box.top, box.size, box.size, pad, pad, box.size, box.size)
-		return Option.some(canvas)
-	})
+	const sized = Array.sortWith(
+		yield* squares(context.getImageData(0, 0, width, height)),
+		Struct.get('size'),
+		Order.Number
+	)
+	return pipe(
+		sized,
+		// Codes printed in a grid can pair one code's corner with its neighbour's: the smaller square is the code, and one that overlaps it is not.
+		Array.filter((box, index) =>
+			pipe(
+				sized,
+				Array.take(index),
+				Array.every(
+					other =>
+						box.left >= other.left + other.size ||
+						other.left >= box.left + box.size ||
+						box.top >= other.top + other.size ||
+						other.top >= box.top + box.size
+				)
+			)
+		),
+		// As a page is read: down, then across; two codes on one line can sit a little apart.
+		Array.sort(
+			Order.make<Box>((one, other) => {
+				if (Math.abs(one.top - other.top) > Number.min(one.size, other.size) / 2) return one.top < other.top ? -1 : 1
+				return Order.Number(one.left, other.left)
+			})
+		),
+		Array.flatMap(box => {
+			const canvas = new OffscreenCanvas(box.size, box.size)
+			const target = canvas.getContext('2d')
+			if (Predicate.isNull(target)) return []
+			// The box already holds the quiet edge a scanner needs, on white where the page ends before it does.
+			target.fillStyle = 'white'
+			target.fillRect(0, 0, box.size, box.size)
+			target.drawImage(context.canvas, box.left, box.top, box.size, box.size, 0, 0, box.size, box.size)
+			return [canvas]
+		})
+	)
 })
 
 const scan = Effect.fnUntraced(function* (url: string) {
@@ -120,16 +153,34 @@ const scan = Effect.fnUntraced(function* (url: string) {
 	return yield* crop(image)
 })
 
-// Never guess between passengers or legs when the same file has several symbols.
-export const departureCode = Effect.fn('Web.departureCode')(function* (pages: readonly string[]) {
-	const found = MutableRef.make(Option.none<OffscreenCanvas>())
-	for (const url of pages) {
-		const result = yield* scan(url)
-		if (Option.isSome(result)) {
-			if (Option.isSome(MutableRef.get(found))) return yield* Effect.fail('Ambiguous ticket')
-			MutableRef.set(found, result)
-		}
-	}
-	const code = yield* Effect.fromOption(MutableRef.get(found))
-	return yield* Effect.tryPromise({catch: Function.constant('Unreadable code'), try: () => code.convertToBlob()})
-}, Effect.option)
+// Every code on a ticket's pages in reading order, each cut out on its own white with the text of its page. One page that cannot be read leaves its codes out rather than the others'.
+export const ticketCodes = Effect.fn('Web.ticketCodes')(function* (pages: readonly TicketCode[]) {
+	const found = yield* Effect.forEach(
+		pages,
+		page =>
+			pipe(
+				scan(page.src),
+				Effect.flatMap(
+					Effect.forEach(
+						canvas =>
+							Effect.tryPromise({catch: Function.constant('Unreadable code'), try: () => canvas.convertToBlob()}),
+						{concurrency: 1}
+					)
+				),
+				Effect.map(Array.map(blob => ({blob, text: page.text}))),
+				Effect.option,
+				Effect.map(Option.getOrElse(Array.empty<{blob: Blob; text: string}>))
+			),
+		{concurrency: 1}
+	)
+	return yield* Effect.forEach(
+		Array.flatten(found),
+		code =>
+			Effect.map(
+				Effect.promise(() => code.blob.arrayBuffer()),
+				bytes =>
+					({src: `data:image/png;base64,${Base64.encode(new Uint8Array(bytes))}`, text: code.text}) satisfies TicketCode
+			),
+		{concurrency: 1}
+	)
+})

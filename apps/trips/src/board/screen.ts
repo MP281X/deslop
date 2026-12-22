@@ -34,13 +34,14 @@ import {changed, reduceDocuments, reduceFlights} from './shared.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {Board, FlightDocument, ReadBoard} from '#flights/contract.ts'
-import type {BoardEvent, BookingDocument, DocumentId, FlightId, FlightsError} from '#flights/contract.ts'
+import type {BoardEvent, BookingDocument, DocumentId, FlightId, FlightsError, TicketPage} from '#flights/contract.ts'
 import type {SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {Device} from '#push/contract.ts'
 import type {PushPhone} from '#push/screen.ts'
 import {registerPhone, restoreActivities} from '#push/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
+import type {TicketCode} from '#tickets/shared.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
@@ -79,7 +80,7 @@ export class Handset extends Context.Service<
 			ids: readonly DocumentId[],
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
 			retained: readonly DocumentId[],
-			render: (id: DocumentId) => Effect.Effect<readonly Uint8Array[], E>
+			render: (id: DocumentId) => Effect.Effect<readonly TicketPage[], E>
 		) => Effect.Effect<void>
 		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
@@ -91,8 +92,8 @@ export class Handset extends Context.Service<
 		readonly previewDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>,
-			rendered: Effect.Effect<readonly Uint8Array[], E>
-		) => Effect.Effect<{pages: readonly string[]; uri: string}, E | FlightsError, Scope.Scope>
+			rendered: Effect.Effect<readonly TicketPage[], E>
+		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | FlightsError, Scope.Scope>
 		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
 		// Refreshes existing Live Activities and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<
@@ -101,10 +102,8 @@ export class Handset extends Context.Service<
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		readonly shares: Option.Option<ShareQueue>
-		readonly ticketCode: (ticket: {
-			pages: readonly string[]
-			uri: string
-		}) => Effect.Effect<Option.Option<string>, never, Scope.Scope>
+		// Every code on a ticket in reading order, with the text of the page it is on; none when it holds none or cannot be read.
+		readonly ticketCodes: (ticket: {pages: readonly TicketCode[]; uri: string}) => Effect.Effect<readonly TicketCode[]>
 	}
 >()('@deslop/trips/board/screen/Handset') {}
 

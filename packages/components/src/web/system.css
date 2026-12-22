@@ -12,10 +12,10 @@
 @import './feedback.css';
 @import './palette.css';
 @import './reader.css';
-@import './route.css';
 @import './article.css';
 @import './photos.css';
-@import './ticket-strip.css';
+@import './answer.css';
+@import './trip.css';
 
 html[data-design='house'] {
 	background: var(--panel);

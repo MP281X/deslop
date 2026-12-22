@@ -1,0 +1,280 @@
+/* A journey drawn to scale, then each leg with where to stand and the codes it is boarded with. Colour is only a state's. */
+.ui-journey {
+	display: grid;
+	grid-template-columns: var(--rides);
+	gap: 16px;
+	overflow-x: auto;
+}
+
+.ui-journey > div {
+	display: grid;
+	gap: 8px;
+	min-width: 0;
+}
+
+.ui-journey p {
+	display: flex;
+	justify-content: space-between;
+	gap: 8px;
+	margin: 0;
+	color: var(--muted);
+	font: 400 12px/16px var(--font);
+	white-space: nowrap;
+}
+
+.ui-journey p > span {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.ui-journey p:first-child {
+	color: var(--fg);
+	font: 600 13px/16px var(--mono);
+}
+
+.ui-journey p:first-child > span {
+	display: flex;
+	gap: 8px;
+}
+
+.ui-journey i {
+	height: 4px;
+	background: var(--accent);
+}
+
+.ui-journey i[data-tone='warning'] {
+	background: var(--warning);
+}
+
+.ui-journey i[data-tone='error'] {
+	background: var(--error);
+}
+
+/* The legs side by side where two fit, each no wider than its codes need, so its platform stays beside them. */
+.ui-trip-legs {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+	gap: 32px;
+}
+
+.ui-trip-leg {
+	display: grid;
+	align-content: start;
+	gap: 16px;
+	min-width: 0;
+}
+
+.ui-trip-leg[data-dimmed] {
+	opacity: 0.6;
+}
+
+.ui-trip-leg > header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 8px;
+	min-height: var(--control);
+}
+
+.ui-trip-leg > header > .ui-icon {
+	color: var(--accent);
+}
+
+.ui-trip-leg h2 {
+	margin: 0;
+	color: var(--fg);
+	font: 600 16px/24px var(--font);
+}
+
+.ui-trip-places {
+	flex: 1 1 0;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--muted);
+	font: 400 13px/24px var(--font);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-trip-post {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+	font: 600 16px/24px var(--font);
+	font-variant-numeric: tabular-nums;
+}
+
+.ui-trip-post[data-quiet] {
+	color: var(--muted);
+	font-weight: 400;
+}
+
+.ui-codes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px 16px;
+}
+
+.ui-code {
+	display: grid;
+	flex: 1 1 184px;
+	gap: 8px;
+	box-sizing: border-box;
+	min-width: 136px;
+	max-width: 240px;
+	padding: 12px;
+	border: 1px solid var(--line);
+	background: var(--paper);
+	color: var(--print);
+	font: 400 12px/20px var(--font);
+	cursor: zoom-in;
+	transition: scale 120ms ease-out;
+}
+
+.ui-code:active:not([disabled]) {
+	scale: 0.98;
+}
+
+.ui-code[disabled] {
+	cursor: default;
+}
+
+.ui-code > :is(img, i) {
+	display: block;
+	width: 100%;
+	aspect-ratio: 1;
+	image-rendering: pixelated;
+}
+
+.ui-code > i {
+	background: color-mix(in srgb, var(--print) 6%, transparent);
+}
+
+.ui-code > span,
+.ui-seat {
+	display: flex;
+	align-items: baseline;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.ui-code > span > span {
+	overflow: hidden;
+	color: color-mix(in srgb, var(--print) 66%, transparent);
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ui-code b,
+.ui-seat b {
+	font: 600 16px/20px var(--font);
+}
+
+.ui-seat {
+	justify-content: flex-start;
+	margin: 0;
+	color: var(--muted);
+	font: 400 13px/20px var(--font);
+}
+
+.ui-seat b {
+	color: var(--fg);
+}
+
+/* Folded, both codes share the width, so neither passenger scrolls for theirs. */
+@container pane (width < 480px) {
+	.ui-codes {
+		flex-wrap: nowrap;
+		gap: 12px;
+	}
+	.ui-code {
+		flex: 1 1 0;
+		min-width: 0;
+	}
+}
+
+/* Too narrow for both times of a late train on one line: the booked one goes under. */
+@container answer (width < 520px) {
+	.ui-journey p:first-child > span {
+		flex-direction: column;
+		gap: 0;
+	}
+	.ui-journey p:first-child > span:last-child {
+		align-items: end;
+	}
+	.ui-journey > div {
+		grid-template-rows: 1fr max-content max-content;
+	}
+}
+
+@container answer (width < 304px) {
+	.ui-trip-leg > header > .ui-icon {
+		display: none;
+	}
+}
+
+/* A ticket or a code over the whole page. */
+.ui-ticket-viewer {
+	box-sizing: border-box;
+	width: 100dvw;
+	max-width: none;
+	height: 100dvh;
+	max-height: none;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	background: var(--canvas);
+	color: var(--fg);
+}
+
+.ui-ticket-viewer[open] {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+
+.ui-ticket-viewer > button:first-child {
+	position: sticky;
+	top: 8px;
+	align-self: flex-end;
+	margin: 8px;
+	background: var(--raised);
+}
+
+.ui-ticket-viewer > img {
+	display: block;
+	width: 100%;
+	height: calc(100dvh - var(--bar));
+	flex: none;
+	object-fit: contain;
+}
+
+.ui-ticket-viewer > iframe {
+	width: 100%;
+	flex: 1;
+	border: 0;
+}
+
+.ui-ticket-viewer[data-code] {
+	background: var(--paper);
+	color: var(--print);
+}
+
+.ui-ticket-viewer[data-code] > button:first-child {
+	background: var(--paper);
+	color: var(--print);
+}
+
+.ui-ticket-viewer[data-code] > img {
+	width: min(80dvw, 64dvh);
+	height: auto;
+	margin-block: auto 16px;
+	image-rendering: pixelated;
+}
+
+.ui-ticket-viewer[data-code] > p {
+	order: 1;
+	margin: 0 0 auto;
+	font: 600 24px/32px var(--font);
+}

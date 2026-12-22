@@ -26,7 +26,17 @@ export const makeDocuments = Effect.gen(function* () {
 			sql`SELECT addedAt,id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
 	})
 
+	const attach = SqlSchema.findAll({
+		Request: FlightDocumentLink,
+		Result: FlightDocumentLink,
+		execute: row =>
+			sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} ${sql.insert(row)} RETURNING flightId, documentId`
+	})
+
 	return {
+		// Takes one file off one leg.
+		detach: (link: FlightDocumentLink) =>
+			sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${link.flightId} AND documentId = ${link.documentId}`,
 		find: SqlSchema.findOneOption({
 			Request: DocumentId,
 			Result: BookingDocument,
@@ -46,10 +56,10 @@ export const makeDocuments = Effect.gen(function* () {
 		prune: sql`
 			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(FlightDocumentLink.table)})
 		`,
-		// Links the file to each leg, the copy already kept when the same file was added before.
+		// Links the file to each leg, the copy already kept when the same file was added before, and tells which links are new.
 		save: Effect.fnUntraced(function* (attachment: Option.Option<TicketAttachment>, linkedIds: readonly FlightId[]) {
 			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) {
-				return Array.empty<FlightDocument>()
+				return {added: Array.empty<FlightDocumentLink>(), linked: Array.empty<FlightDocument>()}
 			}
 			const file = attachment.value
 			const copy = yield* Option.match(yield* findCopy(file), {
@@ -61,13 +71,16 @@ export const makeDocuments = Effect.gen(function* () {
 				}),
 				onSome: found => Effect.succeed(found)
 			})
-			yield* Effect.forEach(
-				linkedIds,
-				flightId =>
-					sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} (flightId, documentId) VALUES (${flightId}, ${copy.id})`,
-				{concurrency: 1, discard: true}
-			)
-			return Array.map(linkedIds, flightId => FlightDocument.make({flightId, ...copy, mime: file.mime}))
+			return {
+				added: Array.flatten(
+					yield* Effect.forEach(
+						linkedIds,
+						flightId => attach(FlightDocumentLink.make({documentId: copy.id, flightId})),
+						{concurrency: 1}
+					)
+				),
+				linked: Array.map(linkedIds, flightId => FlightDocument.make({flightId, ...copy, mime: file.mime}))
+			}
 		})
 	}
 })

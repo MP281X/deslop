@@ -883,9 +883,9 @@ it.layer(flightsLayer)(test =>
 			MutableRef.set(next, Effect.succeed([flight('900', 'LHR', 'JFK', '2026-11-24T09:00', 'UNDO')]))
 			assert.strictEqual((yield* flights.save(USER, ticket, sentAs(added))).receipt.inserted.count, 1)
 			assert.isTrue(
-				Schema.is(FlightsError)(yield* Effect.flip(flights.undo(UserId.make('github:2'), ImportId.make(added))))
+				Schema.is(FlightsError)(yield* Effect.flip(flights.undo(UserId.make('github:2'), [ImportId.make(added)])))
 			)
-			assert.deepStrictEqual(yield* flights.undo(USER, ImportId.make(added)), UndoneShare.make({kept: 0, removed: 1}))
+			assert.deepStrictEqual(yield* flights.undo(USER, [ImportId.make(added)]), UndoneShare.make({kept: 0, removed: 1}))
 			// A late resend replays its receipt and adds nothing back.
 			yield* flights.save(USER, Effect.die('must not read'), sentAs(added))
 			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['553'])
@@ -895,15 +895,62 @@ it.layer(flightsLayer)(test =>
 			MutableRef.set(next, Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
 			const pending = yield* Effect.forkScoped(Effect.flip(flights.save(USER, ticket, sentAs(reading))))
 			yield* Deferred.await(started)
-			assert.deepStrictEqual(yield* flights.undo(USER, ImportId.make(reading)), UndoneShare.make({kept: 0, removed: 0}))
+			assert.deepStrictEqual(
+				yield* flights.undo(USER, [ImportId.make(reading)]),
+				UndoneShare.make({kept: 0, removed: 0})
+			)
 			assert.isTrue(Schema.is(FlightsError)(yield* Fiber.join(pending)))
 
 			const early = '0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c04'
-			yield* flights.undo(USER, ImportId.make(early))
+			yield* flights.undo(USER, [ImportId.make(early)])
 			assert.isTrue(
 				Schema.is(FlightsError)(yield* Effect.flip(flights.save(USER, Effect.die('must not read'), sentAs(early))))
 			)
 			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['553'])
+		})
+	)
+)
+
+function pdfTicket(name: string) {
+	return Effect.succeed(
+		BookingSource.cases.read.make({
+			source: TicketSource.cases.pdf.make({pdf: new TextEncoder().encode(name)}),
+			walletPass: false
+		})
+	)
+}
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'undo leaves what another share landed on, goes whole with the last of them and takes off a file it only added',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const first = ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c11')
+			const second = ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c12')
+			const files = Effect.map(Stream.runHead(flights.watch), board => Option.getOrThrow(board).documents.length)
+			MutableRef.set(next, Effect.succeed([flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'JOIN')]))
+			yield* flights.save(USER, pdfTicket('one'), sentAs(first))
+			yield* flights.save(USER, pdfTicket('two'), sentAs(second))
+			assert.strictEqual(yield* files, 2)
+			// The first share added the flight, but the second one is on it too.
+			assert.deepStrictEqual(yield* flights.undo(USER, [first]), UndoneShare.make({kept: 1, removed: 0}))
+			assert.strictEqual((yield* flights.list).length, 1)
+			// With the second gone too nobody shared it any more, so it goes whole, whichever is undone first.
+			assert.deepStrictEqual(yield* flights.undo(USER, [second]), UndoneShare.make({kept: 0, removed: 1}))
+			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [0, 0])
+			// On a flight nobody's undo reaches, a share takes off only the file it brought.
+			yield* flights.save(USER, pdfTicket('zero'), Option.none())
+			// A file two shares brought stays for the other one.
+			const [third, fourth] = [
+				ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c13'),
+				ImportId.make('0d6f1b52-7a43-4c1e-9b0a-6a1f2e3d4c14')
+			]
+			yield* flights.save(USER, pdfTicket('three'), sentAs(third))
+			yield* flights.save(USER, pdfTicket('three'), sentAs(fourth))
+			yield* flights.undo(USER, [third])
+			assert.strictEqual(yield* files, 2)
+			yield* flights.undo(USER, [fourth])
+			assert.deepStrictEqual([(yield* flights.list).length, yield* files], [1, 1])
 		})
 	)
 )

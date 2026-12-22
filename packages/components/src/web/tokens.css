@@ -8,6 +8,9 @@
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
 	/* The reader's canvas: black in both appearances, as on the iPhone. */
 	--reader-canvas: oklch(0 0 0);
+	/* A code's paper and print: white and black in both appearances, so a scanner reads it in the dark as in the light. */
+	--paper: oklch(1 0 0);
+	--print: oklch(0.145 0 0);
 	/* The text colour, which also fills the primary action. */
 	--ink: light-dark(oklch(0.145 0 0), oklch(0.96 0 0));
 

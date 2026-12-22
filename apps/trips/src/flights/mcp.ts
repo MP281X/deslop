@@ -6,14 +6,14 @@ import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 
 import {FlightsError, Mode} from './contract.ts'
-import type {FlightList} from './contract.ts'
+import type {Flight, FlightList} from './contract.ts'
 import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
-import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
+import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {nextTrainOf, platformOf} from '#home/screen.ts'
-import {upcomingPage} from '#home/web.ts'
+import {nextDayOf, tripOf} from '#home/screen.ts'
+import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
@@ -56,7 +56,7 @@ export const Summary = Schema.Struct({
 
 const showItinerary = Tool.make('show_itinerary', {
 	description:
-		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next train’s platform, coach, seat and delay, then every later train.',
+		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next trip: the time left, then each train’s platform, coach, seats and delay.',
 	failure: FlightsError,
 	parameters: Tool.EmptyParams,
 	success: Summary
@@ -71,48 +71,64 @@ export const itineraryTools = Toolkit.make(
 	resultView(showItinerary, ITINERARY)
 )
 
+// A leg that landed, or whose last report in the air ran out, is behind the traveller, as the view counts it.
+function behind(flight: Flight, now: DateTime.Utc) {
+	return arrived(flight, now) || airborneReportExpired(flight, now)
+}
+
 // Each coming leg with what moved from the plan as booked, in the words the phone uses.
 export function legsOf(flights: FlightList, now: DateTime.Utc) {
 	// The board's own legs, so the model reads the platform and lateness in the words the screens show.
 	const shown = HashMap.fromIterable(
 		Array.flatMap(itinerary(flights, now, []).upcoming, day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
 	)
-	return Array.map(comingOf(flights, now), flight => {
-		const leg = HashMap.get(shown, flight.id)
-		const going = !arrived(flight, now)
-		const gate = gateAt(flight, now)
-		const delay = delayOf(flight)
-		const landing = landingDelayOf(flight)
-		return SummaryLeg.make({
-			changes: Array.getSomes([
-				Option.map(troubleOf(flight, now), Struct.get('reason')),
-				Option.liftPredicate(
-					`Leaves ${spanOf(Duration.minutes(delay))} late`,
-					() => going && !cancelledOf(flight) && delay >= 5
+	return pipe(
+		comingOf(flights, now),
+		Array.filter(flight => !behind(flight, now)),
+		Array.map(flight => {
+			const leg = HashMap.get(shown, flight.id)
+			const going = !arrived(flight, now)
+			const gate = gateAt(flight, now)
+			const delay = delayOf(flight)
+			const landing = landingDelayOf(flight)
+			return SummaryLeg.make({
+				changes: Array.getSomes([
+					Option.map(troubleOf(flight, now), Struct.get('reason')),
+					Option.liftPredicate(
+						`Leaves ${spanOf(Duration.minutes(delay))} late`,
+						() => going && !cancelledOf(flight) && delay >= 5
+					),
+					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => going && delay <= -5),
+					Option.liftPredicate(
+						`Arrives ${spanOf(Duration.minutes(landing))} late`,
+						() => !cancelledOf(flight) && landing >= 15 && delay < 5
+					),
+					Option.flatMap(gate.previous, previous =>
+						Option.map(gate.current, current => postMove(postOf(flight), previous, current))
+					),
+					pipe(
+						feederOf(flight, flights),
+						Option.map(feeder => changeWords(feeder, flight)),
+						Option.filter(Struct.get('tight')),
+						Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
+					)
+				]),
+				date: inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday'),
+				departs: clockIn(departureOf(flight), flight.from.timeZone),
+				late: Option.flatMap(leg, Struct.get('lateText')),
+				mode: flight.mode,
+				platform: Option.flatMap(leg, found =>
+					Option.map(found.gate, post =>
+						Option.match(post.previous, {
+							onNone: () => `${post.label} ${post.value}`,
+							onSome: previous => postMove(post.label, previous, post.value)
+						})
+					)
 				),
-				Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => going && delay <= -5),
-				Option.liftPredicate(
-					`Arrives ${spanOf(Duration.minutes(landing))} late`,
-					() => !cancelledOf(flight) && landing >= 15 && delay < 5
-				),
-				Option.flatMap(gate.previous, previous =>
-					Option.map(gate.current, current => postMove(postOf(flight), previous, current))
-				),
-				pipe(
-					feederOf(flight, flights),
-					Option.map(feeder => changeWords(feeder, flight)),
-					Option.filter(Struct.get('tight')),
-					Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
-				)
-			]),
-			date: inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday'),
-			departs: clockIn(departureOf(flight), flight.from.timeZone),
-			late: Option.flatMap(leg, Struct.get('lateText')),
-			mode: flight.mode,
-			platform: Option.flatMap(leg, platformOf),
-			route: routeOf(flight)
+				route: routeOf(flight)
+			})
 		})
-	})
+	)
 }
 
 export function summaryOf(legs: readonly SummaryLeg[]) {
@@ -139,11 +155,16 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Flights, flights =>
 		itineraryTools.of({
 			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
-			// The home's upcoming page as it reads: the next train's card, then the later trains' rows, read-only.
+			// The next trip alone: the time left and a line per leg, read-only and without a code or a name.
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
 				const board = itinerary(yield* flights.list, now, [])
-				return yield* renderMcp(h => upcomingPage(h, board, nextTrainOf(board, now), {current: Option.none()}))
+				const trip = pipe(
+					nextDayOf(board),
+					Option.filter(Struct.get('coming')),
+					Option.map(day => tripOf(day, now))
+				)
+				return yield* renderMcp(h => tripAnswer(h, trip))
 			})
 		})
 	)

@@ -1,25 +1,12 @@
-import {Array, DateTime, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import {Control} from '@deslop/components/model'
-import type {ToolbarAction} from '@deslop/components/model'
+import type {SymbolName} from '@deslop/components/model'
 
 import type {Flight} from '#flights/contract.ts'
-import {arrivalOf, cancelledOf, departureOf, labelled, line, placeLabel, travellersLine} from '#flights/shared.ts'
-import type {Leg, TripDay} from '#itinerary/screen.ts'
-import type {ProblemStatus} from '#itinerary/shared.ts'
+import {PLACE_WORDS, arrivalOf, cancelledOf, departureOf, isBooked} from '#flights/shared.ts'
+import type {TripDay, TripDocument} from '#itinerary/screen.ts'
 import {divertedOf} from '#journey/shared.ts'
-
-export type TripDetail = ReturnType<typeof tripDetail>
-
-export type PassRow = {
-	readonly id: string
-	readonly name: string
-	readonly status: Option.Option<ProblemStatus>
-	readonly subtitle: string
-	readonly value: Option.Option<string>
-}
-
-export type TransferPoint = {readonly latitude: number; readonly longitude: number; readonly name: string}
+import {Message} from '#workspace/screen.ts'
 
 // Only airports come from a directory with verified coordinates. A station name alone is ambiguous, so a change between trains offers none.
 function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
@@ -48,110 +35,122 @@ function transferPoint(inbound: Flight, next: Flight, now: DateTime.Utc) {
 	return Option.some({latitude, longitude, name: airport.name})
 }
 
-function legFacts(flight: Flight, prefix: string) {
-	const ground = flight.mode !== 'flight'
+// Names one action of one leg, `<leg>:ticket:<document>`, in every menu that offers it.
+export type LegActionId = typeof LegActionId.Type
+export const LegActionId = Schema.NonEmptyString.pipe(Schema.brand('LegActionId'))
 
-	const tag = String.isEmpty(prefix) ? '' : `${prefix} · `
-	return Array.getSomes([
-		pipe(
-			flight.live,
-			Option.flatMap(Struct.get('departureTerminal')),
-			Option.filter(() => !ground),
-			Option.map(value => ({id: `${flight.id}:terminal`, label: `${tag}Terminal`, symbol: 'location' as const, value}))
-		),
-		pipe(
-			travellersLine(flight, traveller => traveller.boardingGroup),
-			Option.filter(() => !ground),
-			Option.map(value => ({id: `${flight.id}:group`, label: `${tag}Group`, symbol: 'list.bullet' as const, value}))
-		),
-		pipe(
-			flight.live,
-			Option.flatMap(Struct.get('aircraft')),
-			Option.map(value => ({id: `${flight.id}:aircraft`, label: `${tag}Aircraft`, symbol: 'airplane' as const, value}))
-		)
-	])
+// One thing to do with a leg, in its context menu on the iPhone and its More menu on the web.
+export type LegAction = {
+	readonly destructive: boolean
+	// Where it leads in a browser, which opens it as a link.
+	readonly href: Option.Option<string>
+	readonly id: LegActionId
+	readonly label: string
+	readonly message: Message
+	readonly symbol: SymbolName
 }
 
-export type TimelineEntry = {readonly leg: Leg; readonly transfer: Option.Option<TransferPoint>}
-
-export function tripDetail(trip: TripDay, now: DateTime.Utc) {
-	const first = Array.headNonEmpty(trip.journey)
-	const multiLeg = trip.journey.length > 1
-	const entries: readonly TimelineEntry[] = Array.map(trip.legs, (leg, index) => ({
-		leg,
-		transfer: pipe(
-			trip.journey,
-			Array.get(Number.increment(index)),
-			Option.flatMap(next => transferPoint(trip.journey[index] ?? first, next, now))
-		)
-	}))
-	const details = Array.flatMap(entries, (entry, index) =>
-		legFacts(trip.journey[index] ?? first, multiLeg ? entry.leg.number : '')
+// Everything a leg offers beyond what its card already shows: its ticket as it was sent, its stations in Maps, the way to its flight, the operator's own tracker, and its delete, last. A saved board opens only the tickets kept with it and takes no delete.
+export function legActions(
+	day: TripDay,
+	index: number,
+	options: {
+		readonly documents: readonly TripDocument[]
+		readonly live: boolean
+		readonly local: boolean
+		readonly now: DateTime.Utc
+	}
+) {
+	const leg = day.legs[index] ?? Array.headNonEmpty(day.legs)
+	const tickets = Array.filter(options.documents, doc => doc.flightId === leg.id && (!options.local || doc.saved))
+	function idOf(name: string) {
+		return LegActionId.make(`${leg.id}:${name}`)
+	}
+	const transfer = Option.flatMap(
+		Option.all([Array.get(day.journey, index), Array.get(day.journey, Number.increment(index))]),
+		pair => transferPoint(pair[0], pair[1], options.now)
 	)
-	const travellers = Array.flatMap(entries, (entry, position) => {
-		const flight = trip.journey[position] ?? first
-		const prefix = multiLeg ? entry.leg.number : ''
-		const several = flight.travellers.length > 1
-		return Array.flatMap(flight.travellers, (traveller, index) => {
-			const cancelled = several && traveller.status === 'cancelled'
-			const subtitle = line([
-				Option.liftPredicate(prefix, () => String.isNonEmpty(prefix)),
-				labelled(
-					'Group',
-					Option.filter(traveller.boardingGroup, () => several)
-				),
-				labelled('Booking', traveller.confirmation)
-			])
-			// Keep a single traveller with no booking ref/extra detail off the card so the clean timeline stands alone.
-			if (!several && Option.isNone(traveller.confirmation) && Option.isNone(traveller.name)) return []
-			if (!several && String.isEmpty(subtitle)) return []
-			return [
-				{
-					id: `${flight.id}:traveller-${index}`,
-					name: Option.getOrElse(traveller.name, Function.constant('Traveller')),
-					status: Option.liftPredicate('error' as const, () => cancelled),
-					subtitle,
-					value: Option.filter(placeLabel(traveller, flight.mode), () => several)
-				} satisfies PassRow
-			]
-		})
-	})
-	const trackLinks = Array.flatMap(entries, entry =>
-		Option.toArray(
-			Option.map(entry.leg.trackUrl, url => ({
-				id: `${entry.leg.id}:track`,
-				name: multiLeg ? `${entry.leg.number} · Track on FlixBus` : 'Track on FlixBus',
-				subtitle: 'Check the operator’s live tracker',
-				url
-			}))
-		)
-	)
-	return {details, entries, id: trip.id, past: trip.past, title: trip.title, trackLinks, travellers}
-}
-
-// The open day's overflow, in its toolbar on the web and the iPhone: a Delete for each train. A saved board takes no writes.
-export function deleteActions(entries: readonly TimelineEntry[], options: {readonly live: boolean}) {
-	if (!options.live) return Array.empty<ToolbarAction>()
-	const commands = Array.map(entries, entry =>
-		Control.cases.Command.make({
-			destructive: true,
-			disabled: false,
-			id: entry.leg.id,
-			label: `Delete ${entry.leg.number}`,
-			symbol: Option.some('trash')
-		})
-	)
-	// A single train's Delete stands alone in the header; several go under one overflow. The row's swipe offers the same.
-	if (commands.length === 1) return commands satisfies readonly ToolbarAction[]
+	function maps(id: string, name: string, url: string) {
+		return {
+			destructive: false,
+			href: Option.some(url),
+			id: idOf(id),
+			label: PLACE_WORDS.maps(name),
+			message: Message.OpenUrl({url}),
+			symbol: 'location'
+		} satisfies LegAction
+	}
 	return [
-		Control.cases.Menu.make({
-			disabled: false,
-			id: 'more',
-			items: commands,
-			label: 'More',
-			symbol: Option.some('ellipsis')
-		})
-	] satisfies readonly ToolbarAction[]
+		...Array.map(tickets, (doc, position) => {
+			const wallet = doc.mime === 'application/vnd.apple.pkpass'
+			const numbered = tickets.length > 1 ? `Open ticket ${Number.increment(position)}` : 'Open ticket'
+			return {
+				destructive: false,
+				href: Option.none(),
+				id: idOf(`ticket:${doc.id}`),
+				label: wallet ? 'Open in Wallet' : numbered,
+				message: wallet
+					? Message.OpenDocument({id: doc.id})
+					: Message.Select({document: Option.some(doc.id), id: leg.id}),
+				symbol: doc.symbol
+			} satisfies LegAction
+		}),
+		maps('from', leg.from, leg.fromMapUrl),
+		maps('to', leg.to, leg.toMapUrl),
+		...Option.toArray(
+			Option.map(
+				transfer,
+				point =>
+					({
+						destructive: false,
+						href: Option.none(),
+						id: idOf('distance'),
+						label: `Check distance to ${point.name}`,
+						message: Message.CheckDistance(point),
+						symbol: 'location'
+					}) satisfies LegAction
+			)
+		),
+		...Option.toArray(
+			Option.map(
+				leg.trackUrl,
+				url =>
+					({
+						destructive: false,
+						href: Option.some(url),
+						id: idOf('track'),
+						label: 'Track on FlixBus',
+						message: Message.OpenUrl({url}),
+						symbol: 'bus'
+					}) satisfies LegAction
+			)
+		),
+		...(options.live
+			? [
+					{
+						destructive: true,
+						href: Option.none(),
+						id: idOf('delete'),
+						label: `Delete ${leg.number}`,
+						message: Message.OpenedDelete({id: leg.id}),
+						symbol: 'trash'
+					} satisfies LegAction
+				]
+			: [])
+	] satisfies readonly LegAction[]
+}
+
+// What the booking calls itself, for a counter or a call: each reference once.
+export function bookingLine(flight: Flight) {
+	return pipe(
+		flight.travellers,
+		Array.filter(isBooked),
+		Array.map(Struct.get('confirmation')),
+		Array.getSomes,
+		Array.dedupe,
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+		Option.map(found => `Booking ${Array.join(found, ', ')}`)
+	)
 }
 
 // What deleting a train does, in the question that asks for it.

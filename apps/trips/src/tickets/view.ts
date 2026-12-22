@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Record, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -6,27 +6,28 @@ import {readingOf} from '@deslop/components/format'
 
 import {writeProblem} from '#reads'
 
+import {TicketCode} from './shared.ts'
+
 import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId} from '#flights/contract.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
 export const OPENING_TICKET = readingOf('ticket')
-// A ticket that can't show, worded alike on the web and the iPhone: kept only online, or failed to open.
-export const TICKET_WORDS = {failed: 'Couldn’t open ticket', offline: 'Unavailable offline'} as const
 
 export type Preview = typeof Preview.Type
 export const Preview = UiSchema.TaggedEnum({
 	Failed: {message: Schema.String},
 	Loading: {},
-	Ready: {pages: Schema.Array(Schema.String), uri: Schema.String}
+	// Each page as this host draws it, with whatever text it prints.
+	Ready: {pages: Schema.Array(TicketCode), uri: Schema.String}
 })
 
 export type PreviewMessage = typeof PreviewMessage.Type
 export const PreviewMessage = UiSchema.TaggedEnum({
 	Read: {id: DocumentId, result: Preview},
 	Reset: {},
-	Scanned: {id: DocumentId, src: Schema.Option(Schema.String)},
-	Zoom: {code: Schema.Boolean, id: Schema.Option(DocumentId)}
+	Scanned: {codes: Schema.Array(TicketCode), id: DocumentId},
+	Zoom: {code: Schema.Option(TicketCode)}
 })
 
 // Keep the local file or object URL for exactly the time its document is in view.
@@ -46,48 +47,39 @@ const preview = Effect.fnUntraced(
 	Stream.scoped
 )
 
-// The page stays leased through a change of trains. Only its code comes and goes.
-const scan = Effect.fnUntraced(
-	function* (id: DocumentId, ticket: {pages: readonly string[]; uri: string}) {
-		const device = yield* Handset
-		return PreviewMessage.Scanned({id, src: yield* device.ticketCode(ticket)})
-	},
-	Stream.fromEffect,
-	Stream.concat(Stream.never),
-	Stream.scoped
-)
+const scan = Effect.fnUntraced(function* (id: DocumentId, ticket: {pages: readonly TicketCode[]; uri: string}) {
+	const device = yield* Handset
+	return PreviewMessage.Scanned({codes: yield* device.ticketCodes(ticket), id})
+}, Stream.fromEffect)
 
+// The tickets of the trip on show: their pages, and the codes read off them once each and kept, so a trip looked at again shows its codes at once.
 export const TicketPreview = Component.define({
 	message: PreviewMessage,
 	model: Schema.Struct({
-		code: Schema.Boolean,
-		codes: Schema.Record(Schema.String, Schema.Option(Schema.String)),
+		codes: Schema.Record(Schema.String, Schema.Array(TicketCode)),
 		results: Schema.Record(Schema.String, Preview),
-		zoomed: Schema.Option(DocumentId)
+		zoomed: Schema.Option(TicketCode)
 	}),
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({departure: Schema.Array(DocumentId), ids: Schema.Array(DocumentId), local: Schema.Boolean}),
+	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean}),
 	restore: false
 }).make({
-	init: () => ({code: false, codes: {}, results: {}, zoomed: Option.none()}),
+	init: () => ({codes: {}, results: {}, zoomed: Option.none()}),
 	onPropsChange: () => PreviewMessage.Reset(),
 	parts: (p, model) => {
 		function result(id: DocumentId) {
 			return model.results[id] ?? Preview.Loading()
 		}
 		return {
-			close: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom({code: false, id: Option.none()}))),
-			code: model.code,
-			// A smaller file can finish first. Wait for earlier candidates to avoid swapping codes in front of a scanner.
-			gate: pipe(
-				p.props.departure,
-				Array.takeWhile(id => Preview.is('Failed')(result(id)) || Predicate.isNotUndefined(model.codes[id])),
-				Array.findFirst(id => Option.map(model.codes[id] ?? Option.none<string>(), src => ({id, src})))
-			),
+			close: p.part((el, event: string) => el.on(event, PreviewMessage.Zoom({code: Option.none()}))),
+			// The codes on a ticket: none until it has been read, an empty list when it holds none or never opened.
+			codes: (id: DocumentId) =>
+				Option.orElse(Option.fromUndefinedOr(model.codes[id]), () =>
+					Option.liftPredicate(Array.empty<TicketCode>(), () => Preview.is('Failed')(result(id)))
+				),
 			result,
-			source: (id: DocumentId) => model.codes[id] ?? Option.none<string>(),
-			zoom: p.part((el, event: string, id: DocumentId, code: boolean) =>
-				el.on(event, PreviewMessage.Zoom({code, id: Option.some(id)}))
+			zoom: p.part((el, event: string, code: TicketCode) =>
+				el.on(event, PreviewMessage.Zoom({code: Option.some(code)}))
 			),
 			zoomed: model.zoomed
 		}
@@ -99,9 +91,9 @@ export const TicketPreview = Component.define({
 				? undefined
 				: Subscription.make(`preview:${id}`, preview(id))
 		}),
-		...Array.map($.props.departure, id => {
+		...Array.map($.props.ids, id => {
 			const found = $.model.results[id]
-			return Predicate.isNotUndefined(found) && Preview.is('Ready')(found)
+			return Predicate.isNotUndefined(found) && Preview.is('Ready')(found) && Predicate.isUndefined($.model.codes[id])
 				? Subscription.make(`code:${id}`, scan(id, found))
 				: undefined
 		})
@@ -113,17 +105,15 @@ export const TicketPreview = Component.define({
 				: $,
 		Reset: $ =>
 			$.evolve({
-				codes: Record.filter($.model.codes, (_, id) => Array.some($.props.departure, key => key === id)),
+				// Nobody's codes outlive the board that listed them, such as after a sign-out.
+				codes: Array.isReadonlyArrayEmpty($.props.ids) ? {} : $.model.codes,
 				results: Record.filter(
 					$.model.results,
 					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
 				),
-				zoomed: Option.filter($.model.zoomed, id => Array.contains($.model.code ? $.props.departure : $.props.ids, id))
+				zoomed: Array.isReadonlyArrayEmpty($.props.ids) ? Option.none() : $.model.zoomed
 			}),
-		Scanned: ($, message) =>
-			Array.contains($.props.departure, message.id)
-				? $.evolve({codes: Record.set($.model.codes, message.id, message.src)})
-				: $,
-		Zoom: ($, message) => $.evolve({code: message.code, zoomed: message.id})
+		Scanned: ($, message) => $.evolve({codes: Record.set($.model.codes, message.id, message.codes)}),
+		Zoom: ($, message) => $.evolve({zoomed: message.code})
 	}
 })

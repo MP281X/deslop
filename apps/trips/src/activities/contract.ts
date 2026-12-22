@@ -3,86 +3,70 @@ import {Effect, Schema, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
+import {State} from '@deslop/components/tokens'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {absent, DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
 import {Device, PhoneId, PushBundle, PushError} from '#push/contract.ts'
 
-// The symbols a step is drawn with, white on the Live Activity and in the day's list.
+// The symbols a leg is drawn with, on the Live Activity and in the lists.
 export type Glyph = typeof Glyph.Type
 export const Glyph = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
-	'airplane.departure',
 	'bus',
-	'checkmark.shield.fill',
-	'door.left.hand.open',
 	'exclamationmark.triangle.fill',
 	'figure.walk',
-	'train.side.front.car'
+	'tram.fill'
 ])
 
-// What the day's one Live Activity shows: the whole route and as many upcoming countdowns as fit. The phone picks the step whose moment is next and counts down to it, so the countdown and the line keep running offline; an update only changes times, gates, platforms and problems. ActivityKit allows 4 KB per update.
+export type Note = typeof Note.Type
+// One line under a leg, in the ink of the state it tells.
+export const Note = Schema.OptionFromOptionalKey(
+	Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(State)})
+)
+
+// What the day's one Live Activity shows: the leg underway or next and as many after it as fit, each with what it says before it leaves and on board. The phone shows the one whose moment it is on its own clock, so the countdown and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.
 export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: unique symbol}>('trips/ActivityProps')({
 	delay: DurationFromMinutes,
-	// Once every step passed: how the day ended.
+	// Once every leg passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	gate: Schema.OptionFromOptionalKey(Schema.String),
-	// A report still has this leg underway after its expected arrival. Wait for news before handing over.
+	// A report still has the first leg underway after its expected arrival. Wait for news before handing over.
 	held: absent(Schema.Int),
-	// Where each leg leaves from and arrives, at what time, and its service.
 	legs: Schema.Array(
 		Schema.Struct({
+			aboard: Note,
+			ahead: Note,
 			arrives: Schema.String,
-			// When it arrives and leaves, so the line fills on the phone's clock. Rows saved before carry only the clocks.
-			arrivesAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-			arrivesChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
+			arrivesAt: DateTimeUtcFromFiniteMillis,
+			// The booked time it moved from, struck beside it.
+			arrivesWas: Schema.OptionFromOptionalKey(Schema.String),
+			// A flight is waited for at its boarding, not its departure.
+			boards: Schema.OptionFromOptionalKey(Schema.Struct({at: DateTimeUtcFromFiniteMillis, clock: Schema.String})),
 			departs: Schema.String,
-			departsAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-			departsChanged: Schema.OptionFromOptionalKey(Schema.Boolean),
-			from: Schema.String,
+			departsAt: DateTimeUtcFromFiniteMillis,
+			departsWas: Schema.OptionFromOptionalKey(Schema.String),
 			glyph: Glyph,
-			// The wait before it leaves, such as `1 h 20`, at the stop it leaves from.
-			layover: Schema.OptionFromOptionalKey(Schema.String),
-			position: Schema.OptionFromOptionalKey(Schema.String),
-			// The booked seat, its coach first on a train: `22C`, `Coach 7 · 12C`.
-			seat: Schema.OptionFromOptionalKey(Schema.String),
-			status: Schema.OptionFromOptionalKey(Schema.String),
+			// Everyone's places: `Coach 8, 7B 7C`.
+			places: Schema.OptionFromOptionalKey(Schema.String),
+			// Where to stand, with no value until it is posted.
+			post: Schema.OptionFromOptionalKey(
+				Schema.Struct({
+					label: Schema.String,
+					value: Schema.OptionFromOptionalKey(Schema.String),
+					was: Schema.OptionFromOptionalKey(Schema.String)
+				})
+			),
+			// It will not run, said in place of the time left.
+			problem: Schema.OptionFromOptionalKey(Schema.String),
 			title: Schema.String,
 			to: Schema.String
 		})
 	),
-	line: Schema.Struct({
-		end: DateTimeUtcFromFiniteMillis,
-		parts: Schema.Array(
-			Schema.Struct({from: DateTimeUtcFromFiniteMillis, moving: Schema.Boolean, to: DateTimeUtcFromFiniteMillis})
-		),
-		start: DateTimeUtcFromFiniteMillis,
-		ticks: Schema.Array(DateTimeUtcFromFiniteMillis)
-	}),
 	// Where the day stood when the server last looked, which makes a change urgent.
 	phase: FlightPhase,
-	steps: Schema.Array(
-		Schema.Struct({
-			at: DateTimeUtcFromFiniteMillis,
-			compact: Schema.OptionFromOptionalKey(Schema.String),
-			// The seat and boarding point, including a printed bus bay.
-			detail: Schema.String,
-			// The gate or platform moved.
-			detailWarn: Schema.Boolean,
-			glyph: Glyph,
-			// Which of `legs` the step is on.
-			leg: Schema.Int,
-			// Beside the countdown: the connection after the leg, if any.
-			next: Schema.String,
-			// Separate from the seats so only the boarding point can change colour.
-			post: Schema.OptionFromOptionalKey(Schema.String),
-			problem: Schema.OptionFromOptionalKey(Schema.String),
-			verb: Schema.String
-		})
-	),
 	// Only a broadcast carries a version. Older rows and the initial start have none.
 	updatedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis).pipe(
 		Schema.withConstructorDefault(Effect.succeedNone)
@@ -90,8 +74,8 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 }) {}
 
 // Alternate the two storage slots at each handover, however long the journey.
-export type Leg = typeof Leg.Type
-export const Leg = Schema.Literals(['departure', 'arrival'])
+export type ActivityLeg = typeof ActivityLeg.Type
+export const ActivityLeg = Schema.Literals(['departure', 'arrival'])
 
 export type ActivityPropsJson = typeof ActivityPropsJson.Type
 // The content-state's props, which ActivityKit carries as a JSON string.
@@ -107,7 +91,7 @@ export class Activity extends Model.Class<Activity>('Activity')({
 	channel: ChannelId,
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	flightId: FlightId,
-	leg: Leg,
+	leg: ActivityLeg,
 	// The iPhone it was started on, whose alerts it tells.
 	phone: PhoneId,
 	// What it last showed, so only a change is pushed, and urgently only when its urgency changed.

@@ -439,13 +439,14 @@ export const journeys = {
 		]
 	},
 	trips: {
-		name: 'Open a day and delete a train',
+		name: 'Open a trip and delete its flight',
 		servers: [{app: 'trips', seed: seedTrips}],
 		steps: [
-			{label: 'legs', wait: '~SA506'},
-			{click: '~SA506', label: 'open day'},
-			{click: 'Delete SA506', label: 'delete'},
-			{click: 'dialog button:last-child', gone: '~SA506', label: 'confirm', result: true}
+			{label: 'trips', wait: 'a[aria-label*="London to Venice"]'},
+			{click: 'a[aria-label*="London to Venice"]', label: 'open trip'},
+			{click: 'More for SA 506', label: 'menu'},
+			{click: '~Delete SA 506', label: 'delete'},
+			{click: 'dialog button:last-child', gone: 'a[aria-label*="London to Venice"]', label: 'confirm', result: true}
 		]
 	}
 }

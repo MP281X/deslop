@@ -11,9 +11,9 @@ import {flightDisappeared} from './contract.ts'
 import {boardOf, comingOf, openedDay, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
+import {tripOf} from '#home/screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
-import {tripDetail} from '#pass/screen.ts'
 import {alertsOf} from '#push/policy.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -154,14 +154,9 @@ it.effect(
 		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
 		const list = itinerary(all, expired, [])
 		const leg = list.sections[0]?.legs[0]
-		assert.deepStrictEqual(
-			leg?.gate,
-			Option.some({changed: false, label: 'Gate', previous: Option.none(), value: 'E38'})
-		)
-		assert.strictEqual(
-			Option.getOrUndefined(list.notice),
-			`Live updates overdue. ${leg?.number} last checked ${inZone(at('08:14'), 'day')} at ${inZone(at('08:14'), 'minute')}.`
-		)
+		assert.deepStrictEqual(leg?.gate, Option.none())
+		assert.deepStrictEqual(leg?.seen, Option.some({at: '09:14', label: 'Gate', value: 'E38'}))
+		assert.strictEqual(Option.getOrUndefined(list.notice), `No updates since ${inZone(at('08:14'), 'minute')}`)
 		assert.strictEqual(leg?.state.text, '')
 		assert.deepStrictEqual(list.sections[0]?.badge, Option.none())
 	})
@@ -236,26 +231,27 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	assert.deepStrictEqual(openedDay(all, SECOND.id), Option.some(diverted.id))
 	assert.deepStrictEqual(
 		itinerary(all, now, []).upcoming[0]?.legs[0]?.onward,
-		Option.some({instruction: 'Connection at risk', tight: true, wait: ''})
+		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk', wait: Option.none()})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
 	const day = Option.getOrThrow(Array.head(itinerary([FIRST_AT_GATE], at('07:00'), []).sections))
-	const pass = tripDetail(day, at('07:00'))
-	const leg = pass.entries[0]?.leg
+	const leg = tripOf(day, at('07:00')).legs[0]
 	assert.deepStrictEqual(
-		[leg?.boarding, leg?.departs, leg?.arrives, leg?.seat, Option.getOrUndefined(leg?.gate ?? Option.none())?.value],
-		[Option.some('09:30'), '10:00', '11:00', Option.some('14C'), 'E38']
+		[leg.departs.value, leg.arrives.value, leg.places, Option.map(leg.post, Struct.get('value'))],
+		['10:00', '11:00', 'Boards 09:30, Terminal 3, Group 3', Option.some('E38')]
 	)
-	assert.deepStrictEqual(Array.map(pass.details, Struct.get('label')), ['Terminal', 'Group', 'Aircraft'])
 })
 
-it('shows a cancelled onward leg without a change time', () => {
+it('breaks the journey at a cancelled onward leg, never leaving the first one looking healthy', () => {
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
 	const day = itinerary([FIRST, cancelled], at('08:00'), []).upcoming[0]
-	assert.deepStrictEqual(day?.legs[0]?.onward, Option.none())
+	assert.deepStrictEqual(
+		day?.legs[0]?.onward,
+		Option.some({number: 'FR 206', state: 'broken', text: 'Connection cancelled', wait: Option.none()})
+	)
 	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
 })
 
@@ -277,10 +273,10 @@ function rows(now: DateTime.Utc) {
 it('gives each row its joined number over its ends, its local departure and, until it arrives, its gate, and counts only the legs to come', () => {
 	assert.deepStrictEqual(rows(at('07:00')), {
 		coming: 2,
-		rows: ['Today: FR1234 Milan Bergamo → London Stansted 10:00 E38', 'Today: FR206 London Stansted → Dublin 18:00 —']
+		rows: ['Today: FR 1234 Milan Bergamo → London Stansted 10:00 E38', 'Today: FR 206 London Stansted → Dublin 18:00 —']
 	})
 	assert.deepStrictEqual(rows(at('12:30')), {
 		coming: 1,
-		rows: ['Today: FR1234 Milan Bergamo → London Stansted 10:00 —', 'Today: FR206 London Stansted → Dublin 18:00 —']
+		rows: ['Today: FR 1234 Milan Bergamo → London Stansted 10:00 —', 'Today: FR 206 London Stansted → Dublin 18:00 —']
 	})
 })
