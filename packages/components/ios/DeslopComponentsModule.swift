@@ -41,7 +41,6 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(MirrorChartView.self)
-    ExpoUIView(TrendTrackView.self)
     ExpoUIView(MeterRingView.self)
     ExpoUIView(PaneSplitView.self)
     ExpoUIView(PaneColumnView.self)

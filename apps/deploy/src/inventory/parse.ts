@@ -5,7 +5,6 @@ import {
 	Function,
 	HashSet,
 	Iterable,
-	Match,
 	Number,
 	Option,
 	Predicate,
@@ -20,23 +19,15 @@ import {
 
 import {countOf} from '@deslop/components/format'
 
-import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, ProcessIdFromString, UnitId} from './contract.ts'
-import {CADDY_UNIT, T3_CODE, ipv4Reachable} from './shared.ts'
+import {AppId, ProcessIdFromString, UnitId} from './contract.ts'
+import type {AppLifecycleEvent} from './contract.ts'
+import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, lifecycleOf, stopsOf, within} from './runs.ts'
+import type {HourSpan} from './runs.ts'
+import {CADDY_UNIT, ipv4Reachable} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
 
 const APP_UNIT = /^deslop-[a-z0-9-]+\.service$/u
-
-const SIGNALS: Record<number, string> = {
-	1: 'SIGHUP',
-	2: 'SIGINT',
-	6: 'SIGABRT',
-	9: 'SIGKILL',
-	11: 'SIGSEGV',
-	15: 'SIGTERM'
-}
-
-const [STARTED, , RESTART_SCHEDULED] = APP_LIFECYCLE_MESSAGES
 
 // What a source answered: the rows read, and how many could not be, so one damaged row neither hides the others nor passes for gone.
 export type Read<A> = {readonly rows: readonly A[]; readonly unreadable: number}
@@ -171,9 +162,7 @@ export function unitFailures(text: string) {
 			) {
 				return []
 			}
-			const exitStatus = Option.getOrUndefined(status)
-			if (Predicate.isUndefined(exitStatus)) return []
-			const signal = SIGNALS[exitStatus] ?? `signal ${exitStatus}`
+			if (Option.isNone(status)) return []
 			return [
 				[
 					UnitId.make(id),
@@ -181,23 +170,8 @@ export function unitFailures(text: string) {
 						at: Option.map(Number.parse(String.replace(fields['StateChangeTimestamp'] ?? '', /^@/u, '')), seconds =>
 							DateTime.mapEpochMillis(DateTime.makeUnsafe(0), () => seconds * 1000)
 						),
-						// A unit whose start step failed never ran its main process, which leaves its code 0.
-						reason: pipe(
-							Match.value(result),
-							Match.when('exit-code', () => {
-								if (fields['ExecMainCode'] === '0') return 'Failed before starting'
-								const name = SIGNALS[exitStatus - 128]
-								if (Predicate.isUndefined(name)) return `Exited with code ${exitStatus}`
-								return `Exited with code ${exitStatus} (${name})`
-							}),
-							Match.when('signal', () => `Killed by ${signal}`),
-							Match.when('core-dump', () => `Crashed with ${signal}`),
-							Match.when('oom-kill', Function.constant('Killed for running out of memory')),
-							Match.when('timeout', Function.constant('Timed out')),
-							Match.when('watchdog', Function.constant('Stopped answering its watchdog')),
-							Match.when('start-limit-hit', Function.constant('Restarted too often')),
-							Match.orElse(() => `Failed: ${result}`)
-						)
+						// A main process that never ran leaves its code 0.
+						reason: failureReason(result, status, {ran: fields['ExecMainCode'] !== '0'})
 					}
 				] as const
 			]
@@ -264,22 +238,10 @@ export function appUnit(id: AppId) {
 	)
 }
 
-// History alone follows T3 Code's service and the sibling slice holding its agents.
-export function sampledProcess(uid: number, cgroup: string) {
-	const prefix = `0::/user.slice/user-${uid}.slice/user@${uid}.service/`
-	if (!String.startsWith(cgroup, prefix)) return Option.none<AppId>()
-	const [slice, unit] = pipe(cgroup, String.slice(prefix.length), String.split(/[/\n]/u))
-	if (slice === 'app.slice' && (unit === 't3code.service' || unit === 'app-t3code.slice')) return Option.some(T3_CODE)
-	if (slice !== 'deslop.slice' || Predicate.isUndefined(unit) || !appUnitName(unit)) return Option.none<AppId>()
-	return Option.some(AppId.make(`service:user:${unit}`))
-}
-
 // A completed start needs evidence of an earlier run in this boot. A stop or scheduled restart can supply it after the earlier start has rotated away.
-export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Utc) {
+export function restartTimes(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 	return pipe(
-		text,
-		String.split('\n'),
-		Array.filterMap(Filter.fromPredicateOption(line => Schema.decodeOption(AppLifecycleEvent)(line))),
+		entries,
 		Array.mapAccum({boots: HashSet.empty<string>(), invocations: HashSet.empty<string>()}, (state, entry) => {
 			const boots = HashSet.add(state.boots, entry._BOOT_ID)
 			if (entry.MESSAGE_ID === RESTART_SCHEDULED) return Tuple.make({...state, boots}, Option.none<DateTime.Utc>())
@@ -287,16 +249,11 @@ export function restartTimes(text: string, after: DateTime.Utc, now: DateTime.Ut
 			if (String.isEmpty(id) || HashSet.has(state.invocations, id)) {
 				return Tuple.make(state, Option.none<DateTime.Utc>())
 			}
-			const time = DateTime.makeUnsafe(Math.floor(entry.__REALTIME_TIMESTAMP / 1000))
 			return Tuple.make(
 				{boots, invocations: HashSet.add(state.invocations, id)},
 				Option.liftPredicate(
-					time,
-					at =>
-						entry.MESSAGE_ID === STARTED &&
-						HashSet.has(state.boots, entry._BOOT_ID) &&
-						DateTime.isGreaterThan(at, after) &&
-						DateTime.isLessThanOrEqualTo(at, now)
+					entryTime(entry),
+					at => entry.MESSAGE_ID === STARTED && HashSet.has(state.boots, entry._BOOT_ID) && within(at, span)
 				)
 			)
 		}),
@@ -308,8 +265,8 @@ export type LifecycleUnit = typeof LifecycleUnit.Type
 // Which user unit a lifecycle entry is about, so one read of every app's entries splits into each app's.
 export const LifecycleUnit = Schema.fromJsonString(Schema.Struct({USER_UNIT: Schema.NonEmptyString}))
 
-// The starts of every owned app in one journal read, as `restartTimes` counts them for one; an app with none is absent.
-export function startsByApp(text: string, after: DateTime.Utc, now: DateTime.Utc) {
+// The starts and ends of every owned app in one journal read, as `restartTimes` counts starts for one; an app with neither is absent.
+export function startsByApp(text: string, span: HourSpan) {
 	return pipe(
 		String.split(text, '\n'),
 		Array.filterMap(
@@ -323,11 +280,12 @@ export function startsByApp(text: string, after: DateTime.Utc, now: DateTime.Utc
 		),
 		Array.groupBy(Struct.get('unit')),
 		Record.toEntries,
-		Array.flatMap(group =>
-			Array.match(restartTimes(pipe(group[1], Array.map(Struct.get('line')), Array.join('\n')), after, now), {
-				onEmpty: () => [],
-				onNonEmpty: at => [{at, id: AppId.make(`service:user:${group[0]}`)}]
-			})
-		)
+		Array.flatMap(group => {
+			const entries = lifecycleOf(pipe(group[1], Array.map(Struct.get('line')), Array.join('\n')))
+			const at = restartTimes(entries, span)
+			const stops = stopsOf(entries, span)
+			if (Array.isArrayEmpty(at) && Array.isArrayEmpty(stops)) return []
+			return [{at, id: AppId.make(`service:user:${group[0]}`), stops}]
+		})
 	)
 }

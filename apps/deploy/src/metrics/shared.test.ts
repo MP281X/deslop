@@ -16,12 +16,10 @@ import {
 } from 'effect'
 
 import type {HistoryPoint} from './contract.ts'
-import {AppHistoryFrame, AppSample, MachineHistoryFrame, ProcessPeak, Sample} from './contract.ts'
+import {AppSample, MachineHistoryFrame, Sample} from './contract.ts'
 import {
-	appHistoryFrames,
 	historyFrames,
 	listedPoints,
-	packAppHistory,
 	packMachineHistory,
 	machineHistoryFrames,
 	processTrackUsage,
@@ -71,61 +69,19 @@ it('counts flat role totals from the original rows, not their subtrees', () => {
 it.effect(
 	'keeps independent subscribers consecutive and rejects a missed delta before rebuilding',
 	Effect.fnUntraced(function* () {
-		const status = {
-			processError: Option.none(),
-			restartError: Option.none(),
-			restartPending: false,
-			restarts: [],
-			time: DateTime.makeUnsafe(0)
-		}
+		const status = {disks: [], error: Option.none<string>(), stale: false, time: DateTime.makeUnsafe(0)}
 		const snapshot = {rows: HashMap.empty<number, string>(), status}
 		assert.deepStrictEqual(
 			yield* Stream.runCollect(historyFrames(Stream.make(snapshot, snapshot), {sameStatus: Function.constTrue})),
 			[{remove: [], revision: 0, status, upsert: []}]
 		)
 		const gap = yield* pipe(
-			Stream.succeed(AppHistoryFrame.make({remove: [], revision: 2, status, upsert: []})),
-			appHistoryFrames,
+			Stream.succeed(MachineHistoryFrame.make({apps: [], remove: [], revision: 2, status, upsert: []})),
+			machineHistoryFrames,
 			Stream.runHead,
 			Effect.flip
 		)
 		assert.instanceOf(gap, DeployError)
-	})
-)
-
-it.effect(
-	'brings a process back from the wire under its own key and parent',
-	Effect.fnUntraced(function* () {
-		const peak = ProcessPeak.make({
-			cpu: Option.some(12.3456),
-			key: 'executable:instance:b',
-			label: ProcessLabel.make({detail: '', name: 'git'}),
-			memory: 2048,
-			parentKey: Option.some('executable:instance:a'),
-			time: DateTime.makeUnsafe(90_000)
-		})
-		const Wire = Schema.fromJsonString(AppHistoryFrame)
-		const sent = yield* Schema.encodeEffect(Wire)(
-			packAppHistory({
-				remove: [],
-				revision: 0,
-				status: {
-					processError: Option.none(),
-					restartError: Option.none(),
-					restartPending: false,
-					restarts: [],
-					time: DateTime.makeUnsafe(90_000)
-				},
-				upsert: [[1, [peak]]]
-			})
-		)
-		const hour = Option.getOrThrow(
-			yield* pipe(Stream.fromEffect(Schema.decodeEffect(Wire)(sent)), appHistoryFrames, Stream.runHead)
-		)
-		assert.deepStrictEqual(
-			Array.map(hour.processes, track => [track.key, track.parentKey, track.samples[0]?.cpu, track.samples[0]?.memory]),
-			[['executable:instance:b', peak.parentKey, Option.some(12.346), 2048]]
-		)
 	})
 )
 

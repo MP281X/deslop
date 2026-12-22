@@ -42,7 +42,6 @@ export class Machine extends Context.Service<
 				})
 				return Snapshot.make({
 					items: [...snapshot.items, ...owned.items],
-					processesAt: snapshot.processesAt,
 					sources: [...snapshot.sources, SourceRead.make({error: owned.error, name: 'Exposures'})],
 					time: snapshot.time
 				})

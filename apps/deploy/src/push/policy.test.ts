@@ -7,6 +7,7 @@ import {NoticeId, noticePayload} from '@deslop/runtime/server/notifications'
 import {crashLoop, deployNotices, diskOutlook, keepUsage, ramSince} from './policy.ts'
 
 import {ItemId} from '#inventory/contract.ts'
+import {OUT_OF_MEMORY} from '#inventory/shared.ts'
 import {Disk} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-18T17:40:00Z')
@@ -61,20 +62,18 @@ it('projects the disks full within a day only from at least an hour of growth', 
 it('words a crash loop as time-sensitive with Open in Scope and Mute, and its all-clear as a passive replacement', () => {
 	const crash = {
 		item: ItemId.make('user:deslop-trips.service'),
-		name: 'trips',
-		reason: Option.some('out of memory'),
+		memory: Option.some(390e6),
+		name: 'Trips',
+		reason: Option.some(OUT_OF_MEMORY),
 		restarts: 4,
 		source: Option.some('trips'),
 		steady: false
 	}
-	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), ram: Option.none(), ramShare: Option.some(81)})
+	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), ram: Option.none()})
 	if (Predicate.isUndefined(loop)) return assert.fail('Expected a notice')
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
-			alert: {
-				body: 'Restarted 4 times in 10m · last exit: out of memory. Machine RAM 81\u00a0%.',
-				title: 'trips keeps crashing'
-			},
+			alert: {body: '4 times this hour, killed at 390\u00a0MB', title: 'Trips keeps restarting'},
 			category: 'deslop.crash',
 			'interruption-level': 'time-sensitive',
 			sound: 'default',
@@ -84,21 +83,15 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 		link: 'scope:///?app=trips',
 		path: '/?app=user%3Adeslop-trips.service'
 	})
-	const [steady] = deployNotices({
-		crashes: [{...crash, steady: true}],
-		disk: Option.none(),
-		ram: Option.none(),
-		ramShare: Option.none()
-	})
+	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})
 	assert.deepStrictEqual(
 		[steady?.id, steady?.level, steady?.replaces, steady?.title],
-		[loop.id, 'passive', true, 'trips is stable again']
+		[loop.id, 'passive', true, 'Trips is stable again']
 	)
 	const machine = deployNotices({
 		crashes: [],
 		disk: Option.some({grew: 18e9, left: Duration.hours(9), share: 92}),
-		ram: Option.some({share: 93, total: 16e9}),
-		ramShare: Option.some(93)
+		ram: Option.some({share: 93, total: 16e9})
 	})
 	assert.deepStrictEqual(
 		Array.map(machine, notice => [notice.id, notice.level, notice.title, notice.body]),

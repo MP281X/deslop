@@ -5,14 +5,12 @@ import {
 	Duration,
 	Effect,
 	Equal,
-	Function,
 	HashMap,
 	HashSet,
 	Number,
 	Option,
 	Order,
 	Record,
-	Result,
 	Stream,
 	String,
 	Struct,
@@ -20,21 +18,11 @@ import {
 	pipe
 } from 'effect'
 
-import {
-	AppHistoryFrame,
-	AppHour,
-	AppUse,
-	HistoryPoint,
-	MachineHistory,
-	MachineHistoryFrame,
-	ProcessHistory,
-	ProcessPeak,
-	ProcessUsage
-} from './contract.ts'
-import type {AppSample, AppStorage, BandId, Sample} from './contract.ts'
+import {AppUse, HistoryPoint, MachineHistory, MachineHistoryFrame} from './contract.ts'
+import type {AppSample, BandId, Sample} from './contract.ts'
 
-import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessLabel, ProcessTrack} from '#inventory/contract.ts'
-import type {AppId, Process} from '#inventory/contract.ts'
+import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessTrack} from '#inventory/contract.ts'
+import type {AppId, Process, ProcessLabel} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
 
 export type HistoryRows<K, A> = HashMap.HashMap<K, A>
@@ -47,10 +35,10 @@ export type HistoryFrame<K, A, S> = {
 	readonly upsert: readonly (readonly [K, A])[]
 }
 
-// Only complete snapshots may slide in a shared stream. Each subscriber gets its own reset and consecutive revisions. `narrow` leaves of a row that changed only what its subscriber doesn't hold.
+// Only complete snapshots may slide in a shared stream. Each subscriber gets its own reset and consecutive revisions.
 export function historyFrames<K, A, S, E, R>(
 	source: Stream.Stream<HistorySnapshot<K, A, S>, E, R>,
-	options: {readonly narrow?: (row: A, sent: A) => A; readonly sameStatus: (before: S, after: S) => boolean}
+	options: {readonly sameStatus: (before: S, after: S) => boolean}
 ) {
 	type State = HistorySnapshot<K, A, S> & {readonly revision: number}
 	return Stream.mapAccum(source, Option.none<State>, (previous, snapshot) => {
@@ -65,7 +53,7 @@ export function historyFrames<K, A, S, E, R>(
 				HashMap.get(key),
 				Option.match({
 					onNone: () => [Tuple.make(key, row)],
-					onSome: sent => (sent === row ? [] : [Tuple.make(key, options.narrow?.(row, sent) ?? row)])
+					onSome: sent => (sent === row ? [] : [Tuple.make(key, row)])
 				})
 			)
 		})
@@ -103,10 +91,6 @@ export function applyFrames<F extends {readonly revision: number}, P, B, E, R>(
 
 const byKey = Order.mapInput(Order.Number, (entry: readonly [number, unknown]) => entry[0])
 
-function ordered<A>(rows: HistoryRows<number, A>) {
-	return Array.sort(HashMap.toEntries(rows), byKey)
-}
-
 // A stored sample as a chart draws it: a value measured for no time wasn't read.
 export function pointOf(sample: Sample) {
 	return HistoryPoint.make({
@@ -131,11 +115,6 @@ export function pointOf(sample: Sample) {
 		),
 		memoryTotal: sample.memoryTotal,
 		storage: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
-		storageApps: pipe(
-			sample.appStorage,
-			Option.getOrElse(Array.empty<AppStorage>),
-			Record.fromIterableWith(entry => Tuple.make(entry.id, entry.used))
-		),
 		time: sample.time
 	})
 }
@@ -213,108 +192,15 @@ export function machineHistoryFrames<E, R>(source: Stream.Stream<MachineHistoryF
 					)
 				)
 			),
-		value: (rows, frame) => MachineHistory.make({...frame.status, points: Array.map(ordered(rows), entry => entry[1])})
-	})
-}
-
-// The slot of the hour's chart a reading lies in: a slot is numbered by its start and holds its end.
-export function minuteOf(time: DateTime.Utc) {
-	return Number.decrement(Math.ceil(DateTime.toEpochMillis(time) / 60_000))
-}
-
-// The oldest minute with a reading of the hour before this moment, itself only partly inside it.
-export function oldestMinute(time: DateTime.Utc) {
-	return minuteOf(DateTime.subtractDuration(time, Duration.hours(1)))
-}
-
-export type ProcessFrame = HistoryFrame<number, readonly ProcessPeak[], AppHistoryFrame['status']>
-// Each track is indexed by minute; a rise or an expiry updates only its own tracks.
-type Tracks = HashMap.HashMap<string, HistoryRows<number, ProcessPeak>>
-
-function addPeaks(tracks: Tracks, peaks: readonly ProcessPeak[]) {
-	return Array.reduce(peaks, tracks, (all, peak) =>
-		HashMap.modifyAt(all, peak.key, known =>
-			pipe(
-				known,
-				Option.getOrElse(HashMap.empty<number, ProcessPeak>),
-				HashMap.set(minuteOf(peak.time), peak),
-				Option.some
-			)
-		)
-	)
-}
-
-const trackViews = new WeakMap<HistoryRows<number, ProcessPeak>, Option.Option<ProcessHistory>>()
-
-function processViews(tracks: Tracks, time: DateTime.Utc) {
-	return pipe(
-		HashMap.values(tracks),
-		Array.fromIterable,
-		Array.map((rows: HistoryRows<number, ProcessPeak>) => {
-			const saved = trackViews.get(rows)
-			if (Predicate.isNotUndefined(saved)) return saved
-			const sorted = ordered(rows)
-			const view = pipe(
-				sorted,
-				Array.last,
-				Option.map(entry =>
-					ProcessHistory.make({
-						key: entry[1].key,
-						label: ProcessLabel.make({detail: '', name: entry[1].label.name}),
-						// Keep the first observed link even if Linux later reparents the child.
-						parentKey: Array.findFirst(sorted, row => row[1].parentKey),
-						samples: Array.map(sorted, row => ProcessUsage.make(Struct.pick(row[1], ['cpu', 'memory', 'time'])))
-					})
+		value: (rows, frame) =>
+			MachineHistory.make({
+				...frame.status,
+				points: pipe(
+					HashMap.toEntries(rows),
+					Array.sort(byKey),
+					Array.map(entry => entry[1])
 				)
-			)
-			trackViews.set(rows, view)
-			return view
-		}),
-		Array.getSomes,
-		Array.sort(
-			pipe(
-				Order.Number,
-				Order.mapInput((track: ProcessHistory) => DateTime.toEpochMillis(track.samples[0]?.time ?? time)),
-				Order.combine(Order.mapInput(Order.String, track => track.key))
-			)
-		)
-	)
-}
-
-export function packAppHistory(frame: ProcessFrame) {
-	return AppHistoryFrame.make({
-		...frame,
-		upsert: processViews(
-			addPeaks(
-				HashMap.empty(),
-				Array.flatMap(frame.upsert, row => row[1])
-			),
-			frame.status.time
-		)
-	})
-}
-
-export function appHistoryFrames<E, R>(source: Stream.Stream<AppHistoryFrame, E, R>) {
-	return applyFrames(source, {
-		empty: HashMap.empty<string, HistoryRows<number, ProcessPeak>>,
-		update: (tracks, frame) =>
-			addPeaks(
-				Array.isReadonlyArrayEmpty(frame.remove)
-					? tracks
-					: HashMap.filterMap(tracks, rows =>
-							pipe(
-								rows,
-								HashMap.removeMany(frame.remove),
-								Result.liftPredicate(Predicate.not(HashMap.isEmpty), Function.constVoid)
-							)
-						),
-				Array.flatMap(frame.upsert, track =>
-					Array.map(track.samples, sample =>
-						ProcessPeak.make(Struct.assign(sample, Struct.pick(track, ['key', 'label', 'parentKey'])))
-					)
-				)
-			),
-		value: (tracks, frame) => AppHour.make({...frame.status, processes: processViews(tracks, frame.status.time)})
+			})
 	})
 }
 

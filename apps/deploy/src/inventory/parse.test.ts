@@ -1,11 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashSet, Option, Record, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, HashSet, Option, Record, Schema, String, Struct} from 'effect'
 
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
 import {
 	appUnit,
-	sampledProcess,
 	ownedUnits,
 	packagedUnits,
 	restartTimes,
@@ -14,17 +13,28 @@ import {
 	unitFailures,
 	unitStarts
 } from './parse.ts'
-import {ipv4Reachable} from './shared.ts'
+import {FAILED, STARTED, lifecycleOf, stopsOf} from './runs.ts'
+import {OUT_OF_MEMORY, ipv4Reachable} from './shared.ts'
+
+const SPAN = {after: DateTime.makeUnsafe(350), now: DateTime.makeUnsafe(1000)}
 
 function unit(name: string, slice: string, trigger = '', type = 'simple') {
 	return `Id=${name}.service\nLoadState=loaded\nSlice=${slice}.slice\nTriggeredBy=${trigger}\nType=${type}`
 }
 
-function entry(message: AppLifecycleEvent['MESSAGE_ID'], time: number, id: string, boot = 'a') {
+function entry(
+	message: AppLifecycleEvent['MESSAGE_ID'],
+	time: number,
+	id: string,
+	read: {readonly boot?: string; readonly memory?: number; readonly result?: string; readonly status?: number} = {}
+) {
 	return Schema.encodeSync(AppLifecycleEvent)({
 		__REALTIME_TIMESTAMP: time * 1000,
-		_BOOT_ID: boot,
+		_BOOT_ID: read.boot ?? 'a',
+		EXIT_STATUS: Option.fromUndefinedOr(read.status),
+		MEMORY_PEAK: Option.fromUndefinedOr(read.memory),
 		MESSAGE_ID: message,
+		UNIT_RESULT: Option.fromUndefinedOr(read.result),
 		USER_INVOCATION_ID: Option.some(id)
 	})
 }
@@ -64,24 +74,6 @@ it('tells a unit a system package installed from his own and transient ones by i
 	)
 })
 
-it('samples only processes in the matching user manager and slice', () => {
-	const cgroup = '0::/user.slice/user-1000.slice/user@1000.service/deslop.slice/deslop-scope.service/worker\n'
-	assert.deepStrictEqual(sampledProcess(1000, cgroup), Option.some(AppId.make('service:user:deslop-scope.service')))
-	assert.deepStrictEqual(sampledProcess(1001, cgroup), Option.none())
-})
-
-it('samples only T3 Code and its agents in this user manager without granting control', () => {
-	const base = '0::/user.slice/user-1000.slice/user@1000.service/app.slice/'
-	const app = AppId.make('service:user:t3code.service')
-	assert.deepStrictEqual(sampledProcess(1000, `${base}t3code.service\n`), Option.some(app))
-	assert.deepStrictEqual(sampledProcess(1000, `${base}app-t3code.slice/agents.slice/job.scope\n`), Option.some(app))
-	assert.deepStrictEqual(sampledProcess(1000, `${base}t3code.service-other\n`), Option.none())
-	assert.deepStrictEqual(sampledProcess(1000, `${base}app-t3code-other.slice/job.scope\n`), Option.none())
-	assert.deepStrictEqual(sampledProcess(1001, `${base}t3code.service\n`), Option.none())
-	assert.deepStrictEqual(sampledProcess(1000, '0::/system.slice/t3code.service\n'), Option.none())
-	assert.deepStrictEqual(appUnit(app), Option.none())
-})
-
 it('marks a new invocation at the journalled start, not when the restart was queued', () => {
 	const [started, stopped, scheduled] = APP_LIFECYCLE_MESSAGES
 	const journal = Array.join(
@@ -89,17 +81,14 @@ it('marks a new invocation at the journalled start, not when the restart was que
 			entry(stopped, 300, 'old'),
 			entry(started, 432, 'new'),
 			entry(started, 500, 'new'),
-			entry(started, 700, 'first', 'b'),
-			entry(scheduled, 850, '', 'b'),
-			entry(started, 921, 'second', 'b'),
-			entry(scheduled, 950, '', 'b')
+			entry(started, 700, 'first', {boot: 'b'}),
+			entry(scheduled, 850, '', {boot: 'b'}),
+			entry(started, 921, 'second', {boot: 'b'}),
+			entry(scheduled, 950, '', {boot: 'b'})
 		],
 		'\n'
 	)
-	assert.deepStrictEqual(restartTimes(journal, DateTime.makeUnsafe(350), DateTime.makeUnsafe(1000)), [
-		DateTime.makeUnsafe(432),
-		DateTime.makeUnsafe(921)
-	])
+	assert.deepStrictEqual(restartTimes(lifecycleOf(journal), SPAN), [DateTime.makeUnsafe(432), DateTime.makeUnsafe(921)])
 })
 
 it('splits one journal read into each owned app’s starts, leaving out others and apps without any', () => {
@@ -115,9 +104,53 @@ it('splits one journal read into each owned app’s starts, leaving out others a
 		],
 		'\n'
 	)
-	assert.deepStrictEqual(startsByApp(journal, DateTime.makeUnsafe(350), DateTime.makeUnsafe(1000)), [
-		{at: [DateTime.makeUnsafe(432)], id: AppId.make('service:user:deslop-scope.service')}
+	assert.deepStrictEqual(startsByApp(journal, SPAN), [
+		{at: [DateTime.makeUnsafe(432)], id: AppId.make('service:user:deslop-scope.service'), stops: []}
 	])
+})
+
+it('says how each run of the hour ended, the newest first, and calls one that was asked to stop no failure', () => {
+	const [started, stopped, , exited, failed, consumed] = APP_LIFECYCLE_MESSAGES
+	const journal = Array.join(
+		[
+			entry(started, 100, 'loop'),
+			entry(exited, 400, 'loop', {status: 9}),
+			entry(failed, 400, 'loop', {result: 'oom-kill'}),
+			entry(consumed, 401, 'loop', {memory: 390e6}),
+			entry(started, 410, 'update'),
+			entry(exited, 600, 'update', {status: 130}),
+			entry(failed, 600, 'update', {result: 'exit-code'}),
+			entry(stopped, 601, 'update'),
+			entry(started, 610, 'crash'),
+			entry(exited, 700, 'crash', {status: 1}),
+			entry(failed, 700, 'crash', {result: 'exit-code'}),
+			entry(started, 710, 'running')
+		],
+		'\n'
+	)
+	assert.deepStrictEqual(
+		Array.map(stopsOf(lifecycleOf(journal), SPAN), stop => [
+			DateTime.toEpochMillis(stop.at),
+			stop.reason,
+			Option.getOrUndefined(stop.memory),
+			Option.getOrUndefined(Option.map(stop.ran, Duration.toMillis))
+		]),
+		[
+			[700, 'Exited with code 1', undefined, 90],
+			[600, 'Stopped', undefined, 190],
+			[400, OUT_OF_MEMORY, 390e6, 300]
+		]
+	)
+})
+
+it('says no more of an ended run than the journal holds', () => {
+	assert.deepStrictEqual(
+		Array.map([{result: 'signal'}, {result: 'exit-code'}, {}], read => {
+			const journal = `${entry(STARTED, 400, 'a')}\n${entry(FAILED, 500, 'a', read)}`
+			return Array.map(stopsOf(lifecycleOf(journal), SPAN), Struct.get('reason'))
+		}),
+		[['Killed by a signal'], ['Exited with an error'], ['Failed']]
+	)
 })
 
 it('distinguishes a failed start from a process exit and retains when it failed', () => {

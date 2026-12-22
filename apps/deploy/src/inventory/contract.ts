@@ -11,6 +11,8 @@ import {DeployError} from '#machine/contract.ts'
 
 export type ItemId = typeof ItemId.Type
 export const ItemId = Schema.brand('DeployItemId')(Schema.String)
+// The machine itself, chosen like any item of the list.
+export const MACHINE = ItemId.make('machine')
 export type AppId = typeof AppId.Type
 export const AppId = Schema.brand('DeployAppId')(Schema.String)
 export type UnitId = typeof UnitId.Type
@@ -168,20 +170,23 @@ export const PortOwner = Schema.TaggedUnion({
 // Everything the collectors read, on the server alone.
 export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
 	items: Schema.Array(InventoryItem),
-	// When the processes were last read, which alone can say that one is gone.
-	processesAt: pipe(
-		Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
 	sources: Schema.Array(SourceRead),
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
-// One line of the list: a workload with its ports and where each is reached, or an exposure of its own.
+// A program an app runs: its executable's name, how many processes of it run and the memory they hold together, as finely as it is shown.
+export class Program extends Schema.Class<Program, {readonly brand: unique symbol}>('deploy/Program')({
+	count: Schema.Int,
+	memory: Schema.Finite,
+	name: Schema.String
+}) {}
+
+// One line of the list: a workload with what it runs, its ports and where each is reached, or an exposure of its own.
 export class InventoryRow extends Schema.Class<InventoryRow, {readonly brand: unique symbol}>('deploy/InventoryRow')({
 	exposures: Schema.Array(InventoryItem),
 	item: InventoryItem,
-	listeners: Schema.Array(InventoryItem)
+	listeners: Schema.Array(InventoryItem),
+	programs: Schema.Array(Program)
 }) {}
 
 // The list as a screen holds it, problems first, with where Scope answers, which a server run without a domain has none of.
@@ -189,7 +194,7 @@ export class InventoryWatch extends Schema.Class<InventoryWatch, {readonly brand
 	'deploy/InventoryWatch'
 )({
 	host: Schema.OptionFromOptionalKey(Schema.String),
-	...Struct.pick(Snapshot.fields, ['processesAt', 'sources', 'time']),
+	...Struct.pick(Snapshot.fields, ['sources', 'time']),
 	rows: Schema.Array(InventoryRow),
 	scopeOrigin: RuntimeConfig.fields.traces
 }) {}
@@ -202,10 +207,6 @@ export class InventoryFrame extends Schema.Class<InventoryFrame, {readonly brand
 	revision: Schema.Int,
 	status: InventoryWatch.mapFields(Struct.omit(['rows'])),
 	upsert: Schema.Array(InventoryRow)
-}) {}
-
-export class AppRequest extends Schema.Class<AppRequest, {readonly brand: unique symbol}>('deploy/AppRequest')({
-	id: AppId
 }) {}
 
 export class FailureCount extends Schema.Class<FailureCount, {readonly brand: unique symbol}>('deploy/FailureCount')({
@@ -312,10 +313,14 @@ export class Timer extends Schema.Class<Timer, {readonly brand: unique symbol}>(
 	next: Schema.OptionFromOptional(Schema.Unknown)
 }) {}
 
+// What systemd writes of a unit's runs: started, stopped, restart scheduled, main process ended, failed, and what the run used.
 export const APP_LIFECYCLE_MESSAGES = [
 	'39f53479d3a045ac8e11786248231fbf',
 	'9d1aaa27d60140bd96365438aad20286',
-	'5eb034946b58470ab5a336b33729d08b'
+	'5eb034946b58470ab5a336b33729d08b',
+	'98e322203f7a4ed290d09fe03c09fe15',
+	'd9b373ed55a64feb8242e02dbe79a49c',
+	'ae8f7b866b0347b9af31fe1c80b127c0'
 ] as const
 
 export type AppLifecycleEvent = typeof AppLifecycleEvent.Type
@@ -323,7 +328,10 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 	Schema.Struct({
 		__REALTIME_TIMESTAMP: Schema.FiniteFromString,
 		_BOOT_ID: Schema.NonEmptyString,
+		EXIT_STATUS: Schema.OptionFromOptional(Schema.FiniteFromString),
+		MEMORY_PEAK: Schema.OptionFromOptional(Schema.FiniteFromString),
 		MESSAGE_ID: Schema.Literals(APP_LIFECYCLE_MESSAGES),
+		UNIT_RESULT: Schema.OptionFromOptional(Schema.String),
 		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String)
 	})
 )

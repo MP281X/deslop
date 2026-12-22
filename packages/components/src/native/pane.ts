@@ -16,26 +16,8 @@ import type {Press, SFSymbol} from '#src/shared/model.ts'
 import {State, iphonePalettes, type Scheme} from '#src/shared/tokens.ts'
 import type {Verdict} from '#src/shared/verdict.ts'
 
-const OPENS_SYMBOL = {inside: 'chevron.forward', outside: 'arrow.up.right'} as const satisfies Record<Opens, SFSymbol>
-
 // The gap between a row's mark and its text, as Settings draws it.
 export const MARK_GAP = 12
-
-// The trailing mark of a row that opens something, which VoiceOver skips: the row's name already says where it goes.
-export function opensMark<M>(ui: SwiftUI, opens: Opens) {
-	return ui
-		.Image<M>()
-		.prop('systemName', OPENS_SYMBOL[opens])
-		.prop('modifiers', [
-			Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'tertiary'}}),
-			Modifier.cases.accessibilityHidden.make({hidden: true})
-		])
-}
-
-// What a tapped link row opens, which its trailing mark says: a page in this app, as the system's chevron, or one outside it, a site or a document, as the system's ↗.
-export type Opens = typeof Opens.Type
-export const Opens = Schema.Literals(['inside', 'outside'])
 
 export type Content<M> = Native.NoTextInput<M>
 export type Leaf<M> = Exclude<Content<M>, readonly unknown[]>
@@ -516,75 +498,6 @@ export function rowAction<M>(
 	)
 }
 
-// The button a whole row is: anchored where the list scrolls back to it, in the label colour, and, while its row waits dimmed with its spinner, taking no second tap.
-function rowButton<M>(
-	ui: SwiftUI,
-	options: {readonly id: string; readonly pending?: boolean | undefined},
-	modifiers: readonly Modifier[]
-) {
-	return ui
-		.Button<M>()
-		.key(options.id)
-		.prop('modifiers', [
-			Modifier.cases.rowAnchor.make({key: options.id}),
-			Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
-			Modifier.cases.disabled.make({disabled: options.pending === true}),
-			...modifiers
-		])
-}
-
-// A row that opens something on a tap, such as a service's address: the whole row is the system's button, its name in the label colour, the host or what the link reaches under it, and its trailing mark.
-export function linkRow<M>(
-	ui: SwiftUI,
-	theme: Theme,
-	options: Omit<Parameters<typeof row<M>>[2], 'action'> & {readonly opens: Opens},
-	open: (el: ButtonElement<M>) => Leaf<M>
-) {
-	return open(
-		rowButton<M>(ui, options, [])
-			// The row opens, never selects: it carries no selection tag.
-			// Its state chip stays beside the mark that says where it opens.
-			.children(
-				row(ui, theme, {
-					...options,
-					action: Option.match(Option.fromUndefinedOr(options.chip), {
-						onNone: () => opensMark<M>(ui, options.opens),
-						onSome: found =>
-							ui
-								.Stack<M>()
-								.prop('spacing', 8)
-								.children(statusChip<M>(ui, theme.scheme, found.state, found.label), opensMark<M>(ui, options.opens))
-					}),
-					role: 'label'
-				})
-			)
-	)
-}
-
-// A row's own disclosure when a tap on the row opens something else, such as a service's processes under it while the row opens its detail: one chevron in the secondary ink that turns down while it shows what it holds under the row and back when a second tap hides it, as the web's does. Its 44 pt target is its own, so the rest of the row still selects; VoiceOver reads the label.
-export function disclosure<M>(
-	ui: SwiftUI,
-	options: {readonly expanded: boolean; readonly label: string},
-	toggle: (el: ButtonElement<M>) => Leaf<M>
-) {
-	return toggle(
-		ui
-			.Button<M>()
-			.prop('label', options.label)
-			.prop('systemImage', 'chevron.right')
-			.prop('modifiers', [
-				Modifier.cases.rotationEffect.make({angle: options.expanded ? 90 : 0}),
-				Modifier.cases.animation.make({animatedValue: options.expanded, animation: {type: 'snappy'}}),
-				Modifier.cases.labelStyle.make({style: 'iconOnly'}),
-				Modifier.cases.buttonStyle.make({style: 'plain'}),
-				Modifier.cases.font.make({textStyle: Option.some('footnote'), weight: Option.some('semibold')}),
-				SECONDARY,
-				Modifier.cases.frame.make({height: Option.some(44), width: Option.some(44)}),
-				Modifier.cases.contentShape.make({shape: 'rectangle'})
-			])
-	)
-}
-
 // The one disclosure chevron, in the secondary ink: right while shut, turned down while what it holds shows, as the web's does. `modifiers` follow its own, such as hiding it from VoiceOver beside words that say it.
 export function turningChevron<M>(
 	ui: SwiftUI,
@@ -612,18 +525,26 @@ export function foldRow<M>(
 	}
 ) {
 	return options.toggle(
-		rowButton<M>(ui, options, [
-			Modifier.cases.accessibilityLabel.make({
-				label: `${options.label ?? options.name}, ${options.expanded ? 'Collapse' : 'Expand'}`
-			})
-		]).children(
-			row<M>(ui, theme, {
-				...Struct.omit(options, ['expanded', 'toggle']),
-				action: turningChevron<M>(ui, {expanded: options.expanded}),
-				id: `${options.id}:row`,
-				role: 'label'
-			})
-		)
+		ui
+			.Button<M>()
+			.key(options.id)
+			.prop('modifiers', [
+				// Anchored where the list scrolls back to it, and taking no second tap while its row waits dimmed with its spinner.
+				Modifier.cases.rowAnchor.make({key: options.id}),
+				Modifier.cases.foregroundStyle.make({style: {hierarchical: 'primary'}}),
+				Modifier.cases.disabled.make({disabled: options.pending === true}),
+				Modifier.cases.accessibilityLabel.make({
+					label: `${options.label ?? options.name}, ${options.expanded ? 'Collapse' : 'Expand'}`
+				})
+			])
+			.children(
+				row<M>(ui, theme, {
+					...Struct.omit(options, ['expanded', 'toggle']),
+					action: turningChevron<M>(ui, {expanded: options.expanded}),
+					id: `${options.id}:row`,
+					role: 'label'
+				})
+			)
 	)
 }
 

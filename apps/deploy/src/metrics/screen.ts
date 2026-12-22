@@ -8,39 +8,39 @@ import {Range} from '@deslop/components/range'
 
 import {DeployReadFailure} from '#reads'
 
-import {AppHour, AppStarts, MachineHistory} from './contract.ts'
-import type {Sample} from './contract.ts'
+import {AppStarts, MachineHistory} from './contract.ts'
+import type {AppStop, Sample} from './contract.ts'
 
-import {AppId} from '#inventory/contract.ts'
 import type {InventoryItem} from '#inventory/contract.ts'
 import {itemOwner} from '#inventory/shared.ts'
 
 export type MetricsRead = typeof MetricsRead.Type
 export const MetricsRead = AsyncResult.Schema({error: DeployReadFailure, success: MachineHistory})
 
-export type AppRead = typeof AppRead.Type
-export const AppRead = AsyncResult.Schema({error: DeployReadFailure, success: AppHour})
-
 export type StartsRead = typeof StartsRead.Type
 export const StartsRead = AsyncResult.Schema({error: DeployReadFailure, success: AppStarts})
 
-// This part of the screen's model and the messages that fill it: the span on screen, the open app's hour, and every app's starts.
-export const metricsFields = {appHistory: AppRead, metrics: MetricsRead, starts: StartsRead}
+// This part of the screen's model and the messages that fill it: the span on screen, and every app's starts and ends.
+export const metricsFields = {metrics: MetricsRead, starts: StartsRead}
 
-export const metricsMessages = {
-	AppHistory: {id: AppId, result: AppRead},
-	Metrics: {range: Range, result: MetricsRead},
-	Starts: {result: StartsRead}
+export const metricsMessages = {Metrics: {range: Range, result: MetricsRead}, Starts: {result: StartsRead}}
+
+function recordOf(starts: StartsRead, item: InventoryItem) {
+	return pipe(
+		AsyncResult.value(starts),
+		Option.filter(found => Option.isNone(found.error)),
+		Option.flatMap(found => Array.findFirst(found.apps, app => app.id === itemOwner(item)))
+	)
 }
 
 // The starts of an app in the hour, from the one read of every app's; none while it is pending or failed, which the list then doesn't claim.
 export function startsOf(starts: StartsRead, item: InventoryItem) {
-	return pipe(
-		AsyncResult.value(starts),
-		Option.filter(found => Option.isNone(found.error)),
-		Option.flatMap(found => Array.findFirst(found.apps, app => app.id === itemOwner(item))),
-		Option.match({onNone: Array.empty<DateTime.Utc>, onSome: Struct.get('at')})
-	)
+	return Option.match(recordOf(starts, item), {onNone: Array.empty<DateTime.Utc>, onSome: Struct.get('at')})
+}
+
+// How an app's runs ended in the hour, the newest first, likewise.
+export function endsOf(starts: StartsRead, item: InventoryItem) {
+	return Option.match(recordOf(starts, item), {onNone: Array.empty<AppStop>, onSome: Struct.get('stops')})
 }
 
 // Bytes in decimal units, as Apple's platforms count them: MB under a gigabyte, GB from one.

@@ -2,7 +2,6 @@ import {userInfo} from 'node:os'
 
 import {
 	Array,
-	Cache,
 	Context,
 	DateTime,
 	Duration,
@@ -10,16 +9,14 @@ import {
 	Fiber,
 	FileSystem,
 	Filter,
-	Function,
 	Layer,
 	Option,
-	Predicate,
 	Ref,
 	Schedule,
 	Stream,
-	Struct,
 	SubscriptionRef,
-	pipe
+	pipe,
+	String
 } from 'effect'
 
 import {Digest} from 'effect/crypto'
@@ -28,29 +25,28 @@ import {ChildProcessSpawner} from 'effect/process'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES, Snapshot, SourceRead} from './contract.ts'
-import type {AppId, AppRequest, Process} from './contract.ts'
 import {dockerSource} from './docker.ts'
 import {makeListeners} from './listeners.ts'
 import type {PortSources} from './ownership.ts'
-import {appUnit, sampledProcess, restartTimes, startsByApp, wholeRead} from './parse.ts'
-import {ownerOf} from './shared.ts'
-import type {ProcessMeasurement} from './sources.ts'
+import {appUnit, startsByApp, wholeRead} from './parse.ts'
+import {attachProcesses, ownerOf} from './shared.ts'
 import {processReadings, processes, commandRunner} from './sources.ts'
 
 import {DeployError} from '#machine/contract.ts'
-import {attachProcesses, processOwner} from '#processes/shared.ts'
+import {processOwner} from '#processes/shared.ts'
+
+// What an entry says of a run.
+const LIFECYCLE_FIELDS = [
+	'--output=json',
+	'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT,UNIT_RESULT,EXIT_STATUS,MEMORY_PEAK'
+] as const
 
 export class Inventory extends Context.Service<
 	Inventory,
 	{
-		readonly appProcesses: Effect.Effect<
-			{readonly readings: readonly {app: AppId; process: Process}[]; readonly time: DateTime.Utc},
-			DeployError
-		>
 		readonly changes: Stream.Stream<Snapshot>
 		readonly ensureFresh: Effect.Effect<void>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
-		readonly restarts: (input: AppRequest, time: DateTime.Utc) => Effect.Effect<readonly DateTime.Utc[], DeployError>
 		readonly serviceSnapshot: Effect.Effect<Snapshot>
 		readonly snapshot: Effect.Effect<Snapshot>
 		readonly starts: (time: DateTime.Utc) => Effect.Effect<ReturnType<typeof startsByApp>, DeployError>
@@ -67,49 +63,6 @@ export class Inventory extends Context.Service<
 			const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 			const uid = userInfo().uid
 			const listeners = yield* makeListeners(command, fs, http, uid)
-			// A sampler joins the active inventory scan. With no viewer it reads details only for apps with history.
-			function scan(owner: typeof processOwner) {
-				return processes(owner).pipe(
-					Effect.provideService(FileSystem.FileSystem, fs),
-					Effect.provideService(Digest.Digest, digest),
-					Effect.timeout('3 seconds'),
-					Effect.mapError(cause =>
-						DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
-					)
-				)
-			}
-			const scans = yield* Cache.make({
-				capacity: 1,
-				lookup: Function.constant(scan(processOwner)),
-				timeToLive: '4 seconds'
-			})
-			function measure(state: typeof processState, current: ProcessMeasurement) {
-				return Ref.modify(state, previous => {
-					const next = processReadings(current, previous)
-					return [next.readings, Option.some(next)]
-				})
-			}
-			const appState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
-			const appProcesses = Effect.gen(function* () {
-				const current = yield* Option.match(yield* Cache.getOption(scans, 'inventory'), {
-					onNone: () => scan(group => sampledProcess(uid, group)),
-					onSome: table =>
-						Effect.succeed({
-							...table,
-							records: Array.flatMap(table.records, reading => {
-								const owner = Option.getOrUndefined(sampledProcess(uid, reading.cgroup))
-								return Predicate.isUndefined(owner) ? [] : [{...reading, owner}]
-							})
-						})
-				})
-				return {
-					readings: Array.map(yield* measure(appState, current), reading => ({
-						app: reading.owner,
-						process: reading.process
-					})),
-					time: current.time
-				}
-			})
 			// Ownership never consults a last-known display snapshot.
 			const portOwnership = Effect.all(
 				{
@@ -125,17 +78,38 @@ export class Inventory extends Context.Service<
 			)
 			const machineSources = yield* inventorySources(command, listeners.withProbes)
 			const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
-			const measuredProcesses = Cache.get(scans, 'inventory').pipe(
+			const measuredProcesses = processes(processOwner).pipe(
+				Effect.provideService(FileSystem.FileSystem, fs),
+				Effect.provideService(Digest.Digest, digest),
+				Effect.timeout('3 seconds'),
+				Effect.mapError(cause =>
+					DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
+				),
 				Effect.flatMap(current =>
-					Effect.map(measure(processState, current), records => ({records, time: current.time}))
+					Ref.modify(processState, previous => {
+						const next = processReadings(current, previous)
+						return [next.readings, Option.some(next)]
+					})
 				),
 				Effect.match({
-					onFailure: cause => ({error: Option.some(cause.message), scan: Option.none()}),
-					onSuccess: measurement => ({error: Option.none<string>(), scan: Option.some(measurement)})
+					onFailure: cause => ({error: Option.some(cause.message), records: Option.none()}),
+					onSuccess: records => ({error: Option.none<string>(), records: Option.some(records)})
 				})
 			)
 
 			const lifecycleFilters = Array.map(APP_LIFECYCLE_MESSAGES, id => `MESSAGE_ID=${id}`)
+			function lifecycle(units: readonly string[], args: readonly string[]) {
+				return command('journalctl', [
+					'--quiet',
+					'--no-pager',
+					'--boot',
+					...args,
+					...Array.map(units, unit => `USER_UNIT=${unit}`),
+					`_UID=${uid}`,
+					'_SYSTEMD_USER_UNIT=init.scope',
+					...lifecycleFilters
+				])
+			}
 			const collectSnapshot: Effect.Effect<Snapshot> = Effect.withSpan(
 				Effect.scoped(
 					Effect.gen(function* () {
@@ -145,9 +119,9 @@ export class Inventory extends Context.Service<
 						const sources = [...units, ...rest]
 						const collected = yield* Fiber.join(processing)
 						const raw = Array.flatMap(sources, source => source.items)
-						const items = Option.match(collected.scan, {
+						const items = Option.match(collected.records, {
 							onNone: () => raw,
-							onSome: measurement => attachProcesses(raw, measurement.records)
+							onSome: records => attachProcesses(raw, records)
 						})
 						yield* Effect.annotateCurrentSpan(
 							'failed',
@@ -155,7 +129,6 @@ export class Inventory extends Context.Service<
 						)
 						return Snapshot.make({
 							items,
-							processesAt: Option.map(collected.scan, Struct.get('time')),
 							sources: [
 								...Array.map(sources, source => source.source),
 								SourceRead.make({error: collected.error, name: 'Processes'})
@@ -177,26 +150,9 @@ export class Inventory extends Context.Service<
 			)
 			yield* ensureFresh
 			return {
-				appProcesses,
 				changes: SubscriptionRef.changes(snapshot),
 				ensureFresh,
 				portOwnership,
-				restarts: Effect.fn('Inventory.restarts')(function* (input, time) {
-					const unit = appUnit(input.id)
-					if (Option.isNone(unit)) return Array.empty<DateTime.Utc>()
-					const text = yield* command('journalctl', [
-						'--quiet',
-						'--no-pager',
-						'--output=json',
-						'--output-fields=MESSAGE_ID,USER_INVOCATION_ID',
-						'--lines=512',
-						`USER_UNIT=${unit.value}`,
-						`_UID=${uid}`,
-						'_SYSTEMD_USER_UNIT=init.scope',
-						...lifecycleFilters
-					])
-					return restartTimes(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
-				}),
 				serviceSnapshot: Effect.gen(function* () {
 					const sources = yield* services
 					return Snapshot.make({
@@ -206,7 +162,7 @@ export class Inventory extends Context.Service<
 					})
 				}),
 				snapshot: SubscriptionRef.get(snapshot),
-				// Every owned app's lifecycle in one read of this boot, as many entries as each app's own read takes: an earlier run is evidence only within the boot.
+				// The starts and ends of the last hour. Which apps had one is asked first, then each of those is read alone: its restarts stand at least three seconds apart, so its hour fits what a command may answer, which every app's together or a whole boot may not.
 				starts: Effect.fn('Inventory.starts')(function* (time) {
 					const units = pipe(
 						(yield* SubscriptionRef.get(snapshot)).items,
@@ -214,19 +170,28 @@ export class Inventory extends Context.Service<
 						Array.dedupe
 					)
 					if (Array.isArrayEmpty(units)) return []
-					const text = yield* command('journalctl', [
-						'--quiet',
-						'--no-pager',
-						'--boot',
-						'--output=json',
-						'--output-fields=MESSAGE_ID,USER_INVOCATION_ID,USER_UNIT',
-						`--lines=${512 * units.length}`,
-						...Array.map(units, unit => `USER_UNIT=${unit}`),
-						`_UID=${uid}`,
-						'_SYSTEMD_USER_UNIT=init.scope',
-						...lifecycleFilters
-					])
-					return startsByApp(text, DateTime.subtractDuration(time, Duration.hours(1)), time)
+					const after = DateTime.subtractDuration(time, Duration.hours(1))
+					const since = `@${DateTime.toEpochMillis(after) / 1000}`
+					const moved = yield* lifecycle(units, [`--since=${since}`, '--output=cat', '--output-fields=USER_UNIT'])
+					const [read, failed] = yield* pipe(
+						units,
+						Array.filter(unit => String.includes(moved, unit)),
+						// The entries just before the hour tell a restart from a first start, and when a run that ended began.
+						Effect.partition(
+							unit =>
+								Effect.all(
+									[
+										lifecycle([unit], [`--until=${since}`, '--lines=12', ...LIFECYCLE_FIELDS]),
+										lifecycle([unit], [`--since=${since}`, ...LIFECYCLE_FIELDS])
+									],
+									{concurrency: 'unbounded'}
+								),
+							{concurrency: 4}
+						)
+					)
+					// One app missing would read as calm.
+					if (Array.isArrayNonEmpty(failed)) return yield* failed[0]
+					return startsByApp(pipe(read, Array.flatten, Array.join('\n')), {after, now: time})
 				})
 			}
 		})

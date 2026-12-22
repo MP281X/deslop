@@ -41,11 +41,11 @@ export const deployNotifications = Layer.provide(
 						pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
 					)
 					const snapshot = yield* inventory.serviceSnapshot
+					const starts = yield* inventory.starts(now)
 					return deployNotices({
-						crashes: crashesOf(yield* inventory.starts(now), snapshot.items, now),
+						crashes: crashesOf(starts, snapshot.items, now),
 						disk: diskOutlook(history, recent.disks, now),
-						ram: Option.filter(reading, () => sustained),
-						ramShare: Option.map(reading, Struct.get('share'))
+						ram: Option.filter(reading, () => sustained)
 					})
 				})
 			})

@@ -34,7 +34,7 @@ const WORDS = [
 	},
 	{
 		message:
-			'Draw what is on its way in the shape of its rows (bones, `loadingSection`), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
+			'Draw what is on its way in the shape of its rows (bones, `loadingView`), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
 		// A line that says something is on its way: `Loading` or `Fetching` and up to three words of what, with its ellipsis or without, as `Loading Chapter 30`; `Reading` or `Opening` only with its ellipsis, as `Opening ticket…`, since `Reading list` and `Opening hours` are names. Never a sentence about it, such as `Loading the picture took too long.` or `Fetching chapters failed`.
 		start:
 			/^(?:(?:Loading|Fetching)(?: (?!(?:failed|took|is|was|has|could)\b)\S+){0,3}…?|(?:Reading|Opening)(?: \S+){0,3}…)$/u
