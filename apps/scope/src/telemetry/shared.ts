@@ -42,6 +42,8 @@ export const HTTP_REASONS: Readonly<Record<string, string>> = {
 export const BASELINE_MIN_SAMPLES = 5
 // Historical lookback for the usual baseline duration (7 days).
 export const BASELINE_DAYS = 7
+// How many passes in a row say that a route which failed now and then is well again.
+export const RECOVERY_PASSES = 3
 // Reliable operation-level slowness thresholds.
 export const SLOW_RATIO = 1.5
 export const SLOW_MIN_EXCESS_MS = 50
@@ -70,7 +72,7 @@ export function isReliablySlow(duration: Duration.Duration, usual: Option.Option
 
 // Classify an operation from settled window outcomes and a reliable usual baseline:
 // - failing: all runs failed, or an unbroken streak of 2+ failures at the tail.
-// - recovered: failed earlier in the window, then cleanly recovered (no interleaved flapping, or 3+ consecutive trailing passes).
+// - recovered: failed earlier in the window, then cleanly recovered (no interleaved flapping, or enough consecutive trailing passes).
 // - partial: mixed passes and failures that are neither fully down nor cleanly recovered.
 // - slow: all runs passed, and duration reliably exceeds usual.
 // - healthy: all runs passed within usual duration (or insufficient baseline to claim slow).
@@ -86,7 +88,7 @@ export function classifyOperationState(stats: {
 	if (stats.failures > 0) {
 		if (stats.failures === stats.count || stats.trailingFailures >= 2) return 'failing'
 		if (stats.trailingPasses >= 1) {
-			if (stats.interleavedPasses === 0 || stats.trailingPasses >= 3) return 'recovered'
+			if (stats.interleavedPasses === 0 || stats.trailingPasses >= RECOVERY_PASSES) return 'recovered'
 			return 'partial'
 		}
 		return 'partial'

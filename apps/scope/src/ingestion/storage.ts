@@ -25,6 +25,7 @@ import {
 	TraceId
 } from '#telemetry/contract.ts'
 import {appOf, arrivingSender, effectiveRuntime} from '#telemetry/senders.ts'
+import {RECOVERY_PASSES} from '#telemetry/shared.ts'
 
 // What an MCP client asks before it uses a tool. A method not listed here counts as a request.
 const MCP_LISTINGS = [
@@ -386,7 +387,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
 	})
-	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, whole, passed and without a warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came.
+	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, whole, passed and without a warning. A request, a subscription and what one of them started are not, nor is a trace whose first span never came. The first passes after a failure stay with it, as they say the route recovered.
 	const findUnjudged = SqlSchema.findAll({
 		Request: Trace.fields.receivedAt,
 		Result: Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit}),
@@ -403,7 +404,15 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						AND NOT EXISTS (SELECT 1 FROM span_links WHERE trace = traces.id)
 				END
 				AND NOT EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND status != 0)
-				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn}), 0) AS routine
+				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
+				AND NOT EXISTS (
+					SELECT 1 FROM (
+						SELECT earlier.broken FROM traces AS earlier INDEXED BY traces_by_operation_start
+						JOIN resources AS sender ON sender.id = earlier.resource
+						WHERE earlier.name = traces.name AND NOT earlier.waits AND earlier.start < traces.start AND sender.service = resources.service
+						ORDER BY earlier.start DESC LIMIT ${RECOVERY_PASSES}
+					) WHERE broken IS NOT NULL
+				), 0) AS routine
 			FROM (
 				SELECT * FROM traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff} ORDER BY receivedAt, id LIMIT 128
 			) AS traces

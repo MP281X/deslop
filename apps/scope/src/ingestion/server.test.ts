@@ -720,6 +720,40 @@ it.layer(metricLayer)(test =>
 	)
 )
 
+it.layer(metricLayer)(test =>
+	test.effect(
+		'keeps the passes that say a route recovered',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			// Runs a millisecond apart: two passes, a failure, then five passes.
+			yield* ingestion.ingestTraces(
+				yield* serverExport(
+					'@deslop/stash-server',
+					Array.makeBy(8, run =>
+						spanIn(10 + run, {
+							endTimeUnixNano: `${run + 2}000000`,
+							name: 'Push.round',
+							startTimeUnixNano: `${Number.increment(run)}000000`,
+							...(run === 2 && {status: {code: 2}})
+						})
+					)
+				),
+				'identified'
+			)
+			yield* TestClock.adjust('26 hours')
+			assert.deepStrictEqual(
+				yield* SqlSchema.findAll({
+					Request: Schema.Void,
+					Result: Schema.Struct({start: Schema.Finite}),
+					execute: () => sql`SELECT start FROM traces ORDER BY start`
+				})(),
+				[{start: 3}, {start: 4}, {start: 5}, {start: 6}]
+			)
+		})
+	)
+)
+
 function gaugeExport(name: string, unit: string, value: number, attributes: readonly Attribute[] = []) {
 	return Schema.decodeEffect(MetricsRequest)({
 		resourceMetrics: [

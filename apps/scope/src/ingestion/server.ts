@@ -8,6 +8,7 @@ import {
 	Option,
 	MutableHashMap,
 	Number,
+	Ref,
 	Schedule,
 	Struct,
 	pipe
@@ -53,8 +54,11 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 
 		const store = ingestionStore(sql)
 
+		// Until the first clean-up is through, the routine traces it is about to drop would push out metrics that should stay.
+		const cleared = yield* Ref.make(false)
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
 		const boundSize = Effect.gen(function* () {
+			if (!(yield* Ref.get(cleared))) return
 			const state = {size: yield* store.retainedSize()}
 			const evictsMetrics = state.size.bytes > RETAINED_BYTES && state.size.metrics
 			while (state.size.bytes > RETAINED_BYTES && state.size.metrics) {
@@ -91,8 +95,9 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			const now = yield* DateTime.now
 			while (yield* pruneBatch(DateTime.subtractDuration(now, Duration.days(30)))) yield* Effect.sleep(PAUSE)
 			while (yield* dropBatch(DateTime.subtractDuration(now, Duration.days(1)))) yield* Effect.sleep(PAUSE)
-			yield* sql.withTransaction(boundSize)
 		}).pipe(
+			Effect.ensuring(Ref.set(cleared, true)),
+			Effect.andThen(sql.withTransaction(boundSize)),
 			asTelemetryError,
 			withReactivity,
 			Effect.withSpan('Ingestion.prune'),
