@@ -8,8 +8,8 @@ import {memberName, modifierCase, propertyKey} from '#lib/ast.ts'
 
 const SCHEMES = ['dark', 'light']
 
-// The shared native views an app's screen is built from; the tile alone sets its letter or symbol to the fixed square it draws.
-const SHARED_NATIVE = /\/packages\/components\/src\/native\/(?!tile\.ts$)[^/]+\.ts$/u
+// The shared native views an app's screen is built from.
+const SHARED_NATIVE = /\/packages\/components\/src\/native\/[^/]+\.ts$/u
 
 // The scheme a palette read names outright, such as `iphonePalettes.light` or `iphonePalettes['dark']`.
 function fixedScheme(node: ESTree.MemberExpression) {
@@ -62,10 +62,6 @@ declare const iphonePalettes: Record<string, {ink: string}>
 export function title(theme: {readonly scheme: string}) {
 	return [Modifier.cases.font.make({textStyle: 'headline'}), iphonePalettes[theme.scheme]?.ink]
 }`
-					},
-					{
-						'packages/components/src/native/mark.ts': `declare const Modifier: {cases: {font: {make: (value: object) => object}}}
-export const glyph = Modifier.cases.font.make({size: 17})`
 					}
 				],
 				rejected: [

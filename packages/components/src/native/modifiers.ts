@@ -88,7 +88,6 @@ export const Modifier = Schema.TaggedUnion({
 	fixedSize: {horizontal: Schema.Boolean, vertical: optional(Schema.Boolean)},
 	font: {
 		design: optional(Schema.Literals(['default', 'monospaced'])),
-		size: optional(Schema.Finite),
 		textStyle: optional(TextStyle),
 		weight: optional(FontWeight)
 	},
