@@ -23,6 +23,8 @@ const layer = MetricReads.layer.pipe(
 
 // Readings nothing can use: a number too large to be one, which SQLite keeps as an infinity, none at all, which it keeps as absent, and lists that hold something else.
 const BROKEN = [
+	// The one integer SQLite's abs() fails on: a number all the same, and it must not fail the read.
+	['buckets', '[-9223372036854775808]'],
 	['buckets', '[1e999]'],
 	['buckets', '[-1e999]'],
 	['buckets', '[1, 1E400]'],
