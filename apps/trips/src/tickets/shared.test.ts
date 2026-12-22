@@ -143,6 +143,15 @@ it('puts one ticket each together, and leaves out a traveller who cancelled', ()
 	assert.deepStrictEqual(seats(codesOf([{codes: [code('b')], served: [alone]}], alone)), [['b', '7C']])
 })
 
+it('takes the minutes of a time for no seat', () => {
+	const plain = train('1', '9737', [seated('Sam Rossi', '45'), seated('Alex Bianchi', '46')])
+	const page = 'Partenza 21:46 / Sam Rossi Posto 45 / Alex Bianchi Posto 46'
+	assert.deepStrictEqual(seats(codesOf([{codes: [code('a', page), code('b', page)], served: [plain]}], plain)), [
+		['a', '45'],
+		['b', '46']
+	])
+})
+
 it('never shows the code of a traveller who cancelled as another’s', () => {
 	const alone = train('1', '9737', [seated('Sam Rossi', '7B', 'cancelled'), ALEX])
 	const each = [
@@ -153,6 +162,11 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 	assert.deepStrictEqual(codesOf(Array.take(each, 1), alone), [])
 	const through = [{codes: [code('a', 'Sam Rossi'), code('b', 'Alex Bianchi')], served: [alone, SECOND]}]
 	assert.deepStrictEqual(seats(codesOf(through, alone)), [['b', '7C']])
+	const group = [
+		code('s', 'Alex Bianchi 7C, Sam Rossi 7B / Seat 7B / Seat 7C'),
+		code('b', 'Alex Bianchi 7C, Sam Rossi 7B / Seat 7B / Seat 7C')
+	]
+	assert.deepStrictEqual(codesOf([{codes: group, served: [alone]}], alone), [])
 	const blank = [
 		{codes: [code('a')], served: [alone]},
 		{codes: [code('b')], served: [alone]}
@@ -177,7 +191,7 @@ it('never shows the code of a traveller who cancelled as another’s', () => {
 	const page = 'Sam Rossi Alex Bianchi'
 	const before = {codes: [code('a', page), code('b', page)], served: [alone]}
 	const newer = {codes: [code('c', 'Alex Bianchi')], served: [alone]}
-	assert.deepStrictEqual(seats(codesOf([before], alone)), [['b', '7C']])
+	assert.deepStrictEqual(codesOf([before], alone), [])
 	assert.deepStrictEqual(seats(codesOf([before, newer], alone)), [['c', '7C']])
 	assert.deepStrictEqual(seats(codesOf([newer, before], alone)), [['c', '7C']])
 })
@@ -243,6 +257,8 @@ it('takes the order of names for the order of codes only when every mention agre
 		['b', 'everyone']
 	]
 	assert.deepStrictEqual(printed('Paid by Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), untold)
+	// Seats out of turn say the codes may be too, while the minutes of a time are no seat.
+	assert.deepStrictEqual(printed('Alex Bianchi 7C, Sam Rossi 7B / Seat 7B / Seat 7C'), untold)
 	assert.deepStrictEqual(printed('Alex Bianchi, Sam Rossi / Alex Bianchi 7C / Sam Rossi 7B'), [
 		['b', '7B'],
 		['a', '7C']
