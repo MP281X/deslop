@@ -130,7 +130,7 @@ public struct SidebarPage<Content: View>: View {
   @State private var face = AccountFace()
   // The item the person chose last, lit at once while its page is on the way.
   @State private var wanted: String?
-  // The items asked of the app for it, the last one still unanswered. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
+  // The items asked of the app for it and not answered yet. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
   @State private var asked: [String] = []
 
   public init(
@@ -197,7 +197,11 @@ public struct SidebarPage<Content: View>: View {
     .tint(inks.accent)
     .task(id: account?.avatar) { await face.load(account?.avatar) }
     // An answer leads on to the last item chosen; any other page shown meanwhile, such as by Back or a link, is newer than the choice.
-    .onChange(of: selected) { settle(on: selected.map(asked.contains) == true && wanted != selected) }
+    .onChange(of: selected) {
+      let answered = asked.firstIndex { $0 == selected }
+      if let answered { asked.removeSubrange(...answered) }
+      settle(on: answered != nil && wanted != selected)
+    }
     .task(id: asked) {
       // One the app will not open is let go.
       try? await Task.sleep(for: .seconds(1))
@@ -206,6 +210,8 @@ public struct SidebarPage<Content: View>: View {
   }
 
   private func choose(_ id: String) {
+    // One that left the list while a slide still held it opens nothing.
+    guard items.place(id) != nil else { return }
     // The item already open leads back to its top; one still on its way needs no second ask.
     if wanted == nil, id == selected { return open(id) }
     wanted = id
