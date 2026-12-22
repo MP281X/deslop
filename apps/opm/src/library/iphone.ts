@@ -1,13 +1,12 @@
-import {Array, HashSet, Option, Predicate, String} from 'effect'
+import {Array, HashSet, Option, Predicate, String, pipe} from 'effect'
 
-import {couldNotLoad} from '@deslop/components/format'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import type {RowOptions} from '@deslop/components/native/rows'
 import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
 import {unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
+import {paneProblem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -56,11 +55,11 @@ export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 
 // Every chapter as its cover: the one being read first and large, then what is new, then the rest.
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
-	const read = Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY))
 	function grid(rows: readonly RowOptions[], options: {readonly leads: boolean}) {
 		return rowList<never>({
 			accent: APP_TINTS.opm[theme.scheme],
 			key: 'chapters',
+			lost: screen.coverLost,
 			open: screen.chapterChosen,
 			// Each account and series starts at its own top.
 			place: `${screen.owner}:${screen.section}`,
@@ -76,25 +75,29 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 			theme
 		})
 	}
-	return PaneRead.match(read, {
-		Failed: failed =>
-			unavailable<never>(system, {
-				cause: failed.cause,
-				retry: screen.retry,
-				symbol: STATE_SYMBOLS.failed,
-				title: couldNotLoad(failed.noun)
-			}),
-		Loading: () => grid(WAITING, {leads: true}),
-		Ready: () => {
-			if (screen.chapters.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
-			return grid(
-				Array.map(gridOf(screen.shelf), chapter =>
-					tile(chapter, {
-						failed: Predicate.isNotUndefined(chapter.cover) && HashSet.has(screen.failedArt, chapter.cover)
-					})
-				),
-				{leads: Option.isSome(screen.shelf.pinned)}
-			)
-		}
-	})
+	return pipe(
+		screen.failure,
+		Option.flatMap(paneProblem),
+		Option.match({
+			onNone: () => {
+				if (screen.waiting) return grid(WAITING, {leads: true})
+				if (screen.chapters.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+				return grid(
+					Array.map(gridOf(screen.shelf), chapter =>
+						tile(chapter, {
+							failed: Predicate.isNotUndefined(chapter.cover) && HashSet.has(screen.failedArt, chapter.cover)
+						})
+					),
+					{leads: Option.isSome(screen.shelf.pinned)}
+				)
+			},
+			onSome: problem =>
+				unavailable<never>(system, {
+					cause: problem.cause,
+					retry: problem.retry ? screen.retry : undefined,
+					symbol: STATE_SYMBOLS.failed,
+					title: problem.title
+				})
+		})
+	)
 }

@@ -163,6 +163,8 @@ const Screen = Component.define({
 			return chooseSection($, next.id)
 		},
 		CoverFailed: ($, next) => {
+			// Out of reach, every cover the phone has not kept fails, and none of them is broken.
+			if (Option.isSome($.model.offline)) return $.model
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
 			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})

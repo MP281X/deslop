@@ -19,7 +19,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar, searchEdit} from '@deslop/components/model'
+import {chooseRow, chooseToolbar, lostPicture, searchEdit} from '@deslop/components/model'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
 import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
@@ -255,6 +255,12 @@ export function chapterParts(p: Parts, model: Model) {
 			chooseRow<Message>({
 				open: id => Option.map(Schema.decodeUnknownOption(SectionId)(id), series => Message.Chosen({id: series}))
 			})
+		),
+		// A cover of the iPhone's grid that did not load.
+		coverLost: p.part(
+			lostPicture<Message>(lost =>
+				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
+			)
 		),
 		failed,
 		// The art URLs that failed, for the index's covers and the reader's pages alike.
