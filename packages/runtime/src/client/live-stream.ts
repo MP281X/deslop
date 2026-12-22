@@ -64,6 +64,14 @@ export function needsSignInCause(cause: Cause.Cause<unknown>) {
 	)
 }
 
+// Whether a failure says the caller's access changed, so they are to be let in anew rather than refused for good.
+export function isReadmittedCause(cause: Cause.Cause<unknown>) {
+	return Array.some(
+		cause.reasons,
+		reason => Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && Option.isSome(reason.error.readmit)
+	)
+}
+
 // The failure a screen shows in place of a read's content: any refusal, or an outage with nothing kept.
 export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	if (!AsyncResult.isFailure(result)) return Option.none<Cause.Cause<E>>()

@@ -24,7 +24,7 @@ import {DetailPane} from '@deslop/components/panes'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {refreshFailed} from '#client/atom.ts'
-import {blockingFailure, isDeniedCause, isDropped, needsSignInCause} from '#client/live-stream.ts'
+import {blockingFailure, isDeniedCause, isDropped, isReadmittedCause, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
@@ -123,14 +123,18 @@ function makeShell(
 			reads.refresh()
 		},
 		signIn,
-		signInRequested: Atom.make(false),
 		// Isolate each atom's previous success even when a saved view wraps the stream.
 		stream<A, E, R, ER>(
 			runtime: Atom.AtomRuntime<R, ER>,
 			open: (get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, R>
 		) {
 			const generationAtoms = Atom.family((generation: number) =>
-				runtime.atom(get => (generation === get(lifecycle.credentials) ? open(get, generation) : Stream.never))
+				runtime.atom(get => {
+					if (generation !== get(lifecycle.credentials)) return Stream.never
+					return Stream.tapCause(open(get, generation), cause =>
+						isReadmittedCause(cause) ? lifecycle.readmit(generation) : Effect.void
+					)
+				})
 			)
 			return Atom.readable(
 				get => get(generationAtoms(get(lifecycle.credentials))),
@@ -240,9 +244,7 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
 						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
 						if (!isDeniedCause(value.cause)) return
-						if (needsSignInCause(value.cause) && Option.isNone(registry.get(shell.outcome))) {
-							registry.set(shell.signInRequested, true)
-						}
+						if (needsSignInCause(value.cause)) shell.requestSignIn()
 						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
 					})
 				),

@@ -13,6 +13,8 @@ export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {
 export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {
 	cause: LocalCause,
 	message: Schema.String,
+	// On a refusal whose caller may still come in: their access changed, so a page drops what it holds and asks who it is again. A page that does not know it treats the refusal as any other.
+	readmit: Schema.OptionFromOptionalKey(Schema.Literal(true)).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	reason: AuthReason
 }) {
 	// Scope reads a failure's exception type: an outage must not look like a refusal.
@@ -38,6 +40,10 @@ export function avatarOf(id: UserId) {
 // A browser session at Gateway, named by the hash of the secret its cookie holds; an app that pushes to a phone keeps it to ask Gateway whether the session still stands.
 export type SessionId = typeof SessionId.Type
 export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
+
+// A person as Gateway names them in a change: the hash of their id, since some ids hold a login name.
+export type PersonPrint = typeof PersonPrint.Type
+export const PersonPrint = Schema.String.pipe(Schema.brand('PersonPrint'))
 
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
@@ -98,6 +104,16 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}
 
+// Gateway keeps this answer open to each app on its machine: an empty line once it listens and as a sign of life, and one `AccessChange` after each change.
+export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
+export const CHANGES_TYPE = 'application/x-ndjson'
+
+// Whose access one committed change touched: the sessions that ended or came back, and the person when they were removed.
+export class AccessChange extends Schema.Class<AccessChange, {readonly brand: unique symbol}>('runtime/AccessChange')({
+	person: Schema.OptionFromOptionalKey(PersonPrint),
+	sessions: Schema.Array(SessionId)
+}) {}
+
 export const DEVELOPER = User.make({admin: true, id: UserId.make('github:0'), name: 'dev'})
 
 // The app's own route, which hands the browser to Gateway and back.
@@ -142,14 +158,31 @@ export function failureOptions(error: AuthError) {
 export const IDENTITY_RECHECK = Duration.minutes(5)
 const IDENTITY_LEASE = Duration.minutes(15)
 
+// Ends what a caller has open once their access changed; whoever they are now is let in anew.
+export const accountChanged = AuthError.make({
+	message: 'The account changed; reconnect the socket',
+	readmit: Option.some(true),
+	reason: AuthReason.cases.Refused.make({})
+})
+
 // Fails once Gateway refuses the caller, names someone else or changes their access (a new display name is the same person), or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
-export function recheckUser(current: Effect.Effect<User, AuthError>, found: User) {
+// `sooner` asks before the five minutes are up, within the same fifteen.
+export function recheckUser(
+	current: Effect.Effect<User, AuthError>,
+	found: User,
+	sooner: Effect.Effect<void> = Effect.never
+) {
 	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
 			while: error => Predicate.isTagged(error.reason, 'Unavailable')
 		}),
-		Effect.delay(IDENTITY_RECHECK),
+		asked =>
+			pipe(
+				sooner,
+				Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
+				Effect.andThen(asked)
+			),
 		// Each pass starts at an answer, so the lease ends this long after it, whichever check is still running.
 		Effect.timeoutOrElse({
 			duration: IDENTITY_LEASE,
@@ -163,11 +196,7 @@ export function recheckUser(current: Effect.Effect<User, AuthError>, found: User
 		}),
 		Effect.filterOrFail(
 			next => User.sameAccess(next, found),
-			() =>
-				AuthError.make({
-					message: 'The account changed; reconnect the socket',
-					reason: AuthReason.cases.Refused.make({})
-				})
+			() => accountChanged
 		),
 		Effect.forever
 	)

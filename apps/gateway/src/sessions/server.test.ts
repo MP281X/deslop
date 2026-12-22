@@ -15,6 +15,7 @@ import {
 	Queue,
 	Result,
 	Stream,
+	String,
 	Struct,
 	pipe
 } from 'effect'
@@ -24,6 +25,7 @@ import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER, SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {AccessChange} from '@deslop/runtime/shared/auth'
 import {RevokeId} from '@deslop/runtime/shared/identity'
 import type {ListedSession} from '@deslop/runtime/shared/identity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
@@ -364,7 +366,7 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* Queue.take(stopped), signedOut)
 			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
 			assert.strictEqual(yield* Queue.size(stopped), 0)
-			yield* sessions.forgetPerson(user)
+			yield* sessions.forgetPerson(user, {removed: true})
 			assert.strictEqual(yield* Queue.take(stopped), kept)
 			// What opened no session to begin with goes on.
 			assert.strictEqual(yield* Queue.size(stopped), 0)
@@ -399,7 +401,7 @@ it.layer(layer)(test =>
 				'its lease ran out': () => TestClock.adjust('20 seconds'),
 				'signed out from a notification': (act: SessionAct) => sessions.remove(act.id, person),
 				'signed out itself': (_act: SessionAct, secret: string) => sessions.forget(secret),
-				'the person lost access': () => sessions.forgetPerson(person)
+				'the person lost access': () => sessions.forgetPerson(person, {removed: true})
 			}
 			for (const reason of Struct.keys(reasons)) {
 				const secret = yield* sessions.create(person, Option.none(), reason)
@@ -429,4 +431,50 @@ it.effect(
 		])
 		assert.deepStrictEqual(Array.map(rows, Struct.get('userId')), ['github:40', 'github:41'])
 	})
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'apps are told once per committed change of access, by whom it touched, and never of a check or a sign-in',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const person = UserId.make('github:40')
+			const machine = yield* machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
+			const told = yield* Queue.unbounded<Option.Option<AccessChange>>()
+			yield* sessions.changes(machine).pipe(
+				Stream.runForEach(change => Queue.offer(told, change)),
+				Effect.forkScoped
+			)
+			// The first, empty one says the app is listening.
+			assert.isTrue(Option.isNone(yield* Queue.take(told)))
+			const next = pipe(
+				Queue.take(told),
+				Effect.flatMap(Effect.fromOption),
+				Effect.map(change => ({
+					person: Option.isSome(change.person),
+					sessions: Array.sort(change.sessions, String.Order)
+				}))
+			)
+			const secret = yield* sessions.create(person, Option.none(), 'Firefox')
+			yield* sessions.current(secret, 'verify')
+
+			const id = (yield* Effect.flatMap(sessions.current(secret, 'use'), Effect.fromOption)).id
+			yield* sessions.count(id, true)
+			const act = {by: person, id, person}
+
+			yield* sessions.revoke(act, Option.some(RevokeId.make('one')))
+			assert.deepStrictEqual(yield* next, {person: false, sessions: [id]})
+			yield* sessions.restore(act, RevokeId.make('one'))
+			assert.deepStrictEqual(yield* next, {person: false, sessions: [id]})
+			// Asked again it is already back, and nobody had anything open.
+			yield* sessions.restore(act, RevokeId.make('one'))
+			yield* sessions.forgetPerson(UserId.make('github:41'), {removed: false})
+
+			yield* sessions.create(person, Option.none(), 'Safari')
+			const both = pipe(yield* sessions.list(person), Array.map(Struct.get('id')), Array.sort(String.Order))
+			yield* sessions.forgetPerson(person, {removed: true})
+			assert.deepStrictEqual(yield* next, {person: true, sessions: both})
+			assert.strictEqual(yield* Queue.size(told), 0)
+		})
+	)
 )

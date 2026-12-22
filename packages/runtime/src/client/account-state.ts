@@ -74,10 +74,11 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		MutableRef.set(copyAllowed, false)
 		MutableRef.set(reopened, Option.none())
 		Atom.batch(() => {
+			// Emptied before the credentials move on, which opens them again: emptied after, a read in the middle of an answer would count as read.
+			forgetReads()
 			registry.set(currentAtom, AsyncResult.initial(true))
 			registry.set(savedSessionAtom, false)
 			registry.update(credentialsAtom, version => Number.increment(version))
-			forgetReads()
 		})
 	}
 

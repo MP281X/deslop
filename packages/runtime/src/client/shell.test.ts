@@ -8,6 +8,7 @@ import {
 	Deferred,
 	Effect,
 	Fiber,
+	Filter,
 	Function,
 	Layer,
 	MutableRef,
@@ -262,6 +263,28 @@ it.effect(
 			Stream.runHead
 		)
 		assert.deepStrictEqual(Option.getOrThrow(failure).previousSuccess, Option.none())
+	})
+)
+
+it.effect(
+	'a live read opens again when its page starts over in the middle of an answer',
+	Effect.fnUntraced(function* () {
+		const services = yield* Layer.build(host)
+		const shell = Context.get(services, Shell)
+		const registry = Context.get(services, AtomRegistry.AtomRegistry)
+		yield* AtomRegistry.getResult(registry, shell.account)
+		const readAtom = shell.stream(Atom.runtime(Layer.empty), (get, generation) =>
+			keepValueThroughOutages(get, Stream.concat(Stream.succeed(`answer ${generation}`), Stream.never))
+		)
+		yield* shell.trackRead(readAtom)
+		yield* AtomRegistry.mount(registry, readAtom)
+		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer 0')
+		shell.returned()
+		const answer = yield* AtomRegistry.toStream(registry, readAtom).pipe(
+			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(answer, Option.some('answer 1'))
 	})
 )
 
