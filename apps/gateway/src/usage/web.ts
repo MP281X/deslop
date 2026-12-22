@@ -1,4 +1,4 @@
-import {Array, Function, Option, String} from 'effect'
+import {Array, Function, Number, Option, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
@@ -56,7 +56,15 @@ export function spendBars(h: WebHost, usage: Usage, options: {readonly pending: 
 		},
 		label: `${figureText(usage.total.spend)} over ${options.range}, ${spendContext(usage, options.range)}`,
 		slots: usage.points.length,
-		ticks: Array.map(usage.ticks, tick => ({label: tick.label, x: tick.at})),
+		// It ends on the newest slot, whose words take the place of any too near them.
+		ticks: [
+			...pipe(
+				usage.ticks,
+				Array.filter(tick => tick.at < usage.points.length * 0.8),
+				Array.map(tick => ({label: tick.label, x: tick.at}))
+			),
+			{label: usage.latest, x: Number.decrement(usage.points.length)}
+		],
 		// Slot by slot, each stacked in the order of the apps.
 		up: Array.flatMap(usage.points, (_, x) =>
 			Array.map(usage.bars, (bar, index) => {

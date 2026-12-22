@@ -149,6 +149,8 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 		// Each app's spend slot by slot, in the order of the apps, for one stacked bar a slot.
 		bars: Array.map(apps, line => ({id: line.id, name: line.name, slots: spent[line.id]?.slots ?? []})),
 		empty: Array.isReadonlyArrayEmpty(window.routes),
+		// When the newest slot starts, which the web's chart ends on.
+		latest: slotTick(window, range, Number.decrement(points.length)),
 		models: linesBy(window.routes, modelOf, Function.identity),
 		// The costliest slot, for the chart's readout: `peak $1.20 at 14:00`, or on a day for spans of days.
 		peak: pipe(
