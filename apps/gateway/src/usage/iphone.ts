@@ -55,7 +55,7 @@ export function spend(screen: ListedScreen, theme: Theme) {
 		left: Array.map(screen.flow.left, linkOf),
 		models: Array.map(screen.flow.models, nodeOf),
 		pending: screen.pending,
-		readouts: usage?.readouts ?? [],
+		readouts: Array.map(usage?.readouts ?? [], (readout, at) => ({at, label: `${readout.label} ${readout.value}`})),
 		right: Array.map(screen.flow.right, linkOf),
 		selected: screen.flow.selected,
 		spoken: Predicate.isUndefined(usage)

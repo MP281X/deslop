@@ -11,7 +11,7 @@ import {AuthError, CurrentUser, failureOptions} from '@deslop/runtime/shared/aut
 import {AiKeyState, AiProvider, AiProxyRpcs, fixedKeyRows} from './contract.ts'
 import {KEYS} from './mcp-app.ts'
 import {AiProxy} from './server.ts'
-import {keyOverview} from './web.ts'
+import {keysAnswer} from './web.ts'
 
 import {AiMetering, EVERYONE} from '#ai-metering/server.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -66,7 +66,7 @@ export const aiProxyToolHandlers = aiProxyTools.toLayer(
 					),
 					window => usageOf(window, SPEND_RANGE)
 				)
-				return yield* renderMcp(h => keyOverview(h, keys, spend))
+				return yield* renderMcp(h => keysAnswer(h, keys, spend))
 			}),
 			remove_ai_key: Effect.fnUntraced(function* (input) {
 				yield* ai.removeKey((yield* CurrentUser).id, input.provider, Option.none())

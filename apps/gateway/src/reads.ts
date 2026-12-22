@@ -43,7 +43,9 @@ export const GatewayRoute = Route.union({
 			person: Schema.OptionFromOptional(UserId),
 
 			// The span the spend reads over; thirty days when none is chosen, or a link names one no longer offered.
-			range: Schema.OptionFromOptional(SpendRange).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none())))
+			range: Schema.OptionFromOptional(SpendRange).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
+			// The sign-in request a link opened on, brought into view; opening it answers nothing.
+			request: Schema.OptionFromOptional(UserId)
 		}
 	}),
 	NotFound: Route.make('/*')

@@ -1,12 +1,11 @@
 import {Array, Option, Predicate, String} from 'effect'
 
+import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, Field, Form, Input} from '@deslop/components/web/controls'
 import {Dialog} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
-import type {ColumnOptions} from '@deslop/components/web/table'
 
 import {isSaved} from './contract.ts'
 import type {FixedKeyRow} from './contract.ts'
@@ -14,10 +13,10 @@ import {inputValue, keyLine, replaceWords} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
+import {spendContext} from '#usage/screen.ts'
 import type {Usage} from '#usage/screen.ts'
-import {spendBlock} from '#usage/web.ts'
+import {spendBars, spendLead} from '#usage/web.ts'
 
-const PROVIDER = {label: 'Provider', width: 'minmax(0, 1fr)'} satisfies ColumnOptions
 const FORM = 'gateway-replace-key'
 const FIELD = 'gateway-key-entry'
 
@@ -94,31 +93,22 @@ export function replaceDialog(h: WebHost, screen: ListedScreen) {
 	)
 }
 
-export function keyOverview(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
+// What AI cost, a bar a slot, then each key the calls run on and whether it still works, as T3 Code answers both.
+export function keysAnswer(h: WebHost, keys: readonly FixedKeyRow[], spend: Option.Option<Usage>) {
 	return [
-		Option.isSome(spend) && spendBlock(h, spend, SPEND_RANGE, {heading: true}),
-		Table(h, {
-			columns: [PROVIDER],
-			groups: [
-				TableGroup(h, {
-					count: keys.length,
-					key: 'keys',
-					rows: Array.map(keys, row => {
-						const line = keyLine(row)
-						return TableRow(h, {key: row.provider, lines: 2}).children(
-							Cell(h, PROVIDER, {name: true}).children(
-								Mark(h, {brand: row.provider}),
-								Text(h, {text: row.name}),
-								Meta(h, line.line, Option.none(), {tone: line.refused ? 'error' : undefined})
-							)
-						)
-					}),
-					title: 'AI keys'
-				})
-			],
-			headless: true,
-			key: 'keys',
-			label: 'AI keys'
-		})
+		...Array.flatMap(Option.toArray(spend), usage => [
+			spendLead(h, spend, usage.empty ? spendContext(usage, SPEND_RANGE) : ''),
+			!usage.empty && spendBars(h, usage, {pending: false, range: SPEND_RANGE})
+		]),
+		AnswerRows(
+			h,
+			Array.map(keys, row => ({
+				end: Told(h, {text: row.state, tone: row.state === 'Refused' ? Option.some('error') : Option.none()}),
+				key: row.provider,
+				lead: Mark(h, {brand: row.provider}),
+				note: row.masked,
+				title: row.name
+			}))
+		)
 	]
 }

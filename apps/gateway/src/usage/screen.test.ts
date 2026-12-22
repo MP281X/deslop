@@ -20,6 +20,7 @@ function bucket(fields: Partial<SpendBucket>) {
 		costUncertain: false,
 		costUsd: 0,
 		model: Option.none(),
+		person: Option.none(),
 		provider: Option.none(),
 		tokens: 0,
 		tokensUncertain: false,
@@ -184,6 +185,7 @@ it('counts a stored call whose app does not read as Other, with its cost', () =>
 		costUncertain: 0,
 		costUsd: 0.5,
 		model: haiku,
+		person: 'github:1',
 		provider: 'anthropic',
 		tokens: 1,
 		tokensUncertain: 0

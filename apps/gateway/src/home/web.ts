@@ -1,110 +1,107 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Option, Record, Result, Struct, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
-import {figureText} from '@deslop/components/format'
-import {Button, Segmented, SegmentButton} from '@deslop/components/web/controls'
-import {Block, Readout} from '@deslop/components/web/detail'
+import {noneWithin} from '@deslop/components/format'
+import {Control} from '@deslop/components/model'
+import {Answer} from '@deslop/components/web/answer'
+import {Segmented, SegmentButton} from '@deslop/components/web/controls'
 import {appHref} from '@deslop/components/web/links'
+import {List} from '@deslop/components/web/list'
+import type {ListColumnOptions} from '@deslop/components/web/list'
+import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Sankey, SankeyPanel} from '@deslop/components/web/sankey'
-import {navSections} from '@deslop/components/web/shell'
+import {Sankey} from '@deslop/components/web/sankey'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Cell, Meta, Table, TableGroup, TableRow, Text} from '@deslop/components/web/table'
+import {Avatar} from '@deslop/components/web/status'
+import {Cell, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
 
-import {PEOPLE_GROUPS, SECTIONS} from './screen.ts'
+import {PEOPLE_GROUPS} from './screen.ts'
+import type {Person} from './screen.ts'
 
 import type {ListedScreen} from '#identity/screen.ts'
-import {personAction, personRow} from '#people/web.ts'
+import {requestPath} from '#people/contract.ts'
+import {personAction} from '#people/web.ts'
 import {SpendRange} from '#usage/contract.ts'
-import {spendContext} from '#usage/screen.ts'
+import {spendBars, spendLead} from '#usage/web.ts'
 
-const NAME = {label: 'Person', width: 'minmax(0, 1fr)'}
-const ACTION = {end: true, label: 'Action', width: 'max-content'}
+const NAME = {label: 'Person', width: 'minmax(0, 1fr)'} satisfies ListColumnOptions
+// Room for Deny and Allow side by side.
+const END = {end: true, label: 'Last active', width: '144px'} satisfies ListColumnOptions
 
-export function sidebar(screen: ListedScreen) {
-	return navSections(SECTIONS, {
-		current: 'usage',
-		href: Function.constant('/'),
-		press: () => (el, event) => screen.showEveryone(el, event)
-	})
+type Request = ListedScreen['requests'][number]
+// Someone waiting for an answer, or what someone with access is signed in on.
+type PeopleRow = {readonly id: string; readonly shown: Result.Result<Person['seats'][number], Request>}
+
+// Deny and Allow answer at once; the row keeps its place until the directory has it.
+function requestRow(h: WebHost, screen: ListedScreen, person: Request) {
+	return TableRow(h, {busy: Option.contains(screen.answering, person.id), key: person.id, lines: 1}).children(
+		Cell(h, NAME, {name: true}).children(
+			Avatar(h, {initial: person.mark.initial, url: person.mark.url}),
+			RowTarget(
+				h,
+				{href: requestPath(person.id), open: link => screen.openRequest(link, ROW_OPEN, person.id)},
+				{current: Option.exists(screen.linked, linked => linked.id === person.id), label: person.line}
+			).children(person.name),
+			Meta(h, person.brief).attrs({'aria-label': person.line, title: person.line})
+		),
+		Cell(h, END).children(
+			Option.isNone(person.answered) && [
+				personAction(h, screen, person, 'deny'),
+				personAction(h, screen, person, 'approve')
+			]
+		)
+	)
 }
 
-// Who wants access, then everyone under their name with what they are signed in on, each browser signed out from its row.
-function people(h: WebHost, screen: ListedScreen) {
-	return Table(h, {
-		columns: [NAME, ACTION],
-		groups: [
-			Array.isReadonlyArrayNonEmpty(screen.requests) &&
-				TableGroup(h, {
-					count: screen.requests.length,
-					key: 'waiting',
-					rows: Array.map(screen.requests, person => personRow(h, person, {screen})),
-					title: PEOPLE_GROUPS.waiting
-				}),
-			...Array.map(screen.people, person =>
-				TableGroup(h, {
-					key: person.id,
-					rows: Array.map(person.seats, seat =>
-						TableRow(h, {key: seat.id, lines: 1}).children(
-							Cell(h, NAME, {name: true}).children(Text(h, {text: seat.title}), Meta(h, seat.value)),
-							Cell(h, ACTION).children(
-								Array.map(Option.toArray(seat.session), session =>
-									screen
-										.signOut(
-											Button(h, {disabled: !session.ready, variant: 'ghost'}).attr(
-												'aria-label',
-												`${SIGN_OUT.label} ${seat.title}, ${person.name}`
-											),
-											'click',
-											session.id
-										)
-										.children(SIGN_OUT.label)
-								)
-							)
-						)
-					),
-					title: person.name,
-					trailing: pipe(
-						person.member,
-						Option.filter(found => found.role === 'Member'),
-						Option.map(found => personAction(h, screen, found, 'remove')),
-						Option.toArray
-					)
-				})
-			)
-		],
-		headless: true,
-		key: 'people',
-		label: 'People'
-	})
-}
-
-export function page(h: WebHost, screen: ListedScreen) {
+// Who wants access, then everyone under their name and what they spent, with what they are signed in on; and the page's one range.
+export function directory(h: WebHost, screen: ListedScreen) {
 	return {
 		content: () =>
-			SankeyPanel(h, {
-				chart: [
-					Block(h, {key: 'spend', label: 'AI spend'}).children(
-						Readout(
-							h,
-							Option.match(screen.usage, {
-								onNone: () => ({context: 'AI spend', value: '—'}),
-								onSome: usage => ({
-									context: `${screen.spender} · ${spendContext(usage, screen.range)}`,
-									value: figureText(usage.total.spend)
-								})
-							})
-						)
-					),
-					Sankey(h, {
-						...screen.flow,
-						href: path => appHref('scope', path),
-						manage: id => (el, event) => screen.manage(el, event, () => Option.some(id)),
-						model: id => (el, event) => screen.highlight(el, event, () => Option.some(id)),
-						writable: screen.flow.manageable && screen.keys.writable && !screen.keys.busy
-					})
+			List<never, PeopleRow>(h, {
+				columns: [NAME, END],
+				// Only a link to one request marks a row, which it then brings into view.
+				current: Option.map(screen.linked, Struct.get('id')),
+				groups: [
+					{
+						count: screen.requests.length,
+						key: 'waiting',
+						rows: Array.map(screen.requests, person => ({id: person.id, shown: Result.fail(person)})),
+						title: PEOPLE_GROUPS.waiting
+					},
+					...Array.map(screen.people, person => ({
+						key: person.id,
+						rows: Array.map(person.seats, seat => ({id: seat.id, shown: Result.succeed(seat)})),
+						title: person.name,
+						trailing: Option.getOrUndefined(Option.flatMap(screen.usage, usage => Record.get(usage.people, person.id)))
+					}))
 				],
-				details: people(h, screen)
+				key: 'people',
+				label: PEOPLE_GROUPS.members,
+				// A request answers from its row; a browser is signed out from its menu.
+				menu: row => ({
+					choose: screen.rowChoice,
+					items: Array.map(
+						pipe(Result.getSuccess(row.shown), Option.flatMap(Struct.get('session')), Option.toArray),
+						session =>
+							Control.cases.Command.make({
+								destructive: true,
+								disabled: !session.ready,
+								id: `sign-out:${session.id}`,
+								label: SIGN_OUT.label,
+								symbol: Option.some(SIGN_OUT.symbol)
+							})
+					),
+					label: Result.match(row.shown, {onFailure: Struct.get('name'), onSuccess: Struct.get('label')})
+				}),
+				row: row =>
+					Result.match(row.shown, {
+						onFailure: person => requestRow(h, screen, person),
+						onSuccess: seat =>
+							TableRow(h, {key: seat.id, lines: 1}).children(
+								Cell(h, NAME, {name: true}).children(Text(h, {text: seat.title})),
+								Cell(h, END).children(Text(h, {text: seat.value}))
+							)
+					})
 			}),
 		controls: Segmented(h, 'Range').children(
 			Array.map(SpendRange.literals, range =>
@@ -112,6 +109,36 @@ export function page(h: WebHost, screen: ListedScreen) {
 			)
 		),
 		read: screen.home.read,
-		title: 'Gateway'
+		title: PEOPLE_GROUPS.members
+	} satisfies PaneOptions<never>
+}
+
+// What was spent: the total, over time, then from app to model to key.
+export function spending(h: WebHost, screen: ListedScreen) {
+	const spent = Option.filter(screen.usage, usage => !usage.empty)
+	return {
+		content: () =>
+			Answer(h).children(
+				spendLead(
+					h,
+					screen.usage,
+					Option.exists(screen.usage, Struct.get('empty'))
+						? `${screen.spender} · ${noneWithin('AI calls', screen.range)}`
+						: screen.spender
+				),
+				...Array.map(Option.toArray(spent), usage =>
+					spendBars(h, usage, {pending: screen.pending, range: screen.range})
+				),
+				Array.isReadonlyArrayNonEmpty(screen.flow.targets) &&
+					Sankey(h, {
+						...screen.flow,
+						href: path => appHref('scope', path),
+						manage: id => (el, event) => screen.manage(el, event, () => Option.some(id)),
+						model: id => (el, event) => screen.highlight(el, event, () => Option.some(id)),
+						writable: screen.flow.manageable && screen.keys.writable && !screen.keys.busy
+					})
+			),
+		read: screen.home.read,
+		title: screen.spender
 	} satisfies PaneOptions<never>
 }

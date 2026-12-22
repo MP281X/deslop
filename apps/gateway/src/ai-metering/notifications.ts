@@ -9,6 +9,7 @@ import {SessionId, User, UserId} from '@deslop/runtime/shared/auth'
 import {AdmitParams} from '@deslop/runtime/shared/identity'
 
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
+import {requestPath} from '#people/contract.ts'
 import {adminIds, isAdmin, People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
@@ -67,8 +68,7 @@ export function gatewayNotices(state: {
 				body: 'Signed in with GitHub',
 				id: NoticeId.make(`access:${person.id}:${DateTime.toEpochMillis(person.requestedAt)}`),
 				level: 'time-sensitive',
-				// The overview lists waiting requests directly under spend.
-				path: Option.some('/'),
+				path: Option.some(requestPath(person.id)),
 				subject: Option.some(person.id),
 				thread: 'access',
 				title: `${person.name} wants access`

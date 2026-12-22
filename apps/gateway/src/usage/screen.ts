@@ -148,12 +148,18 @@ function figuresOf(window: AiUsageWindow, range: SpendRange) {
 			}),
 			Option.map(slot => `peak ${figureText(usdFigure(slot.value))} at ${slotLabel(window, range, slot.index)}`)
 		),
+		// What each person's calls came to, by their id, in everyone's spend.
+		people: Record.fromIterableWith(window.people, found => Tuple.make(found.person, figureText(spendFigure(found)))),
 		points,
 		providers: linesBy(window.routes, Struct.get('provider'), Function.identity),
-		// What each slot spent and when, as the chart reads it out: `9 Dec $3.28`.
+		// What each slot spent and when, as the chart reads it out: `9 Dec $3.28`, then the apps that spent it.
 		readouts: Array.map(points, (value, index) => ({
-			at: index,
-			label: `${slotLabel(window, range, index)} ${figureText(usdFigure(value))}`
+			label: slotLabel(window, range, index),
+			parts: Array.flatMap(apps, line => {
+				const part = spent[line.id]?.[index] ?? 0
+				return part > 0 ? [{label: line.name, value: figureText(usdFigure(part))}] : []
+			}),
+			value: figureText(usdFigure(value))
 		})),
 		routes: routesOf(window.routes),
 		// Three slots named under the chart: eight hours, three days or ten apart.

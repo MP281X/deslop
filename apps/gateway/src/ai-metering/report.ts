@@ -1,6 +1,8 @@
 import {Array, DateTime, Duration, Effect, Function, Option, Record, Schema, Struct, pipe} from 'effect'
 
-import {AppSpend, AiUsageRoute, AiUsageWindow, UseSum} from './contract.ts'
+import {UserId} from '@deslop/runtime/shared/auth'
+
+import {AppSpend, AiUsageRoute, AiUsageWindow, PersonSpend, UseSum} from './contract.ts'
 
 import type {UsageRange} from '#usage/contract.ts'
 
@@ -10,6 +12,8 @@ export class SpendBucket extends Schema.Class<SpendBucket, {readonly brand: uniq
 	app: AiUsageRoute.fields.app.pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
 	at: Schema.Finite,
 	costUncertain: Schema.BooleanFromBit,
+	// Whose calls these are, in everyone's report alone.
+	person: Schema.OptionFromNullOr(UserId),
 	tokensUncertain: Schema.BooleanFromBit
 }) {}
 
@@ -30,6 +34,18 @@ export function spendWindow(range: UsageRange, buckets: readonly SpendBucket[]) 
 				}
 				return AppSpend.make({app: Array.headNonEmpty(found).app, slots})
 			})
+		),
+		people: pipe(
+			buckets,
+			Array.flatMap(bucket => Option.toArray(Option.map(bucket.person, person => ({bucket, person})))),
+			Array.groupBy(Struct.get('person')),
+			Record.values,
+			Array.map(found =>
+				PersonSpend.make({
+					...UseSum.combineAll(Array.map(found, Struct.get('bucket'))),
+					person: Array.headNonEmpty(found).person
+				})
+			)
 		),
 		range,
 		routes: pipe(

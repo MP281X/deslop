@@ -3,6 +3,7 @@ import {Schema} from 'effect'
 import {Model} from 'effect/schema'
 
 import {User} from '@deslop/runtime/shared/auth'
+import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {TailnetUserId} from '#tailnet/contract.ts'
 
@@ -29,4 +30,9 @@ export class Member extends Model.Class<Member>('Member')({
 // One row of `tailnet_bindings`: the GitHub account a tailnet user's first sighting resolved, until that person is removed.
 export class Binding extends Model.Class<Binding>('Binding')({tailnetId: TailnetUserId, userId: User.fields.id}) {
 	static readonly table = 'tailnet_bindings'
+}
+
+// Where a link to one waiting request leads, from its notification or from T3 Code: to its row, which alone answers it.
+export function requestPath(id: UserId) {
+	return `/?request=${encodeURIComponent(id)}`
 }

@@ -71,6 +71,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			Result: SpendBucket,
 			execute: query => sql`
 				SELECT at - at % ${query.size} AS at, app, model, provider,
+					${Option.match(query.owner, {onNone: () => sql.literal('owner'), onSome: () => sql.literal('NULL')})} AS person,
 					total(costUsd) FILTER (WHERE abs(costUsd) < 1e15) AS costUsd,
 					max(spendSource IN ('byok', 'openai') OR estimated OR NOT costKnown OR abs(costUsd) >= 1e15) AS costUncertain,
 					total(tokens) FILTER (WHERE abs(tokens) < 1e15) AS tokens,
@@ -78,7 +79,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				FROM ${sql(AiCall.table)}
 				WHERE ${Option.match(query.owner, {onNone: () => sql.literal('TRUE'), onSome: owner => sql`owner = ${owner}`})}
 					AND at >= ${query.from} AND at < ${query.to}
-				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
+				GROUP BY 1, app, model, provider, person ORDER BY 1, app, model, provider, person
 			`
 		})
 		// What each report in use has read so far: the span's start, and the moment from which it must read again. A call changes only the slot it was made in, so no report sums its whole span twice.

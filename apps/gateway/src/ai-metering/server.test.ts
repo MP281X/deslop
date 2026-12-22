@@ -108,11 +108,21 @@ it.layer(layer)(test =>
 				['', 0, true]
 			])
 			// An admin's report holds everyone's calls; a person's holds only their own.
-			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '24h')))), [
+			const everyone = Option.getOrThrow(yield* Stream.runHead(metering.usage(EVERYONE, '24h')))
+			assert.deepStrictEqual(spend(everyone), [
 				['other', 10, false],
 				['estimated', 2.5, true],
 				['', 0, true]
 			])
+			// What each person came to is an admin's to read, so a person's own report names nobody.
+			assert.deepStrictEqual(
+				Array.map(everyone.people, found => [found.person, found.costUsd, found.costUncertain]),
+				[
+					[OWNER, 2.5, true],
+					['github:other', 10, false]
+				]
+			)
+			assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '24h'))).people, [])
 		})
 	)
 )
@@ -205,7 +215,7 @@ it.layer(layer)(test =>
 			}
 			// The first call has left the day; the owner's own report is read whole here for the first time.
 			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 46, false]])
-			assert.deepStrictEqual(yield* read(EVERYONE), yield* read(OWNER))
+			assert.deepStrictEqual((yield* read(EVERYONE)).routes, (yield* read(OWNER)).routes)
 			// A clock set back shows the slots it returns to, which the report had let go.
 			yield* TestClock.setTime(start)
 			assert.deepStrictEqual(spend(yield* read(EVERYONE)), [['', 15, false]])

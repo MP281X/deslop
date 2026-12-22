@@ -35,7 +35,6 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {Refresh, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import type {SessionId} from '@deslop/runtime/shared/auth'
 import {UserId} from '@deslop/runtime/shared/auth'
 import type {AskedAct} from '@deslop/runtime/shared/identity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -59,7 +58,7 @@ import {PASTED_LENGTH, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
 import {Revocable, SignOut} from '#home/revocable.ts'
 import {canRevoke, forgotten, listed, refusedTitle, replaced, revokedText, settled, shown} from '#home/revoke.ts'
-import {EVERYONE, chosenPerson, homeOf, leaveGone, personRoute, seatsOf} from '#home/screen.ts'
+import {EVERYONE, chosenPerson, homeOf, leaveGone, linkedRequest, personRoute, seatsOf} from '#home/screen.ts'
 import {
 	Message,
 	Model,
@@ -252,6 +251,7 @@ const Screen = Component.define({
 				writable: canReplace(model)
 			},
 			manage: p.part(chooseToolbar(AiProvider, choice => Message.OpenReplaceKey({provider: choice.id}))),
+			openRequest: p.part((el, event: string, id: UserId) => el.on(event, Message.OpenRequest({id}))),
 			// Another span's or person's spend is on its way; the last one's stays until it lands.
 			pending: !isSameScope(model.usageScope, picked),
 			pick: p.part(
@@ -275,7 +275,6 @@ const Screen = Component.define({
 				)
 			),
 			showEveryone: p.part((el, event: string) => el.on(event, Message.Pick({person: Option.none()}))),
-			signOut: p.part((el, event: string, id: SessionId) => el.on(event, Message.Revoke({id}))),
 			signedIn: signedIn({account: viewer, saved: false}),
 			usage: usageShown(model.usage, range),
 			writes: model.writes
@@ -319,6 +318,7 @@ const Screen = Component.define({
 					model.highlight
 				),
 				home,
+				linked: linkedRequest(model),
 				// Everyone with access, each with what they are signed in on.
 				people: seated,
 				// The person opened; everyone, or a member's own page, when none.
@@ -572,10 +572,15 @@ const Screen = Component.define({
 						return $.evolve({asking: Option.some(Asking.make({act: 'remove', id: found.answer.id}))})
 					}
 					// Keep the row under the finger while the answer is being saved.
-					return $.evolve({
+					const answered = $.evolve({
 						admission: Option.some(Admission.sent(AdmissionTarget.make({act: found.answer.act, id: found.answer.id}))),
 						frame: frameOf($.model)
 					}).run(actOn(found.admin.id, found.answer))
+					// Answered here, the link's request is done with, so nothing then says that somebody else answered it.
+					if (!isHome($.model.route) || !Option.contains($.model.route.search.request, found.answer.id)) return answered
+					return answered.run(
+						Command.asNoop(Router.Replace.make({route: personRoute($.model.route, $.model.route.search.person)}))
+					)
 				}
 			}),
 		Back: $ => $.run(Command.asNoop(Router.Replace.make({route: GatewayRoute.Home({search: {}})}))),
@@ -666,6 +671,17 @@ const Screen = Component.define({
 				replacing: Option.some(message.provider)
 			})
 		},
+		// Another person's page in place of this one's, never a step back.
+		OpenRequest: ($, message) => {
+			if (!isHome($.model.route)) return $.model
+			return $.run(
+				Command.asNoop(
+					Router.Replace.make({
+						route: GatewayRoute.Home({search: {...$.model.route.search, request: Option.some(message.id)}})
+					})
+				)
+			)
+		},
 		Others: ($, message) => {
 			if (!Option.exists(adminOf($.model.account), admin => admin.id === message.viewer)) return $.model
 			return $.set(settled({...$.model, others: message.result}))
@@ -682,7 +698,6 @@ const Screen = Component.define({
 				people: message.result
 			}).run(...leaveGone({...$.model, people: message.result}))
 		},
-		// Another person's page in place of this one's, never a step back.
 		Pick: ($, message) => {
 			if (!isHome($.model.route)) return $.model
 			return $.run(Command.asNoop(Router.Replace.make({route: personRoute($.model.route, message.person)})))

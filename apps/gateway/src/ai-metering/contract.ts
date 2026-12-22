@@ -42,10 +42,21 @@ export class AppSpend extends Schema.Class<AppSpend, {readonly brand: unique sym
 	slots: Schema.Array(Schema.Finite)
 }) {}
 
-// A span's spend, by route and by app over time: both sum the same calls, so the figure and its chart always agree.
+// What one person's calls came to over the span.
+export class PersonSpend extends Schema.Class<PersonSpend, {readonly brand: unique symbol}>('gateway/PersonSpend')({
+	...useFields,
+	person: UserId
+}) {}
+
+// A span's spend, by route, by app over time and, in everyone's, by person: all sum the same calls, so the figure, its chart and the people always agree.
 export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
 	'gateway/AiUsageWindow'
-)({apps: Schema.Array(AppSpend), range: UsageRange, routes: Schema.Array(AiUsageRoute)}) {}
+)({
+	apps: Schema.Array(AppSpend),
+	people: Schema.Array(PersonSpend),
+	range: UsageRange,
+	routes: Schema.Array(AiUsageRoute)
+}) {}
 
 export const AiMeteringRpcs = RpcGroup.make(
 	// Everyone's spend for an admin and the caller's own for anyone else, unless it names a person, whose spend only they and an admin may read.

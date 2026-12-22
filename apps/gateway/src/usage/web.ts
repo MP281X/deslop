@@ -1,40 +1,57 @@
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Option} from 'effect'
 
-import {figureText} from '@deslop/components/format'
+import {figureText, usdFigure} from '@deslop/components/format'
 import type {Range} from '@deslop/components/range'
-import {Axis, Spark} from '@deslop/components/web/chart'
-import {Block, BlockLabel, Readout} from '@deslop/components/web/detail'
+import {AnswerLead} from '@deslop/components/web/answer'
+import {Bars} from '@deslop/components/web/chart'
 import type {WebHost} from '@deslop/components/web/page'
 
-import {USAGE_WORDS, spendContext} from './screen.ts'
+import {spendContext} from './screen.ts'
 import type {Usage} from './screen.ts'
+import {appInk} from './shared.ts'
 
-// The span's spend as one figure over its bars, slot by slot, on the span's axis; until the span is read the same block stands with a dashed baseline, so nothing under it moves when it lands.
-export function spendBlock(
-	h: WebHost,
-	usage: Option.Option<Usage>,
-	range: Range,
-	options: {readonly heading?: boolean} = {}
-) {
-	const label = `${USAGE_WORDS.spend} · ${range}`
-	return Block(h, {key: 'spend', label}).children(
-		options.heading === true && BlockLabel(h, {label}),
-		Option.match(usage, {
-			onNone: () => [
-				Readout(h, {context: 'reading the span', value: '—'}),
-				Spark(h, {label: `${label}, reading the span`, max: 1, pending: true, points: [], tall: true})
-			],
-			onSome: found => [
-				Readout(h, {context: spendContext(found, range), value: figureText(found.total.spend)}),
-				Spark(h, {
-					bars: true,
-					label: `${label}, ${figureText(found.total.spend)}${Option.match(found.peak, {onNone: Function.constant(''), onSome: peak => `, ${peak}`})}`,
-					max: pipe(found.points, Array.reduce(0, Number.max), Number.max(1e-9)),
-					points: Array.map(found.points, Option.some),
-					tall: true
-				})
-			]
-		}),
-		Axis(h, [`−${range}`, '', 'Now'])
-	)
+// The bars count in cents, since a gridline never stands on a fraction: `$2`, `$0.50`.
+function gridDollars(cents: number) {
+	return cents % 100 === 0 ? `$${cents / 100}` : figureText(usdFigure(cents / 100))
+}
+
+// What was spent, first of all and large, beside what it is about.
+export function spendLead(h: WebHost, usage: Option.Option<Usage>, note: string) {
+	return AnswerLead(h, {
+		named: true,
+		note: {text: note, tone: Option.none()},
+		value: {
+			text: Option.match(usage, {onNone: Function.constant('—'), onSome: found => figureText(found.total.spend)}),
+			tone: Option.none()
+		}
+	})
+}
+
+// The spend over its span: a bar a slot, stacked by app, its parts read out under the pointer.
+export function spendBars(h: WebHost, usage: Usage, options: {readonly pending: boolean; readonly range: Range}) {
+	return Bars(h, {
+		down: [],
+		grid: gridDollars,
+		height: 'clamp(144px, 24dvh, 240px)',
+		held: options.pending,
+		hover: {
+			key: 'spend',
+			read: slot =>
+				Array.flatMap(Array.fromOption(Array.get(usage.readouts, slot)), readout => [
+					{label: readout.label, value: readout.value},
+					...readout.parts
+				])
+		},
+		label: `${figureText(usage.total.spend)} over ${options.range}, ${spendContext(usage, options.range)}`,
+		slots: usage.points.length,
+		ticks: Array.map(usage.ticks, tick => ({label: tick.label, x: tick.at})),
+		// Slot by slot, each stacked in the order of the apps.
+		up: Array.flatMap(usage.points, (_, x) =>
+			Array.map(usage.bars, (bar, index) => {
+				const ink = appInk(index)
+				const cents = (bar.slots[x] ?? 0) * 100
+				return {color: `light-dark(${ink.light}, ${ink.dark})`, value: cents, x, y: cents}
+			})
+		)
+	})
 }

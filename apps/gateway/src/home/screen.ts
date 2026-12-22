@@ -73,9 +73,34 @@ export function homeOf(model: Model, viewer: Option.Option<SignedAccount>) {
 // The line above the page's content on both platforms: a stale read's notice, else the failed read the shell names; a sign-out problem is the account's alert, not this.
 export function paneNotice(screen: {
 	readonly home: {readonly stale: Option.Option<string>}
+	readonly linked: Option.Option<LinkedRequest>
 	readonly problem: Option.Option<{readonly text: string}>
 }) {
-	return Option.orElse(screen.home.stale, () => Option.map(screen.problem, Struct.get('text')))
+	return pipe(
+		screen.home.stale,
+		Option.orElse(() => Option.map(screen.problem, Struct.get('text'))),
+		Option.orElse(() => Option.flatMap(screen.linked, Struct.get('answered')))
+	)
+}
+
+// The request a link opened on, once the live directory says: still waiting, or what became of it.
+export type LinkedRequest = {readonly answered: Option.Option<string>; readonly id: UserId}
+export function linkedRequest(model: Model) {
+	if (!isHome(model.route) || !AsyncResult.isSuccess(model.people) || isSavedRead(model.people)) {
+		return Option.none<LinkedRequest>()
+	}
+	const people = model.people.value
+	return Option.map(model.route.search.request, id => ({
+		answered: pipe(
+			people,
+			Array.findFirst(person => person.id === id),
+			Option.match({
+				onNone: () => Option.some('That request was already answered'),
+				onSome: person => (person.role === 'Waiting' ? Option.none() : Option.some(`${person.name} already has access`))
+			})
+		),
+		id
+	}))
 }
 
 export function deviceSymbol(os: string): SFSymbol {
@@ -183,9 +208,9 @@ export function chosenPerson(model: Model) {
 	)
 }
 
-// The same page over `person`, or everyone.
+// The same page over `person`, or everyone, done with the request a link opened on.
 export function personRoute(route: Extract<GatewayRoute, {_tag: 'Home'}>, person: Option.Option<UserId>) {
-	return GatewayRoute.Home({search: {...route.search, person}})
+	return GatewayRoute.Home({search: {...route.search, person, request: Option.none()}})
 }
 
 // Whether the live reads still know someone, or have yet to say.

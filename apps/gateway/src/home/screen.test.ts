@@ -15,7 +15,7 @@ import type {Role} from '@deslop/runtime/shared/identity'
 import {GatewayRoute} from '#reads'
 
 import {canRevoke, listed, replaced, revokedText, settled, shown} from './revoke.ts'
-import {chosenPerson, homeOf, leaveGone, seatsOf} from './screen.ts'
+import {chosenPerson, homeOf, leaveGone, seatsOf, linkedRequest} from './screen.ts'
 
 import {AiKeyEntry} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
@@ -240,4 +240,21 @@ it('draws once the people and their devices are read, and says which read could 
 		homeOf(modelOf({sessions: stale}), Option.some(viewer)).stale,
 		Option.some('Couldn’t refresh sessions')
 	)
+})
+
+it('opens a link on its own waiting request, and says so once somebody answered it', () => {
+	function opened(role: Role, id: UserId) {
+		return Option.flatMap(
+			linkedRequest(
+				modelOf({
+					people: AsyncResult.success([personOf(LENA, 'lena', role)]),
+					route: GatewayRoute.Home({search: {request: Option.some(id)}})
+				})
+			),
+			Struct.get('answered')
+		)
+	}
+	assert.deepStrictEqual(opened('Waiting', LENA), Option.none())
+	assert.deepStrictEqual(opened('Member', LENA), Option.some('lena already has access'))
+	assert.deepStrictEqual(opened('Waiting', UserId.make('github:9')), Option.some('That request was already answered'))
 })

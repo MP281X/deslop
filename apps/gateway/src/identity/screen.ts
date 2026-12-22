@@ -83,6 +83,7 @@ export const Message = UiSchema.TaggedEnum({
 	// The bar's query, edited.
 	Highlight: {model: Schema.String},
 	// A person an admin opens, or everyone.
+	OpenRequest: {id: UserId},
 	Pick: {person: Schema.OptionFromOptional(UserId)},
 	Route: {route: GatewayRoute}
 })

@@ -6,7 +6,7 @@ import {failureAlert} from '@deslop/components/components'
 import type {PaneLeaf} from '@deslop/components/model'
 import {problemScreen} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {Dialog} from '@deslop/components/web/feedback'
+import {Dialog, UndoToast} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
@@ -16,7 +16,7 @@ import {MISSING_PAGE, accessProblem} from './screen.ts'
 
 import {replaceDialog} from '#ai-proxy/web.ts'
 import {paneNotice} from '#home/screen.ts'
-import {page, sidebar} from '#home/web.ts'
+import {directory, spending} from '#home/web.ts'
 import {askDialog} from '#people/web.ts'
 
 type WebLeaf = PaneLeaf<View.Input<never>>
@@ -45,24 +45,29 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 			account: {...screen.accountSignOut, signIn: screen.authenticate},
 			app: 'gateway',
 			back: Option.none(),
-			beside: false,
-			detail: undefined,
-			list: page(h, screen),
-			listKey: 'gateway',
+			bar: true,
+			beside: true,
+			detail: spending(h, screen),
+			detailKey: Option.none(),
+			list: directory(h, screen),
+			listAtEnd: true,
 			monochromeMarks: true,
 			name: 'Gateway',
 			notice: Option.getOrUndefined(paneNotice(screen)),
 			retry: screen.retry,
-			sections: sidebar(screen)
+			sections: []
 		}),
 		replaceDialog(h, screen),
 		...Array.map(Option.toArray(screen.kind === 'directory' ? askDialog(h, screen) : Option.none()), asked =>
 			Dialog(h, asked)
 		),
-		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts; a failed read is the pane's notice.
+		// A failed write first, else a sign-out the server did not confirm, as the iPhone's alerts, else what was just revoked, which Undo brings back; a failed read is the pane's notice.
 		...Option.toArray(
 			Option.match(screen.failure, {
-				onNone: () => accountNotice(h, screen.accountSignOut),
+				onNone: () =>
+					Option.orElse(accountNotice(h, screen.accountSignOut), () =>
+						Option.map(screen.undo, offer => UndoToast(h, offer))
+					),
 				onSome: found =>
 					Option.some(
 						failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
