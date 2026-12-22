@@ -3,6 +3,7 @@ import './system.css'
 import {
 	Array,
 	Duration,
+	Equal,
 	Effect,
 	Function,
 	MutableRef,
@@ -89,6 +90,10 @@ function reveal(link: HTMLElement) {
 	;(link.closest(ITEM) ?? link).scrollIntoView({block: 'nearest'})
 }
 
+function keyOf(link: HTMLElement) {
+	return Option.fromNullishOr(link.closest<HTMLElement>(ITEM)?.dataset['key'])
+}
+
 function focusedRow(node: HTMLElement) {
 	return Option.filter(
 		Option.fromNullishOr(document.activeElement),
@@ -103,6 +108,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const pending = MutableRef.make(Option.none<number>())
 	// Until when Delete leaves the rows alone: the row that takes focus from a deleted one stands a moment first, so a double press takes one.
 	const settles = MutableRef.make(0)
+	// The open row, as last drawn.
+	const opened = MutableRef.make(Option.none<string>())
 	// A finger rests on the menu it opened, until it lifts.
 	const held = MutableRef.make(false)
 
@@ -248,12 +255,20 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			function settle() {
 				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
+				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
+				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
+				Option.map(current, link => {
+					const before = MutableRef.getAndSet(opened, keyOf(link))
+					if (Option.isNone(before) || Equal.equals(before, keyOf(link))) return
+					if (
+						document.activeElement === document.body ||
+						pipe(focusedRow(node), Option.flatMap(keyOf), Equal.equals(before))
+					) {
+						focus(link)
+					}
+				})
 				// The focused row, else the open one, else the first.
-				const stop = Option.firstSomeOf([
-					focusedRow(node),
-					Array.findFirst(all, link => link.matches('[aria-current="true"]')),
-					Array.head(all)
-				])
+				const stop = Option.firstSomeOf([focusedRow(node), current, Array.head(all)])
 				for (const link of all) {
 					const tabIndex = Option.contains(stop, link) ? 0 : -1
 					if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex

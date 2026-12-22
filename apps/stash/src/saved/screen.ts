@@ -266,20 +266,16 @@ export function showing(model: Model, next: Model) {
 	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
 }
 
-// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it, none left to open, opens its page again.
+// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it opens its page again. One that a search typed or a tag chosen since leaves out clears both, so the list beside it has it.
 export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
-	const shown = {...next, lastOpen: id, viewing: Option.none<string>()}
-	const reopens = Option.exists($.model.emptied, emptied => Option.contains(id, emptied))
+	const opened = {...next, lastOpen: id, viewing: Option.none<string>()}
+	const leftOut = Option.exists(id, found => !Array.some(narrowedNotes(opened), note => note.id === found))
+	const shown = leftOut ? changeSearch(opened, '') : opened
+	const reopens = Option.exists($.model.closed, closed => Option.contains(id, closed))
 	if (!isDetail($.model.route) && !reopens) {
-		if (
-			!StashRoute.isAnyOf(['Home'])($.model.route) ||
-			!Option.exists(id, found => !Array.some(narrowedNotes(shown), note => note.id === found))
-		) {
-			return $.set(showing($.model, shown))
-		}
-		// Another tag or a search chosen since leaves the note out, so the list widens to show it again.
-		const wide = {...changeSearch(shown, ''), route: StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})}
-		return $.set(showing($.model, wide)).run(
+		if (!leftOut || !StashRoute.isAnyOf(['Home'])($.model.route)) return $.set(showing($.model, shown))
+		const route = StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})
+		return $.set(showing($.model, {...shown, route})).run(
 			Command.asNoop(
 				Router.patchSearch(
 					StashRoute,
@@ -292,7 +288,7 @@ export function showInstead($: Component.Step<Model, Message, never>, next: Mode
 	}
 	const route = Option.match(id, {
 		onNone: () => parentOf($.model.route),
-		onSome: found => StashRoute.Article({params: {id: found}, search: narrowingFor(next, found)})
+		onSome: found => StashRoute.Article({params: {id: found}, search: narrowingFor(shown, found)})
 	})
 	return $.set(showing($.model, {...shown, route})).run(
 		navigation.issue(Option.isSome(id) ? 'select' : 'back', $.model.route, route)

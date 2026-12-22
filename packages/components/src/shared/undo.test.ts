@@ -234,3 +234,18 @@ it('ends every hidden row, also one whose offer a later delete took and the list
 	const ended = undoExpired(read, 1)
 	assert.deepStrictEqual([ids(shownRows(ended, LISTED)), undoEnds(ended)], [['a', 'b', 'c'], Option.none()])
 })
+
+it('puts an undone row back by the order of the list, not of the screen', () => {
+	const screen = [{id: 'c'}, {id: 'a'}, {id: 'b'}]
+	const gone = Option.getOrThrow(deleteRow(none, {id: 'a', listed: LISTED, open: Option.none(), rows: screen}))
+	const undone = Option.getOrThrow(undoDelete(gone.deletions)).deletions
+	assert.deepStrictEqual(
+		ids(
+			shownRows(
+				undone,
+				Array.filter(LISTED, row => row.id !== 'a')
+			)
+		),
+		['a', 'b', 'c']
+	)
+})

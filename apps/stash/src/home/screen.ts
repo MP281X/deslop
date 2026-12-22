@@ -98,6 +98,8 @@ export const Model = Schema.Struct({
 	// How many writes on notes were sent, each wait numbered by it.
 	asked: Schema.Int,
 	capturing: Schema.Option(NoteId),
+	// The note whose page was open when it was deleted, so Undo opens that page again, wherever the person went since.
+	closed: Schema.Option(NoteId),
 	deleting: Schema.Option(NoteId),
 	// Where Delete was asked, so its question grows out of that place alone: a row's swipe, or the open note's bar.
 	deletingFrom: AskedFrom,
@@ -107,8 +109,6 @@ export const Model = Schema.Struct({
 	discarding: Schema.Array(ShareId),
 	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
 	duplicate: Schema.Option(NoteId),
-	// The note whose page was open when it was deleted with none to open after it, so Undo opens it again.
-	emptied: Schema.Option(NoteId),
 	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
 	lastOpen: Schema.Option(NoteId),
 	// Whether the home's verdict shows what needs a look under it.
@@ -200,12 +200,12 @@ export function initialModel(route: StashRoute): Model {
 		article: AsyncResult.initial(),
 		asked: 0,
 		capturing: Option.none(),
+		closed: Option.none(),
 		deleting: Option.none(),
 		deletingFrom: 'row',
 		deletions: NO_DELETIONS,
 		discarding: [],
 		duplicate: Option.none(),
-		emptied: Option.none(),
 		lastOpen: articleOf(route),
 		lookOpen: false,
 		mounted: {},

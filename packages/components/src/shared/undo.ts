@@ -125,11 +125,16 @@ function without<Row extends DeletedRow>(state: Deletions<Row>, attempt: number)
 	return Array.filter(state.items, item => item.attempt !== attempt)
 }
 
+export type DeleteRowOptions<Row extends DeletedRow> = {
+	readonly id: string
+	// The list in its own order, where the screen shows it in another, such as with what needs a look first: Undo puts the row back by it.
+	readonly listed?: readonly Row[] | undefined
+	readonly open: Option.Option<string>
+	readonly rows: readonly Row[]
+}
+
 // Delete, at the tap. `rows` are those on screen in their order and `open` the item on show. `opens` says where the screen goes when the open item is the one that left: to a neighbour, which was not opened by the person and must not be marked so, or to its empty state. None when there is nothing to do: the item already left, was only just opened in another's place, or its last Undo is unanswered.
-export function deleteRow<Row extends DeletedRow>(
-	state: Deletions<Row>,
-	input: {readonly id: string; readonly open: Option.Option<string>; readonly rows: readonly Row[]}
-) {
+export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: DeleteRowOptions<Row>) {
 	if (
 		Option.contains(state.settling, input.id) ||
 		Array.some(state.items, item => item.row.id === input.id && item.stage === 'restoring')
@@ -151,7 +156,7 @@ export function deleteRow<Row extends DeletedRow>(
 					...Array.filter(state.items, item => item.row.id !== input.id && item.stage !== 'unsure'),
 					{
 						after: pipe(
-							input.rows,
+							input.listed ?? input.rows,
 							Array.takeWhile(above => above.id !== input.id),
 							Array.last,
 							Option.map(Struct.get('id'))
