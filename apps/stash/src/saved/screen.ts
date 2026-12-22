@@ -81,7 +81,11 @@ function searchFound(model: Model) {
 
 // The notes the search, else the rail's tag, leaves in the list: a tag counts while no search runs and a note still carries it, so a tag nothing holds never hides the list.
 function narrowedNotes(model: Model) {
-	const chosen = tagRail(shownNotes(model), {query: model.search.text, tag: tagOf(model.route)}).chosen
+	const chosen = tagRail(shownNotes(model), {
+		order: model.tags,
+		query: model.search.text,
+		tag: tagOf(model.route)
+	}).chosen
 	return Option.getOrElse(searchFound(model), () =>
 		Option.match(chosen, {onNone: () => shownNotes(model), onSome: tag => taggedNotes(shownNotes(model), tag)})
 	)
@@ -148,7 +152,7 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 export function homeOf(model: Model, now: DateTime.Utc) {
 	const all = shownNotes(model)
 	const query = String.trim(model.search.text)
-	const rail = tagRail(all, {query, tag: tagOf(model.route)})
+	const rail = tagRail(all, {order: model.tags, query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
 	const [refused, sending] = pipe(
 		shownShares(model),

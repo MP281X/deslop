@@ -111,6 +111,8 @@ export const Model = Schema.Struct({
 	search: Schema.Struct({result: ReadMatches, revision: Schema.Int, text: Schema.String}),
 	// The symbol each tag wears, as the organizer chose it.
 	symbols: AsyncResult.Schema({error: ReadFailure, success: TagSymbols}),
+	// The tags in the order they first stood in, so none moves under a finger as notes come and go.
+	tags: Schema.Array(TagName),
 	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
@@ -202,6 +204,7 @@ export function initialModel(route: StashRoute): Model {
 		// A reload or a link keeps the search its address carries.
 		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
 		symbols: AsyncResult.initial(),
+		tags: [],
 		thumbnails: {},
 		viewing: Option.none(),
 		waiting: [],
@@ -372,6 +375,32 @@ export function fetchedPictures(model: Model, fetched: readonly Fetched[]) {
 	}
 }
 
+// A tag of the rail and how many notes carry it.
+export type TagCount = {readonly count: number; readonly tag: TagName}
+
+// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
+const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
+
+function tagCounts(notes: readonly NoteItem[]) {
+	const known = counts.get(notes)
+	if (Predicate.isNotUndefined(known)) return known
+	const counted = pipe(
+		notes,
+		Array.flatMap(Struct.get('tags')),
+		Array.groupBy(Function.identity),
+		Record.values,
+		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
+		Array.sort(
+			Order.combine(
+				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
+				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
+			)
+		)
+	)
+	counts.set(notes, counted)
+	return counted
+}
+
 // New notes arrived: a retried note stops waiting once its read landed, and a deleted note stays hidden until the read drops it.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
@@ -395,6 +424,7 @@ export function landed(model: Model, notes: Model['notes']) {
 				rowsRead(model.deletions, read, () => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read)
 		}),
 		notes,
+		tags: Array.union(model.tags, Array.map(tagCounts(listed), Struct.get('tag'))),
 		thumbnails:
 			AsyncResult.isSuccess(notes) && !AsyncResult.isSuccess(model.notes) ? retryPictures(model) : model.thumbnails,
 		waiting
@@ -668,32 +698,6 @@ export function tagMatches(notes: readonly NoteItem[], query: string) {
 	})
 }
 
-// A tag of the rail and how many notes carry it.
-export type TagCount = {readonly count: number; readonly tag: TagName}
-
-// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
-const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
-
-function tagCounts(notes: readonly NoteItem[]) {
-	const known = counts.get(notes)
-	if (Predicate.isNotUndefined(known)) return known
-	const counted = pipe(
-		notes,
-		Array.flatMap(Struct.get('tags')),
-		Array.groupBy(Function.identity),
-		Record.values,
-		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
-		Array.sort(
-			Order.combine(
-				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
-				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
-			)
-		)
-	)
-	counts.set(notes, counted)
-	return counted
-}
-
 // The symbol a tag wears: the organizer's, or the one its name says until that is read.
 export function symbolOf(model: Model, tag: TagName) {
 	return pipe(
@@ -703,13 +707,15 @@ export function symbolOf(model: Model, tag: TagName) {
 	)
 }
 
-// The tags over the list, the most used first, then by name: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
+// The tags over the list, the most used first, then by name, as they stood when Stash opened: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
 export function tagRail(
 	notes: readonly NoteItem[],
-	options: {readonly query: string; readonly tag: Option.Option<TagName>}
+	options: {readonly order: readonly TagName[]; readonly query: string; readonly tag: Option.Option<TagName>}
 ) {
 	const searching = String.isNonEmpty(String.trim(options.query))
-	const tags = tagCounts(notes)
+	const places = Record.fromEntries(Array.map(options.order, (tag, at) => [tag, at]))
+	// One not seen before stands after them.
+	const tags = Array.sortWith(tagCounts(notes), entry => places[entry.tag] ?? options.order.length, Order.Number)
 	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
 	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
 }
