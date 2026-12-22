@@ -19,8 +19,3 @@ export function mirrorSpans(slots: readonly PlotPoint[]) {
 		return Tuple.make({top: to, x: bar.x}, {color: bar.color, from, to, x: bar.x})
 	})[1]
 }
-
-// Empty and sparse ranges retain their axes and the same plot area as dense ranges.
-export function drawsChart(chart: {readonly slots: number}) {
-	return chart.slots > 0
-}

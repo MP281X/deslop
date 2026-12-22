@@ -13,13 +13,9 @@
 
 /* A list of any length, where only the rows in view exist: each row lays out its own columns, and a group's heading stays on top while its rows scroll under it. */
 .ui-table[data-list] {
-	/* What stands over its headings: nothing, its own head, a page's bar. */
+	/* What stands over its headings: nothing, or a page's bar. */
 	--over: 0px;
 	display: block;
-}
-
-.ui-table[data-list]:has(> [data-head]) {
-	--over: var(--control);
 }
 
 .ui-table[data-list] .ui-tr {
@@ -168,15 +164,6 @@
 	inset: 0;
 }
 
-button.ui-tr-link {
-	padding: 0;
-	border: 0;
-	background: none;
-	font: inherit;
-	text-align: start;
-	cursor: pointer;
-}
-
 :is(.ui-tr, .ui-group):has(.ui-tr-link:focus-visible) {
 	outline: 2px solid var(--ink);
 	outline-offset: -2px;
@@ -253,12 +240,6 @@ button.ui-tr-link {
 	min-width: min(12ch, 40%);
 }
 
-/* A state after a name, such as a failed run's, gives way before the name, down to its square, so a narrow pane keeps both the name and its tone. */
-.ui-cell[data-name] > .ui-chip {
-	flex: 0 1000 auto;
-	min-width: 22px;
-}
-
 /* The name itself never shrinks while what follows it still can, so a short name stays whole instead of losing letters to a sub-pixel; it gives way only past the follower's floor. */
 .ui-cell[data-name] {
 	--hang: 0px;
@@ -267,11 +248,6 @@ button.ui-tr-link {
 .ui-cell[data-name]:has(> .ui-mark:first-child) {
 	/* The mark and the gap after it. */
 	--hang: calc(20px + 8px);
-}
-
-.ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark, .ui-meta):has(+ .ui-chip) {
-	flex-shrink: 0;
-	max-width: calc(100% - var(--hang) - 8px - 22px);
 }
 
 .ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
@@ -290,14 +266,6 @@ button.ui-tr-link {
 .ui-cell[data-code] {
 	font-family: var(--mono);
 	font-weight: 400;
-}
-
-/* A long log line scrolls under its timestamp, including when it links to a trace. */
-.ui-cell[data-pan] > :is(.ui-text, .ui-tr-link) {
-	overflow-x: auto;
-	text-overflow: clip;
-	white-space: pre;
-	scrollbar-width: thin;
 }
 
 /* A name cut in its middle: its start gives way, its last part always shows. */

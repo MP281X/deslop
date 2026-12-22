@@ -73,39 +73,24 @@
 	color: var(--warning);
 }
 
-/* A column's time axis, over or under the sparks it labels. */
-.ui-axis {
-	display: flex;
-	justify-content: space-between;
-	gap: 8px;
-	min-width: 0;
-	color: var(--faint);
-	font: 400 11px/16px var(--mono);
-	white-space: nowrap;
-}
-
-/* In a table's header, the axis spans its column, over the sparks beneath it. */
-.ui-cell > .ui-axis {
-	flex: 1;
+/* A chart in an MCP view, read inside a chat, takes less height. */
+.ui-mcp {
+	--chart: 160px;
 }
 
 /* Bars: one chart over the range, or two back to back about a centre line, such as CPU above and memory below. */
 .ui-bars {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr);
-	grid-template-rows: var(--bars-height) auto;
+	grid-template-rows: var(--chart) auto;
 	min-width: 0;
 	color: var(--muted);
 	font: 400 11px/16px var(--mono);
 }
 
-.ui-bars[data-summary] {
-	grid-template-rows: var(--bars-height);
-}
-
 .ui-bars[data-grid] {
-	/* The label gutter, room for a tick label such as "1,836". */
-	padding-inline-end: 32px;
+	/* The label gutter, room for a tick label such as "300 ms". */
+	padding-inline-end: calc(40px + 4px);
 }
 
 /* Room for "500 MB", or for "20.0 GB" in every chart of a page that has one, so their hours stay in line. */
@@ -354,28 +339,6 @@
 	color: var(--warning);
 }
 
-/* A chart's key: a square of each series' colour beside its quiet name. */
-.ui-key {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 12px;
-	color: var(--faint);
-	font: 400 12px/16px var(--font);
-}
-
-.ui-key > span {
-	display: inline-flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.ui-key > span::before {
-	content: '';
-	width: 8px;
-	height: 8px;
-	background: var(--key, currentColor);
-}
-
 /* A waterfall: each span's name, indented by its depth, its bar on one time scale and its duration. */
 .ui-waterfall {
 	display: grid;
@@ -387,7 +350,6 @@
 	grid-column: 1 / -1;
 }
 
-.ui-waterfall-scale,
 .ui-waterfall-row {
 	display: grid;
 	grid-template-columns: subgrid;
@@ -396,32 +358,6 @@
 	box-sizing: border-box;
 	min-width: 0;
 	padding: 0 var(--gutter);
-}
-
-.ui-waterfall-scale {
-	min-height: var(--control);
-	border-bottom: 1px solid var(--line);
-	color: var(--faint);
-	font: 400 11px/16px var(--mono);
-}
-
-.ui-waterfall-ticks {
-	position: relative;
-	height: 16px;
-}
-
-.ui-waterfall-ticks > span {
-	position: absolute;
-	left: var(--tick);
-	transform: translateX(-50%);
-}
-
-.ui-waterfall-ticks > span:first-child {
-	transform: none;
-}
-
-.ui-waterfall-ticks > span:last-child {
-	transform: translateX(-100%);
 }
 
 .ui-waterfall-row {
@@ -552,125 +488,7 @@
 	.ui-waterfall {
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 64px;
 	}
-	.ui-waterfall-row,
-	.ui-waterfall-scale {
+	.ui-waterfall-row {
 		column-gap: 8px;
 	}
-	.ui-waterfall-ticks > span:nth-child(even) {
-		display: none;
-	}
-}
-
-/* A spark in a stack of tracks: a line over the span with its baseline. */
-.ui-spark[data-track] {
-	position: relative;
-	height: 40px;
-	border-bottom: 1px solid var(--line);
-}
-
-/* The peak of a line that needs a look, in its state's ink. */
-.ui-spark > i {
-	position: absolute;
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--warning);
-	transform: translate(-50%, 50%);
-}
-
-.ui-spark > i[data-tone='error'] {
-	background: var(--error);
-}
-
-/* Moments over the span, such as restarts: dots on a hairline over the part of the span they were read for. */
-.ui-moments {
-	position: relative;
-	display: block;
-	height: 12px;
-	color: var(--muted);
-}
-
-.ui-moments > i {
-	position: absolute;
-	top: 50%;
-	width: 8px;
-	height: 8px;
-	border-radius: 50%;
-	background: currentColor;
-	transform: translate(-50%, -50%);
-}
-
-.ui-moments > i[data-track] {
-	width: auto;
-	height: 1px;
-	border-radius: 0;
-	background: var(--line);
-	transform: translateY(-50%);
-}
-
-.ui-moments[data-tone='error'] {
-	color: var(--error);
-}
-
-/* Tracks over one span on one time axis: each a quiet header over its chart, stacked, or side by side with the axis under them. */
-.ui-tracks {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
-	min-width: 0;
-}
-
-.ui-tracks > div {
-	display: flex;
-	flex-direction: column;
-	gap: 16px;
-}
-
-.ui-tracks[data-columns] {
-	gap: 8px;
-}
-
-.ui-tracks[data-columns] > div {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
-	gap: 16px;
-}
-
-.ui-tracks > div > div {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-}
-
-.ui-tracks > div > div > div {
-	display: flex;
-	justify-content: space-between;
-	align-items: baseline;
-	gap: 8px;
-	color: var(--muted);
-	font: 400 12px/16px var(--font);
-	white-space: nowrap;
-}
-
-/* Side by side, a track's peak sits under its name, so a narrow column never cuts either. */
-.ui-tracks[data-columns] > div > div > div {
-	flex-direction: column;
-	align-items: flex-start;
-	gap: 0;
-}
-
-.ui-tracks > div > div > div > span {
-	overflow: hidden;
-	font-family: var(--mono);
-	font-variant-numeric: tabular-nums;
-	text-overflow: ellipsis;
-}
-
-.ui-tracks [data-tone='warning'] {
-	color: var(--warning);
-}
-
-.ui-tracks [data-tone='error'] {
-	color: var(--error);
 }

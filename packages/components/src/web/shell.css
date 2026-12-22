@@ -89,8 +89,9 @@
 	text-overflow: ellipsis;
 }
 
-/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. */
+/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. It is a layer of its own, so nothing in it covers the scrollbar: a Mac paints one over the rows, and what sticks or is raised in the page's layer would hide it. */
 .ui-pane-body {
+	isolation: isolate;
 	flex: 1;
 	min-height: 0;
 	overflow-y: auto;
@@ -217,7 +218,7 @@
 	color: var(--fg);
 }
 
-.ui-shell > .ui-bar .ui-segmented > :is([aria-current='page'], [aria-current='true'], [aria-pressed='true']) {
+.ui-shell > .ui-bar .ui-segmented > [aria-pressed='true'] {
 	background: var(--press);
 }
 
@@ -443,12 +444,6 @@
 }
 
 @media (width < 640px) {
-	.ui-segmented > [data-wide] {
-		display: none;
-	}
-}
-
-@media (width < 640px) {
 	.ui-bar .ui-command > .ui-search {
 		min-width: var(--touch);
 		height: var(--touch);
@@ -573,9 +568,6 @@
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
 		--over: var(--bar);
 		scroll-margin-top: var(--bar);
-	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list]:has(> [data-head]) {
-		--over: calc(var(--bar) + var(--control));
 	}
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
 		display: flex;

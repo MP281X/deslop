@@ -308,8 +308,6 @@ export function Shell<M>(
 		readonly listAtEnd?: boolean | undefined
 		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
 		readonly listKey?: string | undefined
-		// Keep logo artwork neutral where colour is reserved for status.
-		readonly monochromeMarks?: boolean
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
 		readonly notice?: string | undefined
@@ -335,7 +333,6 @@ export function Shell<M>(
 			'data-beside': present({on: options.beside === true}),
 			'data-list-alone': present({on: options.listAlone === true}),
 			'data-list-end': present({on: options.listAtEnd === true}),
-			'data-monochrome-marks': present({on: options.monochromeMarks === true}),
 			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			hidden: present({on: options.hidden === true})
 		})

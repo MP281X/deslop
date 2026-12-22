@@ -25,9 +25,7 @@ function appAnswer(h: WebHost, page: Option.Option.Value<Overview['app']>) {
 			page.outOfMemory,
 			Option.orElse(() => Array.head(page.charts)),
 			// Only memory says what it is.
-			Option.map(chart =>
-				(chart.metric === 'cpu' ? LoadPlot : LoadBlock)(h, chart, {height: '160px', tone: chartTone(page, chart)})
-			),
+			Option.map(chart => (chart.metric === 'cpu' ? LoadPlot : LoadBlock)(h, chart, {tone: chartTone(page, chart)})),
 			Option.getOrUndefined
 		)
 	]

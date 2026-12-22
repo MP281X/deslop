@@ -63,12 +63,9 @@ export function loadChart(
 		Array.filter(at => at >= -0.5),
 		Array.map(at => Number.min(at, SLOTS - 0.5))
 	)
-	function amount(value: number) {
-		return options.metric === 'cpu' ? percentOf(value) : bytesLabel(value)
-	}
 	return {
 		// A reading in the measure's own unit, as a pointer on the web reads it: percent for CPU, bytes for the rest.
-		amount,
+		amount: (value: number) => (options.metric === 'cpu' ? percentOf(value) : bytesLabel(value)),
 		end: boardEnd(board),
 		// The reading of a slot as a finger on the chart reads it.
 		figure: (slot: number) =>
@@ -77,7 +74,6 @@ export function loadChart(
 		metric: options.metric,
 		note: read ? '' : notes[options.state],
 		peak: read ? scaled(highest) : '',
-		peakAmount: read ? amount(highest) : '',
 		pending: !read && options.state === 'pending',
 		read,
 		restarts: marks,

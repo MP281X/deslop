@@ -9,7 +9,6 @@ import type {WebHost} from '@deslop/components/web/page'
 import type {LoadChart} from './screen.ts'
 
 export type LoadPlotOptions = {
-	readonly height: Parameters<typeof Plot>[1]['height']
 	// What the chart is about, which names what its pointer reads; none leaves the chart a picture, as in an answer.
 	readonly hover?: string | undefined
 	// The ink of the line and its restarts while its app needs the person.
@@ -21,7 +20,6 @@ export function LoadPlot(h: WebHost, chart: LoadChart, options: LoadPlotOptions)
 	const tone = Option.getOrUndefined(options.tone)
 	return Plot(h, {
 		format: chart.scaled,
-		height: options.height,
 		hover:
 			chart.read && Predicate.isNotUndefined(options.hover)
 				? {
@@ -64,12 +62,12 @@ export function LoadPlot(h: WebHost, chart: LoadChart, options: LoadPlotOptions)
 	})
 }
 
-// The measure under its name and its peak in its own unit.
+// The measure under its name, with why there is nothing to draw while there is not.
 export function LoadBlock(h: WebHost, chart: LoadChart, options: LoadPlotOptions) {
 	return Stack(h)
 		.key(chart.title)
 		.children(
-			BlockLabel(h, {label: chart.title, trailing: chart.read ? `peak ${chart.peakAmount}` : chart.note}),
+			BlockLabel(h, {label: chart.title, trailing: chart.read ? undefined : chart.note}),
 			LoadPlot(h, chart, options)
 		)
 }

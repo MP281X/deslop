@@ -26,9 +26,9 @@ import {reportDetailPane} from '#src/shared/panes.ts'
 // What scrolls in a page's two columns, from its shell.
 const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
 
-// A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail, a strip of readouts such as a machine's hosts or an app's heat, or a hero card such as a headline figure.
+// A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail.
 export type BoneSlot = typeof BoneSlot.Type
-export const BoneSlot = Schema.Literals(['hero', 'rail', 'strip'])
+export const BoneSlot = Schema.Literal('rail')
 
 // The shape of the rows a read will fill, so nothing moves when they land.
 export type BonesOptions = {
@@ -42,17 +42,15 @@ export type BonesOptions = {
 	readonly slots?: readonly BoneSlot[] | undefined
 	// Tiles in place of rows, as `Tiles` will draw them.
 	readonly tiles?: {readonly leads: boolean; readonly shape: number} | undefined
-	// Rows that fold to their name over a line of facts in a narrow column, as a table with optional cells does, so folded bones stand as tall as the rows that land.
-	readonly twoLine?: boolean | undefined
 }
 
-// Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set, after the blocks in `slots`, each row two lines tall in a narrow column when `twoLine` is set. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
+// Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set, after the blocks in `slots`. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
 export function bones<M>(h: Html.H<M>, key: string, rows: number, options: BonesOptions = {}) {
 	const leads = options.tiles?.leads === true ? '' : undefined
 	return h.div
 		.key(key)
 		.class('ui-bones')
-		.attrs({'data-two-line': options.twoLine === true ? '' : undefined, role: 'status'})
+		.attrs({role: 'status'})
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
 			...Array.map(options.slots ?? [], (slot, index) =>

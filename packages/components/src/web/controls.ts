@@ -8,11 +8,10 @@ import {Button as KitButton} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {DELETE_KEY, RowLink, menuKeys} from './menu.ts'
+import {DELETE_KEY, menuKeys} from './menu.ts'
 import {keyLabel} from './platform.ts'
-import {Avatar} from './status.ts'
 
-import {Control, Profile, checkedActions} from '#src/shared/model.ts'
+import {Control, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
@@ -23,7 +22,6 @@ export type ButtonOptions = {
 	readonly disabled?: boolean | undefined
 	// The form it submits, which makes it the form's submit button.
 	readonly form?: string | undefined
-	readonly submit?: boolean | undefined
 	readonly variant?: ButtonVariant | undefined
 }
 
@@ -34,10 +32,7 @@ function variantOf(variant: Option.Option<ButtonVariant>) {
 // The one button: 32 px, its label after an optional symbol.
 export function Button<M>(h: Html.H<M>, options: ButtonOptions = {}) {
 	return KitButton(h, {
-		props: {
-			disabled: options.disabled === true,
-			type: options.submit === true || Predicate.isNotUndefined(options.form) ? 'submit' : 'button'
-		}
+		props: {disabled: options.disabled === true, type: Predicate.isNotUndefined(options.form) ? 'submit' : 'button'}
 	})
 		.class('ui-button')
 		.attrs({'data-variant': variantOf(Option.fromUndefinedOr(options.variant)), form: options.form})
@@ -57,15 +52,13 @@ export function LinkButton<M>(
 		})
 }
 
-// A button that is only its symbol, or a person's picture; its label names it for VoiceOver and on hover.
+// A button that is only its symbol; its label names it for VoiceOver and on hover.
 export function IconButton<M>(
 	h: Html.H<M>,
 	options: {
 		readonly danger?: boolean | undefined
 		readonly disabled?: boolean | undefined
 		readonly label: string
-		// The person it stands for, such as the signed-in account: their picture, or initial, in place of the symbol.
-		readonly person?: Option.Option<Profile>
 		readonly pressed?: boolean | undefined
 		readonly symbol: SymbolName
 	}
@@ -78,52 +71,19 @@ export function IconButton<M>(
 			'data-danger': options.danger === true ? '' : undefined,
 			title: options.label
 		})
-		.children(
-			Option.match(Option.flatten(Option.fromUndefinedOr(options.person)), {
-				onNone: () => Icon(h, options.symbol),
-				onSome: person => Avatar(h, {initial: Profile.initial(person), url: person.avatar})
-			})
-		)
+		.children(Icon(h, options.symbol))
 }
 
-// A choice of views or ranges, each segment from `SegmentButton` or `SegmentLink`.
+// A choice of views or ranges, each segment from `SegmentButton`.
 export function Segmented<M>(h: Html.H<M>, label: string) {
 	return h.div.class('ui-segmented').attrs({'aria-label': label, role: 'group'})
 }
 
-export type SegmentOptions = {
-	readonly count?: number | undefined
-	readonly current: boolean
-	readonly label: string
-	// Only where the pane is wide, such as a range's 30d beside its shorter spans; a narrow pane keeps the rest on one line.
-	readonly wide?: boolean | undefined
-}
-
-function segmentContent<M>(h: Html.H<M>, options: SegmentOptions) {
-	return [
-		options.label,
-		Predicate.isNotUndefined(options.count) && h.span.class('ui-count').children(`${options.count}`)
-	]
-}
-
 // A segment the screen answers in place, such as a range.
-export function SegmentButton<M>(h: Html.H<M>, options: SegmentOptions) {
-	return (
-		KitButton(h, {props: {}})
-			// The span shown always stands, however narrow the pane: only a wide choice not chosen gives way.
-			.attrs({
-				'aria-pressed': options.current ? 'true' : 'false',
-				'data-wide': options.wide === true && !options.current ? '' : undefined
-			})
-			.children(...segmentContent(h, options))
-	)
-}
-
-// A segment that is a page of its own, which a plain click opens in place through `RowLink`'s open.
-export function SegmentLink<M>(h: Html.H<M>, options: SegmentOptions & {readonly href: string}) {
-	return RowLink(h, Option.some(options.href))
-		.attr('aria-current', options.current ? 'page' : undefined)
-		.children(...segmentContent(h, options))
+export function SegmentButton<M>(h: Html.H<M>, options: {readonly current: boolean; readonly label: string}) {
+	return KitButton(h, {props: {}})
+		.attr('aria-pressed', options.current ? 'true' : 'false')
+		.children(options.label)
 }
 
 // A key that does something, such as / for search, written as this platform writes it.
@@ -192,7 +152,7 @@ export function webLabel(item: Control) {
 	return Option.getOrElse(item.webLabel, () => item.label)
 }
 
-// A menu item pairs a symbol with its label. Destructive commands follow a separator. The account menu heads its items with its account, after its picture or initial.
+// A menu item pairs a symbol with its label. Destructive commands follow a separator.
 export function Menu<M>(
 	h: Html.H<M>,
 	options: {
@@ -202,8 +162,6 @@ export function Menu<M>(
 		// Each item's own key at its end, as a row's menu has.
 		keyed?: boolean
 		label: string
-		profile?: Option.Option<Profile>
-		prompt?: string
 	}
 ) {
 	const keys =
@@ -221,24 +179,7 @@ export function Menu<M>(
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
 		.children(
-			Predicate.isNotUndefined(options.prompt) && h.div.class('ui-menu-note').children(options.prompt),
 			Array.flatMap(checkedActions(options.items), (item, index) => {
-				if (item.id === 'account' && item.disabled) {
-					return [
-						h.div
-							.key(item.id)
-							.class('ui-menu-account')
-							.children(
-								pipe(
-									Option.fromUndefinedOr(options.profile),
-									Option.flatten,
-									Option.map(profile => Avatar(h, {initial: Profile.initial(profile), url: profile.avatar})),
-									Option.getOrUndefined
-								),
-								h.span.children(webLabel(item))
-							)
-					]
-				}
 				const content = [
 					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol))),
 					h.span.children(webLabel(item))
@@ -339,13 +280,12 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 								})
 								.children(Icon(h, symbol))
 				}
-				const person = Control.isAnyOf(['Menu'])(action) ? action.profile : Option.none<Profile>()
 				const button = action.primary
 					? Button(h, {disabled: action.disabled, variant}).children(
 							Option.isSome(action.symbol) && Icon(h, symbol, 14),
 							label
 						)
-					: IconButton(h, {danger, disabled: action.disabled, label, person, symbol})
+					: IconButton(h, {danger, disabled: action.disabled, label, symbol})
 				if (!Control.isAnyOf(['Menu'])(action)) {
 					return toolbar.choose(button.key(action.id).attr('data-folds', folds), 'click', () =>
 						action.disabled ? Option.none() : Option.some(action.id)
@@ -357,13 +297,7 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					.attrs({'data-action': action.id, 'data-folds': folds})
 					.children(
 						button.attrs({'aria-controls': id, popovertarget: id}),
-						Menu(h, {
-							choose: toolbar.choose,
-							id,
-							items: action.items,
-							label: action.label,
-							profile: action.profile
-						}).attr('popover', 'auto')
+						Menu(h, {choose: toolbar.choose, id, items: action.items, label: action.label}).attr('popover', 'auto')
 					)
 			}),
 			Array.isReadonlyArrayNonEmpty(narrow.items) &&

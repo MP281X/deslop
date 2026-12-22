@@ -81,35 +81,28 @@ export type SymbolName = typeof SymbolName.Type
 export const SymbolName = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
-	'airplane.departure',
 	'ant',
 	'app',
 	'arrow.clockwise',
 	'arrow.down.circle',
 	'arrow.up.right',
-	'bolt',
 	'book.closed.fill',
 	'bus',
 	'calendar',
-	'chair',
 	'checkmark',
 	'checkmark.circle',
-	'checkmark.seal',
 	'chevron.down',
 	'chevron.left',
 	'chevron.left.forwardslash.chevron.right',
 	'chevron.right',
 	'chevron.up',
-	'circle.fill',
 	'clock',
-	'clock.arrow.circlepath',
 	'cpu',
 	'cube',
 	'cursorarrow',
 	'desktopcomputer',
 	'display',
 	'doc.text',
-	'door.left.hand.open',
 	'ellipsis',
 	'envelope',
 	'exclamationmark.circle',
@@ -118,25 +111,19 @@ export const SymbolName = Schema.Literals([
 	'globe',
 	'hourglass',
 	'info.circle',
-	'internaldrive',
-	'ipad',
 	'iphone',
 	'key',
 	'keyboard',
 	'laptopcomputer',
-	'line.3.horizontal.decrease',
 	'link',
 	'list.bullet',
 	'location',
 	'lock',
 	'magnifyingglass',
-	'mappin',
-	'memorychip',
 	'person.badge.minus',
 	'person.crop.circle',
 	'phone',
 	'photo',
-	'play',
 	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
@@ -158,7 +145,6 @@ export const SymbolName = Schema.Literals([
 	'waveform.path.ecg',
 	'wifi.slash',
 	'xmark',
-	'xmark.circle',
 	'xmark.octagon'
 ])
 
@@ -205,13 +191,8 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 }
 
 export type Menu = typeof Menu.Type
-// A menu drawn behind its button; the account menu draws its account's picture, or initial, on its button and over its items.
-export const Menu = Schema.TaggedStruct('Menu', {
-	...ControlFields,
-	...Lead,
-	items: Schema.Array(MenuItem),
-	profile: optional(Profile)
-})
+// A menu drawn behind its button.
+export const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
 
 // What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
 export type Control = typeof Control.Type

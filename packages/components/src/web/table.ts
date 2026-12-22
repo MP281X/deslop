@@ -36,36 +36,6 @@ function tracks(columns: readonly ColumnOptions[]) {
 	return pipe(columns, Array.map(Struct.get('width')), Array.join(' '))
 }
 
-// The header line over the rows: each column's label, or the control standing in for it, such as a sort button.
-export function tableHead<M>(
-	h: Html.H<M>,
-	columns: readonly ColumnOptions[],
-	controls: Option.Option<readonly View.Input<M>[]>
-) {
-	return h.div
-		.key('head')
-		.class('ui-tr')
-		.attrs({'aria-hidden': Option.isNone(controls) ? 'true' : undefined, 'data-head': ''})
-		.children(
-			Array.map(columns, (column, index) =>
-				h.span
-					.key(`${index}`)
-					.class('ui-cell')
-					.attrs({
-						'data-align': column.end === true ? 'end' : undefined,
-						'data-optional': column.optional === true ? '' : undefined
-					})
-					.children(
-						pipe(
-							controls,
-							Option.flatMap(Array.get(index)),
-							Option.getOrElse(() => column.label)
-						)
-					)
-			)
-		)
-}
-
 // The tracks its columns take, and those left where a narrow column moves the optional ones under the name.
 export function tableTracks(columns: readonly ColumnOptions[]) {
 	const narrow = Array.filter(columns, column => column.optional !== true)
@@ -78,8 +48,6 @@ export function Table<M>(
 	options: {
 		readonly columns: readonly ColumnOptions[]
 		readonly groups?: readonly View.Input<M>[]
-		// Controls in place of the header's labels, one per column, such as sort buttons.
-		readonly head?: readonly View.Input<M>[]
 		// No header line, for a table whose rows say what they are.
 		readonly headless?: boolean
 		readonly key: string
@@ -95,7 +63,24 @@ export function Table<M>(
 			.attr('data-table', '')
 			.style(tableTracks(options.columns))
 			.children(
-				options.headless !== true && tableHead(h, options.columns, Option.fromUndefinedOr(options.head)),
+				// The header line over the rows: each column's label.
+				options.headless !== true &&
+					h.div
+						.key('head')
+						.class('ui-tr')
+						.attrs({'aria-hidden': 'true', 'data-head': ''})
+						.children(
+							Array.map(options.columns, (column, index) =>
+								h.span
+									.key(`${index}`)
+									.class('ui-cell')
+									.attrs({
+										'data-align': column.end === true ? 'end' : undefined,
+										'data-optional': column.optional === true ? '' : undefined
+									})
+									.children(column.label)
+							)
+						),
 				Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
 				...(options.groups ?? [])
 			)
@@ -129,12 +114,11 @@ export function TableGroup<M>(
 		)
 }
 
-// A row: its cells, one per column, dimmed while a write on it runs, `fresh` marking a new one, such as a save from the last day; `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
+// A row: its cells, one per column, dimmed while a write on it runs, `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
 export function TableRow<M>(
 	h: Html.H<M>,
 	options: {
 		readonly busy?: boolean | undefined
-		readonly fresh?: boolean | undefined
 		readonly key: string
 		readonly lines?: number | undefined
 		readonly wrap?: boolean | undefined
@@ -146,9 +130,6 @@ export function TableRow<M>(
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
 		.attrs({
 			'aria-busy': options.busy === true ? 'true' : undefined,
-			// The new mark is only drawn, so its word reaches assistive technology here.
-			'aria-description': options.fresh === true ? 'New' : undefined,
-			'data-fresh': options.fresh === true ? '' : undefined,
 			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
 			'data-wrap': options.wrap === true ? '' : undefined,
 			role: 'listitem'
@@ -159,11 +140,7 @@ export function TableRow<M>(
 export function Cell<M>(
 	h: Html.H<M>,
 	column: ColumnOptions,
-	options: {
-		readonly code?: boolean | undefined
-		readonly name?: boolean | undefined
-		readonly scroll?: boolean | undefined
-	} = {}
+	options: {readonly code?: boolean | undefined; readonly name?: boolean | undefined} = {}
 ) {
 	return h.span
 		.class('ui-cell')
@@ -177,8 +154,7 @@ export function Cell<M>(
 			// A narrow column names the value it moved under the row's name, as `Gate 7`.
 			'data-label': column.optional === true ? column.label : undefined,
 			'data-name': options.name === true ? '' : undefined,
-			'data-optional': column.optional === true ? '' : undefined,
-			'data-pan': options.scroll === true ? '' : undefined
+			'data-optional': column.optional === true ? '' : undefined
 		})
 }
 
@@ -209,11 +185,6 @@ export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; re
 	return h.a
 		.class('ui-tr-link')
 		.attrs({'aria-label': options.label, 'data-row-link': '', href: options.href, rel: 'noreferrer', target: '_blank'})
-}
-
-// A row that does one thing when pressed, such as an MCP App's row opening its item's view; the caller wires the press.
-export function RowButton<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
-	return h.button.class('ui-tr-link').attrs({'aria-label': options.label, 'data-row-link': '', type: 'button'})
 }
 
 // A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.

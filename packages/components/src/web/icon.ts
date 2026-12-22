@@ -1,12 +1,10 @@
 import './icon.css'
 
-import {Option, Schema, String, type Record} from 'effect'
+import {Schema, String, type Record} from 'effect'
 
 import airplaneLandingSvg from '@phosphor-icons/core/regular/airplane-landing.svg'
-import airplaneTakeoffSvg from '@phosphor-icons/core/regular/airplane-takeoff.svg'
 import airplaneSvg from '@phosphor-icons/core/regular/airplane.svg'
 import appWindowSvg from '@phosphor-icons/core/regular/app-window.svg'
-import armchairSvg from '@phosphor-icons/core/regular/armchair.svg'
 import arrowCircleDownSvg from '@phosphor-icons/core/regular/arrow-circle-down.svg'
 import arrowClockwiseSvg from '@phosphor-icons/core/regular/arrow-clockwise.svg'
 import arrowUpRightSvg from '@phosphor-icons/core/regular/arrow-up-right.svg'
@@ -20,7 +18,6 @@ import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
 import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
 import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
-import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
 import codeSvg from '@phosphor-icons/core/regular/code.svg'
 import copySvg from '@phosphor-icons/core/regular/copy.svg'
@@ -29,19 +26,14 @@ import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
 import cursorSvg from '@phosphor-icons/core/regular/cursor.svg'
 import desktopSvg from '@phosphor-icons/core/regular/desktop.svg'
 import deviceMobileSvg from '@phosphor-icons/core/regular/device-mobile.svg'
-import deviceTabletSvg from '@phosphor-icons/core/regular/device-tablet.svg'
-import doorOpenSvg from '@phosphor-icons/core/regular/door-open.svg'
-import dotSvg from '@phosphor-icons/core/regular/dot.svg'
 import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
 import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
-import funnelSimpleSvg from '@phosphor-icons/core/regular/funnel-simple.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
-import hardDriveSvg from '@phosphor-icons/core/regular/hard-drive.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import hourglassSvg from '@phosphor-icons/core/regular/hourglass.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
@@ -49,23 +41,18 @@ import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
 import keyboardSvg from '@phosphor-icons/core/regular/keyboard.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
-import lightningSvg from '@phosphor-icons/core/regular/lightning.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
 import listBulletsSvg from '@phosphor-icons/core/regular/list-bullets.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
 import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
-import mapPinSvg from '@phosphor-icons/core/regular/map-pin.svg'
-import memorySvg from '@phosphor-icons/core/regular/memory.svg'
 import monitorSvg from '@phosphor-icons/core/regular/monitor.svg'
 import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.svg'
 import pathSvg from '@phosphor-icons/core/regular/path.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
-import playSvg from '@phosphor-icons/core/regular/play.svg'
 import plusSvg from '@phosphor-icons/core/regular/plus.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
 import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
-import sealCheckSvg from '@phosphor-icons/core/regular/seal-check.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
 import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
@@ -96,35 +83,28 @@ function embedded(svg: string) {
 const images = {
 	airplane: embedded(airplaneSvg),
 	'airplane.arrival': embedded(airplaneLandingSvg),
-	'airplane.departure': embedded(airplaneTakeoffSvg),
 	ant: embedded(bugSvg),
 	app: embedded(appWindowSvg),
 	'arrow.clockwise': embedded(arrowClockwiseSvg),
 	'arrow.down.circle': embedded(arrowCircleDownSvg),
 	'arrow.up.right': embedded(arrowUpRightSvg),
-	bolt: embedded(lightningSvg),
 	'book.closed.fill': embedded(bookSvg),
 	bus: embedded(busSvg),
 	calendar: embedded(calendarSvg),
-	chair: embedded(armchairSvg),
 	checkmark: embedded(checkSvg),
 	'checkmark.circle': embedded(checkCircleSvg),
-	'checkmark.seal': embedded(sealCheckSvg),
 	'chevron.down': embedded(caretDownSvg),
 	'chevron.left': embedded(caretLeftSvg),
 	'chevron.left.forwardslash.chevron.right': embedded(codeSvg),
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
-	'circle.fill': embedded(dotSvg),
 	clock: embedded(clockSvg),
-	'clock.arrow.circlepath': embedded(clockCounterClockwiseSvg),
 	cpu: embedded(cpuSvg),
 	cube: embedded(cubeSvg),
 	cursorarrow: embedded(cursorSvg),
 	desktopcomputer: embedded(desktopSvg),
 	display: embedded(monitorSvg),
 	'doc.text': embedded(fileTextSvg),
-	'door.left.hand.open': embedded(doorOpenSvg),
 	ellipsis: embedded(dotsThreeSvg),
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.circle': embedded(warningCircleSvg),
@@ -133,25 +113,19 @@ const images = {
 	globe: embedded(globeSvg),
 	hourglass: embedded(hourglassSvg),
 	'info.circle': embedded(infoSvg),
-	internaldrive: embedded(hardDriveSvg),
-	ipad: embedded(deviceTabletSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
-	'line.3.horizontal.decrease': embedded(funnelSimpleSvg),
 	link: embedded(linkSvg),
 	'list.bullet': embedded(listBulletsSvg),
 	location: embedded(navigationArrowSvg),
 	lock: embedded(lockSvg),
 	magnifyingglass: embedded(magnifyingGlassSvg),
-	mappin: embedded(mapPinSvg),
-	memorychip: embedded(memorySvg),
 	'person.badge.minus': embedded(userMinusSvg),
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
-	play: embedded(playSvg),
 	plus: embedded(plusSvg),
 	'point.topleft.down.to.point.bottomright.curvepath': embedded(pathSvg),
 	printer: embedded(printerSvg),
@@ -173,7 +147,6 @@ const images = {
 	'waveform.path.ecg': embedded(pulseSvg),
 	'wifi.slash': embedded(wifiSlashSvg),
 	xmark: embedded(xSvg),
-	'xmark.circle': embedded(xCircleSvg),
 	'xmark.octagon': embedded(xCircleSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
@@ -186,9 +159,9 @@ const logos = {github: embedded(githubLogoSvg)} satisfies Record.ReadonlyRecord<
 const marks: Record.ReadonlyRecord<SymbolName | LogoName, string> = {...images, ...logos}
 
 // A symbol or a brand's mark in the text's colour at 16 px, 14 px beside small text, or another size a primitive gives it.
-export function Icon<M>(h: Html.H<M>, name: SymbolName | LogoName, size = 16, color = Option.none<string>()) {
+export function Icon<M>(h: Html.H<M>, name: SymbolName | LogoName, size = 16) {
 	return h.span
 		.class('ui-icon')
 		.attrs({'aria-hidden': 'true'})
-		.style({'--icon': `url("${marks[name]}")`, '--size': `${size}px`, color: Option.getOrUndefined(color)})
+		.style({'--icon': `url("${marks[name]}")`, '--size': `${size}px`})
 }

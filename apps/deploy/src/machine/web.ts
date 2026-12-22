@@ -17,12 +17,6 @@ export function machinePage(h: WebHost, overview: Overview) {
 				note: {text: Option.getOrElse(overview.line, Function.constant('')), tone: Option.some('error')},
 				value: {text: overview.title, tone: Option.none()}
 			}),
-			Array.map(overview.machine, (chart, index) =>
-				LoadBlock(h, chart, {
-					height: index === 0 ? 'clamp(160px, 24dvh, 288px)' : 'clamp(96px, 14dvh, 176px)',
-					hover: MACHINE,
-					tone: Option.none()
-				})
-			)
+			Array.map(overview.machine, chart => LoadBlock(h, chart, {hover: MACHINE, tone: Option.none()}))
 		)
 }
