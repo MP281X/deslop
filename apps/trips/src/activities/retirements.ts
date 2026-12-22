@@ -123,6 +123,7 @@ export const retirements = Effect.gen(function* () {
 			{concurrency: 1, discard: true}
 		)
 	}).pipe(
+		Effect.withSpan('Activities.retire', {root: true}),
 		Effect.ignore({log: 'Warn', message: 'The Live Activity retirements could not be read'}),
 		Effect.andThen(Effect.timeoutOrElse(Queue.take(retiring), {duration: '1 minute', orElse: () => Effect.void})),
 		Effect.forever,
