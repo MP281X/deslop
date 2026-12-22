@@ -26,7 +26,7 @@ import {ageOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {executableMark} from '@deslop/components/marks'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {NO_DELETIONS, deletionsOf, rowsRead, shownRows} from '@deslop/components/undo'
+import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
 import {blockingFailure, readCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -478,10 +478,7 @@ export function shownShares(model: Model) {
 
 // Whether any write is still unanswered, which sign-out waits for.
 export function writing(model: Model) {
-	return (
-		Array.some(model.waiting, found => !found.settled) ||
-		Array.some(model.deletions.items, item => item.stage !== 'deleted' && item.stage !== 'restored')
-	)
+	return Array.some(model.waiting, found => !found.settled) || isDeleting(model.deletions)
 }
 
 // Source marks are bundled. Never send a saved URL to an icon service. The notes view names a save's source with the same words.

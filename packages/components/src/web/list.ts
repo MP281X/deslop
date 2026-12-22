@@ -164,6 +164,13 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	function menuBeside(event: Event) {
 		return Option.filter(openMenu(), drawn => !(event.target instanceof Node && drawn.contains(event.target)))
 	}
+	// Whether a Delete, on a row or in its menu, follows another too closely to be meant.
+	function deletesTwice(key: string) {
+		if (menuKeyOf(key) !== DELETE_KEY) return false
+		const twice = performance.now() < MutableRef.get(settles)
+		if (!twice) MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
+		return twice
+	}
 	// Once the menu asked for is drawn, it does what was asked.
 	function answer() {
 		pipe(
@@ -204,7 +211,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			// A key typed anywhere else is not the menu's.
 			if (document.activeElement !== document.body && !drawn.contains(document.activeElement)) return
 			if (event.key === 'Escape') drawn.hidePopover()
-			else if (Option.isNone(press(event.key)(drawn))) return
+			else if (deletesTwice(event.key) || Option.isNone(press(event.key)(drawn))) return
 			event.preventDefault()
 		})
 	}
@@ -291,11 +298,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 							open(item, box.left + 16, box.bottom)
 						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
 							event.preventDefault()
-							if (menuKeyOf(event.key) === DELETE_KEY) {
-								if (performance.now() < MutableRef.get(settles)) return
-								MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
-							}
-							askFor(item, press(event.key))
+							if (!deletesTwice(event.key)) askFor(item, press(event.key))
 						}
 					})
 				)
@@ -464,6 +467,8 @@ export function List<M, A extends {readonly id: string}>(
 							Option.flatMap(row =>
 								Option.map(Option.fromUndefinedOr(options.menu), menu => ({id: row.id, offers: menu(row)}))
 							),
+							// A row with nothing to offer opens none.
+							Option.filter(found => Array.isReadonlyArrayNonEmpty(found.offers.items)),
 							Option.map(found =>
 								Menu(h, {
 									choose: found.offers.choose,

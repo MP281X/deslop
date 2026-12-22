@@ -450,7 +450,8 @@ const Screen = Component.define({
 		DeleteNote: ($, input) => deleteNote($, input.id, $.props.now),
 		Deleted: ($, input) => {
 			const answered = deleteAnswered($.model.deletions, {attempt: input.attempt, failed: Option.isSome(input.problem)})
-			return $.evolve({deletions: answered.deletions, ...written($.model, input.problem)}).run(
+			const problem = Option.filter(input.problem, () => answered.failed)
+			return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)})).run(
 				...Array.map(Option.toArray(answered.restore), row => restore(row.id, input.attempt))
 			)
 		},
@@ -492,12 +493,13 @@ const Screen = Component.define({
 		Refused: ($, input) =>
 			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
 		Restored: ($, input) => {
-			const deletions = undoAnswered($.model.deletions, {
+			const answered = undoAnswered($.model.deletions, {
 				attempt: input.attempt,
 				failed: Option.isSome(input.problem),
 				listed: valueOf($.model.notes)
 			})
-			return $.set(showing($.model, {...$.model, deletions, ...written($.model, input.problem)}))
+			const problem = Option.filter(input.problem, () => answered.failed)
+			return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)}))
 		},
 		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
 		Route: ($, input) => {
@@ -549,10 +551,11 @@ const Screen = Component.define({
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
-					}).run(...(undone.restore ? [restore(undone.row.id, undone.attempt)] : []))
+					}).run(restore(undone.row.id, undone.attempt))
 				}
 			}),
-		UndoExpired: ($, input) => $.evolve({deletions: undoExpired($.model.deletions, input.attempt)}),
+		UndoExpired: ($, input) =>
+			$.set(showing($.model, {...$.model, deletions: undoExpired($.model.deletions, input.attempt)})),
 		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
 		ViewPicture: ($, input) => {
 			const viewed = $.evolve({viewing: Option.some(input.src)})

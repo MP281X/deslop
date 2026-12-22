@@ -14,8 +14,8 @@ export type UndoOptions = {readonly text: string; readonly undo: Press}
 export type DeletedRow = {readonly id: string}
 
 export type Stage = typeof Stage.Type
-// Deleting until the server answers, then deleted, and gone once the list no longer has it; undone while its delete is still unanswered, then restoring until the server has it again, and restored until the list has it too.
-export const Stage = Schema.Literals(['deleting', 'deleted', 'gone', 'undone', 'restoring', 'restored'])
+// Deleting until the server answers, then deleted; undone while its delete is still unanswered, then restoring until the server says it has it, and restored until the list has it too.
+export const Stage = Schema.Literals(['deleting', 'deleted', 'undone', 'restoring', 'restored'])
 
 // One item on its way out, or back: hidden at the tap, and back in its place at Undo, whatever the list has heard by then.
 export type Deletion<Row extends DeletedRow> = {
@@ -23,8 +23,12 @@ export type Deletion<Row extends DeletedRow> = {
 	readonly after: Option.Option<string>
 	// Which delete this is, so a late reply to an earlier one answers nothing.
 	readonly attempt: number
+	// A list read since no longer had it, so the delete landed whatever its answer says.
+	readonly missing: boolean
 	// The item was open, so Undo opens it again.
 	readonly open: boolean
+	// Its offer ran out before the server answered.
+	readonly over: boolean
 	readonly row: Row
 	readonly stage: Stage
 }
@@ -44,7 +48,15 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 	return Schema.Struct({
 		attempts: Schema.Int,
 		items: Schema.Array(
-			Schema.Struct({after: Schema.Option(Schema.String), attempt: Schema.Int, open: Schema.Boolean, row, stage: Stage})
+			Schema.Struct({
+				after: Schema.Option(Schema.String),
+				attempt: Schema.Int,
+				missing: Schema.Boolean,
+				open: Schema.Boolean,
+				over: Schema.Boolean,
+				row,
+				stage: Stage
+			})
 		),
 		offered: Schema.Option(Schema.Int),
 		settling: Schema.Option(Schema.String)
@@ -53,13 +65,8 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 
 export const NO_DELETIONS: Deletions<never> = {attempts: 0, items: [], offered: Option.none(), settling: Option.none()}
 
-// The server has let it go.
-function isLeft(item: Deletion<DeletedRow>) {
-	return item.stage === 'deleted' || item.stage === 'gone'
-}
-
 function isAway(item: Deletion<DeletedRow>) {
-	return item.stage === 'deleting' || isLeft(item)
+	return item.stage === 'deleting' || item.stage === 'deleted'
 }
 
 // The row to open once one goes: the next, else the previous, else none.
@@ -137,7 +144,9 @@ export function deleteRow<Row extends DeletedRow>(
 							Option.map(Struct.get('id'))
 						),
 						attempt,
+						missing: false,
 						open,
+						over: false,
 						row,
 						stage: 'deleting'
 					}
@@ -155,46 +164,50 @@ export function offeredUndo<Row extends DeletedRow>(state: Deletions<Row>) {
 	return Option.flatMap(state.offered, attempt => find(state, attempt))
 }
 
-// Undo, at the tap: the row is back at once, `opens` when it was the open one, and `restore` says whether to ask the server now. An unanswered delete is asked back only once it lands, or the two could cross and the delete win.
+// Whether a delete or an Undo still waits for the server, which a sign-out must too.
+export function isDeleting(state: Deletions<DeletedRow>) {
+	return Array.some(
+		state.items,
+		item => item.stage === 'undone' || item.stage === 'restoring' || (item.stage === 'deleting' && !item.missing)
+	)
+}
+
+// Undo, at the tap: the row is back at once, `opens` when it was the open one, and the screen asks the server for it now, also while its delete is unanswered: an answer lost on the way must not cost it.
 export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>) {
 	return Option.map(offeredUndo(state), item => ({
 		attempt: item.attempt,
 		deletions: {
 			...state,
-			items: staged(state, item.attempt, isLeft(item) ? 'restoring' : 'undone'),
+			items: staged(state, item.attempt, item.stage === 'deleting' ? 'undone' : 'restoring'),
 			offered: Option.none(),
 			settling: item.open ? Option.none() : state.settling
 		} satisfies Deletions<Row>,
 		opens: Option.liftPredicate(item.row, () => item.open),
-		restore: isLeft(item),
 		row: item.row
 	}))
 }
 
-// The server answered a delete. A failed one brings its row back where it was; the screen says why. `restore` is the row to ask back now, when Undo was tapped meanwhile: also after a failure, since a delete whose answer was lost may still have landed.
+// The server answered a delete, or never did. `failed` says whether to tell why: not when the list already shows it landed. `restore` is the row to ask back now: an undone one, since the two requests may have crossed, and a failed one, back where it was, since a delete whose answer was lost may still have landed. Asking for what is there changes nothing.
 export function deleteAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	reply: {readonly attempt: number; readonly failed: boolean}
 ) {
-	const undone = pipe(find(state, reply.attempt), Option.map(Struct.get('stage')), Option.contains('undone'))
-	if (reply.failed && !undone) {
-		return {
-			deletions: {
-				...state,
-				items: Array.filter(state.items, item => item.attempt !== reply.attempt),
-				offered: Option.filter(state.offered, attempt => attempt !== reply.attempt)
-			} satisfies Deletions<Row>,
-			restore: Option.none<Row>()
-		}
-	}
+	const item = find(state, reply.attempt)
+	const failed = reply.failed && Option.exists(item, found => !found.missing)
+	const back = failed || Option.exists(item, found => found.stage === 'undone')
 	return {
 		deletions: {
 			...state,
-			items: staged(state, reply.attempt, undone ? 'restoring' : 'deleted')
+			items: Array.filter(
+				staged(state, reply.attempt, back ? 'restoring' : 'deleted'),
+				found => back || !found.over || found.attempt !== reply.attempt
+			),
+			offered: Option.filter(state.offered, attempt => !failed || attempt !== reply.attempt)
 		} satisfies Deletions<Row>,
+		failed,
 		restore: pipe(
-			find(state, reply.attempt),
-			Option.filter(() => undone),
+			item,
+			Option.filter(() => back),
 			Option.map(Struct.get('row'))
 		)
 	}
@@ -206,40 +219,43 @@ export function rowsRead<Row extends DeletedRow>(state: Deletions<Row>, listed: 
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
 	return {
 		...state,
-		items: Array.filterMap(state.items, item => {
-			const listedNow = HashSet.has(ids, item.row.id)
-			const kept = Result.succeed(item)
-			if (item.stage === 'restored') return listedNow ? Result.failVoid : kept
-			if (!isLeft(item) || (listedNow && item.stage === 'deleted')) return kept
-			// Kept while Undo can still bring it back.
-			return !listedNow && Option.contains(state.offered, item.attempt)
-				? Result.succeed({...item, stage: 'gone' as const})
-				: Result.failVoid
-		})
+		items: pipe(
+			state.items,
+			Array.filter(item => {
+				const has = HashSet.has(ids, item.row.id)
+				if (item.stage === 'restored') return !has
+				if (!isAway(item)) return true
+				// Kept while Undo can still bring it back.
+				return has ? !item.missing : Option.contains(state.offered, item.attempt)
+			}),
+			Array.map(item => (isAway(item) && !HashSet.has(ids, item.row.id) ? {...item, missing: true} : item))
+		)
 	}
 }
 
-// The server answered an Undo. A failed one leaves the row to the list, which has it or not; the screen says why. `listed` is the list as last read.
+// The server answered an Undo. A failed one leaves the row to the list, which has it or not; the screen says why. One answered before its delete says nothing yet: the delete's own answer asks again. `listed` is the list as last read.
 export function undoAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	reply: {readonly attempt: number; readonly failed: boolean; readonly listed: readonly DeletedRow[]}
-): Deletions<Row> {
-	return rowsRead(
-		{
-			...state,
-			items: reply.failed
-				? Array.filter(state.items, item => item.attempt !== reply.attempt)
-				: staged(state, reply.attempt, 'restored')
-		},
-		reply.listed
-	)
+) {
+	if (Option.exists(find(state, reply.attempt), item => item.stage === 'undone')) {
+		return {deletions: state, failed: false}
+	}
+	const items = reply.failed
+		? Array.filter(state.items, item => item.attempt !== reply.attempt)
+		: staged(state, reply.attempt, 'restored')
+	return {deletions: rowsRead({...state, items}, reply.listed), failed: reply.failed}
 }
 
-// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it.
+// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list has been read since, so it alone says what is left of this delete and those before it, but for one still unanswered.
 export function undoExpired<Row extends DeletedRow>(state: Deletions<Row>, attempt: number): Deletions<Row> {
 	return {
 		...state,
-		items: Array.filter(state.items, item => !isLeft(item) || item.attempt > attempt),
+		items: pipe(
+			state.items,
+			Array.filter(item => item.attempt > attempt || !isAway(item) || (item.stage === 'deleting' && !item.missing)),
+			Array.map(item => (item.attempt > attempt ? item : {...item, over: true}))
+		),
 		offered: Option.filter(state.offered, offered => offered !== attempt)
 	}
 }

@@ -142,32 +142,6 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 		key: 'table',
 		label: 'Apps'
 	})
-	// Rows of any number under headings that stay on top, each offering its menu on a right click.
-	const list = List(h, {
-		columns: [
-			{label: 'Name', width: 'minmax(0, 1fr)'},
-			{end: true, label: 'Saved', width: '48px'}
-		],
-		current: Option.some('note-2'),
-		groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
-		key: 'list',
-		label: 'Notes',
-		menu: note => ({
-			choose,
-			items: [
-				Control.cases.Command.make({id: `copy:${note.id}`, label: 'Copy link', symbol: Option.some('link')}),
-				deleteItem(`remove:${note.id}`, {disabled: false})
-			],
-			label: note.title
-		}),
-		row: note =>
-			TableRow(h, {key: note.id}).children(
-				Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
-					RowTarget(h, {href: `#${note.id}`, open: link => link}, {current: note.id === 'note-2'}).children(note.title)
-				),
-				Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
-			)
-	})
 	// A process tree: a parent open over its children, one closed, and a leaf in the place a disclosure would take, so the marks line up.
 	const tree = Table(h, {
 		columns: [COLUMNS.name, COLUMNS.cpu],
@@ -425,7 +399,47 @@ export function Gallery<M>(h: Html.H<M>, still: Press, choose: ToolbarOptions['c
 						},
 						detailKey: Option.some('scope'),
 						list: {
-							content: () => [table, list, tree, controls, status, feedback],
+							content: () => [
+								table,
+								// Rows of any number under headings that stay on top, each offering its menu on a right click.
+								List(h, {
+									columns: [
+										{label: 'Name', width: 'minmax(0, 1fr)'},
+										{end: true, label: 'Saved', width: '48px'}
+									],
+									current: Option.some('note-2'),
+									groups: [{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}],
+									key: `list:${name}`,
+									label: 'Notes',
+									menu: note => ({
+										choose,
+										items: [
+											Control.cases.Command.make({
+												id: `copy:${note.id}`,
+												label: 'Copy link',
+												symbol: Option.some('link')
+											}),
+											deleteItem(`remove:${note.id}`, {disabled: false})
+										],
+										label: note.title
+									}),
+									row: note =>
+										TableRow(h, {key: note.id}).children(
+											Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
+												RowTarget(
+													h,
+													{href: `#${note.id}`, open: link => link},
+													{current: note.id === 'note-2'}
+												).children(note.title)
+											),
+											Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
+										)
+								}),
+								tree,
+								controls,
+								status,
+								feedback
+							],
 							controls: Button(h, {variant: 'primary'}).children('Add'),
 							filters: Segmented(h, 'Filter').children(
 								SegmentButton(h, {count: 4, current: true, label: 'All'}),
