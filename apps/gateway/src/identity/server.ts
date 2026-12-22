@@ -24,7 +24,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER, IdentifyRequest, UserId} from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose, User} from '@deslop/runtime/shared/auth'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 import type {Role} from '@deslop/runtime/shared/identity'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
@@ -75,6 +75,8 @@ export class Identity extends Context.Service<
 			purpose: IdentifyPurpose,
 			admit: Admittance
 		) => Effect.Effect<SignedAccount, AuthError>
+		// Fails as soon as the session a subscription came in on ends, unless its device still lets the same person in.
+		readonly ended: (headers: Headers.Headers, found: User) => Stream.Stream<never, AuthError>
 		// The caller an app on this machine names: its address and on-behalf claim are believed only with that proof.
 		readonly resolve: (
 			machine: Machine,
@@ -208,6 +210,25 @@ export class Identity extends Context.Service<
 				caller: Effect.fn('Identity.caller')(function* (headers, purpose, admit) {
 					return yield* checked(identifyRequestOf(headers, purpose), admit)
 				}),
+				ended: (headers, found) => {
+					const request = identifyRequestOf(headers, 'verify')
+					return Option.match(request.session, {
+						onNone: () => Stream.empty,
+						onSome: secret =>
+							sessions.ended(Redacted.value(secret)).pipe(
+								Stream.mapEffect(() =>
+									checked(request, 'members').pipe(
+										Effect.filterOrFail(
+											next => next.id === found.id && (next.role === 'Admin') === found.admin,
+											() => signInFirst
+										),
+										Effect.withSpan('Identity.ended', {root: true})
+									)
+								),
+								Stream.drain
+							)
+					})
+				},
 				resolve: Effect.fn('Identity.resolve')(function* (_machine, request, admit) {
 					return yield* checked(request, admit)
 				}),

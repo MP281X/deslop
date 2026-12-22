@@ -1,13 +1,15 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Effect, Layer, Schema} from 'effect'
+import {Context, Effect, Layer, Schema, Stream} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 import {FetchHttpClient, HttpServerResponse} from 'effect/http'
+import {RpcSchema} from 'effect/rpc'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {CurrentUser, RpcMember} from '@deslop/runtime/shared/auth'
 import {SignedAccount} from '@deslop/runtime/shared/identity'
 
 import {RpcContracts} from '#contracts'
@@ -45,14 +47,32 @@ const layerIdentity = SignIns.layer.pipe(
 
 runApp({
 	auth: Identity.pipe(
-		Effect.map(identity =>
-			Auth.makeContext((headers, purpose) =>
+		Effect.map(identity => {
+			const context = Auth.makeContext((headers, purpose) =>
 				identity.caller(headers, purpose, 'members').pipe(
 					Effect.map(signed => SignedAccount.runtimeAccount(signed)),
 					Effect.withSpan('Identity.account')
 				)
 			)
-		),
+			const member = Context.get(context, RpcMember)
+			// The shared check looks at an open subscription every five minutes; Gateway knows at once that its session ended.
+			return Context.add(
+				context,
+				RpcMember,
+				RpcMember.of((effect, request) => {
+					if (!RpcSchema.isStreamSchema(request.rpc.successSchema)) return member(effect, request)
+					return member(
+						Effect.raceFirst(
+							effect,
+							Effect.flatMap(CurrentUser, found =>
+								Effect.andThen(Stream.runDrain(identity.ended(request.headers, found)), Effect.never)
+							)
+						),
+						request
+					)
+				})
+			)
+		}),
 		Layer.effectContext,
 		Layer.provide(layerIdentity)
 	),

@@ -5,6 +5,7 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Function,
 	Layer,
 	Metric,
 	Number,
@@ -84,6 +85,8 @@ export class Sessions extends Context.Service<
 			secret: string,
 			purpose: IdentifyPurpose
 		) => Effect.Effect<Option.Option<CookieSession>, AuthError>
+		// One answer, once this secret opens no session: at once when it already opens none.
+		readonly ended: (secret: string) => Stream.Stream<void, AuthError>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
 		readonly forgetPerson: (user: UserId) => Effect.Effect<void, AuthError>
 		readonly list: (user: UserId) => Effect.Effect<CookieSession[], AuthError>
@@ -305,6 +308,18 @@ export class Sessions extends Context.Service<
 						return secret
 					}, asAuthError('Cannot create the session')),
 					current,
+					ended: secret =>
+						Stream.unwrap(
+							Effect.map(hash(secret), id =>
+								sql.reactive(
+									['sessions'],
+									Effect.flatMap(
+										DateTime.now,
+										now => sql`SELECT id FROM ${table} WHERE id = ${id} AND lastSeenAt > ${cutoff(now)}`
+									).pipe(asAuthError('Cannot read the session'))
+								)
+							).pipe(asAuthError('Cannot read the session'))
+						).pipe(Stream.filter(Array.isReadonlyArrayEmpty), Stream.take(1), Stream.map(Function.constVoid)),
 					forget: Effect.fn('Sessions.forget')(
 						function* (secret) {
 							const id = yield* hash(secret)

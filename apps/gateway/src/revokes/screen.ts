@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {NO_DELETIONS, deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
 import {SessionId, UserId} from '@deslop/runtime/shared/auth'
+import type {ListedPerson} from '@deslop/runtime/shared/identity'
 
 import {RevokeFailure, readValue} from '#reads'
 
@@ -135,10 +136,18 @@ export function revokedText(row: Revocable, nameOf: (person: UserId) => Option.O
 	})
 }
 
-// Refused, unsent or never answered: whatever the reason, nobody should take it for gone.
-export function refusedTitle(row: Revocable) {
+// Refused, unsent or never answered: whatever the reason, nobody should take it for gone. Someone else's browser is told by whose it is.
+export function refusedTitle(model: Model, row: Revocable) {
+	const own = Option.map(Option.flatten(readValue(model.account)), Struct.get('id'))
 	return Revocable.match(row, {
 		Key: found => `The ${PROVIDERS[found.key.provider].name} key may still work`,
-		Session: found => `${found.session.title} may still be signed in`
+		Session: found =>
+			`${pipe(
+				readValue(model.people),
+				Option.getOrElse(Array.empty<ListedPerson>),
+				Array.findFirst(person => person.id === found.session.person),
+				Option.filter(person => !Option.contains(own, person.id)),
+				Option.match({onNone: () => found.session.title, onSome: person => `${person.name}’s ${found.session.title}`})
+			)} may still be signed in`
 	})
 }

@@ -782,7 +782,7 @@ const Screen = Component.define({
 			}
 			return $.evolve({
 				deletions: withoutFailed($.model.deletions, message.attempt),
-				refused: Array.append($.model.refused, {text: failure.text, title: refusedTitle(message.row)}),
+				refused: Array.append($.model.refused, {text: failure.text, title: refusedTitle($.model, message.row)}),
 				writes: Writes.next($.model.writes, 'error')
 			})
 		},

@@ -20,7 +20,7 @@ import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
 import type {Model} from '#identity/screen.ts'
 import {Writes, answerOf, failureOf} from '#identity/screen.ts'
 import {Answer, answerId, peopleRows} from '#people/screen.ts'
-import {canRevoke, listed, replaced, revokedText, settled, shown, withoutFailed} from '#revokes/screen.ts'
+import {canRevoke, listed, refusedTitle, replaced, revokedText, settled, shown, withoutFailed} from '#revokes/screen.ts'
 import {DirectorySession} from '#sessions/contract.ts'
 import {OnlineDevice} from '#tailnet/contract.ts'
 import {SPEND_RANGE} from '#usage/contract.ts'
@@ -296,6 +296,24 @@ it('puts a failed revoke’s row back and stops offering it, whatever was revoke
 	assert.deepStrictEqual(ids({...model, deletions: first}), [keyId, 'phone', 'mac'])
 	assert.isTrue(Option.isSome(offeredUndo(first)))
 	assert.isTrue(Option.isNone(offeredUndo(withoutFailed(first, both.deletions.attempts))))
+})
+
+it('says whose browser may still be signed in, unless it is the viewer’s own', () => {
+	const model = modelOf({
+		people: AsyncResult.success([personOf(LENA, 'lena', 'Member'), personOf(viewer.id, viewer.name, 'Admin')])
+	})
+	const titles = pipe(
+		listed(model),
+		Array.filter(row => row.id === 'lena' || row.id === 'mac'),
+		Array.map(row => refusedTitle(model, row))
+	)
+	assert.deepStrictEqual(
+		Array.map(titles, title => [String.includes(title, 'lena'), String.includes(title, viewer.name)]),
+		[
+			[false, false],
+			[true, false]
+		]
+	)
 })
 
 it('tells of every failed revoke at once, each by its own name', () => {

@@ -335,6 +335,42 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'a page still open hears of its own session ending, however it ends, and of no other',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const user = UserId.make('github:12')
+			const [revoked, signedOut, kept] = yield* Effect.all(
+				[
+					sessions.create(user, Option.none(), 'Firefox'),
+					sessions.create(user, Option.none(), 'Safari'),
+					sessions.create(user, Option.none(), 'Chrome')
+				],
+				{concurrency: 1}
+			)
+			const heard = yield* Queue.unbounded<string>()
+			for (const secret of [revoked, signedOut, kept]) {
+				yield* sessions.ended(secret).pipe(
+					Stream.runForEach(() => Queue.offer(heard, secret)),
+					Effect.forkScoped
+				)
+			}
+			const row = yield* Effect.flatMap(sessions.current(revoked, 'use'), Effect.fromOption)
+			yield* sessions.revoke({by: user, id: row.id, person: user}, Option.none())
+			assert.strictEqual(yield* Queue.take(heard), revoked)
+			yield* sessions.forget(signedOut)
+			assert.strictEqual(yield* Queue.take(heard), signedOut)
+			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
+			assert.strictEqual(yield* Queue.size(heard), 0)
+			yield* sessions.forgetPerson(user)
+			assert.strictEqual(yield* Queue.take(heard), kept)
+			// One already over is heard of at once.
+			assert.isTrue(Option.isSome(yield* Stream.runHead(sessions.ended(revoked))))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'Undo never brings back a session that ended for another reason meanwhile',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
