@@ -7,9 +7,9 @@ import {momentLabel, ticksOf} from '#src/shared/board.ts'
 import type {Axis} from '#src/shared/board.ts'
 import type {MirrorTick, PlotPoint} from '#src/shared/slots.ts'
 
-// What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", or bytes, as "20 GB".
+// What a chart's bars count, which its axis labels and VoiceOver name: things, as "20K", bytes, as "20 GB", or a `duration` given in milliseconds, as "15 s".
 export type MirrorUnit = typeof MirrorUnit.Type
-export const MirrorUnit = Schema.Literals(['bytes', 'count', 'percent', 'usd'])
+export const MirrorUnit = Schema.Literals(['bytes', 'count', 'duration', 'percent', 'usd'])
 
 export type MirrorOptions = {
 	readonly activity?: boolean
