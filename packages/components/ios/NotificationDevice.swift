@@ -163,12 +163,11 @@ public final class NotificationDeviceModule: Module {
       self.observer = nil
     }
 
-    AsyncFunction("register") { (quiet: Bool, actions: String) in
+    AsyncFunction("register") { (actions: String) in
       UserDefaults.standard.set(actions, forKey: actionsKey)
       DispatchQueue.main.async { NotificationButtons.install() }
       #if !targetEnvironment(simulator)
-      let permissions: UNAuthorizationOptions = quiet ? [.alert] : [.alert, .sound]
-      UNUserNotificationCenter.current().requestAuthorization(options: permissions) { granted, _ in
+      UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
         if granted {
           DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
         }

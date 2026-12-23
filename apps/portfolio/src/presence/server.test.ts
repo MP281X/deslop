@@ -32,7 +32,7 @@ import type {Scene, VisitorId} from '#presence/contract.ts'
 import {PREFERRED, ROOM_SIZE, Color, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
 
 function guest(key: string, user: Option.Option<User> = Option.none()) {
-	return {authAvailable: true, id: GuestId.make(key), user} satisfies Guest
+	return {id: GuestId.make(key), user} satisfies Guest
 }
 
 const OBSERVER = guest('observer')
@@ -128,15 +128,7 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.findFirst(scene.visitors, visitor => visitor.id === first.own),
 			Option.some(
-				Visitor.make({
-					color: '#d0a215',
-					id: first.own,
-					name: 'Guest-a3b4c5',
-					onCv: false,
-					onProfile: true,
-					x: 0.5,
-					y: 0.5
-				})
+				Visitor.make({color: '#d0a215', id: first.own, name: 'Guest-a3b4c5', onProfile: true, x: 0.5, y: 0.5})
 			)
 		)
 
@@ -151,15 +143,7 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.findFirst((yield* observer.latest).visitors, visitor => visitor.id === first.own),
 			Option.some(
-				Visitor.make({
-					color: '#d0a215',
-					id: first.own,
-					name: 'Guest-a3b4c5',
-					onCv: false,
-					onProfile: true,
-					x: 0.2,
-					y: 0.3
-				})
+				Visitor.make({color: '#d0a215', id: first.own, name: 'Guest-a3b4c5', onProfile: true, x: 0.2, y: 0.3})
 			)
 		)
 		yield* Fiber.interrupt(first.fiber)
@@ -242,23 +226,6 @@ it.effect(
 )
 
 it.effect(
-	'counts one visit across tabs once a meaningful move shows a person, and ignores joins',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		yield* tab(presence, GUEST, 1)
-		yield* tab(presence, GUEST, 2)
-		yield* presence.move(MoveVisitor.make({x: 0.501, y: 0.5}), 1)
-		yield* TestClock.adjust('30 seconds')
-		assert.lengthOf((yield* presence.seen).visits, 0)
-		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.3}), 1)
-		yield* publish
-		yield* presence.move(MoveVisitor.make({x: 0.7, y: 0.8}), 2)
-		yield* publish
-		assert.lengthOf((yield* presence.seen).visits, 1)
-	})
-)
-
-it.effect(
 	'publishes nothing while the room is still, and the next meaningful move at once',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
@@ -274,26 +241,20 @@ it.effect(
 )
 
 it.effect(
-	'never shows or counts the owner, whose own tabs still read the room',
+	'never shows the owner, whose own tabs still read the room',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
-		const looking = yield* presence.looking.pipe(
-			Stream.filter(found => Array.length(found.visitors) === 1),
-			Stream.runHead,
-			Effect.forkScoped
+		const own = yield* tab(
+			presence,
+			guest('owner-device', Option.some(User.make({id: UserId.make('github:7'), name: 'owner'}))),
+			1
 		)
-		const own = yield* tab(presence, guest('owner-device', Option.some(owner)), 1)
 		const visitor = yield* tab(presence, GUEST, 2)
 		yield* publish
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
 		assert.deepStrictEqual(Array.map((yield* own.latest).visitors, Struct.get('id')), [visitor.own])
 		assert.deepStrictEqual(Array.map((yield* visitor.latest).visitors, Struct.get('id')), [visitor.own])
-		const found = Option.getOrThrow(yield* Fiber.join(looking))
-		assert.deepStrictEqual(Array.map(found.visitors, Struct.pick(['name', 'onCv', 'onProfile'])), [
-			{name: 'Guest-a3b4c5', onCv: false, onProfile: true}
-		])
 	})
 )
 
@@ -306,11 +267,11 @@ it.effect(
 		yield* publish
 		const reading = yield* observer.until(next => Array.length(next.visitors) === 2)
 		assert.deepStrictEqual(
-			pipe(reading.visitors, Array.findFirst(Visitor.withId(cv.own)), Option.map(Struct.pick(['onCv', 'onProfile']))),
-			Option.some({onCv: true, onProfile: false})
+			pipe(reading.visitors, Array.findFirst(Visitor.withId(cv.own)), Option.map(Struct.get('onProfile'))),
+			Option.some(false)
 		)
 
-		// The same visitor opens the profile too: still one visitor, now on both pages.
+		// The same visitor opens the profile too: still one visitor, now with a cursor.
 		const profile = yield* tab(presence, GUEST, 2)
 		assert.strictEqual(profile.own, cv.own)
 		yield* publish
@@ -318,14 +279,11 @@ it.effect(
 			Array.some(next.visitors, visitor => visitor.id === cv.own && visitor.onProfile)
 		)
 		assert.strictEqual(Array.length(both.visitors), 2)
-		assert.isTrue(pipe(both.visitors, Array.findFirst(Visitor.withId(cv.own)), Option.exists(Struct.get('onCv'))))
 
-		// Closing the CV leaves the visitor on the profile alone.
-		yield* Fiber.interrupt(cv.fiber)
+		// Closing the profile keeps the visitor, who still reads the CV, without a cursor.
+		yield* Fiber.interrupt(profile.fiber)
 		yield* publish
-		yield* observer.until(next =>
-			Array.some(next.visitors, visitor => visitor.id === profile.own && !visitor.onCv && visitor.onProfile)
-		)
+		yield* observer.until(next => Array.some(next.visitors, visitor => visitor.id === cv.own && !visitor.onProfile))
 	})
 )
 
@@ -341,24 +299,6 @@ it.effect(
 		})
 		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, Stream.succeed(GUEST))))
 		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['name'])), [{name: 'Guest-a3b4c5'}])
-	})
-)
-
-it.effect(
-	'owner moves and unverified moves during an outage leave the next visitor’s alert available',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
-		yield* tab(presence, guest(GUEST.id, Option.some(owner)), 1)
-		yield* tab(presence, {...OBSERVER, authAvailable: false}, 3)
-		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 3)
-		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
-		yield* TestClock.adjust('30 seconds')
-		assert.lengthOf((yield* presence.seen).visits, 0)
-		yield* tab(presence, GUEST, 2)
-		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 2)
-		yield* TestClock.adjust('30 seconds')
-		assert.lengthOf((yield* presence.seen).visits, 1)
 	})
 )
 
@@ -433,23 +373,5 @@ it.effect(
 		yield* Fiber.interrupt(fourth.fiber)
 		yield* Fiber.interrupt(replacement.fiber)
 		yield* Fiber.interrupt(overflow.fiber)
-	})
-)
-
-it.effect(
-	'keeps an anonymous cursor in place through a Gateway outage',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const current = yield* SubscriptionRef.make<Guest>(GUEST)
-		const visitor = yield* tab(presence, SubscriptionRef.changes(current), 1)
-		yield* presence.move(MoveVisitor.make({x: 0.2, y: 0.35}), 1)
-		yield* publish
-		yield* SubscriptionRef.set(current, {...GUEST, authAvailable: false})
-		yield* publish
-		assert.isTrue(at(visitor.own, 0.2, 0.35)(yield* visitor.latest))
-		yield* presence.move(MoveVisitor.make({x: 0.8, y: 0.35}), 1)
-		yield* SubscriptionRef.set(current, GUEST)
-		yield* publish
-		assert.isTrue(at(visitor.own, 0.8, 0.35)(yield* visitor.latest))
 	})
 )

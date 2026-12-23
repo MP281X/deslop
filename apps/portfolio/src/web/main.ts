@@ -1,4 +1,3 @@
-import type {Record} from 'effect'
 import {
 	Array,
 	Effect,
@@ -6,8 +5,6 @@ import {
 	Function,
 	Layer,
 	MutableRef,
-	Number,
-	HashSet,
 	Option,
 	Predicate,
 	Queue,
@@ -30,21 +27,8 @@ import '@deslop/components/web/portfolio-cv.css'
 import {showPublicWeb} from '@deslop/components/web/portfolio'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
-import {PortfolioRoute} from '#app'
-
-import {type Page, type ReferrerSite, ReadPart, VisitReport} from '#presence/contract.ts'
 import {roomPosition} from '#presence/shared.ts'
-
-// Sites a visitor may arrive from, by a piece of their host. Only the site's name leaves the browser, never the address.
-const REFERRER_SITES = [
-	{host: /(?:^|\.)(?:linkedin\.com|lnkd\.in)$/u, site: 'LinkedIn'},
-	{host: /(?:^|\.)github\.com$/u, site: 'GitHub'},
-	{host: /(?:^|\.)google\.[a-z.]+$/u, site: 'Google'},
-	{host: /(?:^|\.)bing\.com$/u, site: 'Bing'},
-	{host: /(?:^|\.)duckduckgo\.com$/u, site: 'DuckDuckGo'},
-	{host: /(?:^|\.)(?:x\.com|twitter\.com|t\.co)$/u, site: 'X'},
-	{host: /(?:^|\.)reddit\.com$/u, site: 'Reddit'}
-] satisfies readonly {readonly host: RegExp; readonly site: ReferrerSite}[]
+import {PortfolioRoute} from '#profile/shared.ts'
 
 export type ServedState = typeof ServedState.Type
 // A page's state as the server wrote it into the document.
@@ -102,74 +86,6 @@ const motion = Stream.suspend(() => {
 		Stream.map(() => !document.hidden && !reduced.matches)
 	)
 })
-
-// Whether the page on screen printed, noted from the start so a print before the room answers still counts; each page starts its own visit.
-const printed = MutableRef.make(false)
-
-// The visit's own readings, every fifteen seconds and as soon as the page prints: seconds each section of the profile was at least half in view, or the CV shown, while the page showed, whether it printed, and a phone or a computer.
-function visitReports(page: Page) {
-	return Stream.suspend(() => {
-		const seconds = {
-			cv: 0,
-			education: 0,
-			experience: 0,
-			languages: 0,
-			profile: 0,
-			projects: 0,
-			skills: 0
-		} satisfies Record<ReadPart, number>
-		const showing = MutableRef.make(HashSet.fromIterable<ReadPart>(page === 'cv' ? ['cv'] : []))
-		const observer = new IntersectionObserver(
-			entries => {
-				for (const entry of entries) {
-					for (const name of Option.toArray(
-						Schema.decodeUnknownOption(ReadPart)(entry.target.getAttribute('data-section'))
-					)) {
-						MutableRef.update(showing, entry.isIntersecting ? HashSet.add(name) : HashSet.remove(name))
-					}
-				}
-			},
-			{threshold: 0.5}
-		)
-		for (const section of document.querySelectorAll('[data-section]')) observer.observe(section)
-		const device: VisitReport['device'] =
-			matchMedia('(pointer: coarse)').matches && innerWidth < 900 ? 'phone' : 'computer'
-		const referrer = pipe(
-			Option.liftPredicate(document.referrer, String.isNonEmpty),
-			Option.flatMap(Option.liftThrowable(address => new URL(address).hostname)),
-			Option.filter(host => host !== location.hostname),
-			Option.map(host =>
-				pipe(
-					REFERRER_SITES,
-					Array.findFirst(entry => entry.host.test(host)),
-					Option.match({onNone: Function.constant<ReferrerSite>('another site'), onSome: Struct.get('site')})
-				)
-			)
-		)
-		return Stream.mergeAll(
-			[
-				Stream.tick('15 seconds'),
-				Stream.fromEventListener(window, 'beforeprint').pipe(
-					Stream.tap(() => Effect.sync(() => MutableRef.set(printed, true))),
-					Stream.map(Function.constVoid)
-				),
-				Stream.tick('1 second').pipe(
-					Stream.filter(() => !document.hidden),
-					Stream.tap(() =>
-						Effect.sync(() => {
-							for (const name of MutableRef.get(showing)) seconds[name] = Number.increment(seconds[name])
-						})
-					),
-					Stream.drain
-				)
-			],
-			{concurrency: 'unbounded'}
-		).pipe(
-			Stream.map(() => VisitReport.make({device, printed: MutableRef.get(printed), referrer, sections: {...seconds}})),
-			Stream.ensuring(Effect.sync(() => observer.disconnect()))
-		)
-	})
-}
 
 // A press on a link to the profile or the CV, with no modifier and no new tab: the route it asks for.
 function linkedRoute(event: MouseEvent) {
@@ -235,10 +151,10 @@ const served = pipe(
 // Telemetry joins once, with the first profile: the printable CV opened on its own stays without it.
 const telemetryAdded = MutableRef.make(false)
 
-// The CV's reader counts and a print is told, through a room joined without a cursor; a failed load leaves the CV as it is.
+// The CV's reader joins the room without a cursor; a failed load leaves the CV as it is.
 const beacon = Stream.unwrap(
 	Effect.promise(() => import('#presence/screen.ts')).pipe(
-		Effect.map(presence => presence.beacon(visitReports('cv'))),
+		Effect.map(Struct.get('beacon')),
 		Effect.catchCause(cause => Effect.as(Effect.logWarning('The CV beacon did not load', cause), Stream.empty))
 	)
 )
@@ -256,13 +172,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 		profile => {
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
-				elements =>
-					profile.ProfilePage(elements, {
-						motion,
-						pointer: pointerPositions,
-						viewport: readViewport,
-						visit: visitReports('profile')
-					}),
+				elements => profile.ProfilePage(elements, {motion, pointer: pointerPositions, viewport: readViewport}),
 				{},
 				root,
 				state
@@ -285,7 +195,6 @@ const turnTo = Effect.fnUntraced(function* (shown: Shown, route: PortfolioRoute)
 	const page = yield* Effect.onError(pageIn(root, route, state), () =>
 		Effect.sync(() => Option.isSome(shown.scope) && location.reload())
 	)
-	MutableRef.set(printed, false)
 	shown.root.after(root)
 	yield* Layer.buildWithScope(page, scope)
 	shown.root.remove()
@@ -301,11 +210,6 @@ Effect.gen(function* () {
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
-	yield* pipe(
-		Stream.fromEventListener(window, 'beforeprint'),
-		Stream.runForEach(() => Effect.sync(() => MutableRef.set(printed, true))),
-		Effect.forkScoped
-	)
 	yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
 		Stream.runFoldEffect(Function.constant<Shown>({root, scope: Option.none()}), turnTo)

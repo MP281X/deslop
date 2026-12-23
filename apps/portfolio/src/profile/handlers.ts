@@ -30,7 +30,7 @@ const servedPage = Effect.fnUntraced(function* (
 	return Array.map(paths, path => route.public('GET', path, Effect.succeed(response)))
 })
 
-// Nothing moves, prints or reports on the server: the browser brings the page's own readings.
+// Nothing moves on the server: the browser brings the page's own readings.
 export const pages = layerHttp(
 	Effect.map(
 		Effect.all(
@@ -44,8 +44,7 @@ export const pages = layerHttp(
 							ProfilePage(elements, {
 								motion: Stream.empty,
 								pointer: Stream.empty,
-								viewport: () => ({height: 0, width: 0}),
-								visit: Stream.empty
+								viewport: () => ({height: 0, width: 0})
 							}),
 						{}
 					)

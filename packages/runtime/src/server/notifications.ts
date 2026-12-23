@@ -241,20 +241,11 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 	}
 }
 
-// Portfolio's receipts are kept per phone and person.
-function memoryKey(device: {readonly owner: UserId; readonly token: Redacted.Redacted<ApnsToken>}) {
-	return `${Redacted.value(device.token)}\n${device.owner}`
-}
-
-export const notificationStore = Effect.fn('Notifications.notificationStore')(function* (options: {
-	readonly ephemeral: boolean
-}) {
+export const notificationStore = Effect.fn('Notifications.notificationStore')(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const apns = yield* Apns
 	// The worker runs one batch at a time. Skip only phones registered again while Gateway was answering.
 	const changed = MutableHashSet.empty<ApnsToken>()
-	// Portfolio's receipts would record visits, so they live only as long as the process.
-	const remembered = MutableHashMap.empty<string, readonly Receipt[]>()
 	const register = SqlSchema.void({
 		Request: Schema.Struct({...NotificationToken.fields, owner: UserId, session: Registered.fields.session}),
 		execute: device => sql`INSERT INTO notification_devices ${sql.insert(device)} ON CONFLICT(token) DO UPDATE SET
@@ -322,8 +313,7 @@ export const notificationStore = Effect.fn('Notifications.notificationStore')(fu
 				}
 				if (!MutableRef.get(dirty)) return
 				const kept = Record.values(MutableRef.get(receipts))
-				if (!options.ephemeral) return yield* save(Registered.make(Struct.assign(device, {receipts: kept})))
-				MutableHashMap.set(remembered, memoryKey(device), kept)
+				yield* save(Registered.make(Struct.assign(device, {receipts: kept})))
 			},
 			Effect.catch(() => Effect.logWarning('Notification delivery failed for a device'))
 		),
@@ -336,12 +326,7 @@ export const notificationStore = Effect.fn('Notifications.notificationStore')(fu
 		}),
 		targets: Effect.fnUntraced(function* () {
 			MutableHashSet.clear(changed)
-			const devices = yield* targets()
-			if (!options.ephemeral) return devices
-			return Array.map(devices, device => {
-				const receipts = pipe(remembered, MutableHashMap.get(memoryKey(device)), Option.getOrElse(Array.empty))
-				return Registered.make(Struct.assign(device, {receipts}))
-			})
+			return yield* targets()
 		})
 	}
 })
@@ -355,15 +340,13 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 	}) => Effect.Effect<void, E2, R2>
 	readonly app: string
 	readonly cooldown: Duration.Input
-	// Keeps receipts and mutes in memory only, so nothing about a notice outlives the process.
-	readonly ephemeral?: true
 	readonly events: Stream.Stream<void, never, R>
 	readonly read: () => Effect.Effect<readonly Notice[], E, R>
 }) {
 	return Layer.provide(
 		layerHttp(
 			Effect.gen(function* () {
-				const store = yield* notificationStore({ephemeral: options.ephemeral === true})
+				const store = yield* notificationStore()
 				const digest = yield* Digest.Digest
 				const domain = (yield* Origins).domain
 				const home = yield* Config.option(Config.String('HOME'))
@@ -430,7 +413,6 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 								Effect.catch(() => Effect.logWarning('Notifications could not be checked'))
 							)
 						),
-						Effect.withTracerEnabled(options.ephemeral !== true),
 						Effect.forkScoped
 					)
 				}

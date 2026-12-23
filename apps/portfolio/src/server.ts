@@ -11,7 +11,6 @@ import icon from './web/icon.svg'
 import {CommitRpcs} from '#commits/contract.ts'
 import {Commits} from '#commits/server.ts'
 import {PresenceRpcs} from '#presence/contract.ts'
-import {visitorNotifications} from '#presence/notifications.ts'
 import {Presence} from '#presence/server.ts'
 import {pages} from '#profile/handlers.ts'
 import {profileResource} from '#profile/mcp-app.ts'
@@ -35,17 +34,13 @@ runApp({
 					'commits.watch': () => commits.latest,
 					'presence.join': (payload, options) =>
 						presence.join(payload, options.client.id, guests.watch(options.headers)),
-					'presence.move': (payload, options) => presence.move(payload, options.client.id),
-					'presence.report': (payload, options) => presence.report(payload, options.client.id),
-					// Only the owner reaches this, live, never stored.
-					'presence.watch': () => presence.looking
+					'presence.move': (payload, options) => presence.move(payload, options.client.id)
 				})
 			})
 		)
 	}).pipe(
 		Layer.provide(GuestSessions.layer),
 		Layer.provide(Commits.layer),
-		Layer.merge(visitorNotifications),
 		Layer.provide(Presence.layer),
 		Layer.merge(pages),
 		Layer.merge(
@@ -58,5 +53,6 @@ runApp({
 				)
 			})
 		)
-	)
+	),
+	store: false
 })

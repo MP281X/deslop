@@ -14,19 +14,15 @@
 	],
 	"type": "module",
 	"sideEffects": [
-		"./src/iphone/main.ts",
 		"./src/server.ts",
 		"./src/web/main.ts",
 		"./dist/server.js",
 		"./dist/client/**/*.js",
 		"./dist/**/*.css"
 	],
-	"main": "src/iphone/main.ts",
 	"imports": {
-		"#app": "./src/app.ts",
 		"#commits/*": "./src/commits/*",
 		"#cv/*": "./src/cv/*",
-		"#looking/*": "./src/looking/*",
 		"#presence/*": "./src/presence/*",
 		"#profile/*": "./src/profile/*"
 	},
@@ -34,34 +30,16 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
+		"build": "deslop-web",
 		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
 		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
-		"@effect/ui-native": "latest",
-		"effect": "latest",
-		"expo": "latest",
-		"react": "latest",
-		"react-native": "catalog:"
+		"effect": "latest"
 	},
 	"config": {
-		"iphone": {
-			"ios": {
-				"entitlements": {
-					"aps-environment": "production"
-				},
-				"icon": "./src/web/apple-touch-icon.png",
-				"infoPlist": {
-					"UIBackgroundModes": [
-						"remote-notification"
-					]
-				}
-			},
-			"name": "Portfolio"
-		},
 		"port": 5105,
 		"web": {
 			"title": "Portfolio",
@@ -70,10 +48,5 @@
 	},
 	"engines": {
 		"node": ">=26"
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
 	}
 }

@@ -77,11 +77,10 @@ export function ProfileHead<M>(
 		readonly location: string
 		readonly name: string
 		readonly role: string
-		readonly section: string
 		readonly summary: string
 	}
 ) {
-	return h.header.attr('data-section', options.section).children(
+	return h.header.children(
 		h.h1.children(options.name),
 		h.p.class('portfolio-title').children(options.role),
 		h.p.children(options.summary),
@@ -100,7 +99,7 @@ export function ProfileHead<M>(
 	)
 }
 
-// A section of the profile under its visible second-level heading; `name` tells the visit's reading time which one it is.
+// A section of the profile under its visible second-level heading.
 export function ProfileSection<M>(
 	h: Html.H<M>,
 	options: {readonly body: View.Input<M>; readonly name: string; readonly title: string}
@@ -108,7 +107,7 @@ export function ProfileSection<M>(
 	const heading = `portfolio-${options.name}`
 	return h.section
 		.key(options.name)
-		.attrs({'aria-labelledby': heading, 'data-section': options.name})
+		.attr('aria-labelledby', heading)
 		.children(h.h2.id(heading).children(options.title), options.body)
 }
 

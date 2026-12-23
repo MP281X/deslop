@@ -60,7 +60,6 @@ export function ReadingSections<M>(h: WebHost<M>, linked: Linked = href => href)
 				location: ProfileScreen.profile.location,
 				name: ProfileScreen.name,
 				role: ProfileScreen.profile.title,
-				section: 'profile',
 				summary: ProfileScreen.summary
 			}),
 		// Each project names itself and what it is over its description, its stack and its source.

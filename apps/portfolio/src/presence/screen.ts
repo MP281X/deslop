@@ -25,7 +25,7 @@ import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/l
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
-import type {Page, Scene, VisitReport} from './contract.ts'
+import type {Page, Scene} from './contract.ts'
 import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
@@ -91,26 +91,6 @@ const ownCursorAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
 
 // Lifting a finger ends this trail, but a reconnect still joins at the last position sent to the room.
 const contactAtom = Atom.keepAlive(Atom.make(Option.none<MoveVisitor>()))
-
-// The visit's latest own report, which the page reads every few seconds.
-const ownVisitAtom = Atom.make(Option.none<VisitReport>())
-
-// Sends each report to the room it joined; a report before the join, or one too soon, is simply dropped.
-const visitReportAtom = RpcClient.runtime.atom(get =>
-	Stream.unwrap(
-		Effect.map(RpcClient, call =>
-			AtomRegistry.toStream(get.registry, ownVisitAtom).pipe(
-				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-				Stream.mapEffect(report =>
-					Effect.ignore(call('presence.report', report), {
-						log: 'Debug',
-						message: 'The visit report did not reach the room'
-					})
-				)
-			)
-		)
-	)
-)
 
 // The page this tab shows: the profile, unless the CV's beacon names its own before it joins.
 const pageAtom = Atom.make<Page>('profile')
@@ -196,25 +176,10 @@ export type PresenceHost = {
 	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
 	readonly viewport: () => typeof Viewport.Encoded
-	// What the visit has read so far, every few seconds while the page is open.
-	readonly visit: Stream.Stream<VisitReport>
 }
 
 export function initialPresence(): PresenceModel {
 	return {color: PREFERRED[0], commits: [], roster: AsyncResult.initial(), scene: Option.none()}
-}
-
-// What the visit read, sent to the room it joined every few seconds.
-function visitReporting(visit: Stream.Stream<VisitReport>) {
-	return Stream.unwrap(
-		Effect.map(AtomRegistry.AtomRegistry, registry =>
-			visit.pipe(
-				Stream.tap(report => Effect.sync(() => registry.set(ownVisitAtom, Option.some(report)))),
-				Stream.merge(AtomRegistry.toStream(registry, visitReportAtom)),
-				Stream.drain
-			)
-		)
-	)
 }
 
 // Sample the local pointer and the room together. A pause drops every pass and stops the clock without leaving the room.
@@ -312,21 +277,17 @@ export function presenceSubscriptions(host: PresenceHost) {
 					)
 				)
 			)
-		),
-		Subscription.make('visit', visitReporting(host.visit))
+		)
 	]
 }
 
-// The printable CV's only presence: it joins the room without a cursor, so the owner counts its reader, and reports what the visit read and whether it printed. It draws nothing.
-export function beacon(visit: Stream.Stream<VisitReport>) {
-	return AtomRegistry.AtomRegistry.pipe(
-		Effect.map(registry =>
-			Stream.suspend(() => {
-				registry.set(pageAtom, 'cv')
-				return Stream.drain(AtomRegistry.toStream(registry, sceneAtom))
-			})
-		),
-		Stream.unwrap,
-		Stream.merge(visitReporting(visit))
-	)
-}
+// The printable CV's only presence: it joins the room without a cursor, so the profile names its reader among the visitors. It draws nothing.
+export const beacon = AtomRegistry.AtomRegistry.pipe(
+	Effect.map(registry =>
+		Stream.suspend(() => {
+			registry.set(pageAtom, 'cv')
+			return Stream.drain(AtomRegistry.toStream(registry, sceneAtom))
+		})
+	),
+	Stream.unwrap
+)
