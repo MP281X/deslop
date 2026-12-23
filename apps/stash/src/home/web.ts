@@ -92,7 +92,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	const notes = Array.map(results.rows, note => ({
 		draw: () => entry(h, note, screen),
 		id: note.id,
-		items: () => noteActions(screen, note),
+		items: () => noteActions(screen, note, {open: false}),
 		label: note.title
 	}))
 	return [

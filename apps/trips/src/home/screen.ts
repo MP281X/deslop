@@ -360,11 +360,15 @@ export function lineOf(board: Itinerary, options: {readonly now: DateTime.Utc; r
 	return Array.map(board.days, day => {
 		const leads = Option.exists(board.next, next => next.id === day.id)
 		const open = Array.some([day, ...day.legs], one => HashSet.has(opened, one.id))
+		const row = dayRow(day)
+		const falls = Option.contains(today, day.id)
 		return {
-			...dayRow(day),
+			...row,
 			day,
+			// Its colour alone tells the eye which one it is. On a day without a trip its date says so.
+			label: falls && isToday(day, options.now) ? `Today, ${row.label}` : row.label,
 			leads,
-			today: Option.contains(today, day.id),
+			today: falls,
 			trip: open ? Option.some(tripOf(day, options.now)) : Option.none<Trip>()
 		}
 	})

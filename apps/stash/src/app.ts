@@ -446,7 +446,8 @@ const Screen = Component.define({
 		DeleteNote: ($, input) => {
 			const listed = listedNotes($.model, $.props.now)
 			return Option.match(
-				deleteRow($.model.deletions, {
+				// A row's own Delete is never a second press meant for the last one, so it takes a note only just opened too.
+				deleteRow(input.row ? openSettled($.model.deletions) : $.model.deletions, {
 					id: input.id,
 					listed: shownNotes($.model),
 					open: shownArticle($.model),

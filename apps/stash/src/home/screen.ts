@@ -134,8 +134,8 @@ export const Message = UiSchema.TaggedEnum({
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
 	CloseViewer: {},
-	// Deletes at once and offers Undo.
-	DeleteNote: {id: NoteId},
+	// Deletes at once and offers Undo. `row` says it was asked of the note's row, which names it; the open note's own control stays in place as the next opens under it.
+	DeleteNote: {id: NoteId, row: Schema.Boolean},
 	Deleted: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},

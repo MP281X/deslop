@@ -93,9 +93,10 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 	)
 }
 
-// What a note's row offers under a right click, a long press or its own keys.
-export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+// What a note's row offers under a right click, a long press or its own keys, and the open note under More.
+export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>, options: {open: boolean}) {
 	const retry = retryOf(screen, note)
+	const own = options.open ? 'delete' : 'remove'
 	return [
 		...(retry.shown
 			? [
@@ -121,7 +122,7 @@ export function noteActions(screen: StashScreen, note: ReturnType<typeof library
 				})
 			)
 		),
-		...(screen.canCapture ? [deleteItem(`remove:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})] : [])
+		...(screen.canCapture ? [deleteItem(`${own}:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})] : [])
 	]
 }
 
@@ -133,7 +134,7 @@ export function notesList(h: WebHost, notes: readonly ReturnType<typeof libraryR
 		groups: [{key: 'notes', rows: notes}],
 		key: 'notes',
 		label: NOTES,
-		menu: note => ({choose: screen.rowChoice, items: noteActions(screen, note), label: note.title}),
+		menu: note => ({choose: screen.rowChoice, items: noteActions(screen, note, {open: false}), label: note.title}),
 		row: note => entry(h, note, screen),
 		rowHeight: ROW_HEIGHT
 	})
@@ -238,7 +239,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				Array.flatMap((content, index) => block(h, note, content, index))
 			)
 			const rest = Array.drop(found.pictures, 1)
-			const offered = noteActions(screen, note)
+			const offered = noteActions(screen, note, {open: true})
 			return {
 				content: () => [
 					problem(h, screen, note),

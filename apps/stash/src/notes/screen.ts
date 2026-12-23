@@ -97,7 +97,8 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'remove', 'retry']), ':', NoteId]),
+	// `delete` is the open note's own control, `remove` a row's.
+	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'delete', 'open', 'remove', 'retry']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
@@ -115,7 +116,8 @@ export function rowMessage(choice: RowChoice) {
 	const [kind, , id] = choice
 	if (kind === 'choose') return Message.Choose({id})
 	if (kind === 'open') return Message.OpenOriginal({id})
-	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
+	if (kind === 'retry') return Message.Run({action: Action.cases.Retry.make({id})})
+	return Message.DeleteNote({id, row: kind === 'remove'})
 }
 
 function reasonOf(note: NoteItem) {

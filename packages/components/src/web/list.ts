@@ -250,7 +250,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 		if (event.type === 'mousedown') {
 			MutableRef.set(
 				doubled,
-				Array.some(event.composedPath(), over => over === node) &&
+				event.button === 0 &&
+					Array.some(event.composedPath(), over => over === node) &&
 					event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
 					Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
 			)
@@ -302,6 +303,9 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			// Focus stands on the row, where the menu gives it back; the menu opens at the point, inside the window.
 			function open(item: HTMLElement, x: number, y: number) {
 				item.querySelector<HTMLElement>(ROW)?.focus({preventScroll: true})
+				// What is pressed in a menu just asked for is meant for its row, however soon after the last.
+				MutableRef.set(acted, {at: -Infinity, x: 0, y: 0})
+				MutableRef.set(settles, 0)
 				askFor(item, drawn => {
 					drawn.showPopover()
 					const box = drawn.getBoundingClientRect()
