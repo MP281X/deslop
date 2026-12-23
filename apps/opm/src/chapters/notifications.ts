@@ -9,8 +9,8 @@ import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notif
 import {readable} from './catalogue.ts'
 import {Chapter, ChapterIdentity, SERIES_NAMES, chapterTitle} from './contract.ts'
 
-// How long a release stays news: a phone or a server out of reach longer than that is not told of it any more.
-const NEWS = Duration.days(3)
+// How long a release stays news: what Apple has not taken by then is not told any more.
+const NEWS = Duration.days(30)
 
 // A release as the app names it, `Manga · Chapter 245`, then its own name and its pages, `The Lantern Bridge · 21 pages`. A name too long for Apple's limit is left out.
 export function chapterNotice(chapter: Chapter) {

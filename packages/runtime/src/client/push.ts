@@ -4,6 +4,16 @@ import {Effect, Filter, Function, MutableRef, Option, Predicate, Schedule, Schem
 import {isDeniedCause, isDropped} from '#client/live-stream.ts'
 import {ApnsToken} from '#shared/apns.ts'
 
+// A dropped connection is tried again for a day, or until the app next comes to the front.
+export function untilAnswered<A, E, R>(ask: Effect.Effect<A, E, R>) {
+	return Effect.retry(ask, {
+		schedule: Schedule.upTo(Schedule.min([Schedule.exponential('250 millis'), Schedule.spaced('1 minute')]), {
+			duration: '1 day'
+		}),
+		while: isDropped
+	})
+}
+
 // Registers each token iOS names while the app is in front; the next time it comes to the front, all of it runs again.
 export function observePushTokens<E, R>(
 	tokens: Stream.Stream<{readonly value: unknown}>,
@@ -24,13 +34,7 @@ export function observePushTokens<E, R>(
 			Stream.switchMap(current =>
 				Stream.fromEffect(
 					Effect.suspend(() => register(current.token)).pipe(
-						// A dropped connection is tried again for a day, or until the app next comes to the front.
-						Effect.retry({
-							schedule: Schedule.upTo(Schedule.min([Schedule.exponential('250 millis'), Schedule.spaced('1 minute')]), {
-								duration: '1 day'
-							}),
-							while: isDropped
-						}),
+						untilAnswered,
 						Effect.matchCause({
 							onFailure: (cause: Cause.Cause<unknown>) => (isDeniedCause(cause) ? 'refused' : 'failed'),
 							onSuccess: Function.constant('acknowledged')

@@ -197,6 +197,7 @@ it('replaces a lasting digest whenever it changes and never withdraws it', () =>
 	assert.deepStrictEqual([sent?._tag, sent?.receipt.open], ['Send', false])
 	const shown = phone(Option.fromUndefinedOr(sent).pipe(Option.map(Struct.get('receipt')), Option.toArray))
 	assert.deepStrictEqual(stepsOf(shown, [digest]), [])
+	assert.deepStrictEqual(stepsOf(shown, [digest], DateTime.addDuration(NOW, '29 days')), [])
 	assert.deepStrictEqual(stepsOf(shown, [Notice.make(Struct.assign(digest, {revision: Option.some('5')}))]), [
 		{id: FAILING.id, open: false, tag: 'Send'}
 	])

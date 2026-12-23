@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
 
 import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
 
@@ -18,6 +18,11 @@ export type Starter = {bundle: string; device: Registered}
 
 export function startersOf(devices: readonly Registered[]): readonly Starter[] {
 	return Array.flatMap(devices, device => Option.toArray(Option.map(device.starts, bundle => ({bundle, device}))))
+}
+
+// Whether a phone is still registered as it was, rather than signed in again since.
+export function isSame(one: Registered, other: Registered) {
+	return Equal.equals(one.token, other.token) && Equal.equals(one.session, other.session)
 }
 
 export type Span = {end: DateTime.Utc; start: DateTime.Utc}

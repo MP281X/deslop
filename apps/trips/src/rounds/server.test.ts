@@ -12,6 +12,7 @@ import {
 	Layer,
 	MutableRef,
 	Option,
+	Predicate,
 	Queue,
 	Redacted,
 	Schema,
@@ -201,13 +202,18 @@ class Pushed extends Schema.Class<Pushed, {readonly brand: unique symbol}>('trip
 const telling = Effect.sync(() => {
 	const told = MutableRef.make(Array.empty<string>())
 	const sent = MutableRef.make(Array.empty<readonly [string, string]>())
+	const started = MutableRef.make(Array.empty<string>())
 	const created = MutableRef.make(0)
+	const ends = MutableRef.make(0)
 	const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
 
 	return {
+		created,
+		ends,
 		layer: Layer.mock(Apns, {
 			broadcast: (_bundle, _channel, aps) =>
 				Effect.sync(() => {
+					if (aps.event === 'end') MutableRef.incrementAndGet(ends)
 					Option.map(Schema.decodeUnknownOption(Titled)(aps['alert']), alert =>
 						MutableRef.update(told, Array.append(alert.title))
 					)
@@ -223,22 +229,41 @@ const telling = Effect.sync(() => {
 					)
 					return accepted
 				}),
-			startActivity: () => Effect.succeed(accepted),
+			startActivity: (_target, _leg, _channel, body) =>
+				Effect.sync(() => {
+					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
+						MutableRef.update(started, Array.append(alert.title))
+					)
+					return accepted
+				}),
 			startHeld: () => Effect.succeedNone
 		}),
 		sent,
+		started,
 		told
 	}
 })
 
 const open = Effect.tap(Deferred.make<void>(), gate => Deferred.succeed(gate, undefined))
 
+function everyone(devices: readonly Registered[]) {
+	return Effect.succeed({gone: Array.empty<Registered>(), kept: [...devices]})
+}
+function nobody(devices: readonly Registered[]) {
+	return Effect.succeed({gone: [...devices], kept: Array.empty<Registered>()})
+}
+
 // One run of the server on the folder, stopped when `body` ends; its first round has read the flights before `body` acts, and a registration in `body` runs its own round after it.
 const serve = Effect.fnUntraced(function* <A, E>(
 	folder: string,
 	apns: Layer.Layer<Apns>,
 	list: Flights['Service']['list'],
-	body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>
+	body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>,
+	// Gateway's word on which phones are still signed in.
+	signedIn: (
+		devices: readonly Registered[],
+		store: NotificationDevices['Service']
+	) => ReturnType<NotificationDevices['Service']['signedIn']> = everyone
 ) {
 	yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
 	const listed = yield* Deferred.make<void>()
@@ -246,7 +271,15 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	const context = yield* Layer.build(
 		Rounds.layer.pipe(
 			Layer.provideMerge(Activities.layer),
-			Layer.provideMerge(NotificationDevices.layer),
+			Layer.provideMerge(
+				Layer.provide(
+					Layer.effect(
+						NotificationDevices,
+						NotificationDevices.useSync(store => ({...store, signedIn: devices => signedIn(devices, store)}))
+					),
+					NotificationDevices.layer
+				)
+			),
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
@@ -453,31 +486,91 @@ it.layer(
 	)
 
 	test.effect(
-		'a phone whose session ended loses its Live Activity’s channel with no last push, and registers afresh',
+		'a phone that signs out loses its Live Activity with no last push, and is told nothing twice once it signs in again',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+			const standIn = yield* telling
+			const out = MutableRef.make(false)
+			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(
+				folder,
+				standIn.layer,
+				gated,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					yield* registered
+					MutableRef.set(out, true)
+					yield* (yield* Rounds).tick
+					assert.deepStrictEqual(yield* activities.list, [])
+					MutableRef.set(out, false)
+					yield* registered
+					assert.strictEqual((yield* activities.list).length, 1)
+				}),
+				devices => (MutableRef.get(out) ? nobody(devices) : everyone(devices))
+			)
+			assert.deepStrictEqual(MutableRef.get(standIn.started), ['BA 553', 'BA 553'])
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['BA 553 · Gate B12'])
+			assert.strictEqual(MutableRef.get(standIn.ends), 0)
+		})
+	)
+
+	test.effect(
+		'a phone that signs out while Apple makes its channel, or before its activity’s end goes, is sent neither',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const starting = yield* telling
+			yield* serve(folder, starting.layer, gated, registered, devices =>
+				MutableRef.get(starting.created) > 0 ? nobody(devices) : everyone(devices)
+			)
+			assert.strictEqual(MutableRef.get(starting.created), 1)
+			assert.deepStrictEqual(MutableRef.get(starting.started), [])
+			const ending = yield* telling
+			const out = MutableRef.make(false)
+			yield* serve(
+				folder,
+				ending.layer,
+				booked,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					yield* registered
+					MutableRef.set(out, true)
+					const now = yield* DateTime.now
+					const [activity] = yield* activities.list
+					if (Predicate.isUndefined(activity)) return assert.fail('Expected an activity')
+					yield* activities.finish(activity, now)
+					yield* TestClock.adjust('1 minute')
+				}),
+				devices => (MutableRef.get(out) ? nobody(devices) : everyone(devices))
+			)
+			assert.strictEqual(MutableRef.get(ending.ends), 0)
+		})
+	)
+
+	test.effect(
+		'a phone that signs in again while Gateway answers about its old session keeps its Live Activity',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* telling
+			const renewed = Registered.make(Struct.assign(STARTER, {session: Option.some(SessionId.make('renewed'))}))
+			const again = MutableRef.make(false)
 			yield* serve(
 				folder,
 				standIn.layer,
 				booked,
 				Effect.gen(function* () {
-					const activities = yield* Activities
 					yield* registered
-					assert.strictEqual((yield* activities.list).length, 1)
-					// It signed in again since Gateway was asked about the old session.
-					const before = Registered.make(Struct.assign(STARTER, {session: Option.some(SessionId.make('ended'))}))
-					yield* activities.signOut({bundle: 'xyz.mp281x.trips', device: before}, yield* DateTime.now)
-					assert.strictEqual((yield* activities.list).length, 1)
-					yield* activities.signOut({bundle: 'xyz.mp281x.trips', device: STARTER}, yield* DateTime.now)
-					assert.deepStrictEqual([yield* activities.list, yield* (yield* NotificationDevices).list], [[], []])
-					yield* TestClock.adjust('1 minute')
-					assert.strictEqual(yield* Queue.take(standIn.asked), 'c1')
-					assert.strictEqual(MutableRef.get(standIn.ends), 0)
-					yield* registered
-					assert.strictEqual(MutableRef.get(standIn.created), 2)
-				})
+					MutableRef.set(again, true)
+					yield* (yield* Rounds).tick
+					assert.strictEqual((yield* (yield* Activities).list).length, 1)
+				}),
+				(devices, store) => {
+					if (!MutableRef.getAndSet(again, false)) return everyone(devices)
+					return store
+						.register(renewed)
+						.pipe(Effect.ignore({log: 'Warn', message: 'The phone did not register'}), Effect.andThen(nobody(devices)))
+				}
 			)
+			assert.deepStrictEqual(MutableRef.get(standIn.started), ['BA 553'])
 		})
 	)
 

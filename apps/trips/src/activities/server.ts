@@ -29,7 +29,7 @@ import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 import {refreshActiveActivities} from './active.ts'
 import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
 import type {ActivityLeg} from './contract.ts'
-import {holds, noticeOf, ridingOf, showPlan, startAlert, urgencyOf} from './policy.ts'
+import {holds, isSame, noticeOf, ridingOf, showPlan, startAlert, startersOf, urgencyOf} from './policy.ts'
 import type {Span, Starter} from './policy.ts'
 import {alertText, projection} from './projection.ts'
 import {UNSTARTED, retirements} from './retirements.ts'
@@ -128,7 +128,36 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				WHERE endedAt < ${asked.before} OR (endedAt IS NOT NULL AND flightId NOT IN ${sql.in(asked.days)})
 			`
 		})
-		const channels = yield* retirements
+		// The activities of a phone whose session ended go, and their channels are deleted with no final push to it. The phone keeps what it was told, so signing in again repeats nothing.
+		const signOut = Effect.fnUntraced(function* (starter: Starter) {
+			// One that signed in again meanwhile keeps its activities.
+			if (!Array.containsWith(isSame)(yield* devices.list, starter.device)) return
+			yield* sql`UPDATE retirements SET props = NULL WHERE bundle = ${starter.bundle}`
+			yield* sql`
+				INSERT INTO retirements (bundle, channel, props, retiredAt)
+				SELECT bundle, channel, NULL, ${DateTime.toEpochMillis(yield* DateTime.now)} FROM activities
+				WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
+			`
+			yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
+		}, sql.withTransaction)
+		// The phones to show the day on, once those that signed out are let go. A round asks at its start and again before each push, since a sign-out can come while Apple answers.
+		const signedIn = Effect.gen(function* () {
+			const asked = yield* devices.signedIn(yield* devices.list)
+			yield* Effect.forEach(startersOf(asked.gone), signOut, {concurrency: 1, discard: true})
+			return startersOf(Array.differenceWith(isSame)(yield* devices.list, asked.gone))
+		}).pipe(
+			Effect.mapError(cause =>
+				PushError.make({cause: Option.some(cause), message: 'The signed-in phones could not be read.'})
+			),
+			Effect.withSpan('Activities.signedIn')
+		)
+		function isSignedIn(bundle: string) {
+			return Effect.map(
+				signedIn,
+				Array.some(starter => starter.bundle === bundle)
+			)
+		}
+		const channels = yield* retirements(signedIn)
 		// Channels Apple answered it no longer has, until the activity of each is forgotten; known in memory only, so a restart asks Apple once more.
 		const lost = yield* Ref.make(HashSet.empty<ChannelId>())
 		// Apple has no such channel, so nothing is owed for it: the activity is forgotten and the next round starts its leg afresh, one start per round at most, as after a start that failed. The channel stays known as gone until the write succeeds, so a failed one is tried again without asking Apple.
@@ -179,6 +208,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					yield* asPushSaveError(
 						channels.recordRetirement({bundle: target.bundle, channel, props: Option.none(), retiredAt: UNSTARTED})
 					)
+					if (!(yield* isSignedIn(target.bundle))) return
 					const started = {aps: {...body.aps, 'content-state': yield* contentState(channel, showing.props)}}
 					const proof = yield* apns.startActivity(
 						{bundle: target.bundle, token: target.device.token},
@@ -285,6 +315,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				)
 			)
 			if (Option.contains(activity.abandonedUpdate, payload)) return
+			if (!(yield* isSignedIn(activity.bundle))) return
 			const updated = ActivityProps.make(Struct.assign(showing.props, {updatedAt: Option.some(showing.now)}))
 			const answer = yield* Effect.tapError(
 				apns.broadcast(
@@ -319,23 +350,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				TooLarge: () => asPushSaveError(abandonUpdate({channel: activity.channel, payload}))
 			})
 		})
-
-		// A phone whose session ended is let go: its activities' channels are deleted with no final push to it.
-		const signOut = Effect.fn('Activities.signOut')(
-			function* (starter: Starter, now: DateTime.Utc) {
-				// One that signed in again meanwhile keeps its activities.
-				if (Option.isNone(yield* devices.forget(starter.device))) return
-				yield* sql`UPDATE retirements SET props = NULL WHERE bundle = ${starter.bundle}`
-				yield* sql`
-					INSERT INTO retirements (bundle, channel, props, retiredAt)
-					SELECT bundle, channel, NULL, ${DateTime.toEpochMillis(now)} FROM activities
-					WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
-				`
-				yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
-			},
-			sql.withTransaction,
-			asPushSaveError
-		)
 
 		return {
 			// A fresh registration can try a start again without waiting for a past refusal to expire.
@@ -406,7 +420,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				const failure = pipe([...Array.map(ended, Struct.get('result')), ...outcomes], Array.getFailures, Array.head)
 				if (Option.isSome(failure)) return yield* failure.value
 			}),
-			signOut
+			signedIn
 		}
 	})
 }) {

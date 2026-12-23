@@ -58,7 +58,7 @@ const INTERRUPTS = {active: 1, passive: 0, 'time-sensitive': 2} as const satisfi
 
 // A muted incident stays on the phone but sends nothing more for this long.
 export const MUTE = Duration.hours(1)
-// A closed receipt still holds back reopening the same incident and telling a lasting notice again; nothing stays current longer than a week.
+// A closed receipt still holds back reopening the same incident, and telling a lasting notice again for as long as the app names it.
 const RECEIPT_MEMORY = Duration.days(7)
 
 // One incident of one app, such as a failing route, a refused key or a visit. It is the phone's notification identifier too.
@@ -174,15 +174,13 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 			notices,
 			notice => !Option.exists(notice.except, session => Option.contains(device.session, session))
 		)
+		const current = HashSet.fromIterable(Array.map(reaching, Struct.get('id')))
 		const kept = Array.filter(
 			device.receipts,
-			receipt => receipt.open || millis - receipt.at < Duration.toMillis(RECEIPT_MEMORY)
+			receipt =>
+				receipt.open || HashSet.has(current, receipt.id) || millis - receipt.at < Duration.toMillis(RECEIPT_MEMORY)
 		)
-		// The receipts by incident, and the incidents still current.
-		const index = {
-			current: HashSet.fromIterable(Array.map(reaching, Struct.get('id'))),
-			receipts: Record.fromIterableBy(kept, Struct.get('id'))
-		}
+		const receipts = Record.fromIterableBy(kept, Struct.get('id'))
 		return {
 			kept,
 			steps: pipe(
@@ -191,7 +189,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 					// A mute silences the incident, never its recovery.
 					if (!notice.replaces && options.muted(notice.id)) return Array.empty<Step>()
 					const print = Notice.print(notice)
-					const previous = Option.fromUndefinedOr(index.receipts[notice.id])
+					const previous = Option.fromUndefinedOr(receipts[notice.id])
 					const open = Option.filter(previous, Struct.get('open'))
 					if (notice.lasting) {
 						return Option.exists(previous, receipt => receipt.print === print)
@@ -234,7 +232,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 				Array.appendAll(
 					pipe(
 						kept,
-						Array.filter(receipt => receipt.open && !HashSet.has(index.current, receipt.id)),
+						Array.filter(receipt => receipt.open && !HashSet.has(current, receipt.id)),
 						Array.map(receipt =>
 							Step.cases.Withdraw.make({receipt: Receipt.make(Struct.assign(receipt, {at: millis, open: false}))})
 						)
@@ -272,12 +270,11 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				execute: device => sql`UPDATE notification_devices SET receipts = ${device.receipts}
 					WHERE token = ${device.token} OR starts = ${device.starts}`
 			})
-			// Only the registration that was checked, which it answers: one made since stays.
-			const forget = SqlSchema.findOneOption({
+			// Only the registration that was checked: one made since stays.
+			const forget = SqlSchema.void({
 				Request: Registered,
-				Result: Schema.Struct({token: Registered.fields.token}),
 				execute: device => sql`DELETE FROM notification_devices WHERE token = ${device.token}
-					AND session IS ${device.session} RETURNING token`
+					AND session IS ${device.session}`
 			})
 			const active = Effect.fnUntraced(function* (sessions: readonly SessionId[]) {
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions

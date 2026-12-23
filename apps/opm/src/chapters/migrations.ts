@@ -49,7 +49,7 @@ export const migrations = {
 					'level', 'active', 'open', json('false'), 'print', ''
 				)) FROM chapters WHERE notified = 0 AND NOT EXISTS (
 					SELECT 1 FROM deliveries WHERE deliveries.series = chapters.series AND deliveries.number = chapters.number
-						AND deliveries.token = devices.token AND done = 0
+						AND lower(deliveries.token) = lower(devices.token) AND done = 0
 				)
 			) FROM devices WHERE kind = 'alert' AND bundle = 'xyz.mp281x.opm' GROUP BY lower(token)
 		`

@@ -6,10 +6,10 @@ import {requireNativeModule} from 'expo'
 import {fetch} from 'expo/fetch'
 import {AppState} from 'react-native'
 
-import {observePushTokens} from '#client/push.ts'
+import {observePushTokens, untilAnswered} from '#client/push.ts'
 import {ApnsError} from '#shared/apns.ts'
 import type {ApnsToken} from '#shared/apns.ts'
-import {outageUnlessRefused} from '#shared/auth.ts'
+import {asAuthError} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {NOTIFICATION_ACTIONS_PATH, NOTIFICATIONS_PATH, NotificationToken} from '#shared/notifications.ts'
 
@@ -85,13 +85,12 @@ export const registerNotifications = Effect.fn('Notifications.registerNotificati
 			HttpClientResponse.filterStatusOk,
 			'10 seconds'
 		)
-	}, outageUnlessRefused('Notification registration could not be completed'))
+	}, asAuthError('Notification registration could not be completed'))
 	const connect = Effect.gen(function* () {
 		yield* firstFrame
 		const headers = yield* sessionHeaders
-		if (!(yield* fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds'))) {
-			return Stream.empty
-		}
+		const asked = fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds')
+		if (!(yield* untilAnswered(asAuthError('Notifications could not be asked about')(asked)))) return Stream.empty
 		return observePushTokens(tokens, token => register(headers, token))
 	})
 	yield* activation.pipe(

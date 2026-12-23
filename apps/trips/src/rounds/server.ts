@@ -17,10 +17,9 @@ import {
 } from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
-import {NotificationDevices} from '@deslop/runtime/server/notifications'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
-import {activeWindow, expiredActivities, resumed, showPlan, startersOf} from '#activities/policy.ts'
+import {activeWindow, expiredActivities, resumed, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
 import {latestBoard, retryBoard} from '#flights/board.ts'
@@ -32,19 +31,8 @@ import {asPushSaveError} from '#push/server.ts'
 export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/server/Rounds', {
 	make: Effect.gen(function* () {
 		const flights = yield* Flights
-		const devices = yield* NotificationDevices
 		const activities = yield* Activities
 		const apns = yield* Apns
-
-		// The phones to show the day on, once those whose session ended are signed out.
-		const signedIn = Effect.fnUntraced(function* (now: DateTime.Utc) {
-			const asked = yield* devices.signedIn(yield* devices.list)
-			yield* Effect.forEach(startersOf(asked.gone), starter => activities.signOut(starter, now), {
-				concurrency: 1,
-				discard: true
-			})
-			return startersOf(asked.kept)
-		})
 
 		const ticking = yield* Semaphore.make(1)
 		const tick = Effect.ignore(
@@ -58,7 +46,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 
 						const now = yield* DateTime.now
 						const journeys = flightIndex(latest.flights).journeys
-						const starters = yield* signedIn(now)
+						const starters = yield* activities.signedIn
 						const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
 
 						const alerts = Record.fromIterableWith(latest.flights, flight =>
