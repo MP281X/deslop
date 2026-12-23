@@ -290,7 +290,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 							actions: [
 								Control.cases.Menu.make({
 									disabled: false,
-									id: `more:${note.id}`,
+									// Of this very save, so an open one goes when a later save takes its place.
+									id: `more:${note.save}`,
 									items: offered,
 									label: 'More',
 									symbol: Option.some('ellipsis')
