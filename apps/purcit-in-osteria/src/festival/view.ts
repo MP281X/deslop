@@ -11,7 +11,7 @@ export function FestivalPage(h: WebHost) {
 			town: 'Sagra di Martignacco'
 		}),
 		PosterPicture(h, {
-			alt: 'Notte d’inverno in piazza a Martignacco: un maiale sorridente a tavola con polenta, salame, pane e vino accanto a due persone che ridono, con i tendoni illuminati, il Duomo e la fontana alle spalle.',
+			alt: 'Sera d’inverno nella piazza di Martignacco: un maiale a tavola con polenta, salame, pane e vino, accanto a una donna che ride, un anziano e un bambino che spezza il pane, con i tendoni illuminati, il Duomo e la fontana alle spalle.',
 			height: 1024,
 			// The build names the file after its contents, so a new painting has a new address and no kept copy outlives it.
 			src: '/src/festival/painting.webp',

@@ -134,13 +134,15 @@ h1 i::after {
 	clip-path: inset(2px);
 	mix-blend-mode: multiply;
 }
-/* The painting's own paper is peachier than the page's. Dodging its outer edge with that paper's inverse turns it white, which multiplies into the page without a seam and leaves the dark paint as it is. */
+/* The painting's own paper is peachier than the page's. Dodging its outer edge with that paper's inverse turns it white, which multiplies into the page without a seam and leaves the dark paint as it is. The corner at the lower right reaches further in, where the brush strokes lie apart. */
 .poster-picture::after {
-	--edge: #0d416d 38%, transparent;
+	--dodge: #0f4872;
+	--edge: var(--dodge) 38%, transparent;
 	content: '';
 	position: absolute;
 	inset: 0;
 	background:
+		radial-gradient(farthest-side at 100% 100%, var(--dodge) 45%, transparent) right bottom / 4.2% 24% no-repeat,
 		linear-gradient(var(--edge)) top / 100% 2.1% no-repeat,
 		linear-gradient(0deg, var(--edge)) bottom / 100% 2.1% no-repeat,
 		linear-gradient(90deg, var(--edge)) left / 1.4% 100% no-repeat,
