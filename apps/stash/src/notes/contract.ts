@@ -439,8 +439,12 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
-	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted.
-	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean}),
+	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted. `createdAt` names the save on screen; without it, as an app not yet updated asks, nothing is deleted.
+	Rpc.make('notes.remove', {
+		error: NotesError,
+		payload: {createdAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis), id: NoteId},
+		success: Schema.Boolean
+	}),
 	// Undoes a removal; false when the note is gone for good.
 	Rpc.make('notes.restore', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
 ).middleware(RpcMember)

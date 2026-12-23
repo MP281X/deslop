@@ -2,7 +2,20 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Deferred,
+	Effect,
+	FileSystem,
+	HashSet,
+	Layer,
+	Option,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -17,6 +30,8 @@ import {Listing} from '#listing/server.ts'
 import {exhaustedNotes} from '#organizing/notifications.ts'
 
 const USER = UserId.make('github:1')
+// When every note here is first saved: the test clock's start.
+const SAVED = DateTime.makeUnsafe(0)
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
@@ -296,8 +311,8 @@ it.layer(notesLayer)(test =>
 			assert.isTrue((yield* upload(fresh(1))).inserted)
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
-			yield* notes.remove(FIRST)
-			yield* notes.remove(fresh(1))
+			yield* notes.remove(FIRST, SAVED)
+			yield* notes.remove(fresh(1), SAVED)
 			yield* TestClock.adjust('15 minutes')
 			const sql = yield* SqliteClient.SqliteClient
 			yield* pipe(
@@ -487,10 +502,10 @@ it.layer(notesLayer)(test =>
 			})
 			const shown = [[FIRST], [FIRST], ['interface'], true, true, true]
 			assert.deepStrictEqual(yield* seen(), shown)
-			assert.isTrue(yield* notes.remove(FIRST))
+			assert.isTrue(yield* notes.remove(FIRST, SAVED))
 			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false, false])
 			yield* TestClock.adjust('20 seconds')
-			assert.isFalse(yield* notes.remove(FIRST))
+			assert.isFalse(yield* notes.remove(FIRST, SAVED))
 			yield* TestClock.adjust('14 minutes')
 			assert.isTrue(yield* notes.restore(FIRST))
 			assert.deepStrictEqual(yield* seen(), shown)
@@ -517,7 +532,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).bytes, jpeg)
 			yield* readWith(notes, [jpeg], 'interface')
-			yield* notes.remove(FIRST)
+			yield* notes.remove(FIRST, SAVED)
 			const stop = (yield* Reactivity.Reactivity).registerUnsafe(['notes'], () => {
 				Deferred.doneUnsafe(gone, Effect.void)
 			})
@@ -539,7 +554,7 @@ it.layer(notesLayer)(test =>
 			const notes = yield* Notes
 			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear'}))
 			yield* readWith(notes, [], 'interface')
-			yield* notes.remove(FIRST)
+			yield* notes.remove(FIRST, SAVED)
 			const late = yield* Effect.flip(notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear'})))
 			assert.deepStrictEqual(late.reason, Option.some('Removed'))
 			assert.deepStrictEqual(yield* found(''), [])
@@ -556,6 +571,28 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
+		'takes no note saved again for a delete of its earlier save, however late that comes',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/gear'}))
+			assert.isTrue(yield* notes.remove(FIRST, SAVED))
+			// In the same millisecond, too.
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/gear'}))
+			const late = yield* Effect.flip(notes.remove(FIRST, SAVED))
+			assert.instanceOf(late, NotesError)
+			yield* TestClock.adjust('16 minutes')
+			assert.deepStrictEqual(yield* found(''), [FIRST])
+			const again = yield* notes.get(FIRST)
+			assert.isTrue(yield* notes.remove(FIRST, again.createdAt))
+			// Undo brings back that very save.
+			assert.isTrue(yield* notes.restore(FIRST))
+			assert.deepStrictEqual((yield* notes.get(FIRST)).createdAt, again.createdAt)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
 		'reads a deleted note whose read failed again once it is saved again, with the new words',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
@@ -565,7 +602,7 @@ it.layer(notesLayer)(test =>
 				NoteChange.cases.fail.make({failure: 'Permanent', issue: 'Too large'}),
 				yield* notes.revision(FIRST)
 			)
-			yield* notes.remove(FIRST)
+			yield* notes.remove(FIRST, SAVED)
 			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://example.com/gear for the trip'}))
 			const again = yield* notes.get(FIRST)
 			assert.strictEqual(again.status, 'organizing')

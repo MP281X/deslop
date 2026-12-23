@@ -204,6 +204,15 @@ it('brings a row back when its delete changed nothing, and keeps Undo when it ma
 	assert.isTrue(refused.failed)
 	assert.deepStrictEqual(ids(shownRows(refused.deletions, LISTED)), ['a', 'b', 'c'])
 	assert.deepStrictEqual(offeredUndo(refused.deletions), Option.none())
+	// Also when it went and came back meanwhile, such as saved again: the new one is not said to be deleted.
+	const gone = Array.filter(LISTED, row => row.id !== 'b')
+	const later = deleteAnswered(rowsRead(rowsRead(left.deletions, gone), LISTED), {
+		attempt: left.attempt,
+		failure: Option.some('refused')
+	})
+	assert.isTrue(later.failed)
+	assert.deepStrictEqual(ids(shownRows(later.deletions, LISTED)), ['a', 'b', 'c'])
+	assert.deepStrictEqual(offeredUndo(later.deletions), Option.none())
 
 	const unsure = deleteAnswered(left.deletions, {attempt: left.attempt, failure: Option.some('unsure' as const)})
 	assert.isTrue(unsure.failed)

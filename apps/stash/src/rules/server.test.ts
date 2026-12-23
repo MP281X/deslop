@@ -64,6 +64,11 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 	yield* (yield* Pages).touched
 })
 
+const remove = Effect.fnUntraced(function* (id: NoteId) {
+	const notes = yield* Notes
+	yield* notes.remove(id, (yield* notes.get(id)).createdAt)
+})
+
 // The page as an agent reads it once the pass after the last signal has written what the check expects, or why it has none.
 const pageWhere = Effect.fnUntraced(function* (check: (page: string) => boolean) {
 	for (const _ of Array.range(1, 20)) {
@@ -87,10 +92,10 @@ it.layer(fixture)(test =>
 			const regrouped = yield* pageWhere(String.includes('## Grids'))
 			assert.isFalse(String.includes(regrouped, '## Layout'))
 			assert.isTrue(String.includes(regrouped, `[${FIRST}]; Post [${SECOND}]`))
-			yield* (yield* Notes).remove(SECOND)
+			yield* remove(SECOND)
 			const kept = yield* pageWhere(page => !String.includes(page, SECOND))
 			assert.isTrue(String.includes(kept, `- Align to a grid (Post [${FIRST}])`))
-			yield* (yield* Notes).remove(FIRST)
+			yield* remove(FIRST)
 			assert.strictEqual(
 				yield* pageWhere(String.startsWith('No tag')),
 				'No tag has this name; search_notes lists the tags notes carry.'
@@ -106,7 +111,7 @@ it.layer(fixture)(test =>
 			yield* read(FIRST)
 			yield* pageWhere(String.includes('- Align to a grid'))
 			yield* read(SECOND)
-			yield* (yield* Notes).remove(FIRST)
+			yield* remove(FIRST)
 			yield* TestClock.adjust('299 seconds')
 			yield* (yield* Notes).restore(FIRST)
 			const page = yield* pageWhere(String.includes(SECOND))

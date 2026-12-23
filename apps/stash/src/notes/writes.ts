@@ -293,10 +293,13 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		if (note.status === 'organizing') yield* organizeLater(note.id)
 	})
 
-	// Saved again, a deleted note is back in the same write, and one whose read failed is read again as a new save would be.
+	// Saved again, a deleted note is back in the same write as a save of its own, always later than the last, so a late delete of that one is told apart; one whose read failed is read again as a new save would be.
 	const saveAgain = Effect.fnUntraced(function* (note: Note, requester: UserId, words: Option.Option<NoteChange>) {
 		yield* restore(note)
+		// The words come first: which address opens is judged by when the note was saved before.
 		if (Option.isSome(words)) yield* changeIn(note.id, words.value)
+		const savedAt = DateTime.max(yield* DateTime.now, DateTime.add(note.createdAt, {milliseconds: 1}))
+		yield* sql`UPDATE notes SET createdAt = ${DateTime.toEpochMillis(savedAt)} WHERE id = ${note.id}`
 		if (note.status !== 'failed') return
 		yield* changeIn(note.id, NoteChange.cases.retry.make({requester}))
 		yield* organizeLater(note.id)

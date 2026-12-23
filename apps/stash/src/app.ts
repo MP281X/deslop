@@ -134,7 +134,7 @@ function reopened(model: Model) {
 
 // Asks the server for a note an Undo brought back.
 function restore(undone: {readonly attempt: number; readonly row: NoteItem}) {
-	return Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
+	return Command.map(Delete.make({...Struct.pick(undone.row, ['createdAt', 'id']), undo: true}), failure =>
 		Message.Restored({attempt: undone.attempt, failure})
 	)
 }
@@ -465,8 +465,9 @@ const Screen = Component.define({
 							// A read again of it answers nothing any more.
 							waiting: Array.filter($.model.waiting, found => found.id !== input.id)
 						}
-						const send = Command.map(Delete.make({id: input.id, undo: false}), failure =>
-							Message.Deleted({attempt: gone.attempt, failure})
+						const send = Command.map(
+							Delete.make({...Struct.pick(gone.row, ['createdAt', 'id']), undo: false}),
+							failure => Message.Deleted({attempt: gone.attempt, failure})
 						)
 						return Option.match(gone.opens, {
 							onNone: () => $.set(showing($.model, next)).run(send),

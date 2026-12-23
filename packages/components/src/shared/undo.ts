@@ -207,7 +207,8 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 				),
 				settling: open ? Option.map(next, Struct.get('id')) : state.settling
 			} satisfies Deletions<Row>,
-			opens: Option.liftPredicate(next, () => open)
+			opens: Option.liftPredicate(next, () => open),
+			row
 		}))
 	)
 }
@@ -262,7 +263,8 @@ export function deleteAnswered<Row extends DeletedRow>(
 		Option.match({
 			onNone: () => ({deletions: state, failed: false}),
 			onSome: item => {
-				const failed = Option.isSome(reply.failure) && !item.missing
+				// A refusal is certain: whatever let the list go of it, this delete did not, and what the list has now stays.
+				const failed = Option.isSome(reply.failure) && (Option.contains(reply.failure, 'refused') || !item.missing)
 				const keeps = failed
 					? Option.contains(reply.failure, 'unsure') && Array.contains(state.offered, reply.attempt)
 					: !item.over || !item.missing
