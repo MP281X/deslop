@@ -1,5 +1,3 @@
-import {NodeServices} from '@effect/platform-node'
-
 import type {Stream} from 'effect'
 import {
 	Array,
@@ -25,7 +23,7 @@ import {
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-import {SqlClient} from 'effect/sql'
+import {Migrator, SqlClient} from 'effect/sql'
 
 import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {dataDirectory} from '@deslop/runtime/server/store'
@@ -36,7 +34,6 @@ import {captureLocation, newNote} from './changes.ts'
 import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
 import type {FileType, Source, TagName} from './contract.ts'
 import {migrations} from './migrations.ts'
-import type {NoteFiles} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {FENCED_CODE, captureKey, captureUrl, imageKey, sizeTitle} from './shared.ts'
@@ -409,11 +406,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 	})
 }) {
-	static readonly migrations = Effect.context<NoteFiles>().pipe(
-		Effect.flatMap(migrations),
-		Layer.effectDiscard,
-		Layer.provide([NodeServices.layer, Digest.layerWebCrypto])
+	static readonly migrations = Layer.effectDiscard(
+		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'notes_migrations'})
 	)
+
 	static readonly layer = (directory: string) =>
 		Layer.provide(Layer.effect(this, this.make(directory)), [this.migrations, Digest.layerWebCrypto])
 }

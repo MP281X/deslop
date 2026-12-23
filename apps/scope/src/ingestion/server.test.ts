@@ -32,7 +32,6 @@ import {REMOVED_SPANS, ingestionStore} from './storage.ts'
 import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
 import {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
-import {migrations} from '#telemetry/migrations.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
@@ -866,36 +865,16 @@ function gaugeExport(name: string, unit: string, value: number, attributes: read
 
 it.layer(metricLayer)(test =>
 	test.effect(
-		'joins older label orders and retries without losing the identified definition or points',
+		'stores one series and point whatever order the labels arrive in',
 		Effect.fnUntraced(function* () {
 			const sql = yield* SqlClient.SqlClient
 			const ingestion = yield* Ingestion
-			yield* sql`INSERT INTO resources (id, service, runtime) VALUES (1, '@deslop/stash-server', 'unknown')`
-			yield* sql`
-				INSERT INTO metrics (id, resource, name, unit, kind, monotonic, temporality, attributes, identified)
-				VALUES (1, 1, 'active', 'ms', 1, 0, 2, '{"code":200,"method":"GET"}', 0),
-					(2, 1, 'active', '1', 1, 0, 2, '{"method":"GET","code":200}', 1)
-			`
-			yield* sql`
-				INSERT INTO metric_points (metric, time, value, bounds, buckets, identified)
-				VALUES (1, 1, 1, '[]', '[]', 0), (1, 2, 2, '[]', '[]', 0),
-					(2, 2, 3, '[]', '[]', 1), (2, 3, 4, '[]', '[]', 1)
-			`
-			yield* sql.withTransaction(migrations['0016_metric_labels'])
 			const method = {key: 'method', value: {stringValue: 'GET'}}
 			const code = {key: 'code', value: {intValue: '200'}}
-			for (const attributes of [
-				[method, code],
-				[code, method]
-			]) {
-				yield* ingestion.ingestMetrics(yield* gaugeExport('active', 'ms', 5, attributes), 'anonymous')
-			}
-			assert.deepStrictEqual(yield* sql`SELECT unit FROM metrics`, [{unit: '1'}])
-			assert.deepStrictEqual(yield* sql`SELECT time, value FROM metric_points ORDER BY time`, [
-				{time: 1, value: 1},
-				{time: 2, value: 3},
-				{time: 3, value: 4}
-			])
+			yield* ingestion.ingestMetrics(yield* gaugeExport('active', 'ms', 5, [method, code]), 'anonymous')
+			yield* ingestion.ingestMetrics(yield* gaugeExport('active', 'ms', 5, [code, method]), 'anonymous')
+			assert.lengthOf(yield* sql`SELECT id FROM metrics`, 1)
+			assert.lengthOf(yield* sql`SELECT id FROM metric_points`, 1)
 		})
 	)
 )

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array} from 'effect'
 
-import {withoutLinkedPageChrome, withoutPageChrome} from './chrome.ts'
+import {withoutPageChrome} from './chrome.ts'
 
 const WORDS = [
 	'# Actors',
@@ -77,14 +77,4 @@ it('keeps a page whose links are its words, references, tables, a menu of dishes
 	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${pictured}`), pictured)
 	const code = `${WORDS[1]}\n\n\`\`\`\nfirst\n\n\n\nlast\n\`\`\``
 	assert.strictEqual(withoutPageChrome(`[Skip to content](https://a.dev/#main)\n\n${code}`), code)
-})
-
-it('cleans only the sections a web page made, and leaves a post’s own as written', () => {
-	const menu = '[Skip to content](https://a.dev/#main)\n\n[Docs](https://a.dev/docs)'
-	const post = `# Lena on X\n\nLena · https://x.com/lena/status/1\n\n${menu}\n\n**Lena (@lena)**: Look at this page.`
-	const page = `## A page\n\na.dev · https://a.dev/\n\n${menu}\n\nThe page’s words, long enough to read as a sentence.`
-	assert.strictEqual(
-		withoutLinkedPageChrome(`${post}\n\n${page}`),
-		`${post}\n\n## A page\n\na.dev · https://a.dev/\n\nThe page’s words, long enough to read as a sentence.`
-	)
 })

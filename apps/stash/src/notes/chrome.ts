@@ -1,7 +1,5 @@
 import {Array, Function, Number, Option, Schema, String, Tuple, pipe} from 'effect'
 
-import {sourceOf} from './shared.ts'
-
 const FENCE = /^\s*(?<fence>`{3,}|~{3,})/u
 const LINK = /!?\[(?:[^[\]]|\[[^\]]*\])*\]\([^)\s]*(?:\s+"[^"]*")?\)/gu
 // A heading a site gives its menus, never its words.
@@ -14,8 +12,6 @@ const LEGAL_TEXT = /^(?:©|\(c\)|copyright\b)|all rights reserved|\b(?:is a|are)
 // A link a site's foot names by its legal page alone, such as `[Privacy Policy](…)`; a citation's title says more.
 const LEGAL_LINK =
 	/\[(?:cookies?(?: policy| preferences| settings)?|imprint|impressum|legal|privacy(?: notice| policy)?|terms(?: (?:&|and) conditions| of (?:service|use))?)\]\([^)\s]*\)/giu
-// A page's section of a note's document: its heading, as `## Title`, then its source line, as `site · https://…`.
-const PAGE_HEAD = /^#{1,2} [^\n]+\n\n[^\n]+ · (?<url>https?:\/\/\S+)$/gmu
 // The words beside a menu's links, such as `Search ⌘K`.
 const BESIDE_LINKS = 24
 // A heading this short may title a menu; a longer one titles words.
@@ -196,28 +192,4 @@ export function withoutPageChrome(markdown: string) {
 		)
 	})
 	return pipe(Array.getSomes(spaced), Array.join('\n'), String.trim)
-}
-
-// A document whose sections reading a web page found keep that page's words without the chrome its site drew around them. A post's own sections, such as an X post and its replies, are read as written.
-export function withoutLinkedPageChrome(document: string) {
-	const heads = Array.fromIterable(String.matchAll(document, PAGE_HEAD))
-	const parts = Array.map(heads, (head, at) => {
-		const body = String.slice(
-			document,
-			(head.index ?? 0) + head[0].length,
-			pipe(
-				heads,
-				Array.get(Number.increment(at)),
-				Option.match({onNone: () => document.length, onSome: next => next.index ?? document.length})
-			)
-		)
-		const page = Option.exists(
-			Option.liftThrowable(() => sourceOf(head.groups?.['url'] ?? ''))(),
-			source => source === 'Website'
-		)
-		const cleaned = withoutPageChrome(String.trim(body))
-		if (!page || cleaned === String.trim(body)) return `${head[0]}${body}`
-		return `${head[0]}\n\n${cleaned}${String.endsWith(body, '\n\n') ? '\n\n' : ''}`
-	})
-	return `${String.slice(document, 0, pipe(heads, Array.head, Option.match({onNone: () => document.length, onSome: head => head.index ?? 0})))}${Array.join(parts, '')}`
 }
