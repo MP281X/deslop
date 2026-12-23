@@ -91,7 +91,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	}))
 	const notes = Array.map(results.rows, note => ({
 		draw: () => entry(h, note, screen),
-		id: note.id,
+		id: note.save,
 		items: () => noteActions(screen, note, {open: false}),
 		label: note.title
 	}))
@@ -103,7 +103,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 		!nothing &&
 			List(h, {
 				columns: TRACKS,
-				current: Option.map(screen.article, shown => shown.note.id),
+				current: Option.map(screen.article, shown => shown.note.save),
 				groups: [
 					{count: results.tags.length, key: 'tags', rows: tags, title: TAGS},
 					{count: results.rows.length, key: 'notes', rows: notes, title: NOTES}

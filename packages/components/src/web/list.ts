@@ -31,7 +31,6 @@ import {RowTarget, tableTracks} from './table.ts'
 import type {ColumnOptions, TableRow, Target} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
-import {Control} from '#src/shared/model.ts'
 import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
 import {OPEN_SETTLES} from '#src/shared/undo.ts'
 
@@ -586,22 +585,8 @@ export function List<M, A extends {readonly id: string}>(
 									keyed: true,
 									label: found.offers.label
 								})
-									// Its own per row and per what its Delete names, so an open one goes with what it was asked for, also when a later one took its place in the row.
-									.key(
-										Array.join(
-											[
-												'menu',
-												found.key,
-												...pipe(
-													found.offers.items,
-													Array.filter(Control.isAnyOf(['Command'])),
-													Array.filter(Struct.get('destructive')),
-													Array.map(Struct.get('id'))
-												)
-											],
-											':'
-										)
-									)
+									// Its own per row, so an open one goes with the row it was asked for.
+									.key(`menu:${found.key}`)
 									.attrs({'data-list-menu': found.key, popover: 'manual'})
 							)
 						)

@@ -130,14 +130,20 @@ export function noteActions(screen: StashScreen, note: ReturnType<typeof library
 
 // Notes, newest first.
 export function notesList(h: WebHost, notes: readonly ReturnType<typeof libraryRow>[], screen: StashScreen) {
+	// Each save is a row of its own, so a menu left open or a key just pressed on one never acts on a later save of its link.
+	const rows = Array.map(notes, note => ({id: note.save, note}))
 	return List(h, {
 		columns: TRACKS,
-		current: Option.map(screen.article, shown => shown.note.id),
-		groups: [{key: 'notes', rows: notes}],
+		current: Option.map(screen.article, shown => shown.note.save),
+		groups: [{key: 'notes', rows}],
 		key: 'notes',
 		label: NOTES,
-		menu: note => ({choose: screen.rowChoice, items: noteActions(screen, note, {open: false}), label: note.title}),
-		row: note => entry(h, note, screen),
+		menu: found => ({
+			choose: screen.rowChoice,
+			items: noteActions(screen, found.note, {open: false}),
+			label: found.note.title
+		}),
+		row: found => entry(h, found.note, screen),
 		rowHeight: ROW_HEIGHT
 	})
 }
