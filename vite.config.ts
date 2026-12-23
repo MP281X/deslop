@@ -250,7 +250,7 @@ export default defineConfig({
 			check: {
 				command: [
 					'vp check',
-					'deslop-lint app-files',
+					'deslop-lint files',
 					'deslop-lint agent-text',
 					'deslop-lint manifests',
 					'deslop-lint styles',

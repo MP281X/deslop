@@ -224,6 +224,10 @@ it.layer(Path.layer)(test =>
 			const same = yield* recheck('stash', 'bbb', [])
 			assert.deepStrictEqual(same, {calls: [], reason: Option.some('already has this build in TestFlight')})
 
+			// Taking a change back returns to an older upload's build, which TestFlight no longer offers as the latest.
+			const reverted = yield* recheck('stash', 'aaa', [8])
+			assert.deepStrictEqual(reverted, {calls: ['gh api repos/owner/repo/actions/runs/8'], reason: Option.none()})
+
 			const newer = yield* recheck('stash', 'ddd', [11])
 			assert.deepStrictEqual(newer, {
 				calls: ['gh api repos/owner/repo/actions/runs/8'],

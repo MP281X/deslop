@@ -14,6 +14,10 @@ import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
 import {sheetFindings} from '#lib/design-scale.ts'
 import {swiftSymbolOnly} from '#lib/system-controls.ts'
 
+// The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
+const DOCUMENT =
+	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/(?:pull_request_template|releasing)\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
+
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'
 const TOKENS = `${SYSTEM_DIR}tokens.css`
@@ -69,6 +73,21 @@ function appPlacement(file: string) {
 	return undefined
 }
 
+function repositoryPlacement(file: string) {
+	if (
+		Option.isSome(String.match(file, /(?:^|\/)(?:Dockerfile|Containerfile|(?:docker-)?compose[^/]*\.ya?ml)[^/]*$/u))
+	) {
+		return 'Remove the container file: every app runs as its published server.'
+	}
+	if (Option.isSome(String.match(file, /(?:^|\/)(?:eas\.json|patches\/.+|[^/]+\.patch)$/u))) {
+		return 'Remove it: iPhone builds ship through TestFlight, and dependencies are never patched.'
+	}
+	if (String.endsWith(file, '.md') && Option.isNone(String.match(file, DOCUMENT))) {
+		return 'Remove the note: the code and its merged PRs are the history. A lasting rule goes in a lint check or the nearest AGENTS.md.'
+	}
+	return undefined
+}
+
 const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[]) {
 	return pipe(
 		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
@@ -81,13 +100,13 @@ const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[])
 	)
 })
 
-const checkAppFiles = Effect.gen(function* () {
+const checkFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const findings = yield* pipe(
-		yield* workspaceFiles('apps', 'tools/create/app/template'),
+		yield* workspaceFiles(),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
-				const message = appPlacement(file)
+				const message = appPlacement(file) ?? repositoryPlacement(file)
 				if (Predicate.isUndefined(message) || !(yield* fs.exists(file))) return Option.none()
 				return Option.some(`${file}: ${message}`)
 			}),
@@ -161,7 +180,7 @@ const command = pipe(
 	Command.make('deslop-lint'),
 	Command.withDescription('Workspace lint checks'),
 	Command.withSubcommands([
-		Command.make('app-files', {}, () => checkAppFiles),
+		Command.make('files', {}, () => checkFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
 		Command.make('styles', {}, () => checkStyles),
 		Command.make(

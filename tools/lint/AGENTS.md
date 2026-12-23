@@ -5,5 +5,5 @@
 - Prefer Effect and native Oxlint rules; keep custom rules for uncovered behavior or safe fixes, with one owner per finding.
 - Run `vp run check` and `vp test` (see [README.md](README.md) for `vp check`). Verify the packed preset with a working suppression and an unused one.
 - Every rule of every enabled plugin, and every Effect rule, is listed on or off; an off rule carries its reason in `declined.ts`.
-- A custom rule accepts the intended forms; its accepted examples and fixes pass the whole preset, and repeated fixes reach a fixed point. Prove a replacement with the old rule's failing cases.
+- Prove a replacement with the old rule's failing cases.
 - Test only custom rules, manifest checks and the rule inventory.

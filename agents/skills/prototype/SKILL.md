@@ -5,21 +5,20 @@ description: 'Throwaway inline HTML visuals for chat: mockups, variants, flows, 
 
 # Prototype
 
-Show every visual in chat as one inline HTML document: planning mockups, variants, flows, diagrams, Before/After screenshots and metric bars. Sketch many directions this way before any real code; real builds, Simulator captures and browser screenshots only prove a settled direction ([ui](../ui/SKILL.md)).
+Show every visual in chat as one inline HTML document: planning mockups, variants, flows, diagrams, Before/After screenshots and metric bars. Sketch this way before any real code; real builds, Simulator captures and browser screenshots only prove a settled direction ([ui](../ui/SKILL.md)).
 
 ## Loop
 
-1. Pass the page as `html`, never a file: `<style>` with the stylesheet below, then one `<section>` per item. No server, build or page file; local images go by absolute path.
-2. `html_preview` in dark mode at widths `360` and `728`: no clipping, no console errors, every section at most 250px tall at `360`.
-3. `html_render` with the returned `contentHeight`, at least 80; split a page over 2000px into several renders. A revision renders only the changed items.
+1. Pass the page as `html`, never a file: `<style>` with the stylesheet below, then one `<section>` per item.
+2. `html_preview` in dark mode at widths `360` and `728`: no clipping, no console errors, every section at most 250px tall at `360`, readable above the Duo keyboard; split a taller one.
+3. `html_render` with the returned `contentHeight`, at least 80; split a page over 2000px into several renders.
 
 ## Rules
 
 - **Bare headers.** `<h2><b>N</b>Title</h2>`: the next thread number and a short title. No subtitles, sizes or `Mockup` labels; mockups are the default.
-- **Keyboard-safe.** Each section fits about 250px at 360px wide, so it stays readable above the Duo keyboard while I type. Split anything taller into more numbered items.
 - **Side by side.** Everything is visible at once: no tabs, toggles, carousels or sideways scrolling. Letters `A` / `B` / `C` caption variants of one thing, numbers stack different items or screens vertically, `Before` / `After` caption comparisons. Mark the recommended variant with `.pick`.
 - **Plain.** Theme variables only, no outer card or page background. No gradients, shadows, emoji, blue or purple; icons are small inline SVGs in `currentColor`.
-- **Said once.** The reply never repeats what the visual shows or asks, so no `A` / `B` / `C` list under it.
+- **Worst data.** Mock the screen at its hardest ([craft](../ui/references/craft.md#prototypes)), never on a few tidy rows.
 - **Screenshots.** Same task, data, viewport and crop on both sides; outline the changed control with `data-mark` (`add`, `chg`, `del`, or none for a tap) in percentages. Clips stay in GFM.
 
 ## Stylesheet

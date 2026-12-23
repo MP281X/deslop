@@ -1,21 +1,40 @@
 # Maintenance
 
-This file is the desired state of `worker`. A pass runs on request or from the nightly housekeeping schedule: Update, then compare actual state with [State](#state), Reconcile safe differences (install missing declared tools, remove undeclared recreatable state), recheck, and report only faults, denied steps and remaining drift (one row each with item, owner and rule).
+This file is the desired state of `worker` and the only source for the nightly run. A pass, on request or nightly, runs [Update](#update), [Threads](#threads), [Leftovers](#leftovers), [Reconcile](#reconcile) and [Check](#check): install what's missing, remove undeclared recreatable state and recheck. The nightly run fixes what it can and ends silently, even when something couldn't be fixed: no report, question or message. It doesn't watch releases or uploads.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
-- **Never touch:** history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`, apart from the [Agent links](#agent-links) config symlinks), credentials, `~/dumps`, production and preview data, branch protections, live work (running jobs, previews in use, threads with an active turn), project roots (`~/deslop`, `~/dual`) and active checkouts beyond [Update](#update)’s fast-forward, and the AWS CLI beyond its update.
-- **Disposable only when proven:** remove a resource only after identifying it positively (owner, labels or path) and verifying it is recreatable and unused. Unidentified or unverified state is drift to report, never to remove. Never run `docker volume prune` or `docker system prune`.
+- **Never touch:** `~/dumps`, `~/minecraft`, `~/minecraft-backups`, live databases (each app's folder in `~/.deslop`), backups an app or service makes itself, production, credentials and keys, branch protections, agent history (T3 DBs/logs, `~/.deslop/threads-backup`, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`, apart from the [Agent links](#agent-links) config symlinks), project roots (`~/deslop`, `~/dual`, `~/dual-plugins`) beyond a fetch and [Update](#update)’s fast-forward, anything a thread that isn't settled made or uses, running jobs, and the AWS CLI beyond its update.
+- **When in doubt, leave it:** remove something only when this file names it as recreatable and it is unused, or when it is an owned [leftover](#leftovers). Never run `docker volume prune` or `docker system prune`.
+
+## Threads
+
+- **Settle** (`t3_thread_organize`) a thread when at least one of its PRs is merged and none is open, nothing is running, queued or scheduled in it or its subagents (`t3_thread_list`, `list_scheduled_tasks`), and its last messages leave no question to the user open. Never settle a planning thread: one that holds a project's or feature's design or started implementation threads. If you can't tell, leave it. Never archive or interrupt a thread.
+- **Names.** Rename cryptic, stale or truncated thread titles (`t3_thread_update`) and group names, and give each group a meaningful Lucide icon in a color no other group uses (`t3_thread_group`, applied to every member), keeping its id and members.
+
+## Leftovers
+
+Branches, stashes, scratch checkouts and folders (home folder included), previews, containers, images, volumes and copies of production data belong to the threads that made them. Delete them seven days after the last of those threads was settled (`settledAt`), unmerged commits included. The user gave standing permission for exactly these deletions; Never touch still wins.
+
+- **Owner.** The thread whose commands made the item, or the top thread above that subagent, not one that only mentions it. Match branches by `branch` and PRs, containers by label, and folders in T3's history, several paths per query since it reads everything (`t3_thread_search` misses settled threads):
+
+  ```bash
+  sqlite3 -readonly ~/.t3/userdata/statev2.sqlite "SELECT thread_id, min(updated_at), max(updated_at), count(*) FROM orchestration_v2_projection_turn_items WHERE instr(payload_json, '<path>') > 0 GROUP BY thread_id ORDER BY 2"
+  ```
+
+  In a folder several threads filled, judge each subfolder and loose file by its own makers. Without asking or reporting, leave an item without an identifiable owner, or that an unsettled thread made part of or mentioned in the last seven days; nightly runs and cleanup checks don't count.
+
+- **Look before deleting.** List every file, ignored and nested ones included (`find <path> -type f`; in `node_modules` and `.git` only possible credentials, keys and databases, and remote URLs). Leave the whole item if a check fails or anything is in use: open files (`sudo -n lsof +D <folder>`, `sudo -n lsof -- <file>`; no output means none), a preview, lock, open PR, merge or rebase. A credential or key keeps a whole checkout or T3 worktree; in a plain folder keep just that file and delete the rest. Made-up test keys and the contents of a database copy don't count. Remove links, never their targets.
+- **Branches.** Only those authored entirely by the user (`dev@mp281x.xyz` / `matteopaludgnach@datapizza.tech`), not the default branch, without an open PR or a checkout in use. Lease remote deletes with `git push --force-with-lease=refs/heads/BRANCH:SHA REMOTE :refs/heads/BRANCH`.
+- **T3 worktrees** (under `~/.t3/worktrees`) are removed only by T3's `storageCleanup`, which skips tracked edits. Once every thread that used one has been settled for seven days, clear them with `git -C <wt> reset -q --hard`. Delete nothing else inside.
+- **Other checkouts.** `git worktree remove --force` for one of `~/deslop` or `~/dual`, otherwise delete the folder.
 
 ## State
-
-Protect active resources and scratch untouched for under 24 hours.
 
 - **Packages:** Debian required/important/standard; boot/disks (`linux-image-amd64`, `grub-efi-amd64`, `shim-signed`, `mdadm`, `lvm2`, `firmware-amd-graphics`, `firmware-realtek`); core (`openssh-server`, `sudo`, `ufw`, `unattended-upgrades`, `libatomic1`, `curl`, `git`, `ripgrep`, `jq`, `sqlite3`, `btop`, `unzip`, `fd-find`, `python-is-python3`, `python3-yaml`, `imagemagick`, `poppler-utils`, `libarchive-tools`, `xxd`, `yq`, `bubblewrap`); tools without recommends (`python3-pil`, `rsync`, `psmisc`, `bc`, `ffmpeg`); containers (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`, `oras`, `qemu-user-binfmt`); CLIs/net (`gh`, `glab`, `tailscale`, `openvpn3-client`, `gnome-keyring`, `libsecret-tools`, `temurin-25-jre`); Chromium libs/fonts and `xvfb` from `t3 browser setup`; [AWS CLI](#aws-cli) outside apt. Apt sources on `trixie` (`gh` on `stable`): Debian + security/updates, Docker, GitHub CLI, Tailscale, OpenVPN 3, Adoptium.
 - **Units & sysctl:** package units + `pxe-bootfirst.service`, `tmp.mount` masked, `system.control` `MemoryLow` drop-ins; user units `deslop-*`, `deslop.slice`, `t3code.service` (`limits.conf`), `secret-service.service`, `minecraft.service`, `minecraft-console.socket`; `/etc/sysctl.d`: `90-agents.conf`, `90-unprivileged-ports.conf`, `README.sysctl`.
 - **Ports (`sudo ss -ltnup`):** `sshd` 22; Caddy TCP 80/443, UDP 443, admin `127.0.0.1`; Deploy apps `127.0.0.1:51xx`; T3 `127.0.0.1:3773` + `cloudflared`; `tailscaled`; Minecraft 25565.
-- **Home:** `deslop`, `dual`, `minecraft`, `minecraft-backups`, `dumps`, `.deslop`, `.aws`, `.cache`, `.claude`, `.claude.json` (prune `.claude.json.tmp.*`), `.codex`, `.config`, `.docker`, `.gemini`, `.local` (`bin`: `agy`, `claude`, `fd`), `.npm`, `.npmrc`, `.ssh`, `.t3`, `.vite-plus`, dotfiles. Leave `~/.gnupg`, `~/.agent-device`, `~/.expo`, `~/.alchemy` alone.
+- **Home:** `deslop`, `dual`, `dual-plugins`, `minecraft`, `minecraft-backups`, `dumps`, `.deslop`, `.aws`, `.cache`, `.claude`, `.claude.json` (prune `.claude.json.tmp.*`), `.codex`, `.config`, `.docker`, `.gemini`, `.local` (`bin`: `agy`, `claude`, `fd`), `.npm`, `.npmrc`, `.ssh`, `.t3`, `.vite-plus`, dotfiles. Leave `~/.gnupg`, `~/.agent-device`, `~/.expo`, `~/.alchemy` alone.
 - **Docker:** `bridge`/`host`/`none`; containers, volumes, images and build cache only while active.
-- **Threads:** thread and group titles say what they hold; each group has a meaningful Lucide icon in a color no other group uses.
 
 ## Update
 
@@ -25,22 +44,12 @@ Protect active resources and scratch untouched for under 24 hours.
 
 ## Reconcile
 
-Preserve anything unverified, active or owned by an unsettled thread: check `t3_thread_list` and open PRs via `pull_request_list` before touching any checkout or branch.
+Recreatable state that belongs to no thread. Check that nothing uses it first.
 
 - **Packages & units:** install missing declared packages (`sudo apt-get install -y --no-install-recommends`) and `sudo apt-mark manual` declared ones; `sudo apt-mark auto` undeclared manual packages; check `apt-get -s autoremove --purge` against [State](#state), then run it and purge `rc` packages; disable undeclared units + `daemon-reload`; restart system units holding deleted files (`sudo lsof -l +L1 -nP`), except `user@*.service`.
-- **T3 worktrees** (under `~/.t3/worktrees`): only T3’s `storageCleanup` removes them, their logs and browser artifacts, and picks when; never remove, prune or delete files inside them. T3 also skips worktrees for activity, ownership and other blockers; only its local-changes filter concerns edits, and `worktreeKeepWhen: tracked-changes` (“Edited tracked files”, the least restrictive) keeps tracked edits while deleting untracked and ignored files, `.env` included. Clear tracked edits every pass in a worktree that `t3_thread_read` (`worktreePath`) maps only to settled threads without pending tasks, that is idle (no process has its working directory or open files inside, `lsof +D <wt>`, and no preview or service serves it), unlocked, without pending setup, open PR, merge or rebase in progress, or change in 24 hours. Run every step with `git -C <wt>`:
-  1. Unstage each intent-to-add entry (a `1 .A` row of `git status --porcelain=v2 --no-renames -z`) with `git --literal-pathspecs reset -q -- <path>`; these entries make `git stash push -u` fail.
-  2. Stop if any ignored file (`git ls-files -z -o -i --exclude-standard`, recursive) is protected data: `.env*`, keys, databases, dumps.
-  3. Record the index tree (`git write-tree`) and the worktree tree (with a temporary `GIT_INDEX_FILE`: `read-tree HEAD`, `add -A`, `write-tree`).
-  4. `git stash push -u -m "settled-worktree <wt-name> <branch>"` and take its SHA from `git stash list --format='%H %gs'`.
-  5. Verify `<sha>^2^{tree}` equals the index tree, the sorted `git ls-tree -r -z` of the worktree tree equals that of `<sha>` plus `<sha>^3` (when present), `git status --porcelain --untracked-files=no` is empty and `HEAD` is unchanged.
-
-  Report the stash name and SHA; never pop or drop it. Leave any other case (unknown owner or activity, shared with an unsettled thread, locked, pending, open PR, active, protected ignored data, failed verification) and report it.
-
-- **Other worktrees & caches:** remove only idle, unlocked, non-T3 checkouts whose commits are proven integrated; check ignored `.env*` files by name first and run `git worktree remove` without force. When idle, prune unused `~/.cache/{ms-playwright,node-gyp,puppeteer,google-chrome-for-testing-headless}`, `~/.npm/_npx`, `~/.bun`, old Claude/T3 versions, `pnpm store prune` and `docker builder prune -a -f --filter until=24h`.
-- **Previews & containers:** stop orphaned previews, remove `tailscale serve` routes or Deploy exposures with no backing listener, and remove only identified containers, images, networks and volumes: unused testcontainers and those of settled Dual previews (labels `alchemy::stack=dualos-local` and `alchemy::stage=wt-<12 hex>` of a settled worktree, see [Dual](dual.md#preview)).
-- **Branches:** fetch and prune. Delete only user-authored non-default branches (`dev@mp281x.xyz` / `matteopaludgnach@datapizza.tech`) with no open PR, unsettled owner or checkout, and proven integration into default branch for that exact tip. Lease remote deletes with `git push --force-with-lease=refs/heads/BRANCH:SHA REMOTE :refs/heads/BRANCH`.
-- **Threads:** rename cryptic, stale or truncated thread titles (`t3_thread_update`) and group names, and give groups distinct meaningful icons (`t3_thread_group`, applied to every member), keeping each group’s id and members. Never settle, archive or interrupt a thread.
+- **Caches.** When idle and untouched for 24 hours, prune unused `~/.cache/{ms-playwright,node-gyp,puppeteer,google-chrome-for-testing-headless}`, `~/.npm/_npx`, `~/.bun`, old Claude/T3 versions, `pnpm store prune` and `docker builder prune -a -f --filter until=24h`.
+- **Previews & containers.** Stop orphaned previews, remove `tailscale serve` routes or Deploy exposures with no backing listener, and remove unused testcontainers. A Dual preview's containers name their worktree: labels `alchemy::stack=dualos-local` and `alchemy::stage=wt-<12 hex>` (see [Dual](dual.md#preview)).
+- **Git.** Fetch and prune in each project root.
 
 ## Check
 

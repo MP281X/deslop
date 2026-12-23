@@ -6,6 +6,9 @@ import {APP_CATALOG, appCatalog, writeAppCatalog} from '@deslop/create/app-catal
 
 import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 
+// Expo's own update and build service, wrappers around the AI SDKs, and bridges from stdio to a remote MCP server.
+const BANNED = /^(?:eas-cli|expo-updates|ai|@ai-sdk\/.+|langchain|@langchain\/.+|mcp-remote|mcp-proxy|supergateway)$/u
+
 // Bin locators under tools/create and native module metadata do not own any JavaScript.
 const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|package)\/template)$/u
 
@@ -18,6 +21,7 @@ export const Workspace = Schema.fromJsonString(
 		expo: Schema.OptionFromOptionalKey(Schema.Unknown),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		main: Schema.OptionFromOptionalKey(Schema.String),
+		optionalDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		scripts: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		sideEffects: Schema.OptionFromOptionalKey(Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]))
 	})
@@ -142,6 +146,39 @@ export function partFindings(
 	)
 }
 
+// Every dependency follows the newest release; a pin has one home and its reason beside it.
+export function dependencyFindings(manifest: string, dependencies: Record<string, string>) {
+	return Array.flatMap(Record.toEntries(dependencies), entry => {
+		if (Option.isSome(String.match(entry[0], BANNED))) {
+			return [`${manifest}: remove ${entry[0]}: no EAS, AI wrapper packages or stdio bridges.`]
+		}
+		return Array.contains(['latest', 'catalog:', 'workspace:*'], entry[1])
+			? []
+			: [
+					`${manifest}: set ${entry[0]} to latest; a version that must stay pinned goes in the pnpm-workspace.yaml catalog with its reason.`
+				]
+	})
+}
+
+// A patched or forked dependency would need our own upkeep on every release, and an alias hides a banned one.
+export function catalogSourceFindings(workspace: string) {
+	return pipe(
+		String.split(workspace, '\n'),
+		Array.filter(
+			row =>
+				Option.isSome(
+					String.match(row, /^(?:patchedDependencies:|\s+\S+:\s+['"]?(?:git|github|gitlab|file|link|https?)[:+])/u)
+				) ||
+				pipe(
+					String.match(row, /npm:(?<name>@?[^@\s'"]+)/u),
+					Option.flatMapNullishOr(alias => alias.groups?.['name']),
+					Option.exists(name => Option.isSome(String.match(name, BANNED)))
+				)
+		),
+		Array.map(row => `pnpm-workspace.yaml: remove "${String.trim(row)}": no patched, forked or banned dependencies.`)
+	)
+}
+
 const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -164,6 +201,9 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 		})
 	)
 	return [
+		...Array.flatMap([workspace.dependencies, workspace.devDependencies, workspace.optionalDependencies], section =>
+			dependencyFindings(manifest, Option.getOrElse(section, Record.empty))
+		),
 		...sideEffectFindings(folder, workspace, present),
 		...partFindings(folder, workspace, {iphone, web}),
 		...imports,
@@ -182,7 +222,10 @@ const catalogFindings = Effect.gen(function* () {
 // With fix, the catalog is written first, so only what it cannot settle is reported.
 export const checkManifests = Effect.fn('Manifests.checkManifests')(function* (options: {readonly fix: boolean}) {
 	if (options.fix) yield* writeAppCatalog('.')
-	const catalog = yield* catalogFindings
+	const catalog = [
+		...(yield* catalogFindings),
+		...catalogSourceFindings(yield* (yield* FileSystem.FileSystem).readFileString('pnpm-workspace.yaml'))
+	]
 	const manifests = yield* pipe(
 		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
 			ChildProcess.make('git', ['ls-files', '-z', '--', 'package.json', '*/package.json'], {
