@@ -152,4 +152,9 @@
 		background: var(--canvas);
 		pointer-events: auto;
 	}
+
+	/* At an end there is nothing to turn to. */
+	.ui-lightbox-turns > :disabled {
+		visibility: hidden;
+	}
 }
