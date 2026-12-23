@@ -218,6 +218,18 @@ export function stylesheetFindings(css: string) {
 	)
 }
 
+// Whether a selector only matches inside the sheet's own classes: one outside any parentheses, or one in every branch of an :is().
+function ownSelector(selector: string) {
+	return (
+		Option.isSome(pipe(selector, String.replaceAll(/\([^)]*\)/gu, ''), String.match(OWN_CLASS))) ||
+		pipe(
+			selector,
+			String.split(','),
+			Array.every(branch => Option.isSome(String.match(branch, OWN_CLASS)))
+		)
+	)
+}
+
 // What is wrong with a sheet of packages/components, by line. A sheet system.css imports holds the primitives, and an app's look is theirs; any other belongs to a page with a design of its own, which says so and leaves the primitives alone.
 export function sheetFindings(css: string, options: {readonly system: boolean}) {
 	const own = Option.isSome(String.match(css, OWN_LOOK))
@@ -248,14 +260,12 @@ export function sheetFindings(css: string, options: {readonly system: boolean}) 
 			const depth = Number.increment(at.depth)
 			// The commas between selectors, not those inside :is(); what :not() names scopes nothing.
 			const parts = pipe(selector, String.replaceAll(/:not\([^)]*\)/gu, ''), String.split(/,(?![^(]*\))/u))
-			const outermost = Array.every(parts, part => Option.isSome(String.match(part, OWN_CLASS))) ? depth : 0
+			const outermost = Array.every(parts, ownSelector) ? depth : 0
 			return [
 				{depth, scope: at.scope === 0 ? outermost : at.scope},
 				pipe(
 					parts,
-					Array.findFirst(
-						part => at.scope === 0 && String.includes(part, '.ui-') && Option.isNone(String.match(part, OWN_CLASS))
-					),
+					Array.findFirst(part => at.scope === 0 && String.includes(part, '.ui-') && !ownSelector(part)),
 					Option.map(() => ({
 						line: String.split(`${String.slice(css, 0, brace.index)}${brace[0]}`, '\n').length,
 						message: "this restyles a primitive everywhere. Scope it to the page's own class."

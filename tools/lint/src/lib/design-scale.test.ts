@@ -43,6 +43,8 @@ it('takes an own look only outside the system, with a reason and on its own clas
 		{css: '/* design-scale: off --  */\n.poster {\n\tgap: 4px;\n}\n', lines: [1], system: false},
 		{css: `${own}@media print {\n\t.ui-icon {\n\t\tgap: 5px;\n\t}\n}\n`, lines: [3], system: false},
 		{css: `${own}.poster :is(.ui-row, .ui-icon) {\n\tgap: 5px;\n}\n`, lines: [], system: false},
+		{css: `${own}:is(.poster, .ui-row) {\n\tcolor: red;\n}\n`, lines: [2], system: false},
+		{css: `${own}:is(.poster, .leaflet) .ui-row {\n\tcolor: red;\n}\n`, lines: [], system: false},
 		{css: `${own}body:not(.poster) {\n\t& .ui-row {\n\t\tcolor: red;\n\t}\n}\n`, lines: [3], system: false},
 		{css: `${own}body {\n\t& .ui-row {\n\t\tcolor: red;\n\t}\n}\n`, lines: [3], system: false},
 		{css: `${own}.poster .ui-icon,\n.ui-row {\n\tgap: 5px;\n}\n`, lines: [3], system: false}
