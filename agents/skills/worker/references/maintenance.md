@@ -3,7 +3,7 @@
 This file is the desired state of `worker` and the only source for the nightly run. A pass, on request or nightly, runs [Update](#update), [Threads](#threads), [Leftovers](#leftovers), [Reconcile](#reconcile) and [Check](#check): install missing declared tools, remove undeclared recreatable state and recheck. The nightly run fixes what it can and ends silently, even when something couldn't be fixed: no report, no question, no message to another thread. It doesn't watch releases or uploads.
 
 - **User-only:** `t3 update`, `t3 doctor --fix`, `t3 service restart`, reboots.
-- **Never touch:** `~/dumps`, `~/minecraft`, `~/minecraft-backups`, credentials and keys, live databases, production data, branch protections, agent history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`, apart from the [Agent links](#agent-links) config symlinks), project roots (`~/deslop`, `~/dual`, `~/dual-plugins`) beyond a fetch and [Update](#update)’s fast-forward, anything a thread that isn't settled made or uses, running jobs, and the AWS CLI beyond its update.
+- **Never touch:** `~/dumps`, `~/minecraft`, `~/minecraft-backups`, `~/.deslop` (the live app databases and their backups), any other live database or backup an app or service makes itself, production, credentials and keys, branch protections, agent history (T3 DBs/logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`, apart from the [Agent links](#agent-links) config symlinks), project roots (`~/deslop`, `~/dual`, `~/dual-plugins`) beyond a fetch and [Update](#update)’s fast-forward, anything a thread that isn't settled made or uses, running jobs, and the AWS CLI beyond its update.
 - **When in doubt, leave it:** remove something only when this file names it as recreatable and it is unused, or when it is an owned [leftover](#leftovers). Never run `docker volume prune` or `docker system prune`.
 
 ## Threads
@@ -13,10 +13,17 @@ This file is the desired state of `worker` and the only source for the nightly r
 
 ## Leftovers
 
-Everything belongs to the thread that made it: branches, stashes, scratch checkouts and folders (home folder included), previews, containers, images and volumes. Seven days after that thread was settled (`settledAt`), delete its leftovers, even commits it never merged. The user gave standing permission for exactly these deletions; everything under Never touch still wins.
+Everything belongs to the thread that made it: branches, stashes, scratch checkouts and folders (home folder included), previews, containers, images, volumes and its own copies of production data. Seven days after that thread was settled (`settledAt`), delete its leftovers, even commits it never merged. The user gave standing permission for exactly these deletions; everything under Never touch still wins.
 
-- **Owner.** Match the item's path, branch, label or name to a thread's `worktreePath`, `branch`, PRs or messages (`t3_thread_read`, `t3_thread_search`). A shared item waits for its last owner. No identifiable owner: leave it, without asking or reporting.
-- **Look before deleting.** List every file the item holds, ignored and nested ones included (`find <path> -type f`, skipping only `node_modules` and `.git`), and its tracked edits (`git status --porcelain`). If any of it is a credential or key, a database in use or a copy of production data, or anything in it is still in use (a process inside, `lsof +D <path>`, a preview, lock, open PR, merge or rebase), leave the whole item.
+- **Owner.** The thread whose commands made the item, or the top thread above that subagent; a thread that only mentions it doesn't own it. Match branches by `branch` and PRs, containers by label, and folders in T3's history, several paths per query since it reads everything (`t3_thread_search` misses settled threads):
+
+  ```bash
+  sqlite3 -readonly ~/.t3/userdata/statev2.sqlite "SELECT thread_id, min(updated_at), max(updated_at), count(*) FROM orchestration_v2_projection_turn_items WHERE instr(payload_json, '<path>') > 0 GROUP BY thread_id ORDER BY 2"
+  ```
+
+  In a folder several threads filled, judge each subfolder and loose file by its own maker. Leave an item while a thread that isn't settled made part of it or, this run aside, used or mentioned it in the last seven days. No identifiable owner: leave it, without asking or reporting.
+
+- **Look before deleting.** List every file the item holds, ignored and nested ones included (`find <path> -type f`, skipping only `node_modules` and `.git`), and check whether anything is in use (`lsof +D <path>`, a preview, lock, open PR, merge or rebase). If so, leave the whole item. In a plain folder, keep each credential or key in place and delete the rest; a made-up test key or what lies inside a database copy doesn't count as one. In a checkout or T3 worktree, a credential, a key or a database in use keeps the whole item. Remove links, never what they point to.
 - **Branches.** Only those authored entirely by the user (`dev@mp281x.xyz` / `matteopaludgnach@datapizza.tech`), not the default branch, without an open PR or a checkout in use. Lease remote deletes with `git push --force-with-lease=refs/heads/BRANCH:SHA REMOTE :refs/heads/BRANCH`.
 - **T3 worktrees** (under `~/.t3/worktrees`) are removed only by T3's `storageCleanup`, which skips one with tracked edits. When every thread that used it has been settled for seven days, clear those edits with `git -C <wt> reset -q --hard` and let T3 remove it. Delete nothing else inside.
 - **Other checkouts.** `git worktree remove --force` for one of `~/deslop` or `~/dual`, otherwise delete the folder.
