@@ -717,12 +717,17 @@ private struct SidebarRail: View {
     let toward = index < seen.lowerBound ? -1 : 1
     let next = min(max(index + toward, 0), items.ids.count - 1)
     var stop = (start / Self.step).rounded(toward < 0 ? .up : .down)
+    // The first place that shows it, for a bar too short to show both once the pinned item takes its room.
+    var alone: CGFloat?
     repeat {
       stop += CGFloat(toward)
       let found = shown(at: stop * Self.step)
-      if found.contains(index), found.count == 1 || found.contains(next) { break }
+      if found.contains(index) {
+        if found.contains(next) { return stop * Self.step }
+        alone = alone ?? stop
+      }
     } while limited(stop * Self.step) == stop * Self.step
-    return stop * Self.step
+    return (alone ?? stop) * Self.step
   }
 
   private func tapped(_ point: CGPoint) {
