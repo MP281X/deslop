@@ -1,6 +1,6 @@
-import {Array, Context, Effect, Function, Layer, String, Tracer, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema, String, Tracer, pipe} from 'effect'
 
-import {Headers, UrlParams} from 'effect/http'
+import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
 import {CLIENT_HEADER} from '#shared/auth.ts'
 
@@ -11,6 +11,20 @@ const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.query', 'us
 export const Strangers = Context.Reference<boolean>('@deslop/runtime/server/strangers/Strangers', {
 	defaultValue: Function.constFalse
 })
+
+// Why a request failed, never what was asked.
+class RequestError extends Schema.TaggedError<RequestError, {readonly brand: unique symbol}>()('RequestError', {
+	message: Schema.String
+}) {}
+
+// The server's own errors print the address as typed, so they name the route instead. An app's own errors stay whole.
+function hideAddress<Failure>(reason: Cause.Reason<Failure>, route: string) {
+	if (Cause.isInterruptReason(reason)) return reason
+	const failure = Cause.isFailReason(reason) ? reason.error : reason.defect
+	if (!HttpServerError.isHttpServerError(failure)) return reason
+	const status = Predicate.isUndefined(failure.response) ? '' : `${failure.response.status} `
+	return Cause.makeFailReason(RequestError.make({message: `${failure.reason._tag} (${status}${route})`}))
+}
 
 // Spans leave the caller out, and a request printed in a log line or an error hides the headers that name them and every value in its query, one this server passes on to Gateway included.
 export const layerWithoutCallers = Layer.mergeAll(
@@ -45,6 +59,17 @@ export const layerWithoutCallers = Layer.mergeAll(
 							return
 						}
 						record(key, value)
+					}
+					const end = span.end.bind(span)
+					span.end = (endTime, exit) => {
+						end(
+							endTime,
+							Exit.isSuccess(exit)
+								? exit
+								: Exit.failCause(
+										Cause.fromReasons(Array.map(exit.cause.reasons, reason => hideAddress(reason, options.name)))
+									)
+						)
 					}
 					return span
 				}
