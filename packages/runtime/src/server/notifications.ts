@@ -259,6 +259,13 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 					ON CONFLICT(starts) DO UPDATE SET token = excluded.token, session = excluded.session
 					ON CONFLICT(token) DO UPDATE SET session = excluded.session`
 			})
+			// One step, so a phone forgotten just before is answered as unknown rather than taken for one that still has its receipts.
+			const renew = SqlSchema.findOneOption({
+				Request: Registered,
+				Result: Schema.Struct({token: Registered.fields.token}),
+				execute: device => sql`UPDATE notification_devices SET session = ${device.session}
+					WHERE token = ${device.token} RETURNING token`
+			})
 			const list = SqlSchema.findAll({
 				Request: Schema.Void,
 				Result: Registered,
@@ -333,6 +340,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				forget,
 				list: list(),
 				register,
+				renew,
 				save,
 				// Tells the phones whose session ended from those still signed in; one on the tailnet has none to end. Without Gateway's answer it fails, so nothing is sent and nobody is forgotten.
 				signedIn: Effect.fn('NotificationDevices.signedIn')(function* (devices: readonly Registered[]) {
@@ -405,17 +413,10 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 							)
 						)
 				const input = yield* HttpServerRequest.schemaBodyJson(NotificationToken)
-				const known = Array.some(
-					yield* devices.list,
-					device => Redacted.value(device.token) === Redacted.value(input.token)
-				)
-				const device = Registered.make({
-					receipts: yield* known ? Effect.succeed([]) : options.told,
-					session,
-					starts: input.starts,
-					token: input.token
-				})
-				yield* devices.register(device)
+				const device = Registered.make({receipts: [], session, starts: input.starts, token: input.token})
+				if (Option.isNone(yield* devices.renew(device))) {
+					yield* devices.register(Registered.make(Struct.assign(device, {receipts: yield* options.told})))
+				}
 				yield* options.registered(device)
 				return HttpServerResponse.empty()
 			}).pipe(
