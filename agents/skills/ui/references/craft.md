@@ -2,7 +2,7 @@
 
 ## Design system first
 
-A repository's design system (`@deslop/components`, `@dual/ui`) is fixed: compose its tokens and primitives, extend one when a need is new, and never restyle one or invent an off-system value. Only a standalone page without a design system picks its own palette, type pairing and grid, grounded in its subject.
+A repository's design system (`@deslop/components`, `@dual/ui`) is fixed: compose its tokens and primitives, extend one when a need is new, and never restyle one or invent an off-system value. Craft then means hierarchy, layout, density, copy, states and restraint. Only a standalone page without a design system picks its own palette, type pairing and grid, grounded in its subject.
 
 ## Prototypes
 
