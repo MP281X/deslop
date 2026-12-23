@@ -201,11 +201,9 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 		})
 	)
 	return [
-		...dependencyFindings(manifest, {
-			...Option.getOrElse(workspace.optionalDependencies, Record.empty),
-			...Option.getOrElse(workspace.devDependencies, Record.empty),
-			...Option.getOrElse(workspace.dependencies, Record.empty)
-		}),
+		...Array.flatMap([workspace.dependencies, workspace.devDependencies, workspace.optionalDependencies], section =>
+			dependencyFindings(manifest, Option.getOrElse(section, Record.empty))
+		),
 		...sideEffectFindings(folder, workspace, present),
 		...partFindings(folder, workspace, {iphone, web}),
 		...imports,
