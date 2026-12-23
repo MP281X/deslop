@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Schema} from 'effect'
 
-import {Workspace, partFindings, sideEffectFindings} from './manifests.ts'
+import {Workspace, catalogSourceFindings, dependencyFindings, partFindings, sideEffectFindings} from './manifests.ts'
 
 it.effect(
 	'checks the setup, styles and executable exceptions in workspaces and templates',
@@ -58,3 +58,34 @@ it.effect(
 		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true, web: true}), 3)
 	})
 )
+
+it('takes the newest release or a pin in the catalog, and no patch, fork, EAS, AI wrapper or stdio bridge', () => {
+	assert.deepStrictEqual(
+		dependencyFindings('apps/notes/package.json', {
+			'@deslop/runtime': 'workspace:*',
+			effect: 'latest',
+			'react-native': 'catalog:'
+		}),
+		[]
+	)
+	assert.lengthOf(
+		dependencyFindings('apps/notes/package.json', {
+			'@ai-sdk/openai': 'latest',
+			'eas-cli': 'latest',
+			effect: '^4.2.0',
+			'mcp-remote': 'latest',
+			'react-native': 'github:someone/react-native'
+		}),
+		5
+	)
+	assert.deepStrictEqual(
+		catalogSourceFindings('catalog:\n  tsrs: 7.1.0-rc.5\n  vite: npm:@voidzero-dev/core@8.4.4\n'),
+		[]
+	)
+	assert.lengthOf(
+		catalogSourceFindings(
+			'catalog:\n  effect: github:someone/effect\npatchedDependencies:\n  effect@4.2.1: patches/effect.patch\n'
+		),
+		2
+	)
+})

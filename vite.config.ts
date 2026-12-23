@@ -250,9 +250,10 @@ export default defineConfig({
 			check: {
 				command: [
 					'vp check',
-					'deslop-lint app-files',
+					'deslop-lint files',
 					'deslop-lint agent-text',
 					'deslop-lint manifests',
+					'deslop-lint migrations',
 					'deslop-lint styles',
 					'fallow dead-code --format compact --fail-on-issues --quiet',
 					// Production mode drops the test files, so it reports only files and dependencies that tests alone keep alive; an export a test drives is a seam.

@@ -131,6 +131,7 @@ jobs:
         env:
           ARTIFACT: ${{ matrix.artifact }}
         run: echo "accepted=$(test -f "$RUNNER_TEMP/receipts/$ARTIFACT.json" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      # A TestFlight build expires after 90 days, so its receipt goes first and the next daily run renews an unchanged app.
       - name: Record the receipt
         id: receipt
         if: steps.find.outputs.accepted == 'true'
@@ -140,7 +141,7 @@ jobs:
         with: &receipt
           name: ${{ matrix.artifact }}
           path: ${{ runner.temp }}/receipts/${{ matrix.artifact }}.json
-          retention-days: 15
+          retention-days: 85
           if-no-files-found: error
           overwrite: true
       - name: Record the receipt again

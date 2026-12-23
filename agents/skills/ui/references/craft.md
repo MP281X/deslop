@@ -2,14 +2,15 @@
 
 ## Design system first
 
-Where the repository has a design system (`@deslop/components`, `@dual/ui`), its tokens, colours, type scale, spacing and primitives are fixed: compose them, extend a primitive when a need is new, and never restyle one or invent an off-system value. Craft then means hierarchy, layout, density, copy, states and restraint. Only a standalone page without a design system picks its own palette, type pairing and grid, grounded in its subject.
+A repository's design system (`@deslop/components`, `@dual/ui`) is fixed: compose its tokens and primitives, extend one when a need is new, and never restyle one or invent an off-system value. Only a standalone page without a design system picks its own palette, type pairing and grid, grounded in its subject.
 
 ## Prototypes
 
-1. **Real context.** Before prototyping, look at production screens and flows on the target platform with Mobbin (`search_screens`, `search_flows`) and credit what you show. If Mobbin is unavailable, say so; never invent a reference.
-2. **Sketch.** Draft 2–3 genuinely different directions on the same task and data, plus your pick, as inline HTML mockups ([prototype](../../prototype/SKILL.md)), and iterate there until one is settled.
-3. **Build.** Only the settled direction becomes real UI: compose the design system's primitives in the repository's gallery or app, then capture it in the preview browser or Simulator beside its Mobbin reference.
-4. **Hard case.** Use realistic volume, repeated names, long values, empty and failed states. Cut chrome that changes no decision.
+1. **History.** Before redesigning a screen, read its merged PRs (`gh pr list --state merged --search "<screen>"`, then each body) and the user's own messages in the planning thread. Don't bring back what they turned down.
+2. **Real context.** For an open design question, look at production screens and flows on the target platform with Mobbin (`search_screens`, `search_flows`) and credit what you show. If Mobbin is unavailable, say so; never invent a reference.
+3. **Sketch.** For a big choice, draft 2–3 genuinely different directions on the same task and data, plus your pick, as inline HTML mockups ([prototype](../../prototype/SKILL.md)), and iterate there until one is settled; a small fix takes one.
+4. **Worst data by default.** Every mockup shows the screen at its hardest: hundreds of rows, very long and repeated titles, missing images, errors and the empty screen. Take the real counts from production, read-only; Stash was approved on 7 notes and holds 241.
+5. **Build.** Only the settled direction becomes real UI, in the repository's gallery or app, captured beside its Mobbin reference.
 
 ## Restraint
 
@@ -22,4 +23,4 @@ Where the repository has a design system (`@deslop/components`, `@dual/ui`), its
 
 ## Self-critique
 
-Before showing anything, compare each screenshot with the brief twice: first for the task (can the user finish it, is the state right), then for restraint (remove at least one element that changes no decision).
+Before showing anything, compare each screenshot with the brief twice: first for the task (can the user finish it, is the state right), then for restraint (remove what changes no decision).

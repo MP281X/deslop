@@ -13,6 +13,7 @@ import {
 	Option,
 	Order,
 	Path,
+	Predicate,
 	Schema,
 	Stream,
 	String,
@@ -30,7 +31,7 @@ export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly bra
 	message: Schema.String
 }) {}
 
-// Receipts last 15 days and keep their runs; the job token's budget caps the deletions.
+// Receipts outlast their runs' retention and keep them; the job token's budget caps the deletions.
 const RUN_RETENTION_DAYS = 14
 
 // The standard macOS runners an account runs at once. A release takes as long as its busiest Mac.
@@ -277,13 +278,21 @@ const liveArtifacts = Effect.fnUntraced(function* (repository: string) {
 	)
 })
 
-function runIds(artifacts: readonly Artifact[]) {
-	return Array.getSomes(Array.map(artifacts, artifact => Option.map(artifact.workflow_run, Struct.get('id'))))
-}
-
 // The receipt the Receipts job uploads once Apple accepts a build.
 export function testflightArtifact(app: string, fingerprint: string) {
 	return `${app}-testflight-${fingerprint}`
+}
+
+// What TestFlight holds for an app: the upload of the newest run, since run ids rise. A change taken back uploads again.
+function newestReceipt(artifacts: readonly Artifact[], app: string) {
+	return pipe(
+		artifacts,
+		Array.filter(receipt => String.startsWith(receipt.name, testflightArtifact(app, ''))),
+		Array.map(receipt => Option.map(receipt.workflow_run, source => ({id: source.id, name: receipt.name}))),
+		Array.getSomes,
+		Array.sortWith(Struct.get('id'), Order.Number),
+		Array.last
+	)
 }
 
 // Round-robin, so no Mac archives more than one app beyond another.
@@ -298,12 +307,12 @@ export class Share extends Schema.Class<Share, {readonly brand: unique symbol}>(
 	builds: Schema.Array(Build)
 }) {}
 
-// iPhone apps without Apple's upload receipt, which is named by the app's fingerprint, and each Mac's share of them.
+// iPhone apps changed since their last upload, whose receipt is named by the app's fingerprint, and each Mac's share of them.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
-	const repository = yield* Config.String('GITHUB_REPOSITORY')
+	const receipts = yield* liveArtifacts(yield* Config.String('GITHUB_REPOSITORY'))
 	const apps = yield* Effect.filter(yield* releaseApps(root), app =>
 		fs.exists(path.join(root, 'apps', app, 'src/iphone'))
 	)
@@ -318,11 +327,9 @@ export const missingBuilds = Effect.gen(function* () {
 					return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
 				}
 				const artifact = testflightArtifact(app, fingerprint)
-				const held = (yield* Schema.decodeEffect(Schema.fromJsonString(ArtifactList))(
-					yield* gh(`repos/${repository}/actions/artifacts?name=${artifact}`, [])
-				)).artifacts
-				if (Array.some(held, receipt => !receipt.expired)) return Option.none<Build>()
-				return Option.some(Build.make({app, artifact}))
+				return Option.exists(newestReceipt(receipts, app), receipt => receipt.name === artifact)
+					? Option.none<Build>()
+					: Option.some(Build.make({app, artifact}))
 			}),
 			{concurrency: 1}
 		)
@@ -358,17 +365,12 @@ export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function*
 	build: Build,
 	release: number
 ) {
-	const receipts = Array.filter(artifacts, receipt =>
-		String.startsWith(receipt.name, testflightArtifact(build.app, ''))
-	)
-	if (Array.some(receipts, receipt => receipt.name === build.artifact)) {
-		return Option.some('already has this build in TestFlight')
-	}
+	const newest = Option.getOrUndefined(newestReceipt(artifacts, build.app))
+	if (Predicate.isUndefined(newest)) return Option.none<string>()
+	if (newest.name === build.artifact) return Option.some('already has this build in TestFlight')
 	// Every receipt comes from a Release run, whose run numbers rise with their ids: the newest run answers for all.
-	const runs = runIds(receipts)
-	if (!Array.isReadonlyArrayNonEmpty(runs)) return Option.none<string>()
 	const workflow = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({run_number: Schema.Int})))(
-		yield* gh(`repos/${repository}/actions/runs/${Array.max(runs, Order.Number)}`, [])
+		yield* gh(`repos/${repository}/actions/runs/${newest.id}`, [])
 	)
 	if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
 	return Option.none<string>()
@@ -398,7 +400,11 @@ export const pruneRuns = Effect.gen(function* () {
 			),
 			page => Array.map(page.workflow_runs, Struct.get('id'))
 		),
-		runIds(yield* liveArtifacts(repository))
+		pipe(
+			yield* liveArtifacts(repository),
+			Array.map(artifact => Option.map(artifact.workflow_run, Struct.get('id'))),
+			Array.getSomes
+		)
 	)
 	// Each deletion runs even when another fails.
 	const failed = Array.countBy(
