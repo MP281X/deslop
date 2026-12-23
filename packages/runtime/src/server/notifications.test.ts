@@ -36,7 +36,7 @@ import {
 import {Origins} from './origins.ts'
 import {layerMemoryStore} from './store.ts'
 
-import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
+import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId} from '#shared/auth.ts'
 
 const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
@@ -300,6 +300,34 @@ it.layer(database)(test => {
 			const [renewed] = yield* store.list
 			assert.deepStrictEqual(Array.map(renewed?.receipts ?? [], Struct.get('id')), [FAILING.id])
 			assert.deepStrictEqual(renewed?.session, next)
+		})
+	)
+
+	test.effect(
+		'a push that fails repeats none that Apple already took',
+		Effect.fnUntraced(function* () {
+			const sent = yield* Ref.make(Array.empty<string>())
+			const store = yield* devicesWith(
+				Layer.mock(Apns, {
+					enabled: true,
+					sendToDevice: Effect.fnUntraced(function* (...sending: Parameters<typeof Apns.Service.sendToDevice>) {
+						if (Array.contains(yield* Ref.getAndUpdate(sent, Array.append(Option.getOrThrow(sending[4]))), 'first')) {
+							return yield* ApnsError.make({message: 'APNs did not answer.'})
+						}
+						return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
+					})
+				}),
+				[]
+			)
+			yield* store.register(phone())
+			const notices = Array.map(['first', 'second'], id =>
+				Notice.make(Struct.assign(FAILING, {id: NoticeId.make(id), lasting: true}))
+			)
+			for (const _ of Array.range(1, 2)) {
+				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
+			}
+			assert.deepStrictEqual(yield* Ref.get(sent), ['first', 'second', 'second'])
+			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
 		})
 	)
 

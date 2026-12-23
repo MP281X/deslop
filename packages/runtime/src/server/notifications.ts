@@ -292,7 +292,10 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 					) {
 						const plan = Registered.plan(device, notices, yield* DateTime.now, settings)
 						const receipts = MutableRef.make(Record.fromIterableBy(plan.kept, Struct.get('id')))
-						const dirty = MutableRef.make(plan.kept.length !== device.receipts.length)
+						const record = Effect.suspend(() =>
+							save(Registered.make(Struct.assign(device, {receipts: Record.values(MutableRef.get(receipts))})))
+						)
+						if (plan.kept.length !== device.receipts.length) yield* record
 						const target = {bundle: bundleIds(settings.app).release, token: device.token}
 						for (const step of plan.steps) {
 							const answer = yield* Step.match(step, {
@@ -315,14 +318,12 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 									)
 							})
 							if (ApnsAnswer.isAnyOf(['DeadToken'])(answer)) return yield* Effect.asVoid(forget(device))
-							// A refused or oversized push would only be refused again: it counts as sent, so it is not repeated every round.
+							// A refused or oversized push would only be refused again: it counts as sent, so it is not repeated every round. Each is recorded before the next goes out, so one that fails repeats none before it.
 							if (ApnsAnswer.isAnyOf(['Accepted', 'Refused', 'TooLarge'])(answer)) {
 								MutableRef.update(receipts, Record.set(step.receipt.id, step.receipt))
-								MutableRef.set(dirty, true)
+								yield* record
 							}
 						}
-						if (!MutableRef.get(dirty)) return
-						yield* save(Registered.make(Struct.assign(device, {receipts: Record.values(MutableRef.get(receipts))})))
 					},
 					Effect.catch(() => Effect.logWarning('Notification delivery failed for a device'))
 				),
