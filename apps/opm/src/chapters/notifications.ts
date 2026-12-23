@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
@@ -8,9 +8,6 @@ import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notif
 
 import {readable} from './catalogue.ts'
 import {Chapter, ChapterIdentity, SERIES_NAMES, chapterTitle} from './contract.ts'
-
-// How long a release stays news: what Apple has not taken by then is not told any more.
-const NEWS = Duration.days(30)
 
 // A release as the app names it, `Manga · Chapter 245`, then its own name and its pages, `The Lantern Bridge · 21 pages`. A name too long for Apple's limit is left out.
 export function chapterNotice(chapter: Chapter) {
@@ -34,8 +31,7 @@ export function chapterNotice(chapter: Chapter) {
 
 const newChapters = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
-	const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(NEWS)
-	const rows = yield* sql`SELECT * FROM chapters WHERE announcedAt > ${since} ORDER BY number, series`
+	const rows = yield* sql`SELECT * FROM chapters WHERE announcedAt IS NOT NULL ORDER BY number, series`
 	return Array.map(yield* readable(Chapter.select)(rows), chapterNotice)
 })
 

@@ -20,9 +20,9 @@ export function startersOf(devices: readonly Registered[]): readonly Starter[] {
 	return Array.flatMap(devices, device => Option.toArray(Option.map(device.starts, bundle => ({bundle, device}))))
 }
 
-// Whether a phone is still registered as it was, rather than signed in again since.
-export function isSame(one: Registered, other: Registered) {
-	return Equal.equals(one.token, other.token) && Equal.equals(one.session, other.session)
+// Whether an app's phone is still in with the same session, whatever its token turned into meanwhile, rather than signed in again.
+export function isSameSession(one: Registered, other: Registered) {
+	return Equal.equals(one.starts, other.starts) && Equal.equals(one.session, other.session)
 }
 
 export type Span = {end: DateTime.Utc; start: DateTime.Utc}

@@ -547,6 +547,30 @@ it.layer(
 	)
 
 	test.effect(
+		'a phone whose token turns while Gateway answers that its session ended is signed out all the same',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* telling
+			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(
+				folder,
+				standIn.layer,
+				gated,
+				Effect.gen(function* () {
+					yield* (yield* Rounds).tick
+					assert.deepStrictEqual(yield* (yield* Activities).list, [])
+				}),
+				(devices, store) =>
+					store
+						.register(starter('xyz.mp281x.trips', 'c'))
+						.pipe(Effect.ignore({log: 'Warn', message: 'The phone did not register'}), Effect.andThen(nobody(devices)))
+			)
+			assert.deepStrictEqual(MutableRef.get(standIn.told), [])
+			assert.deepStrictEqual([MutableRef.get(standIn.started), MutableRef.get(standIn.ends)], [['BA 553'], 0])
+		})
+	)
+
+	test.effect(
 		'a phone that signs in again while Gateway answers about its old session keeps its Live Activity',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
