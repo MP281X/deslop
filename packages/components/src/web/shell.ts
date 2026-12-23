@@ -17,7 +17,7 @@ import {Avatar} from './status.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn} from '#src/shared/model.ts'
-import {LOADING, PaneRead, READY, paneProblem} from '#src/shared/panes.ts'
+import {LOADING, PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // What a failed refresh's warning opens.
@@ -48,10 +48,13 @@ export type PaneOptions<M> = {
 }
 
 // Where Back leads while an item is chosen: the actual parent route. Plain and modified clicks follow the same address.
-export type BackOptions = {readonly href: string; readonly label: string; readonly press: Press}
-
-// The bar's Back, whose plain click goes through `press` where the app has a step of its own back to the address.
-export type BarBackOptions = Omit<BackOptions, 'press'> & {readonly press?: Press | undefined}
+export type BackOptions = {
+	// Folded, one press leads to the address even from deeper than its child, where `press` would take a step at a time.
+	readonly follows?: boolean | undefined
+	readonly href: string
+	readonly label: string
+	readonly press: Press
+}
 
 // The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
 export type AccountOptions = {
@@ -59,6 +62,11 @@ export type AccountOptions = {
 	readonly pending: boolean
 	readonly press: Press
 	readonly signIn: Press
+}
+
+// An attribute that is there or not.
+function present(options: {readonly on: boolean}) {
+	return options.on ? '' : undefined
 }
 
 // The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts and Sign out last. Signed out, it offers Sign in with GitHub.
@@ -137,7 +145,7 @@ function appBar<M>(
 	options: {
 		readonly account: AccountOptions
 		readonly app: string
-		readonly back: Option.Option<BarBackOptions>
+		readonly back: Option.Option<BackOptions>
 		readonly controls: readonly View.Input<M>[]
 		readonly filters: View.Input<M>
 		readonly name: string
@@ -166,13 +174,19 @@ function appBar<M>(
 				// Folded, the way from an open item to what it was opened from.
 				Option.getOrUndefined(
 					Option.map(options.back, back =>
-						(Predicate.isUndefined(back.press)
-							? h.a.attr('href', back.href)
-							: back.press(RowLink(h, Option.some(back.href)), ROW_OPEN)
-						)
-							.key('back')
-							.class('ui-icon-button ui-back')
-							.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label})
+						back
+							.press(
+								RowLink(h, Option.some(back.href))
+									.key('back')
+									.class('ui-icon-button ui-back')
+									.attrs({
+										'aria-label': `Back to ${back.label}`,
+										'data-back': '',
+										'data-follows': present({on: back.follows === true}),
+										title: back.label
+									}),
+								ROW_OPEN
+							)
 							.children(Icon(h, 'chevron.left'))
 					)
 				),
@@ -265,7 +279,7 @@ function detailColumn<M>(
 	h: Html.H<M>,
 	pane: PaneOptions<M>,
 	place: {
-		readonly back: Option.Option<BarBackOptions>
+		readonly back: Option.Option<BackOptions>
 		readonly detailKey: Option.Option<string>
 		readonly retry: Press
 		readonly waits: boolean
@@ -276,11 +290,6 @@ function detailColumn<M>(
 		name: 'detail',
 		retry: place.retry
 	})
-}
-
-// An attribute that is there or not.
-function present(options: {readonly on: boolean}) {
-	return options.on ? '' : undefined
 }
 
 // An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
@@ -296,7 +305,7 @@ export function Shell<M>(
 		// The app's name in the catalog, such as `deploy`.
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
-		readonly back: Option.Option<BarBackOptions>
+		readonly back: Option.Option<BackOptions>
 		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone. Set it while the list's first read loads too, when the page will open beside it: the split stands from the first frame, at the window's own width, with bones in the detail, so nothing snaps narrower when the answer lands.
 		readonly beside?: boolean | undefined
 		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
@@ -321,9 +330,11 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
-	// Both columns out of reach for one reason, such as offline before anything was read, say it once, over the whole width.
+	// Both columns out of reach for one reason, such as offline before anything was read, or the only one, say it once, over the whole width.
 	const problem = paneProblem(options.list.read)
-	const failed = Option.isSome(problem) && Equal.equals(problem, paneProblem(options.detail?.read ?? READY))
+	const failed =
+		Option.isSome(problem) &&
+		(Predicate.isUndefined(options.detail) || Equal.equals(problem, paneProblem(options.detail.read)))
 	const beside = options.beside === true && !failed
 	const back = failed ? Option.none() : options.back
 	const shownDetail =
@@ -359,7 +370,8 @@ export function Shell<M>(
 				],
 				filters: options.list.filters,
 				name: options.name,
-				notice: Option.fromUndefinedOr(options.notice),
+				// The page already says it in full.
+				notice: failed ? Option.none() : Option.fromUndefinedOr(options.notice),
 				search: Option.fromUndefinedOr(options.search)
 			}),
 			// The page before the list that stands at its end, so Tab and a screen reader go as the eye does.

@@ -102,7 +102,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				},
 				listAtEnd: true,
 				name: 'Gateway',
-				notice: PaneRead.is('Ready')(read) ? Option.getOrUndefined(screen.home.stale) : undefined,
+				notice: Option.getOrUndefined(screen.home.stale),
 				retry: screen.retry
 			}),
 			replaceDialog(h, screen),

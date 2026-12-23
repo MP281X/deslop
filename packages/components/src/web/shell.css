@@ -473,6 +473,7 @@
 /* The keyboard map, from ? or the account menu. */
 .ui-shortcuts {
 	width: min(480px, 100dvw - 32px);
+	outline: none;
 }
 
 .ui-shortcuts dl {

@@ -9,6 +9,7 @@ import type {Html} from 'effect/ui/html'
 import {Button} from './controls.ts'
 import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
+import {UNDO_KEYS} from './menu.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
@@ -111,7 +112,7 @@ export function UndoToast<M>(h: Html.H<M>, offer: UndoOptions) {
 	return Toast(h, {
 		action: offer
 			.undo(Button(h, {variant: 'ghost'}), 'click')
-			.attr('aria-keyshortcuts', 'Meta+Z Control+Z')
+			.attr('aria-keyshortcuts', UNDO_KEYS)
 			.onMount(UndoKey({}))
 			.children('Undo'),
 		text: offer.text

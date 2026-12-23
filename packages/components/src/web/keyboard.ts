@@ -20,7 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
 import {appHref} from './links.ts'
-import {DELETE_KEY, DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
+import {DELETE_KEY, DESTRUCTIVE, PRESSES, UNDO_KEYS, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -34,6 +34,7 @@ const LIST = '[data-pane="list"]'
 const FIELD = '[data-command] input'
 // The line the ? sheet follows with the keys a row has of its own.
 const OPEN_LABEL = 'Open the row'
+const UNDO_LABEL = 'Undo the last delete'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, then the other apps.
@@ -246,7 +247,8 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
 	{keys: ['↵'], label: OPEN_LABEL},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['⌘', 'Z'], label: 'Undo the last delete'},
+	// Listed where something can be deleted.
+	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -293,6 +295,11 @@ function matching(all: readonly Entry[], text: string, options: {readonly rowsFi
 			)
 		}),
 		Array.getSomes,
+		// Letters strewn through a long name are a last resort, never noise beside a name that holds the query.
+		found => {
+			const whole = Array.filter(found, match => match.key[1] < 3)
+			return Array.isReadonlyArrayEmpty(whole) ? found : whole
+		},
 		Array.sortWith(Struct.get('key'), Order.Tuple([Order.Number, Order.Number, Order.Number])),
 		Array.take(SHOWN),
 		Array.map(Struct.get('entry'))
@@ -425,6 +432,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		sheetList.replaceChildren(
 			...pipe(
 				SHORTCUTS,
+				Array.filter(
+					shortcut =>
+						shortcut.label !== UNDO_LABEL ||
+						Option.isSome(first(document, `${DESTRUCTIVE}, [aria-keyshortcuts="${UNDO_KEYS}"]`))
+				),
 				Array.flatMap(shortcut => (shortcut.label === OPEN_LABEL ? [shortcut, ...rowKeys] : [shortcut])),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')

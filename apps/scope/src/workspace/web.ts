@@ -26,10 +26,11 @@ export function ScopeWebApp(elements: WebVocabulary) {
 						app: 'scope',
 						back: Option.liftPredicate(
 							{
+								// Folded, a route's page is its app's with another row marked, so one press leaves both.
+								follows: levelOf(screen.route.search) > 1,
 								href: ScopeRoute.print(ScopeRoute.Home({search: canvasSearch(screen.route.search.range)})),
 								label: 'Apps',
-								// A route's page is its app's with another row marked, so one press leaves both.
-								press: levelOf(screen.route.search) < 2 ? screen.selection.back : undefined
+								press: screen.selection.back
 							},
 							() => screen.opened
 						),
