@@ -16,6 +16,7 @@
 }
 
 .ui-line > div {
+	grid-area: 1 / 1;
 	min-width: 0;
 }
 
@@ -24,9 +25,28 @@
 	padding-bottom: calc(100cqh - 32px * 10);
 }
 
-.ui-line-trip[data-shown] {
+.ui-line-trip:is([data-shown], [data-today]) {
 	/* What came before shows above it. */
 	scroll-margin-top: 16px;
+}
+
+/* The way back to today stands over the foot of the line, under the thumb, and only while today is out of sight. */
+.ui-line > .ui-line-today {
+	position: sticky;
+	bottom: calc(32px + env(safe-area-inset-bottom));
+	z-index: 1;
+	grid-area: 1 / 1;
+	place-self: end center;
+	background: var(--raised);
+}
+
+.ui-line > .ui-line-today:not([data-away]) {
+	display: none;
+}
+
+/* Undo stands at the same foot. */
+:root:has(.ui-toast) .ui-line > .ui-line-today {
+	bottom: calc(48px + var(--row) + env(safe-area-inset-bottom));
 }
 
 .ui-line-rail[data-node='end'] {
@@ -470,7 +490,7 @@
 		--when: 88px;
 		--rail: 48px;
 	}
-	.ui-line-trip[data-shown] {
+	.ui-line-trip:is([data-shown], [data-today]) {
 		scroll-margin-top: 176px;
 	}
 	.ui-line-stop > :is(time, b),

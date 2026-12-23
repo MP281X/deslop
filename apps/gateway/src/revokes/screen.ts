@@ -1,8 +1,9 @@
-import {Array, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {deletionsOf, offeredUndo, rowsRead, shownRows, undoExpired} from '@deslop/components/undo'
+import {countOf} from '@deslop/components/format'
+import {deletionsOf, offeredUndo, rowsRead, shownRows, undoLeft} from '@deslop/components/undo'
 import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {RevokeFailure, readValue} from '#reads'
@@ -101,8 +102,10 @@ export function settled(before: Model, model: Model) {
 export function replaced(model: Model, provider: AiProvider) {
 	return pipe(
 		offeredUndo(model.deletions),
-		Option.filter(item => Revocable.isAnyOf(['Key'])(item.row) && item.row.key.provider === provider),
-		Option.match({onNone: () => model.deletions, onSome: item => undoExpired(model.deletions, item.attempt)})
+		Option.flatMap(offer =>
+			Array.findFirst(offer.items, item => Revocable.isAnyOf(['Key'])(item.row) && item.row.key.provider === provider)
+		),
+		Option.match({onNone: () => model.deletions, onSome: item => undoLeft(model.deletions, item.attempt)})
 	)
 }
 
@@ -111,16 +114,28 @@ export function withoutFailed(deletions: Model['deletions'], attempt: number) {
 	return {
 		...deletions,
 		items: Array.filter(deletions.items, item => item.attempt !== attempt),
-		offered: Option.filter(deletions.offered, offered => offered !== attempt)
+		offered: Array.filter(deletions.offered, offered => offered !== attempt)
 	}
 }
 
-// What Undo stands beside: `Signed out Safari on Mac`, `Revoked Anthropic key`.
-export function revokedText(row: Revocable) {
-	return Revocable.match(row, {
-		Key: found => `Revoked ${PROVIDERS[found.key.provider].name} key`,
-		Session: found => `Signed out ${found.session.title}`
-	})
+// What Undo stands beside: `Signed out Safari on Mac`, `Revoked Anthropic key`, or of several how many, as `Revoked 2 keys, signed out 1 browser`.
+export function revokedText(rows: Array.NonEmptyReadonlyArray<Revocable>) {
+	if (rows.length === 1) {
+		return Revocable.match(Array.headNonEmpty(rows), {
+			Key: found => `Revoked ${PROVIDERS[found.key.provider].name} key`,
+			Session: found => `Signed out ${found.session.title}`
+		})
+	}
+	const keys = Array.countBy(rows, Revocable.isAnyOf(['Key']))
+	const browsers = rows.length - keys
+	return pipe(
+		Array.getSomes([
+			Option.liftPredicate(`revoked ${countOf(keys, 'key', 'keys')}`, () => keys > 0),
+			Option.liftPredicate(`signed out ${countOf(browsers, 'browser', 'browsers')}`, () => browsers > 0)
+		]),
+		Array.join(', '),
+		String.capitalize
+	)
 }
 
 // Refused, unsent or never answered: whatever the reason, nobody should take it for gone.

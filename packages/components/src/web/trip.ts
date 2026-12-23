@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Effect, Function, Option, Predicate, Schema, String, Struct} from 'effect'
+import {Array, Effect, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -8,8 +8,9 @@ import type {Html} from 'effect/ui/html'
 
 import {Told} from './answer.ts'
 import type {ToldOptions} from './answer.ts'
-import {IconButton} from './controls.ts'
+import {Button, IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
+import {scrollerOf, watch} from './layout.ts'
 import {RowLink} from './menu.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
@@ -68,6 +69,56 @@ const OpensAtShown = Mount.make('OpenTripLine', {}, (line: HTMLElement) =>
 	)
 )
 
+// How much of today's trip must show to count as in sight: a row's height.
+const IN_SIGHT = 40
+
+// Shows its button only while today's trip is out of sight. A press brings the trip back to the top, and focus with it.
+const LeadsToToday = Mount.makeStream('TripLineToday', {args: {}}, (node: unknown) =>
+	watch<never>(() => {
+		if (!(node instanceof HTMLElement) || Predicate.isNull(node.parentElement)) {
+			throw new TypeError('The way to today needs its line')
+		}
+		const button = node
+		const line = node.parentElement
+		function today() {
+			return Option.fromNullishOr(line.querySelector<HTMLElement>('[data-today]'))
+		}
+		const sight = new IntersectionObserver(
+			entries => {
+				button.toggleAttribute(
+					'data-away',
+					!pipe(entries, Array.takeRight(1), Array.some(Struct.get('isIntersecting')))
+				)
+			},
+			{root: scrollerOf(line), rootMargin: `-${IN_SIGHT}px 0px`}
+		)
+		// Another trip becomes today's as time passes or trips come and go.
+		function follow() {
+			sight.disconnect()
+			button.removeAttribute('data-away')
+			Option.map(today(), trip => sight.observe(trip))
+		}
+		function press() {
+			Option.map(today(), trip => {
+				trip.scrollIntoView({
+					behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+					block: 'start'
+				})
+				trip.querySelector<HTMLElement>('a[href], button:enabled')?.focus({preventScroll: true})
+			})
+		}
+		const moved = new MutationObserver(follow)
+		moved.observe(line, {attributeFilter: ['data-today'], subtree: true})
+		button.addEventListener('click', press)
+		follow()
+		return () => {
+			sight.disconnect()
+			moved.disconnect()
+			button.removeEventListener('click', press)
+		}
+	})
+)
+
 // Every trip on one vertical line, and the tickets of the one on show beside it where both fit. The tickets come first for the keyboard, ahead of every later trip.
 export function Line<M>(h: Html.H<M>, options: {readonly tickets: View.Input<M>; readonly trips: View.Input<M>}) {
 	return h.div
@@ -75,14 +126,22 @@ export function Line<M>(h: Html.H<M>, options: {readonly tickets: View.Input<M>;
 		.onMount(OpensAtShown({}))
 		.children(
 			h.aside.class('ui-tickets').attr('aria-label', 'Tickets').children(options.tickets),
-			h.div.children(options.trips)
+			h.div.children(options.trips),
+			Button(h).class('ui-line-today').onMount(LeadsToToday({})).children('Today')
 		)
 }
 
 // One trip of the line: a row, and its stops and rides while it stands open.
 export function LineTrip<M>(
 	h: Html.H<M>,
-	options: {readonly key: string; readonly leads: boolean; readonly past: boolean; readonly shown: boolean}
+	options: {
+		readonly key: string
+		readonly leads: boolean
+		readonly past: boolean
+		readonly shown: boolean
+		// Where today falls on the line.
+		readonly today: boolean
+	}
 ) {
 	return h.section
 		.key(options.key)
@@ -90,7 +149,8 @@ export function LineTrip<M>(
 		.attrs({
 			'data-leads': options.leads ? '' : undefined,
 			'data-past': options.past ? '' : undefined,
-			'data-shown': options.shown ? '' : undefined
+			'data-shown': options.shown ? '' : undefined,
+			'data-today': options.today ? '' : undefined
 		})
 }
 

@@ -13,7 +13,8 @@ import {
 	openSettled,
 	undoAnswered,
 	undoDelete,
-	undoExpired
+	undoExpired,
+	undoRow
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
 import {headLine} from '@deslop/components/verdict'
@@ -125,7 +126,14 @@ function toldDelete(
 	return $.set(showing($.model, {...$.model, deletions: answered.deletions, ...written($.model, problem)}))
 }
 
-// Asks the server for the note an Undo brought back.
+// The note whose page Undo opens again: the first one closed among those on offer, else the one open now.
+function reopened(model: Model) {
+	return Option.exists(offeredUndo(model.deletions), offer => Array.some(offer.items, Struct.get('open')))
+		? model.closed
+		: articleOf(model.route)
+}
+
+// Asks the server for a note an Undo brought back.
 function restore(undone: {readonly attempt: number; readonly row: NoteItem}) {
 	return Command.map(Delete.make({id: undone.row.id, undo: true}), failure =>
 		Message.Restored({attempt: undone.attempt, failure})
@@ -294,14 +302,18 @@ const Screen = Component.define({
 			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
 				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
 			),
-			// The note deleted last, while it can still be brought back.
+			// The notes just deleted, while they can still be brought back.
 			undo: Option.map(
 				offeredUndo(model.deletions),
-				item =>
+				offer =>
 					({
-						attempt: item.attempt,
-						text: undoText(item, {problem: model.problem, title: libraryRow(item.row, p.props.now).title}),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
+						attempt: offer.attempt,
+						text: undoText(offer.items, {
+							problem: model.problem,
+							title: note => libraryRow(note, p.props.now).title,
+							words: ['note', 'notes']
+						}),
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
 					}) satisfies UndoOptions
 			),
 			// A picture of the open note tapped, which the viewer shows over everything.
@@ -472,7 +484,8 @@ const Screen = Component.define({
 							onSome: instead => {
 								const moved = showInstead(
 									$,
-									{...next, closed: articleOf($.model.route)},
+									// Undo opens the first page a run of deletes closed.
+									{...next, closed: reopened($.model)},
 									Option.map(instead, Struct.get('id'))
 								)
 								// Whatever stands in its place now, also when its tag left with it and the list widened, waits to settle.
@@ -584,18 +597,16 @@ const Screen = Component.define({
 		SearchText: ($, input) => searchFor($, input.text),
 		Settled: ($, input) =>
 			pipe(
-				$.model.deletions.offered,
-				Option.flatMap(offered => undoDelete($.model.deletions, offered)),
+				input.saved,
 				Option.filter(
-					undone =>
-						Action.isAnyOf(['Capture'])(input.action) &&
-						Option.contains($.model.capturing, input.action.id) &&
-						Option.contains(input.saved, undone.row.id)
+					() => Action.isAnyOf(['Capture'])(input.action) && Option.contains($.model.capturing, input.action.id)
 				),
+				Option.flatMap(saved => undoRow($.model.deletions, saved)),
 				Option.match({
 					onNone: () => settled($, input),
 					// A link saved again after its note was deleted brings it back: the save waited for the delete, so the server has done it. Only a delete never confirmed may still run, so that one is undone too.
-					onSome: undone => {
+					onSome: again => {
+						const undone = Array.headNonEmpty(again.undone)
 						const answered = Array.some(
 							$.model.deletions.items,
 							item => item.attempt === undone.attempt && item.stage === 'deleted'
@@ -605,12 +616,12 @@ const Screen = Component.define({
 							capturing: Option.none<NoteId>(),
 							closed: Option.none<NoteId>(),
 							deletions: answered
-								? undoAnswered(undone.deletions, {
+								? undoAnswered(again.deletions, {
 										attempt: undone.attempt,
 										failure: Option.none(),
 										listed: valueOf($.model.notes)
 									}).deletions
-								: undone.deletions,
+								: again.deletions,
 							duplicate: input.saved
 						}
 						const opened = openArticle($.set(showing($.model, next)), undone.row.id)
@@ -633,7 +644,7 @@ const Screen = Component.define({
 					return Option.match(undone.opens, {
 						onNone: () => $.set(showing($.model, next)),
 						onSome: row => showInstead($, next, Option.some(row.id))
-					}).run(restore(undone))
+					}).run(...Array.map(undone.undone, restore))
 				}
 			}),
 		UndoExpired: ($, input) =>

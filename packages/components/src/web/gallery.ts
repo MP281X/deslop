@@ -296,7 +296,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					})
 				],
 				trips: [
-					LineTrip(h, {key: 'next', leads: true, past: false, shown: true}).children(
+					LineTrip(h, {key: 'next', leads: true, past: false, shown: true, today: true}).children(
 						LineLead(h, {href: Option.none(), label: 'Leaves in', tone: Option.none(), value: '24 min'}),
 						LineStop(h, {
 							name: 'Zürich HB',
@@ -317,7 +317,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 						}),
 						LineChange(h, {text: '4 min to change', tone: Option.some('warning')})
 					),
-					LineTrip(h, {key: 'later', leads: false, past: false, shown: false}).children(
+					LineTrip(h, {key: 'later', leads: false, past: false, shown: false, today: false}).children(
 						LineRow(h, {
 							alert: Option.none(),
 							date: '24 Dec',

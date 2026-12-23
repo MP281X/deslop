@@ -107,7 +107,7 @@ it.layer(fixture)(test =>
 			yield* pageWhere(String.includes('- Align to a grid'))
 			yield* read(SECOND)
 			yield* (yield* Notes).remove(FIRST)
-			yield* TestClock.adjust('29 seconds')
+			yield* TestClock.adjust('299 seconds')
 			yield* (yield* Notes).restore(FIRST)
 			const page = yield* pageWhere(String.includes(SECOND))
 			assert.include(page, FIRST)

@@ -217,7 +217,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       failed: nil, from: "Departure", id: "", label: "", number: "FR 0000", opens: nil, past: false,
       post: .init(label: "Platform", seenAt: nil, tone: nil, value: "0"), reading: false, seat: "00", symbol: "tram.fill", to: "Arrival")
     return Stop(
-      alert: nil, date: "", id: "", label: "", past: false, symbol: "", time: "", title: "",
+      alert: nil, date: "", id: "", label: "", past: false, symbol: "", time: "", title: "", today: false,
       trip: .init(at: "", lead: .init(label: "Leaves in", tone: nil, value: "00 min"), rides: [ride]))
   }()
 }
@@ -237,6 +237,8 @@ private struct LinePage: View {
   let settle: (TripsPage.Share, Bool) -> Void
   let reload: () async -> Void
   @State private var place: ScrollPosition
+  // Whether today is out of sight on the line.
+  @State private var away = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(
@@ -298,7 +300,26 @@ private struct LinePage: View {
         // Only as far as it needs: a ride in view moves nothing.
         if let trip { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(FirstRide(trip: trip)) } }
       }
+      .overlay(alignment: .bottom) { today(reader) }
     }
+  }
+
+  // The way back to today, under the thumb and only while today is out of sight. Undo stands at the same foot, so it stands over that.
+  @ViewBuilder
+  private func today(_ reader: ScrollViewProxy) -> some View {
+    ZStack {
+      if away, let stop = page.line.first(where: \.today) {
+        Button("Today") {
+          withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) { reader.scrollTo(stop.id, anchor: .top) }
+        }
+        .buttonStyle(.glass)
+        .controlSize(.large)
+        .padding(.bottom, page.undo == nil ? 12 : 72)
+        .transition(.opacity)
+      }
+    }
+    .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: away)
+    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: page.undo == nil)
   }
 
   private var stops: some View {
@@ -310,6 +331,11 @@ private struct LinePage: View {
         ).equatable()
       }
       .id(stop.id)
+      .onGeometryChange(for: Bool.self) { trip in
+        // In sight once a row's height of it shows.
+        guard stop.today, let seen = trip.bounds(of: .scrollView(axis: .vertical)) else { return false }
+        return min(seen.maxY, trip.size.height) - max(seen.minY, 0) < min(40, trip.size.height)
+      } action: { if stop.today { away = $0 } }
     }
   }
 

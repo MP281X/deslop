@@ -1,6 +1,20 @@
 import SwiftUI
 import UIKit
 
+// Where the reader last was on a page of two lists, such as a page's own and the one beside it. A fold can move a row from one to the other, which then opens at it.
+@MainActor
+final class SharedPlace {
+  fileprivate var row: RowPlaces.Row?
+  fileprivate var fraction: CGFloat = 0
+  // The list it was read in, or that opened at it since.
+  fileprivate weak var owner: ReadingPosition?
+}
+
+extension EnvironmentValues {
+  // The page's own; none in a list that stands alone.
+  @Entry var sharedPlace: SharedPlace? = nil
+}
+
 // A list's reading place across a fold: a rebuilt List can restore the same row even when the new width changes every preceding row's height.
 @MainActor
 final class ReadingPosition {
@@ -9,6 +23,9 @@ final class ReadingPosition {
 
   // Where a list that knows its rows has each one, so a place holds its row when a fold gives a grid more columns or shows other sections.
   var rows: RowPlaces?
+
+  // What the page's lists tell each other.
+  var shared: SharedPlace?
 
   private weak var list: UICollectionView?
   private var top: Place?
@@ -22,6 +39,8 @@ final class ReadingPosition {
   func start(animated: Bool) {
     top = nil
     read = nil
+    met = true
+    if shared?.owner === self { shared?.row = nil }
     forgotten += 1
     queued += 1
     // Once the rows it shows now are laid out.
@@ -57,6 +76,33 @@ final class ReadingPosition {
     top = read ?? list.flatMap(place(of:))
     waitingTries = 0
     folded = CACurrentMediaTime()
+  }
+
+  // Whether this list's first rows were already looked through for the page's place.
+  private var met = false
+
+  // The first rows of a list a fold brings: it opens at the place read in the other one.
+  func meet() {
+    if met { return }
+    met = true
+    follow()
+  }
+
+  // Goes to the place last read in the page's other list, if its row stands here now.
+  func follow() {
+    guard let shared, shared.owner !== self, let row = shared.row, let index = rows?.index(of: row) else { return }
+    shared.owner = self
+    top = (index, shared.fraction, row)
+    waitingTries = 0
+    if list != nil { restore() }
+  }
+
+  // Tells the page's other list where this one is read; at its very top that is its first row.
+  private func share() {
+    guard let shared else { return }
+    shared.owner = self
+    shared.row = read == nil ? rows?.row(at: IndexPath(item: 0, section: 0)) : read?.row
+    shared.fraction = read?.fraction ?? 0
   }
 
   // When the display last took another shape.
@@ -112,6 +158,7 @@ final class ReadingPosition {
         self.gliding = false
         self.top = nil
         self.read = self.place(of: list)
+        self.share()
       }
     }
     // Rows arriving grow the list: a place waiting for them lands then.

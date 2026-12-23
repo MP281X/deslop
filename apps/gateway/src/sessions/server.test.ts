@@ -240,7 +240,7 @@ it.layer(layer)(test =>
 			assert.isFalse(yield* live)
 			yield* Effect.flip(sessions.restore(second))
 			assert.isFalse(yield* live)
-			yield* TestClock.adjust('29 seconds')
+			yield* TestClock.adjust('299 seconds')
 			yield* sessions.restore(first)
 			// An Undo whose answer was lost is asked for again.
 			yield* sessions.restore(first)
@@ -250,7 +250,7 @@ it.layer(layer)(test =>
 			yield* sessions.revoke(second)
 			yield* Effect.flip(sessions.restore(first))
 			assert.isFalse(yield* live)
-			yield* TestClock.adjust('30 seconds')
+			yield* TestClock.adjust('5 minutes')
 			yield* Effect.flip(sessions.restore(second))
 			assert.isFalse(yield* live)
 		})

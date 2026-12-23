@@ -298,7 +298,7 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* upload(fresh(2)), {id: fresh(1), inserted: false})
 			yield* notes.remove(FIRST)
 			yield* notes.remove(fresh(1))
-			yield* TestClock.adjust('30 seconds')
+			yield* TestClock.adjust('5 minutes')
 			const sql = yield* SqliteClient.SqliteClient
 			yield* pipe(
 				sql.reactive(['notes'], sql`SELECT id FROM notes`),
@@ -491,7 +491,7 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false, false])
 			yield* TestClock.adjust('20 seconds')
 			assert.isFalse(yield* notes.remove(FIRST))
-			yield* TestClock.adjust('9 seconds')
+			yield* TestClock.adjust('279 seconds')
 			assert.isTrue(yield* notes.restore(FIRST))
 			assert.deepStrictEqual(yield* seen(), shown)
 			yield* TestClock.adjust('5 minutes')
@@ -522,7 +522,7 @@ it.layer(notesLayer)(test =>
 				Deferred.doneUnsafe(gone, Effect.void)
 			})
 			yield* Effect.addFinalizer(() => Effect.sync(stop))
-			yield* TestClock.adjust('29 seconds')
+			yield* TestClock.adjust('299 seconds')
 			assert.deepStrictEqual(yield* files(), [1, 1])
 			assert.isFalse(yield* Deferred.isDone(gone))
 			yield* TestClock.adjust('1 second')

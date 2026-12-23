@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {lineOf, tripOf} from './screen.ts'
 
@@ -239,6 +239,23 @@ it('keeps every trip on one line in the order it is travelled, the next one lead
 		[false, false, true]
 	])
 	assert.deepStrictEqual(open({target: second().id}), open({}))
+})
+
+function todayIn(flights: readonly Flight[], now: DateTime.Utc) {
+	return pipe(
+		lineOf(itinerary(flights, now), {now, opened: []}),
+		Array.filter(Struct.get('today')),
+		Array.map(Struct.get('id'))
+	)
+}
+
+it('finds today at its own trip, the next before one travelled, else where the next one stands', () => {
+	const gone = train('5', {arrives: at('11:00', 20), departs: at('09:00', 20), number: '9701'})
+	const morning = train('6', {arrives: at('08:00'), departs: at('06:00'), number: '9702'})
+	assert.deepStrictEqual(todayIn([gone, morning, first(), LATER], at('12:00')), [first().id])
+	assert.deepStrictEqual(todayIn([gone, morning, LATER], at('12:00')), [morning.id])
+	assert.deepStrictEqual(todayIn([gone, LATER], at('12:00')), [LATER.id])
+	assert.deepStrictEqual(todayIn([gone], at('12:00')), [gone.id])
 })
 
 it('never leads with a flight last heard of in the air long ago', () => {

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Struct, pipe} from 'effect'
 
 import {
 	NO_DELETIONS,
@@ -14,8 +14,9 @@ import {
 	shownRows,
 	undoAnswered,
 	undoDelete,
-	undoEnds,
-	undoExpired
+	undoExpired,
+	undoLeft,
+	undoRow
 } from './undo.ts'
 import type {Deletions} from './undo.ts'
 
@@ -41,7 +42,14 @@ function deleted(
 
 // Undo as pressed on the offer shown.
 function undoOffered(state: Deletions<Row>) {
-	return Option.flatMap(state.offered, attempt => undoDelete(state, attempt))
+	return Option.flatMap(offeredUndo(state), offer => undoDelete(state, offer.attempt))
+}
+
+function offeredIds(state: Deletions<Row>) {
+	return Option.match(offeredUndo(state), {
+		onNone: Array.empty<string>,
+		onSome: offer => Array.map(offer.items, item => item.row.id)
+	})
 }
 
 it('opens the next item, then the previous, then none', () => {
@@ -60,11 +68,9 @@ it('hides a row at the tap, moves only when it was open, and ignores Delete unti
 	assert.deepStrictEqual(deleteRow(open.deletions, again), Option.none())
 	const last = Option.getOrThrow(deleteRow(openSettled(open.deletions), again))
 	assert.deepStrictEqual(last.opens, Option.some(Option.some({id: 'a'})))
-	// The one Undo takes back the latest.
-	assert.deepStrictEqual(
-		Option.map(offeredUndo(last.deletions), item => item.row.id),
-		Option.some('c')
-	)
+	// The one Undo takes back both, and opens the first of them.
+	assert.deepStrictEqual(offeredIds(last.deletions), ['b', 'c'])
+	assert.deepStrictEqual(Option.getOrThrow(undoOffered(last.deletions)).opens, Option.some({id: 'b'}))
 })
 
 it('puts an undone row back in its place and opens it, before the server or the list has it', () => {
@@ -99,7 +105,7 @@ it('puts an undone row back in its place and opens it, before the server or the 
 	})
 	assert.isTrue(failed.failed)
 	assert.deepStrictEqual(ids(shownRows(failed.deletions, without)), ['a', 'c'])
-	assert.deepStrictEqual(failed.deletions.offered, Option.some(left.attempt))
+	assert.deepStrictEqual(failed.deletions.offered, [left.attempt])
 	assert.deepStrictEqual(ids(shownRows(rowsRead(failed.deletions, LISTED), LISTED)), ['a', 'b', 'c'])
 })
 
@@ -162,7 +168,7 @@ it('keeps a deleted row away past its offer until a list was read since, such as
 	// The same list handed over again, as when the connection drops, is no news.
 	const same = rowsRead(answered, LISTED, Function.constFalse)
 	const over = undoExpired(same, left.attempt)
-	assert.deepStrictEqual([ids(shownRows(over, LISTED)), undoEnds(over)], [['a', 'c'], Option.none()])
+	assert.deepStrictEqual([ids(shownRows(over, LISTED)), over.offered], [['a', 'c'], []])
 	assert.deepStrictEqual(ids(shownRows(rowsRead(over, LISTED), LISTED)), ['a', 'b', 'c'])
 })
 
@@ -205,7 +211,7 @@ it('brings a row back when its delete changed nothing, and keeps Undo when it ma
 	assert.deepStrictEqual(ids(shownRows(undoExpired(unsure.deletions, left.attempt), LISTED)), ['a', 'b', 'c'])
 })
 
-it('leaves an unsure delete to the list once a later one takes its offer, and offers no Undo the server refused', () => {
+it('brings back an unsure delete with a later one, and offers no Undo the server refused', () => {
 	const unsure = deleteAnswered(deleted(none, 'c', {}).deletions, {attempt: 1, failure: Option.some('unsure')})
 	const second = deleted(unsure.deletions, 'b', {listed: shownRows(unsure.deletions, LISTED)}).deletions
 	const undone = Option.getOrThrow(undoOffered(second)).deletions
@@ -220,7 +226,7 @@ it('leaves an unsure delete to the list once a later one takes its offer, and of
 	)
 })
 
-it('ignores Undo pressed on an offer a later delete replaced', () => {
+it('ignores Undo pressed on an offer a later delete joined', () => {
 	const first = deleted(none, 'a', {})
 	const second = deleted(first.deletions, 'b', {listed: shownRows(first.deletions, LISTED)})
 	assert.deepStrictEqual(undoDelete(second.deletions, first.attempt), Option.none())
@@ -239,24 +245,66 @@ it('expires only the delete whose offer ran out', () => {
 	const left = deleted(none, 'b', {})
 
 	const second = deleted(left.deletions, 'c', {listed: shownRows(left.deletions, LISTED)})
-	assert.deepStrictEqual(undoExpired(second.deletions, left.attempt).offered, Option.some(second.attempt))
-	assert.deepStrictEqual(undoExpired(second.deletions, second.attempt).offered, Option.none())
+	assert.deepStrictEqual(undoExpired(second.deletions, left.attempt).offered, [second.attempt])
+	assert.deepStrictEqual(undoExpired(second.deletions, second.attempt).offered, [])
 })
 
-it('ends every hidden row, also one whose offer a later delete took and the list never let go', () => {
+it('brings back all that was deleted while Undo stood, each in its place, whichever went first', () => {
+	for (const order of [
+		['a', 'b', 'c'],
+		['c', 'b', 'a'],
+		['b', 'a', 'd'],
+		['b', 'c', 'a']
+	]) {
+		const all = [...LISTED, {id: 'd'}]
+		const gone = Array.reduce(order, none, (state, id) => {
+			const left = deleted(state, id, {listed: shownRows(state, all)})
+			return deleteAnswered(left.deletions, {attempt: left.attempt, failure: Option.none()}).deletions
+		})
+		const left = HashSet.fromIterable(order)
+		const kept = Array.filter(all, row => !HashSet.has(left, row.id))
+		const read = rowsRead(gone, kept)
+		assert.deepStrictEqual([ids(shownRows(read, kept)), offeredIds(read)], [ids(kept), order])
+		const undone = Option.getOrThrow(undoOffered(read))
+		assert.deepStrictEqual(
+			Array.map(undone.undone, item => item.row.id),
+			order
+		)
+		assert.deepStrictEqual(ids(shownRows(undone.deletions, kept)), ['a', 'b', 'c', 'd'])
+		// The server brings them back one by one, and nothing moves meanwhile.
+		const some = Array.filter(all, row => row.id === order[0] || !HashSet.has(left, row.id))
+		assert.deepStrictEqual(ids(shownRows(rowsRead(undone.deletions, some), some)), ['a', 'b', 'c', 'd'])
+	}
+})
+
+it('offers again each Undo that failed, with what was deleted since', () => {
 	const first = deleted(none, 'a', {})
-	const answered = deleteAnswered(first.deletions, {attempt: first.attempt, failure: Option.none()}).deletions
-	const second = deleted(answered, 'b', {listed: shownRows(answered, LISTED)}).deletions
-	assert.deepStrictEqual(undoEnds(second), Option.some(2))
-	const undone = undoAnswered(Option.getOrThrow(undoOffered(second)).deletions, {
-		attempt: 2,
-		failure: Option.none(),
-		listed: LISTED
-	}).deletions
-	const read = rowsRead(undone, LISTED)
-	assert.deepStrictEqual([ids(shownRows(read, LISTED)), undoEnds(read)], [['b', 'c'], Option.some(1)])
-	const ended = undoExpired(read, 1)
-	assert.deepStrictEqual([ids(shownRows(ended, LISTED)), undoEnds(ended)], [['a', 'b', 'c'], Option.none()])
+	const second = deleted(first.deletions, 'b', {listed: shownRows(first.deletions, LISTED)})
+	const undone = Option.getOrThrow(undoOffered(second.deletions)).deletions
+	const later = deleted(undone, 'c', {}).deletions
+	const failed = Array.reduce<number, Deletions<Row>>(
+		[second.attempt, first.attempt],
+		later,
+		(state, attempt) => undoAnswered(state, {attempt, failure: Option.some('unsent'), listed: []}).deletions
+	)
+	assert.deepStrictEqual(
+		[offeredIds(failed), failed.offered],
+		[
+			['a', 'b', 'c'],
+			[1, 2, 3]
+		]
+	)
+	assert.deepStrictEqual(undoExpired(failed, 3).offered, [])
+})
+
+it('brings back one row alone, or takes it off the offer, and leaves the others on it', () => {
+	const first = deleted(none, 'a', {open: 'a'})
+	const both = deleted(openSettled(first.deletions), 'b', {listed: shownRows(first.deletions, LISTED)}).deletions
+	const back = Option.getOrThrow(undoRow(both, 'b'))
+	assert.deepStrictEqual([ids(shownRows(back.deletions, LISTED)), back.opens], [['b', 'c'], Option.none()])
+	assert.deepStrictEqual(offeredIds(back.deletions), ['a'])
+	assert.deepStrictEqual(undoRow(both, 'c'), Option.none())
+	assert.deepStrictEqual(offeredIds(undoLeft(both, 2)), ['a'])
 })
 
 it('puts an undone row back by the order of the list, not of the screen', () => {

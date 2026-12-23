@@ -1,26 +1,12 @@
 import './system.css'
 
-import {
-	Array,
-	Function,
-	Match,
-	MutableRef,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Queue,
-	Record,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, Match, Number, Option, Order, Predicate, Queue, Record, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Hover} from './hover.ts'
+import {Hover, barKeys, chartSlider, isHeld, stopsText} from './hover.ts'
 import type {HoverOptions} from './hover.ts'
 import {watch} from './layout.ts'
 
@@ -36,24 +22,6 @@ const STEPS = [1, 2, 2.5, 5, 10]
 // A chosen slot, and whether the keyboard chose it.
 export type BarsTap = {readonly index: number; readonly keyed: boolean}
 
-function before(bars: readonly number[], from: number) {
-	return Array.findLast(bars, bar => bar < from)
-}
-
-function after(bars: readonly number[], from: number) {
-	return Array.findFirst(bars, bar => bar > from)
-}
-
-// Where each key goes from a slot among those with a bar; none stays.
-const KEY_STEPS: Readonly<Record<string, (bars: readonly number[], from: number) => Option.Option<number>>> = {
-	ArrowDown: before,
-	ArrowLeft: before,
-	ArrowRight: after,
-	ArrowUp: after,
-	End: bars => Array.last(bars),
-	Home: bars => Array.head(bars)
-}
-
 // The slot the chart's range lands on.
 export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown) =>
 	watch<BarsTap>(out => {
@@ -61,11 +29,7 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 		const plot = node
 		// The range inside the plot moves by pointer or keys; the last press says which, and whether it moved the range.
 		const press = {keyed: false, moved: false}
-		// The bar the keys last went to, ahead of the page, which may still be reading it.
-		const aim = MutableRef.make(Option.none<number>())
-		function leave() {
-			MutableRef.set(aim, Option.none())
-		}
+		const keys = barKeys(plot)
 		function offer(event: Event) {
 			if (event.target instanceof HTMLInputElement) {
 				Option.map(Number.parse(event.target.value), index => {
@@ -73,60 +37,43 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 				})
 			}
 		}
-		// A held chart keeps its slider, so focus stays on it, but no key or tap moves it.
-		function held() {
-			return Predicate.isNotNull(plot.closest('[data-held]'))
-		}
 		function down(event: Event) {
-			if (held()) {
+			if (isHeld(plot)) {
 				if (event instanceof KeyboardEvent && event.key !== 'Tab') event.preventDefault()
 				return
 			}
 			press.keyed = event.type === 'keydown'
 			press.moved = false
 			if (!(event instanceof KeyboardEvent && event.target instanceof HTMLInputElement)) {
-				leave()
+				keys.leave()
 				return
 			}
-			// With a modifier it is the browser's, such as its Back.
-			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-			// The keys go from bar to bar, past slots with nothing in them, which the page would answer by staying where it is.
-			const to = Record.get(KEY_STEPS, event.key)
-			if (Option.isNone(to)) return
-			event.preventDefault()
 			const range = event.target
-			const from = Option.getOrElse(MutableRef.get(aim), () => range.valueAsNumber)
-			const bars = pipe(plot.dataset['bars'] ?? '', String.split(' '), Array.map(Number.parse), Array.getSomes)
-			pipe(
-				to,
-				Option.flatMap(step => step(bars, from)),
-				Option.map(index => {
-					MutableRef.set(aim, Option.some(index))
-					range.stepUp(index - range.valueAsNumber)
-					range.dispatchEvent(new Event('input', {bubbles: true}))
-				})
-			)
+			Option.map(keys.press(event, range), index => {
+				range.stepUp(index - range.valueAsNumber)
+				range.dispatchEvent(new Event('input', {bubbles: true}))
+			})
 		}
 		function change(event: Event) {
-			if (held()) return
+			if (isHeld(plot)) return
 			press.moved = true
 			offer(event)
 		}
 		// A tap on the moment already chosen leaves the range where it is, so only its click can name it again.
 		function click(event: Event) {
-			if (!press.moved && !held()) offer(event)
+			if (!press.moved && !isHeld(plot)) offer(event)
 		}
 		plot.addEventListener('pointerdown', down)
 		plot.addEventListener('keydown', down)
 		plot.addEventListener('input', change)
 		plot.addEventListener('click', click)
-		plot.addEventListener('focusout', leave)
+		plot.addEventListener('focusout', keys.leave)
 		return () => {
 			plot.removeEventListener('pointerdown', down)
 			plot.removeEventListener('keydown', down)
 			plot.removeEventListener('input', change)
 			plot.removeEventListener('click', click)
-			plot.removeEventListener('focusout', leave)
+			plot.removeEventListener('focusout', keys.leave)
 		}
 	})
 )
@@ -137,10 +84,10 @@ export type BarsOptions = {
 	readonly grid?: (value: number) => string
 	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
 	readonly held?: boolean
-	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, also while a slider lies over the bars.
+	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, or where the arrow keys take it.
 	readonly hover?: HoverOptions | undefined
 	readonly label: string
-	// The moment the chart shows: its slot and what it reads there. Given, the chart is one slider the arrow keys move; none leaves it a picture.
+	// The moment the chart shows: its slot and what it reads there. Given, the page says where the arrow keys take the chart's slider; none leaves that to what `hover` reads, or without it the chart a picture.
 	readonly moment?: {readonly index: number; readonly text: string}
 	// The slot a tap chose, marked behind its bar.
 	readonly picked?: number | undefined
@@ -150,31 +97,6 @@ export type BarsOptions = {
 	readonly up: readonly MirrorBar[]
 	// The chart's tap, from a component's part.
 	readonly watch?: View.Part<string, [mount: Mount.Issued<BarsTap, never, unknown, BarsTap>]>
-}
-
-function chartSlider<M>(
-	h: Html.H<M>,
-	options: {readonly held?: boolean; readonly label: string; readonly slots: number},
-	moment: NonNullable<BarsOptions['moment']>
-) {
-	const held = options.held === true
-	return (
-		h.input
-			.key('scrub')
-			.class('ui-bars-scrub')
-			.attrs({
-				'aria-disabled': held ? 'true' : undefined,
-				'aria-label': options.label,
-				'aria-valuetext': held ? `${moment.text}, updating` : moment.text,
-				max: String.String(Number.decrement(options.slots)),
-				min: '0',
-				step: '1',
-				type: 'range'
-			})
-			// Its thumb is a slot wide, so a press lands on the slot under it.
-			.style({'--slots': String.String(options.slots)})
-			.value(String.String(moment.index))
-	)
 }
 
 function half<M>(h: Html.H<M>, bars: readonly PlotPoint[], slots: number, options: {readonly up: boolean}) {
@@ -314,24 +236,25 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 			half(h, down, options.slots, {up: false})
 		)
 	const held = options.held === true
+	const stops = pipe(
+		[...options.up, ...options.down],
+		Array.filter(bar => bar.value > 0),
+		Array.map(Struct.get('x')),
+		Array.sort(Order.Number),
+		Array.dedupe
+	)
+	const walks =
+		Predicate.isUndefined(options.moment) &&
+		Predicate.isNotUndefined(options.hover) &&
+		Array.isReadonlyArrayNonEmpty(stops)
+	const label = held ? `${options.label}, updating` : options.label
 	const plot = h.div
 		.class('ui-bars-plot')
 		.attrs({
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
-				onNone: () => ({'aria-label': held ? `${options.label}, updating` : options.label, role: 'img'}),
-				onSome: moment => ({
-					'data-bars': pipe(
-						[...options.up, ...options.down],
-						Array.filter(bar => bar.value > 0),
-						Array.map(Struct.get('x')),
-						Array.sort(Order.Number),
-						Array.dedupe,
-						Array.map(String.String),
-						Array.join(' ')
-					),
-					'data-index': String.String(moment.index)
-				})
+				onNone: () => (walks ? {} : ({'aria-label': label, role: 'img'} as const)),
+				onSome: moment => ({'data-bars': stopsText(stops), 'data-index': String.String(moment.index)})
 			})
 		})
 		.children(
@@ -343,7 +266,13 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
 			upperHalf,
 			lowerHalf,
-			Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, band: true, slots: options.slots}),
+			Predicate.isNotUndefined(options.hover) &&
+				Hover(h, {
+					...options.hover,
+					band: true,
+					slots: options.slots,
+					walk: walks ? {held, label: options.label, stops} : undefined
+				}),
 			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
 			Predicate.isNotUndefined(options.moment) && chartSlider(h, options, options.moment)
 		)
@@ -557,6 +486,13 @@ export function Plot<M>(
 ) {
 	const top = Number.max(options.top, 1e-9)
 	const lines = [0, top / 2, top]
+	// The arrow keys go along the line to read, past what was not read.
+	const stops = pipe(
+		Array.last(options.series),
+		Option.map(series => Array.getSomes(Array.map(series.points, (point, index) => Option.as(point, index)))),
+		Option.getOrElse(Array.empty<number>)
+	)
+	const walks = Predicate.isNotUndefined(options.hover) && Array.isReadonlyArrayNonEmpty(stops)
 	return h.div
 		.class('ui-bars ui-plot')
 		.attrs({
@@ -566,7 +502,7 @@ export function Plot<M>(
 		.children(
 			h.div
 				.class('ui-bars-plot')
-				.attrs({'aria-label': options.label, role: 'img'})
+				.attrs(walks ? {} : {'aria-label': options.label, role: 'img'})
 				.children(
 					h.div.class('ui-bars-half').children(
 						h.div
@@ -592,7 +528,12 @@ export function Plot<M>(
 								)
 						})
 					),
-					Predicate.isNotUndefined(options.hover) && Hover(h, {...options.hover, slots: options.slots})
+					Predicate.isNotUndefined(options.hover) &&
+						Hover(h, {
+							...options.hover,
+							slots: options.slots,
+							walk: walks ? {held: false, label: options.label, stops} : undefined
+						})
 				),
 			slotTicks(h, options.ticks, options.slots)
 		)

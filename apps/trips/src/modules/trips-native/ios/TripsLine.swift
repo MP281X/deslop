@@ -94,6 +94,8 @@ struct Stop: Decodable, Equatable, Identifiable {
   var symbol: String
   var time: String
   var title: String
+  // Where today falls on the line.
+  var today: Bool
   var trip: Trip?
 
   var item: SidebarItem {

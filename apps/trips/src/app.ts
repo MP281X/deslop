@@ -274,14 +274,18 @@ const Screen = definition.make({
 			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
 			// The ticket opened over the line.
 			ticket,
-			// The train deleted last, while it can still be brought back.
+			// The trains just deleted, while they can still be brought back.
 			undo: Option.map(
 				offeredUndo(model.deletions),
-				item =>
+				offer =>
 					({
-						attempt: item.attempt,
-						text: undoText(item, {problem: Option.map(model.failure, Struct.get('text')), title: titleOf(item.row)}),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
+						attempt: offer.attempt,
+						text: undoText(offer.items, {
+							problem: Option.map(model.failure, Struct.get('text')),
+							title: titleOf,
+							words: ['ride', 'rides']
+						}),
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
 					}) satisfies UndoOptions
 			),
 			writes: model.writes

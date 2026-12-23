@@ -11,6 +11,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -22,7 +23,6 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {
 	NO_DELETIONS,
 	OPEN_SETTLES,
-	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
 	isDeleting,
@@ -30,12 +30,12 @@ import {
 	openSettled,
 	undoAnswered,
 	undoDelete,
-	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {undoEnding} from '@deslop/runtime/client/deletes'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {SessionId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -193,11 +193,11 @@ const Screen = Component.define({
 			signInError: isHome(model.route) ? model.route.search.error : Option.none<string>(),
 			undo: Option.map(
 				offeredUndo(model.deletions),
-				item =>
+				offer =>
 					({
-						attempt: item.attempt,
-						text: revokedText(item.row),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
+						attempt: offer.attempt,
+						text: revokedText(Array.map(offer.items, Struct.get('row'))),
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
 					}) satisfies UndoOptions
 			),
 			usage,
@@ -207,11 +207,7 @@ const Screen = Component.define({
 	subscriptions: $ => {
 		const home = isHome($.model.route)
 		return [
-			...Array.map(Option.toArray(undoEnds($.model.deletions)), ends =>
-				Subscription.make('undo', ends, attempt =>
-					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
-				)
-			),
+			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
 			...Array.map(Option.toArray($.model.deletions.settling), moved =>
 				Subscription.make('settled', moved, () =>
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.OpenSettled()), OPEN_SETTLES))
@@ -386,7 +382,7 @@ const Screen = Component.define({
 			pipe(
 				undoDelete($.model.deletions, message.attempt),
 				Option.map(undone =>
-					$.evolve({deletions: undone.deletions}).run(send({attempt: undone.attempt, row: undone.row, undo: true}))
+					$.evolve({deletions: undone.deletions}).run(...Array.map(undone.undone, item => send({...item, undo: true})))
 				),
 				Option.getOrElse(() => $.model)
 			),

@@ -358,7 +358,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		function shapeOf() {
 			return `${scrollsAsOne()} ${Option.match(listOf(), {onNone: Function.constant(0), onSome: list => list.clientWidth})}`
 		}
-		const place = {inList: 0, inPage: 0, list: false, one: scrollsAsOne(), shape: shapeOf()}
+		// `reached` is how far down the open page a change of shape could take it, which may be short of the place itself.
+		const place = {inList: 0, inPage: 0, list: false, one: scrollsAsOne(), reached: -1, shape: shapeOf()}
 		// The row at the top of the list, and where it stands; none at the list's start.
 		const row = MutableRef.make(Option.none<{readonly key: string; readonly standing: Standing}>())
 		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
@@ -408,6 +409,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				place.list = true
 				place.inList = event.target.scrollTop
 			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
+				if (event.target.scrollTop === place.reached) return
+				place.reached = -1
 				place.list = false
 				place.inPage = event.target.scrollTop
 				return
@@ -449,7 +452,9 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			if (Option.exists(listOf(), list => list.checkVisibility())) holdRow()
 			// An item opened starts at its top, however far down the list it was.
 			if (before && !shell.hasAttribute('data-open')) {
-				shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')?.scrollTo({top: place.inPage})
+				const page = shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')
+				page?.scrollTo({top: place.inPage})
+				place.reached = page?.scrollTop ?? -1
 			}
 		}
 		const resized = new ResizeObserver(settle)

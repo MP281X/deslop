@@ -1,4 +1,17 @@
-import {Array, Duration, Function, HashSet, Number, Option, Result, Schema, Struct, pipe} from 'effect'
+import {
+	Array,
+	Duration,
+	Function,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Result,
+	Schema,
+	Struct,
+	pipe
+} from 'effect'
 
 import type {Press} from './model.ts'
 
@@ -8,7 +21,7 @@ export const UNDO_SHOWN = Duration.seconds(8)
 // How long the item opened in a deleted one's place is on screen before Delete acts on it, however fast it loaded: a double press takes one item, never two.
 export const OPEN_SETTLES = Duration.millis(500)
 
-// The one Undo a screen offers, on both platforms: which delete it takes back, what that deleted, such as `Deleted “Milano to Udine”`, and the press that brings it back.
+// The one Undo a screen offers, on both platforms: the latest delete it takes back, what went while it stood, such as `Deleted “Milano to Udine”` or `Deleted 3 trips`, and the press that brings it all back.
 export type UndoOptions = {readonly attempt: number; readonly text: string; readonly undo: Press}
 
 export type DeletedRow = {readonly id: string}
@@ -23,8 +36,8 @@ export const DeleteFailure = Schema.Literals(['refused', 'unsent', 'unsure'])
 
 // One item on its way out, or back: hidden at the tap, and back in its place at Undo, whatever the list has heard by then.
 export type Deletion<Row extends DeletedRow> = {
-	// The row above it when it left, under which Undo puts it back until the list has it again; none at the top.
-	readonly after: Option.Option<string>
+	// The rows above it when it left, also those already deleted then: Undo puts it back under the nearest one there until the list has it again.
+	readonly above: readonly string[]
 	// Which delete this is, so a late reply to an earlier one answers nothing.
 	readonly attempt: number
 	// A list was read since the server answered, so once the offer runs out the list alone says what is left of it.
@@ -43,8 +56,8 @@ export type Deletion<Row extends DeletedRow> = {
 export type Deletions<Row extends DeletedRow> = {
 	readonly attempts: number
 	readonly items: readonly Deletion<Row>[]
-	// The delete the one Undo takes back: always the latest, until it is used, runs out or its delete fails.
-	readonly offered: Option.Option<number>
+	// The deletes the one Undo takes back, in turn: every one made while it stood, until it is used or runs out; one whose delete fails leaves it.
+	readonly offered: readonly number[]
 	// The item opened in a deleted one's place, until it is on screen: Delete is ignored on it, so a second tap never takes an item nobody saw.
 	readonly settling: Option.Option<string>
 }
@@ -55,7 +68,7 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 		attempts: Schema.Int,
 		items: Schema.Array(
 			Schema.Struct({
-				after: Schema.Option(Schema.String),
+				above: Schema.Array(Schema.String),
 				attempt: Schema.Int,
 				heard: Schema.Boolean,
 				missing: Schema.Boolean,
@@ -65,12 +78,12 @@ export function deletionsOf<Row extends Schema.Codec<DeletedRow, unknown>>(row: 
 				stage: Stage
 			})
 		),
-		offered: Schema.Option(Schema.Int),
+		offered: Schema.Array(Schema.Int),
 		settling: Schema.Option(Schema.String)
 	})
 }
 
-export const NO_DELETIONS: Deletions<never> = {attempts: 0, items: [], offered: Option.none(), settling: Option.none()}
+export const NO_DELETIONS: Deletions<never> = {attempts: 0, items: [], offered: [], settling: Option.none()}
 
 function isAway(item: Deletion<DeletedRow>) {
 	return item.stage === 'deleting' || item.stage === 'deleted' || item.stage === 'unsure'
@@ -91,12 +104,13 @@ export function openAfterDelete<Row extends DeletedRow>(rows: readonly Row[], id
 	)
 }
 
-// An undone row under the one it stood under, or first; the list's own once it has it.
+// An undone row under the nearest of those it stood under, or first; the list's own once it has it.
 function putBack<Row extends DeletedRow>(shown: readonly Row[], item: Deletion<Row>) {
 	if (Array.some(shown, row => row.id === item.row.id)) return shown
+	const above = HashSet.fromIterable(item.above)
 	const at = pipe(
-		item.after,
-		Option.flatMap(id => Array.findFirstIndex(shown, row => row.id === id)),
+		shown,
+		Array.findLastIndex(row => HashSet.has(above, row.id)),
 		Option.match({onNone: Function.constant(0), onSome: Number.increment})
 	)
 	return [...Array.take(shown, at), item.row, ...Array.drop(shown, at)]
@@ -109,7 +123,8 @@ export function shownRows<Row extends DeletedRow>(state: Deletions<Row>, listed:
 		isAway(item) ? Result.fail(item.row.id) : Result.succeed(item)
 	)
 	const ids = HashSet.fromIterable(away)
-	return Array.reduce<Deletion<Row>, readonly Row[]>(
+	// The last to go comes back first, so each finds the rows it left.
+	return Array.reduceRight<Deletion<Row>, readonly Row[]>(
 		back,
 		Array.filter(listed, row => !HashSet.has(ids, row.id)),
 		putBack
@@ -120,12 +135,24 @@ function find<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
 	return Array.findFirst(state.items, item => item.attempt === attempt)
 }
 
-function staged<Row extends DeletedRow>(state: Deletions<Row>, attempt: number, stage: Stage) {
-	return Array.map(state.items, item => (item.attempt === attempt ? {...item, stage} : item))
+function staged<Row extends DeletedRow>(state: Deletions<Row>, attempts: readonly number[], stage: Stage) {
+	const moved = HashSet.fromIterable(attempts)
+	return Array.map(state.items, item => (HashSet.has(moved, item.attempt) ? {...item, stage} : item))
 }
 
 function without<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
 	return Array.filter(state.items, item => item.attempt !== attempt)
+}
+
+// The deletes the one Undo takes back, in turn, and the latest of them, which names the offer; none while none is on offer.
+export function offeredUndo<Row extends DeletedRow>(state: Deletions<Row>) {
+	const offered = HashSet.fromIterable(state.offered)
+	return pipe(
+		state.items,
+		Array.filter(item => HashSet.has(offered, item.attempt)),
+		Option.liftPredicate(Array.isArrayNonEmpty),
+		Option.map(items => ({attempt: Array.lastNonEmpty(items).attempt, items}))
+	)
 }
 
 export type DeleteRowOptions<Row extends DeletedRow> = {
@@ -155,14 +182,12 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 			deletions: {
 				attempts: attempt,
 				items: [
-					// One unsure loses its offer to this one, so the list says what became of it.
-					...Array.filter(state.items, item => item.row.id !== input.id && item.stage !== 'unsure'),
+					...Array.filter(state.items, item => item.row.id !== input.id),
 					{
-						after: pipe(
-							input.listed ?? input.rows,
+						above: pipe(
+							Array.reduceRight<Deletion<Row>, readonly Row[]>(state.items, input.listed ?? input.rows, putBack),
 							Array.takeWhile(above => above.id !== input.id),
-							Array.last,
-							Option.map(Struct.get('id'))
+							Array.map(Struct.get('id'))
 						),
 						attempt,
 						heard: false,
@@ -173,27 +198,17 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 						stage: 'deleting'
 					}
 				],
-				offered: Option.some(attempt),
+				offered: pipe(
+					offeredUndo(state),
+					Option.match({onNone: Array.empty<Deletion<Row>>, onSome: Struct.get('items')}),
+					Array.filter(item => item.row.id !== input.id),
+					Array.map(Struct.get('attempt')),
+					Array.append(attempt)
+				),
 				settling: open ? Option.map(next, Struct.get('id')) : state.settling
 			} satisfies Deletions<Row>,
 			opens: Option.liftPredicate(next, () => open)
 		}))
-	)
-}
-
-// The delete the one Undo takes back.
-export function offeredUndo<Row extends DeletedRow>(state: Deletions<Row>) {
-	return Option.flatMap(state.offered, attempt => find(state, attempt))
-}
-
-// The delete whose time runs out next, `UNDO_SHOWN` after it is named here: the one on offer, else the latest still hidden, so a row the list has all along, such as one saved again, never stays hidden for good.
-export function undoEnds(state: Deletions<DeletedRow>) {
-	return Option.orElse(state.offered, () =>
-		pipe(
-			state.items,
-			Array.findLast(item => isAway(item) && !item.over),
-			Option.map(Struct.get('attempt'))
-		)
 	)
 }
 
@@ -202,22 +217,37 @@ export function isDeleting(state: Deletions<DeletedRow>) {
 	return Array.some(state.items, item => item.stage === 'restoring' || (item.stage === 'deleting' && !item.missing))
 }
 
-// Undo, at the tap, of the delete whose offer was pressed: none once another has taken its place, so a press never brings back what it did not name. The row is back at once, `opens` when it was the open one. The screen asks the server for it once its delete has ended, whatever that answers, since the server may run two requests in any order; from here the delete's own answer says nothing.
+// The rows back at once, `opens` the first of them that was open, which is where the person was. The screen asks the server for each once its delete has ended, whatever that answers, since the server may run two requests in any order; from here the delete's own answer says nothing.
+function bringBack<Row extends DeletedRow>(state: Deletions<Row>, items: Array.NonEmptyReadonlyArray<Deletion<Row>>) {
+	const attempts = Array.map(items, Struct.get('attempt'))
+	const open = Array.findFirst(items, Struct.get('open'))
+	return {
+		deletions: {
+			...state,
+			items: staged(state, attempts, 'restoring'),
+			offered: Array.difference(state.offered, attempts),
+			settling: Option.isSome(open) ? Option.none() : state.settling
+		} satisfies Deletions<Row>,
+		opens: Option.map(open, Struct.get('row')),
+		undone: Array.map(items, Struct.pick(['attempt', 'row']))
+	}
+}
+
+// Undo, at the tap, of all that the offer pressed names: none once a later delete joined it, so a press never brings back what it did not name.
 export function undoDelete<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
 	return pipe(
 		offeredUndo(state),
-		Option.filter(item => item.attempt === attempt),
-		Option.map(item => ({
-			attempt: item.attempt,
-			deletions: {
-				...state,
-				items: staged(state, item.attempt, 'restoring'),
-				offered: Option.none(),
-				settling: item.open ? Option.none() : state.settling
-			} satisfies Deletions<Row>,
-			opens: Option.liftPredicate(item.row, () => item.open),
-			row: item.row
-		}))
+		Option.filter(offer => offer.attempt === attempt),
+		Option.map(offer => bringBack(state, offer.items))
+	)
+}
+
+// Brings back one row on offer alone, such as a note whose link was saved again; the others stay on offer.
+export function undoRow<Row extends DeletedRow>(state: Deletions<Row>, id: string) {
+	return pipe(
+		offeredUndo(state),
+		Option.flatMap(offer => Array.findFirst(offer.items, item => item.row.id === id)),
+		Option.map(item => bringBack(state, [item]))
 	)
 }
 
@@ -234,14 +264,14 @@ export function deleteAnswered<Row extends DeletedRow>(
 			onSome: item => {
 				const failed = Option.isSome(reply.failure) && !item.missing
 				const keeps = failed
-					? Option.contains(reply.failure, 'unsure') && Option.contains(state.offered, reply.attempt)
+					? Option.contains(reply.failure, 'unsure') && Array.contains(state.offered, reply.attempt)
 					: !item.over || !item.missing
 				const stage = failed ? 'unsure' : 'deleted'
 				return {
 					deletions: {
 						...state,
-						items: keeps ? staged(state, reply.attempt, stage) : without(state, reply.attempt),
-						offered: Option.filter(state.offered, attempt => keeps || attempt !== reply.attempt)
+						items: keeps ? staged(state, [reply.attempt], stage) : without(state, reply.attempt),
+						offered: Array.filter(state.offered, attempt => keeps || attempt !== reply.attempt)
 					} satisfies Deletions<Row>,
 					failed
 				}
@@ -258,6 +288,7 @@ export function rowsRead<Row extends DeletedRow>(
 ): Deletions<Row> {
 	if (Array.isReadonlyArrayEmpty(state.items)) return state
 	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
+	const offered = HashSet.fromIterable(state.offered)
 	return {
 		...state,
 		items: pipe(
@@ -268,7 +299,7 @@ export function rowsRead<Row extends DeletedRow>(
 				const cameBack = HashSet.has(ids, item.row.id) && item.missing
 				if (item.stage === 'restoring' || item.stage === 'unsure') return !cameBack
 				if (item.over && item.stage === 'deleted') return false
-				return Option.contains(state.offered, item.attempt) || (HashSet.has(ids, item.row.id) && !item.missing)
+				return HashSet.has(offered, item.attempt) || (HashSet.has(ids, item.row.id) && !item.missing)
 			}),
 			Array.map(item =>
 				isNews(item.row)
@@ -279,7 +310,7 @@ export function rowsRead<Row extends DeletedRow>(
 	}
 }
 
-// The server answered an Undo, or never did. One that never reached it, or got no answer, takes the row away again and offers Undo once more, unless a later delete's is on offer; one refused leaves the row to the list. `listed` is the list as last read.
+// The server answered an Undo, or never did. One that never reached it, or got no answer, takes the row away again and offers Undo once more, with whatever else is on offer; one refused leaves the row to the list. `listed` is the list as last read.
 export function undoAnswered<Row extends DeletedRow>(
 	state: Deletions<Row>,
 	reply: {
@@ -296,34 +327,48 @@ export function undoAnswered<Row extends DeletedRow>(
 		deletions: Option.match(reply.failure, {
 			onNone: () => ({
 				...state,
-				items: listed ? without(state, reply.attempt) : staged(state, reply.attempt, 'restored')
+				items: listed ? without(state, reply.attempt) : staged(state, [reply.attempt], 'restored')
 			}),
 			onSome: failure =>
-				failure === 'refused' || Option.isSome(state.offered)
+				failure === 'refused'
 					? {...state, items: without(state, reply.attempt)}
-					: {...state, items: staged(state, reply.attempt, 'unsure'), offered: Option.some(reply.attempt)}
+					: {
+							...state,
+							items: staged(state, [reply.attempt], 'unsure'),
+							offered: Array.sort([...state.offered, reply.attempt], Order.Number)
+						}
 		}),
 		failed: Option.isSome(reply.failure)
 	}
 }
 
-// The offer ran out, `UNDO_SHOWN` after its delete; a later delete's stays. The list alone then says what is left of this delete and those before it, but for one still unanswered, and one that landed while no list came since, such as with the connection lost: that stays away until the next.
-export function undoExpired<Row extends DeletedRow>(state: Deletions<Row>, attempt: number): Deletions<Row> {
+// Takes these deletes off the offer. The list alone then says what is left of them, but for one still unanswered, and one that landed while no list came since, such as with the connection lost: that stays away until the next.
+function withoutOffer<Row extends DeletedRow>(state: Deletions<Row>, isOver: Predicate.Predicate<number>) {
 	return {
 		...state,
 		items: pipe(
 			state.items,
 			Array.filter(
 				item =>
-					item.attempt > attempt ||
+					!isOver(item.attempt) ||
 					!isAway(item) ||
 					(item.stage === 'deleting' && !item.missing) ||
 					(item.stage === 'deleted' && !item.missing && !item.heard)
 			),
-			Array.map(item => (item.attempt > attempt ? item : {...item, over: true}))
+			Array.map(item => (isOver(item.attempt) ? {...item, over: true} : item))
 		),
-		offered: Option.filter(state.offered, offered => offered !== attempt)
+		offered: Array.filter(state.offered, Predicate.not(isOver))
 	}
+}
+
+// The offer ran out, `UNDO_SHOWN` after its latest delete.
+export function undoExpired<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
+	return withoutOffer(state, offered => offered <= attempt)
+}
+
+// Undo no longer brings back this one, such as a key another was saved in place of; the others stay on offer.
+export function undoLeft<Row extends DeletedRow>(state: Deletions<Row>, attempt: number) {
+	return withoutOffer(state, offered => offered === attempt)
 }
 
 // The item opened in a deleted one's place is on screen, or could not be read, so Delete acts on it again; an item the person opens settles it too.

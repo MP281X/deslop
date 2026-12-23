@@ -1,9 +1,10 @@
-import {Cause, Effect, Function, Option, Predicate, Schema, Stream, flow, pipe} from 'effect'
+import {Array, Cause, Effect, Function, Option, Predicate, Schema, Stream, flow, pipe} from 'effect'
 
 import {Subscription} from 'effect/ui'
 
-import {DeleteFailure, UNDO_SHOWN, undoEnds} from '@deslop/components/undo'
-import type {DeletedRow, Deletions} from '@deslop/components/undo'
+import {countOf} from '@deslop/components/format'
+import {DeleteFailure, UNDO_SHOWN} from '@deslop/components/undo'
+import type {DeletedRow, Deletion, Deletions} from '@deslop/components/undo'
 
 import {WriteError} from './protocol.ts'
 
@@ -40,10 +41,10 @@ export function deleteOutcome(unsure: string) {
 	)
 }
 
-// Tells the screen when the Undo on offer runs out.
+// Tells the screen when the Undo on offer runs out, counted anew from each delete that joins it.
 export function undoEnding<M>(state: Deletions<DeletedRow>, expired: (attempt: number) => M) {
 	return Option.toArray(
-		Option.map(undoEnds(state), attempt =>
+		Option.map(Array.last(state.offered), attempt =>
 			Subscription.make('undo', attempt, offered =>
 				Stream.fromEffect(Effect.as(Effect.sleep(UNDO_SHOWN), expired(offered)))
 			)
@@ -51,14 +52,23 @@ export function undoEnding<M>(state: Deletions<DeletedRow>, expired: (attempt: n
 	)
 }
 
-// What an offered Undo says: what went, or, offered again after it failed, why.
-export function undoText(
-	item: {readonly stage: string},
-	options: {readonly problem: Option.Option<string>; readonly title: string}
+// What an offered Undo says: what went, by its name or, of several, by how many, or, offered again after it failed, why.
+export function undoText<Row extends DeletedRow>(
+	items: Array.NonEmptyReadonlyArray<Deletion<Row>>,
+	options: {
+		readonly problem: Option.Option<string>
+		readonly title: (row: Row) => string
+		// What they are called, one and several, such as note and notes.
+		readonly words: readonly [one: string, several: string]
+	}
 ) {
 	return pipe(
 		options.problem,
-		Option.filter(() => item.stage === 'unsure'),
-		Option.getOrElse(() => `Deleted “${options.title}”`)
+		Option.filter(() => Array.every(items, item => item.stage === 'unsure')),
+		Option.getOrElse(() =>
+			items.length === 1
+				? `Deleted “${options.title(Array.headNonEmpty(items).row)}”`
+				: `Deleted ${countOf(items.length, ...options.words)}`
+		)
 	)
 }

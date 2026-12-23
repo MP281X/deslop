@@ -2,8 +2,8 @@ import {DateTime, Duration, Effect, Option, Predicate, Schema, Stream, Tuple, pi
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-// When a row deleted now goes for good, as its `deleteAt` keeps it: the server keeps it 30 seconds, so Undo can bring it back. The screen offers Undo for less, which leaves a slow one time to arrive.
-export const undoUntil = Effect.map(DateTime.now, DateTime.addDuration('30 seconds'))
+// When a row deleted now goes for good, as its `deleteAt` keeps it: the server keeps it five minutes, so Undo can bring it back. The screen offers Undo for seconds after the latest of several deletes, which leaves room for a long run of them and for a slow Undo to arrive.
+export const undoUntil = Effect.map(DateTime.now, DateTime.addDuration('5 minutes'))
 
 // Deletes for good what nobody brought back. The table keeps each row's due time in a nullable `deleteAt`, so a restart picks up where the last run stopped. `purge` deletes one row still due at the instant it is given: it reads the row again in its own transaction, since an Undo may have landed meanwhile. One that fails is logged and tried again each minute, and never holds up the others.
 export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends string, E, R>(
