@@ -1,13 +1,13 @@
 {
-	"name": "@deslop/purcit-in-osteria",
+	"name": "@deslop/purcit-in-ostarie",
 	"version": "0.1.0",
 	"repository": {
 		"type": "git",
 		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/purcit-in-osteria"
+		"directory": "apps/purcit-in-ostarie"
 	},
 	"bin": {
-		"purcit-in-osteria": "dist/server.js"
+		"purcit-in-ostarie": "dist/server.js"
 	},
 	"files": [
 		"dist"

@@ -378,7 +378,7 @@ importers:
         specifier: latest
         version: 4.2.1
 
-  apps/purcit-in-osteria:
+  apps/purcit-in-ostarie:
     devDependencies:
       '@deslop/build':
         specifier: workspace:*
