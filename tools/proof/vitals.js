@@ -4,7 +4,7 @@
 //        node tools/proof/vitals.js --serve app
 // `--serve` starts the app's journey servers on its scratch data and keeps them up until interrupted, for walking it in a browser.
 // `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
-// Build first (`vp run build`, or `deslop-web` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
+// Build first (`vp run build`, or `deslop-server` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
 import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
 import {homedir, tmpdir} from 'node:os'

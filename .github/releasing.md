@@ -13,7 +13,7 @@ PR edits never start Verify. After changing the base branch, push a commit or re
 
 ## A new app
 
-1. Before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
+1. Only for an app with an iPhone part: before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
 2. First npm publish, from `apps/<name>`, packed as Release does:
 
 ```bash

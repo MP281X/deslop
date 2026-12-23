@@ -5,7 +5,7 @@ import {NodeRuntime, NodeServices} from '@effect/platform-node'
 import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {build} from 'vite-plus'
-import type {Plugin, UserConfig} from 'vite-plus'
+import type {Plugin} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
 
 import {offlineWorker} from '@deslop/runtime/web/offline'
@@ -70,22 +70,6 @@ class BuildError extends Schema.TaggedError<BuildError, {readonly brand: unique 
 	message: Schema.String
 }) {}
 
-function viteBuild(config: UserConfig) {
-	return Effect.tryPromise({
-		catch: cause => BuildError.make({cause, message: 'Vite build failed'}),
-		try: () =>
-			build({
-				...config,
-				build: {
-					...config.build,
-					// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
-					cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
-					outDir: 'dist/client'
-				}
-			})
-	})
-}
-
 const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const path = yield* Path.Path
 	const fs = yield* FileSystem.FileSystem
@@ -102,60 +86,51 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const fontLicense = yield* fs.readFile('../../packages/components/src/web/fonts/OFL.txt')
 	// Every web page draws Phosphor's icons, so each ships its licence.
 	const iconLicense = yield* fs.readFile('../../packages/components/node_modules/@phosphor-icons/core/LICENSE')
-	yield* viteBuild({
-		plugins: [
-			{
-				buildStart() {
-					this.emitFile({fileName: 'OFL.txt', source: fontLicense, type: 'asset'})
-					this.emitFile({fileName: 'apple-touch-icon.png', source: icon, type: 'asset'})
-					this.emitFile({fileName: 'phosphor-license.txt', source: iconLicense, type: 'asset'})
-				},
-				generateBundle: {
-					handler(_options, bundle) {
-						const index = bundle['index.html']
-						if (index?.type !== 'asset') return this.error('Missing index.html for the offline cache')
-						const files = pipe(
-							Record.keys<string, unknown>(bundle),
-							Array.filter(String.startsWith('assets/')),
-							Array.map(name => `/${name}`)
-						)
-						this.emitFile({
-							fileName: 'offline.js',
-							source: offlineWorker(`${Hash.array([index.source, ...files])}`, ['/index.html', ...files]),
-							type: 'asset'
-						})
+	yield* Effect.tryPromise({
+		catch: cause => BuildError.make({cause, message: 'Vite build failed'}),
+		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
+		try: () =>
+			build({
+				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
+				plugins: [
+					{
+						buildStart() {
+							this.emitFile({fileName: 'OFL.txt', source: fontLicense, type: 'asset'})
+							this.emitFile({fileName: 'apple-touch-icon.png', source: icon, type: 'asset'})
+							this.emitFile({fileName: 'phosphor-license.txt', source: iconLicense, type: 'asset'})
+						},
+						generateBundle: {
+							handler(_options, bundle) {
+								const index = bundle['index.html']
+								if (index?.type !== 'asset') return this.error('Missing index.html for the offline cache')
+								const files = pipe(
+									Record.keys<string, unknown>(bundle),
+									Array.filter(String.startsWith('assets/')),
+									Array.map(name => `/${name}`)
+								)
+								this.emitFile({
+									fileName: 'offline.js',
+									source: offlineWorker(`${Hash.array([index.source, ...files])}`, ['/index.html', ...files]),
+									type: 'asset'
+								})
+							},
+							order: 'post'
+						},
+						load: id => (id === indexPath ? html : undefined),
+						name: 'app-document',
+						resolveId: id => (id === indexPath ? id : undefined)
 					},
-					order: 'post'
-				},
-				load: id => (id === indexPath ? html : undefined),
-				name: 'app-document',
-				resolveId: id => (id === indexPath ? id : undefined)
-			},
-			...page.document.plugins
-		],
-		publicDir: 'src/web/public'
+					...page.document.plugins
+				],
+				publicDir: 'src/web/public'
+			})
 	})
-})
-
-// An MCP view draws in the web's styles: without a page to take them from, they are built alone.
-const buildViewStyles = viteBuild({
-	build: {rolldownOptions: {input: {index: '@deslop/components/web/system.css'}}},
-	publicDir: false
-})
-
-const hasMcpView = Effect.gen(function* () {
-	const path = yield* Path.Path
-	return Array.some(
-		yield* (yield* FileSystem.FileSystem).readDirectory('src', {recursive: true}),
-		file => path.basename(file) === 'mcp-app.ts'
-	)
 })
 
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
 	if (yield* fs.exists('src/web')) yield* buildClient(manifest.config)
-	else if (yield* hasMcpView) yield* buildViewStyles
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
