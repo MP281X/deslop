@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Option, Redacted, Ref, String} from 'effect'
+import {Effect, Option, Redacted, String} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {NotificationDevices, Registered} from '@deslop/runtime/server/notifications'
+import {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsToken, apnsAnswer} from '@deslop/runtime/shared/apns'
 
 import {startAnswers} from './start.ts'
@@ -25,44 +25,27 @@ function target(token: string) {
 	}
 }
 
+const DEAD = apnsAnswer({channel: Option.none(), reason: Option.some('Unregistered'), status: 410})
+
 it.effect(
-	'holds a refused start without removing its token, and forgets a dead start token',
+	'holds a refused start for a while, and a dead token until its phone registers again',
 	Effect.fnUntraced(function* () {
-		const forgotten = yield* Ref.make(Array.empty<Registered>())
-		const services = yield* Layer.build(
-			Layer.mock(NotificationDevices, {forget: removed => Ref.update(forgotten, Array.append(removed))})
-		)
-		const starts = yield* Effect.provideContext(startAnswers, services)
-		const refused = target('a')
-		assert.instanceOf(yield* Effect.flip(starts.settle(REFUSED, refused)), PushError)
-		assert.deepStrictEqual(yield* Ref.get(forgotten), [])
+		const starts = yield* startAnswers
+		const held = target('a')
+		assert.instanceOf(yield* Effect.flip(starts.settle(REFUSED, held)), PushError)
 		assert.isTrue(yield* starts.isHeld(target('a')))
 		assert.isFalse(yield* starts.isHeld(target('b')))
 		yield* TestClock.adjust('30 seconds')
-		assert.isTrue(yield* starts.isHeld(refused))
+		assert.isTrue(yield* starts.isHeld(held))
 		yield* TestClock.adjust('870 seconds')
-		assert.isFalse(yield* starts.isHeld(refused))
+		assert.isFalse(yield* starts.isHeld(held))
 
-		assert.instanceOf(
-			yield* Effect.flip(
-				starts.settle(apnsAnswer({channel: Option.none(), reason: Option.some('Unregistered'), status: 410}), refused)
-			),
-			PushError
-		)
-		assert.deepStrictEqual(yield* Ref.get(forgotten), [refused.device])
-	})
-)
-
-it.effect(
-	'clears the hold when the same start token registers again, but not for another token',
-	Effect.fnUntraced(function* () {
-		const starts = yield* Effect.provideContext(startAnswers, yield* Layer.build(Layer.mock(NotificationDevices, {})))
-		const refused = target('a')
-		assert.instanceOf(yield* Effect.flip(starts.settle(REFUSED, refused)), PushError)
+		assert.instanceOf(yield* Effect.flip(starts.settle(DEAD, held)), PushError)
+		yield* TestClock.adjust('1 day')
+		assert.isTrue(yield* starts.isHeld(held))
 		yield* starts.clearStartHold(target('b').device)
-		assert.isTrue(yield* starts.isHeld(refused))
-
+		assert.isTrue(yield* starts.isHeld(held))
 		yield* starts.clearStartHold(target('a').device)
-		assert.isFalse(yield* starts.isHeld(refused))
+		assert.isFalse(yield* starts.isHeld(held))
 	})
 )

@@ -397,6 +397,8 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 			Effect.gen(function* () {
 				if (!enabled) return HttpServerResponse.empty({status: 403})
 				const request = yield* HttpServerRequest.HttpServerRequest
+				// Read first, so a body that arrives late cannot put a session that ended meanwhile over a new one.
+				const input = yield* HttpServerRequest.schemaBodyJson(NotificationToken)
 				const account = yield* Effect.result((yield* Auth).recheck(request.headers))
 				if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
 				// A tailnet phone may still send a session that ended: it is let in without one, so none is kept.
@@ -412,7 +414,6 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 								)
 							)
 						)
-				const input = yield* HttpServerRequest.schemaBodyJson(NotificationToken)
 				const device = Registered.make({receipts: [], session, starts: input.starts, token: input.token})
 				if (Option.isNone(yield* devices.renew(device))) {
 					yield* devices.register(Registered.make(Struct.assign(device, {receipts: yield* options.told})))
