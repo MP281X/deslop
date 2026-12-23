@@ -163,21 +163,19 @@ export function RowUnder<M>(h: Html.H<M>) {
 	return h.div.class('ui-tr-under')
 }
 
-// The row's link to its item, inside the name cell; it covers the row, so the whole row opens the item while a cell's own action stays separate.
+// The row's link to its item, inside the name cell; it covers the row, so the whole row opens the item while a cell's own action stays separate. Given only an address, a click follows it, as a step the browser's Back returns from.
 export function RowTarget<M>(
 	h: Html.H<M>,
-	target: Target<M>,
+	target: Pick<Target<M>, 'href'> | Target<M>,
 	options: {readonly current?: boolean | undefined; readonly label?: string | undefined} = {}
 ) {
-	return target.open(
-		RowLink(h, Option.some(target.href))
-			.class('ui-tr-link')
-			.attrs({
-				'aria-current': options.current === true ? 'true' : undefined,
-				'aria-label': options.label,
-				'data-row-link': ''
-			})
-	)
+	const attrs = {
+		'aria-current': options.current === true ? ('true' as const) : undefined,
+		'aria-label': options.label,
+		'data-row-link': ''
+	}
+	if (!Predicate.hasProperty(target, 'open')) return h.a.class('ui-tr-link').attrs({...attrs, href: target.href})
+	return target.open(RowLink(h, Option.some(target.href)).class('ui-tr-link').attrs(attrs))
 }
 
 // The row's link to a page elsewhere, which the browser opens in a new tab.

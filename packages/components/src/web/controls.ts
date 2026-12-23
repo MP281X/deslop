@@ -91,7 +91,7 @@ export function Kbd<M>(h: Html.H<M>, key: string) {
 	return h.kbd.class('ui-kbd').attr('aria-hidden', 'true').children(keyLabel(key))
 }
 
-// The search over a list: the field the screen wires, under its glass, with the key that focuses it.
+// The search over a list: the field the screen wires, under its glass, with the key that focuses it and, once it holds a query, the ✕ that clears it, which a finger reaches too.
 export function Search<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly shortcut?: string} = {}) {
 	return h.label
 		.class('ui-search')
@@ -99,6 +99,7 @@ export function Search<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly
 		.children(
 			Icon(h, 'magnifyingglass', 14),
 			input,
+			IconButton(h, {label: 'Clear search', symbol: 'xmark'}).attrs({'data-search-clear': '', tabindex: '-1'}),
 			Predicate.isNotUndefined(options.shortcut) && Kbd(h, options.shortcut)
 		)
 }

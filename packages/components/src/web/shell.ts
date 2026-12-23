@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Function, Option, Predicate, Struct} from 'effect'
+import {Equal, Function, Option, Predicate, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -17,7 +17,7 @@ import {Avatar} from './status.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn} from '#src/shared/model.ts'
-import {LOADING, PaneRead, paneProblem} from '#src/shared/panes.ts'
+import {LOADING, PaneRead, READY, paneProblem} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // What a failed refresh's warning opens.
@@ -41,12 +41,17 @@ export type PaneOptions<M> = {
 	readonly read: PaneRead
 	// What the column is called, to a screen reader.
 	readonly title: string
+	// What a pointer finds under a right click and the keys, such as an open note's Delete, in the bar for a finger alone.
+	readonly touch?: View.Input<M> | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds. Drawn in the content's own place, so the controls keep focus when the read lands.
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
 
 // Where Back leads while an item is chosen: the actual parent route. Plain and modified clicks follow the same address.
 export type BackOptions = {readonly href: string; readonly label: string; readonly press: Press}
+
+// The bar's Back, whose plain click goes through `press` where the app has a step of its own back to the address.
+export type BarBackOptions = Omit<BackOptions, 'press'> & {readonly press?: Press | undefined}
 
 // The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
 export type AccountOptions = {
@@ -132,7 +137,7 @@ function appBar<M>(
 	options: {
 		readonly account: AccountOptions
 		readonly app: string
-		readonly back: Option.Option<BackOptions>
+		readonly back: Option.Option<BarBackOptions>
 		readonly controls: readonly View.Input<M>[]
 		readonly filters: View.Input<M>
 		readonly name: string
@@ -161,14 +166,13 @@ function appBar<M>(
 				// Folded, the way from an open item to what it was opened from.
 				Option.getOrUndefined(
 					Option.map(options.back, back =>
-						back
-							.press(
-								RowLink(h, Option.some(back.href))
-									.key('back')
-									.class('ui-icon-button ui-back')
-									.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
-								ROW_OPEN
-							)
+						(Predicate.isUndefined(back.press)
+							? h.a.attr('href', back.href)
+							: back.press(RowLink(h, Option.some(back.href)), ROW_OPEN)
+						)
+							.key('back')
+							.class('ui-icon-button ui-back')
+							.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label})
 							.children(Icon(h, 'chevron.left'))
 					)
 				),
@@ -261,7 +265,7 @@ function detailColumn<M>(
 	h: Html.H<M>,
 	pane: PaneOptions<M>,
 	place: {
-		readonly back: Option.Option<BackOptions>
+		readonly back: Option.Option<BarBackOptions>
 		readonly detailKey: Option.Option<string>
 		readonly retry: Press
 		readonly waits: boolean
@@ -292,7 +296,7 @@ export function Shell<M>(
 		// The app's name in the catalog, such as `deploy`.
 		readonly app: string
 		// Where Back leads while an item is chosen; none shows the list alone.
-		readonly back: Option.Option<BackOptions>
+		readonly back: Option.Option<BarBackOptions>
 		// A selected item's detail, or the first row's where a home starts on one, stands beside the list wherever the list has room. Folded, the list stands alone. Set it while the list's first read loads too, when the page will open beside it: the split stands from the first frame, at the window's own width, with bones in the detail, so nothing snaps narrower when the answer lands.
 		readonly beside?: boolean | undefined
 		// What an item shows beside the list; an app whose rows open elsewhere, such as a reader, has none, and the list takes the width.
@@ -317,31 +321,42 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
+	// Both columns out of reach for one reason, such as offline before anything was read, say it once, over the whole width.
+	const problem = paneProblem(options.list.read)
+	const failed = Option.isSome(problem) && Equal.equals(problem, paneProblem(options.detail?.read ?? READY))
+	const beside = options.beside === true && !failed
+	const back = failed ? Option.none() : options.back
 	const shownDetail =
 		Predicate.isNotUndefined(options.detail) &&
+		!failed &&
 		detailColumn(h, options.detail, {
-			back: options.back,
+			back,
 			detailKey,
 			retry: options.retry,
-			waits: options.beside === true && PaneRead.is('Loading')(options.list.read)
+			waits: beside && PaneRead.is('Loading')(options.list.read)
 		})
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-app': options.app,
-			'data-beside': present({on: options.beside === true}),
+			'data-beside': present({on: beside}),
 			'data-list-alone': present({on: options.listAlone === true}),
-			'data-list-end': present({on: options.listAtEnd === true}),
-			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			'data-list-end': present({on: options.listAtEnd === true && !failed}),
+			'data-open': Option.isSome(back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			hidden: present({on: options.hidden === true})
 		})
 		.children(
 			appBar(h, {
 				account: options.account,
 				app: options.app,
-				back: options.back,
-				controls: [options.detail?.controls, options.list.controls],
+				back,
+				controls: [
+					options.detail?.controls,
+					Predicate.isNotUndefined(options.detail?.touch) &&
+						h.div.key('touch').attr('data-touch', '').children(options.detail.touch),
+					options.list.controls
+				],
 				filters: options.list.filters,
 				name: options.name,
 				notice: Option.fromUndefinedOr(options.notice),

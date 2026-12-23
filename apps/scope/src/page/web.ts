@@ -182,7 +182,8 @@ function routeRow(h: WebHost, screen: ScopeScreen, row: RouteRow) {
 		Cell(h, ROUTE.name, {code: true, name: true}).children(
 			RowTarget(
 				h,
-				{href: screen.links.route(row), open: link => screen.openRoute(link, ROW_OPEN, row)},
+				// Each route is a step of its own, so the browser's Back returns to the one before.
+				{href: screen.links.route(row)},
 				{current: Option.exists(screen.page.route, shown => shown.id === row.id), label: row.label}
 			).children(Ends(h, row.name))
 		),

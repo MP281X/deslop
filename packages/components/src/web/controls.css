@@ -188,10 +188,10 @@
 	color: var(--faint);
 }
 
-/* The browser's clear button keeps its shape but not its blue: no control takes a hue of its own. */
-.ui-search > input::-webkit-search-cancel-button {
-	cursor: pointer;
-	filter: grayscale(1);
+/* One ✕ clears the field in every browser, in place of the one only some draw. */
+.ui-search > input::-webkit-search-cancel-button,
+.ui-search > input:placeholder-shown ~ [data-search-clear] {
+	display: none;
 }
 
 .ui-search:focus-within > .ui-kbd {
@@ -361,7 +361,6 @@
 
 .ui-mark[data-person] {
 	position: relative;
-	border-radius: 50%;
 	font: 500 11px/16px var(--font);
 }
 
@@ -396,6 +395,12 @@
 	max-width: 100%;
 	background: var(--fill);
 	object-fit: cover;
+}
+
+/* A row's picture keeps an edge where it is as white as the page. */
+.ui-tr .ui-picture {
+	outline: 1px solid var(--line);
+	outline-offset: -1px;
 }
 
 /* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */

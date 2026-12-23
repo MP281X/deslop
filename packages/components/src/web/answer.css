@@ -37,6 +37,34 @@
 		-10px 0 var(--fg);
 }
 
+/* The keyboard's ring reaches as far, so it never runs through a word. */
+.ui-answer .ui-tr:has(.ui-tr-link:focus-visible) {
+	outline: none;
+}
+
+.ui-answer .ui-tr-link:focus-visible::after {
+	inset: 0 -8px;
+	outline: 2px solid var(--ink);
+	outline-offset: -2px;
+}
+
+/* On a very wide screen what follows the answer, such as an app's routes, stands beside it rather than far under it. */
+@container pane (width >= 1800px) {
+	.ui-answer:has(> [data-beside-list]) {
+		grid-template-columns: repeat(2, minmax(0, 1056px));
+		grid-template-rows: max-content max-content 1fr;
+		column-gap: calc(2 * 32px);
+		max-width: none;
+
+		> * {
+			grid-column: 1;
+		}
+		> [data-beside-list] {
+			grid-area: 2 / 2 / span 2;
+		}
+	}
+}
+
 /* Its spans stand back, so the one that failed is the one to read. */
 :is(.ui-answer, .ui-mcp:has(> .ui-answer-lead)) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
 	background: var(--quiet);

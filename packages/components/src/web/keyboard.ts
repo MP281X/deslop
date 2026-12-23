@@ -34,12 +34,11 @@ const LIST = '[data-pane="list"]'
 const FIELD = '[data-command] input'
 // The line the ? sheet follows with the keys a row has of its own.
 const OPEN_LABEL = 'Open the row'
-const UNDO_LABEL = 'Undo the last delete'
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
-// The command bar's groups, in the order they stand: the list's rows, actions, then the other apps.
+// The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, then the other apps.
 export type Group = typeof Group.Type
-export const Group = Schema.Literals(['Matches', 'Actions', 'Apps'])
+export const Group = Schema.Literals(['Matches', 'On this page', 'Actions', 'Apps'])
 
 // What the command bar offers: a row of the current list, an action on this page or on one of its rows, or another app.
 export type Entry = {
@@ -235,8 +234,7 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
 	{keys: ['↵'], label: OPEN_LABEL},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	// Shown only while there is one to take back.
-	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
+	{keys: ['⌘', 'Z'], label: 'Undo the last delete'},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -250,7 +248,13 @@ function kbd(key: string) {
 // The entries a query keeps, best first by group, then: its start, a word's start, inside the name, or its letters in order; then shorter names. Ties keep the collected order, as an empty query does. Rows the app's own search already chose stay as it chose them.
 function matching(all: readonly Entry[], text: string, options: {readonly rowsFiltered: boolean}) {
 	const query = String.toLowerCase(String.trim(text))
-	if (String.isEmpty(query)) return Array.take(all, SHOWN)
+	if (String.isEmpty(query)) {
+		return pipe(
+			all,
+			Array.filter(entry => entry.group !== 'On this page'),
+			Array.take(SHOWN)
+		)
+	}
 	const ranks = Record.fromEntries(Array.map(Group.literals, (group, at) => Tuple.make(group, at)))
 	return pipe(
 		all,
@@ -296,6 +300,30 @@ function onBack(event: MouseEvent) {
 
 function commandField() {
 	return Option.filter(first(document, FIELD), (input): input is HTMLInputElement => input instanceof HTMLInputElement)
+}
+
+// Whether the app narrows its own list by what the field holds, rather than leaving the field to jump.
+function searches(input: HTMLInputElement) {
+	return input.name === 'search'
+}
+
+// Empties the field, if it holds a query, and tells the app.
+function clearQuery() {
+	return pipe(
+		commandField(),
+		Option.filter(input => String.isNonEmpty(input.value)),
+		Option.map(input => {
+			input.setRangeText('', 0, input.value.length)
+			input.dispatchEvent(new Event('input', {bubbles: true}))
+		})
+	)
+}
+
+// The field's ✕ takes no focus, which would close the bar under the press.
+function onHold(event: MouseEvent) {
+	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('[data-search-clear]'))) {
+		event.preventDefault()
+	}
 }
 
 // The bar's field grows into the command bar in place: one field over the entries it matches, arrows choose, Enter runs, Escape clears and closes. Typing also reaches the app's own search, so its list narrows behind.
@@ -391,7 +419,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					keys.append(...Array.map(shortcut.keys, kbd))
 					const label = document.createElement('dd')
 					label.textContent = shortcut.label
-					if (shortcut.label === UNDO_LABEL) for (const part of [keys, label]) part.setAttribute('data-undoes', '')
 					return [keys, label]
 				})
 			)
@@ -431,15 +458,10 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function run(index: number) {
 		const entry = Array.get(MutableRef.get(shown), index)
-		// A jump elsewhere leaves its query behind, so the next screen is not narrowed by it; a row found keeps the list it was found in.
-		pipe(
-			commandField(),
-			Option.filter(input => String.isNonEmpty(input.value) && Option.exists(entry, found => found.kind !== 'Row')),
-			Option.map(input => {
-				input.setRangeText('', 0, input.value.length)
-				input.dispatchEvent(new Event('input', {bubbles: true}))
-			})
-		)
+		// A jump leaves its query behind, so the next screen is not narrowed by it; a row found by the app's own search keeps the list it was found in.
+		if (!Option.exists(entry, found => found.group === 'Matches') || !Option.exists(commandField(), searches)) {
+			clearQuery()
+		}
 		close()
 		Option.map(commandField(), input => input.blur())
 		Option.map(entry, found => found.run())
@@ -451,9 +473,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const field = commandField()
 		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
-		const matches = matching(MutableRef.get(all), text, {
-			rowsFiltered: Option.exists(field, input => input.name === 'search')
-		})
+		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
 		MutableRef.set(shown, matches)
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
 		if (Array.isReadonlyArrayEmpty(matches)) {
@@ -541,37 +561,33 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function collect() {
 		const list = first(document, LIST)
 		// A row as an entry: its link's label, else its name cell, else what it says.
-		const rows = pipe(
-			list,
-			Option.match({onNone: Array.empty<HTMLElement>, onSome: pane => elements(pane, ROW)}),
-			Array.map(link => {
-				const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
-				return {
-					control: Option.some<Element>(link),
-					group: 'Matches',
-					keys: [],
-					kind: 'Row',
-					label: pipe(
-						Option.some(nameOf(link)),
-						Option.filter(String.isNonEmpty),
-						Option.orElse(() =>
-							pipe(
-								item,
-								Option.flatMap(found => first(found, '[data-name]')),
-								Option.orElse(() => item),
-								Option.map(nameOf)
-							)
-						),
-						Option.getOrElse(Function.constant(''))
+		const rows = Array.map(elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`), link => {
+			const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
+			return {
+				control: Option.some<Element>(link),
+				group: Predicate.isNull(link.closest(LIST)) ? 'On this page' : 'Matches',
+				keys: [],
+				kind: 'Row',
+				label: pipe(
+					Option.some(nameOf(link)),
+					Option.filter(String.isNonEmpty),
+					Option.orElse(() =>
+						pipe(
+							item,
+							Option.flatMap(found => first(found, '[data-name]')),
+							Option.orElse(() => item),
+							Option.map(nameOf)
+						)
 					),
-					mark: Option.flatMap(item, markOf),
-					run: () => {
-						link.focus()
-						link.click()
-					}
-				} satisfies Entry
-			})
-		)
+					Option.getOrElse(Function.constant(''))
+				),
+				mark: Option.flatMap(item, markOf),
+				run: () => {
+					link.focus()
+					link.click()
+				}
+			} satisfies Entry
+		})
 		const actions = pipe(
 			elements(document, '.ui-shell > .ui-bar > .ui-bar-end'),
 			// A page under a reader keeps its actions to itself, so none acts on what is out of sight.
@@ -774,6 +790,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function onPress(event: MouseEvent) {
 		if (!(event.target instanceof Element)) return
 		if (Predicate.isNotNull(event.target.closest('[data-shortcuts-open]'))) showShortcuts()
+		if (Predicate.isNotNull(event.target.closest('[data-search-clear]'))) clearQuery()
 	}
 
 	// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
@@ -790,7 +807,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		ArrowDown: () => stepRow(1),
 		ArrowLeft: () => (document.activeElement?.matches(ROW) === true ? back() : Option.none()),
 		ArrowUp: () => stepRow(-1),
-		Escape: event => (typing(event) || event.defaultPrevented ? Option.none() : back()),
+		// With nothing to go back to, it clears the query a list is still narrowed by.
+		Escape: event => (typing(event) || event.defaultPrevented ? Option.none() : Option.orElse(back(), clearQuery)),
 		j: () => stepRow(1),
 		k: () => stepRow(-1)
 	}
@@ -852,6 +870,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	document.addEventListener('input', onInput)
 	document.addEventListener('keydown', onFieldKey)
 	addEventListener('keydown', onKeyDown)
+	root.addEventListener('mousedown', onHold)
 	root.addEventListener('click', onPress)
 	root.addEventListener('click', onBack)
 	if (options.arrived) requestAnimationFrame(open)
@@ -863,6 +882,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		document.removeEventListener('focusin', onFocusIn)
 		document.removeEventListener('input', onInput)
 		document.removeEventListener('keydown', onFieldKey)
+		root.removeEventListener('mousedown', onHold)
 		root.removeEventListener('click', onPress)
 		root.removeEventListener('click', onBack)
 		close()

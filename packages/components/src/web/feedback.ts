@@ -111,7 +111,7 @@ export function UndoToast<M>(h: Html.H<M>, offer: UndoOptions) {
 	return Toast(h, {
 		action: offer
 			.undo(Button(h, {variant: 'ghost'}), 'click')
-			.attrs({'aria-keyshortcuts': 'Meta+Z Control+Z', 'data-undo': ''})
+			.attr('aria-keyshortcuts', 'Meta+Z Control+Z')
 			.onMount(UndoKey({}))
 			.children('Undo'),
 		text: offer.text
