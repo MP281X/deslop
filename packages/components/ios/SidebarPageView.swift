@@ -62,6 +62,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
   @State private var controls: [SidebarControl] = []
   @State private var pictures: [String: String] = [:]
   @State private var returns = 0
+  @State private var shared = SharedPlace()
   @State private var wants: ItemWants?
 
   init(props: SidebarPageProps) {
@@ -77,7 +78,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
       account: account, controls: controls, items: items, selected: props.selected, undo: UndoOffer(props.undo), inks: props.inks,
       open: open, act: { props.onAct(["act": $0]) }, bringBack: { props.onUndo(["attempt": $0]) }, signOut: { props.onSignOut([:]) }
     ) { pose in
-      page(pose).environment(\.pageReturns, returns)
+      page(pose).environment(\.pageReturns, returns).environment(\.sharedPlace, shared)
     }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }

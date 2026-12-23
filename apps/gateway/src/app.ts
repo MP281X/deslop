@@ -11,6 +11,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -22,7 +23,6 @@ import type {ToolbarOptions} from '@deslop/components/model'
 import {
 	NO_DELETIONS,
 	OPEN_SETTLES,
-	UNDO_SHOWN,
 	deleteAnswered,
 	deleteRow,
 	isDeleting,
@@ -30,12 +30,12 @@ import {
 	openSettled,
 	undoAnswered,
 	undoDelete,
-	undoEnds,
 	undoExpired
 } from '@deslop/components/undo'
 import type {UndoOptions} from '@deslop/components/undo'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {undoEnding} from '@deslop/runtime/client/deletes'
 import {observeRead} from '@deslop/runtime/client/shell'
 import type {SessionId} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -82,14 +82,16 @@ function send(asked: {readonly attempt: number; readonly row: Revocable; readonl
 	)
 }
 
-// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment. The row that moves up counts as opened in its place, and until that settles nothing else goes, since the list may also have been sorted anew: a double press takes one, never two.
+// Takes a key or a browser away at the tap and offers Undo. The server ends it at once and keeps it only a moment. The row that moves up counts as opened in its place, so a double press takes one, never two, while any other row can go at once; none moves up when the last one goes.
 function revoke($: Step, id: string) {
 	const rows = shown($.model).rows
 	return Option.match(
 		Option.all({
-			gone: Option.filter(deleteRow($.model.deletions, {id, open: Option.some(id), rows}), () =>
-				Option.isNone($.model.deletions.settling)
-			),
+			gone: deleteRow($.model.deletions, {
+				id,
+				open: Option.liftPredicate(id, () => !Option.exists(Array.last(rows), last => last.id === id)),
+				rows
+			}),
 			row: Array.findFirst(rows, row => row.id === id && canRevoke($.model, row))
 		}),
 		{
@@ -193,11 +195,11 @@ const Screen = Component.define({
 			signInError: isHome(model.route) ? model.route.search.error : Option.none<string>(),
 			undo: Option.map(
 				offeredUndo(model.deletions),
-				item =>
+				offer =>
 					({
-						attempt: item.attempt,
-						text: revokedText(item.row),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: item.attempt})))
+						attempt: offer.attempt,
+						text: revokedText(Array.map(offer.items, Struct.get('row'))),
+						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
 					}) satisfies UndoOptions
 			),
 			usage,
@@ -207,11 +209,7 @@ const Screen = Component.define({
 	subscriptions: $ => {
 		const home = isHome($.model.route)
 		return [
-			...Array.map(Option.toArray(undoEnds($.model.deletions)), ends =>
-				Subscription.make('undo', ends, attempt =>
-					Stream.fromEffect(Effect.delay(Effect.succeed(Message.UndoExpired({attempt})), UNDO_SHOWN))
-				)
-			),
+			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
 			...Array.map(Option.toArray($.model.deletions.settling), moved =>
 				Subscription.make('settled', moved, () =>
 					Stream.fromEffect(Effect.delay(Effect.succeed(Message.OpenSettled()), OPEN_SETTLES))
@@ -358,7 +356,12 @@ const Screen = Component.define({
 			),
 		Revoked: ($, message) => {
 			const failure = Option.getOrUndefined(message.failure)
-			if (Predicate.isUndefined(failure)) {
+			// Once the list says it is gone, a lost answer tells nothing new.
+			const landed = Array.some(
+				$.model.deletions.items,
+				item => item.attempt === message.attempt && item.stage === 'deleting' && item.missing
+			)
+			if (Predicate.isUndefined(failure) || landed) {
 				return $.evolve({
 					deletions: deleteAnswered($.model.deletions, {attempt: message.attempt, failure: Option.none()}).deletions,
 					writes: Writes.next($.model.writes, 'success')
@@ -386,7 +389,7 @@ const Screen = Component.define({
 			pipe(
 				undoDelete($.model.deletions, message.attempt),
 				Option.map(undone =>
-					$.evolve({deletions: undone.deletions}).run(send({attempt: undone.attempt, row: undone.row, undo: true}))
+					$.evolve({deletions: undone.deletions}).run(...Array.map(undone.undone, item => send({...item, undo: true})))
 				),
 				Option.getOrElse(() => $.model)
 			),

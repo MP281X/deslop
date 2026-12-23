@@ -359,6 +359,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			return `${scrollsAsOne()} ${Option.match(listOf(), {onNone: Function.constant(0), onSome: list => list.clientWidth})}`
 		}
 		const place = {inList: 0, inPage: 0, list: false, one: scrollsAsOne(), shape: shapeOf()}
+		// How far down a change of shape could take each column, which may be short of the place itself, until the person scrolls it.
+		const reached = new WeakMap<Element, number>()
 		// The row at the top of the list, and where it stands; none at the list's start.
 		const row = MutableRef.make(Option.none<{readonly key: string; readonly standing: Standing}>())
 		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
@@ -397,17 +399,18 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		function scrolled(event: Event) {
 			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
-			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) {
-				return
-			}
+			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) return
+			if (reached.get(event.target) === event.target.scrollTop) return
 			if (place.one && event.target === shell) {
 				place.list = shell.scrollTop > listStart()
 				if (place.list) place.inList = shell.scrollTop - listStart()
 				else place.inPage = shell.scrollTop
 			} else if (!place.one && event.target.matches(`[data-pane="list"] > *`)) {
+				reached.delete(event.target)
 				place.list = true
 				place.inList = event.target.scrollTop
 			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
+				reached.delete(event.target)
 				place.list = false
 				place.inPage = event.target.scrollTop
 				return
@@ -418,8 +421,13 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		// The list back at its row, or where its rows are not a list's, as far down as it was.
 		function holdRow() {
-			if (place.one) shell.scrollTop = listStart() + place.inList
-			else shell.querySelector(LIST_SCROLL)?.scrollTo({top: place.inList})
+			if (place.one) {
+				shell.scrollTop = listStart() + place.inList
+			} else {
+				const list = shell.querySelector(LIST_SCROLL)
+				list?.scrollTo({top: place.inList})
+				if (Predicate.isNotNullish(list)) reached.set(list, list.scrollTop)
+			}
 			const within = Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
 			MutableRef.set(
 				held,
@@ -449,7 +457,9 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			if (Option.exists(listOf(), list => list.checkVisibility())) holdRow()
 			// An item opened starts at its top, however far down the list it was.
 			if (before && !shell.hasAttribute('data-open')) {
-				shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')?.scrollTo({top: place.inPage})
+				const page = shell.querySelector(':scope > [data-pane="detail"] > [data-scroll]')
+				page?.scrollTo({top: place.inPage})
+				if (Predicate.isNotNullish(page)) reached.set(page, page.scrollTop)
 			}
 		}
 		const resized = new ResizeObserver(settle)

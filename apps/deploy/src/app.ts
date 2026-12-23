@@ -1,10 +1,11 @@
-import {Effect, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
+import {Effect, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 
 import {chooseRow, chooseToolbar} from '@deslop/components/model'
 import {missingSelectionMotion} from '@deslop/components/navigation'
+import type {RouteIntent} from '@deslop/components/navigation'
 import {Range} from '@deslop/components/range'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -12,7 +13,7 @@ import {OpenUrl, observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {DeployReads, DeployRoute, RANGE, appOf, rangeOf} from './reads.ts'
+import {DeployReads, DeployRoute, RANGE, appOf, navigation, rangeOf} from './reads.ts'
 import {Model, Message, missingApp, screenOf} from './workspace/screen.ts'
 
 import {ItemId} from '#inventory/contract.ts'
@@ -84,13 +85,14 @@ const CopyAddress = Command.make('CopyAddress', {args: {url: Schema.String}}, ad
 	)
 )
 
-// Another item or span in the address, in place: no step in the history and no jump in the scroll.
-function patchHome(route: DeployRoute, search: Partial<Extract<DeployRoute, {readonly _tag: 'Home'}>['search']>) {
-	return Command.asNoop(
-		DeployRoute.isAnyOf(['Home'])(route)
-			? Router.patchSearch(DeployRoute, route, search, {history: 'replace', scroll: false})
-			: Router.Replace.make({route: DeployRoute.Home({search})})
-	)
+// Another item or span in the address, with no jump in the scroll. An item opened from the list is a step in the history; one opened from another item takes its place.
+function patchHome(
+	intent: RouteIntent,
+	route: DeployRoute,
+	search: Partial<Extract<DeployRoute, {readonly _tag: 'Home'}>['search']>
+) {
+	const now = DeployRoute.isAnyOf(['Home'])(route) ? route.search : {}
+	return navigation.issue(intent, route, DeployRoute.Home({search: {...now, ...search}}))
 }
 
 const Screen = Component.define({
@@ -160,7 +162,7 @@ const Screen = Component.define({
 		Metrics: ($, message) => (message.range === rangeOf($.model.route) ? $.evolve({metrics: message.result}) : $.model),
 		OpenedUrl: ($, message) => $.run(Command.asNoop(OpenUrl.make({url: message.url}))),
 		PickRange: ($, message) =>
-			$.run(patchHome($.model.route, {range: Option.liftPredicate(message.range, range => range !== RANGE)})),
+			$.run(patchHome('change', $.model.route, {range: Option.liftPredicate(message.range, range => range !== RANGE)})),
 		Route: ($, message) => {
 			const next = $.evolve({
 				...(rangeOf($.model.route) !== rangeOf(message.route) && {
@@ -173,9 +175,9 @@ const Screen = Component.define({
 			const fade = missingSelectionMotion()
 			return Predicate.isUndefined(fade) ? next : next.viewTransition([fade])
 		},
-		Show: ($, message) => $.run(patchHome($.model.route, {app: Option.some(message.id)})),
+		Show: ($, message) => $.run(patchHome('select', $.model.route, {app: Option.some(message.id)})),
 		// Back to the list, over the same span.
-		ShowPage: $ => $.run(patchHome($.model.route, {app: Option.none()})),
+		ShowPage: $ => $.run(patchHome('back', $.model.route, {app: Option.none()})),
 		Starts: ($, message) =>
 			$.evolve({
 				...openedOn($.model, {inventory: $.model.inventory, now: $.props.now, starts: message.result}),
@@ -191,5 +193,5 @@ export const DeployApp = shellApp({
 	name: 'Deploy',
 	props: Schema.Struct({route: DeployRoute}),
 	screen: Screen,
-	workspace: Layer.empty
+	workspace: navigation.layer
 })

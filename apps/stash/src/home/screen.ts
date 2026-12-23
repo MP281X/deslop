@@ -134,8 +134,8 @@ export const Message = UiSchema.TaggedEnum({
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
 	CloseViewer: {},
-	// Deletes at once and offers Undo.
-	DeleteNote: {id: NoteId},
+	// Deletes at once and offers Undo. `row` says it was asked of the note's row, which names it; the open note's own control stays in place as the next opens under it. `createdAt` is the save the control was drawn for.
+	DeleteNote: {createdAt: Schema.DateTimeUtc, id: NoteId, row: Schema.Boolean},
 	Deleted: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
@@ -421,7 +421,19 @@ export function landed(model: Model, notes: Model['notes']) {
 		deletions: Option.match(AsyncResult.value(notes), {
 			onNone: () => model.deletions,
 			onSome: read =>
-				rowsRead(model.deletions, read, () => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read)
+				rowsRead(
+					model.deletions,
+					// To a delete, a later save of the same link is not its note: that one is gone, so the later save shows once Undo is no longer offered.
+					Array.filter(
+						read,
+						note =>
+							!Array.some(
+								model.deletions.items,
+								item => item.row.id === note.id && DateTime.isLessThan(item.row.createdAt, note.createdAt)
+							)
+					),
+					() => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read
+				)
 		}),
 		notes,
 		tags: Array.union(model.tags, Array.map(tagCounts(listed), Struct.get('tag'))),
@@ -602,6 +614,8 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		link,
 		mark,
 		picture,
+		// This very save, as Delete names it: saved again, a link keeps its id but not its time.
+		save: `${note.id}:${DateTime.toEpochMillis(note.createdAt)}`,
 		since: savedSince(note.createdAt, now, day),
 		title:
 			photo && note.status !== 'ready'

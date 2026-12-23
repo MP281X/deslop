@@ -103,13 +103,16 @@
 	white-space: nowrap;
 }
 
-/* In a narrow pane the names keep their words and the ribbons give the room. */
+/* In a narrow pane each name stands under its mark, so the columns narrow and the ribbons keep room to be read. */
 @container (width < 640px) {
 	.ui-flow {
 		column-gap: 8px;
+		min-height: calc(var(--names) * 108px);
 	}
 	.ui-flow-names > * {
-		gap: 8px;
+		flex-direction: column;
+		align-items: start;
+		gap: 4px;
 	}
 	.ui-flow-names > * > span:last-child > span {
 		max-width: 72px;

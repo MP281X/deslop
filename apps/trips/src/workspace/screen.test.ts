@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option, Schema} from 'effect'
 
-import {afterLoss, failedDelete} from './screen.ts'
+import {afterLoss, failedWrite} from './screen.ts'
 
 import {Flight, FlightId, Place} from '#flights/contract.ts'
 import {dayRoute, home} from '#itinerary/contract.ts'
@@ -10,18 +10,22 @@ import {dayRoute, home} from '#itinerary/contract.ts'
 const TIMED_OUT = 'Trips didn’t answer in time.'
 
 it('names every failed delete in one message, each distinct reason once', () => {
-	const first = failedDelete(Option.none(), 'FR 206', TIMED_OUT)
+	const first = failedWrite(Option.none(), {name: 'FR 206', reason: TIMED_OUT, undo: false})
 	assert.deepStrictEqual([first.title, first.text], ['Couldn’t delete FR 206', TIMED_OUT])
 
-	const second = failedDelete(Option.some(first), 'FR 207', TIMED_OUT)
+	const second = failedWrite(Option.some(first), {name: 'FR 207', reason: TIMED_OUT, undo: false})
 	assert.deepStrictEqual(second.failed, ['FR 206', 'FR 207'])
 	assert.deepStrictEqual([second.title, second.text], ['Couldn’t delete FR 206 and FR 207', TIMED_OUT])
 
-	const third = failedDelete(Option.some(second), 'SA 501', 'The train is gone.')
+	const third = failedWrite(Option.some(second), {name: 'SA 501', reason: 'The train is gone.', undo: false})
 	assert.deepStrictEqual(
 		[third.title, third.text],
 		['Couldn’t delete FR 206, FR 207, and SA 501', `${TIMED_OUT} The train is gone.`]
 	)
+
+	// An Undo that failed starts a message of its own.
+	const undo = failedWrite(Option.some(third), {name: 'FR 206', reason: TIMED_OUT, undo: true})
+	assert.deepStrictEqual([undo.title, undo.failed], ['Couldn’t bring back FR 206', ['FR 206']])
 })
 
 const NOW = DateTime.makeUnsafe('2026-11-24T09:00:00Z')

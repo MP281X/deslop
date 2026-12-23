@@ -1,5 +1,4 @@
-import {Array, Function, Number, Option, Predicate, Schema, String, Struct} from 'effect'
-import type {DateTime} from 'effect'
+import {Array, DateTime, Function, Number, Option, Predicate, Schema, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {View} from 'effect/ui'
@@ -97,7 +96,9 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'remove', 'retry']), ':', NoteId]),
+	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'retry']), ':', NoteId]),
+	// `delete` is the open note's own control, `remove` a row's; each names the save it was drawn for by its time.
+	Schema.TemplateLiteralParser([Schema.Literals(['delete', 'remove']), ':', NoteId, ':', Schema.Int]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
@@ -112,10 +113,14 @@ export function tagMessage(id: string) {
 
 export function rowMessage(choice: RowChoice) {
 	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
+	if (choice.length === 5) {
+		const [kind, , id, , savedAt] = choice
+		return Message.DeleteNote({createdAt: DateTime.makeUnsafe(savedAt), id, row: kind === 'remove'})
+	}
 	const [kind, , id] = choice
 	if (kind === 'choose') return Message.Choose({id})
 	if (kind === 'open') return Message.OpenOriginal({id})
-	return kind === 'retry' ? Message.Run({action: Action.cases.Retry.make({id})}) : Message.DeleteNote({id})
+	return Message.Run({action: Action.cases.Retry.make({id})})
 }
 
 function reasonOf(note: NoteItem) {

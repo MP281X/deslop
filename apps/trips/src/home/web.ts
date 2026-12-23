@@ -121,7 +121,13 @@ export function linePage(h: WebHost, screen: TripsScreen) {
 			const showing = Option.contains(screen.selected, stop.id)
 			// A press opens a trip where it stands or brings back its tickets; one on the trip on show folds it.
 			const shows = {href: TripsRoute.print(dayRoute(stop.id)), open: Option.isSome(stop.trip), shown: showing}
-			return LineTrip(h, {key: stop.id, leads: stop.leads, past: stop.past, shown: showing}).children(
+			return LineTrip(h, {
+				key: stop.id,
+				leads: stop.leads,
+				past: stop.past,
+				shown: showing,
+				today: stop.today
+			}).children(
 				pipe(
 					stop.trip,
 					Option.filter(() => stop.leads),

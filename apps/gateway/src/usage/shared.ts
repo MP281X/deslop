@@ -66,7 +66,7 @@ export function routesOf(routes: readonly AiUsageRoute[]) {
 export type Field = typeof Field.Type
 export const Field = Schema.Literals(['app', 'model', 'provider'])
 
-// The spend's own inks, each told from its neighbours in a stack and in a flow; what comes after the last starts again.
+// The apps' inks in the spend, each told from its neighbours in a stack and in a flow, where an app keeps its own from the bars to the key that paid; what comes after the last starts again.
 const INKS = {
 	olive: {dark: '#a3ad70', light: '#7d8748'},
 	rust: {dark: '#c76b4d', light: '#b0563a'},
@@ -75,14 +75,9 @@ const INKS = {
 	teal: {dark: '#6ba88f', light: '#3f8069'}
 } as const satisfies Record<string, Record<Scheme, string>>
 const APP_INKS = [INKS.tan, INKS.rust, INKS.olive, INKS.teal, INKS.stone] as const
-const MODEL_INKS = [INKS.tan, INKS.teal, INKS.olive, INKS.rust, INKS.stone] as const
 
 export function appInk(index: number) {
 	return APP_INKS[index % APP_INKS.length] ?? INKS.stone
-}
-
-function modelInk(index: number) {
-	return MODEL_INKS[index % MODEL_INKS.length] ?? INKS.stone
 }
 
 type FlowName = {readonly id: string; readonly mark: string; readonly title: string; readonly value: string}
@@ -214,8 +209,8 @@ export function flowOf(
 	}
 	const total = Number.sumAll(Array.map(routes, Struct.get('cost')))
 	const selected = String.isNonEmpty(focus) && Array.some(models, line => line.id === focus) ? focus : ''
-	const modelIndex = MutableHashMap.fromIterable(Array.map(models, (item, index) => Tuple.make(item.id, index)))
-	// Stack each route at both ends in column order.
+	const appIndex = MutableHashMap.fromIterable(Array.map(apps, (item, index) => Tuple.make(item.id, index)))
+	// Stack each route at both ends in column order, an app's part of a model's spend after the apps before it.
 	function ribbons(
 		left: readonly {readonly id: string; readonly top: number}[],
 		right: readonly {readonly id: string; readonly top: number}[],
@@ -232,10 +227,11 @@ export function flowOf(
 				Record.get(leaving, source.id),
 				Option.toArray,
 				Array.flatten,
-				Array.groupBy(Struct.get(to)),
-				Record.toEntries,
-				Array.map(entry => ({cost: costOf(Option.some(entry[1])), id: entry[0]})),
+				Array.groupBy(route => Array.join([route[to], route.app], ':')),
+				Record.values,
+				Array.map(found => ({app: found[0].app, cost: costOf(Option.some(found)), id: found[0][to]})),
 				Array.filter(target => target.cost > 0),
+				Array.sortWith(target => valueOr(appIndex, target.app), Order.Number),
 				Array.sortWith(target => valueOr(order, target.id), Order.Number),
 				Array.map(target => {
 					const start = valueOr(a, source.id)
@@ -246,13 +242,14 @@ export function flowOf(
 					const model = from === 'model' ? source.id : target.id
 					return {
 						active: String.isEmpty(selected) || selected === model,
+						app: target.app,
 						end,
 						from: source.id,
 						model,
 						// Its part of the whole spend.
 						share: total > 0 ? target.cost / total : 0,
 						start,
-						tint: modelInk(valueOr(modelIndex, model)),
+						tint: appInk(valueOr(appIndex, target.app)),
 						to: target.id,
 						width
 					}

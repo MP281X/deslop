@@ -66,6 +66,8 @@ export const Stop = Schema.Struct({
 	symbol: Schema.String,
 	time: Schema.String,
 	title: Schema.String,
+	// Where today falls on the line.
+	today: Schema.Boolean,
 	trip: Schema.OptionFromOptionalKey(
 		Schema.Struct({
 			// The train it is at.
@@ -149,7 +151,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			screen.line,
 			stop =>
 				({
-					...Struct.pick(stop, ['date', 'id', 'label', 'past', 'symbol', 'time', 'title']),
+					...Struct.pick(stop, ['date', 'id', 'label', 'past', 'symbol', 'time', 'title', 'today']),
 					alert: Option.map(stop.alert, Struct.get('state')),
 					trip: Option.map(stop.trip, trip => ({
 						at: trip.at,

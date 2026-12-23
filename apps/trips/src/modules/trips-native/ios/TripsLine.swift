@@ -94,6 +94,8 @@ struct Stop: Decodable, Equatable, Identifiable {
   var symbol: String
   var time: String
   var title: String
+  // Where today falls on the line.
+  var today: Bool
   var trip: Trip?
 
   var item: SidebarItem {
@@ -539,6 +541,8 @@ struct TicketCard: View {
     .padding(18)
     .foregroundStyle(.black)
     .background(.white, in: .rect(cornerRadius: 22))
+    // Its edge on a page as white as itself.
+    .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.separator, lineWidth: 0.5) }
     .environment(\.colorScheme, .light)
   }
 

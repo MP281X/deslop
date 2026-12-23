@@ -8,6 +8,7 @@ import {Range} from '@deslop/components/range'
 import {keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
@@ -53,6 +54,13 @@ export const RANGE = '1h' satisfies TimeFrame
 export function rangeOf(route: DeployRoute): Range {
 	return DeployRoute.isAnyOf(['Home'])(route) ? Option.getOrElse(route.search.range, () => RANGE) : RANGE
 }
+
+// An item opened over the list is a page of its own, which Back leaves for the list.
+export const navigation = workspaceNavigation(
+	DeployRoute,
+	route => Option.some(Option.isSome(appOf(route)) ? 1 : 0),
+	(previous, target) => Option.isNone(appOf(previous)) && rangeOf(previous) === rangeOf(target)
+)
 
 // What the device keeps for the next launch: the list and the hour's chart. No failures, programs or errors that could be stale.
 export class SavedDeploy extends Schema.Class<SavedDeploy, {readonly brand: unique symbol}>('deploy/SavedDeploy')({

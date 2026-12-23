@@ -93,9 +93,10 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 	)
 }
 
-// What a note's row offers under a right click, a long press or its own keys.
-export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>) {
+// What a note's row offers under a right click, a long press or its own keys, and the open note under More.
+export function noteActions(screen: StashScreen, note: ReturnType<typeof libraryRow>, options: {open: boolean}) {
 	const retry = retryOf(screen, note)
+	const own = options.open ? 'delete' : 'remove'
 	return [
 		...(retry.shown
 			? [
@@ -121,20 +122,28 @@ export function noteActions(screen: StashScreen, note: ReturnType<typeof library
 				})
 			)
 		),
-		...(screen.canCapture ? [deleteItem(`remove:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})] : [])
+		...(screen.canCapture
+			? [deleteItem(`${own}:${note.save}`, {disabled: Array.contains(screen.waiting, note.id)})]
+			: [])
 	]
 }
 
 // Notes, newest first.
 export function notesList(h: WebHost, notes: readonly ReturnType<typeof libraryRow>[], screen: StashScreen) {
+	// Each save is a row of its own, so a menu left open or a key just pressed on one never acts on a later save of its link.
+	const rows = Array.map(notes, note => ({id: note.save, note}))
 	return List(h, {
 		columns: TRACKS,
-		current: Option.map(screen.article, shown => shown.note.id),
-		groups: [{key: 'notes', rows: notes}],
+		current: Option.map(screen.article, shown => shown.note.save),
+		groups: [{key: 'notes', rows}],
 		key: 'notes',
 		label: NOTES,
-		menu: note => ({choose: screen.rowChoice, items: noteActions(screen, note), label: note.title}),
-		row: note => entry(h, note, screen),
+		menu: found => ({
+			choose: screen.rowChoice,
+			items: noteActions(screen, found.note, {open: false}),
+			label: found.note.title
+		}),
+		row: found => entry(h, found.note, screen),
 		rowHeight: ROW_HEIGHT
 	})
 }
@@ -238,7 +247,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				Array.flatMap((content, index) => block(h, note, content, index))
 			)
 			const rest = Array.drop(found.pictures, 1)
-			const offered = noteActions(screen, note)
+			const offered = noteActions(screen, note, {open: true})
 			return {
 				content: () => [
 					problem(h, screen, note),
@@ -287,7 +296,8 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 							actions: [
 								Control.cases.Menu.make({
 									disabled: false,
-									id: `more:${note.id}`,
+									// Of this very save, so an open one goes when a later save takes its place.
+									id: `more:${note.save}`,
 									items: offered,
 									label: 'More',
 									symbol: Option.some('ellipsis')

@@ -65,6 +65,9 @@ export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: 
 // oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A saved note's issue holds this exact text, and the screen matches it to show the reason.
 export const PHOTO_TOO_LARGE = 'The photo is larger than 20 MB.'
 
+// A delete asked for an earlier save, said by the screen and the server alike.
+export const SAVED_AGAIN = 'This note was saved again since, so it was not deleted.'
+
 // What a failed read can expect from asking again, decided where it failed: never a read again, once the AI is set up, or soon.
 export type Failure = typeof Failure.Type
 export const Failure = Schema.Literals(['Permanent', 'Unavailable', 'Transient'])
@@ -439,8 +442,16 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
-	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted.
-	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean}),
-	// Undoes a removal; false when the note is gone for good.
-	Rpc.make('notes.restore', {error: NotesError, payload: {id: NoteId}, success: Schema.Boolean})
+	// Hides the note at once and deletes it for good once its time to undo is over; false when it was already deleted. `createdAt` names the save on screen; without it, as an app not yet updated asks, nothing is deleted.
+	Rpc.make('notes.remove', {
+		error: NotesError,
+		payload: {createdAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis), id: NoteId},
+		success: Schema.Boolean
+	}),
+	// Undoes a removal; false when the note is gone for good. `createdAt` names the save that was deleted, so a late Undo never brings back a later one deleted since; an app not yet updated leaves it out.
+	Rpc.make('notes.restore', {
+		error: NotesError,
+		payload: {createdAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis), id: NoteId},
+		success: Schema.Boolean
+	})
 ).middleware(RpcMember)

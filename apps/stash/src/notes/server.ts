@@ -5,6 +5,7 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	Fiber,
 	FileSystem,
 	Function,
@@ -31,7 +32,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
-import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
+import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError, SAVED_AGAIN} from './contract.ts'
 import type {FileType, Source, TagName} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
@@ -53,6 +54,8 @@ export const missing = NotesError.make({
 	message: 'No note has this id; find its id with search_notes.',
 	reason: Option.none()
 })
+
+const savedAgain = NotesError.make({message: SAVED_AGAIN, reason: Option.none()})
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
@@ -343,26 +346,34 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
-			// Hides the note everywhere at once; the sweep deletes it unless it is brought back first. It answers without waiting for a run's cleanup, which may outlast the time an Undo has.
-			remove: Effect.fn('Notes.remove')(function* (id: NoteId) {
+			// Hides the note everywhere at once; the sweep deletes it unless it is brought back first. It takes only the save made at `createdAt`, so a delete that comes late leaves one saved again alone. It answers without waiting for a run's cleanup, which may outlast the time an Undo has.
+			remove: Effect.fn('Notes.remove')(function* (id: NoteId, createdAt: DateTime.Utc) {
 				return Option.isSome(
 					yield* stopping(
 						id,
 						Effect.gen(function* () {
 							const current = yield* writes.findNote(id)
-							if (Option.isSome(current)) yield* writes.hide(current.value, yield* undoUntil)
+							if (Option.isNone(current)) return current
+							if (!Equal.equals(current.value.createdAt, createdAt)) return yield* savedAgain
+							yield* writes.hide(current.value, yield* undoUntil)
 							return current
 						})
 					)
 				)
 			}, withReactivity),
-			// Undoes a removal, whole as it was, unless the note is gone for good.
-			restore: Effect.fn('Notes.restore')(function* (id: NoteId) {
+			// Undoes a removal, whole as it was, unless the note is gone for good, as is a save another was made in place of once that one is deleted too.
+			restore: Effect.fn('Notes.restore')(function* (
+				id: NoteId,
+				createdAt: Option.Option<DateTime.Utc> = Option.none()
+			) {
 				return yield* pipe(
 					Effect.gen(function* () {
 						const current = yield* writes.findStored(id)
-						if (Option.isSome(current) && Option.isSome(current.value.deleteAt)) yield* writes.restore(current.value)
-						return Option.isSome(current)
+						if (Option.isNone(current)) return false
+						if (Option.isNone(current.value.deleteAt)) return true
+						if (Option.isSome(createdAt) && !Equal.equals(current.value.createdAt, createdAt.value)) return false
+						yield* writes.restore(current.value)
+						return true
 					}),
 					sql.withTransaction,
 					runs.exclusive,

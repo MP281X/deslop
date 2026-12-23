@@ -168,21 +168,28 @@ export function shownWithout(model: Parameters<typeof shownBoard>[0] & Pick<Mode
 	}
 }
 
-// A failed delete's message: a delete queued behind one that failed can fail too, so one message names every failed leg and each distinct reason.
-export function failedDelete(failure: Model['failure'], name: string, reason: string) {
-	const earlier = Option.filter(failure, found => Array.isReadonlyArrayNonEmpty(found.failed))
+// What a failed delete or Undo says: those queued behind one that failed can fail too, so one message names every failed leg and each distinct reason.
+export function failedWrite(
+	failure: Model['failure'],
+	write: {readonly name: string; readonly reason: string; readonly undo: boolean}
+) {
+	const title = write.undo ? 'Couldn’t bring back ' : 'Couldn’t delete '
+	const earlier = Option.filter(
+		failure,
+		found => Array.isReadonlyArrayNonEmpty(found.failed) && String.startsWith(found.title, title)
+	)
 	const failed = pipe(
 		earlier,
 		Option.match({onNone: Array.empty<string>, onSome: Struct.get('failed')}),
-		Array.append(name)
+		Array.append(write.name)
 	)
 	return Failure.make({
 		failed,
 		text: Option.match(earlier, {
-			onNone: () => reason,
-			onSome: found => (String.includes(found.text, reason) ? found.text : `${found.text} ${reason}`)
+			onNone: () => write.reason,
+			onSome: found => (String.includes(found.text, write.reason) ? found.text : `${found.text} ${write.reason}`)
 		}),
-		title: `Couldn’t delete ${listOf(failed)}`
+		title: `${title}${listOf(failed)}`
 	})
 }
 
@@ -354,7 +361,7 @@ export const update = {
 				}),
 				now: $.props.now
 			},
-			(name, text) => failedDelete($.model.failure, name, text)
+			(name, reason) => failedWrite($.model.failure, {name, reason, undo: false})
 		),
 	DocumentOpened: ($, message) => {
 		const cleared = Option.contains($.model.openingDocument, message.id)
@@ -435,7 +442,7 @@ export const update = {
 				}),
 				now: $.props.now
 			},
-			(name, text) => Failure.make({failed: [], text, title: `Couldn’t bring back ${name}`})
+			(name, reason) => failedWrite($.model.failure, {name, reason, undo: true})
 		),
 	RetryShare: ($, message) =>
 		$.evolve({
@@ -479,8 +486,10 @@ export const update = {
 			onNone: () => $.model,
 			onSome: undone => {
 				const back = $.evolve({deletions: undone.deletions, failure: Option.none()}).run(
-					Command.map(Delete.make({id: undone.row.id, undo: true}), problem =>
-						Message.Restored({attempt: undone.attempt, problem})
+					...Array.map(undone.undone, item =>
+						Command.map(Delete.make({id: item.row.id, undo: true}), problem =>
+							Message.Restored({attempt: item.attempt, problem})
+						)
 					)
 				)
 				return Option.match(undone.opens, {

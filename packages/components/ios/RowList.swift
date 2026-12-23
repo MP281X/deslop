@@ -193,6 +193,7 @@ struct RowListView: ExpoSwiftUI.View {
   @State private var place: String?
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
+  @Environment(\.sharedPlace) private var shared
   @Environment(\.horizontalSizeClass) private var width
   @Environment(\.defaultMinListRowHeight) private var rowHeight
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -242,6 +243,8 @@ struct RowListView: ExpoSwiftUI.View {
     if let place, place != feed.place { position.start(animated: false) }
     place = feed.place
     noteRows()
+    position.shared = shared
+    if !blocks.isEmpty { position.meet() }
   }
 
   // Every shape the page takes, also the one iOS turns it to for a picture while the app is away: any of them measures the rows anew.
@@ -309,6 +312,7 @@ struct RowListView: ExpoSwiftUI.View {
     .onChange(of: Pose(wide: wide, width: width, window: pose?.window)) {
       position.save()
       noteRows()
+      position.follow()
     }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = RowRef.pictures($1) }

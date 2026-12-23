@@ -330,6 +330,16 @@ function dayRow(day: TripDay) {
 	}
 }
 
+// Whether a trip is under way or travelled at all today, by the clocks of the places it leaves and reaches.
+function isToday(day: TripDay, now: DateTime.Utc) {
+	const from = Array.headNonEmpty(day.journey).from.timeZone
+	const to = Array.lastNonEmpty(day.journey).to.timeZone
+	return (
+		daysBetween(Array.headNonEmpty(day.legs).departsAt, from, now, from) >= 0 &&
+		daysBetween(now, to, Array.lastNonEmpty(day.legs).arrivesAt, to) >= 0
+	)
+}
+
 // Every trip on one line in the order it is travelled. The next one always stands open under the time left, and with it the trip on show and those opened where they stand; every other is one row.
 export function lineOf(board: Itinerary, options: {readonly now: DateTime.Utc; readonly opened: readonly FlightId[]}) {
 	const opened = HashSet.fromIterable([
@@ -337,10 +347,30 @@ export function lineOf(board: Itinerary, options: {readonly now: DateTime.Utc; r
 		...Option.toArray(Option.map(board.selected, Struct.get('id'))),
 		...Option.toArray(Option.map(board.next, Struct.get('id')))
 	])
+	const dated = Array.filter(board.days, day => isToday(day, options.now))
+	// Where today falls: its own trip, the next before one already travelled, else the next of any day.
+	const today = pipe(
+		board.next,
+		Option.filter(next => Array.contains(dated, next)),
+		Option.orElse(() => Array.last(dated)),
+		Option.orElse(() => board.next),
+		Option.orElse(() => Array.last(board.days)),
+		Option.map(Struct.get('id'))
+	)
 	return Array.map(board.days, day => {
 		const leads = Option.exists(board.next, next => next.id === day.id)
 		const open = Array.some([day, ...day.legs], one => HashSet.has(opened, one.id))
-		return {...dayRow(day), day, leads, trip: open ? Option.some(tripOf(day, options.now)) : Option.none<Trip>()}
+		const row = dayRow(day)
+		const falls = Option.contains(today, day.id)
+		return {
+			...row,
+			day,
+			// Its colour alone tells the eye which one it is. On a day without a trip its date says so.
+			label: falls && isToday(day, options.now) ? `Today, ${row.label}` : row.label,
+			leads,
+			today: falls,
+			trip: open ? Option.some(tripOf(day, options.now)) : Option.none<Trip>()
+		}
 	})
 }
 

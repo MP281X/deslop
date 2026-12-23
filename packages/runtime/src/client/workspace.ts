@@ -51,7 +51,7 @@ export function workspaceNavigation<Route extends RouteValue & {readonly search:
 									return false
 								}
 								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
-									yield* router.replace(route.to)
+									yield* decision === 'push' ? router.push(route.to) : router.replace(route.to)
 									return false
 								}
 								yield* router.patchSearch(

@@ -141,17 +141,26 @@ it('ends a key’s Undo once another is saved in its place, and no other Undo', 
 	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutKey, 'openai'))))
 	const withoutMac = answered(revoked(modelOf(), 'mac'), Option.none())
 	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutMac, 'anthropic'))))
+	// A browser signed out before the key stays on offer alone.
+	const both = replaced(revoked(withoutMac, keyId), 'anthropic')
+	assert.deepStrictEqual(
+		Option.map(offeredUndo(both), offer => Array.map(offer.items, item => item.row.id)),
+		Option.some(['mac'])
+	)
 	const newer = AiKeyEntry.make(Struct.assign(key, {id: AiKeyId.make('second')}))
 	assert.deepStrictEqual(shown({...withoutKey, keys: AsyncResult.success([newer])}).keys, [newer])
 })
 
 it('says what went, and what may still be there when nobody confirmed it', () => {
 	const rows = Array.take(listed(modelOf()), 3)
-	assert.deepStrictEqual(Array.map(rows, revokedText), [
-		'Revoked Anthropic key',
-		'Signed out This iPhone',
-		'Signed out Chrome on Mac'
-	])
+	assert.deepStrictEqual(
+		Array.map(rows, row => revokedText([row])),
+		['Revoked Anthropic key', 'Signed out This iPhone', 'Signed out Chrome on Mac']
+	)
+	assert.deepStrictEqual(
+		pipe([...rows], Option.liftPredicate(Array.isArrayNonEmpty), Option.map(revokedText)),
+		Option.some('Revoked 1 key, signed out 2 browsers')
+	)
 	assert.deepStrictEqual(Array.map(rows, refusedTitle), [
 		'The Anthropic key may still work',
 		'This iPhone may still be signed in',

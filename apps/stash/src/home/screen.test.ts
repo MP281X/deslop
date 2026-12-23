@@ -8,7 +8,7 @@ import {Socket} from 'effect/socket'
 
 import {dayOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {deleteAnswered, deleteRow, undoAnswered, undoDelete} from '@deslop/components/undo'
+import {deleteAnswered, deleteRow, undoAnswered, undoDelete, undoExpired} from '@deslop/components/undo'
 
 import {Action, Refused, SavedArticle, SavedStash, ShareId, StashRoute, parentOf} from '#reads'
 
@@ -107,6 +107,16 @@ it('takes a deleted note out of every list as it is asked, until the server stop
 	assert.deepStrictEqual(shownNotes(landed(late, AsyncResult.success([]))), [])
 	// A copy that has not loaded lists nothing yet, and says nothing about the note.
 	assert.strictEqual(landed(answered, AsyncResult.initial()).deletions.items.length, 1)
+})
+
+it('shows a note saved again elsewhere once Undo of its delete is over, though no list ever left it out', () => {
+	const again = AsyncResult.success([
+		NoteItem.make({...note('ready'), createdAt: DateTime.add(note('ready').createdAt, {minutes: 1})})
+	])
+	const sent = landed(removed(listing(AsyncResult.success([note('ready')])), ID).model, again)
+	const answered = deleteAnswered(sent.deletions, {attempt: 1, failure: Option.none()}).deletions
+	assert.deepStrictEqual(shownNotes({...sent, deletions: answered}), [])
+	assert.deepStrictEqual(shownNotes({...sent, deletions: undoExpired(answered, 1)}), valueOf(again))
 })
 
 it('gives the page of a note whose Undo failed to the note after it', () => {

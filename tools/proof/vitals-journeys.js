@@ -359,11 +359,11 @@ export const journeys = {
 		name: 'Open a service, then another',
 		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
-			{label: 'services', wait: 'fjord'},
-			{click: 'fjord', label: 'open fjord', result: true, until: '[aria-label^="Memory, peak 2.4"]'},
-			// Folded, the open app stands alone, and its list draws only the rows in view.
-			{click: '[data-back]', folded: true, label: 'back', until: 'iris'},
-			{click: 'iris', label: 'open iris', result: true, until: '[aria-label^="Memory, peak 2.8"]'}
+			// The folded list starts under the charts and draws only its first rows, so both apps come from the top of it.
+			{label: 'services', wait: 'atlas'},
+			{click: 'atlas', label: 'open atlas', result: true, until: '[aria-label^="Memory, peak 1.8"]'},
+			{click: '[data-back]', folded: true, label: 'back', until: 'delta'},
+			{click: 'delta', label: 'open delta', result: true, until: '[aria-label^="Memory, peak 2.2"]'}
 		]
 	},
 	gateway: {

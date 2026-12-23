@@ -247,16 +247,16 @@ const makeReads = Effect.fnUntraced(function* () {
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
 		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
-		remove: Effect.fnUntraced(function* (id: NoteId) {
+		remove: Effect.fnUntraced(function* (id: NoteId, createdAt: DateTime.Utc) {
 			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
+			return yield* Effect.flatMap(Client, call => call('notes.remove', {createdAt: Option.some(createdAt), id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
 		}),
-		restore: Effect.fnUntraced(function* (id: NoteId) {
+		restore: Effect.fnUntraced(function* (id: NoteId, createdAt: DateTime.Utc) {
 			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.restore', {id})).pipe(
+			return yield* Effect.flatMap(Client, call => call('notes.restore', {createdAt: Option.some(createdAt), id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
@@ -452,19 +452,20 @@ export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: un
 
 // Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
 export class Delete extends Command.Service<Delete>()('Stash/Delete', {
-	args: {id: NoteId, undo: Schema.Boolean},
+	// `createdAt` tells the save on screen from a later one of the same link.
+	args: {createdAt: Schema.DateTimeUtc, id: NoteId, undo: Schema.Boolean},
 	success: Schema.Option(WriteFailure)
 }) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* StashReads
-			return (request: {readonly id: NoteId; readonly undo: boolean}) =>
+			return (request: {readonly createdAt: DateTime.Utc; readonly id: NoteId; readonly undo: boolean}) =>
 				pipe(
 					request.undo
-						? Effect.filterOrFail(reads.restore(request.id), Function.identity<boolean>, () =>
+						? Effect.filterOrFail(reads.restore(request.id, request.createdAt), Function.identity<boolean>, () =>
 								NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
 							)
-						: reads.remove(request.id),
+						: reads.remove(request.id, request.createdAt),
 					// Well within the time the server keeps the note, so an Undo that waited for its delete still finds it.
 					confirmed('15 seconds'),
 					Semaphore.withPermit(reads.turns),

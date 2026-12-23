@@ -43,6 +43,7 @@ export function ScopeWebApp(elements: WebVocabulary) {
 								':'
 							)
 						),
+						jumps: screen.jumps(),
 						list: {
 							content: () => appsPane(h, screen),
 							controls: Segmented(h, 'Time range').children(

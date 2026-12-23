@@ -41,6 +41,18 @@ function routeRun(row: RouteRow) {
 	return Message.RouteRun({operation: row.key, trace: row.run})
 }
 
+// Every app's routes, for the web's search. Worked out once an answer and address: hundreds of links are not written again for each redraw.
+const routeJumps = Function.memoize((rows: readonly RouteRow[]) =>
+	Function.memoize((route: Model['route']) => {
+		const search = canvasSearch(route.search.range)
+		return Array.map(rows, row => ({
+			app: row.app,
+			href: linkTo(select(search, {operation: row.key, spanId: Option.none(), traceId: Option.some(row.run)})),
+			label: row.name
+		}))
+	})
+)
+
 // A range starts by the clock: the chart's last slot can end hours from now.
 const ReadRange = Command.make('Scope/ReadRange', {args: {range: Range}}, picked =>
 	Effect.map(DateTime.now, now =>
@@ -91,6 +103,7 @@ export function screenFor(navigation: ReturnType<typeof scopeNavigation>, option
 							: [Control.cases.Command.make({id: 'dismissed', label: 'Close this run', symbol: Option.some('xmark')})],
 					choose: p.part(chooseToolbar(Schema.Literal('dismissed'), () => Message.Back()))
 				} satisfies ToolbarOptions,
+				jumps: () => routeJumps(pageAt(model).rows)(model.route),
 				links: {
 					place: (place: Place) => linkTo(placeSearch(place, model.route.search.range)),
 					route: (row: RouteRow) =>
