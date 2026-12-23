@@ -21,7 +21,7 @@ Branches, stashes, scratch checkouts and folders (home folder included), preview
   sqlite3 -readonly ~/.t3/userdata/statev2.sqlite "SELECT thread_id, min(updated_at), max(updated_at), count(*) FROM orchestration_v2_projection_turn_items WHERE instr(payload_json, '<path>') > 0 GROUP BY thread_id ORDER BY 2"
   ```
 
-  In a folder several threads filled, judge each subfolder and loose file by its own makers. Leave an item without an identifiable owner, or that an unsettled thread made part of or mentioned in the last seven days; nightly runs and cleanup checks don't count.
+  In a folder several threads filled, judge each subfolder and loose file by its own makers. Without asking or reporting, leave an item without an identifiable owner, or that an unsettled thread made part of or mentioned in the last seven days; nightly runs and cleanup checks don't count.
 
 - **Look before deleting.** List every file, ignored and nested ones included (`find <path> -type f`; in `node_modules` and `.git` only possible credentials, keys and databases, and remote URLs). Leave the whole item if a check fails or anything is in use: open files (`sudo -n lsof +D <folder>`, `sudo -n lsof -- <file>`; no output means none), a preview, lock, open PR, merge or rebase. A credential or key keeps a whole checkout or T3 worktree; in a plain folder keep just that file and delete the rest. Made-up test keys and the contents of a database copy don't count. Remove links, never their targets.
 - **Branches.** Only those authored entirely by the user (`dev@mp281x.xyz` / `matteopaludgnach@datapizza.tech`), not the default branch, without an open PR or a checkout in use. Lease remote deletes with `git push --force-with-lease=refs/heads/BRANCH:SHA REMOTE :refs/heads/BRANCH`.
