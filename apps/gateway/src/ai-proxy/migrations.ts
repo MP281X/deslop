@@ -54,10 +54,10 @@ export const migrations = {
 		yield* sql`CREATE INDEX ai_calls_at ON ai_calls (at)`
 	}),
 	// Nothing reads which key made a call or when a key was saved.
-	'0019_unread_columns': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`ALTER TABLE ai_calls DROP COLUMN keyId`
-		yield* sql`ALTER TABLE ai_keys DROP COLUMN addedAt`
-		yield* sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
-	})
+	'0019_no_call_key': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE ai_calls DROP COLUMN keyId`),
+	'0020_no_key_added': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE ai_keys DROP COLUMN addedAt`),
+	'0021_no_revoked_key_added': Effect.flatMap(
+		SqlClient.SqlClient,
+		sql => sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
+	)
 }

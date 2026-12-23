@@ -111,7 +111,7 @@ export const migrations = {
 		// The scheduler reads only small pending sets: organizing notes and failed retries.
 		yield* sql`CREATE INDEX notes_by_organizing ON notes (id) WHERE status = 'organizing'`
 		yield* sql`CREATE INDEX notes_by_retry ON notes (retryAt, id) WHERE status = 'failed'`
-		// A deleted note stays until its due time so Undo can bring it back. Everything reads the notes through the view, which leaves those out.
+		// A deleted note stays until its due time so Undo can bring it back. Readers use the view, which leaves those out; a new capture also looks among them.
 		yield* sql`CREATE INDEX notes_by_deletion ON notes (deleteAt) WHERE deleteAt IS NOT NULL`
 		yield* sql`CREATE VIEW saved_notes AS SELECT rowid, * FROM notes WHERE deleteAt IS NULL`
 		yield* sql`CREATE TABLE retired_notes (id TEXT PRIMARY KEY, mergedInto TEXT) STRICT`
