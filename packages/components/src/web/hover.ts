@@ -152,6 +152,10 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 				MutableRef.set(pointer, Option.none())
 				read()
 			}
+			// The keys keep their point when the chart moves out from under a pointer they took over from.
+			function exit() {
+				if (Option.isSome(MutableRef.get(pointer))) leave()
+			}
 			// A fold or a resize moves the slots under a pointer that stands still; the keys keep theirs.
 			const resized = new ResizeObserver(() => {
 				if (Option.isSome(MutableRef.get(pointer))) read()
@@ -159,8 +163,8 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 			resized.observe(node)
 			plot.addEventListener('pointerdown', move)
 			plot.addEventListener('pointermove', move)
-			plot.addEventListener('pointerleave', leave)
-			plot.addEventListener('pointercancel', leave)
+			plot.addEventListener('pointerleave', exit)
+			plot.addEventListener('pointercancel', exit)
 			plot.addEventListener('input', slide)
 			plot.addEventListener('focusin', slide)
 			plot.addEventListener('keydown', press)
@@ -169,8 +173,8 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 				resized.disconnect()
 				plot.removeEventListener('pointerdown', move)
 				plot.removeEventListener('pointermove', move)
-				plot.removeEventListener('pointerleave', leave)
-				plot.removeEventListener('pointercancel', leave)
+				plot.removeEventListener('pointerleave', exit)
+				plot.removeEventListener('pointercancel', exit)
 				plot.removeEventListener('input', slide)
 				plot.removeEventListener('focusin', slide)
 				plot.removeEventListener('keydown', press)
