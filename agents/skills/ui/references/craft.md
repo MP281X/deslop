@@ -9,7 +9,7 @@ A repository's design system (`@deslop/components`, `@dual/ui`) is fixed: compos
 1. **History.** Before redesigning a screen, read its merged PRs (`gh pr list --state merged --search "<screen>"`, then each body) and the user's own messages in the planning thread. Don't bring back what they turned down.
 2. **Real context.** For an open design question, look at production screens and flows on the target platform with Mobbin (`search_screens`, `search_flows`) and credit what you show. If Mobbin is unavailable, say so; never invent a reference.
 3. **Sketch.** For a big choice, draft 2–3 genuinely different directions on the same task and data, plus your pick, as inline HTML mockups ([prototype](../../prototype/SKILL.md)), and iterate there until one is settled; a small fix takes one.
-4. **Worst data by default.** A screen's mockups cover it at its hardest: hundreds of rows, very long and repeated titles, missing images, errors and the empty screen. Take real counts from production, read-only, and invent the content; Stash was approved on 7 notes and holds 241.
+4. **Worst data by default.** A screen's mockups cover it at its hardest: at least hundreds of rows, more when production holds more (count read-only, invent the content), very long and repeated titles, missing images, errors and the empty screen. Stash was approved on 7 notes and holds 241.
 5. **Build.** Only the settled direction becomes real UI, in the repository's gallery or app, captured beside its Mobbin reference.
 
 ## Restraint
