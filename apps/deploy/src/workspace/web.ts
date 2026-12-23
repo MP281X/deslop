@@ -45,7 +45,7 @@ export function DeployPage(h: WebHost, screen: DeployScreen) {
 				}),
 				detailKey: Option.map(screen.overview, Struct.get('id')),
 				list: {
-					bones: {mark: true},
+					bones: {mark: 'small'},
 					content: () => Option.getOrUndefined(Option.map(screen.overview, overview => itemList(h, screen, overview))),
 					// The span every chart reads: 10m, 1h, 24h, 7d and 30d.
 					controls: Segmented(h, 'Range').children(

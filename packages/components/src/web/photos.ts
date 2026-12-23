@@ -71,6 +71,12 @@ const LightboxPlace = Mount.makeStream(
 			function mark() {
 				const slides = Array.fromIterable(strip.children)
 				const at = Number.decrement(shown(strip))
+				// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the strip, whose arrows still turn.
+				for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+					const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
+					if (ends && button === document.activeElement) strip.focus({preventScroll: true})
+					button.disabled = ends
+				}
 				if (Predicate.isNotNull(place) && slides.length > 1) {
 					place.textContent = `${Number.increment(at)} of ${slides.length}`
 				}

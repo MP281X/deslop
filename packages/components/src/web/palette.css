@@ -45,6 +45,6 @@
 	object-fit: contain;
 }
 
-.ui-palette-list > .ui-menu-item > img[data-picture] {
+.ui-palette-list > .ui-menu-item > img:is([data-picture], .ui-picture) {
 	object-fit: cover;
 }

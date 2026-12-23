@@ -19,6 +19,8 @@ export function swallow(event: MouseEvent) {
 // Letters that already walk or jump in every app.
 const TAKEN = HashSet.make('G', 'J', 'K')
 export const DELETE_KEY = 'Delete'
+// ⌘Z, or Ctrl+Z, as an Undo on offer names it.
+export const UNDO_KEYS = 'Meta+Z Control+Z'
 
 // A pressed key as a menu names it: its letter in capitals, and either delete key as one.
 export function menuKeyOf(key: string) {
@@ -51,6 +53,8 @@ const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
 				function open(event: MouseEvent) {
+					// Folded, a Back that `follows` its address leads there at once; hidden beside its list, Escape presses it for the app's own step.
+					if (link.hasAttribute('data-follows') && link.checkVisibility()) return
 					if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
 					event.preventDefault()
 					link.dispatchEvent(new CustomEvent(ROW_OPEN))

@@ -180,8 +180,8 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					Option.orElse(() => screen.selection.id)
 				),
 				list: {
-					// Its first read waits as the tag rail over rows led by their marks.
-					bones: {mark: true, slots: ['rail']},
+					// Its first read waits as rows led by their pictures.
+					bones: {mark: 'large'},
 					content: () => [
 						...Option.match(screen.home.results, {
 							onNone: () =>

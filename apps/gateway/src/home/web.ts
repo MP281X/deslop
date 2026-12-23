@@ -4,7 +4,7 @@ import type {View} from 'effect/ui'
 
 import {SIGN_OUT, failureAlert} from '@deslop/components/components'
 import {noneWithin, noneYetOf} from '@deslop/components/format'
-import {PaneRead, READY} from '@deslop/components/panes'
+import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {Answer} from '@deslop/components/web/answer'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -17,6 +17,7 @@ import {Cell, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 import {BROWSERS} from './screen.ts'
 import type {GatewayScreen} from './screen.ts'
 
+import {isSaved} from '#ai-proxy/contract.ts'
 import {replaceDialog} from '#ai-proxy/web.ts'
 import {SpendRange} from '#usage/contract.ts'
 import {spendBars, spendFlow, spendLead} from '#usage/web.ts'
@@ -29,6 +30,18 @@ const SIGNED_OUT = {end: true, label: SIGN_OUT.label, width: 'max-content'}
 const ui = webComponents<never>()
 
 export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never> {
+	// Nothing read and nothing kept, such as offline on a first visit: why, and Retry, in place of a page without a figure.
+	const read = pipe(
+		screen.home.stale,
+		Option.filter(
+			() =>
+				Option.isNone(screen.usage) &&
+				!screen.keys.writable &&
+				!Array.some(screen.keys.rows, isSaved) &&
+				Array.isReadonlyArrayEmpty(screen.browsers)
+		),
+		Option.match({onNone: () => screen.home.read, onSome: cause => PaneRead.Failed({cause, noun: 'Gateway'})})
+	)
 	return Option.getOrElse(shellProblem(h, ui, screen), () =>
 		Screen(h).children(
 			Shell(h, {
@@ -51,14 +64,14 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 							),
 							spendFlow(h, screen)
 						),
-					read: screen.home.read,
+					read,
 					title: 'AI spend'
 				},
 				detailKey: Option.none(),
 				list: {
 					content: () =>
 						Array.isReadonlyArrayEmpty(screen.browsers)
-							? PaneRead.is('Ready')(screen.home.read) && Empty(h, {title: noneYetOf('browsers')})
+							? Empty(h, {title: noneYetOf('browsers')})
 							: Table(h, {
 									columns: [BROWSER, ACTIVE, SIGNED_OUT],
 									groups: [
@@ -89,8 +102,7 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 							screen.pickSpan(SegmentButton(h, {current: screen.picked === range, label: range}), 'click', range)
 						)
 					),
-					// What failed is said once, beside it.
-					read: PaneRead.is('Failed')(screen.home.read) ? READY : screen.home.read,
+					read,
 					title: BROWSERS
 				},
 				listAtEnd: true,

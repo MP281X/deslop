@@ -8,7 +8,7 @@ import type {WebVocabulary} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
 import {scopeApp} from '#app'
-import {ScopeRoute, canvasSearch, routeKeyOf} from '#reads'
+import {ScopeRoute, canvasSearch, levelOf, routeKeyOf} from '#reads'
 
 import {appsPane, pagePane} from '#page/web.ts'
 import {OperationKey} from '#telemetry/contract.ts'
@@ -26,6 +26,8 @@ export function ScopeWebApp(elements: WebVocabulary) {
 						app: 'scope',
 						back: Option.liftPredicate(
 							{
+								// Folded, a route's page is its app's with another row marked, so one press leaves both.
+								follows: levelOf(screen.route.search) > 1,
 								href: ScopeRoute.print(ScopeRoute.Home({search: canvasSearch(screen.route.search.range)})),
 								label: 'Apps',
 								press: screen.selection.back

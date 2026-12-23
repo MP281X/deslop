@@ -152,4 +152,9 @@
 		background: var(--canvas);
 		pointer-events: auto;
 	}
+
+	/* At an end there is nothing to turn to; its place still takes the press, which would close the viewer under it. */
+	.ui-lightbox-turns > :disabled {
+		opacity: 0;
+	}
 }

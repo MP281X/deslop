@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Function, Option, Predicate, Struct} from 'effect'
+import {Equal, Function, Option, Predicate, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -41,12 +41,20 @@ export type PaneOptions<M> = {
 	readonly read: PaneRead
 	// What the column is called, to a screen reader.
 	readonly title: string
+	// What a pointer finds under a right click and the keys, such as an open note's Delete, in the bar for a finger alone.
+	readonly touch?: View.Input<M> | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds. Drawn in the content's own place, so the controls keep focus when the read lands.
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
 
 // Where Back leads while an item is chosen: the actual parent route. Plain and modified clicks follow the same address.
-export type BackOptions = {readonly href: string; readonly label: string; readonly press: Press}
+export type BackOptions = {
+	// Folded, one press leads to the address even from deeper than its child, where `press` would take a step at a time.
+	readonly follows?: boolean | undefined
+	readonly href: string
+	readonly label: string
+	readonly press: Press
+}
 
 // The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
 export type AccountOptions = {
@@ -54,6 +62,11 @@ export type AccountOptions = {
 	readonly pending: boolean
 	readonly press: Press
 	readonly signIn: Press
+}
+
+// An attribute that is there or not.
+function present(options: {readonly on: boolean}) {
+	return options.on ? '' : undefined
 }
 
 // The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts and Sign out last. Signed out, it offers Sign in with GitHub.
@@ -166,7 +179,12 @@ function appBar<M>(
 								RowLink(h, Option.some(back.href))
 									.key('back')
 									.class('ui-icon-button ui-back')
-									.attrs({'aria-label': `Back to ${back.label}`, 'data-back': '', title: back.label}),
+									.attrs({
+										'aria-label': `Back to ${back.label}`,
+										'data-back': '',
+										'data-follows': present({on: back.follows === true}),
+										title: back.label
+									}),
 								ROW_OPEN
 							)
 							.children(Icon(h, 'chevron.left'))
@@ -274,11 +292,6 @@ function detailColumn<M>(
 	})
 }
 
-// An attribute that is there or not.
-function present(options: {readonly on: boolean}) {
-	return options.on ? '' : undefined
-}
-
 // An app's page: its shell, or a reader, and what opens over it, such as a dialog or a toast.
 export function Screen<M>(h: Html.H<M>) {
 	return h.div
@@ -317,34 +330,48 @@ export function Shell<M>(
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
+	// Both columns out of reach for one reason, such as offline before anything was read, or the only one, say it once, over the whole width.
+	const problem = paneProblem(options.list.read)
+	const failed =
+		Option.isSome(problem) &&
+		(Predicate.isUndefined(options.detail) || Equal.equals(problem, paneProblem(options.detail.read)))
+	const beside = options.beside === true && !failed
+	const back = failed ? Option.none() : options.back
 	const shownDetail =
 		Predicate.isNotUndefined(options.detail) &&
+		!failed &&
 		detailColumn(h, options.detail, {
-			back: options.back,
+			back,
 			detailKey,
 			retry: options.retry,
-			waits: options.beside === true && PaneRead.is('Loading')(options.list.read)
+			waits: beside && PaneRead.is('Loading')(options.list.read)
 		})
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
 		.attrs({
 			'data-app': options.app,
-			'data-beside': present({on: options.beside === true}),
+			'data-beside': present({on: beside}),
 			'data-list-alone': present({on: options.listAlone === true}),
-			'data-list-end': present({on: options.listAtEnd === true}),
-			'data-open': Option.isSome(options.back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			'data-list-end': present({on: options.listAtEnd === true && !failed}),
+			'data-open': Option.isSome(back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			hidden: present({on: options.hidden === true})
 		})
 		.children(
 			appBar(h, {
 				account: options.account,
 				app: options.app,
-				back: options.back,
-				controls: [options.detail?.controls, options.list.controls],
+				back,
+				controls: [
+					options.detail?.controls,
+					Predicate.isNotUndefined(options.detail?.touch) &&
+						h.div.key('touch').attr('data-touch', '').children(options.detail.touch),
+					options.list.controls
+				],
 				filters: options.list.filters,
 				name: options.name,
-				notice: Option.fromUndefinedOr(options.notice),
+				// The page already says it in full.
+				notice: failed ? Option.none() : Option.fromUndefinedOr(options.notice),
 				search: Option.fromUndefinedOr(options.search)
 			}),
 			// The page before the list that stands at its end, so Tab and a screen reader go as the eye does.

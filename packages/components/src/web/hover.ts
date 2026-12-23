@@ -21,13 +21,18 @@ export type HoverLineOptions = {
 // What a chart says under the pointer, by slot; none, such as where nothing was read, shows nothing. The key is the chart's own among those one component draws, such as `session:3`.
 export type HoverOptions = {readonly key: string; readonly read: (slot: number) => readonly HoverLineOptions[]}
 
-// The slot under the pointer or the finger, and none once it leaves.
+// The slot under the pointer or the finger, or the one the keys moved a chart's slider to, and none once either leaves.
 const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}}, (node: HTMLElement, args) =>
 	// The plot hears the pointer, so a chart whose slider lies over its readout still reads.
 	Stream.changesWith(
 		watch<Option.Option<number>>(out => {
 			const plot = node.parentElement ?? node
 			const pointer = MutableRef.make(Option.none<number>())
+			// The slider's own slot, while the keyboard is on it.
+			function slide(event: Event) {
+				if (!(event.target instanceof HTMLInputElement) || !event.target.matches(':focus-visible')) return
+				Queue.offerUnsafe(out, Number.parse(event.target.value))
+			}
 			function read() {
 				const box = node.getBoundingClientRect()
 				Queue.offerUnsafe(
@@ -55,12 +60,16 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 			plot.addEventListener('pointermove', move)
 			plot.addEventListener('pointerleave', leave)
 			plot.addEventListener('pointercancel', leave)
+			plot.addEventListener('input', slide)
+			plot.addEventListener('focusout', leave)
 			return () => {
 				resized.disconnect()
 				plot.removeEventListener('pointerdown', move)
 				plot.removeEventListener('pointermove', move)
 				plot.removeEventListener('pointerleave', leave)
 				plot.removeEventListener('pointercancel', leave)
+				plot.removeEventListener('input', slide)
+				plot.removeEventListener('focusout', leave)
 			}
 		}),
 		Equal.equals
@@ -78,7 +87,7 @@ const HoveredSlot = Html.component({
 	update: ($, at) => $.set(at)
 })
 
-// What a chart reads where the pointer stands, over its plot: a line through the slot, or a band behind a bar's, and a card that says it. `read` is asked only for the slot under the pointer. It is the pointer's alone: a screen reader has the chart's label, and slot by slot the slider of a chart that takes a `moment`.
+// What a chart reads where the pointer or its slider stands, over its plot: a line through the slot, or a band behind a bar's, and a card that says it. `read` is asked only for that slot. It is for the eye alone: a screen reader has the chart's label, and slot by slot the slider of a chart that takes a `moment`.
 export function Hover<M>(
 	h: Html.H<M>,
 	options: HoverOptions & {readonly band?: boolean | undefined; readonly slots: number}

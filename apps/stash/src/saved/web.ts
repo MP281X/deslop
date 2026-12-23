@@ -6,7 +6,7 @@ import {Control} from '@deslop/components/model'
 import type {Press} from '@deslop/components/model'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {Article, ArticleHead} from '@deslop/components/web/article'
-import {Button} from '@deslop/components/web/controls'
+import {Button, Toolbar} from '@deslop/components/web/controls'
 import {
 	BlockLabel,
 	Columns,
@@ -55,9 +55,9 @@ export function entry(h: WebHost, note: ReturnType<typeof libraryRow>, screen: S
 		href: StashRoute.Article.href({params: {id: note.id}, search: list.search}),
 		open: link => list.openArticle(link, ROW_OPEN, note.id)
 	} satisfies Target<never>
-	// A state says what its row needs, so it stands alone; an icon that failed gives way to the source in words.
+	// A state stands before the source in words, and the open note says why; an icon that failed gives way to them as well.
 	const icon = Option.filter(screen.icon(note), () => String.isEmpty(note.state))
-	const line = Option.isNone(icon) && String.isEmpty(note.state) ? note.from : note.line
+	const line = Option.isNone(icon) ? lineOf(note.state, note.from) : note.line
 	return TableRow(h, {busy: Array.contains(screen.waiting, note.id), key: note.id}).children(
 		Cell(h, COLUMNS.picture).children(
 			Option.match(screen.picture(note), {
@@ -213,7 +213,8 @@ function problem(h: WebHost, screen: StashScreen, note: ReturnType<typeof librar
 				.retryNote(Button(h, {disabled: retry.disabled}), 'click', note.id)
 				.attr('aria-label', NOTE_WORDS.readAgain(note.title))
 				.children(READ_AGAIN),
-		text: lineOf(note.indicator.label, note.reason),
+		// Why the last read failed says nothing of the one it waits for.
+		text: note.indicator.state === 'error' ? lineOf(note.indicator.label, note.reason) : note.indicator.label,
 		tone: note.indicator.state === 'error' ? 'error' : undefined
 	}).key('problem')
 }
@@ -237,6 +238,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				Array.flatMap((content, index) => block(h, note, content, index))
 			)
 			const rest = Array.drop(found.pictures, 1)
+			const offered = noteActions(screen, note)
 			return {
 				content: () => [
 					problem(h, screen, note),
@@ -277,7 +279,24 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 					)
 				],
 				read: screen.articleRead,
-				title: ''
+				title: '',
+				// What its row offers, once the note is opened over its list.
+				touch: Option.getOrUndefined(
+					Option.map(Array.isReadonlyArrayNonEmpty(offered) ? screen.selection.id : Option.none(), () =>
+						Toolbar(h, {
+							actions: [
+								Control.cases.Menu.make({
+									disabled: false,
+									id: `more:${note.id}`,
+									items: offered,
+									label: 'More',
+									symbol: Option.some('ellipsis')
+								})
+							],
+							choose: screen.rowChoice
+						})
+					)
+				)
 			}
 		}
 	})

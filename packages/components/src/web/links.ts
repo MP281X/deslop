@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, pipe} from 'effect'
+import {Array, Option, Order, Schema, String, pipe} from 'effect'
 
 import {APP_NAMES, APP_PORTS} from '#src/shared/apps.gen.ts'
 
@@ -17,4 +17,9 @@ export function appHref(app: AppId, path = '/') {
 		}),
 		String.concat(path)
 	)
+}
+
+// An address as the page keeps it: its path and its search in any order.
+export function addressKey(url: URL) {
+	return `${url.pathname}?${pipe([...url.searchParams], Array.map(String.String), Array.sort(Order.String), Array.join('&'))}`
 }

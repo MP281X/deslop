@@ -1,6 +1,20 @@
 import './system.css'
 
-import {Array, Function, Match, Number, Option, Predicate, Queue, Record, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	Match,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Queue,
+	Record,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -22,6 +36,24 @@ const STEPS = [1, 2, 2.5, 5, 10]
 // A chosen slot, and whether the keyboard chose it.
 export type BarsTap = {readonly index: number; readonly keyed: boolean}
 
+function before(bars: readonly number[], from: number) {
+	return Array.findLast(bars, bar => bar < from)
+}
+
+function after(bars: readonly number[], from: number) {
+	return Array.findFirst(bars, bar => bar > from)
+}
+
+// Where each key goes from a slot among those with a bar; none stays.
+const KEY_STEPS: Readonly<Record<string, (bars: readonly number[], from: number) => Option.Option<number>>> = {
+	ArrowDown: before,
+	ArrowLeft: before,
+	ArrowRight: after,
+	ArrowUp: after,
+	End: bars => Array.last(bars),
+	Home: bars => Array.head(bars)
+}
+
 // The slot the chart's range lands on.
 export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown) =>
 	watch<BarsTap>(out => {
@@ -29,6 +61,11 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 		const plot = node
 		// The range inside the plot moves by pointer or keys; the last press says which, and whether it moved the range.
 		const press = {keyed: false, moved: false}
+		// The bar the keys last went to, ahead of the page, which may still be reading it.
+		const aim = MutableRef.make(Option.none<number>())
+		function leave() {
+			MutableRef.set(aim, Option.none())
+		}
 		function offer(event: Event) {
 			if (event.target instanceof HTMLInputElement) {
 				Option.map(Number.parse(event.target.value), index => {
@@ -47,6 +84,28 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 			}
 			press.keyed = event.type === 'keydown'
 			press.moved = false
+			if (!(event instanceof KeyboardEvent && event.target instanceof HTMLInputElement)) {
+				leave()
+				return
+			}
+			// With a modifier it is the browser's, such as its Back.
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+			// The keys go from bar to bar, past slots with nothing in them, which the page would answer by staying where it is.
+			const to = Record.get(KEY_STEPS, event.key)
+			if (Option.isNone(to)) return
+			event.preventDefault()
+			const range = event.target
+			const from = Option.getOrElse(MutableRef.get(aim), () => range.valueAsNumber)
+			const bars = pipe(plot.dataset['bars'] ?? '', String.split(' '), Array.map(Number.parse), Array.getSomes)
+			pipe(
+				to,
+				Option.flatMap(step => step(bars, from)),
+				Option.map(index => {
+					MutableRef.set(aim, Option.some(index))
+					range.stepUp(index - range.valueAsNumber)
+					range.dispatchEvent(new Event('input', {bubbles: true}))
+				})
+			)
 		}
 		function change(event: Event) {
 			if (held()) return
@@ -61,11 +120,13 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 		plot.addEventListener('keydown', down)
 		plot.addEventListener('input', change)
 		plot.addEventListener('click', click)
+		plot.addEventListener('focusout', leave)
 		return () => {
 			plot.removeEventListener('pointerdown', down)
 			plot.removeEventListener('keydown', down)
 			plot.removeEventListener('input', change)
 			plot.removeEventListener('click', click)
+			plot.removeEventListener('focusout', leave)
 		}
 	})
 )
@@ -259,7 +320,18 @@ export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
 			'data-slots': String.String(options.slots),
 			...Option.match(Option.fromUndefinedOr(options.moment), {
 				onNone: () => ({'aria-label': held ? `${options.label}, updating` : options.label, role: 'img'}),
-				onSome: moment => ({'data-index': String.String(moment.index)})
+				onSome: moment => ({
+					'data-bars': pipe(
+						[...options.up, ...options.down],
+						Array.filter(bar => bar.value > 0),
+						Array.map(Struct.get('x')),
+						Array.sort(Order.Number),
+						Array.dedupe,
+						Array.map(String.String),
+						Array.join(' ')
+					),
+					'data-index': String.String(moment.index)
+				})
 			})
 		})
 		.children(

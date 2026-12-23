@@ -207,26 +207,16 @@
 	background: var(--fill);
 }
 
-/* Blocks reserved over the rows at the height they take once they land. */
-.ui-bone-slot {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	padding: 0 var(--gutter);
+/* In a narrow column a row led by a picture stands as tall as its name over its second line. */
+@container pane (width < 480px) {
+	.ui-bone:has(> .ui-bone-mark[data-large]) {
+		min-height: 52px;
+	}
 }
 
-/* A tag rail: its 28 px tags between 8 px of panel above and below. */
-.ui-bone-slot[data-slot='rail'] {
-	height: calc(28px + 2 * 8px);
-}
-
-.ui-bone-slot[data-slot='rail']::before,
-.ui-bone-slot[data-slot='rail']::after {
-	content: '';
-	width: 64px;
-	height: 28px;
-	background: var(--fill);
+.ui-bone > .ui-bone-mark[data-large] {
+	width: 36px;
+	height: 36px;
 }
 
 /* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */

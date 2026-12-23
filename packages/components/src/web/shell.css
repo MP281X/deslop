@@ -207,6 +207,34 @@
 	overflow: visible;
 }
 
+/* While filters are left past the edge, a chevron stands over the one it cuts and says so; where nothing scrolls it never shows. */
+.ui-bar-filters::after {
+	content: '›' / '';
+	position: sticky;
+	right: 0;
+	flex: none;
+	width: 20px;
+	margin-inline-start: calc(-1 * 20px);
+	background: var(--panel);
+	color: var(--faint);
+	font: 400 14px/28px var(--font);
+	text-align: end;
+	pointer-events: none;
+	visibility: hidden;
+	animation: ui-more linear;
+	animation-timeline: scroll(nearest inline);
+}
+
+@keyframes ui-more {
+	from,
+	99% {
+		visibility: visible;
+	}
+	to {
+		visibility: hidden;
+	}
+}
+
 /* In the bar a filter is quiet, the one shown filled like a range beside it. */
 .ui-shell > .ui-bar :is(.ui-tag, .ui-segmented) {
 	border-color: transparent;
@@ -274,14 +302,40 @@
 }
 
 /* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
-.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-	position: absolute;
-	width: 1px;
-	min-width: 0;
-	height: 1px;
-	overflow: hidden;
-	clip-path: inset(50%);
-	white-space: nowrap;
+@media (hover: hover) {
+	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+		position: absolute;
+		width: 1px;
+		min-width: 0;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+}
+
+/* A pointer has the right click for these, and the keys. */
+@media (hover: hover) {
+	.ui-bar [data-touch] {
+		display: none;
+	}
+}
+
+/* A finger has no key to ask with, so its glass stands in the bar and a tap opens it. */
+@media (hover: none) {
+	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+		justify-content: center;
+		width: var(--touch);
+		padding: 0;
+		background: none;
+		color: var(--fg);
+
+		> :is(input, .ui-icon-button, .ui-kbd) {
+			position: absolute;
+			width: 1px;
+			opacity: 0;
+		}
+	}
 }
 
 /* A field holding a query keeps a readable width at the bar's end. */
@@ -404,6 +458,7 @@
 
 /* No keyboard, no shortcuts to list. */
 @media (hover: none) {
+	.ui-command-foot,
 	.ui-menu-item[data-shortcuts-open] {
 		display: none;
 	}
@@ -418,6 +473,7 @@
 /* The keyboard map, from ? or the account menu. */
 .ui-shortcuts {
 	width: min(480px, 100dvw - 32px);
+	outline: none;
 }
 
 .ui-shortcuts dl {
@@ -426,11 +482,6 @@
 	gap: 8px 16px;
 	margin: 0;
 	padding: 16px;
-}
-
-/* Undo's line goes with the last Undo on offer. */
-:root:not(:has([data-undo])) .ui-shortcuts [data-undoes] {
-	display: none;
 }
 
 .ui-shortcuts dt {
@@ -445,7 +496,7 @@
 
 @media (width < 640px) {
 	.ui-bar .ui-command > .ui-search {
-		min-width: var(--touch);
+		min-width: var(--control);
 		height: var(--touch);
 	}
 	.ui-command > .ui-search > .ui-kbd {
@@ -560,6 +611,10 @@
 		position: sticky;
 		z-index: 3;
 		top: 0;
+	}
+	/* What sticks holds its own layers, so the open search in it rises over the page's scrim with it. */
+	:root[data-command-open] .ui-shell > .ui-bar {
+		z-index: 30;
 	}
 	/* What stays on top of its rows stays under the bar. */
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {

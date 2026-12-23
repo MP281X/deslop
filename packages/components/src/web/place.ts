@@ -1,4 +1,16 @@
-import {Array, Function, MutableHashMap, MutableRef, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableHashMap,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -6,30 +18,31 @@ import type {Html} from 'effect/ui/html'
 import {focusStop, rowAfter} from './focus.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
+import {addressKey} from './links.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 // What scrolls in a page's two columns, from its shell.
 const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
 
-// A block that stands over a list's rows at its own height, reserved before its answer lands: a tag rail.
-export type BoneSlot = typeof BoneSlot.Type
-export const BoneSlot = Schema.Literal('rail')
+// How long focus waits for a pressed row to be drawn again, about ten seconds.
+export const ARRIVAL_FRAMES = 600
+
+export type BoneMark = typeof BoneMark.Type
+export const BoneMark = Schema.Literals(['large', 'small'])
 
 // The shape of the rows a read will fill, so nothing moves when they land.
 export type BonesOptions = {
 	// The table's header line over the rows.
 	readonly head?: boolean | undefined
-	// A mark before each row's name, as rows that lead with a logo or a person draw.
-	readonly mark?: boolean | undefined
+	// A mark before each row's name, as rows that lead with a logo or a person draw; `large` for a row's picture, whose name stands over a second line.
+	readonly mark?: BoneMark | undefined
 	// How many rows stand; a column's default fills a tall screen.
 	readonly rows?: number | undefined
-	// Blocks standing over the rows, in order, at the heights they will take.
-	readonly slots?: readonly BoneSlot[] | undefined
 	// Tiles in place of rows, as `Tiles` will draw them.
 	readonly tiles?: {readonly leads: boolean; readonly shape: number} | undefined
 }
 
-// Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set, after the blocks in `slots`. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
+// Rows standing where a read's rows will land, at their height and shape: under the table's header line when `head` is set. They invent no header, mark or value, and appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
 export function bones<M>(h: Html.H<M>, key: string, rows: number, options: BonesOptions = {}) {
 	const leads = options.tiles?.leads === true ? '' : undefined
 	return h.div
@@ -38,9 +51,6 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number, options: Bones
 		.attrs({role: 'status'})
 		.children(
 			h.span.key('label').class('ui-hidden').children('Loading'),
-			...Array.map(options.slots ?? [], (slot, index) =>
-				h.span.key(`slot:${index}`).class('ui-bone-slot').attrs({'aria-hidden': 'true', 'data-slot': slot})
-			),
 			options.head === true && h.span.key('head').class('ui-bone').attrs({'aria-hidden': 'true', 'data-head': ''}),
 			Predicate.isUndefined(options.tiles)
 				? Array.makeBy(rows, index =>
@@ -48,7 +58,10 @@ export function bones<M>(h: Html.H<M>, key: string, rows: number, options: Bones
 							.key(String.String(index))
 							.class('ui-bone')
 							.attr('aria-hidden', 'true')
-							.children(options.mark === true && h.i.class('ui-bone-mark'))
+							.children(
+								Predicate.isNotUndefined(options.mark) &&
+									h.i.class('ui-bone-mark').attr('data-large', options.mark === 'large' ? '' : undefined)
+							)
 					)
 				: h.div
 						.key('tiles')
@@ -185,7 +198,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		}
 
 		// Returning to a list or the same pane restores its link. A fold can leave it off screen.
-		function focusPane(pane: HTMLElement) {
+		function focusPane(pane: HTMLElement, options: {readonly still?: boolean} = {}) {
 			const target = pipe(
 				Option.fromNullishOr(
 					pane === state.pane || pane.getAttribute('data-pane') === 'list' ? focused.get(pane) : undefined
@@ -198,12 +211,18 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				const from = pressed.get(found)
 				const now = placeOf(found)
 				// Back where its row was pressed, the list stays still, even when reading moved the row to another place.
-				if (from?.size === now.size && Math.abs(from.top - now.top) < 1) found.focus({preventScroll: true})
-				else focusStop(found)
+				if (options.still === true || (from?.size === now.size && Math.abs(from.top - now.top) < 1)) {
+					found.focus({preventScroll: true})
+				} else {
+					focusStop(found)
+				}
 			})
 			return Option.isSome(target)
 		}
-		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}) {
+		function restore(
+			options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {},
+			frames = ARRIVAL_FRAMES
+		) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
@@ -215,11 +234,21 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 				) {
 					return
 				}
+				// A row whose press drew its own column anew, such as a route under its page: focus waits for the row there, and the page stays at its top.
+				const reopened =
+					options.removed instanceof HTMLAnchorElement &&
+					!options.removed.isConnected &&
+					options.removed.matches('[data-row-link]') &&
+					addressKey(new URL(options.removed.href)) === addressKey(new URL(node.ownerDocument.URL))
 				// A row's own answer, such as Approve, took its button away: the row standing in its place takes focus.
 				Option.match(options.next?.() ?? Option.none(), {
 					onNone: () => {
 						// The pane last used, else the first showing that has somewhere to land.
-						if (state.pane.checkVisibility() && focusPane(state.pane)) return
+						if (state.pane.checkVisibility() && focusPane(state.pane, {still: reopened})) return
+						if (reopened && frames > 0) {
+							restore(options, Number.decrement(frames))
+							return
+						}
 						for (const pane of node.querySelectorAll<HTMLElement>(':scope > [data-pane]')) {
 							if (pane.checkVisibility() && focusPane(pane)) return
 						}
