@@ -2,24 +2,15 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, HashMap, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
 
+import {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
-import {AlertDelivery, Device, PhoneId} from './contract.ts'
 import type {AlertCategory} from './contract.ts'
 import {alertsOf} from './policy.ts'
 import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
-import {
-	activityPhones,
-	announced,
-	expiredActivities,
-	resumed,
-	holds,
-	ridingAlerts,
-	showPlan,
-	unannouncedDevices
-} from '#activities/policy.ts'
+import {expiredActivities, holds, noticeOf, resumed, ridingOf, showPlan} from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {changeWords} from '#itinerary/shared.ts'
@@ -57,12 +48,13 @@ const CANCELLED = [
 		ticket: Option.none()
 	})
 ]
-const STARTER = {
-	bundle: 'xyz.mp281x.trips' as const,
-	kind: 'start' as const,
-	phone: PhoneId.make('phone-a'),
+const PHONE = Registered.make({
+	receipts: [],
+	session: Option.none(),
+	starts: Option.some('xyz.mp281x.trips'),
 	token: Redacted.make(ApnsToken.make(String.repeat('a', 32)))
-}
+})
+const STARTER = {bundle: 'xyz.mp281x.trips', device: PHONE}
 const ACTIVITY = {
 	abandonedUpdate: Option.none<string>(),
 	bundle: 'xyz.mp281x.trips' as const,
@@ -70,7 +62,6 @@ const ACTIVITY = {
 	endedAt: Option.none<DateTime.Utc>(),
 	flightId: FLIGHT.id,
 	leg: 'departure' as const,
-	phone: PhoneId.make('phone-a'),
 	props: ActivityProps.make({
 		delay: Duration.zero,
 		done: {glyph: 'airplane.arrival', verb: 'Landed'},
@@ -81,70 +72,35 @@ const ACTIVITY = {
 	startedAt: DEPARTS
 }
 
-function sentAlert(category: AlertCategory, value: string) {
-	return AlertDelivery.make({
-		category,
-		disposition: 'accepted',
-		flightId: FLIGHT.id,
-		sentAt: DEPARTS,
-		token: STARTER.token,
-		value: Option.some(value)
-	})
+// An alert of the flight; the words never decide whether it is told again.
+function alertOf(category: AlertCategory, value: string) {
+	return {body: '', category, title: `${category} ${value}`, value: Option.some(value)} satisfies Alert
 }
 
-it('retries the other phone without resending an accepted alert, including an older delay step', () => {
-	const first = Device.make({...STARTER, kind: 'alert'})
-	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
-	const alert = {body: '', category: 'delay' as const, title: '', value: Option.some('15')}
-	const accepted = AlertDelivery.make({
-		category: 'delay',
-		disposition: 'accepted',
-		flightId: FLIGHT.id,
-		sentAt: DEPARTS,
-		token: first.token,
-		value: Option.some('15')
-	})
-	assert.deepStrictEqual(unannouncedDevices([first, second], [accepted], alert), [second])
-	assert.deepStrictEqual(unannouncedDevices([first], [accepted], alert), [])
-	assert.deepStrictEqual(unannouncedDevices([], [], alert), [])
-	assert.deepStrictEqual(
-		unannouncedDevices(
-			[first, second],
-			[
-				accepted,
-				AlertDelivery.make({
-					...Struct.pick(accepted, Struct.keys(AlertDelivery.fields)),
-					sentAt: DateTime.addDuration(DEPARTS, Duration.minutes(1)),
-					value: Option.some('30')
-				})
-			],
-			alert
+function carried(phone: Registered, alert: Alert) {
+	return ridingOf(phone, [noticeOf(FLIGHT.id, alert)], DEPARTS)
+}
+
+// Whether the phone is owed an alert after its activities carried `told`, oldest first.
+function owes(told: readonly Alert[], alert: Alert) {
+	return pipe(
+		told,
+		Array.reduce(PHONE, (phone, next) =>
+			Option.match(carried(phone, next), {onNone: () => phone, onSome: Struct.get('told')})
 		),
-		[second]
+		phone => Option.isSome(carried(phone, alert))
 	)
-})
+}
 
 it('starts no activity again for a window whose activity ended', () => {
 	assert.deepStrictEqual(
 		showPlan(
-			[Device.make(STARTER)],
+			[STARTER],
 			[Activity.make({...ACTIVITY, endedAt: Option.some(DateTime.addDuration(DEPARTS, Duration.minutes(5)))})],
 			[Flight.make(FLIGHT)],
 			{end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure', start: DEPARTS}
 		),
 		[]
-	)
-})
-
-it('launches on the remaining phone instead of refreshing the revoked phone from the round snapshot', () => {
-	const remaining = Device.make({...STARTER, phone: PhoneId.make('phone-b')})
-	const window = {end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure' as const, start: DEPARTS}
-	assert.deepStrictEqual(
-		Array.map(showPlan([remaining], [Activity.make(ACTIVITY)], [Flight.make(FLIGHT)], window), action => [
-			action._tag,
-			action.target.phone
-		]),
-		[['launch', remaining.phone]]
 	)
 })
 
@@ -175,18 +131,18 @@ it('announces a platform change and a twenty-minute delay of a train once each',
 	)
 	assert.strictEqual(alerts[0]?.title, 'BA 553 · Platform A3 → B12')
 	assert.deepStrictEqual(
-		Array.map(alerts, alert => announced([sentAlert('gate', 'B12'), sentAlert('delay', '20')], alert)),
-		[true, true]
+		Array.map(alerts, alert => owes([alertOf('gate', 'B12'), alertOf('delay', '20')], alert)),
+		[false, false]
 	)
 })
 
 it('reannounces a gate returning to an earlier value but remembers every delay step', () => {
-	const gate = {body: '', category: 'gate' as const, title: '', value: Option.some('B12')}
-	const delay = {body: '', category: 'delay' as const, title: '', value: Option.some('15')}
-	assert.isFalse(announced([sentAlert('gate', 'B12'), sentAlert('gate', 'A3')], gate))
-	assert.isTrue(announced([sentAlert('gate', 'A3'), sentAlert('gate', 'B12')], gate))
-	assert.isTrue(announced([sentAlert('delay', '15'), sentAlert('delay', '30')], delay))
-	assert.isFalse(announced([sentAlert('delay', '30')], delay))
+	const gate = alertOf('gate', 'B12')
+	const delay = alertOf('delay', '15')
+	assert.isTrue(owes([gate, alertOf('gate', 'A3')], gate))
+	assert.isFalse(owes([alertOf('gate', 'A3'), gate], gate))
+	assert.isFalse(owes([delay, alertOf('delay', '30')], delay))
+	assert.isTrue(owes([alertOf('delay', '30')], delay))
 })
 
 it('refreshes a covering activity or launches a new one per app while an ended leg stays ended', () => {
@@ -210,24 +166,21 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 	assert.deepStrictEqual(
 		Array.map(
 			showPlan(
-				[Device.make(STARTER), Device.make({...STARTER, bundle: 'xyz.mp281x.trips.dev'})],
+				[STARTER, {...STARTER, bundle: 'xyz.mp281x.trips.dev'}],
 				[Activity.make(ACTIVITY), ended],
 				[FLIGHT],
 				window
 			),
-			action => [action._tag, action.target.bundle]
+			plan => [Option.isSome(plan.covering), plan.target.bundle]
 		),
-		[['refresh', 'xyz.mp281x.trips']]
+		[[true, 'xyz.mp281x.trips']]
 	)
-	assert.deepStrictEqual(Array.map(showPlan([Device.make(STARTER)], [], [FLIGHT], window), Struct.get('_tag')), [
-		'launch'
-	])
+	assert.deepStrictEqual(showPlan([STARTER], [], [FLIGHT], window), [{covering: Option.none(), target: STARTER}])
 	const cancelled = Flight.make({...FLIGHT, travellers: CANCELLED})
-	assert.deepStrictEqual(showPlan([Device.make(STARTER)], [], [cancelled], window), [])
-	assert.deepStrictEqual(
-		Array.map(showPlan([Device.make(STARTER)], [Activity.make(ACTIVITY)], [cancelled], window), Struct.get('_tag')),
-		['refresh']
-	)
+	assert.deepStrictEqual(showPlan([STARTER], [], [cancelled], window), [])
+	assert.deepStrictEqual(showPlan([STARTER], [Activity.make(ACTIVITY)], [cancelled], window), [
+		{covering: Option.some(Activity.make(ACTIVITY)), target: STARTER}
+	])
 })
 
 it('starts a day afresh once a flight of it came back after its activity ended, never one ended since', () => {
@@ -388,34 +341,7 @@ it('measures a train that left by its arrival against the booked one, told apart
 		]
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
-	assert.isFalse(
-		announced([sentAlert('delay', '30')], {body: '', category: 'delay', title: '', value: Option.some('lands 30')})
-	)
-})
-
-function delivery(token: Device['token'], value: string, minutes: number) {
-	return AlertDelivery.make({
-		category: 'gate',
-		disposition: 'accepted',
-		flightId: FLIGHT.id,
-		sentAt: DateTime.addDuration(DEPARTS, Duration.minutes(minutes)),
-		token,
-		value: Option.some(value)
-	})
-}
-
-it('tells a phone again of a gate it was moved off since', () => {
-	// Both phones had gate A; the gate moved to B, only phone 1 took it, and it went back to A.
-	const first = Device.make({...STARTER, kind: 'alert'})
-	const second = Device.make({...STARTER, kind: 'alert', token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))})
-	assert.deepStrictEqual(
-		unannouncedDevices(
-			[first, second],
-			[delivery(first.token, 'A', 0), delivery(second.token, 'A', 0), delivery(first.token, 'B', 1)],
-			{body: '', category: 'gate', title: '', value: Option.some('A')}
-		),
-		[first]
-	)
+	assert.isTrue(owes([alertOf('delay', '30')], alertOf('delay', 'lands 30')))
 })
 
 // FR 1234 from Bergamo at 10:30 on 24 November (09:30 UTC), with Matteo and Anna on it, and the trip to Bergamo saved as two hours.
@@ -658,9 +584,9 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 		[
 			Option.map(first, alert => [alert.title, Option.getOrUndefined(alert.value)]),
 			Option.map(moved, alert => [alert.title, Option.getOrUndefined(alert.value)]),
-			Option.map(moved, alert => announced([sentAlert('boarding', '0')], alert))
+			Option.map(moved, alert => owes([alertOf('boarding', '0')], alert))
 		],
-		[Option.some(['FR 1234 boards at 10:00', '0']), Option.some(['FR 1234 boards at 10:50', '45']), Option.some(false)]
+		[Option.some(['FR 1234 boards at 10:00', '0']), Option.some(['FR 1234 boards at 10:50', '45']), Option.some(true)]
 	)
 })
 
@@ -693,32 +619,13 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 	)
 })
 
-it("lets a running activity tell its day's changes only to the iPhone it runs on", () => {
-	const phone = Device.make({...STARTER, kind: 'start'})
-	const other = Device.make({
-		...STARTER,
-		kind: 'start',
-		phone: PhoneId.make('phone-b'),
-		token: Redacted.make(ApnsToken.make(String.repeat('b', 32)))
-	})
-	const activity = Activity.make(ACTIVITY)
-	const gate: Alert = {body: '', category: 'gate', title: '', value: Option.some('A6')}
-	const told = AlertDelivery.make({
-		category: 'gate',
-		disposition: 'accepted',
-		flightId: FLIGHT.id,
-		sentAt: DEPARTS,
-		token: phone.token,
-		value: Option.some('A6')
-	})
+it('carries one change per update, and keeps the others due', () => {
+	const notices = Array.map([alertOf('gate', 'A6'), alertOf('delay', '15')], alert => noticeOf(FLIGHT.id, alert))
+	const first = ridingOf(PHONE, notices, DEPARTS)
+	const second = Option.flatMap(first, riding => ridingOf(riding.told, notices, DEPARTS))
+	const third = Option.flatMap(second, riding => ridingOf(riding.told, notices, DEPARTS))
 	assert.deepStrictEqual(
-		[
-			ridingAlerts([gate], [], [phone, other], activity),
-			ridingAlerts([gate], [], [other], activity),
-			ridingAlerts([gate], [], [phone], Activity.make({...ACTIVITY, bundle: 'xyz.mp281x.trips.dev'})),
-			ridingAlerts([gate], [told], [phone, other], activity),
-			activityPhones([phone, other], activity)
-		],
-		[[gate], [], [], [], [phone]]
+		Array.map([first, second, third], riding => Option.map(riding, found => found.notice.title)),
+		[Option.some('gate A6'), Option.some('delay 15'), Option.none()]
 	)
 })

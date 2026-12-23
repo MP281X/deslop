@@ -1,29 +1,33 @@
 import {Cache, Effect, Equal, Option} from 'effect'
 
+import {NotificationDevices} from '@deslop/runtime/server/notifications'
+import type {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
+import type {Starter} from './policy.ts'
+
 import {PushError} from '#push/contract.ts'
-import type {Device} from '#push/contract.ts'
-import {Push} from '#push/server.ts'
 
 // A refusal is reported without deleting the token. Give Apple time before creating another channel for that token.
 export const startAnswers = Effect.gen(function* () {
-	const push = yield* Push
+	const devices = yield* NotificationDevices
 	// Only the last start token per app can be refused, just as only one can register.
-	const refusals = yield* Cache.make<string, Device['token']>({
+	const refusals = yield* Cache.make<string, Registered['token']>({
 		capacity: 64,
 		lookup: () => Effect.never,
 		timeToLive: '15 minutes'
 	})
 	return {
-		clearStartHold: Effect.fn('Activities.clearStartHold')(function* (target: typeof Device.insert.Type) {
-			if (target.kind !== 'start') return
-			yield* Cache.invalidateWhen(refusals, target.bundle, token => Equal.equals(target.token, token))
+		clearStartHold: Effect.fn('Activities.clearStartHold')(function* (device: Registered) {
+			if (Option.isNone(device.starts)) return
+			yield* Cache.invalidateWhen(refusals, device.starts.value, token => Equal.equals(device.token, token))
 		}),
-		isHeld: Effect.fnUntraced(function* (target: Device) {
-			return Option.exists(yield* Cache.getOption(refusals, target.bundle), token => Equal.equals(target.token, token))
+		isHeld: Effect.fnUntraced(function* (target: Starter) {
+			return Option.exists(yield* Cache.getOption(refusals, target.bundle), token =>
+				Equal.equals(target.device.token, token)
+			)
 		}),
-		settle: (answer: ApnsAnswer, target: Device) =>
+		settle: (answer: ApnsAnswer, target: Starter) =>
 			ApnsAnswer.match(answer, {
 				Accepted: () => Effect.void,
 				ChannelGone: gone =>
@@ -33,11 +37,11 @@ export const startAnswers = Effect.gen(function* () {
 					}),
 				DeadToken: dead =>
 					Effect.andThen(
-						push.forget(target),
+						devices.forget(target.device),
 						PushError.make({cause: Option.some(dead), message: 'Apple rejected the Live Activity token.'})
 					),
 				Refused: Effect.fnUntraced(function* (refused) {
-					yield* Cache.set(refusals, target.bundle, target.token)
+					yield* Cache.set(refusals, target.bundle, target.device.token)
 					return yield* PushError.make({cause: Option.some(refused), message: 'Apple refused the Live Activity start.'})
 				}),
 				Retry: retry =>

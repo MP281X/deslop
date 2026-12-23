@@ -297,8 +297,8 @@ export const ChaptersRpcs = RpcGroup.make(
 
 // One row of `chapters`: catalogue and provenance. Reading progress lives in its own table.
 export class Chapter extends Model.Class<Chapter>('Chapter')({
-	// Set once every iPhone registered when the chapter was saved has been told, or when the chapter arrived before anyone could be.
-	notified: Schema.BooleanFromBit,
+	// When it was found as a new release, which every phone registered by then is told of; none for one that arrived as history.
+	announcedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	...ChapterIdentity.fields,
 	number: StoredNumber,
 	pages: Model.JsonFromString(Schema.Array(Schema.String)),

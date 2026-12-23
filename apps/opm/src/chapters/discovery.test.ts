@@ -224,14 +224,14 @@ it.effect(
 		assert.deepInclude(seen, ['opmwc', 'releases', 'ProviderReadError'])
 		assert.deepStrictEqual(
 			Array.map(round.fresh, found => ({
-				notified: found.notified,
+				announced: Option.isSome(found.announcedAt),
 				number: found.number,
 				pages: found.pages,
 				postedAt: found.postedAt
 			})),
 			[
 				{
-					notified: true,
+					announced: false,
 					number: ChapterNumber.make(242),
 					pages: [
 						'https://mangaberri.com/media/source/page/1600325',
@@ -240,7 +240,7 @@ it.effect(
 					postedAt: Option.some(DateTime.makeUnsafe('2026-11-19T00:00:00Z'))
 				},
 				{
-					notified: false,
+					announced: true,
 					number: ChapterNumber.make(244),
 					pages: [
 						'https://mangaberri.com/media/source/page/1600325',
@@ -313,12 +313,12 @@ it.effect(
 		assert.deepStrictEqual(
 			Array.map(
 				(yield* fixture.round([chapter('webcomic', 156), chapter('webcomic', 158), chapter('manga', 243)])).backfilled,
-				found => [keyOf(found), found.notified]
+				found => [keyOf(found), Option.isSome(found.announcedAt)]
 			),
 			[
-				[ChapterIdentity.make({number: ChapterNumber.make(157), series: 'webcomic'}), true],
-				[ChapterIdentity.make({number: ChapterNumber.make(159), series: 'webcomic'}), false],
-				[ChapterIdentity.make({number: ChapterNumber.make(160), series: 'webcomic'}), false]
+				[ChapterIdentity.make({number: ChapterNumber.make(157), series: 'webcomic'}), false],
+				[ChapterIdentity.make({number: ChapterNumber.make(159), series: 'webcomic'}), true],
+				[ChapterIdentity.make({number: ChapterNumber.make(160), series: 'webcomic'}), true]
 			]
 		)
 	})

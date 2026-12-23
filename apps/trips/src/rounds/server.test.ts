@@ -23,6 +23,7 @@ import {
 import {TestClock} from 'effect/testing'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {NotificationDevices, Registered} from '@deslop/runtime/server/notifications'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
@@ -32,18 +33,16 @@ import {Rounds} from './server.ts'
 import {Activities} from '#activities/server.ts'
 import {Board, FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
-import {PhoneId} from '#push/contract.ts'
-import {Push} from '#push/server.ts'
 
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
 const OTHER = FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e')
 function starter(bundle: string, token: string) {
-	return {
-		bundle,
-		kind: 'start' as const,
-		phone: PhoneId.make('phone-a'),
+	return Registered.make({
+		receipts: [],
+		session: Option.none(),
+		starts: Option.some(bundle),
 		token: Redacted.make(ApnsToken.make(String.repeat(token, 64)))
-	}
+	})
 }
 const STARTER = starter('xyz.mp281x.trips', 'a')
 const DEV_STARTER = starter('xyz.mp281x.trips.dev', 'b')
@@ -152,6 +151,7 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 	const created = MutableRef.make(0)
 	const updated = yield* Deferred.make<void>()
 	const attempts = MutableRef.make(0)
+	const ends = MutableRef.make(0)
 	const answer = MutableRef.make(update)
 
 	return {
@@ -159,9 +159,15 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 		asked,
 		attempts,
 		created,
+		ends,
 		layer: Layer.mock(Apns, {
 			broadcast: (_bundle, _channel, aps) => {
-				if (aps.event !== 'update') return Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
+				if (aps.event !== 'update') {
+					return Effect.sync(() => {
+						MutableRef.incrementAndGet(ends)
+						return ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
+					})
+				}
 				return Effect.gen(function* () {
 					MutableRef.incrementAndGet(attempts)
 					yield* Deferred.succeed(updated, undefined)
@@ -231,7 +237,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	folder: string,
 	apns: Layer.Layer<Apns>,
 	list: Flights['Service']['list'],
-	body: Effect.Effect<A, E, Activities | Push | Rounds>
+	body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>
 ) {
 	yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-23T11:00:00Z')))
 	const listed = yield* Deferred.make<void>()
@@ -239,11 +245,10 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	const context = yield* Layer.build(
 		Rounds.layer.pipe(
 			Layer.provideMerge(Activities.layer),
-			Layer.provideMerge(Push.layer),
+			Layer.provideMerge(NotificationDevices.layer),
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
-					kept: Effect.succeed(Array.map(snapshot, Struct.get('id'))),
 					returned: Effect.succeed(HashMap.empty()),
 					watch: Deferred.succeed(listed, undefined).pipe(
 						Effect.as(Board.make({documents: [], flights: snapshot})),
@@ -260,10 +265,10 @@ const serve = Effect.fnUntraced(function* <A, E>(
 }, Effect.scoped)
 
 // The phone registers, and the round that follows starts the flight's Live Activity on it.
-const register = Effect.fnUntraced(function* (device: Parameters<Push['Service']['register']>[0]) {
-	const push = yield* Push
+const register = Effect.fnUntraced(function* (device: Registered) {
+	const devices = yield* NotificationDevices
 	const rounds = yield* Rounds
-	yield* push.register(device)
+	yield* devices.register(device)
 	return yield* rounds.tick
 })
 const registered = register(STARTER)
@@ -413,7 +418,7 @@ it.layer(
 					const activities = yield* Activities
 					const rounds = yield* Rounds
 					yield* registered
-					const runningHere = activities.running({bundle: 'xyz.mp281x.trips', phone: STARTER.phone})
+					const runningHere = activities.running({bundle: 'xyz.mp281x.trips'})
 					const original = yield* runningHere
 					assert.strictEqual(original[0]?.props.legs.length, 2)
 					yield* TestClock.adjust('1 minute')
@@ -435,31 +440,38 @@ it.layer(
 	)
 
 	test.effect(
-		'a gate change rides the Live Activity once, without a separate notification on either phone',
+		'a gate change rides the Live Activity once, however often its phone renews its token',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = yield* telling
-			const mine = {...STARTER, kind: 'alert' as const, token: Redacted.make(ApnsToken.make(String.repeat('d', 64)))}
-			const other = {
-				...STARTER,
-				kind: 'alert' as const,
-				phone: PhoneId.make('phone-b'),
-				token: Redacted.make(ApnsToken.make(String.repeat('c', 64)))
-			}
-			// Both iPhones register, and the island starts on the first one.
+			yield* serve(folder, standIn.layer, booked, registered)
+			yield* serve(folder, standIn.layer, gated, registered)
+			yield* serve(folder, standIn.layer, gated, register(starter('xyz.mp281x.trips', 'c')))
+			assert.deepStrictEqual([MutableRef.get(standIn.told), MutableRef.get(standIn.sent)], [['BA 553 · Gate B12'], []])
+		})
+	)
+
+	test.effect(
+		'a phone whose session ended loses its Live Activity’s channel with no last push, and registers afresh',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			yield* serve(
 				folder,
 				standIn.layer,
 				booked,
-				Effect.forEach([mine, other, STARTER], register, {concurrency: 1, discard: true})
-			)
-			yield* serve(folder, standIn.layer, gated, registered)
-			assert.deepStrictEqual(
-				[
-					MutableRef.get(standIn.told),
-					Array.filter(MutableRef.get(standIn.sent), pair => String.includes(pair[1], 'Gate'))
-				],
-				[['BA 553 · Gate B12'], []]
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					yield* registered
+					assert.strictEqual((yield* activities.list).length, 1)
+					yield* activities.signOut({bundle: 'xyz.mp281x.trips', device: STARTER}, yield* DateTime.now)
+					assert.deepStrictEqual([yield* activities.list, yield* (yield* NotificationDevices).list], [[], []])
+					yield* TestClock.adjust('1 minute')
+					assert.strictEqual(yield* Queue.take(standIn.asked), 'c1')
+					assert.strictEqual(MutableRef.get(standIn.ends), 0)
+					yield* registered
+					assert.strictEqual(MutableRef.get(standIn.created), 2)
+				})
 			)
 		})
 	)

@@ -56,5 +56,27 @@ export const migrations = {
 		yield* sql`CREATE UNIQUE INDEX delivery_once ON deliveries (flightId, category, token) WHERE value IS NULL`
 		// A round reads one flight's receipts in the order they were sent; neither partial unique index covers that read.
 		yield* sql`CREATE INDEX delivery_order ON deliveries (flightId, sentAt)`
+	}),
+	// The iPhone that registered last for each app moves to the shared `notification_devices` with what it was told: a delay and a connection once per step, the others by their latest value.
+	'0019_shared_notifications': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			INSERT INTO notification_devices (token, session, starts, receipts)
+			SELECT lower(token), sessionId, bundle, (
+				SELECT json_group_array(json_object(
+					'at', sentAt, 'id', id, 'level', 'active', 'open', json('false'), 'print', print
+				)) FROM (
+					SELECT max(sentAt) AS sentAt, coalesce(value, '') AS print,
+						flightId || ':' || category || iif(category IN ('delay', 'connection'), ':' || value, '') AS id
+					FROM deliveries WHERE deliveries.token = latest.token GROUP BY id
+				)
+			) FROM (
+				SELECT *, row_number() OVER (PARTITION BY bundle ORDER BY registeredAt DESC, token) AS position
+				FROM devices WHERE kind = 'start' AND registeredAt IS NOT NULL
+			) AS latest WHERE position = 1
+		`
+		yield* sql`DROP TABLE deliveries`
+		yield* sql`DROP TABLE devices`
+		yield* sql`ALTER TABLE activities DROP COLUMN phone`
 	})
 }

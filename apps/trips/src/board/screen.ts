@@ -9,7 +9,6 @@ import {
 	Function,
 	Layer,
 	Option,
-	Redacted,
 	Semaphore,
 	Stream,
 	Struct,
@@ -22,8 +21,6 @@ import {Subscription} from 'effect/ui'
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
-import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
 
@@ -37,9 +34,8 @@ import {Board, FlightDocument, ReadBoard} from '#flights/contract.ts'
 import type {BoardEvent, BookingDocument, DocumentId, FlightId, FlightsError, TicketPage} from '#flights/contract.ts'
 import type {SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
-import type {Device} from '#push/contract.ts'
-import type {PushPhone} from '#push/screen.ts'
-import {registerPhone, restoreActivities} from '#push/screen.ts'
+import type {PushBundle} from '#push/contract.ts'
+import {restoreActivities} from '#push/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
@@ -63,7 +59,7 @@ export type ShareQueue = {
 	readonly settle: Effect.Effect<SettledShares, FlightsError>
 }
 
-// What each host does on its own: keeping tickets offline, opening tickets and maps, push and share queue.
+// What each host does on its own: keeping tickets offline, opening tickets and maps, Live Activities and share queue.
 export class Handset extends Context.Service<
 	Handset,
 	{
@@ -88,11 +84,11 @@ export class Handset extends Context.Service<
 			read: Effect.Effect<BookingDocument, E>,
 			rendered: Effect.Effect<readonly TicketPage[], E>
 		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | FlightsError, Scope.Scope>
-		readonly push: Option.Option<Parameters<typeof registerPhone>[0]>
-		// Refreshes existing Live Activities and restarts any iOS dropped.
-		readonly restoreActivities: Option.Option<
-			(running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
-		>
+		// Refreshes the Live Activities of this app's bundle and restarts any iOS dropped.
+		readonly restoreActivities: Option.Option<{
+			readonly bundle: PushBundle
+			readonly show: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
+		}>
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		readonly shares: Option.Option<ShareQueue>
@@ -210,31 +206,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		})
 		const signedInAtom = Atom.map(sessionAtom, Option.map(Struct.get('generation')))
 
-		const registerToken = Effect.fnUntraced(function* (
-			phone: PushPhone,
-			generation: number,
-			kind: Device['kind'],
-			token: ApnsToken
-		) {
-			const registry = yield* AtomRegistry.AtomRegistry
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
-			function active() {
-				return Option.contains(registry.get(signedInAtom), generation)
-			}
-			if (!active()) {
-				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
-			}
-			yield* Effect.flatMap(Client, call =>
-				call('push.register', Struct.assign(phone, {kind, token: Redacted.make(token)}))
-			).pipe(
-				Effect.provideContext(context),
-				Effect.onError(cause => {
-					if (isDeniedCause(cause) && active()) return Effect.sync(shell.recheck)
-					return Effect.void
-				})
-			)
-		})
-
 		// A foreground asks Gateway again, where an outage retains the old account, not a new approval; or the board's socket came back after a drop.
 		const recovered = Stream.merge(
 			Atom.toStream(shell.account).pipe(
@@ -265,26 +236,20 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			)
 		)
-		const register = Option.match(device.push, {
+		const restore = Option.match(device.restoreActivities, {
 			onNone: () => Stream.empty,
-			onSome: source => registerPhone(source, Atom.toStream(signedInAtom), recovered, registerToken)
-		})
-		const runningOn = Effect.fnUntraced(function* (phone: PushPhone) {
-			const registry = yield* AtomRegistry.AtomRegistry
-			return yield* Client.pipe(
-				Effect.flatMap(call => call('activities.running', phone)),
-				Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
-			)
-		})
-		const restore = Option.match(Option.all([device.push, device.restoreActivities]), {
-			onNone: () => Stream.empty,
-			onSome: found =>
+			onSome: activities =>
 				restoreActivities(
 					Atom.toStream(signedInAtom),
 					Stream.merge(device.activation, recovered),
-					found[0].device,
-					runningOn,
-					found[1]
+					Effect.gen(function* () {
+						const registry = yield* AtomRegistry.AtomRegistry
+						return yield* Client.pipe(
+							Effect.flatMap(call => call('activities.running', {bundle: activities.bundle})),
+							Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
+						)
+					}),
+					activities.show
 				)
 		})
 		const sessions = yield* AtomRegistry.AtomRegistry
@@ -317,17 +282,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			refresh(registry: AtomRegistry.AtomRegistry) {
 				Option.map(registry.get(ownerAtom), account => registry.refresh(streamAtoms(account)))
 			},
-			register: pipe(
-				register,
-				Stream.merge(restore),
-				Stream.merge(
-					pipe(
-						Atom.toStream(shell.credentials),
-						Stream.changes,
-						Stream.drop(1),
-						Stream.mapEffect(Function.constant(device.clearDocuments)),
-						Stream.drain
-					)
+			register: Stream.merge(
+				restore,
+				pipe(
+					Atom.toStream(shell.credentials),
+					Stream.changes,
+					Stream.drop(1),
+					Stream.mapEffect(Function.constant(device.clearDocuments)),
+					Stream.drain
 				)
 			),
 			// A credential change retires both streams, even for the same owner and revision.

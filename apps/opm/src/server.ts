@@ -2,7 +2,6 @@ import {Effect, Layer, Schema} from 'effect'
 
 import {McpServer} from 'effect/ai'
 
-import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
@@ -12,21 +11,19 @@ import icon from './icon.svg'
 
 import {latestResource} from '#chapters/mcp-app.ts'
 import {latestToolHandlers, latestTools} from '#chapters/mcp.ts'
+import {chapterNotifications} from '#chapters/notifications.ts'
 import {Chapters} from '#chapters/server.ts'
-import {Push} from '#push/server.ts'
 import {scans} from '#reader/server.ts'
 
 const handlers = RpcContracts.toLayer(
 	Effect.gen(function* () {
 		const chapters = yield* Chapters
-		const push = yield* Push
 		return RpcContracts.of({
 			'chapters.events': chapters.events,
 			'chapters.manifest': chapters.manifest,
 			'chapters.progress': chapters.progress,
 			'chapters.repair': chapters.repair,
-			'chapters.write': chapters.write,
-			'push.register': push.register
+			'chapters.write': chapters.write
 		})
 	})
 )
@@ -35,6 +32,7 @@ runApp({
 	icon,
 	routes: layerRpc({group: RpcContracts, handlers}).pipe(
 		Layer.merge(scans),
+		Layer.merge(chapterNotifications),
 		Layer.merge(
 			layerMcp({
 				instructions:
@@ -45,12 +43,7 @@ runApp({
 				)
 			})
 		),
-		Layer.provide(
-			Chapters.layer.pipe(
-				Layer.provideMerge(Push.layer),
-				Layer.provide([Chapters.migrations, Layer.provide(Apns.layer, layerApnsClient)])
-			)
-		)
+		Layer.provide(Layer.provideMerge(Chapters.layer, Chapters.migrations))
 	),
 	settings: {
 		APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},

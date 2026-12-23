@@ -1,21 +1,9 @@
 import {Option, Schema, pipe} from 'effect'
 
-import {HttpBody} from 'effect/http'
-import {Model} from 'effect/schema'
-
 import {LocalCause} from '#shared/cause.ts'
 
 export type ApnsToken = typeof ApnsToken.Type
 export const ApnsToken = pipe(Schema.String.check(Schema.isPattern(/^[0-9a-f]{32,512}$/iu)), Schema.brand('ApnsToken'))
-
-// A token addresses one device and kind; the bundle selects Apple's production or sandbox transport.
-export class Device extends Model.Class<Device>('Device')({
-	bundle: Schema.String,
-	kind: Schema.Literals(['alert', 'start']),
-	token: Model.Sensitive(Schema.RedactedFromValue(ApnsToken))
-}) {
-	static readonly table = 'devices'
-}
 
 export type ApnsPushType = typeof ApnsPushType.Type
 // `background` is a silent push the app handles itself, such as withdrawing a notification it shows.
@@ -58,11 +46,6 @@ export class ApnsError extends Schema.TaggedError<ApnsError, {readonly brand: un
 	cause: LocalCause,
 	message: Schema.String
 }) {}
-
-// HttpClientRequest.bodyJson uses the same JSON and UTF-8 encoding to set Content-Length.
-export function apnsSize(payload: object) {
-	return HttpBody.jsonUnsafe(payload).contentLength
-}
 
 // Apple's notification body limit is 4096 bytes; a larger one is answered without asking Apple.
 export function tooLargeAnswer(bytes: number) {

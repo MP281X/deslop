@@ -88,7 +88,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 				!Array.some(chapter.pages, page => HashSet.has(gone, page))
 		)
 	)
-	const chapters = roundChapters(current, [...readers, ...backup], indexes)
+	const chapters = roundChapters(current, [...readers, ...backup], indexes, now)
 	const available = HashSet.fromIterable(Array.map([...chapters.revisions, ...chapters.backfilled], keyOf))
 
 	return {

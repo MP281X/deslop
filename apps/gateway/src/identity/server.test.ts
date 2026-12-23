@@ -16,7 +16,6 @@ import {
 	UserId,
 	asAuthError
 } from '@deslop/runtime/shared/auth'
-import {Recipient} from '@deslop/runtime/shared/notifications'
 
 import {Identity} from './server.ts'
 
@@ -32,7 +31,6 @@ const SIGN_IN = ['SignIn', 'Sign in first']
 const NO_ACCESS = ['Refused', 'This account has no access']
 
 const OWNER = UserId.make('github:1')
-const FORMER = UserId.make('github:2')
 const PROFILES = {
 	[ELSE]: `{"DisplayName": "Else", "ID": ${ELSE}, "LoginName": "else@example.com"}`,
 	[OWN]: `{"DisplayName": "Owner", "ID": ${OWN}, "LoginName": "owner-login@github"}`
@@ -161,30 +159,6 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			assert.strictEqual((yield* Effect.flip(identity.caller(forged, 'use'))).reason._tag, 'SignIn')
 			const cookie = Headers.fromInput({cookie: `${SESSION_COOKIE}=${yield* (yield* Sessions).create(browser)}`})
 			assert.strictEqual((yield* identity.caller(cookie, 'use')).id, OWNER)
-		})
-	)
-
-	test.effect(
-		'tells which phones are still the owner’s, in the order asked',
-		Effect.fnUntraced(function* () {
-			const identity = yield* Identity
-			const sessions = yield* Sessions
-			const secret = yield* sessions.create(browser)
-			const phone = Option.getOrThrow(yield* sessions.current(secret, 'verify')).id
-			const former = yield* before
-			const theirs = Option.getOrThrow(
-				yield* former.current(yield* former.create({...browser, name: 'former-login'}), 'verify')
-			).id
-			const asked = identity.recipients(yield* machine, [
-				Recipient.make({owner: FORMER, session: Option.none()}),
-				Recipient.make({owner: OWNER, session: Option.some(phone)}),
-				Recipient.make({owner: OWNER, session: Option.none()}),
-				Recipient.make({owner: FORMER, session: Option.some(theirs)}),
-				Recipient.make({owner: OWNER, session: Option.some(theirs)})
-			])
-			assert.deepStrictEqual(yield* asked, ['denied', 'admin', 'admin', 'denied', 'denied'])
-			yield* sessions.remove(phone)
-			assert.deepStrictEqual(yield* asked, ['denied', 'denied', 'admin', 'denied', 'denied'])
 		})
 	)
 })

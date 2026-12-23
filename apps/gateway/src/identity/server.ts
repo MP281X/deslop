@@ -1,18 +1,4 @@
-import {
-	Array,
-	Context,
-	Effect,
-	Function,
-	HashSet,
-	Layer,
-	Metric,
-	Option,
-	Predicate,
-	Record,
-	Redacted,
-	String,
-	pipe
-} from 'effect'
+import {Context, Effect, Layer, Metric, Option, Predicate, Record, Redacted, String, pipe} from 'effect'
 
 import type {Headers} from 'effect/http'
 
@@ -21,7 +7,6 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose, IdentifyRequest} from '@deslop/runtime/shared/auth'
 import {counted} from '@deslop/runtime/shared/metrics'
-import type {RecipientRoles, Recipients} from '@deslop/runtime/shared/notifications'
 import {Account} from '@deslop/runtime/shared/schema'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -46,8 +31,6 @@ export class Identity extends Context.Service<
 	{
 		// Gateway's own caller, from the headers the runtime derived.
 		readonly caller: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>
-		// Whether each phone still belongs to the owner, in the order asked: one that registered with a session only while that lasts.
-		readonly recipients: (machine: Machine, phones: Recipients) => Effect.Effect<RecipientRoles, AuthError>
 		// The caller an app on this machine names: its address is believed only with that proof.
 		readonly resolve: (machine: Machine, request: IdentifyRequest) => Effect.Effect<Account, AuthError>
 	}
@@ -109,20 +92,6 @@ export class Identity extends Context.Service<
 			}
 			return Identity.of({
 				caller: Effect.fn('Identity.caller')((headers, purpose) => checked(identifyRequestOf(headers, purpose))),
-				recipients: Effect.fn('Identity.recipients')(function* (machine, phones) {
-					const live = HashSet.fromIterable(
-						yield* sessions.active(
-							machine,
-							Array.flatMap(phones, phone => Option.toArray(phone.session))
-						)
-					)
-					return Array.map(phones, phone =>
-						phone.owner === owner &&
-						Option.match(phone.session, {onNone: Function.constTrue, onSome: id => HashSet.has(live, id)})
-							? 'admin'
-							: 'denied'
-					)
-				}),
 				resolve: Effect.fn('Identity.resolve')((_machine, request) => checked(request))
 			})
 		})

@@ -20,6 +20,7 @@ import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {activation, registerNotifications} from '#iphone/notifications.ts'
+import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
@@ -47,6 +48,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly files?: {readonly clear: Effect.Effect<void, SnapshotError>; readonly folder: string}
 	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
+	// Registers the tokens that start the app's Live Activities, in place of the one that takes alerts.
+	readonly liveActivities?: ActivityTokens
 	readonly name: string
 	readonly notifications?: true
 	readonly replace?: (route: Routes['Type']) => boolean
@@ -127,7 +130,8 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 								Effect.sync(() => device.addListener('reconnected', account.retry)),
 								subscription => Effect.sync(subscription.remove.bind(subscription))
 							)
-							if (options.notifications === true) {
+							const activities = Option.fromUndefinedOr(options.liveActivities)
+							if (options.notifications === true || Option.isSome(activities)) {
 								yield* Atom.toStream(
 									Atom.readable(get =>
 										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
@@ -138,7 +142,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 									Stream.changes,
 									Stream.switchMap(value =>
 										Option.isSome(value)
-											? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders))
+											? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
 											: Stream.empty
 									),
 									Stream.runDrain,

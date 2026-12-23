@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Number, Option, PubSub, Queue, Ref, Stream, String} from 'effect'
+import {Deferred, Effect, Option, Queue, Ref, Stream, String} from 'effect'
 
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
@@ -20,19 +20,16 @@ const refused = AuthError.make({message: 'Access denied', reason: AuthReason.cas
 
 const standIn = Effect.fnUntraced(function* () {
 	const tokens = yield* Queue.unbounded<unknown>()
-	const recoveries = yield* PubSub.unbounded<void>()
 	const asked = yield* Queue.unbounded<ApnsToken>()
 	const acknowledged = yield* Queue.unbounded<ApnsToken>()
 	return {
 		acknowledged,
 		asked,
-		recover: Effect.asVoid(PubSub.publish(recoveries, undefined)),
 		send: (token: unknown) => Effect.asVoid(Queue.offer(tokens, token)),
 		watch: (reply: (token: ApnsToken) => Effect.Effect<void, AuthError | RpcClientError.RpcClientError>) =>
 			Stream.runForEach(
 				observePushTokens(
 					Stream.map(Stream.fromQueue(tokens), value => ({value})),
-					Stream.fromPubSub(recoveries),
 					Effect.fnUntraced(function* (token: ApnsToken) {
 						yield* Queue.offer(asked, token)
 						yield* reply(token)
@@ -44,65 +41,20 @@ const standIn = Effect.fnUntraced(function* () {
 })
 
 it.effect(
-	'ignores invalid and repeated tokens and retries four drops only on the next recovery',
+	'ignores invalid and repeated tokens, and gives up on a token after four drops',
 	Effect.fnUntraced(function* () {
 		const phone = yield* standIn()
-		const online = yield* Ref.make(false)
-		yield* Effect.forkChild(
-			phone.watch(() =>
-				Effect.flatMap(Ref.get(online), connected => {
-					if (connected) return Effect.void
-					return Effect.fail(dropped)
-				})
-			)
-		)
+		yield* Effect.forkChild(phone.watch(token => (token === A ? Effect.fail(dropped) : Effect.void)))
 		yield* phone.send(undefined)
 		yield* phone.send('wrong')
 		yield* phone.send(String.toUpperCase(A))
-		assert.strictEqual(yield* Queue.take(phone.asked), A)
-		yield* TestClock.adjust('2 seconds')
-		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A, A, A])
-		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
-		yield* Ref.set(online, true)
-		yield* phone.send(A)
-		yield* TestClock.adjust('1 minute')
-		assert.isEmpty(yield* Queue.clear(phone.asked))
-		yield* phone.recover
-		assert.strictEqual(yield* Queue.take(phone.acknowledged), A)
-		yield* phone.recover
-		yield* phone.send(A)
-		yield* TestClock.adjust('1 minute')
-		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A])
-		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
-	})
-)
-
-it.effect(
-	'uses recovery at 1.8 seconds when the last retry fails at 1.9 seconds',
-	Effect.fnUntraced(function* () {
-		const phone = yield* standIn()
-		const count = yield* Ref.make(0)
-		yield* Effect.forkChild(
-			phone.watch(
-				Effect.fnUntraced(function* () {
-					const attempt = yield* Ref.getAndUpdate(count, Number.increment)
-					if (attempt === 3) yield* Effect.sleep('150 millis')
-					if (attempt < 4) return yield* dropped
-				})
-			)
-		)
 		yield* phone.send(A)
 		assert.strictEqual(yield* Queue.take(phone.asked), A)
-		yield* TestClock.adjust('1800 millis')
+		yield* TestClock.adjust('1 minute')
 		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A, A, A])
 		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
-		yield* phone.recover
-		yield* TestClock.adjust('100 millis')
-		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A])
-		assert.deepStrictEqual(yield* Queue.clear(phone.acknowledged), [A])
-		yield* TestClock.adjust('2 minutes')
-		assert.isEmpty(yield* Queue.clear(phone.asked))
-		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
+		yield* phone.send(B)
+		assert.strictEqual(yield* Queue.take(phone.acknowledged), B)
 	})
 )
 
@@ -172,7 +124,8 @@ it.effect(
 		yield* Queue.offer(sessions, Option.some(1))
 		yield* phone.send(A)
 		assert.strictEqual(yield* Queue.take(phone.asked), A)
-		yield* phone.recover
+		yield* TestClock.adjust('1 second')
+		yield* phone.send(B)
 		yield* TestClock.adjust('1 minute')
 		assert.isEmpty(yield* Queue.clear(phone.asked))
 		yield* Queue.offer(sessions, Option.none())

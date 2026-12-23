@@ -1,40 +1,24 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	HashMap,
-	Number,
-	Option,
-	Redacted,
-	Result,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
 
-import {ShowAction} from '#activities/contract.ts'
+import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
+
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
 import type {Flight, FlightId} from '#flights/contract.ts'
 import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
-import type {AlertCategory, AlertDelivery, Device} from '#push/contract.ts'
 import type {Alert} from '#push/policy.ts'
 
 // ActivityKit ends a Live Activity after eight hours; half an hour stays in reserve for delays.
 const ACTIVITY_LIFETIME = Duration.hours(7.5)
 
-// What a running Live Activity tells as its own alert, in place of a notification.
-export const ACTIVITY_CATEGORIES: readonly AlertCategory[] = [
-	'cancelled',
-	'diverted',
-	'gate',
-	'delay',
-	'boarding',
-	'connection'
-]
+// An app's push-to-start token, on the phone that registered last.
+export type Starter = {bundle: string; device: Registered}
+
+export function startersOf(devices: readonly Registered[]): readonly Starter[] {
+	return Array.flatMap(devices, device => Option.toArray(Option.map(device.starts, bundle => ({bundle, device}))))
+}
 
 export type Span = {end: DateTime.Utc; start: DateTime.Utc}
 
@@ -47,59 +31,34 @@ export function holds(activity: Activity, window: Span) {
 	})
 }
 
-// A delay and a connection count down in steps, each told once, however the estimate drifts back.
-function stepped(alert: Alert) {
-	return alert.category === 'delay' || alert.category === 'connection'
+// An alert as the phone's receipts know it: a delay and a connection count down in steps, each told once, however the estimate drifts back; the others are told again when their value changes.
+export function noticeOf(id: FlightId, alert: Alert) {
+	const value = Option.getOrElse(alert.value, Function.constant(''))
+	const steps = alert.category === 'delay' || alert.category === 'connection'
+	return Notice.make({
+		body: alert.body,
+		id: NoticeId.make(`${id}:${alert.category}${steps ? `:${value}` : ''}`),
+		lasting: true,
+		revision: Option.some(value),
+		thread: id,
+		title: alert.title
+	})
 }
 
-// `sent` holds the keys sent for the flight, oldest first.
-export function announced(sent: readonly AlertDelivery[], alert: Alert) {
-	if (Option.isNone(alert.value) || stepped(alert)) {
-		return Array.some(
-			sent,
-			found => found.category === alert.category && Option.makeEquivalence(String.Equivalence)(found.value, alert.value)
-		)
-	}
+// The first change the phone was not told, which its Live Activity carries as its own alert, and the phone as it stands once Apple took it. The others stay due for the next round.
+export function ridingOf(device: Registered, notices: readonly Notice[], now: DateTime.Utc) {
+	const plan = Registered.plan(device, notices, now, {cooldown: Duration.zero, muted: Function.constFalse})
 	return pipe(
-		sent,
-		Array.findLast(found => found.category === alert.category),
-		Option.exists(found => Option.makeEquivalence(String.Equivalence)(found.value, alert.value))
-	)
-}
-
-// Retry only devices without a terminal answer for this alert; one phone's acceptance says nothing about another.
-export function unannouncedDevices(devices: readonly Device[], deliveries: readonly AlertDelivery[], alert: Alert) {
-	return Array.filter(
-		devices,
-		device =>
-			!announced(
-				Array.filter(deliveries, delivery => Redacted.value(delivery.token) === Redacted.value(device.token)),
-				alert
+		plan.steps,
+		Array.findFirst(Step.isAnyOf(['Send'])),
+		Option.map(step => ({
+			notice: step.notice,
+			told: Registered.make(
+				Struct.assign(device, {
+					receipts: [...Array.filter(plan.kept, receipt => receipt.id !== step.receipt.id), step.receipt]
+				})
 			)
-	)
-}
-
-// Use push-to-start registrations for receipts. An Activity needs no notification permission.
-export function activityPhones(devices: readonly Device[], activity: {bundle: string; phone: Activity['phone']}) {
-	return Array.filter(
-		devices,
-		device => device.kind === 'start' && device.bundle === activity.bundle && device.phone === activity.phone
-	)
-}
-
-// A change rides only the Activity on its registered phone.
-export function ridingAlerts(
-	alerts: readonly Alert[],
-	deliveries: readonly AlertDelivery[],
-	devices: readonly Device[],
-	activity: {bundle: string; phone: Activity['phone']}
-) {
-	const phones = activityPhones(devices, activity)
-	return Array.filter(
-		alerts,
-		alert =>
-			Array.contains(ACTIVITY_CATEGORIES, alert.category) &&
-			Array.isReadonlyArrayNonEmpty(unannouncedDevices(phones, deliveries, alert))
+		}))
 	)
 }
 
@@ -154,37 +113,27 @@ export function activeWindow(journey: Journey, now: DateTime.Utc) {
 
 // Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every flight is cancelled only shows its cancellation on a running one. A day's activities are kept under its first flight.
 export function showPlan(
-	devices: readonly Device[],
+	starters: readonly Starter[],
 	activities: readonly Activity[],
 	journey: Journey,
 	window: Span & {leg: ActivityLeg}
 ) {
 	const id = Array.headNonEmpty(journey).id
-	const starters = Array.filter(devices, device => device.kind === 'start' && !Array.every(journey, cancelledOf))
-	const covering = Array.filter(
-		activities,
-		item =>
-			item.flightId === id &&
-			item.leg === window.leg &&
-			holds(item, window) &&
-			Array.some(devices, device => device.phone === item.phone && device.bundle === item.bundle)
-	)
-	const startersByBundle = Array.groupBy(starters, Struct.get('bundle'))
-	const coveringByBundle = Array.groupBy(covering, Struct.get('bundle'))
-	return Array.filterMap(
-		Array.dedupe([...Array.map(starters, Struct.get('bundle')), ...Array.map(covering, Struct.get('bundle'))]),
-		bundle =>
-			Option.match(Array.head(coveringByBundle[bundle] ?? []), {
-				onNone: () =>
-					Option.match(Array.head(startersByBundle[bundle] ?? []), {
-						onNone: () => Result.failVoid,
-						onSome: target => Result.succeed<ShowAction>(ShowAction.cases.launch.make({target}))
-					}),
-				onSome: target => {
-					if (Option.isSome(target.endedAt)) return Result.failVoid
-					return Result.succeed<ShowAction>(ShowAction.cases.refresh.make({target}))
-				}
+	return pipe(
+		starters,
+		Array.map(target => ({
+			covering: Array.findFirst(
+				activities,
+				item => item.bundle === target.bundle && item.flightId === id && item.leg === window.leg && holds(item, window)
+			),
+			target
+		})),
+		Array.filter(plan =>
+			Option.match(plan.covering, {
+				onNone: () => !Array.every(journey, cancelledOf),
+				onSome: activity => Option.isNone(activity.endedAt)
 			})
+		)
 	)
 }
 

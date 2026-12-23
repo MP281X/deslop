@@ -61,7 +61,7 @@ export const failedNotifications = Layer.unwrap(
 			act: Effect.fnUntraced(function* (request) {
 				if (request.action !== 'retry') return
 				const id = yield* Schema.decodeEffect(NoteId)(yield* Effect.fromOption(request.notice.subject))
-				yield* notes.retry(request.owner, id)
+				yield* notes.retry((yield* notes.get(id)).requester, id)
 			}),
 			app: 'stash',
 			cooldown: '15 minutes',
