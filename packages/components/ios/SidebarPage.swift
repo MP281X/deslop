@@ -553,6 +553,8 @@ private struct SidebarRail: View {
     let along = point + shift - scrolled
     let edge = Self.margin + Self.step + gap / 2
     if side == .start ? along < edge : along > length - edge { return pin }
+    // Between two whole stops, one half out of view still answers for itself.
+    if showing(place) >= 0.5 { return place }
     let shown = shown(at: scrolled)
     // Pulled past its start or its end, the bar has room where no item is.
     return min(max(place, shown.lowerBound, 0), max(shown.upperBound, 0), items.ids.count - 1)
@@ -708,17 +710,17 @@ private struct SidebarRail: View {
     scroll(to: start, gliding: before.items == items && !reduceMotion)
   }
 
-  // No further than it takes to have the item in view, with the one before or after it.
+  // No further than it takes to have the item in view, with the one before or after it where there is room for two.
   private func revealing(_ id: String, from start: CGFloat) -> CGFloat {
     let seen = shown(at: start)
     guard let index = items.place(id), !seen.contains(index) else { return start }
     let toward = index < seen.lowerBound ? -1 : 1
-    let next = seen.count > 1 ? min(max(index + toward, 0), items.ids.count - 1) : index
+    let next = min(max(index + toward, 0), items.ids.count - 1)
     var stop = (start / Self.step).rounded(toward < 0 ? .up : .down)
     repeat {
       stop += CGFloat(toward)
       let found = shown(at: stop * Self.step)
-      if found.contains(index), found.contains(next) { break }
+      if found.contains(index), found.count == 1 || found.contains(next) { break }
     } while limited(stop * Self.step) == stop * Self.step
     return stop * Self.step
   }
@@ -747,7 +749,7 @@ private struct SidebarRail: View {
     .background(alignment: across ? .leading : .top) {
       if let at = items.place(lit) {
         let start = CGFloat(at) * Self.step + (Self.step - 42) / 2
-        Capsule().fill(.fill).frame(width: 42, height: 42).opacity(showing(at))
+        Capsule().fill(.fill).frame(width: 42, height: 42).opacity(showing(at)).animation(nil, value: side(at: scrolled))
           .offset(x: across ? start : 0, y: across ? 0 : start)
       }
     }
@@ -755,7 +757,10 @@ private struct SidebarRail: View {
     .onTapGesture { tapped($0) }
   }
 
-  private var stops: some View { ForEach(items.ids, id: \.self) { stop($0).opacity(Double(items.place($0).map(showing) ?? 1)) } }
+  private var stops: some View {
+    // One whose room the pinned item took is gone with it, and never shows through on its way out.
+    ForEach(items.ids, id: \.self) { stop($0).opacity(Double(items.place($0).map(showing) ?? 1)).animation(nil, value: side(at: scrolled)) }
+  }
 
   @ViewBuilder
   private func stop(_ id: String) -> some View {
