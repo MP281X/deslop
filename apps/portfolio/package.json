@@ -30,8 +30,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -41,9 +41,9 @@
 	},
 	"config": {
 		"port": 5105,
+		"title": "Portfolio",
 		"web": {
-			"title": "Portfolio",
-			"document": "profile"
+			"color": "#0d0c0c"
 		}
 	},
 	"engines": {

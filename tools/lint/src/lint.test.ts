@@ -1722,7 +1722,7 @@ declare const window: {WebSocket: new () => object}
 export const local = new window.WebSocket()
 declare function fetch(): string
 export const label = fetch()`,
-				'tools/build/src/web.ts': start,
+				'tools/build/src/server.ts': start,
 				'tools/create/app/template/src/items/web.ts': `${start} // reported`,
 				'tools/create/app/template/src/web/main.ts': start,
 				'tools/create/package/template/src/shared/schema.ts': `${start} // reported`,

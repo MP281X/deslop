@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Struct} from 'effect'
 
-import {stylesheetFindings} from '#lib/design-scale.ts'
+import {sheetFindings, stylesheetFindings} from '#lib/design-scale.ts'
 
 it('rejects light-dark() between amounts, and accepts it between colours', () => {
 	const rejected = stylesheetFindings(':root {\n\t--tone-ink: light-dark(35%, 0%);\n}\n')
@@ -32,4 +32,19 @@ it('keeps every corner square', () => {
 		[2]
 	)
 	assert.deepStrictEqual(stylesheetFindings('.ui-menu {\n\tborder-radius: 50%;\n}\n'), [])
+})
+
+it('takes an own look only outside the system, with a reason and on its own classes', () => {
+	const own = '/* design-scale: off -- A public poster. */\n'
+	const cases = [
+		{css: `${own}.poster {\n\tgap: 5px;\n\t& .ui-icon {\n\t\tgap: 5px;\n\t}\n}\n`, lines: [], system: false},
+		{css: `${own}.poster {\n\tgap: 4px;\n}\n`, lines: [1], system: true},
+		{css: '.poster {\n\tgap: 4px;\n}\n', lines: [1], system: false},
+		{css: '/* design-scale: off --  */\n.poster {\n\tgap: 4px;\n}\n', lines: [1], system: false},
+		{css: `${own}@media print {\n\t.ui-icon {\n\t\tgap: 5px;\n\t}\n}\n`, lines: [3], system: false},
+		{css: `${own}.poster .ui-icon,\n.ui-row {\n\tgap: 5px;\n}\n`, lines: [3], system: false}
+	]
+	for (const sheet of cases) {
+		assert.deepStrictEqual(Array.map(sheetFindings(sheet.css, sheet), Struct.get('line')), sheet.lines)
+	}
 })

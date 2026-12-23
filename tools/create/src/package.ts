@@ -7,10 +7,12 @@ export const createPackage = Effect.fn('Package.createPackage')(function* (input
 	yield* copyTemplate({
 		from: path.join(import.meta.dirname, '../package/template'),
 		rewrite: content =>
-			pipe(
-				content,
-				String.replaceAll('template-package', input.name),
-				String.replaceAll('TemplatePackage', String.pascalCase(input.name))
+			Effect.succeed(
+				pipe(
+					content,
+					String.replaceAll('template-package', input.name),
+					String.replaceAll('TemplatePackage', String.pascalCase(input.name))
+				)
 			),
 		to: path.resolve(import.meta.dirname, '../../../packages', input.name)
 	})

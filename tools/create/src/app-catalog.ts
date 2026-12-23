@@ -9,9 +9,9 @@ export type AppManifest = typeof AppManifest.Type
 export const AppManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
-			iphone: Schema.Struct({signIn: Schema.OptionFromOptionalKey(Schema.Boolean)}),
+			iphone: Schema.OptionFromOptionalKey(Schema.Struct({signIn: Schema.OptionFromOptionalKey(Schema.Boolean)})),
 			port: Port,
-			web: Schema.Struct({title: Schema.String})
+			title: Schema.String
 		}),
 		name: Schema.String
 	})
@@ -20,7 +20,8 @@ export const AppManifest = Schema.fromJsonString(
 // An app folder without a manifest holds nothing but leftovers; a manifest that does not decode, or names another app, fails.
 const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 	const fs = yield* FileSystem.FileSystem
-	const file = (yield* Path.Path).join(apps, app, 'package.json')
+	const path = yield* Path.Path
+	const file = path.join(apps, app, 'package.json')
 	const content = yield* fs.readFileString(file).pipe(
 		Effect.asSome,
 		Effect.catchTag('PlatformError', cause => {
@@ -39,8 +40,9 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 	return Option.some({
 		app,
 		port: manifest.config.port,
-		signIn: Option.contains(manifest.config.iphone.signIn, true),
-		title: manifest.config.web.title
+		signIn: pipe(manifest.config.iphone, Option.flatMap(Struct.get('signIn')), Option.contains(true)),
+		title: manifest.config.title,
+		web: yield* fs.exists(path.join(apps, app, 'src/web'))
 	})
 })
 
@@ -70,13 +72,16 @@ export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: st
 	const entries = yield* appManifests(root)
 	return `// Written from apps/*/package.json by tools/create/src/app-catalog.ts; \`vp create app\` and \`deslop-lint manifests --fix\` rewrite it.
 
-// Apps with a web client and an iPhone target.
+// Every app: each has a server.
 export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
+
+// The apps with a web page: a \`src/web\` folder.
+export const WEB_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('web')), Array.map(Struct.get('app'))))}
 
 // The apps whose iPhone app signs in through Gateway: \`config.iphone.signIn\` in their manifest.
 export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('signIn')), Array.map(Struct.get('app'))))}
 
-// Each app's name as a person reads it: \`config.web.title\` in its manifest.
+// Each app's name as a person reads it: \`config.title\` in its manifest.
 export const APP_TITLES = {${pipe(
 		entries,
 		Array.map(entry => `'${entry.app}': '${entry.title}'`),

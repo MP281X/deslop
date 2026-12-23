@@ -7,7 +7,7 @@ import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {ItemId, ItemsError} from './contract.ts'
 import {ITEMS} from './mcp-app.ts'
 import {Items} from './server.ts'
-import {itemsList} from './web.ts'
+import {itemsList} from './view.ts'
 
 const listItems = Tool.make('list_items', {
 	description: 'List item titles alphabetically.',

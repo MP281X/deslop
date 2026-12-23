@@ -11,7 +11,7 @@ const NATIVE_FILE =
 // Folders whose files are not source the layout governs.
 const OUTSIDE_SRC = /^(?:\.expo|bin|dist|ios|node_modules)\//u
 const APP_FILE = /^src\/(?:app|contracts|reads|server)(?:\.test)?\.ts$/u
-const HOST_ENTRY = /^src\/(?:iphone\/main\.ts|web\/(?:main\.ts|icon\.svg|apple-touch-icon\.png))$/u
+const HOST_ENTRY = /^src\/(?:iphone\/main|web\/(?:document|main))\.ts$/u
 const HOST_FOLDER = /^src\/(?:iphone|web)\//u
 const SRC_FILE = /^src\/[^/]+$/u
 const LAYER_FOLDER =
@@ -24,7 +24,7 @@ function problemWith(relative: string) {
 	if (!String.includes(relative, '/')) return "Keep the app's root to its configuration; code lives in src."
 	if (matches(APP_FILE)(relative) || matches(HOST_ENTRY)(relative) || matches(NATIVE_FILE)(relative)) return undefined
 	if (matches(HOST_FOLDER)(relative)) {
-		return 'Keep only main.ts in src/web and src/iphone: the runtime shell supplies sign-in, origin, session and router, and each screen has one web view and one iPhone view in its feature folder.'
+		return 'Keep only main.ts in src/iphone, and in src/web beside document.ts for a page with a design of its own: the runtime shell supplies sign-in, origin, session and router, and each screen has one web view and one iPhone view in its feature folder.'
 	}
 	if (!matches(/^src\//u)(relative)) return 'Keep code in src.'
 	if (matches(SRC_FILE)(relative)) {

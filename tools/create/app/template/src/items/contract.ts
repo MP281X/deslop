@@ -27,7 +27,9 @@ export class CreateItem extends Schema.Class<CreateItem, {readonly brand: unique
 	title: Schema.Trim.check(Schema.isNonEmpty())
 }) {}
 
+// part: web, iphone
 export const ItemsRpcs = RpcGroup.make(
 	Rpc.make('items.create', {error: Schema.Union([AuthError, ItemsError]), payload: CreateItem}),
 	Rpc.make('items.watch', {error: Schema.Union([AuthError, ItemsError]), stream: true, success: Schema.Array(Item)})
 )
+// end part

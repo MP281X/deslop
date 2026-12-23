@@ -6,16 +6,12 @@ import {RpcClientError} from 'effect/rpc'
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {sections} from '@deslop/components/sections'
 import type {ReadState} from '@deslop/runtime/client/shell'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {ItemsScreen} from '#app'
 
 import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
-
-// What the app lists: the mark of an item on the iPhone, and of an empty list on both platforms.
-export const SECTIONS = sections([{id: 'items', label: 'Items', symbol: 'doc.text'}] as const)
 
 export type ItemsRead = typeof ItemsRead.Type
 export const ItemsRead = AsyncResult.Schema({

@@ -1,8 +1,6 @@
 import type {WebHost} from '@deslop/components/web/page'
 import {Poster, PosterHead, PosterLinks, PosterPicture} from '@deslop/components/web/purcit'
 
-import {PAINTING} from './shared.ts'
-
 // The public page: the festival's poster, with only its confirmed details.
 export function FestivalPage(h: WebHost) {
 	return Poster(h).children(
@@ -15,7 +13,8 @@ export function FestivalPage(h: WebHost) {
 		PosterPicture(h, {
 			alt: 'Il purcît davanti ai chioschi illuminati e alle tavolate in piazza.',
 			height: 1024,
-			src: PAINTING,
+			// The build names the file after its contents, so a new painting has a new address and no kept copy outlives it.
+			src: '/src/festival/painting.webp',
 			width: 1536
 		}),
 		PosterLinks(h, {

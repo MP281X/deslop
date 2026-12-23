@@ -35,15 +35,14 @@
 		"#saved/*": "./src/saved/*",
 		"#sources/*": "./src/sources/*",
 		"#tags/*": "./src/tags/*",
-		"#transcripts/*": "./src/transcripts/*",
-		"#web/*": "./src/web/*"
+		"#transcripts/*": "./src/transcripts/*"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@bacons/apple-targets": "latest",
@@ -62,6 +61,7 @@
 		"react-native": "catalog:"
 	},
 	"config": {
+		"heap": 1024,
 		"iphone": {
 			"signIn": true,
 			"ios": {
@@ -83,7 +83,6 @@
 					]
 				}
 			},
-			"name": "Stash",
 			"serverPlist": true,
 			"sharedSwift": {
 				"share": [
@@ -93,17 +92,16 @@
 			}
 		},
 		"port": 5108,
+		"title": "Stash",
+		"tools": [
+			"src/media/ffmpeg-LICENSE.txt",
+			"src/media/ffmpeg.zst",
+			"src/media/ffprobe.zst",
+			"src/media/yt-dlp-LICENSES.txt",
+			"src/media/yt-dlp.zst"
+		],
 		"web": {
-			"title": "Stash",
-			"heap": 1024,
-			"interactiveWidget": "default",
-			"tools": [
-				"src/media/ffmpeg-LICENSE.txt",
-				"src/media/ffmpeg.zst",
-				"src/media/ffprobe.zst",
-				"src/media/yt-dlp-LICENSES.txt",
-				"src/media/yt-dlp.zst"
-			]
+			"interactiveWidget": "default"
 		}
 	},
 	"engines": {

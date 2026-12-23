@@ -24,7 +24,8 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ItemsScreen} from '#app'
 
 import type {Item} from './contract.ts'
-import {ADD_ITEM, SECTIONS, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {SECTIONS} from './shared.ts'
 
 const MARK = {kind: 'symbol', symbol: SECTIONS[0].symbol} as const
 

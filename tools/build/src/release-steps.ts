@@ -24,8 +24,6 @@ import type {PlatformError} from 'effect'
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import {APP_NAMES} from '@deslop/components/apps'
-
 // Release steps read the registry and the repository's artifacts; the workflow keeps permissions, locks and signing.
 
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
@@ -299,13 +297,15 @@ export class Share extends Schema.Class<Share, {readonly brand: unique symbol}>(
 	builds: Schema.Array(Build)
 }) {}
 
-// Apps without Apple's upload receipt, which is named by the app's fingerprint, and each Mac's share of them.
+// iPhone apps without Apple's upload receipt, which is named by the app's fingerprint, and each Mac's share of them.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
 	const repository = yield* Config.String('GITHUB_REPOSITORY')
-	const apps = Array.intersection(yield* releaseApps(root), APP_NAMES)
+	const apps = yield* Effect.filter(yield* releaseApps(root), app =>
+		fs.exists(path.join(root, 'apps', app, 'src/iphone'))
+	)
 	const missing = Array.getSomes(
 		yield* Effect.forEach(
 			apps,

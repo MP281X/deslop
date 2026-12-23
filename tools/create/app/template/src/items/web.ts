@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate} from 'effect'
+import {Function, Option} from 'effect'
 
 import {NOT_FOUND, noneOf} from '@deslop/components/format'
 import {READY} from '@deslop/components/panes'
@@ -10,24 +10,21 @@ import {Button, Field, Form, Input, Toolbar} from '@deslop/components/web/contro
 import {Prose} from '@deslop/components/web/detail'
 import {Dialog, Empty, Notice} from '@deslop/components/web/feedback'
 import type {DialogOptions} from '@deslop/components/web/feedback'
-import {List} from '@deslop/components/web/list'
-import type {ListColumnOptions} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import type {PaneOptions} from '@deslop/components/web/shell'
-import {Mark} from '@deslop/components/web/status'
-import {Cell, Meta, RowTarget, TableRow, Text} from '@deslop/components/web/table'
+import {RowTarget} from '@deslop/components/web/table'
 
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
-import {ADD_ITEM, SECTIONS, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {SECTIONS} from './shared.ts'
+import {itemsList} from './view.ts'
 
 const ADD_FORM = 'add-item'
 const TITLE_FIELD = 'add-item-title'
-
-const NAME = {label: 'Item', width: 'minmax(0, 1fr)'} satisfies ListColumnOptions
 
 // A detail with nothing to show says why in its place.
 // An item that is gone, or none to open, is a quiet state rather than a failure.
@@ -37,38 +34,6 @@ function unavailable(h: WebHost, title: string) {
 		read: READY,
 		title: ''
 	} satisfies PaneOptions<never>
-}
-
-// The items as rows, or the list's quiet empty state; without the screen the rows only read, as the MCP view draws them.
-export function itemsList(h: WebHost, list: ItemsScreen['list'], options: {readonly screen?: ItemsScreen} = {}) {
-	const screen = options.screen
-	if (Array.isReadonlyArrayEmpty(list)) return Empty(h, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
-	return List(h, {
-		columns: [NAME],
-		current: Option.flatMap(Option.fromUndefinedOr(screen), shown => shown.selection.id),
-		groups: [{key: 'items', rows: list}],
-		key: 'items',
-		label: 'Items',
-		row: item =>
-			TableRow(h, {key: item.id}).children(
-				Cell(h, NAME, {name: true}).children(
-					Mark(h, {symbol: 'doc.text'}),
-					Predicate.isUndefined(screen)
-						? Text(h, {text: item.title})
-						: RowTarget(
-								h,
-								{
-									href: AppRoute.print(
-										AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
-									),
-									open: link => screen.selection.select(link, ROW_OPEN, item.id)
-								},
-								{current: Option.contains(screen.selection.id, item.id)}
-							).children(item.title),
-					Meta(h, item.line)
-				)
-			)
-	})
 }
 
 // The items screen drawn for the web: one bar over the items and the one chosen, and Add's dialog over them.
@@ -117,7 +82,20 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 								Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
 							)
 						),
-						itemsList(h, screen.list, {screen})
+						itemsList(h, screen.list, {
+							current: screen.selection.id,
+							target: item =>
+								RowTarget(
+									h,
+									{
+										href: AppRoute.print(
+											AppRoute.Home({search: {item: Option.some(item.id), pane: Option.some('item')}})
+										),
+										open: link => screen.selection.select(link, ROW_OPEN, item.id)
+									},
+									{current: Option.contains(screen.selection.id, item.id)}
+								).children(item.title)
+						})
 					],
 					controls: Toolbar(h, addToolbar(screen)),
 					read,

@@ -11,7 +11,7 @@ import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
 import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
-import {stylesheetFindings} from '#lib/design-scale.ts'
+import {sheetFindings} from '#lib/design-scale.ts'
 import {swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
@@ -98,19 +98,6 @@ const checkAppFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Why a stylesheet may not exist: the system is the sheets system.css imports, and an app's look is the primitives' (a creative app keeps its own sheet beside them), so any other sheet restyles them.
-function strayStylesheet(file: string, system: readonly string[]) {
-	const name = String.slice(file, SYSTEM_DIR.length)
-	if (
-		String.startsWith(file, SYSTEM_DIR) &&
-		// Portfolio is a public document with its own layout: its sheets keep to the shared tokens, fonts and icons.
-		(Array.contains(system, name) || String.startsWith(name, 'portfolio'))
-	) {
-		return undefined
-	}
-	return `${file}: a stylesheet outside the system restyles the primitives. Compose them from @deslop/components/web, and add a missing one to the system there.`
-}
-
 // Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue, and no Swift control draws an action's symbol alone.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
@@ -153,11 +140,14 @@ const checkStyles = Effect.gen(function* () {
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []
-				const css = yield* fs.readFileString(file)
-				return [
-					...Option.toArray(Option.fromUndefinedOr(strayStylesheet(file, system))),
-					...Array.map(stylesheetFindings(css), finding => `${file}:${finding.line}: ${finding.message}`)
-				]
+				return Array.map(
+					String.startsWith(file, SYSTEM_DIR)
+						? sheetFindings(yield* fs.readFileString(file), {
+								system: Array.contains(system, String.slice(file, SYSTEM_DIR.length))
+							})
+						: [{line: 1, message: 'Keep stylesheets in packages/components/src/web.'}],
+					finding => `${file}:${finding.line}: ${finding.message}`
+				)
 			}),
 			{concurrency: 1}
 		),

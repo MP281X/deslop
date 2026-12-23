@@ -15,8 +15,7 @@
 	"type": "module",
 	"sideEffects": [
 		"./src/server.ts",
-		"./dist/server.js",
-		"./dist/**/*.css"
+		"./dist/server.js"
 	],
 	"imports": {
 		"#festival/*": "./src/festival/*"
@@ -25,8 +24,8 @@
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -36,10 +35,7 @@
 	},
 	"config": {
 		"port": 5110,
-		"web": {
-			"title": "El Purcît in Ostarie",
-			"document": "profile"
-		}
+		"title": "El Purcît in Ostarie"
 	},
 	"engines": {
 		"node": ">=26"

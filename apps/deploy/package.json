@@ -44,15 +44,14 @@
 		"#proxies/*": "./src/proxies/*",
 		"#push/*": "./src/push/*",
 		"#reads": "./src/reads.ts",
-		"#web/*": "./src/web/*",
 		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -83,19 +82,18 @@
 						"remote-notification"
 					]
 				}
-			},
-			"name": "Deploy"
+			}
 		},
 		"port": 5102,
+		"title": "Deploy",
+		"tools": [
+			"src/proxies/caddy-LICENSE",
+			"src/proxies/caddy.md",
+			"src/proxies/caddy.zst"
+		],
 		"web": {
-			"title": "Deploy",
 			"preload": [
 				"account"
-			],
-			"tools": [
-				"src/proxies/caddy-LICENSE",
-				"src/proxies/caddy.md",
-				"src/proxies/caddy.zst"
 			]
 		}
 	},

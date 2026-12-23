@@ -1,4 +1,4 @@
-import {Array, Number, Option, String, pipe} from 'effect'
+import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {BLUE_MESSAGE, blueColour} from './blue.ts'
 
@@ -17,6 +17,11 @@ const DARK_SURFACE = /^\.ui-(?:lightbox|reader)$/u
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 // light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
 const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
+
+// A public document with a design of its own says so, and why, on its sheet's first line.
+const OWN_LOOK = /^\/\* design-scale: off -- \S[^\n]*\S \*\/(?:\n|$)/u
+// A selector that styles a primitive wherever it is drawn: no class of the sheet's own narrows it.
+const PRIMITIVE = /^(?=[^,]*\.ui-)(?!.*\.(?!ui-)[a-z])/u
 
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
@@ -173,9 +178,8 @@ function schemeOffRoot(before: string, value: string) {
 			)
 }
 
-// Each declaration of a stylesheet that is off the scale, by line. A public document with its own typography opts out on its first line with `/* design-scale: off -- <why> */`.
+// Each declaration of a stylesheet that is off the scale, by line.
 export function stylesheetFindings(css: string) {
-	if (String.startsWith(String.trimStart(css), '/* design-scale: off -- ')) return []
 	return pipe(
 		css,
 		String.matchAll(DECLARATION),
@@ -212,4 +216,49 @@ export function stylesheetFindings(css: string) {
 			)
 		)
 	)
+}
+
+// What is wrong with a sheet of packages/components, by line. A sheet system.css imports holds the primitives, and an app's look is theirs; any other belongs to a page with a design of its own, which says so and leaves the primitives alone.
+export function sheetFindings(css: string, options: {readonly system: boolean}) {
+	const own = Option.isSome(String.match(css, OWN_LOOK))
+	if (options.system && own) {
+		return [{line: 1, message: 'a sheet of the system keeps to the design scale. Remove its design-scale marker.'}]
+	}
+	if (options.system) return stylesheetFindings(css)
+	if (!own) {
+		return [
+			{
+				line: 1,
+				message:
+					'a stylesheet outside the system restyles the primitives. Compose them, and add a missing one to the system. A page with a design of its own starts its sheet with `/* design-scale: off -- <why> */`.'
+			}
+		]
+	}
+	const [, restyled] = pipe(
+		css,
+		String.matchAll(/\/\*[\s\S]*?\*\/|(?<selector>[^{};/]*)\{|\}/gu),
+		Array.fromIterable,
+		// `scope` is the depth of the class the rules are inside, or 0 outside any; an at-rule such as @media holds rules without scoping them.
+		Array.mapAccum({depth: 0, scope: 0}, (at, brace) => {
+			const selector = brace.groups?.['selector']
+			if (Predicate.isUndefined(selector)) {
+				const depth = brace[0] === '}' ? Number.decrement(at.depth) : at.depth
+				return [{depth, scope: at.scope > depth ? 0 : at.scope}, Option.none()]
+			}
+			const depth = Number.increment(at.depth)
+			const outermost = String.startsWith(String.trim(selector), '@') ? 0 : depth
+			return [
+				{depth, scope: at.scope === 0 ? outermost : at.scope},
+				pipe(
+					String.split(selector, ','),
+					Array.findFirst(part => at.scope === 0 && Option.isSome(String.match(part, PRIMITIVE))),
+					Option.map(() => ({
+						line: String.split(`${String.slice(css, 0, brace.index)}${brace[0]}`, '\n').length,
+						message: "this restyles a primitive everywhere. Scope it to the page's own class."
+					}))
+				)
+			]
+		})
+	)
+	return Array.getSomes(restyled)
 }

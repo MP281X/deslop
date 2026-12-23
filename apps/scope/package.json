@@ -36,15 +36,14 @@
 		"#search/*": "./src/search/*",
 		"#telemetry/*": "./src/telemetry/*",
 		"#traces/*": "./src/traces/*",
-		"#web/*": "./src/web/*",
 		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -62,6 +61,7 @@
 		"react-native": "catalog:"
 	},
 	"config": {
+		"heap": 2048,
 		"iphone": {
 			"signIn": true,
 			"icon": "./src/iphone/app.icon",
@@ -75,14 +75,10 @@
 						"remote-notification"
 					]
 				}
-			},
-			"name": "Scope"
+			}
 		},
 		"port": 5106,
-		"web": {
-			"title": "Scope",
-			"heap": 2048
-		}
+		"title": "Scope"
 	},
 	"engines": {
 		"node": ">=26"

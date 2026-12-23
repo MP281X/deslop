@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Boolean, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
@@ -12,6 +12,7 @@ const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|pack
 export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
 	Schema.Struct({
+		config: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
@@ -83,24 +84,51 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 	)
 })
 
-function sideEffects(folder: string) {
+// `present` are the workspace's entry points that exist: an app declares those of its parts, and its page's bundle beside the server's.
+function sideEffects(folder: string, present: readonly string[]) {
 	const entries = entryPoints(folder)
-	if (appWorkspace(folder)) return [...entries, './dist/server.js', './dist/client/**/*.js', './dist/**/*.css']
+	if (appWorkspace(folder)) {
+		const page = Array.contains(present, './src/web/main.ts') ? ['./dist/client/**/*.js', './dist/**/*.css'] : []
+		return [...present, './dist/server.js', ...page]
+	}
 	if (folder === 'packages/components') return ['**/*.css', PHONE_ENTRY]
 	if (folder === 'tools/lint') return [...entries, './dist/main.cli.js']
 	return Array.isArrayNonEmpty(entries) ? entries : false
 }
 
-export function sideEffectFindings(folder: string, workspace: Workspace) {
+export function sideEffectFindings(folder: string, workspace: Workspace, present: readonly string[]) {
 	if (Option.isNone(String.match(folder, WORKSPACE))) return []
-	const expected = sideEffects(folder)
+	const expected = sideEffects(folder, present)
 	if (Option.contains(workspace.sideEffects, expected)) return []
 	const value = expected === false ? 'false' : `["${Array.join(expected, '", "')}"]`
 	return [`${folder}/package.json: set sideEffects to ${value}.`]
 }
 
+// A part exists when its folder does, so a manifest section without it describes nothing.
+const missingParts = Effect.fnUntraced(function* (manifest: string, workspace: Workspace) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const folder = path.dirname(manifest)
+	if (!appWorkspace(folder)) return []
+	return Array.map(
+		yield* Effect.filter(
+			pipe(
+				workspace.config,
+				Option.map(config => Array.intersection(Record.keys(config), ['iphone', 'web'])),
+				Option.getOrElse(Array.empty<string>)
+			),
+			part => Effect.map(fs.exists(path.join(folder, 'src', part)), Boolean.not)
+		),
+		part => `${manifest}: remove config.${part}: the app has no src/${part}.`
+	)
+})
+
 const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const folder = path.dirname(manifest)
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
+	const present = yield* Effect.filter(entryPoints(folder), entry => fs.exists(path.join(folder, entry)))
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
 	// Apps keep Expo and React Native in devDependencies; a package's own dependencies win. The app template is never installed.
 	const expo = yield* pipe(
@@ -114,7 +142,12 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 			onSome: dependencies => offExpoLine(manifest, dependencies)
 		})
 	)
-	return [...sideEffectFindings((yield* Path.Path).dirname(manifest), workspace), ...imports, ...expo]
+	return [
+		...sideEffectFindings(folder, workspace, present),
+		...(yield* missingParts(manifest, workspace)),
+		...imports,
+		...expo
+	]
 })
 
 // The checked-in catalog matches what the manifests write.

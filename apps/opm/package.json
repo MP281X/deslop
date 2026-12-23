@@ -34,15 +34,14 @@
 		"#progress/*": "./src/progress/*",
 		"#push/*": "./src/push/*",
 		"#reader/*": "./src/reader/*",
-		"#reads": "./src/reads.ts",
-		"#web/*": "./src/web/*"
+		"#reads": "./src/reads.ts"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -67,13 +66,10 @@
 				"appleTeamId": "99K7MQUK7F",
 				"icon": "./src/iphone/app.icon"
 			},
-			"name": "OPM",
 			"inlineModule": true
 		},
 		"port": 5104,
-		"web": {
-			"title": "OPM"
-		}
+		"title": "OPM"
 	},
 	"engines": {
 		"node": ">=26"

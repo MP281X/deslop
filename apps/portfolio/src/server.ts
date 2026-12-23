@@ -6,7 +6,7 @@ import {runApp} from '@deslop/runtime/server/cli'
 import {GuestSessions} from '@deslop/runtime/server/guests'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
-import icon from './web/icon.svg'
+import icon from './icon.svg'
 
 import {CommitRpcs} from '#commits/contract.ts'
 import {Commits} from '#commits/server.ts'

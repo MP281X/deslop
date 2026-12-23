@@ -3,16 +3,15 @@
 	"private": true,
 	"bin": {
 		"deslop-iphone": "./src/iphone.ts",
-		"deslop-web": "./src/web.ts"
+		"deslop-server": "./src/server.ts"
 	},
 	"type": "module",
 	"sideEffects": [
 		"./src/iphone.ts",
 		"./src/release.ts",
-		"./src/web.ts"
+		"./src/server.ts"
 	],
 	"dependencies": {
-		"@deslop/components": "workspace:*",
 		"@deslop/runtime": "workspace:*",
 		"@effect/platform-node": "latest",
 		"effect": "latest",

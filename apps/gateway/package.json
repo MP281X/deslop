@@ -35,15 +35,14 @@
 		"#sessions/*": "./src/sessions/*",
 		"#sign-ins/*": "./src/sign-ins/*",
 		"#tailnet/*": "./src/tailnet/*",
-		"#usage/*": "./src/usage/*",
-		"#web/*": "./src/web/*"
+		"#usage/*": "./src/usage/*"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -60,6 +59,7 @@
 		"react-native": "catalog:"
 	},
 	"config": {
+		"heap": 1024,
 		"iphone": {
 			"signIn": true,
 			"inlineModule": true,
@@ -74,13 +74,11 @@
 						"remote-notification"
 					]
 				}
-			},
-			"name": "Gateway"
+			}
 		},
 		"port": 5103,
+		"title": "Gateway",
 		"web": {
-			"title": "Gateway",
-			"heap": 1024,
 			"preload": [
 				"runtime",
 				"account"

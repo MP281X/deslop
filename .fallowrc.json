@@ -8,7 +8,7 @@
 		"tools/create/src/{app,package}.cli.ts",
 		"tools/create/app/template/src/server.ts",
 		"tools/create/package/template/src/shared/schema.ts",
-		"apps/*/src/profile/document.ts",
+		"apps/*/src/web/document.ts",
 		// The gallery page draws the primitives from this module.
 		"packages/components/src/web/gallery.ts"
 	],
@@ -30,7 +30,7 @@
 					"apps/*/src/targets/*/expo-target.config.js",
 					"apps/*/src/push/iphone-config.ts",
 					"apps/*/src/modules/*/plugins.ts",
-					"apps/*/src/profile/document.ts"
+					"apps/*/src/web/document.ts"
 				]
 			},
 			// Web and MCP render the same views. Services still cannot import views, or views any service.
@@ -137,8 +137,8 @@
 		{"file": "apps/*/src/targets/*/expo-target.config.js", "exports": ["*"]},
 		{"file": "apps/*/src/push/iphone-config.ts", "exports": ["iphoneVariant"]},
 		{"file": "apps/*/src/modules/*/plugins.ts", "exports": ["appleTargets"]},
-		// A public page contributes its document plugin when its manifest selects the profile.
-		{"file": "apps/*/src/profile/document.ts", "exports": ["profilePlugins"]}
+		// The build imports a page's own document by its path.
+		{"file": "apps/*/src/web/document.ts", "exports": ["document"]}
 	],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/proof/**", "!tools/build/**"],
 	"rules": {

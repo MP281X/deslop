@@ -168,7 +168,8 @@ export type AppOptions<A, E> = {
 		never,
 		Auth
 	>
-	readonly routes: Routes<A, E>
+	// What the app serves beside its icon and its web page.
+	readonly routes?: Routes<A, E>
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false
@@ -181,7 +182,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 	// Keep `HttpMiddleware.SpanNameGenerator` in the built context so `HttpRouter.serve`'s outer tracer names every HTTP span by its route template.
 	const routes = Layer.provideMerge(
 		Layer.mergeAll(
-			app.routes,
+			app.routes ?? Layer.empty,
 			layerRoutes,
 			layerIcon(app.icon),
 			layerWeb,

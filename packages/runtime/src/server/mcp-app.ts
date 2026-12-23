@@ -153,22 +153,15 @@ html,body{margin:0;background:transparent;height:auto}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 
-// The built web styles, for a page the app draws on the server.
+// The built styles, from the app's web page or built for its views alone.
 export const stylesheet = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const assets = path.join(import.meta.dirname, 'client', 'assets')
-	// A service with no client ships only the styles imported by its MCP views.
-	const files = (yield* fs.exists(assets))
-		? pipe(
-				yield* fs.readDirectory(assets),
-				Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
-				Array.map(name => path.join(assets, name))
-			)
-		: [path.join(import.meta.dirname, 'style.css')]
 	return yield* pipe(
-		files,
-		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
+		yield* fs.readDirectory(assets),
+		Array.filter(name => Option.isSome(String.match(name, /^index-.+\.css$/u))),
+		Effect.forEach(name => fs.readFileString(path.join(assets, name)), {concurrency: 1}),
 		Effect.map(Array.join('\n'))
 	)
 })

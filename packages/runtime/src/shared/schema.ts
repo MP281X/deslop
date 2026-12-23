@@ -71,4 +71,13 @@ export class Account extends User.extend<Account>('runtime/Account')({
 
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(
 	'runtime/PackageMetadata'
-)({config: Schema.Struct({port: Schema.Int}), name: Schema.String, version: AppVersion}) {}
+)({
+	config: Schema.Struct({
+		port: Schema.Int,
+		title: Schema.String,
+		// The colour around a web page with a design of its own once it is installed; the house's pages take the browser's.
+		web: Schema.OptionFromOptionalKey(Schema.Struct({color: Schema.OptionFromOptionalKey(Schema.String)}))
+	}),
+	name: Schema.String,
+	version: AppVersion
+}) {}

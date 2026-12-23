@@ -12,6 +12,8 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {RpcContracts} from '#contracts'
 
+import icon from './icon.svg'
+
 import {exposuresToolHandlers, exposuresTools} from '#exposures/handlers.ts'
 import {Exposures} from '#exposures/server.ts'
 import {inventoryHandlers, inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
@@ -23,7 +25,6 @@ import {metricsHandlers, metricsToolHandlers, metricsTools} from '#metrics/handl
 import {resourcesResource} from '#metrics/mcp-app.ts'
 import {Metrics} from '#metrics/server.ts'
 import {deployNotifications} from '#push/notifications.ts'
-import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(inventoryTools, metricsTools, exposuresTools)
 

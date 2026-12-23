@@ -575,9 +575,6 @@ importers:
 
   tools/build:
     dependencies:
-      '@deslop/components':
-        specifier: workspace:*
-        version: link:../../packages/components
       '@deslop/runtime':
         specifier: workspace:*
         version: link:../../packages/runtime

@@ -267,7 +267,8 @@ export const layerWeb = Layer.unwrap(
 		if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
 			return Layer.empty
 		}
-		const name = String.capitalize(yield* appName)
+		const metadata = yield* packageMetadata
+		const color = Option.flatMap(metadata.config.web, Struct.get('color'))
 		return Layer.mergeAll(
 			layerHttp([
 				route.public(
@@ -276,14 +277,14 @@ export const layerWeb = Layer.unwrap(
 					Effect.succeed(
 						HttpServerResponse.jsonUnsafe(
 							{
-								...(name === 'Portfolio' && {background_color: '#0d0c0c', theme_color: '#0d0c0c'}),
+								...(Option.isSome(color) && {background_color: color.value, theme_color: color.value}),
 								display: 'standalone',
 								// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
 								icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
 								id: '/',
-								name,
+								name: metadata.config.title,
 								scope: '/',
-								short_name: name,
+								short_name: metadata.config.title,
 								start_url: '/'
 							},
 							{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}
