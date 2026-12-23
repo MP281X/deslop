@@ -32,7 +32,7 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {captureLocation, newNote} from './changes.ts'
-import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError} from './contract.ts'
+import {Capture, Image, Note, NoteChange, NoteDestination, NoteId, NotesError, SAVED_AGAIN} from './contract.ts'
 import type {FileType, Source, TagName} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {pictureFiles} from './pictures.ts'
@@ -55,10 +55,7 @@ export const missing = NotesError.make({
 	reason: Option.none()
 })
 
-const savedAgain = NotesError.make({
-	message: 'This note was saved again since, so it was not deleted.',
-	reason: Option.none()
-})
+const savedAgain = NotesError.make({message: SAVED_AGAIN, reason: Option.none()})
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
@@ -364,13 +361,19 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					)
 				)
 			}, withReactivity),
-			// Undoes a removal, whole as it was, unless the note is gone for good.
-			restore: Effect.fn('Notes.restore')(function* (id: NoteId) {
+			// Undoes a removal, whole as it was, unless the note is gone for good, as is a save another was made in place of once that one is deleted too.
+			restore: Effect.fn('Notes.restore')(function* (
+				id: NoteId,
+				createdAt: Option.Option<DateTime.Utc> = Option.none()
+			) {
 				return yield* pipe(
 					Effect.gen(function* () {
 						const current = yield* writes.findStored(id)
-						if (Option.isSome(current) && Option.isSome(current.value.deleteAt)) yield* writes.restore(current.value)
-						return Option.isSome(current)
+						if (Option.isNone(current)) return false
+						if (Option.isNone(current.value.deleteAt)) return true
+						if (Option.isSome(createdAt) && !Equal.equals(current.value.createdAt, createdAt.value)) return false
+						yield* writes.restore(current.value)
+						return true
 					}),
 					sql.withTransaction,
 					runs.exclusive,

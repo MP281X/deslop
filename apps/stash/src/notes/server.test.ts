@@ -587,6 +587,11 @@ it.layer(notesLayer)(test =>
 			// Undo brings back that very save.
 			assert.isTrue(yield* notes.restore(FIRST))
 			assert.deepStrictEqual((yield* notes.get(FIRST)).createdAt, again.createdAt)
+			// A late Undo of the first delete does not bring back the later save once that is deleted.
+			assert.isTrue(yield* notes.remove(FIRST, again.createdAt))
+			assert.isFalse(yield* notes.restore(FIRST, Option.some(SAVED)))
+			assert.deepStrictEqual(yield* found(''), [])
+			assert.isTrue(yield* notes.restore(FIRST, Option.some(again.createdAt)))
 		})
 	)
 )

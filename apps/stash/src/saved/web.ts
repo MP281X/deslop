@@ -122,7 +122,9 @@ export function noteActions(screen: StashScreen, note: ReturnType<typeof library
 				})
 			)
 		),
-		...(screen.canCapture ? [deleteItem(`${own}:${note.id}`, {disabled: Array.contains(screen.waiting, note.id)})] : [])
+		...(screen.canCapture
+			? [deleteItem(`${own}:${note.save}`, {disabled: Array.contains(screen.waiting, note.id)})]
+			: [])
 	]
 }
 

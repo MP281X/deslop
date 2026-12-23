@@ -35,7 +35,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 								actions: pipe(
 									screen.article,
 									Option.filter(() => screen.canCapture && (layout.beside || screen.articleOpen)),
-									Option.map(shown => deleteItem(`delete:${shown.note.id}`, {disabled: false})),
+									Option.map(shown => deleteItem(`delete:${shown.note.save}`, {disabled: false})),
 									Option.toArray
 								),
 								choose: screen.rowChoice

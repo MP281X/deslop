@@ -254,9 +254,9 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
-		restore: Effect.fnUntraced(function* (id: NoteId) {
+		restore: Effect.fnUntraced(function* (id: NoteId, createdAt: DateTime.Utc) {
 			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.restore', {id})).pipe(
+			return yield* Effect.flatMap(Client, call => call('notes.restore', {createdAt: Option.some(createdAt), id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
@@ -462,7 +462,7 @@ export class Delete extends Command.Service<Delete>()('Stash/Delete', {
 			return (request: {readonly createdAt: DateTime.Utc; readonly id: NoteId; readonly undo: boolean}) =>
 				pipe(
 					request.undo
-						? Effect.filterOrFail(reads.restore(request.id), Function.identity<boolean>, () =>
+						? Effect.filterOrFail(reads.restore(request.id, request.createdAt), Function.identity<boolean>, () =>
 								NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
 							)
 						: reads.remove(request.id, request.createdAt),

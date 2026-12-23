@@ -76,7 +76,7 @@ import {
 	written
 } from '#home/screen.ts'
 import {matchText} from '#home/shared.ts'
-import {NoteId} from '#notes/contract.ts'
+import {NoteId, SAVED_AGAIN} from '#notes/contract.ts'
 import type {NoteItem, TagName} from '#notes/contract.ts'
 import {RowChoice, admittedToStash, libraryRow, rowMessage, tagMessage} from '#notes/screen.ts'
 import type {RowList, RowParts} from '#notes/screen.ts'
@@ -445,6 +445,12 @@ const Screen = Component.define({
 		// Deletes a note at the tap and offers Undo. The open one gives its place to the next in the list, else the previous, else the empty page.
 		DeleteNote: ($, input) => {
 			const listed = listedNotes($.model, $.props.now)
+			// Its link was saved again since the control was drawn: that save stays, and the page says so.
+			if (
+				Array.some(shownNotes($.model), note => note.id === input.id && !Equal.equals(note.createdAt, input.createdAt))
+			) {
+				return $.evolve({problem: Option.some(SAVED_AGAIN)})
+			}
 			return Option.match(
 				// A row's own Delete is never a second press meant for the last one, so it takes a note only just opened too.
 				deleteRow(input.row ? openSettled($.model.deletions) : $.model.deletions, {

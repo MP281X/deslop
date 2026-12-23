@@ -53,7 +53,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 						NotesError.make({message: 'Update Stash to delete notes. Nothing was deleted.', reason: Option.none()}),
 					onSome: createdAt => notes.remove(input.id, createdAt)
 				}),
-			'notes.restore': input => notes.restore(input.id),
+			'notes.restore': input => notes.restore(input.id, input.createdAt),
 			'notes.retry': input => Effect.flatMap(CurrentUser, user => notes.retry(user.id, input.id)),
 			'notes.search': input => listing.search(input.query),
 			'notes.symbols': () => listing.symbols
