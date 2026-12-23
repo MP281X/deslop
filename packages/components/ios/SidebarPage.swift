@@ -484,10 +484,6 @@ private struct SidebarRail: View {
   @State private var bound: CGFloat?
   // A finger has the list, or it still runs from one.
   @State private var touched = false
-  // The item VoiceOver rests on in the list.
-  @AccessibilityFocusState private var heard: String?
-  // The pinned item VoiceOver just pressed, until its own place comes back.
-  @State private var led: String?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
@@ -620,16 +616,6 @@ private struct SidebarRail: View {
     }
     .overlay(alignment: side == .end ? .bottomTrailing : .topLeading) { if let side, let pin { pinned(items.ids[pin], at: side) } }
     .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: side)
-    // VoiceOver goes with it to its own place once the bar rests there; by itself it would stay where the pinned one stood, on another item.
-    .task(id: led) {
-      guard let led else { return }
-      try? await Task.sleep(for: .milliseconds(600))
-      guard !Task.isCancelled else { return }
-      heard = led
-      self.led = nil
-    }
-    // Moved on to another item before then, it stays there.
-    .onChange(of: heard) { if heard != nil { led = nil } }
   }
 
   // A touch goes through it to the list, which knows what is under it, so a flick or a slide may start here too.
@@ -751,7 +737,6 @@ private struct SidebarRail: View {
 
   // The pinned item comes back to its own place even when it is the one on show already, which changes nothing else.
   private func press(_ id: String) {
-    led = id == pin.map { items.ids[$0] } && side(at: scrolled) != nil ? id : nil
     open(id)
     if scrolls, id == reading?.pinned { scroll(to: revealing(id, from: bound ?? scrolled), gliding: !reduceMotion) }
   }
@@ -779,10 +764,7 @@ private struct SidebarRail: View {
 
   private var stops: some View {
     // One whose room the pinned item took is gone with it, and never shows through on its way out.
-    ForEach(items.ids, id: \.self) { id in
-      stop(id).accessibilityFocused($heard, equals: id)
-        .opacity(Double(items.place(id).map(showing) ?? 1)).animation(nil, value: side(at: scrolled))
-    }
+    ForEach(items.ids, id: \.self) { stop($0).opacity(Double(items.place($0).map(showing) ?? 1)).animation(nil, value: side(at: scrolled)) }
   }
 
   @ViewBuilder
