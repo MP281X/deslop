@@ -238,6 +238,7 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				Array.flatMap((content, index) => block(h, note, content, index))
 			)
 			const rest = Array.drop(found.pictures, 1)
+			const offered = noteActions(screen, note)
 			return {
 				content: () => [
 					problem(h, screen, note),
@@ -281,13 +282,13 @@ export function article(h: WebHost, screen: StashScreen): PaneOptions<never> {
 				title: '',
 				// What its row offers, once the note is opened over its list.
 				touch: Option.getOrUndefined(
-					Option.map(screen.selection.id, () =>
+					Option.map(Array.isReadonlyArrayNonEmpty(offered) ? screen.selection.id : Option.none(), () =>
 						Toolbar(h, {
 							actions: [
 								Control.cases.Menu.make({
 									disabled: false,
 									id: `more:${note.id}`,
-									items: noteActions(screen, note),
+									items: offered,
 									label: 'More',
 									symbol: Option.some('ellipsis')
 								})

@@ -207,9 +207,11 @@
 	background: var(--fill);
 }
 
-/* A row led by a picture stands as tall as its name over its second line. */
-.ui-bone:has(> .ui-bone-mark[data-large]) {
-	min-height: 52px;
+/* In a narrow column a row led by a picture stands as tall as its name over its second line. */
+@container pane (width < 480px) {
+	.ui-bone:has(> .ui-bone-mark[data-large]) {
+		min-height: 52px;
+	}
 }
 
 .ui-bone > .ui-bone-mark[data-large] {

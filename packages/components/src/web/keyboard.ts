@@ -19,8 +19,9 @@ import {
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame} from './layout.ts'
-import {appHref} from './links.ts'
+import {addressKey, appHref} from './links.ts'
 import {DELETE_KEY, DESTRUCTIVE, PRESSES, UNDO_KEYS, swallow} from './menu.ts'
+import {ARRIVAL_FRAMES} from './place.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
@@ -145,11 +146,6 @@ function homeRow(pane: HTMLElement) {
 function focusRow(row: HTMLElement) {
 	row.focus({preventScroll: true})
 	row.scrollIntoView({block: 'nearest'})
-}
-
-// An address as the page keeps it: its path and its search in any order.
-function addressKey(url: URL) {
-	return `${url.pathname}?${pipe([...url.searchParams], Array.map(String.String), Array.sort(Order.String), Array.join('&'))}`
 }
 
 // The row drawn for an address.
@@ -609,7 +605,9 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				run: () => {
 					link.focus()
 					// One the page draws only once it is open, such as a route on a folded front page, takes focus there.
-					if (!link.checkVisibility() && link instanceof HTMLAnchorElement) settleRow(new URL(link.href), 30)
+					if (!link.checkVisibility() && link instanceof HTMLAnchorElement) {
+						settleRow(new URL(link.href), ARRIVAL_FRAMES)
+					}
 					link.click()
 				}
 			} satisfies Entry
@@ -807,10 +805,10 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	}
 
 	function onInput(event: Event) {
-		if (!(event.target instanceof Element) || !event.target.matches(FIELD)) return
+		if (!(event.target instanceof HTMLInputElement) || !event.target.matches(FIELD)) return
 		if (!document.documentElement.hasAttribute('data-command-open')) {
-			// A query cleared from outside the field leaves the bar closed.
-			if (event.target !== document.activeElement) return
+			// A query cleared leaves the bar closed.
+			if (String.isEmpty(event.target.value)) return
 			open()
 		}
 		// A new query chooses its best match.

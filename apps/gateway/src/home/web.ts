@@ -17,6 +17,7 @@ import {Cell, Table, TableGroup, TableRow} from '@deslop/components/web/table'
 import {BROWSERS} from './screen.ts'
 import type {GatewayScreen} from './screen.ts'
 
+import {isSaved} from '#ai-proxy/contract.ts'
 import {replaceDialog} from '#ai-proxy/web.ts'
 import {SpendRange} from '#usage/contract.ts'
 import {spendBars, spendFlow, spendLead} from '#usage/web.ts'
@@ -33,7 +34,11 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 	const read = pipe(
 		screen.home.stale,
 		Option.filter(
-			() => Option.isNone(screen.usage) && !screen.keys.writable && Array.isReadonlyArrayEmpty(screen.browsers)
+			() =>
+				Option.isNone(screen.usage) &&
+				!screen.keys.writable &&
+				!Array.some(screen.keys.rows, isSaved) &&
+				Array.isReadonlyArrayEmpty(screen.browsers)
 		),
 		Option.match({onNone: () => screen.home.read, onSome: cause => PaneRead.Failed({cause, noun: 'Gateway'})})
 	)

@@ -18,10 +18,14 @@ import type {Html} from 'effect/ui/html'
 import {focusStop, rowAfter} from './focus.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
+import {addressKey} from './links.ts'
 import {DESTRUCTIVE, ROW_OPEN} from './menu.ts'
 
 // What scrolls in a page's two columns, from its shell.
 const LIST_SCROLL = ':scope > [data-pane="list"] > [data-scroll]'
+
+// How long focus waits for a pressed row to be drawn again, about ten seconds.
+export const ARRIVAL_FRAMES = 600
 
 export type BoneMark = typeof BoneMark.Type
 export const BoneMark = Schema.Literals(['large', 'small'])
@@ -215,7 +219,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			})
 			return Option.isSome(target)
 		}
-		function restore(options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {}, frames = 30) {
+		function restore(
+			options: {next?: () => Option.Option<HTMLElement>; removed?: HTMLElement} = {},
+			frames = ARRIVAL_FRAMES
+		) {
 			cancelAnimationFrame(state.frame)
 			state.frame = requestAnimationFrame(() => {
 				if (
@@ -228,7 +235,11 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 					return
 				}
 				// A row whose press drew its own column anew, such as a route under its page: focus waits for the row there, and the page stays at its top.
-				const reopened = options.removed?.isConnected === false && options.removed.matches('[data-row-link]')
+				const reopened =
+					options.removed instanceof HTMLAnchorElement &&
+					!options.removed.isConnected &&
+					options.removed.matches('[data-row-link]') &&
+					addressKey(new URL(options.removed.href)) === addressKey(new URL(node.ownerDocument.URL))
 				// A row's own answer, such as Approve, took its button away: the row standing in its place takes focus.
 				Option.match(options.next?.() ?? Option.none(), {
 					onNone: () => {
