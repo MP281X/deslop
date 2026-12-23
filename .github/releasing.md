@@ -47,6 +47,7 @@ A merge to `main` publishes the changed npm packages and uploads nothing to Appl
 - **On request.** `gh workflow run deploy.yaml`, from `main`.
 - **Before merging.** Push a `testflight/<name>` branch; the next daily run puts `main`'s build back.
 
+- **By hand.** `gh workflow run deploy.yaml -f servers=true` releases the npm packages from `main` without a merge.
 - **Reruns.** A rerun keeps its run's number, so it skips npm or TestFlight once a later run has shipped there; its summary says which.
 - **Apple.** Up to five Macs archive and upload changed apps in parallel; each Mac's summary lists its apps as uploaded, skipped or failed at a stage, and one app's failure leaves the others to ship. Each upload gets a `<app>-testflight-<fingerprint>` receipt kept for 85 days, so an unchanged app uploads again just before its build expires at 90. Apple refuses a build number twice, so a run that ended after upload without its receipt can't be retried; the next daily run uploads that fingerprint again. Uploaded is not processed: check the app's TestFlight tab.
 - **Locks.** Only Verify cancels on a newer push, and a merge never cancels a daily or requested upload; TestFlight queues under one lock through its receipt jobs and rechecks receipts on each Mac before archiving.

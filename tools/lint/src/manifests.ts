@@ -21,6 +21,7 @@ export const Workspace = Schema.fromJsonString(
 		expo: Schema.OptionFromOptionalKey(Schema.Unknown),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		main: Schema.OptionFromOptionalKey(Schema.String),
+		optionalDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		scripts: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		sideEffects: Schema.OptionFromOptionalKey(Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]))
 	})
@@ -159,16 +160,22 @@ export function dependencyFindings(manifest: string, dependencies: Record<string
 	})
 }
 
-// A patched or forked dependency would need our own upkeep on every release.
+// A patched or forked dependency would need our own upkeep on every release, and an alias hides a banned one.
 export function catalogSourceFindings(workspace: string) {
 	return pipe(
 		String.split(workspace, '\n'),
-		Array.filter(row =>
-			Option.isSome(
-				String.match(row, /^(?:patchedDependencies:|\s+\S+:\s+['"]?(?:git|github|gitlab|file|link|https?)[:+])/u)
-			)
+		Array.filter(
+			row =>
+				Option.isSome(
+					String.match(row, /^(?:patchedDependencies:|\s+\S+:\s+['"]?(?:git|github|gitlab|file|link|https?)[:+])/u)
+				) ||
+				pipe(
+					String.match(row, /npm:(?<name>@?[^@\s'"]+)/u),
+					Option.flatMapNullishOr(alias => alias.groups?.['name']),
+					Option.exists(name => Option.isSome(String.match(name, BANNED)))
+				)
 		),
-		Array.map(row => `pnpm-workspace.yaml: remove "${String.trim(row)}": no patched or forked dependencies.`)
+		Array.map(row => `pnpm-workspace.yaml: remove "${String.trim(row)}": no patched, forked or banned dependencies.`)
 	)
 }
 
@@ -195,6 +202,7 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	)
 	return [
 		...dependencyFindings(manifest, {
+			...Option.getOrElse(workspace.optionalDependencies, Record.empty),
 			...Option.getOrElse(workspace.devDependencies, Record.empty),
 			...Option.getOrElse(workspace.dependencies, Record.empty)
 		}),

@@ -84,8 +84,8 @@ it('takes the newest release or a pin in the catalog, and no patch, fork, EAS, A
 	)
 	assert.lengthOf(
 		catalogSourceFindings(
-			'catalog:\n  effect: github:someone/effect\npatchedDependencies:\n  effect@4.2.1: patches/effect.patch\n'
+			'catalog:\n  effect: github:someone/effect\n  wrapper: npm:ai@latest\npatchedDependencies:\n  effect@4.2.1: patches/effect.patch\n'
 		),
-		2
+		3
 	)
 })

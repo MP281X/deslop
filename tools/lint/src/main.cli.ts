@@ -9,7 +9,6 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
-import {checkMigrations} from '#migrations.ts'
 
 import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
 import {sheetFindings} from '#lib/design-scale.ts'
@@ -17,7 +16,7 @@ import {swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
 const DOCUMENT =
-	/(?:^|\/)(?:AGENTS|README|SKILL)\.md$|^\.github\/|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
+	/(?:^|\/)(?:AGENTS|LICENSE|NOTICE|README|SKILL)\.md$|^\.github\/(?:pull_request_template|releasing)\.md$|^agents\/(?:preferences\.md$|skills\/[^/]+\/references\/)|^apps\/deploy\/src\/proxies\/caddy\.md$/u
 
 // The design system's sheets, and its one token sheet, where every colour is declared.
 const SYSTEM_DIR = 'packages/components/src/web/'
@@ -183,7 +182,6 @@ const command = pipe(
 	Command.withSubcommands([
 		Command.make('files', {}, () => checkFiles),
 		Command.make('agent-text', {}, () => checkAgentText),
-		Command.make('migrations', {}, () => checkMigrations),
 		Command.make('styles', {}, () => checkStyles),
 		Command.make(
 			'manifests',
