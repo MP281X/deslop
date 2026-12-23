@@ -38,6 +38,8 @@ struct SpendPage: Decodable, Equatable {
 
   struct Link: Decodable, Equatable {
     let active: Bool
+    // Whose spend it is, in that app's ink all the way.
+    let app: String
     let color: String
     let from: String
     let share: Double
@@ -305,7 +307,7 @@ private struct SpendFlow: View {
 }
 
 extension SpendPage.Link: Identifiable {
-  var id: String { "\(from)\t\(to)" }
+  var id: String { "\(from)\t\(to)\t\(app)" }
 }
 
 // A band from one name to the next, moving with its figures.

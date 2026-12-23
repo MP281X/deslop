@@ -1,13 +1,13 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {figureText} from '@deslop/components/format'
 import {AiModelId} from '@deslop/runtime/shared/ai'
 
 import {UsageRange} from './contract.ts'
 import {spendContext, usageOf} from './screen.ts'
-import {type UsageLine, flowOf} from './shared.ts'
+import {type UsageLine, appInk, flowOf} from './shared.ts'
 
 import {SpendBucket, spendWindow} from '#ai-metering/report.ts'
 
@@ -182,15 +182,21 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 	assert.deepStrictEqual(Array.map(flow.targets, Struct.get('id')), ['anthropic', 'openai', 'opencode', ''])
 	assert.deepStrictEqual(Array.map(flow.apps, Struct.get('path')), ['/?app=stash&range=7d', '/?app=trips&range=7d', ''])
 	assert.strictEqual(flow.left.length, 3)
-	assert.strictEqual(flow.right.length, 3)
+	assert.strictEqual(flow.right.length, 4)
 	for (const side of [flow.left, flow.right]) {
 		// Both sides carry the whole spend at one scale, inside the chart.
 		assert.closeTo(Number.sumAll(Array.map(side, Struct.get('width'))), 0.62, 1e-10)
 		assert.isTrue(
 			Array.every(side, band => band.start >= 0 && Number.max(band.start, band.end) + band.width <= 1 + 1e-10)
 		)
-		assert.strictEqual(Array.countBy(side, Struct.get('active')), 2)
 	}
+	assert.deepStrictEqual(
+		Array.map([flow.left, flow.right], side => Array.countBy(side, Struct.get('active'))),
+		[2, 3]
+	)
+	// An app keeps its ink from its bar through the model to the key.
+	const inks = Record.fromEntries(Array.map(report.bars, (bar, index) => Tuple.make(bar.id, appInk(index))))
+	for (const band of [...flow.left, ...flow.right]) assert.deepStrictEqual(inks[band.app], band.tint)
 	assert.strictEqual(flowOf(Option.none(), [], '24h', '').targets.length, 3)
 })
 

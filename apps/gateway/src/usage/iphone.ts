@@ -42,7 +42,7 @@ function valueOf(field: string) {
 export function spend(screen: GatewayScreen, theme: Theme) {
 	const usage = Option.getOrUndefined(screen.usage)
 	function linkOf(link: Flow['left'][number]) {
-		return {...Struct.pick(link, ['active', 'from', 'share', 'to']), color: link.tint[theme.scheme]}
+		return {...Struct.pick(link, ['active', 'app', 'from', 'share', 'to']), color: link.tint[theme.scheme]}
 	}
 	const page = {
 		apps: Array.map(screen.flow.apps, node => ({...nodeOf(node), path: node.path})),

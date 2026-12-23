@@ -402,17 +402,13 @@ const Screen = Component.define({
 				)
 			),
 			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
-			// A note opened in a deleted one's place can be deleted in turn a moment after its text is there, or will not come.
+			// A note opened in a deleted one's place can be deleted in turn a moment later, whether its text is there or not.
 			...Option.toArray(
-				pipe(
-					$.model.deletions.settling,
-					Option.filter(() => !AsyncResult.isInitial($.model.article)),
-					Option.map(id =>
-						Subscription.make(
-							'openSettled',
-							id,
-							Function.constant(Stream.fromEffect(Effect.as(Effect.sleep(OPEN_SETTLES), Message.OpenSettled())))
-						)
+				Option.map($.model.deletions.settling, id =>
+					Subscription.make(
+						'openSettled',
+						id,
+						Function.constant(Stream.fromEffect(Effect.as(Effect.sleep(OPEN_SETTLES), Message.OpenSettled())))
 					)
 				)
 			),
