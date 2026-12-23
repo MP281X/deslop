@@ -82,12 +82,12 @@ const scripted = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 it('skips a release once a newer one or the same version is out, and keeps the last fingerprint otherwise', () => {
 	const states = Array.map(
 		[
-			'{"versions": "0.1.12", "fingerprint": "abc"}',
-			'{"versions": ["0.1.9", "0.1.11"], "fingerprint": "abc"}',
-			'{"versions": ["0.1.9", "0.1.10"], "fingerprint": "abc"}',
-			'{"versions": ["0.1.0", "1.0.99", "0.1.9-rc.20"]}',
-			'{"versions": ["0.1.0"], "fingerprint": null}',
-			'{"versions": ["0.1.9"], "fingerprint": "abc"}'
+			'{"name": "@deslop/stash", "versions": ["0.1.12"], "fingerprint": "abc"}',
+			'{"name": "@deslop/stash", "versions": ["0.1.9", "0.1.11"], "fingerprint": "abc"}',
+			'{"name": "@deslop/stash", "versions": ["0.1.9", "0.1.10"], "fingerprint": "abc"}',
+			'{"name": "@deslop/stash", "versions": ["0.0.0-stage", "0.1.0", "1.0.99", "0.1.9-rc.20"]}',
+			'{"name": "@deslop/stash", "versions": "0.1.0"}',
+			'{"name": "@deslop/stash", "versions": ["0.1.9"], "fingerprint": "abc"}'
 		],
 		json => registryState(Schema.decodeSync(RegistryMetadata)(json), 10)
 	)
@@ -128,9 +128,9 @@ it.layer(
 				)
 			)
 			assert.instanceOf(failure, ReleaseError)
-			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash versions fingerprint --json'])
+			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name versions fingerprint --json'])
 			// An empty list is no registry state: nothing to compare against.
-			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"versions": []}'}])
+			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"name": "@deslop/stash", "versions": []}'}])
 			assert.isTrue(
 				yield* Effect.isFailure(
 					Effect.provideService(

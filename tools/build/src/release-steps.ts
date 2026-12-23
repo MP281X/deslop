@@ -83,7 +83,7 @@ export type Manifest = typeof Manifest.Type
 
 export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
-// npm prints a lone version as a string rather than a list; a package without a fingerprint predates them.
+// Some npm versions print a lone version as a string rather than a list. A package's first publish by hand has no fingerprint.
 export type RegistryMetadata = typeof RegistryMetadata.Type
 export const RegistryMetadata = Schema.fromJsonString(
 	Schema.Struct({
@@ -132,7 +132,8 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (
 	const path = yield* Path.Path
 	const contents = yield* fs.readFileString(path.join(root, folder, 'package.json'))
 	const name = (yield* Schema.decodeEffect(Manifest)(contents)).name
-	const view = yield* capture('npm', ['view', name, 'versions', 'fingerprint', '--json'], root)
+	// With one field to show, npm prints its bare value. Every package has a name and versions, so asking for both always gets an object.
+	const view = yield* capture('npm', ['view', name, 'name', 'versions', 'fingerprint', '--json'], root)
 	if (view.code !== 0) {
 		yield* Console.error(view.stderr)
 		return yield* ReleaseError.make({
