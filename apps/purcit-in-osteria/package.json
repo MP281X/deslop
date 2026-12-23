@@ -1,0 +1,47 @@
+{
+	"name": "@deslop/purcit-in-osteria",
+	"version": "0.1.0",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/MP281X/deslop.git",
+		"directory": "apps/purcit-in-osteria"
+	},
+	"bin": {
+		"purcit-in-osteria": "dist/server.js"
+	},
+	"files": [
+		"dist"
+	],
+	"type": "module",
+	"sideEffects": [
+		"./src/server.ts",
+		"./dist/server.js",
+		"./dist/**/*.css"
+	],
+	"imports": {
+		"#festival/*": "./src/festival/*"
+	},
+	"publishConfig": {
+		"access": "public"
+	},
+	"scripts": {
+		"build": "deslop-web",
+		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+	},
+	"devDependencies": {
+		"@deslop/build": "workspace:*",
+		"@deslop/components": "workspace:*",
+		"@deslop/runtime": "workspace:*",
+		"effect": "latest"
+	},
+	"config": {
+		"port": 5110,
+		"web": {
+			"title": "El Purcît in Ostarie",
+			"document": "profile"
+		}
+	},
+	"engines": {
+		"node": ">=26"
+	}
+}
