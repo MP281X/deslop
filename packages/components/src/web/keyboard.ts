@@ -41,6 +41,8 @@ const OPEN_LABEL = 'Open the row'
 const UNDO_LABEL = 'Undo the last delete'
 // How long a list may take to be whole again after a search, about a second.
 const RETURN_FRAMES = 60
+// What a person does that takes the page over from a scroll or a focus still on its way.
+const ACTS = ['keydown', 'pointerdown', 'touchmove', 'wheel'] as const
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
 // The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, the other apps, then what other pages hold, also once a query names it.
@@ -188,38 +190,52 @@ type Origin = {
 	readonly scrolls: readonly {readonly scroller: Element; readonly top: number}[]
 }
 
-// Gives focus back to where a search took it from, once the list the search narrowed is whole again, unless focus has moved on.
-function returnTo(origin: Origin, frames: number) {
-	if (document.activeElement !== document.body) return
-	for (const place of origin.scrolls) place.scroller.scrollTo({top: place.top})
-	const whole = Array.every(origin.scrolls, place => Math.abs(place.scroller.scrollTop - place.top) < 1)
-	const found = Option.match(origin.element, {
-		// On none, it goes on from the first row in view.
-		onNone: () =>
-			Option.flatMap(first(document, LIST), list =>
-				Array.findFirst(rowsOf(list), row => {
-					const scroller = scrollerOf(row).getBoundingClientRect()
-					const box = row.getBoundingClientRect()
-					return box.top >= scroller.top && box.bottom <= scroller.bottom
-				})
-			),
-		// A narrowed list draws its links anew, and the filters over it.
-		onSome: element =>
-			element.isConnected && element.checkVisibility()
-				? Option.some(element)
-				: Option.flatMap(origin.address, address =>
-						linkAt(address, element.matches(ROW) ? undefined : `[class="${element.className}"]`)
-					)
-	})
-	if (frames > 0 && !(whole && Option.isSome(found))) {
-		requestAnimationFrame(() => returnTo(origin, Number.decrement(frames)))
-		return
+// Gives focus back to where a search took it from, once the list the search narrowed is whole again. Whatever the person does meanwhile ends it.
+function returnTo(origin: Origin) {
+	const ended = MutableRef.make(false)
+	function end() {
+		MutableRef.set(ended, true)
+		for (const type of ACTS) removeEventListener(type, end, true)
 	}
-	Option.match(found, {
-		// It is gone, such as a row deleted meanwhile.
-		onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
-		onSome: element => element.focus({preventScroll: true})
-	})
+	for (const type of ACTS) addEventListener(type, end, {capture: true, passive: true})
+	function settle(frames: number) {
+		if (MutableRef.get(ended)) return
+		if (document.activeElement !== document.body) {
+			end()
+			return
+		}
+		for (const place of origin.scrolls) place.scroller.scrollTo({top: place.top})
+		const whole = Array.every(origin.scrolls, place => Math.abs(place.scroller.scrollTop - place.top) < 1)
+		const found = Option.match(origin.element, {
+			// On none, it goes on from the first row in view.
+			onNone: () =>
+				Option.flatMap(first(document, LIST), list =>
+					Array.findFirst(rowsOf(list), row => {
+						const scroller = scrollerOf(row).getBoundingClientRect()
+						const box = row.getBoundingClientRect()
+						return box.top >= scroller.top && box.bottom <= scroller.bottom
+					})
+				),
+			// A narrowed list draws its links anew, and the filters over it.
+			onSome: element =>
+				element.isConnected && element.checkVisibility()
+					? Option.some(element)
+					: Option.flatMap(origin.address, address =>
+							linkAt(address, element.matches(ROW) ? undefined : `[class="${element.className}"]`)
+						)
+		})
+		if (frames > 0 && !(whole && Option.isSome(found))) {
+			requestAnimationFrame(() => settle(Number.decrement(frames)))
+			return
+		}
+		end()
+		Option.match(found, {
+			// It is gone, such as a row deleted meanwhile.
+			onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
+			onSome: element => element.focus({preventScroll: true})
+		})
+	}
+	settle(RETURN_FRAMES)
 }
 
 // Focuses the row of an address once the page has drawn it, unless focus has moved on; the page stays where it is.
@@ -506,7 +522,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		Option.map(commandField(), input => input.blur())
 		Option.match(MutableRef.get(origin), {
 			onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
-			onSome: from => returnTo(from, RETURN_FRAMES)
+			onSome: from => returnTo(from)
 		})
 	}
 
@@ -991,7 +1007,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 						Option.map(clearQuery(), () => {
 							Option.map(MutableRef.get(origin), from => {
 								if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-								returnTo(from, RETURN_FRAMES)
+								returnTo(from)
 							})
 						})
 					),

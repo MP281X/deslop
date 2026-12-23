@@ -294,15 +294,15 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual([yield* flights.list, yield* flights.findMany([id])], [[], []])
 			yield* TestClock.adjust('20 seconds')
 			assert.isTrue(yield* flights.remove(id))
-			yield* TestClock.adjust('299 seconds')
+			yield* TestClock.adjust('59 minutes')
 			assert.isTrue(yield* flights.restore(id))
 			assert.deepStrictEqual(yield* flights.list, before)
 			// Restored in time, the sweep it was due for leaves it.
-			yield* TestClock.adjust('5 minutes')
+			yield* TestClock.adjust('1 hour')
 			assert.deepStrictEqual(yield* flights.list, before)
 
 			yield* flights.remove(id)
-			yield* TestClock.adjust('301 seconds')
+			yield* TestClock.adjust('61 minutes')
 			assert.deepStrictEqual([yield* flights.remove(id), yield* flights.restore(id)], [false, false])
 		})
 	)

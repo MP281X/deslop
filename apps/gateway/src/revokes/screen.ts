@@ -80,9 +80,9 @@ export function replacedKey(model: Model) {
 	)
 }
 
-// Whether a read brought another list, not the same one over again.
+// Whether a read brought another list, not the same one over again, nor lost it, such as at a sign-out.
 function isNew<A>(before: AsyncResult.AsyncResult<A, unknown>, after: AsyncResult.AsyncResult<A, unknown>) {
-	return Option.getOrUndefined(readValue(before)) !== Option.getOrUndefined(readValue(after))
+	return Option.exists(readValue(after), list => Option.getOrUndefined(readValue(before)) !== list)
 }
 
 // The reads moved on: what they already say is no longer held. A read tells only of its own rows.

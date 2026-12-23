@@ -18,9 +18,6 @@ import type {Press} from './model.ts'
 // How long a screen offers Undo; the server keeps what was deleted for longer, so a slow Undo still finds it.
 export const UNDO_SHOWN = Duration.seconds(8)
 
-// The most deletes one Undo takes back. At `UNDO_SHOWN` apart the first is four minutes old, and the server keeps it for five.
-const UNDO_RUN = 30
-
 // How long the item opened in a deleted one's place is on screen before Delete acts on it, however fast it loaded: a double press takes one item, never two.
 export const OPEN_SETTLES = Duration.millis(500)
 
@@ -158,25 +155,6 @@ export function offeredUndo<Row extends DeletedRow>(state: Deletions<Row>) {
 	)
 }
 
-// Takes these deletes off the offer. The list alone then says what is left of them, but for one still unanswered, and one that landed while no list came since, such as with the connection lost: that stays away until the next.
-function withoutOffer<Row extends DeletedRow>(state: Deletions<Row>, isOver: Predicate.Predicate<number>) {
-	return {
-		...state,
-		items: pipe(
-			state.items,
-			Array.filter(
-				item =>
-					!isOver(item.attempt) ||
-					!isAway(item) ||
-					(item.stage === 'deleting' && !item.missing) ||
-					(item.stage === 'deleted' && !item.missing && !item.heard)
-			),
-			Array.map(item => (isOver(item.attempt) ? {...item, over: true} : item))
-		),
-		offered: Array.filter(state.offered, Predicate.not(isOver))
-	}
-}
-
 export type DeleteRowOptions<Row extends DeletedRow> = {
 	readonly id: string
 	// The list in its own order, where the screen shows it in another, such as with what needs a look first: Undo puts the row back by it.
@@ -196,15 +174,6 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 	const attempt = Number.increment(state.attempts)
 	const open = Option.contains(input.open, input.id)
 	const next = openAfterDelete(input.rows, input.id)
-	// Those the new offer joins, but for this very row and any older than one Undo takes back.
-	const joined = pipe(
-		offeredUndo(state),
-		Option.match({onNone: Array.empty<Deletion<Row>>, onSome: Struct.get('items')}),
-		Array.filter(item => item.row.id !== input.id),
-		Array.map(Struct.get('attempt')),
-		Array.takeRight(Number.decrement(UNDO_RUN))
-	)
-	const oldest = Option.getOrElse(Array.head(joined), Function.constant(attempt))
 	return pipe(
 		input.rows,
 		Array.findFirst(row => row.id === input.id),
@@ -213,7 +182,7 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 			deletions: {
 				attempts: attempt,
 				items: [
-					...Array.filter(withoutOffer(state, offered => offered < oldest).items, item => item.row.id !== input.id),
+					...Array.filter(state.items, item => item.row.id !== input.id),
 					{
 						above: pipe(
 							Array.reduceRight<Deletion<Row>, readonly Row[]>(state.items, input.listed ?? input.rows, putBack),
@@ -229,7 +198,13 @@ export function deleteRow<Row extends DeletedRow>(state: Deletions<Row>, input: 
 						stage: 'deleting'
 					}
 				],
-				offered: Array.append(joined, attempt),
+				offered: pipe(
+					offeredUndo(state),
+					Option.match({onNone: Array.empty<Deletion<Row>>, onSome: Struct.get('items')}),
+					Array.filter(item => item.row.id !== input.id),
+					Array.map(Struct.get('attempt')),
+					Array.append(attempt)
+				),
 				settling: open ? Option.map(next, Struct.get('id')) : state.settling
 			} satisfies Deletions<Row>,
 			opens: Option.liftPredicate(next, () => open)
@@ -364,6 +339,25 @@ export function undoAnswered<Row extends DeletedRow>(
 						}
 		}),
 		failed: Option.isSome(reply.failure)
+	}
+}
+
+// Takes these deletes off the offer. The list alone then says what is left of them, but for one still unanswered, and one that landed while no list came since, such as with the connection lost: that stays away until the next.
+function withoutOffer<Row extends DeletedRow>(state: Deletions<Row>, isOver: Predicate.Predicate<number>) {
+	return {
+		...state,
+		items: pipe(
+			state.items,
+			Array.filter(
+				item =>
+					!isOver(item.attempt) ||
+					!isAway(item) ||
+					(item.stage === 'deleting' && !item.missing) ||
+					(item.stage === 'deleted' && !item.missing && !item.heard)
+			),
+			Array.map(item => (isOver(item.attempt) ? {...item, over: true} : item))
+		),
+		offered: Array.filter(state.offered, Predicate.not(isOver))
 	}
 }
 

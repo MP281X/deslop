@@ -124,7 +124,11 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 					if (event.key !== 'Tab') event.preventDefault()
 					return
 				}
-				Option.map(keys.press(event, event.target), index => Queue.offerUnsafe(out, Option.some(index)))
+				Option.map(keys.press(event, event.target), index => {
+					// The keys took over from a pointer that stands still over the chart.
+					MutableRef.set(pointer, Option.none())
+					Queue.offerUnsafe(out, Option.some(index))
+				})
 			}
 			function read() {
 				const box = node.getBoundingClientRect()
