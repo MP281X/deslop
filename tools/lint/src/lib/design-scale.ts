@@ -20,8 +20,8 @@ const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
 
 // A public document with a design of its own says so, and why, on its sheet's first line.
 const OWN_LOOK = /^\/\* design-scale: off -- \S[^\n]*\S \*\/(?:\n|$)/u
-// A selector that styles a primitive wherever it is drawn: no class of the sheet's own narrows it.
-const PRIMITIVE = /^(?=[^,]*\.ui-)(?!.*\.(?!ui-)[a-z])/u
+// A class of the sheet's own, which scopes what it holds.
+const OWN_CLASS = /\.(?!ui-)[a-z]/iu
 
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
@@ -238,7 +238,7 @@ export function sheetFindings(css: string, options: {readonly system: boolean}) 
 		css,
 		String.matchAll(/\/\*[\s\S]*?\*\/|(?<selector>[^{};/]*)\{|\}/gu),
 		Array.fromIterable,
-		// `scope` is the depth of the class the rules are inside, or 0 outside any; an at-rule such as @media holds rules without scoping them.
+		// `scope` is the depth of the sheet's own class the rules are inside, or 0 outside any: an at-rule or an element such as body scopes nothing.
 		Array.mapAccum({depth: 0, scope: 0}, (at, brace) => {
 			const selector = brace.groups?.['selector']
 			if (Predicate.isUndefined(selector)) {
@@ -246,12 +246,15 @@ export function sheetFindings(css: string, options: {readonly system: boolean}) 
 				return [{depth, scope: at.scope > depth ? 0 : at.scope}, Option.none()]
 			}
 			const depth = Number.increment(at.depth)
-			const outermost = String.startsWith(String.trim(selector), '@') ? 0 : depth
+			const parts = String.split(selector, ',')
+			const outermost = Array.every(parts, part => Option.isSome(String.match(part, OWN_CLASS))) ? depth : 0
 			return [
 				{depth, scope: at.scope === 0 ? outermost : at.scope},
 				pipe(
-					String.split(selector, ','),
-					Array.findFirst(part => at.scope === 0 && Option.isSome(String.match(part, PRIMITIVE))),
+					parts,
+					Array.findFirst(
+						part => at.scope === 0 && String.includes(part, '.ui-') && Option.isNone(String.match(part, OWN_CLASS))
+					),
 					Option.map(() => ({
 						line: String.split(`${String.slice(css, 0, brace.index)}${brace[0]}`, '\n').length,
 						message: "this restyles a primitive everywhere. Scope it to the page's own class."

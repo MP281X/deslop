@@ -130,6 +130,8 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
+	// A part the app no longer has leaves nothing behind.
+	yield* fs.remove('dist', {force: true, recursive: true})
 	if (yield* fs.exists('src/web')) yield* buildClient(manifest.config)
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),

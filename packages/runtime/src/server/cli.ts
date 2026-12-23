@@ -173,7 +173,7 @@ export type AppOptions<A, E> = {
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false
-	// Scope receives telemetry, so it never exports its own.
+	// Scope receives telemetry, so it never exports its own; nor does an app that keeps nothing about its visitors.
 	readonly telemetry?: false
 }
 

@@ -1,4 +1,4 @@
-import {Array, Boolean, Effect, FileSystem, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, Equal, FileSystem, Function, Option, Path, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
@@ -15,7 +15,10 @@ export const Workspace = Schema.fromJsonString(
 		config: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.Unknown)),
 		dependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		devDependencies: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		expo: Schema.OptionFromOptionalKey(Schema.Unknown),
 		imports: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
+		main: Schema.OptionFromOptionalKey(Schema.String),
+		scripts: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, Schema.String)),
 		sideEffects: Schema.OptionFromOptionalKey(Schema.Union([Schema.Boolean, Schema.Array(Schema.String)]))
 	})
 )
@@ -104,24 +107,40 @@ export function sideEffectFindings(folder: string, workspace: Workspace, present
 	return [`${folder}/package.json: set sideEffects to ${value}.`]
 }
 
-// A part exists when its folder does, so a manifest section without it describes nothing.
-const missingParts = Effect.fnUntraced(function* (manifest: string, workspace: Workspace) {
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
-	const folder = path.dirname(manifest)
-	if (!appWorkspace(folder)) return []
-	return Array.map(
-		yield* Effect.filter(
-			pipe(
-				workspace.config,
-				Option.map(config => Array.intersection(Record.keys(config), ['iphone', 'web'])),
-				Option.getOrElse(Array.empty<string>)
-			),
-			part => Effect.map(fs.exists(path.join(folder, 'src', part)), Boolean.not)
-		),
-		part => `${manifest}: remove config.${part}: the app has no src/${part}.`
+// A part exists when its folder does: the manifest then says what that part needs, and nothing of a part the app lacks.
+export function partFindings(
+	folder: string,
+	workspace: Workspace,
+	parts: {readonly iphone: boolean; readonly web: boolean}
+) {
+	if (!appWorkspace(folder) || Option.isNone(String.match(folder, WORKSPACE))) return []
+	const sections = pipe(workspace.config, Option.map(Record.keys), Option.getOrElse(Array.empty<string>))
+	const build = parts.iphone ? 'deslop-server && deslop-iphone' : 'deslop-server'
+	const main = Option.liftPredicate('src/iphone/main.ts', () => parts.iphone)
+	return pipe(
+		[
+			{message: 'remove config.web: the app has no src/web.', wrong: !parts.web && Array.contains(sections, 'web')},
+			{
+				message: `${parts.iphone ? 'add' : 'remove'} config.iphone: the app has ${parts.iphone ? 'an' : 'no'} src/iphone.`,
+				wrong: parts.iphone !== Array.contains(sections, 'iphone')
+			},
+			{
+				message: Option.match(main, {
+					onNone: Function.constant('remove main: the app has no src/iphone.'),
+					onSome: entry => `set main to ${entry}, which Expo starts.`
+				}),
+				wrong: !Equal.equals(workspace.main, main)
+			},
+			{message: 'remove expo: the app has no src/iphone.', wrong: !parts.iphone && Option.isSome(workspace.expo)},
+			{
+				message: `set scripts.build to "${build}", which builds the parts the app has.`,
+				wrong: !pipe(workspace.scripts, Option.flatMap(Record.get('build')), Option.contains(build))
+			}
+		],
+		Array.filter(Struct.get('wrong')),
+		Array.map(finding => `${folder}/package.json: ${finding.message}`)
 	)
-})
+}
 
 const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -129,6 +148,8 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const folder = path.dirname(manifest)
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
 	const present = yield* Effect.filter(entryPoints(folder), entry => fs.exists(path.join(folder, entry)))
+	const iphone = yield* fs.exists(path.join(folder, 'src/iphone'))
+	const web = yield* fs.exists(path.join(folder, 'src/web'))
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
 	// Apps keep Expo and React Native in devDependencies; a package's own dependencies win. The app template is never installed.
 	const expo = yield* pipe(
@@ -144,7 +165,7 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	)
 	return [
 		...sideEffectFindings(folder, workspace, present),
-		...(yield* missingParts(manifest, workspace)),
+		...partFindings(folder, workspace, {iphone, web}),
 		...imports,
 		...expo
 	]

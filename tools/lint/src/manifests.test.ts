@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Effect, Schema} from 'effect'
 
-import {Workspace, sideEffectFindings} from './manifests.ts'
+import {Workspace, partFindings, sideEffectFindings} from './manifests.ts'
 
 it.effect(
 	'checks the setup, styles and executable exceptions in workspaces and templates',
@@ -42,5 +42,19 @@ it.effect(
 				[]
 			)
 		)
+	})
+)
+
+it.effect(
+	'asks an app for what its parts need and for nothing of the parts it lacks',
+	Effect.fnUntraced(function* () {
+		const phone = yield* Schema.decodeEffect(Workspace)(
+			'{"config":{"iphone":{}},"expo":{},"main":"src/iphone/main.ts","scripts":{"build":"deslop-server && deslop-iphone"}}'
+		)
+		const bare = yield* Schema.decodeEffect(Workspace)('{"config":{"port":5100},"scripts":{"build":"deslop-server"}}')
+		assert.deepStrictEqual(partFindings('apps/notes', phone, {iphone: true, web: false}), [])
+		assert.deepStrictEqual(partFindings('apps/notes', bare, {iphone: false, web: true}), [])
+		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false, web: true}), 4)
+		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true, web: true}), 3)
 	})
 )
