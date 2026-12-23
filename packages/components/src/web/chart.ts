@@ -88,6 +88,8 @@ export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown)
 				leave()
 				return
 			}
+			// With a modifier it is the browser's, such as its Back.
+			if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 			// The keys go from bar to bar, past slots with nothing in them, which the page would answer by staying where it is.
 			const to = Record.get(KEY_STEPS, event.key)
 			if (Option.isNone(to)) return

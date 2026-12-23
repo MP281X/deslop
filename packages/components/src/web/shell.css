@@ -611,6 +611,10 @@
 		z-index: 3;
 		top: 0;
 	}
+	/* What sticks holds its own layers, so the open search in it rises over the page's scrim with it. */
+	:root[data-command-open] .ui-shell > .ui-bar {
+		z-index: 30;
+	}
 	/* What stays on top of its rows stays under the bar. */
 	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {
 		top: var(--bar);

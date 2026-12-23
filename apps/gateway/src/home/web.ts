@@ -32,7 +32,9 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 	// Nothing read and nothing kept, such as offline on a first visit: why, and Retry, in place of a page without a figure.
 	const read = pipe(
 		screen.home.stale,
-		Option.filter(() => Option.isNone(screen.usage) && Array.isReadonlyArrayEmpty(screen.browsers)),
+		Option.filter(
+			() => Option.isNone(screen.usage) && !screen.keys.writable && Array.isReadonlyArrayEmpty(screen.browsers)
+		),
 		Option.match({onNone: () => screen.home.read, onSome: cause => PaneRead.Failed({cause, noun: 'Gateway'})})
 	)
 	return Option.getOrElse(shellProblem(h, ui, screen), () =>

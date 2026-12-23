@@ -151,6 +151,25 @@ function addressKey(url: URL) {
 	return `${url.pathname}?${pipe([...url.searchParams], Array.map(String.String), Array.sort(Order.String), Array.join('&'))}`
 }
 
+// The row drawn for an address.
+function rowAt(address: URL) {
+	return Array.findFirst(
+		elements(document, 'a[data-row-link][href]'),
+		link =>
+			link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', address)) === addressKey(address)
+	)
+}
+
+// Focuses the row of an address once the page has drawn it, unless focus has moved on; the page stays where it is.
+function settleRow(address: URL, frames: number) {
+	requestAnimationFrame(() => {
+		if (document.activeElement !== document.body) return
+		const drawn = rowAt(address)
+		Option.map(drawn, row => row.focus({preventScroll: true}))
+		if (Option.isNone(drawn) && frames > 0) settleRow(address, Number.decrement(frames))
+	})
+}
+
 // The page moves a frame or more after Back; the row whose address it left is looked for once it has.
 function settleBack(left: URL, frames: number) {
 	requestAnimationFrame(() => {
@@ -159,14 +178,7 @@ function settleBack(left: URL, frames: number) {
 			return
 		}
 		requestAnimationFrame(() => {
-			pipe(
-				elements(document, 'a[data-row-link][href]'),
-				Array.findFirst(
-					link =>
-						link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', left)) === addressKey(left)
-				),
-				Option.map(focusRow)
-			)
+			Option.map(rowAt(left), focusRow)
 		})
 	})
 }
@@ -584,6 +596,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				mark: Option.flatMap(item, markOf),
 				run: () => {
 					link.focus()
+					// One the page draws only once it is open, such as a route on a folded front page, takes focus there.
+					if (!link.checkVisibility() && link instanceof HTMLAnchorElement) settleRow(new URL(link.href), 30)
 					link.click()
 				}
 			} satisfies Entry
@@ -677,11 +691,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		MutableRef.set(
 			all,
 			pipe(
-				[...rows, ...actions, ...rowActions, ...builtIn, ...otherApps],
-				Array.filter(entry => String.isNonEmpty(entry.label)),
 				Array.dedupeWith(
+					[...actions, ...rowActions, ...builtIn, ...otherApps],
 					(one, other) => Option.isNone(one.control) && one.kind === other.kind && one.label === other.label
-				)
+				),
+				Array.prependAll(rows),
+				Array.filter(entry => String.isNonEmpty(entry.label))
 			)
 		)
 		draw()
@@ -781,7 +796,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	function onInput(event: Event) {
 		if (!(event.target instanceof Element) || !event.target.matches(FIELD)) return
-		if (!document.documentElement.hasAttribute('data-command-open')) open()
+		if (!document.documentElement.hasAttribute('data-command-open')) {
+			// A query cleared from outside the field leaves the bar closed.
+			if (event.target !== document.activeElement) return
+			open()
+		}
 		// A new query chooses its best match.
 		MutableRef.set(shown, Array.empty())
 		draw()
