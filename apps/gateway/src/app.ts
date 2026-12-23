@@ -354,7 +354,12 @@ const Screen = Component.define({
 			),
 		Revoked: ($, message) => {
 			const failure = Option.getOrUndefined(message.failure)
-			if (Predicate.isUndefined(failure)) {
+			// Once the list says it is gone, a lost answer tells nothing new.
+			const landed = Array.some(
+				$.model.deletions.items,
+				item => item.attempt === message.attempt && item.stage === 'deleting' && item.missing
+			)
+			if (Predicate.isUndefined(failure) || landed) {
 				return $.evolve({
 					deletions: deleteAnswered($.model.deletions, {attempt: message.attempt, failure: Option.none()}).deletions,
 					writes: Writes.next($.model.writes, 'success')

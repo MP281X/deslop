@@ -148,8 +148,10 @@ const HoverSlot = Mount.makeStream('DeslopHoverSlot', {args: {slots: Schema.Int}
 				MutableRef.set(pointer, Option.none())
 				read()
 			}
-			// A fold or a resize moves the slots under a pointer that stands still.
-			const resized = new ResizeObserver(read)
+			// A fold or a resize moves the slots under a pointer that stands still; the keys keep theirs.
+			const resized = new ResizeObserver(() => {
+				if (Option.isSome(MutableRef.get(pointer))) read()
+			})
 			resized.observe(node)
 			plot.addEventListener('pointerdown', move)
 			plot.addEventListener('pointermove', move)

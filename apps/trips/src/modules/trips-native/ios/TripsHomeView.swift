@@ -333,11 +333,11 @@ private struct LinePage: View {
         ).equatable()
       }
       .id(stop.id)
-      .onGeometryChange(for: Bool.self) { trip in
-        // In sight once a row's height of it shows.
-        guard stop.today, let seen = trip.bounds(of: .scrollView(axis: .vertical)) else { return false }
+      .onGeometryChange(for: Bool?.self) { trip in
+        // In sight once a row's height of it shows. Any other trip answers none, so one that becomes today's answers anew.
+        guard stop.today, let seen = trip.bounds(of: .scrollView(axis: .vertical)) else { return nil }
         return min(seen.maxY, trip.size.height) - max(seen.minY, 0) < min(40, trip.size.height)
-      } action: { if stop.today { away = $0 } }
+      } action: { if let out = $0 { away = out } }
     }
   }
 

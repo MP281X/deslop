@@ -181,36 +181,45 @@ function linkAt(address: URL, kind = '[data-row-link]') {
 	)
 }
 
-// Where the keyboard was before a search took it: the element, its address where it is a link, and how far down what scrolls it stood.
+// Where the page was before a search took the keyboard: the element it was on, if any, with its address where that is a link, and how far down each thing that scrolls stood.
 type Origin = {
 	readonly address: Option.Option<URL>
-	readonly element: HTMLElement
-	readonly scroller: Element
-	readonly top: number
+	readonly element: Option.Option<HTMLElement>
+	readonly scrolls: readonly {readonly scroller: Element; readonly top: number}[]
 }
 
 // Gives focus back to where a search took it from, once the list the search narrowed is whole again, unless focus has moved on.
 function returnTo(origin: Origin, frames: number) {
 	if (document.activeElement !== document.body) return
-	origin.scroller.scrollTo({top: origin.top})
-	pipe(
-		origin.element,
-		Option.liftPredicate(element => element.isConnected && element.checkVisibility()),
+	for (const place of origin.scrolls) place.scroller.scrollTo({top: place.top})
+	const whole = Array.every(origin.scrolls, place => Math.abs(place.scroller.scrollTop - place.top) < 1)
+	const found = Option.match(origin.element, {
+		// On none, it goes on from the first row in view.
+		onNone: () =>
+			Option.flatMap(first(document, LIST), list =>
+				Array.findFirst(rowsOf(list), row => {
+					const scroller = scrollerOf(row).getBoundingClientRect()
+					const box = row.getBoundingClientRect()
+					return box.top >= scroller.top && box.bottom <= scroller.bottom
+				})
+			),
 		// A narrowed list draws its links anew, and the filters over it.
-		Option.orElse(() =>
-			Option.flatMap(origin.address, address =>
-				linkAt(address, origin.element.matches(ROW) ? undefined : `[class="${origin.element.className}"]`)
-			)
-		),
-		Option.match({
-			onNone: () => {
-				if (frames > 0) requestAnimationFrame(() => returnTo(origin, Number.decrement(frames)))
-				// It is gone, such as a row deleted meanwhile.
-				else pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow))
-			},
-			onSome: element => element.focus({preventScroll: true})
-		})
-	)
+		onSome: element =>
+			element.isConnected && element.checkVisibility()
+				? Option.some(element)
+				: Option.flatMap(origin.address, address =>
+						linkAt(address, element.matches(ROW) ? undefined : `[class="${element.className}"]`)
+					)
+	})
+	if (frames > 0 && !(whole && Option.isSome(found))) {
+		requestAnimationFrame(() => returnTo(origin, Number.decrement(frames)))
+		return
+	}
+	Option.match(found, {
+		// It is gone, such as a row deleted meanwhile.
+		onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
+		onSome: element => element.focus({preventScroll: true})
+	})
 }
 
 // Focuses the row of an address once the page has drawn it, unless focus has moved on; the page stays where it is.
@@ -903,25 +912,28 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function onFocusIn(event: FocusEvent) {
 		if (event.target instanceof Element && event.target.matches(FIELD)) {
 			if (!document.documentElement.hasAttribute('data-command-open')) {
+				const element = Option.filter(
+					Option.fromNullishOr(event.relatedTarget),
+					(found): found is HTMLElement => found instanceof HTMLElement
+				)
 				MutableRef.set(
 					origin,
-					pipe(
-						Option.fromNullishOr(event.relatedTarget),
-						Option.filter((from): from is HTMLElement => from instanceof HTMLElement),
-						Option.map(element => {
-							const scroller = scrollerOf(element)
-							return {
-								address: pipe(
-									element,
-									Option.liftPredicate(one => one.matches('a[href]')),
-									Option.map(link => new URL(link.getAttribute('href') ?? '', document.URL))
-								),
-								element,
-								scroller,
-								top: scroller.scrollTop
-							} satisfies Origin
-						})
-					)
+					Option.some({
+						address: pipe(
+							element,
+							Option.filter(found => found.matches('a[href]')),
+							Option.map(link => new URL(link.getAttribute('href') ?? '', document.URL))
+						),
+						element,
+						// Folded, a list scrolls with its page.
+						scrolls: pipe(
+							elements(document, '[data-scroll]'),
+							Array.filter(scroller => scroller.checkVisibility()),
+							Array.flatMap(scroller => [scroller, scrollerOf(scroller)]),
+							Array.dedupe,
+							Array.map(scroller => ({scroller, top: scroller.scrollTop}))
+						)
+					})
 				)
 			}
 			// Tab only passes through: the bar opens over the page once something is typed, or by Enter or ↓.

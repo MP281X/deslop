@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, Option, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Struct, pipe} from 'effect'
 
 import {
 	NO_DELETIONS,
@@ -323,4 +323,19 @@ it('puts an undone row back by the order of the list, not of the screen', () => 
 		),
 		['a', 'b', 'c']
 	)
+})
+
+it('takes back the last thirty of a longer run, as the server lets the older ones go', () => {
+	const many = Array.makeBy(32, index => ({id: `${index}`}))
+	const run = Array.reduce(many, none, (state, row, index) =>
+		pipe(deleted(state, row.id, {listed: shownRows(state, many)}).deletions, gone =>
+			rowsRead(
+				deleteAnswered(gone, {attempt: gone.attempts, failure: Option.none()}).deletions,
+				Array.drop(many, Number.increment(index))
+			)
+		)
+	)
+	const offered = offeredIds(run)
+	assert.deepStrictEqual([offered.length, offered[0]], [30, '2'])
+	assert.deepStrictEqual(ids(shownRows(Option.getOrThrow(undoOffered(run)).deletions, [])), offered)
 })

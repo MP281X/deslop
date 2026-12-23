@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Effect, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, MutableRef, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -92,11 +92,15 @@ const LeadsToToday = Mount.makeStream('TripLineToday', {args: {}}, (node: unknow
 			},
 			{root: scrollerOf(line), rootMargin: `-${IN_SIGHT}px 0px`}
 		)
-		// Another trip becomes today's as time passes or trips come and go.
+		const followed = MutableRef.make(Option.none<HTMLElement>())
+		// Another trip becomes today's as time passes or trips come and go, and one that lost its first ride is drawn anew.
 		function follow() {
+			const found = today()
+			if (Option.getOrUndefined(found) === Option.getOrUndefined(MutableRef.get(followed))) return
+			MutableRef.set(followed, found)
 			sight.disconnect()
 			button.removeAttribute('data-away')
-			Option.map(today(), trip => sight.observe(trip))
+			Option.map(found, trip => sight.observe(trip))
 		}
 		function press() {
 			Option.map(today(), trip => {
@@ -108,7 +112,7 @@ const LeadsToToday = Mount.makeStream('TripLineToday', {args: {}}, (node: unknow
 			})
 		}
 		const moved = new MutationObserver(follow)
-		moved.observe(line, {attributeFilter: ['data-today'], subtree: true})
+		moved.observe(line, {attributeFilter: ['data-today'], childList: true, subtree: true})
 		button.addEventListener('click', press)
 		follow()
 		return () => {
