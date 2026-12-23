@@ -628,6 +628,8 @@ private struct SidebarRail: View {
       heard = led
       self.led = nil
     }
+    // Moved on to another item before then, it stays there.
+    .onChange(of: heard) { if heard != nil { led = nil } }
   }
 
   // A touch goes through it to the list, which knows what is under it, so a flick or a slide may start here too.

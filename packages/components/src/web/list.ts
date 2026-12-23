@@ -261,15 +261,19 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	// Heard one step after the page's own guards, so a press that only closed a menu is none. What folds, toggles or opens a menu is pressed as often as wanted.
 	function onAct(event: MouseEvent) {
 		if (
-			event.detail > 0 &&
-			Array.some(event.composedPath(), over => over === node) &&
-			event.target instanceof Element &&
-			Predicate.isNotNull(
-				event.target.closest('button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])')
-			)
+			event.detail === 0 ||
+			!(event.target instanceof Element) ||
+			!Array.some(event.composedPath(), over => over === node)
 		) {
-			MutableRef.set(acted, {at: event.timeStamp, x: event.clientX, y: event.clientY})
+			return
 		}
+		const pressed = event.target.closest(
+			'button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])'
+		)
+		if (Predicate.isNull(pressed)) return
+		MutableRef.set(acted, {at: event.timeStamp, x: event.clientX, y: event.clientY})
+		// A Delete key right after a pressed Delete would take the row that came in its place.
+		if (pressed.getAttribute('aria-keyshortcuts') === DELETE_KEY) deletesTwice(DELETE_KEY)
 	}
 	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
 	function onLift(event: TouchEvent) {
