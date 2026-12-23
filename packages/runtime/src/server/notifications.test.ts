@@ -14,8 +14,7 @@ import {
 	Redacted,
 	Ref,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {TestClock} from 'effect/testing'
@@ -200,7 +199,7 @@ it.layer(database)(test => {
 					return apnsAnswer({channel: Option.none(), reason: Option.none(), status: yield* Ref.get(status)})
 				})
 			})
-			const store = yield* Effect.provideContext(notificationStore({ephemeral: false}), yield* Layer.build(apns))
+			const store = yield* Effect.provideContext(notificationStore(), yield* Layer.build(apns))
 			yield* store.register({owner, session, token})
 			const round = Effect.fnUntraced(function* (notices: readonly Notice[]) {
 				for (const device of yield* store.targets()) yield* store.deliver(device, notices, {allowed: true}, SETTINGS)
@@ -228,7 +227,7 @@ it.layer(database)(test => {
 	)
 
 	test.effect(
-		'keeps the receipts of a visit in memory only, and keeps a receipt across a session change on the same phone',
+		'keeps a receipt across a session change on the same phone',
 		Effect.fnUntraced(function* () {
 			const sending = yield* Deferred.make<void>()
 			const answered = yield* Deferred.make<void>()
@@ -242,27 +241,20 @@ it.layer(database)(test => {
 					})
 				})
 			)
-			const visits = yield* Effect.provideContext(notificationStore({ephemeral: true}), context)
-			yield* visits.register({owner, session, token})
-			const [visitor] = yield* visits.targets()
-			if (Predicate.isUndefined(visitor)) return assert.fail('Expected a phone')
-			const delivery = yield* Effect.forkScoped(visits.deliver(visitor, [FAILING], {allowed: true}, SETTINGS))
+			const store = yield* Effect.provideContext(notificationStore(), context)
+			yield* store.register({owner, session, token})
+			const [previous] = yield* store.targets()
+			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
+			const delivery = yield* Effect.forkScoped(store.deliver(previous, [FAILING], {allowed: true}, SETTINGS))
 			yield* Deferred.await(sending)
 			const next = Option.some(SessionId.make('next'))
-			yield* visits.register({owner, session: next, token})
+			yield* store.register({owner, session: next, token})
 			yield* Deferred.succeed(answered, undefined)
 			yield* Fiber.join(delivery)
 			// The same person's phone renewed its session while Apple answered: the receipt stays with it.
-			const [remembered] = yield* visits.targets()
-			assert.deepStrictEqual(Array.map(remembered?.receipts ?? [], Struct.get('id')), [FAILING.id])
-			// Nothing of it reached the table.
-			const [stored] = yield* pipe(
-				notificationStore({ephemeral: false}),
-				Effect.provideContext(context),
-				Effect.flatMap(durable => durable.targets())
-			)
-			assert.deepStrictEqual(stored?.receipts, [])
-			assert.deepStrictEqual(stored?.session, next)
+			const [renewed] = yield* store.targets()
+			assert.deepStrictEqual(Array.map(renewed?.receipts ?? [], Struct.get('id')), [FAILING.id])
+			assert.deepStrictEqual(renewed?.session, next)
 		})
 	)
 
@@ -270,7 +262,7 @@ it.layer(database)(test => {
 		'a revoked session cannot delete a new registration or alert a different person',
 		Effect.fnUntraced(function* () {
 			const store = yield* Effect.provideContext(
-				notificationStore({ephemeral: false}),
+				notificationStore(),
 				yield* Layer.build(Layer.mock(Apns, {enabled: true}))
 			)
 			yield* store.register({owner, session, token})

@@ -8,12 +8,13 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
+import icon from './icon.svg'
+
 import {latestResource} from '#chapters/mcp-app.ts'
 import {latestToolHandlers, latestTools} from '#chapters/mcp.ts'
 import {Chapters} from '#chapters/server.ts'
 import {Push} from '#push/server.ts'
 import {scans} from '#reader/server.ts'
-import icon from '#web/icon.svg'
 
 const handlers = RpcContracts.toLayer(
 	Effect.gen(function* () {

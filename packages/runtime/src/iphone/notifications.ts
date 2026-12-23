@@ -1,6 +1,7 @@
 import {Effect, Function, Option, Queue, Redacted, Schema, Stream, String} from 'effect'
 
-import {FetchHttpClient, Headers, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import type {Headers} from 'effect/http'
 import {requireNativeModule} from 'expo'
 import {fetch} from 'expo/fetch'
 import {AppState} from 'react-native'
@@ -13,7 +14,7 @@ import {NOTIFICATION_ACTIONS_PATH, NOTIFICATIONS_PATH, NotificationToken} from '
 
 declare type DeviceModule = {
 	addListener: (event: 'token', listener: (event: {value: string}) => void) => {remove: () => void}
-	register: (quiet: boolean, actions: string) => PromiseLike<void>
+	register: (actions: string) => PromiseLike<void>
 }
 
 export const activation = Stream.callback<void>(queue =>
@@ -28,11 +29,8 @@ export const activation = Stream.callback<void>(queue =>
 	)
 )
 
-// A fresh account or foreground activation reads the current Keychain headers again. Portfolio has only tailnet access.
-export function registerNotifications<E>(
-	origin: string,
-	options: {readonly headers?: Effect.Effect<Headers.Headers, E>; readonly quiet?: true}
-) {
+// A fresh account or foreground activation reads the current Keychain headers again.
+export function registerNotifications<E>(origin: string, sessionHeaders: Effect.Effect<Headers.Headers, E>) {
 	if (!String.startsWith(origin, 'https://')) return Effect.void
 	const url = `${origin}${NOTIFICATIONS_PATH}`
 	const tokens = Stream.callback<{value: string}>(
@@ -50,7 +48,7 @@ export function registerNotifications<E>(
 				Effect.tryPromise({
 					catch: cause =>
 						ApnsError.make({cause: Option.some(cause), message: 'Notification permission could not be requested'}),
-					try: () => device.register(options.quiet === true, `${origin}${NOTIFICATION_ACTIONS_PATH}`)
+					try: () => device.register(`${origin}${NOTIFICATION_ACTIONS_PATH}`)
 				}),
 				{log: 'Warn', message: 'Notification permission could not be requested'}
 			)
@@ -62,7 +60,7 @@ export function registerNotifications<E>(
 			const frame = requestAnimationFrame(() => resume(Effect.void))
 			return Effect.sync(() => cancelAnimationFrame(frame))
 		})
-		const headers = yield* options.headers ?? Effect.succeed(Headers.empty)
+		const headers = yield* sessionHeaders
 		if (!(yield* fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds'))) {
 			return Stream.empty
 		}

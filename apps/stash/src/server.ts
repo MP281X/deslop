@@ -9,6 +9,8 @@ import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {ToolPath} from '@deslop/runtime/server/process'
 
+import icon from './icon.svg'
+
 import {Listing} from '#listing/server.ts'
 import {layerMedia} from '#media/server.ts'
 import {NotesRpcs} from '#notes/contract.ts'
@@ -25,7 +27,6 @@ import {Pages} from '#rules/server.ts'
 import {Sources} from '#sources/server.ts'
 import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
-import icon from '#web/icon.svg'
 
 // Reading sources and the AI are the notes' own internals: the reader and the pages lean on the notes, and the workers on both, each note's read journaled so a restart resumes it.
 const layerServices = layerOrganizing.pipe(

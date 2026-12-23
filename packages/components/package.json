@@ -51,6 +51,8 @@
 		"./web/portfolio": "./src/web/portfolio.ts",
 		"./web/portfolio-cv.css": "./src/web/portfolio-cv.css",
 		"./web/portfolio.css": "./src/web/portfolio.css",
+		"./web/purcit": "./src/web/purcit.ts",
+		"./web/purcit.css": "./src/web/purcit.css",
 		"./web/reader": "./src/web/reader.ts",
 		"./web/shell": "./src/web/shell.ts",
 		"./web/status": "./src/web/status.ts",

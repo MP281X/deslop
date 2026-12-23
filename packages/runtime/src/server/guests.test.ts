@@ -67,7 +67,6 @@ it.layer(NodeCrypto.layer)(test => {
 			yield* Ref.set(answer, denied)
 			yield* TestClock.adjust('5 minutes')
 			const snapshots = yield* Fiber.join(captured)
-			assert.deepStrictEqual(Array.map(snapshots, Struct.get('authAvailable')), [true, false, true, true])
 			assert.strictEqual(Array.length(Array.dedupe(Array.map(snapshots, Struct.get('id')))), 1)
 			assert.deepStrictEqual(
 				Array.map(snapshots, guest => Option.map(guest.user, Struct.get('name'))),

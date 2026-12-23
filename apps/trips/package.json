@@ -41,15 +41,14 @@
 		"#rounds/*": "./src/rounds/*",
 		"#tickets/*": "./src/tickets/*",
 		"#tracking/*": "./src/tracking/*",
-		"#web/*": "./src/web/*",
 		"#workspace/*": "./src/workspace/*"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@bacons/apple-targets": "latest",
@@ -79,7 +78,6 @@
 				},
 				"usesBroadcastPushNotifications": true
 			},
-			"name": "Trips",
 			"plugins": [
 				"expo-secure-store"
 			],
@@ -98,9 +96,7 @@
 			}
 		},
 		"port": 5109,
-		"web": {
-			"title": "Trips"
-		}
+		"title": "Trips"
 	},
 	"engines": {
 		"node": ">=26"

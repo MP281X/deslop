@@ -46,6 +46,7 @@ import {layerAppRouter} from '#server/router.ts'
 import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
+import {Strangers} from '#server/strangers.ts'
 import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
@@ -168,10 +169,13 @@ export type AppOptions<A, E> = {
 		never,
 		Auth
 	>
-	readonly routes: Routes<A, E>
+	// What the app serves beside its icon and its web page.
+	readonly routes?: Routes<A, E>
 	readonly settings?: Record<string, Setting>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false
+	// Strangers open this app: Scope still gets its routes, speed, results and errors, and nothing that says who asked.
+	readonly strangers?: true
 	// Scope receives telemetry, so it never exports its own.
 	readonly telemetry?: false
 }
@@ -181,7 +185,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 	// Keep `HttpMiddleware.SpanNameGenerator` in the built context so `HttpRouter.serve`'s outer tracer names every HTTP span by its route template.
 	const routes = Layer.provideMerge(
 		Layer.mergeAll(
-			app.routes,
+			app.routes ?? Layer.empty,
 			layerRoutes,
 			layerIcon(app.icon),
 			layerWeb,
@@ -199,6 +203,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
 		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
 		Layer.provideMerge(layerNodeHttpServer(frames)),
+		Layer.provide(Layer.succeed(Strangers, app.strangers === true)),
 		Layer.provide(layerPlatform)
 	)
 }

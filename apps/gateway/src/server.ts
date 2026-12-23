@@ -15,6 +15,8 @@ import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {RpcContracts} from '#contracts'
 
+import icon from './icon.svg'
+
 import {aiMeteringHandlers} from '#ai-metering/handlers.ts'
 import {gatewayNotifications} from '#ai-metering/notifications.ts'
 import {aiProxyHandlers, aiProxyHttp, aiProxyToolHandlers, aiProxyTools} from '#ai-proxy/handlers.ts'
@@ -29,7 +31,6 @@ import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
 import {Usage} from '#usage/server.ts'
-import icon from '#web/icon.svg'
 
 // Gateway names every caller, its own included, by cookie session or by Tailscale account.
 const layerIdentity = SignIns.layer.pipe(

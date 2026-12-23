@@ -58,28 +58,20 @@ function optional<S extends Schema.Top>(schema: S) {
 export type Modifier = typeof Modifier.Type
 export const Modifier = Schema.TaggedUnion({
 	accessibilityAddTraits: {traits: Schema.Array(Schema.Literals(['isHeader', 'isSelected']))},
-	// A view VoiceOver reads as one element: `ignore` drops what is inside for the view's own label, `combine` joins it.
-	accessibilityElement: {children: Schema.Literals(['combine', 'ignore'])},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	// The system's snappy motion whenever `animatedValue` changes, such as a disclosure turning as it opens.
-	animation: {animatedValue: Schema.Boolean, animation: Schema.Struct({type: Schema.Literal('snappy')})},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
 	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
-	buttonBorderShape: {shape: Shape},
 	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
 	clipped: {},
 	contentShape: {shape: Shape},
-	controlSize: {size: Schema.Literals(['small', 'large'])},
 	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
 	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
 	disabled: {disabled: Schema.Boolean},
 	dynamicTypeSize: {max: Schema.Literals(['large', 'xxxLarge'])},
 	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.
 	fittedSheet: {},
-	// `vertical` keeps a wrapping text at its full height where a flexible sibling, such as a timeline's line, would squeeze it.
-	fixedSize: {horizontal: Schema.Boolean, vertical: optional(Schema.Boolean)},
 	font: {
 		design: optional(Schema.Literals(['default', 'monospaced'])),
 		textStyle: optional(TextStyle),
@@ -97,17 +89,12 @@ export const Modifier = Schema.TaggedUnion({
 		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
-	// A child of a scrolling page that its position names, such as `experience`.
-	// oxlint-disable-next-line @deslop/lint/typed-id -- Swift names the part by this id and each page decodes its own part union
-	id: {id: Schema.String},
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {},
 	keyboardDismiss: {},
 	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	// A label's symbol alone, for a standard system control only.
 	labelStyle: {style: Schema.Literal('iconOnly')},
-	// Which sibling a stack sizes first when they cannot all fit, such as a name over the date beside it.
-	layoutPriority: {priority: Schema.Finite},
 	lineLimit: {limit: Schema.Finite},
 	listRowBackground: {color: Color},
 	listRowSeparator: {visibility: Schema.Literal('hidden')},
@@ -127,11 +114,6 @@ export const Modifier = Schema.TaggedUnion({
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
 	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
-	// Turned by `angle` degrees clockwise, such as a disclosure's chevron pointing down while it shows what it holds.
-	rotationEffect: {angle: Schema.Finite},
-	// The child of a scrolling page at its top, as the id of the shared text object holding its `id`: scrolling writes it, and setting it scrolls there. A fold keeps the same child at the top.
-	scrollPosition: {anchor: Schema.Literal('top'), id: Schema.Finite},
-	scrollTargetLayout: {},
 	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
 	tint: {tint: ShapeStyle}
 })

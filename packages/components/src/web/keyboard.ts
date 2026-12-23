@@ -24,7 +24,7 @@ import {DELETE_KEY, DESTRUCTIVE, PRESSES, UNDO_KEYS, swallow} from './menu.ts'
 import {ARRIVAL_FRAMES} from './place.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
-import {APP_NAMES, APP_TITLES} from '#src/shared/apps.gen.ts'
+import {APP_TITLES, WEB_APPS} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
 
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
@@ -668,7 +668,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 		// The other apps, each opening with its command bar.
 		const otherApps = pipe(
-			APP_NAMES,
+			WEB_APPS,
 			Array.filter(app => appHref(app) !== `${location.origin}/`),
 			Array.map(
 				app =>

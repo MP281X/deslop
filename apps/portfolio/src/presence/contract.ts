@@ -1,10 +1,8 @@
-import {Array, Number, Option, Record, String, Schema, Struct, pipe} from 'effect'
+import {Array, Number, String, Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
-import {AuthError, RpcMember, RpcPublic} from '@deslop/runtime/shared/auth'
-
-import {SectionName} from '#profile/shared.ts'
+import {RpcPublic} from '@deslop/runtime/shared/auth'
 
 export class PresenceError extends Schema.TaggedError<PresenceError, {readonly brand: unique symbol}>()(
 	'PresenceError',
@@ -46,8 +44,7 @@ export class Visitor extends Schema.Class<Visitor, {readonly brand: unique symbo
 	color: Color,
 	id: VisitorId,
 	name: Schema.NonEmptyString.check(Schema.isMaxLength(39)),
-	// Whether one of the visitor's tabs shows the CV, and whether one shows the profile, where their cursor is drawn.
-	onCv: Schema.Boolean,
+	// Whether one of the visitor's tabs shows the profile, where their cursor is drawn.
 	onProfile: Schema.Boolean,
 	x: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0})),
 	y: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0}))
@@ -88,61 +85,10 @@ export class JoinVisitor extends Schema.Class<JoinVisitor, {readonly brand: uniq
 	page: Page
 }) {}
 
-// The site a visitor came from, by name only: the page reduces the referrer to one of these before it leaves the browser.
-export type ReferrerSite = typeof ReferrerSite.Type
-export const ReferrerSite = Schema.Literals([
-	'LinkedIn',
-	'GitHub',
-	'Google',
-	'Bing',
-	'DuckDuckGo',
-	'X',
-	'Reddit',
-	'another site'
-])
-
-// What a visit reads: a section of the profile, or the printable CV as a whole.
-export type ReadPart = typeof ReadPart.Type
-export const ReadPart = Schema.Literals([...SectionName.literals, 'cv'])
-
-// What a visit says of itself while it lasts, and nothing more: where it came from, a phone or a computer, seconds read per section or on the CV, and whether it printed. Held in memory for the visit only.
-export class VisitReport extends Schema.Class<VisitReport, {readonly brand: unique symbol}>('portfolio/VisitReport')({
-	device: Schema.Literals(['phone', 'computer']),
-	printed: Schema.Boolean,
-	referrer: Schema.OptionFromOptionalKey(ReferrerSite),
-	sections: Schema.Record(ReadPart, Schema.Finite.check(Schema.isBetween({maximum: 86_400, minimum: 0})))
-}) {
-	// Tabs of one visit add up: the longest read of each section, and whichever printed.
-	static merge(previous: Option.Option<VisitReport>, next: VisitReport) {
-		return Option.match(previous, {
-			onNone: () => next,
-			onSome: before =>
-				VisitReport.make({
-					device: next.device,
-					printed: before.printed || next.printed,
-					referrer: Option.orElse(before.referrer, () => next.referrer),
-					sections: Record.union(before.sections, next.sections, Number.max)
-				})
-		})
-	}
-}
-
-// Someone looking now, as the owner's iPhone lists them: their guest name and the pages they have open. No position, no report.
-export class Looker extends Schema.Class<Looker, {readonly brand: unique symbol}>('portfolio/Looker')(
-	Struct.pick(Visitor.fields, ['id', 'name', 'onCv', 'onProfile'])
-) {}
-
-// Everyone looking now, the owner never among them. Live only: nothing of it is stored.
-export class Looking extends Schema.Class<Looking, {readonly brand: unique symbol}>('portfolio/Looking')({
-	visitors: Schema.Array(Looker)
-}) {}
-
-// The socket owns its cursor. Only the server names it. Only the owner watches who is looking.
+// The socket owns its cursor. Only the server names it.
 export const PresenceRpcs = RpcGroup.make(
 	Rpc.make('presence.join', {error: PresenceError, payload: JoinVisitor, stream: true, success: Scene}).middleware(
 		RpcPublic
 	),
-	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcPublic),
-	Rpc.make('presence.report', {error: PresenceError, payload: VisitReport}).middleware(RpcPublic),
-	Rpc.make('presence.watch', {error: AuthError, stream: true, success: Looking}).middleware(RpcMember)
+	Rpc.make('presence.move', {error: PresenceError, payload: MoveVisitor}).middleware(RpcPublic)
 )

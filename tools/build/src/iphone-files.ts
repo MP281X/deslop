@@ -22,13 +22,13 @@ export const NativeManifest = Schema.fromJsonString(
 				icon: Schema.OptionFromOptional(Schema.String),
 				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
 				ios: Schema.Record(Schema.String, Schema.Unknown),
-				name: Schema.String,
 				plugins: Schema.OptionFromOptional(Schema.Array(Schema.String)),
 				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
 				shareIcon: Schema.OptionFromOptional(Schema.String),
 				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 				signIn: Schema.OptionFromOptional(Schema.Boolean)
-			})
+			}),
+			title: Schema.String
 		}),
 		name: Schema.String
 	})
@@ -37,7 +37,7 @@ type NativeOptions = NativeManifest['config']['iphone']
 
 function expoConfig(
 	slug: string,
-	options: NativeOptions,
+	config: NativeManifest['config'],
 	module: string,
 	present: {readonly targets: boolean; readonly variant: boolean}
 ) {
@@ -47,32 +47,32 @@ import { iphoneOrigins } from '@deslop/runtime/shared/origins'
 ${present.variant ? `import { iphoneVariant } from './${VARIANT_CONFIG}'` : ''}
 ${present.targets ? `import { appleTargets } from './${module}/plugins.ts'` : ''}
 const origins = iphoneOrigins(${encode(slug)})
-const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string, unknown>; name?: string; plugins?: NonNullable<ExpoConfig['plugins']>; scheme?: string } = ${present.variant ? `iphoneVariant(${encode(options.name)})` : '{}'}
-const ios = ${encode(options.ios)}
+const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string, unknown>; name?: string; plugins?: NonNullable<ExpoConfig['plugins']>; scheme?: string } = ${present.variant ? `iphoneVariant(${encode(config.title)})` : '{}'}
+const ios = ${encode(config.iphone.ios)}
 
 export default {
-	${Option.contains(options.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
-	${Option.match(options.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
+	${Option.contains(config.iphone.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
+	${Option.match(config.iphone.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
-		${Option.contains(options.signIn, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],' : ''}
+		${Option.contains(config.iphone.signIn, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],' : ''}
 		bundleIdentifier: ${encode(bundleIds(slug).release)},
 		deploymentTarget: '27.1',
 		...ios,
 		...variant.ios,
 		infoPlist: {
 			ITSAppUsesNonExemptEncryption: false,
-			...${encode(options.ios['infoPlist'] ?? {})},
-			${Option.contains(options.serverPlist, true) ? 'DeslopServer: origins.appOrigin,' : ''}
+			...${encode(config.iphone.ios['infoPlist'] ?? {})},
+			${Option.contains(config.iphone.serverPlist, true) ? 'DeslopServer: origins.appOrigin,' : ''}
 			...variant.infoPlist
 		}
 	},
-	name: variant.name ?? ${encode(options.name)},
+	name: variant.name ?? ${encode(config.title)},
 	orientation: 'default',
 	platforms: ['ios'],
 	${
-		Option.isSome(options.plugins) || present.targets || present.variant
+		Option.isSome(config.iphone.plugins) || present.targets || present.variant
 			? `plugins: [
-		...${encode(Option.getOrElse(options.plugins, Array.empty))},
+		...${encode(Option.getOrElse(config.iphone.plugins, Array.empty))},
 		...(variant.plugins ?? []),
 		${targetsPlugin}
 	],`
@@ -123,7 +123,7 @@ export const configureIPhone = Effect.gen(function* () {
 	)
 	yield* fs.writeFileString(
 		'app.config.ts',
-		expoConfig(slug, manifest.config.iphone, module, {
+		expoConfig(slug, manifest.config, module, {
 			targets: Array.isArrayNonEmpty(targets),
 			variant: yield* fs.exists(VARIANT_CONFIG)
 		})

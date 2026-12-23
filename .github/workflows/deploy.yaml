@@ -124,16 +124,19 @@ jobs:
             vp test tools/lint/src/agent-text.test.ts
           fi
       # Check the generated projects again after name substitution and workspace installation.
-      - name: Generate, build and type-check an app and a package
+      - name: Generate, build and type-check apps of each mix of parts and a package
         if: steps.stack.outputs.generate == 'true'
         run: |
           vp create app -- --name smoke-app
+          vp create app -- --name smoke-web --part web
+          vp create app -- --name smoke-tools --part mcp
+          vp create app -- --name smoke-site --part web --part mcp
           vp create package -- --name smoke-package
           # CI installs frozen by default; the generated manifests join the lockfile.
           vp install --no-frozen-lockfile
-          vp run --filter @deslop/smoke-app build
+          vp run --filter '@deslop/smoke-*' build
           (cd packages/smoke-package && vp pack src/shared/schema.ts)
-          vp check apps/smoke-app packages/smoke-package
+          vp check apps/smoke-app apps/smoke-web apps/smoke-tools apps/smoke-site packages/smoke-package
 
       - name: Find iPhone builds without a TestFlight receipt
         id: native

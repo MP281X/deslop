@@ -1,16 +1,16 @@
 import {Array, Option, Order, Schema, String, pipe} from 'effect'
 
-import {APP_NAMES, APP_PORTS} from '#src/shared/apps.gen.ts'
+import {APP_PORTS, WEB_APPS} from '#src/shared/apps.gen.ts'
 
 export type AppId = typeof AppId.Type
-export const AppId = Schema.Literals(APP_NAMES)
+export const AppId = Schema.Literals(WEB_APPS)
 
 // Another app's page, such as Scope's for one app: on its subdomain in place of this app's, or on a host without a domain, at its port.
 export function appHref(app: AppId, path = '/') {
 	const labels = String.split(location.host, '.')
 	return pipe(
 		Array.head(labels),
-		Option.filter(label => labels.length > 1 && Array.contains(APP_NAMES, label)),
+		Option.filter(label => labels.length > 1 && Array.contains(WEB_APPS, label)),
 		Option.match({
 			onNone: () => `${location.protocol}//${location.hostname}:${APP_PORTS[app]}`,
 			onSome: () => `${location.protocol}//${Array.join([app, ...Array.drop(labels, 1)], '.')}`

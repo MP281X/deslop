@@ -13,7 +13,6 @@ import {
 	HashSet,
 	Option,
 	Predicate,
-	Queue,
 	Record,
 	Stream,
 	String,
@@ -26,19 +25,8 @@ import {SecureRandom} from 'effect/crypto'
 
 import type {Guest} from '@deslop/runtime/server/guests'
 
-import {
-	ROOM_SIZE,
-	Color,
-	Looker,
-	Looking,
-	MoveVisitor,
-	PresenceError,
-	Scene,
-	Visitor,
-	VisitorId
-} from '#presence/contract.ts'
-import type {JoinVisitor, Page, Visitors, VisitReport} from '#presence/contract.ts'
-import {NO_VISITS, VisitLog} from '#presence/visits.ts'
+import {ROOM_SIZE, Color, MoveVisitor, PresenceError, Scene, Visitor, VisitorId} from '#presence/contract.ts'
+import type {JoinVisitor, Page, Visitors} from '#presence/contract.ts'
 
 function availableColor(visitors: readonly Visitor[], preferred: Color) {
 	const used = HashSet.fromIterable(Array.map(visitors, Struct.get('color')))
@@ -57,33 +45,19 @@ const MOVE_SPACING = Duration.millis(50)
 // A guest's open tabs on each page.
 type Tabs = Record<Page, number>
 
-// The pages a guest's tabs show, as their cursor names them.
-function pagesOf(tabs: Tabs) {
-	return {onCv: tabs.cv > 0, onProfile: tabs.profile > 0}
-}
-
-// The room's list with one visitor showing the pages their tabs now show; the same list when nothing shows differently.
+// The room's list with one visitor drawn on the profile while one of their tabs shows it; the same list when nothing changes.
 function repaged(visitors: Visitors, id: VisitorId, tabs: Tabs) {
-	const pages = pagesOf(tabs)
+	const onProfile = tabs.profile > 0
 	return pipe(
 		Array.findFirstIndex(visitors, Visitor.withId(id)),
 		Option.flatMap(index =>
 			pipe(
 				Array.get(visitors, index),
-				Option.filter(visitor => visitor.onCv !== pages.onCv || visitor.onProfile !== pages.onProfile),
-				Option.flatMap(visitor => Array.replace(visitors, index, Visitor.make(Struct.assign(visitor, pages))))
+				Option.filter(visitor => visitor.onProfile !== onProfile),
+				Option.flatMap(visitor => Array.replace(visitors, index, Visitor.make(Struct.assign(visitor, {onProfile}))))
 			)
 		),
 		Option.getOrElse(() => visitors)
-	)
-}
-
-// What a list of visitors says of who is looking: names and pages, one key per visitor, so a move alone changes nothing.
-function lookingKey(visitors: Visitors) {
-	return pipe(
-		visitors,
-		Array.map(visitor => `${visitor.id}:${visitor.name}:${visitor.onCv}:${visitor.onProfile}`),
-		Array.join('|')
 	)
 }
 
@@ -101,33 +75,23 @@ type Socket = {
 	due: Option.Option<DateTime.Utc>
 	page: Page
 	point: MutableRef.MutableRef<{color: Color; x: number; y: number}>
-	verified: boolean
 }
 
 export class Presence extends Context.Service<
 	Presence,
 	{
-		// Something about a visit changed: a visit began to count, reported or ended.
-		readonly changes: Stream.Stream<void>
 		readonly join: (
 			payload: JoinVisitor,
 			connection: number,
 			sessions: Stream.Stream<Guest>
 		) => Stream.Stream<Scene, PresenceError>
-		// Who is looking now, the owner never among them, whenever a visitor comes, goes or changes page.
-		readonly looking: Stream.Stream<Looking>
 		readonly move: (payload: MoveVisitor, connection: number) => Effect.Effect<void, PresenceError>
-		readonly report: (payload: VisitReport, connection: number) => Effect.Effect<void, PresenceError>
-		// Visits as they can be told now: each counted visit, present or just ended, and the hours with their tallies.
-		readonly seen: Effect.Effect<ReturnType<typeof VisitLog.told>>
 	}
 >()('@deslop/portfolio/presence/server/Presence') {
 	static readonly layer = Layer.effect(
 		this,
 		// Visitor state should not outlive the running room.
 		Effect.gen(function* () {
-			const visitChanges = yield* Queue.sliding<void>(1)
-			const log = MutableRef.make(NO_VISITS)
 			const random = yield* SecureRandom.SecureRandom
 			// The owner's own cursors: in the room, so their tabs read it, but never shown or counted.
 			const owners = MutableHashSet.empty<VisitorId>()
@@ -178,7 +142,6 @@ export class Presence extends Context.Service<
 			})
 
 			const enter = Effect.fnUntraced(function* (socket: Socket, person: ReturnType<typeof identity>) {
-				const now = yield* DateTime.now
 				const connection = socket.connection
 				const point = MutableRef.get(socket.point)
 				const key = person.key
@@ -203,7 +166,6 @@ export class Presence extends Context.Service<
 						const tabs = {...before, [socket.page]: Number.increment(before[socket.page])}
 						if (person.isOwner) MutableHashSet.add(owners, id)
 						else MutableHashSet.remove(owners, id)
-						MutableRef.update(log, VisitLog.enter(id, now, {quiet: person.isOwner}))
 						MutableHashMap.set(connections, connection, {id, socket})
 						return [
 							Option.some(id),
@@ -218,7 +180,7 @@ export class Presence extends Context.Service<
 												color: availableColor(scene.visitors, point.color),
 												id,
 												name: person.name,
-												...pagesOf(tabs)
+												onProfile: tabs.profile > 0
 											})
 										)
 									: repaged(scene.visitors, id, tabs)
@@ -247,8 +209,6 @@ export class Presence extends Context.Service<
 										visitors: repaged(scene.visitors, leaving, tabs)
 									}
 								}
-								MutableRef.update(log, VisitLog.leave(leaving))
-								Queue.offerUnsafe(visitChanges, undefined)
 								const visitors = Array.filter(scene.visitors, Predicate.not(Visitor.withId(leaving)))
 								return {guests: Record.remove(scene.guests, key), visitors}
 							})
@@ -268,10 +228,8 @@ export class Presence extends Context.Service<
 				return Stream.succeed(initial).pipe(Stream.concat(changes), Stream.buffer({capacity: 1, strategy: 'sliding'}))
 			})
 			return Presence.of({
-				changes: Stream.fromQueue(visitChanges),
 				join: (payload, connection, sessions) =>
 					Stream.suspend(() => {
-						// Gateway can change the room key, but it doesn't start a new visit.
 						const socket: Socket = {
 							connection,
 							due: Option.none(),
@@ -279,34 +237,18 @@ export class Presence extends Context.Service<
 							point: MutableRef.make({
 								color: payload.color,
 								...pipe(payload.at, Option.getOrElse(Function.constant({x: 0.5, y: 0.5})), Struct.pick(['x', 'y']))
-							}),
-							verified: false
+							})
 						}
 						return sessions.pipe(
-							Stream.map(session => {
-								socket.verified = session.authAvailable
-								return identity(session)
-							}),
+							Stream.map(identity),
 							Stream.changesWith((a, b) => a.key === b.key),
 							Stream.switchMap(person => Stream.unwrap(enter(socket, person))),
 							Stream.withSpan('Presence.join', {sampled: false})
 						)
 					}),
-				looking: SubscriptionRef.changes(published).pipe(
-					Stream.map(visible),
-					Stream.changesWith((previous, next) => lookingKey(previous) === lookingKey(next)),
-					Stream.map(visitors =>
-						Looking.make({
-							visitors: Array.map(visitors, visitor =>
-								Looker.make(Struct.pick(visitor, ['id', 'name', 'onCv', 'onProfile']))
-							)
-						})
-					)
-				),
 				// Anyone may send 20 moves a second per socket, so both presence spans stay unsampled.
 				move: Effect.fn('Presence.move', {sampled: false})(function* (payload, connection) {
-					const joined = yield* admit(connection)
-					const id = joined.id
+					const id = (yield* admit(connection)).id
 					// Nobody sees the owner's cursor, so its moves change nothing anyone reads.
 					if (MutableHashSet.has(owners, id)) return
 					yield* SubscriptionRef.updateSome(room, scene => {
@@ -318,24 +260,9 @@ export class Presence extends Context.Service<
 							Array.replace(scene.visitors, index, Visitor.moved(visitor, payload))
 						)
 						if (Predicate.isUndefined(visitors)) return Option.none()
-						if (joined.socket.verified) MutableRef.update(log, VisitLog.human(id))
 						return Option.some({...scene, visitors})
 					})
-				}),
-				// Each tab reports what its visit read at most every five seconds; the room keeps it only while the visit lasts.
-				report: Effect.fn('Presence.report', {sampled: false})(function* (payload, connection) {
-					const joined = Option.getOrUndefined(MutableHashMap.get(connections, connection))
-					if (Predicate.isUndefined(joined)) return yield* PresenceError.make({message: 'Join the room first'})
-					const next = Option.getOrUndefined(
-						VisitLog.report(MutableRef.get(log), joined.id, payload, yield* DateTime.now, joined.socket)
-					)
-					if (Predicate.isUndefined(next)) {
-						return yield* PresenceError.make({message: 'Visit reports are arriving too fast'})
-					}
-					MutableRef.set(log, next)
-					Queue.offerUnsafe(visitChanges, undefined)
-				}),
-				seen: Effect.map(DateTime.now, now => VisitLog.told(MutableRef.updateAndGet(log, VisitLog.settle(now))))
+				})
 			})
 		})
 	)

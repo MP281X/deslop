@@ -1,11 +1,13 @@
-import {Console, Effect, FileSystem, Path} from 'effect'
+import {Array, Console, Effect, FileSystem, Function, Path, pipe} from 'effect'
 
 import {CliError} from 'effect/cli'
+
+export type Rewrite = (content: string, entry: string) => Effect.Effect<string, CliError.CliError>
 
 const copyEntry = Effect.fnUntraced(function* (input: {
 	directory: string
 	entry: string
-	rewrite: (content: string) => string
+	rewrite: Rewrite
 	root: string
 }) {
 	const fs = yield* FileSystem.FileSystem
@@ -15,12 +17,14 @@ const copyEntry = Effect.fnUntraced(function* (input: {
 	if ((yield* fs.stat(from)).type === 'Directory') return
 	yield* fs.makeDirectory(path.dirname(to), {recursive: true})
 	if (path.extname(input.entry) === '.png') return yield* fs.copyFile(from, to)
-	yield* fs.writeFileString(to, input.rewrite(yield* fs.readFileString(from)))
+	yield* fs.writeFileString(to, yield* input.rewrite(yield* fs.readFileString(from), input.entry))
 })
 
 export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
 	from: string
-	rewrite: (content: string) => string
+	// Whether a file of the template is copied; every one by default.
+	keep?: (entry: string) => boolean
+	rewrite: Rewrite
 	to: string
 }) {
 	const fs = yield* FileSystem.FileSystem
@@ -40,11 +44,13 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 			)
 			yield* fs.makeDirectory(root)
 
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
-			yield* Effect.forEach(
+			yield* pipe(
 				yield* fs.readDirectory(input.from, {recursive: true}),
-				entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}),
-				{concurrency: 'unbounded'}
+				Array.filter(input.keep ?? Function.constTrue),
+				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
+				Effect.forEach(entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}), {
+					concurrency: 'unbounded'
+				})
 			)
 			yield* fs.rename(root, input.to)
 		})

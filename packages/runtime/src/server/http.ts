@@ -45,6 +45,7 @@ import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/router.ts'
+import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
@@ -139,9 +140,16 @@ export const layerTelemetry = Layer.unwrap(
 		const metadata = yield* packageMetadata
 		const domain = (yield* Origins).domain
 		if (Option.isNone(domain)) return Layer.empty
+		const exported = layerOtlp(
+			`${metadata.name}-server`,
+			domain.value.traces.origin,
+			'server',
+			metadata.version,
+			Option.none()
+		)
 		return Layer.provideMerge(
 			layerSqlDuration,
-			layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, 'server', metadata.version, Option.none())
+			(yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported
 		)
 	})
 )
@@ -267,7 +275,8 @@ export const layerWeb = Layer.unwrap(
 		if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
 			return Layer.empty
 		}
-		const name = String.capitalize(yield* appName)
+		const metadata = yield* packageMetadata
+		const color = Option.flatMap(metadata.config.web, Struct.get('color'))
 		return Layer.mergeAll(
 			layerHttp([
 				route.public(
@@ -276,14 +285,14 @@ export const layerWeb = Layer.unwrap(
 					Effect.succeed(
 						HttpServerResponse.jsonUnsafe(
 							{
-								...(name === 'Portfolio' && {background_color: '#0d0c0c', theme_color: '#0d0c0c'}),
+								...(Option.isSome(color) && {background_color: color.value, theme_color: color.value}),
 								display: 'standalone',
 								// Only the tiled raster: an installed icon must be opaque, and /icon is transparent.
 								icons: [{purpose: 'any', src: '/apple-touch-icon.png', type: 'image/png'}],
 								id: '/',
-								name,
+								name: metadata.config.title,
 								scope: '/',
-								short_name: name,
+								short_name: metadata.config.title,
 								start_url: '/'
 							},
 							{contentType: 'application/manifest+json', headers: {'cache-control': 'no-cache'}}

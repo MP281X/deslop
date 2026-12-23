@@ -33,7 +33,7 @@ export const GuestToken = Schema.String.check(Schema.isUUID(4))
 export type GuestId = typeof GuestId.Type
 export const GuestId = Schema.NonEmptyString.pipe(Schema.brand('GuestId'))
 
-export type Guest = {readonly authAvailable: boolean; readonly id: GuestId; readonly user: Option.Option<User>}
+export type Guest = {readonly id: GuestId; readonly user: Option.Option<User>}
 
 // A host-only session cookie, also named for the app since preview ports can share a host.
 // The app sees a keyed fingerprint, so even a custom client cannot pick its public alias.
@@ -86,9 +86,7 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 							optional(follower.recheck).pipe(
 								Effect.timeout('2 seconds'),
 								Effect.option,
-								Effect.map(answer =>
-									Option.some({authAvailable: Option.isSome(answer), id, user: Option.flatten(answer)})
-								)
+								Effect.map(answer => Option.some({id, user: Option.flatten(answer)}))
 							)
 						)
 					)
@@ -102,7 +100,7 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 					)
 					return SubscriptionRef.changes(latest).pipe(
 						Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-						Stream.changesWith((a, b) => a.authAvailable === b.authAvailable && Equal.equals(a.user, b.user))
+						Stream.changesWith((a, b) => Equal.equals(a.user, b.user))
 					)
 				})
 			)

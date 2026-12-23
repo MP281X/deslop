@@ -26,15 +26,14 @@
 		"#app": "./src/app.ts",
 		"#contracts": "./src/contracts.ts",
 		"#items/*": "./src/items/*",
-		"#reads": "./src/reads.ts",
-		"#web/*": "./src/web/*"
+		"#reads": "./src/reads.ts"
 	},
 	"publishConfig": {
 		"access": "public"
 	},
 	"scripts": {
-		"build": "deslop-web && deslop-iphone",
-		"preview": "deslop-web && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
+		"build": "deslop-server && deslop-iphone",
+		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {
 		"@deslop/build": "workspace:*",
@@ -53,13 +52,10 @@
 			"signIn": true,
 			"ios": {
 				"icon": "./src/iphone/app.icon"
-			},
-			"name": "template-app"
+			}
 		},
 		"port": 5100,
-		"web": {
-			"title": "template-app"
-		}
+		"title": "template-app"
 	},
 	"engines": {
 		"node": ">=26"

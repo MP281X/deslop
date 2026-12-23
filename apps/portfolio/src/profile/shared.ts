@@ -1,5 +1,7 @@
 import {Array, Predicate, Schema, pipe} from 'effect'
 
+import {Route} from 'effect/ui'
+
 import {SymbolName} from '@deslop/components/model'
 
 const CV_PATH = '/cv'
@@ -121,7 +123,7 @@ const LANGUAGES = [
 	{language: 'Spanish', level: 'Basic'}
 ]
 
-// The profile's head, then each section under its heading; the visit's reading time counts each by this name.
+// The profile's head, then each section under its heading.
 export type SectionName = typeof SectionName.Type
 export const SectionName = Schema.Literals(['profile', 'experience', 'projects', 'skills', 'education', 'languages'])
 
@@ -133,7 +135,7 @@ const JOBS = Array.map(EXPERIENCE, job => ({
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 
-// Each section's heading, the same words on the web, the iPhone and the MCP view.
+// Each section's heading, the same words on the web and the MCP view.
 export const SECTION_TITLES = {
 	education: 'Education',
 	experience: 'Experience',
@@ -149,9 +151,12 @@ export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
 // One way to reach the person: what it is called, where it goes and its mark.
 export type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
 
+export type PortfolioRoute = typeof PortfolioRoute.Type
+export const PortfolioRoute = Route.union({Cv: Route.make(CV_PATH), Home: Route.make('/')})
+
 export const ProfileScreen = {
 	contacts: CONTACTS,
-	// The CV as the web's head offers it, after the ways to reach the person; the iPhone prints it from its bar instead.
+	// The CV as the page's head offers it, after the ways to reach the person.
 	cv: {href: CV_PATH, label: 'CV', symbol: 'doc.text', value: `${PROFILE.portfolio}${CV_PATH}`} satisfies Reach,
 	cvPath: CV_PATH,
 	documentTitle: `${PROFILE.firstName} ${PROFILE.lastName} – ${PROFILE.title}`,

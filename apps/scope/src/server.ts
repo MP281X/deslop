@@ -7,6 +7,8 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
+import icon from './icon.svg'
+
 import {ingestionHttp, ingestionToolHandlers, ingestionTools} from '#ingestion/handlers.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {metricToolHandlers, metricTools} from '#metrics/handlers.ts'
@@ -17,7 +19,6 @@ import {scopeNotifications} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
 import {scopeViews} from '#traces/mcp-app.ts'
 import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
-import icon from '#web/icon.svg'
 
 const toolkit = Toolkit.merge(searchTools, ingestionTools, metricTools, traceAppTools)
 

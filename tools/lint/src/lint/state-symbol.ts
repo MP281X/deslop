@@ -56,7 +56,7 @@ export const stateSymbol = defineRule({
 				if (Predicate.isString(node.value) && CHEVRON.test(node.value)) {
 					context.report({
 						message:
-							"A chevron belongs to the shared primitives: a row's disclosure (`turningChevron`) or the shell's Back, so it turns and points one way in every app.",
+							"A chevron belongs to the shared primitives: a row's disclosure or the shell's Back, so it turns and points one way in every app.",
 						node
 					})
 				}

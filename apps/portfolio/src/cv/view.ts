@@ -86,7 +86,7 @@ export function PrintedCv<M>(h: WebHost<M>) {
 	return CvPrint(h).children(Sheet(h))
 }
 
-// The printable CV under a bar that only the screen shows. The sheet never waits for `beacon`, which counts its reader.
+// The printable CV under a bar that only the screen shows. The sheet never waits for `beacon`, which joins the room.
 export function CvDocument(
 	elements: WebVocabulary,
 	host: {readonly beacon: Stream.Stream<never, never, AtomRegistry.AtomRegistry>}

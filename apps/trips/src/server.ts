@@ -9,6 +9,8 @@ import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 
 import {RpcContracts} from '#contracts'
 
+import icon from './icon.svg'
+
 import {ActivitiesRpcs} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
 import {Extractor} from '#flights/extractor.ts'
@@ -21,7 +23,6 @@ import {Push} from '#push/server.ts'
 import {Rounds} from '#rounds/server.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
 import {Tracking, Trains} from '#tracking/server.ts'
-import icon from '#web/icon.svg'
 
 runApp({
 	icon,
