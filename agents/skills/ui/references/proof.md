@@ -27,7 +27,7 @@ Ask what the walker could finish, where it stumbled and what it doubted, with fa
 
 ## PR evidence
 
-Prove real builds on the PR with the same task, data, viewport and crop on both sides, and the changed controls marked, following the one-proof rule; a new flow shows After only. Use safe data and inspect every frame for private information.
+Prove real builds on the PR with the same task, data, viewport and crop on both sides, and the changed controls marked, following the one-proof rule; a new flow shows After only.
 
 - **Clips.** Record each build with `preview_recording_start` / `preview_recording_stop`, same steps on both. A bare video URL in a table cell plays inline.
 - **Stills.** `preview_snapshot` with `save: true`.

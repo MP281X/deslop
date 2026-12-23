@@ -9,16 +9,16 @@ description: 'Delivery, PR/MR tracking, stacks, cleanup, CI, releases, Worker, M
 
 One worktree and branch per deliverable, one draft PR by default. Split into a native stack (at most three layers, same worktree) only when reviewers benefit. Restack with `git rebase --update-refs` and push only your branches, with `--force-with-lease=refs/heads/BRANCH:SHA` on rewrites.
 
-- **Tools.** `gh` / `glab` only for media uploads and release workflow runs.
+- **Tools.** `gh` / `glab` only where T3 has no tool, such as media uploads, workflow runs and PR search.
 - **PR body.** Follow `.github/pull_request_template.md`.
-- **Draft.** Stay in draft until the user says `merge` or approves marking it ready for review. On pushback, return to draft and prefix the title with `WIP:`.
-- **Shared changes.** When the diff touches a part several apps use, launch every app that uses it from cold, on each platform it has, and check what changed there; testing the apps already open missed a lost account button (#1119). Do it once, on the final code.
-- **Merge gate.** Proof covers the diff, shared changes included; CI is green on the exact HEAD; zero blockers; never `--admin` or auto-merge. Rebase only on a conflict or when the base has since changed the same files or a shared package; otherwise merge as it is, however far behind. Mark it ready for review, then merge with `pull_request_merge` (`stack: true` for stacks).
+- **Draft.** On pushback, return to draft and prefix the title with `WIP:`.
+- **Shared changes.** When the diff touches a part several apps use, launch every app that uses it from cold, on each platform it has, and check what changed there; testing the apps already open missed a lost account button. Do it on the final code.
+- **Merge gate.** Proof covers the diff, shared changes included; CI is green on the exact HEAD; zero blockers; never `--admin` or auto-merge. Rebase only on a conflict or when the base has since changed the same files or a shared package this PR changes or uses; otherwise merge as it is, however far behind. Mark it ready for review, then merge with `pull_request_merge` (`stack: true` for stacks).
 - **Replace.** Before closing a superseded draft, link its replacement and keep unique work and feedback.
 
 ## Screenshots and video
 
-Publish only inspected, sanitized files: `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, once per file. Keep the hosted URLs, never leave local paths, and reopen the PR to check each image renders and each video plays.
+Publish only inspected, sanitized files: `gh pr edit N --attach FILE` or `glab mr update N --attach FILE`, once per file. Keep the hosted URLs, never leave local paths, and reload the PR to check each image renders and each video plays.
 
 ## Cleanup
 

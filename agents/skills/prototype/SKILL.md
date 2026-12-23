@@ -5,7 +5,7 @@ description: 'Throwaway inline HTML visuals for chat: mockups, variants, flows, 
 
 # Prototype
 
-Show every visual in chat as one inline HTML document: planning mockups, variants, flows, diagrams, Before/After screenshots and metric bars. Sketch many directions this way before any real code; real builds, Simulator captures and browser screenshots only prove a settled direction ([ui](../ui/SKILL.md)).
+Show every visual in chat as one inline HTML document: planning mockups, variants, flows, diagrams, Before/After screenshots and metric bars. Sketch this way before any real code; real builds, Simulator captures and browser screenshots only prove a settled direction ([ui](../ui/SKILL.md)).
 
 ## Loop
 

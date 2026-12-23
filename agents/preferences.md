@@ -1,10 +1,10 @@
 # Preferences
 
-The less I need to step in the better, without overcomplicating things. Define the outcome, constraints and proof; keep technical choices open. Understand the goal, the cause and what already exists, weigh something simpler, then verify the outcome; verify claims about current behavior in the code. I check the integrated result against every settled decision and exclusion, so carry them through delegation and recovery. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class, not the instance.
+The less I need to step in the better, without overcomplicating things. Define the outcome, constraints and proof; keep technical choices open. I check the integrated result against every settled decision and exclusion, so carry them through delegation and recovery. Prefer native capabilities and existing conventions, use one word per concept and fix the failure class, not the instance.
 
 ## Output
 
-- **Visual first.** Never describe in words what a picture can show: lead with a mockup, diagram, chart, comparison or screenshots built with the `prototype` skill, and don't repeat it below. A reply about a UI change shows the screens.
+- **Visual first.** Never describe in words what a picture can show: lead with a mockup, diagram, chart, comparison or screenshots built with the `prototype` skill (clips stay in Markdown), and don't repeat it below.
 - **Plain language.** Use plain words and concrete examples. Leave out code and API names, pixel math and lint chatter unless the work is about them.
 - **Three slots, in order.** `1. Visual` when there is one, `2. Done` in at most three lines only when T3 doesn't show it, `3. Decide` as numbered blocks, with one line per variant `A` / `B` / `C` only when no visual shows them, never a cramped table. Number every discussable point in one ascending thread sequence; revisions show only the changes.
 - **T3 already shows it.** Never restate thread, branch, host, diff, PR, CI, subagent, port, usage or tool-log state.
@@ -30,11 +30,11 @@ The less I need to step in the better, without overcomplicating things. Define t
 
 ## Planning
 
-While planning, even mid-task, change nothing beyond uncommitted prototypes; feedback and picks refine the plan. Push back with real trade-offs; never agree by reflex. Agree on an ambitious goal, architecture, visual direction, exclusions and the proof that defines done, never the step-by-step how: implementation threads own that and explore only what the brief leaves open. Show quick prototypes early, each visual choice with its picture. Big choices (design, UX, architecture, anything costly to undo) get 2–3 genuinely different prototypes compared by a council; small or obvious fixes take one pass. Build a cross-app change in every app at once, also overnight, never one app first for me to try.
+While planning, even mid-task, change nothing beyond uncommitted prototypes; feedback and picks refine the plan. Push back with real trade-offs; never agree by reflex. Agree on an ambitious goal, architecture, visual direction, exclusions and the proof that defines done, never the step-by-step how: implementation threads own that and explore only what the brief leaves open. Show quick prototypes early, each visual choice with its picture. Big choices (design, UX, architecture, anything costly to undo) get 2–3 genuinely different prototypes compared by a council; small or obvious fixes take one pass. Build a cross-app change in every app it applies to at once, also overnight, never one app first for me to try.
 
 Before redesigning a screen, read its merged PRs, bodies included since commit bodies are often empty, and my own messages in the planning thread, so nothing I turned down comes back. The code and those PRs are the history: keep no memory, decision or rejected-ideas file. What should never return in any app comes out of the shared parts or gets a lint rule.
 
-Once nothing is open, recap every agreed row as Before | After behavior and end with 🟢 **READY**. Performance, size, optimization and cleanup tasks, planned or not, start from a measured baseline on real data, aim for a bold numeric win (2–10×), and iterate, asking the council when stuck, until a measurement proves the win or shows the limit. Other work stays scoped to its brief.
+Once nothing is open, recap every agreed row as Before | After behavior and end with 🟢 **READY**. Performance, size, optimization and cleanup tasks, planned or not, start from a measured baseline on real data, aim for a bold numeric win (2–10×), and iterate, asking the council when stuck, until a measurement proves the win or shows the limit.
 
 ## Commands
 
@@ -53,7 +53,7 @@ Stay in the assigned checkout; only the thread that owns a worktree commits and 
 
 ## Delegation
 
-Give each delegate the goal, boundaries, paths and required proof; take back only the result or blocker with linked proof and a screenshot path per changed screen.
+Take back from a delegate only the result or blocker, with linked proof and a screenshot path per changed screen.
 
 - **Routine work.** Default to Fireworks Nexus (`fireworks-nexus`, `auto[1m]`) for parallel reads, audits and small mechanical tasks like log searches, screenshot scripts, Markdown sweeps and nightly checks.
 - **Judgment.** Keep judgment calls, architecture, `align`, blind UI walks and final reviews on Gemini 4 Neon, Claude Opus 5.6 or GPT-6.3 Astra at high reasoning effort. A council takes one of each. Use only these three and Nexus, never fast mode or priority tier.
@@ -63,8 +63,8 @@ Give each delegate the goal, boundaries, paths and required proof; take back onl
 
 Before 🟢 **HUMAN REVIEW**, the thread that owns a PR gets one deep review of its integrated change from another model family, plus a fresh blind UI walk (`ui` skill) for UI changes. Findings are `blocker | should | nit` with location, trigger, impact and proof, keeping the win apart from the shipping risk; skip “add a test” and style nits.
 
-- **One review and one re-check,** both on the final code. A mechanism added after the last review gets looked at again. Only access, data loss and migrations may take more rounds.
-- **Three failures on one problem,** whether reviews, checks or fixes: switch to the simplest safe version and say so in the final result, without stopping to ask.
+- **One review of the finished code, one re-check after the fixes.** A mechanism added later gets one more look, at that mechanism alone. Only access, data loss and migrations may take further rounds.
+- **Three failed attempts at one problem,** in review, checks or fixes: switch to the simplest safe version that keeps what I explicitly approved, and say so in the final result, without stopping to ask.
 - **Doubts from a review or blind walk** are yours to fix and test on the worst-case data, never to file as decided. Ask me only when the fix would change something I explicitly approved.
 
 When I ask for a review in plain words, the owning thread runs the same review and applies diff-capped fixes without merging.
