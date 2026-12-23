@@ -9,7 +9,7 @@
 		"NO_COLOR": "1"
 	},
 	"attribution": {"commit": "", "pr": ""},
-	"autoCompactWindow": 500000,
+	"autoCompactWindow": 400000,
 	"permissions": {
 		"deny": [
 			"AskUserQuestion",
