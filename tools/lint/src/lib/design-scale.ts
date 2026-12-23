@@ -246,7 +246,8 @@ export function sheetFindings(css: string, options: {readonly system: boolean}) 
 				return [{depth, scope: at.scope > depth ? 0 : at.scope}, Option.none()]
 			}
 			const depth = Number.increment(at.depth)
-			const parts = String.split(selector, ',')
+			// The commas between selectors, not those inside :is(); what :not() names scopes nothing.
+			const parts = pipe(selector, String.replaceAll(/:not\([^)]*\)/gu, ''), String.split(/,(?![^(]*\))/u))
 			const outermost = Array.every(parts, part => Option.isSome(String.match(part, OWN_CLASS))) ? depth : 0
 			return [
 				{depth, scope: at.scope === 0 ? outermost : at.scope},

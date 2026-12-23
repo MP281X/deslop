@@ -103,6 +103,8 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 							handler(_options, bundle) {
 								const index = bundle['index.html']
 								if (index?.type !== 'asset') return this.error('Missing index.html for the offline cache')
+								// Only a page's script registers the worker.
+								if (!String.includes(html, '<script')) return
 								const files = pipe(
 									Record.keys<string, unknown>(bundle),
 									Array.filter(String.startsWith('assets/')),
@@ -130,9 +132,11 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 const buildApp = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const manifest = yield* Schema.decodeEffect(AppConfig)(yield* fs.readFileString('package.json'))
-	// A part the app no longer has leaves nothing behind.
-	yield* fs.remove('dist', {force: true, recursive: true})
-	if (yield* fs.exists('src/web')) yield* buildClient(manifest.config)
+	// Vite and the pack replace what they write; a part the app no longer has leaves nothing behind.
+	yield* (yield* fs.exists('src/web'))
+		? buildClient(manifest.config)
+		: fs.remove('dist/client', {force: true, recursive: true})
+	yield* fs.remove('dist/style.css', {force: true})
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>
