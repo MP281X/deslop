@@ -5,7 +5,7 @@
 	grid-template-columns: minmax(0, 1fr);
 	align-items: start;
 	box-sizing: border-box;
-	padding: 24px 16px 32px;
+	padding: 24px 16px 16px;
 	/* The columns every row shares: when, the line, what. */
 	--when: 60px;
 	--rail: 40px;
@@ -18,6 +18,8 @@
 .ui-line > div {
 	grid-area: 1 / 1;
 	min-width: 0;
+	/* The way back to today stands clear of the last trip. */
+	padding-bottom: calc(var(--control) + 16px);
 }
 
 /* With little after it, the next trip can still stand at the top. */
@@ -33,7 +35,7 @@
 /* The way back to today stands over the foot of the line, under the thumb, and only while today is out of sight. */
 .ui-line > .ui-line-today {
 	position: sticky;
-	bottom: calc(32px + env(safe-area-inset-bottom));
+	bottom: calc(16px + env(safe-area-inset-bottom));
 	z-index: 1;
 	grid-area: 1 / 1;
 	place-self: end center;
@@ -46,7 +48,7 @@
 
 /* Undo stands at the same foot. */
 :root:has(.ui-toast) .ui-line > .ui-line-today {
-	bottom: calc(48px + var(--row) + env(safe-area-inset-bottom));
+	bottom: calc(32px + var(--row) + env(safe-area-inset-bottom));
 }
 
 .ui-line-rail[data-node='end'] {

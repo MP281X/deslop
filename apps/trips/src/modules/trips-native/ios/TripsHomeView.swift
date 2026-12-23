@@ -261,6 +261,8 @@ private struct LinePage: View {
   // Open in portrait the bar lies along the top; anywhere else the line starts at the screen's edge.
   private var tall: Bool { pose.open && !pose.wide }
   private var top: CGFloat { tall ? 8 : 16 }
+  // Clear of the way back to today, which stands over the line's foot.
+  private var foot: CGFloat { pose.foot + 52 }
 
   private var shown: Stop? { page.line.first { $0.id == page.selected } }
 
@@ -278,7 +280,7 @@ private struct LinePage: View {
   private func line(_ height: CGFloat) -> some View {
     ScrollViewReader { reader in
       ScrollView {
-        LineStack(room: height - top - pose.foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
+        LineStack(room: height - top - foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
           .scrollTargetLayout()
         .padding(.leading, Self.margin)
         .padding(.trailing, pose.wide ? 40 : pose.open ? 20 : 11)
@@ -286,7 +288,7 @@ private struct LinePage: View {
       .holdsSwipes()
       .scrollPosition($place, anchor: .top)
       .contentMargins(.top, top, for: .scrollContent)
-      .contentMargins(.bottom, pose.foot, for: .scrollContent)
+      .contentMargins(.bottom, foot, for: .scrollContent)
       .scrollIndicators(.hidden)
       .refreshable { await reload() }
       // The next trip stands at the top from the first frame.

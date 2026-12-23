@@ -85,6 +85,8 @@ final class ReadingPosition {
   func meet() {
     if met { return }
     met = true
+    // It came with the fold, so iOS animating it is not the reader's scrolling either.
+    folded = CACurrentMediaTime()
     follow()
   }
 
@@ -242,19 +244,29 @@ struct ListPlace: UIViewRepresentable {
     weak var position: ReadingPosition?
     var leads = true
 
-    // The nearest list: two may stand side by side on one page.
+    // The list this lies behind: two may stand side by side on one page, as siblings of both probes.
     private var list: UICollectionView? {
+      let frame = convert(bounds, to: nil)
       var around = superview
       while let view = around {
-        if let found = Self.first(in: view) { return found }
+        let near = Self.lists(in: view).map { (list: $0, shared: Self.shared($0.convert($0.bounds, to: nil), frame)) }
+        if let own = near.max(by: { $0.shared < $1.shared }), own.shared > 0.5 { return own.list }
         around = view.superview
       }
       return nil
     }
 
-    private static func first(in view: UIView) -> UICollectionView? {
-      if let list = view as? UICollectionView { return list }
-      return view.subviews.lazy.compactMap(first(in:)).first
+    private static func lists(in view: UIView) -> [UICollectionView] {
+      if let list = view as? UICollectionView { return [list] }
+      return view.subviews.flatMap(lists(in:))
+    }
+
+    // How much of the two together both cover, from 0 to 1.
+    private static func shared(_ one: CGRect, _ other: CGRect) -> CGFloat {
+      let both = one.intersection(other)
+      guard !both.isNull else { return 0 }
+      let area = both.width * both.height
+      return area / max(one.width * one.height + other.width * other.height - area, 1)
     }
 
     override func layoutSubviews() {
