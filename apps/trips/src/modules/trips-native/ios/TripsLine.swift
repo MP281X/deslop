@@ -112,8 +112,6 @@ struct LineActions {
   // Opens the trip where it stands, or folds it again.
   var open: (Stop) -> Void
   var fold: (Stop) -> Void
-  // Leads the line to the trip and opens it alone.
-  var jump: (String) -> Void
   // Puts a ride's ticket beside the line.
   var show: (Stop, Stop.Ride) -> Void
 }

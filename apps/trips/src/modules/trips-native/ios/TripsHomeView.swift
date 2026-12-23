@@ -1,6 +1,7 @@
 import DeslopComponents
 import ExpoModulesCore
 import SwiftUI
+import Synchronization
 
 // Everything the page shows, decoded from the one value the screen sends.
 struct TripsPage: Decodable, Equatable {
@@ -92,6 +93,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // The ride whose ticket was asked for beside the line; the one the trip is at until then.
   @State private var ridden: String?
   @State private var code: OpenCode?
+  // What the line has in view, and today, for its dates in the sidebar.
+  @State private var reading = RailReading()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var zoom
 
@@ -108,7 +111,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: page?.account, items: page?.line.map(\.item) ?? [], selected: page?.selected, inks: inks,
-      open: jump, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) }, content: content)
+      open: jump, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) },
+      reading: reading, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       // Another trip opened from anywhere but the line; one that only lost a train is still the same.
@@ -120,6 +124,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       let shown = page?.selected
       let opens = moved && answered != nil && page?.trains(next.opened).isEmpty == true
       withAnimation(reduceMotion || page == nil || led ? nil : .smooth(duration: 0.3)) { page = next }
+      reading.pinned = next.line.first(where: \.today)?.id
       if led { lead = lead.next(glides: false) }
       reveals = opens ? next.opened : nil
       // One answer can stand for the taps before it; any other trip is newer than them all, and a trip that folds answers none.
@@ -145,8 +150,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     if let page, !page.line.isEmpty {
       LinePage(
-        page: page, pose: pose, lead: lead, reveals: reveals, ridden: ridden, inks: inks, zoom: zoom, actions: actions,
-        settle: settle, reload: reload)
+        page: page, pose: pose, lead: lead, reveals: reveals, ridden: ridden, inks: inks, reading: reading, zoom: zoom,
+        actions: actions, settle: settle, reload: reload)
     } else if let page, let problem = page.problem {
       ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16) }
         .refreshable { await reload() }
@@ -184,7 +189,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
         open(stop.id, alone: false)
       },
       fold: { props.onFoldTrip(["id": $0.id]) },
-      jump: jump,
       show: { stop, ride in
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { ridden = ride.id }
         guard stop.id != page?.selected else { return }
@@ -233,18 +237,18 @@ private struct LinePage: View {
   let reveals: String?
   let ridden: String?
   let inks: AppInks
+  let reading: RailReading
   let zoom: Namespace.ID
   let actions: LineActions
   let settle: (TripsPage.Share, Bool) -> Void
   let reload: () async -> Void
   @State private var place: ScrollPosition
-  // Whether today is out of sight on the line.
-  @State private var away = false
+  @State private var tops = LineTops()
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(
-    page: TripsPage, pose: PagePose, lead: Lead, reveals: String?, ridden: String?, inks: AppInks, zoom: Namespace.ID, actions: LineActions,
-    settle: @escaping (TripsPage.Share, Bool) -> Void, reload: @escaping () async -> Void
+    page: TripsPage, pose: PagePose, lead: Lead, reveals: String?, ridden: String?, inks: AppInks, reading: RailReading, zoom: Namespace.ID,
+    actions: LineActions, settle: @escaping (TripsPage.Share, Bool) -> Void, reload: @escaping () async -> Void
   ) {
     self.page = page
     self.pose = pose
@@ -252,6 +256,7 @@ private struct LinePage: View {
     self.reveals = reveals
     self.ridden = ridden
     self.inks = inks
+    self.reading = reading
     self.zoom = zoom
     self.actions = actions
     self.settle = settle
@@ -262,8 +267,6 @@ private struct LinePage: View {
   // Open in portrait the bar lies along the top; anywhere else the line starts at the screen's edge.
   private var tall: Bool { pose.open && !pose.wide }
   private var top: CGFloat { tall ? 8 : 16 }
-  // Clear of the way back to today, which stands over the line's foot.
-  private var foot: CGFloat { pose.foot + 52 }
 
   private var shown: Stop? { page.line.first { $0.id == page.selected } }
 
@@ -281,7 +284,7 @@ private struct LinePage: View {
   private func line(_ height: CGFloat) -> some View {
     ScrollViewReader { reader in
       ScrollView {
-        LineStack(room: height - top - foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0) { stops }
+        LineStack(room: height - top - pose.foot, lead: page.line.firstIndex { $0.trip?.lead != nil } ?? 0, tops: tops) { stops }
           .scrollTargetLayout()
         .padding(.leading, Self.margin)
         .padding(.trailing, pose.wide ? 40 : pose.open ? 20 : 11)
@@ -289,38 +292,34 @@ private struct LinePage: View {
       .holdsSwipes()
       .scrollPosition($place, anchor: .top)
       .contentMargins(.top, top, for: .scrollContent)
-      .contentMargins(.bottom, foot, for: .scrollContent)
+      .contentMargins(.bottom, pose.foot, for: .scrollContent)
       .scrollIndicators(.hidden)
       .refreshable { await reload() }
+      // The days of the trips in view, which the sidebar's follow.
+      .onScrollGeometryChange(for: LineTops.Seen?.self) { [tops, top] seen in
+        let from = seen.contentOffset.y + seen.contentInsets.top - top
+        return tops.seen(from: from, to: from + height)
+      } action: { _, seen in
+        guard let seen, page.line.indices.contains(seen.last) else { return }
+        reading.see(first: page.line[seen.first].id, last: page.line[seen.last].id, height: height)
+      }
+      .onScrollPhaseChange { reading.turn($1) }
       // The next trip stands at the top from the first frame.
       .onAppear { if let trip = page.selected { place.scrollTo(id: trip, anchor: .top) } }
       .onChange(of: lead) {
         if let trip = page.selected {
+          reading.lead(within: false, glides: lead.glides && !reduceMotion)
           withAnimation(reduceMotion || !lead.glides ? nil : .smooth(duration: 0.3)) { reader.scrollTo(trip, anchor: .top) }
         }
       }
       .onChange(of: reveals) { _, trip in
         // Only as far as it needs: a ride in view moves nothing.
-        if let trip { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(FirstRide(trip: trip)) } }
-      }
-      .overlay(alignment: .bottom) { today }
-    }
-  }
-
-  // The way back to today, as its date in the sidebar leads there, under the thumb and only while today is out of sight. Undo stands at the same foot, so it stands over that.
-  @ViewBuilder
-  private var today: some View {
-    ZStack {
-      if away, let stop = page.line.first(where: \.today) {
-        Button("Today") { actions.jump(stop.id) }
-        .buttonStyle(.glass)
-        .controlSize(.large)
-        .padding(.bottom, page.undo == nil ? 12 : 72)
-        .transition(.opacity)
+        if let trip {
+          reading.lead(within: true, glides: !reduceMotion)
+          withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(FirstRide(trip: trip)) }
+        }
       }
     }
-    .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: away)
-    .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: page.undo == nil)
   }
 
   private var stops: some View {
@@ -332,11 +331,6 @@ private struct LinePage: View {
         ).equatable()
       }
       .id(stop.id)
-      .onGeometryChange(for: Bool?.self) { trip in
-        // In sight once a row's height of it shows. Any other trip answers none, so one that becomes today's answers anew.
-        guard stop.today, let seen = trip.bounds(of: .scrollView(axis: .vertical)) else { return nil }
-        return min(seen.maxY, trip.size.height) - max(seen.minY, 0) < min(40, trip.size.height)
-      } action: { if let out = $0 { away = out } }
     }
   }
 
@@ -379,10 +373,38 @@ struct FirstRide: Hashable {
   let trip: String
 }
 
+// Where each trip starts down the line, and where the last one ends, as they were last laid out: a scroll asks it on every frame, whatever the length of the line.
+private final class LineTops: Sendable {
+  struct Seen: Equatable {
+    let first: Int
+    let last: Int
+  }
+
+  private let edges = Mutex<[CGFloat]>([])
+
+  func place(_ heights: [CGFloat]) {
+    let placed = heights.reduce(into: [CGFloat(0)]) { $0.append($0[$0.count - 1] + $1) }
+    edges.withLock { $0 = placed }
+  }
+
+  // The first and the last trip in view, each once half a row of it shows.
+  func seen(from top: CGFloat, to foot: CGFloat) -> Seen? {
+    edges.withLock { edges in
+      let trips = edges.indices.dropLast()
+      func half(_ trip: Int) -> CGFloat { min(20, (edges[trip + 1] - edges[trip]) / 2) }
+      guard let first = trips.first(where: { edges[$0 + 1] - half($0) > top }),
+        let last = trips.last(where: { edges[$0] + half($0) < foot }), first <= last
+      else { return nil }
+      return Seen(first: first, last: last)
+    }
+  }
+}
+
 // The trips under each other, with room enough after the next one for it to stand at the top, however little follows it.
 private struct LineStack: Layout {
   let room: CGFloat
   let lead: Int
+  let tops: LineTops
 
   private func heights(_ width: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
     subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
@@ -395,8 +417,10 @@ private struct LineStack: Layout {
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    let heights = heights(bounds.width, subviews)
+    tops.place(heights)
     var y = bounds.minY
-    for (subview, height) in zip(subviews, heights(bounds.width, subviews)) {
+    for (subview, height) in zip(subviews, heights) {
       subview.place(at: CGPoint(x: bounds.minX, y: y), proposal: ProposedViewSize(width: bounds.width, height: nil))
       y += height
     }
