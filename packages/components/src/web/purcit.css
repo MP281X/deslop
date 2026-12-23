@@ -130,7 +130,23 @@ h1 i::after {
 .poster-picture {
 	grid-area: 1/2/-1/3;
 	transform: rotate(1.4deg);
+	/* Cuts the soft outermost pixels, where the two layers below would leave a hairline. */
+	clip-path: inset(2px);
 	mix-blend-mode: multiply;
+}
+/* The painting's own paper is peachier than the page's. Dodging its outer edge with that paper's inverse turns it white, which multiplies into the page without a seam and leaves the dark paint as it is. */
+.poster-picture::after {
+	--edge: #0d416d 38%, transparent;
+	content: '';
+	position: absolute;
+	inset: 0;
+	background:
+		linear-gradient(var(--edge)) top / 100% 2.1% no-repeat,
+		linear-gradient(0deg, var(--edge)) bottom / 100% 2.1% no-repeat,
+		linear-gradient(90deg, var(--edge)) left / 1.4% 100% no-repeat,
+		linear-gradient(-90deg, var(--edge)) right / 1.4% 100% no-repeat;
+	mix-blend-mode: color-dodge;
+	pointer-events: none;
 }
 img {
 	display: block;
@@ -179,7 +195,7 @@ a:active {
 			color 0.16s ease,
 			text-underline-offset 0.18s ease;
 	}
-	img {
+	.poster-picture {
 		animation: paint 0.55s ease-out;
 	}
 	@keyframes paint {
