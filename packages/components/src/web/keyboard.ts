@@ -190,7 +190,7 @@ type Origin = {
 	readonly scrolls: readonly {readonly scroller: Element; readonly top: number}[]
 }
 
-// Gives focus back to where a search took it from, once the list the search narrowed is whole again. Whatever the person does meanwhile ends it.
+// Gives focus back to where a search took it from, once the list the search narrowed is whole again. Only what the person does meanwhile ends it: a column that comes back also looks for its focus, and would take the open row's.
 function returnTo(origin: Origin) {
 	const ended = MutableRef.make(false)
 	function end() {
@@ -200,10 +200,6 @@ function returnTo(origin: Origin) {
 	for (const type of ACTS) addEventListener(type, end, {capture: true, passive: true})
 	function settle(frames: number) {
 		if (MutableRef.get(ended)) return
-		if (document.activeElement !== document.body) {
-			end()
-			return
-		}
 		for (const place of origin.scrolls) place.scroller.scrollTo({top: place.top})
 		const whole = Array.every(origin.scrolls, place => Math.abs(place.scroller.scrollTop - place.top) < 1)
 		const found = Option.match(origin.element, {

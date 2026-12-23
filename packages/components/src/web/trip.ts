@@ -72,7 +72,7 @@ const OpensAtShown = Mount.make('OpenTripLine', {}, (line: HTMLElement) =>
 // How much of today's trip must show to count as in sight: a row's height.
 const IN_SIGHT = 40
 
-// Shows its button only while today's trip is out of sight. A press brings the trip back to the top, and focus with it.
+// Shows its button only while today's trip is out of sight. A press brings the trip back to the top, on show, and focus with it.
 const LeadsToToday = Mount.makeStream('TripLineToday', {args: {}}, (node: unknown) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement) || Predicate.isNull(node.parentElement)) {
@@ -108,7 +108,9 @@ const LeadsToToday = Mount.makeStream('TripLineToday', {args: {}}, (node: unknow
 					behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
 					block: 'start'
 				})
-				trip.querySelector<HTMLElement>('a[href], button:enabled')?.focus({preventScroll: true})
+				trip.focus({preventScroll: true})
+				// Another trip on show gives way, so the tickets beside the line are today's.
+				if (!trip.hasAttribute('data-shown')) trip.querySelector<HTMLElement>('a[data-row-link]')?.click()
 			})
 		}
 		const moved = new MutationObserver(follow)
@@ -154,7 +156,9 @@ export function LineTrip<M>(
 			'data-leads': options.leads ? '' : undefined,
 			'data-past': options.past ? '' : undefined,
 			'data-shown': options.shown ? '' : undefined,
-			'data-today': options.today ? '' : undefined
+			'data-today': options.today ? '' : undefined,
+			// The way back to today leaves focus on it.
+			tabindex: options.today ? '-1' : undefined
 		})
 }
 

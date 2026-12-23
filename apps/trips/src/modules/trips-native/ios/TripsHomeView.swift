@@ -184,6 +184,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
         open(stop.id, alone: false)
       },
       fold: { props.onFoldTrip(["id": $0.id]) },
+      jump: jump,
       show: { stop, ride in
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { ridden = ride.id }
         guard stop.id != page?.selected else { return }
@@ -302,18 +303,16 @@ private struct LinePage: View {
         // Only as far as it needs: a ride in view moves nothing.
         if let trip { withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { reader.scrollTo(FirstRide(trip: trip)) } }
       }
-      .overlay(alignment: .bottom) { today(reader) }
+      .overlay(alignment: .bottom) { today }
     }
   }
 
-  // The way back to today, under the thumb and only while today is out of sight. Undo stands at the same foot, so it stands over that.
+  // The way back to today, as its date in the sidebar leads there, under the thumb and only while today is out of sight. Undo stands at the same foot, so it stands over that.
   @ViewBuilder
-  private func today(_ reader: ScrollViewProxy) -> some View {
+  private var today: some View {
     ZStack {
       if away, let stop = page.line.first(where: \.today) {
-        Button("Today") {
-          withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) { reader.scrollTo(stop.id, anchor: .top) }
-        }
+        Button("Today") { actions.jump(stop.id) }
         .buttonStyle(.glass)
         .controlSize(.large)
         .padding(.bottom, page.undo == nil ? 12 : 72)

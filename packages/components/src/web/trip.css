@@ -32,6 +32,11 @@
 	scroll-margin-top: 16px;
 }
 
+/* Reached by the keyboard, its frame stands clear of the text. */
+.ui-line-trip[data-today] {
+	outline-offset: 6px;
+}
+
 /* The way back to today stands over the foot of the line, under the thumb, and only while today is out of sight. */
 .ui-line > .ui-line-today {
 	position: sticky;
