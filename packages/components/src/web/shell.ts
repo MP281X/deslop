@@ -151,7 +151,7 @@ function appBar<M>(
 		readonly back: Option.Option<BackOptions>
 		readonly controls: readonly View.Input<M>[]
 		readonly filters: View.Input<M>
-		readonly jumps: readonly JumpOptions[]
+		readonly jumps?: readonly JumpOptions[] | undefined
 		readonly name: string
 		readonly notice: Option.Option<string>
 		readonly search: Option.Option<View.Input<M>>
@@ -219,7 +219,7 @@ function appBar<M>(
 				h.div
 					.class('ui-command')
 					.attr('data-command', '')
-					.onMount(OfferJumps({jumps: options.jumps}))
+					.onMount(OfferJumps({jumps: options.jumps ?? NO_JUMPS}))
 					.children(
 						Search(
 							h,
@@ -376,7 +376,7 @@ export function Shell<M>(
 					options.list.controls
 				],
 				filters: options.list.filters,
-				jumps: options.jumps ?? NO_JUMPS,
+				jumps: options.jumps,
 				name: options.name,
 				// The page already says it in full.
 				notice: failed ? Option.none() : Option.fromUndefinedOr(options.notice),

@@ -16,12 +16,11 @@ import {
 	undoExpired,
 	undoRow
 } from '@deslop/components/undo'
-import type {UndoOptions} from '@deslop/components/undo'
 import {headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
-import {undoEnding, undoText} from '@deslop/runtime/client/deletes'
+import {undoEnding, undoOffer} from '@deslop/runtime/client/deletes'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
@@ -303,19 +302,12 @@ const Screen = Component.define({
 				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
 			),
 			// The notes just deleted, while they can still be brought back.
-			undo: Option.map(
-				offeredUndo(model.deletions),
-				offer =>
-					({
-						attempt: offer.attempt,
-						text: undoText(offer.items, {
-							problem: model.problem,
-							title: note => libraryRow(note, p.props.now).title,
-							words: ['note', 'notes']
-						}),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
-					}) satisfies UndoOptions
-			),
+			undo: undoOffer(model.deletions, {
+				press: attempt => p.part((el, event: string) => el.on(event, Message.Undo({attempt}))),
+				problem: model.problem,
+				title: note => libraryRow(note, p.props.now).title,
+				words: ['note', 'notes']
+			}),
 			// A picture of the open note tapped, which the viewer shows over everything.
 			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
 			// The notes whose rows wait, dimmed, on a write.

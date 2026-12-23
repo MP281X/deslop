@@ -3,8 +3,8 @@ import {Array, Cause, Effect, Function, Option, Predicate, Schema, Stream, flow,
 import {Subscription} from 'effect/ui'
 
 import {countOf} from '@deslop/components/format'
-import {DeleteFailure, UNDO_SHOWN} from '@deslop/components/undo'
-import type {DeletedRow, Deletion, Deletions} from '@deslop/components/undo'
+import {DeleteFailure, UNDO_SHOWN, offeredUndo} from '@deslop/components/undo'
+import type {DeletedRow, Deletions, UndoOptions} from '@deslop/components/undo'
 
 import {WriteError} from './protocol.ts'
 
@@ -52,23 +52,32 @@ export function undoEnding<M>(state: Deletions<DeletedRow>, expired: (attempt: n
 	)
 }
 
-// What an offered Undo says: what went, by its name or, of several, by how many, or, offered again after it failed, why.
-export function undoText<Row extends DeletedRow>(
-	items: Array.NonEmptyReadonlyArray<Deletion<Row>>,
+// The Undo a screen offers. It says what went, by its name or, of several, by how many, or, offered again after it failed, why.
+export function undoOffer<Row extends DeletedRow>(
+	state: Deletions<Row>,
 	options: {
+		readonly press: (attempt: number) => UndoOptions['undo']
 		readonly problem: Option.Option<string>
 		readonly title: (row: Row) => string
 		// What they are called, one and several, such as note and notes.
 		readonly words: readonly [one: string, several: string]
 	}
 ) {
-	return pipe(
-		options.problem,
-		Option.filter(() => Array.every(items, item => item.stage === 'unsure')),
-		Option.getOrElse(() =>
-			items.length === 1
-				? `Deleted “${options.title(Array.headNonEmpty(items).row)}”`
-				: `Deleted ${countOf(items.length, ...options.words)}`
-		)
+	return Option.map(
+		offeredUndo(state),
+		offer =>
+			({
+				attempt: offer.attempt,
+				text: pipe(
+					options.problem,
+					Option.filter(() => Array.every(offer.items, item => item.stage === 'unsure')),
+					Option.getOrElse(() =>
+						offer.items.length === 1
+							? `Deleted “${options.title(Array.headNonEmpty(offer.items).row)}”`
+							: `Deleted ${countOf(offer.items.length, ...options.words)}`
+					)
+				),
+				undo: options.press(offer.attempt)
+			}) satisfies UndoOptions
 	)
 }

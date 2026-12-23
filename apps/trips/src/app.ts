@@ -24,12 +24,11 @@ import type {Component, View} from 'effect/ui'
 import {RECONNECTING} from '@deslop/components/format'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {LOADING, READY} from '@deslop/components/panes'
-import {NO_DELETIONS, offeredUndo} from '@deslop/components/undo'
-import type {UndoOptions} from '@deslop/components/undo'
+import {NO_DELETIONS} from '@deslop/components/undo'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {undoEnding, undoText} from '@deslop/runtime/client/deletes'
+import {undoEnding, undoOffer} from '@deslop/runtime/client/deletes'
 import {failedPane, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
@@ -275,19 +274,12 @@ const Screen = definition.make({
 			// The ticket opened over the line.
 			ticket,
 			// The trains just deleted, while they can still be brought back.
-			undo: Option.map(
-				offeredUndo(model.deletions),
-				offer =>
-					({
-						attempt: offer.attempt,
-						text: undoText(offer.items, {
-							problem: Option.map(model.failure, Struct.get('text')),
-							title: titleOf,
-							words: ['ride', 'rides']
-						}),
-						undo: p.part((el, event: string) => el.on(event, Message.Undo({attempt: offer.attempt})))
-					}) satisfies UndoOptions
-			),
+			undo: undoOffer(model.deletions, {
+				press: attempt => p.part((el, event: string) => el.on(event, Message.Undo({attempt}))),
+				problem: Option.map(model.failure, Struct.get('text')),
+				title: titleOf,
+				words: ['ride', 'rides']
+			}),
 			writes: model.writes
 		}
 	},
