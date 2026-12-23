@@ -49,8 +49,8 @@ public final class NotificationDeviceDelegate: ExpoAppDelegateSubscriber, UNUser
 
   public func subscriberDidRegister() {
     NotificationDeviceDelegate.shared = self
-    // Only an app that registered for Deslop notifications takes over the delegate, before launch finishes so a cold tap is not lost.
-    if UserDefaults.standard.string(forKey: actionsKey) != nil { NotificationButtons.install() }
+    // Before launch finishes, so a cold tap is not lost, even the first after an update.
+    NotificationButtons.install()
   }
 
   // The app on screen shows no banner of its own: the notification only goes to Notification Center.
@@ -108,9 +108,7 @@ public final class NotificationDeviceDelegate: ExpoAppDelegateSubscriber, UNUser
     didRegisterForRemoteNotificationsWithDeviceToken token: Data
   ) {
     let value = token.map { String(format: "%02x", $0) }.joined()
-    if UserDefaults.standard.string(forKey: actionsKey) != nil {
-      UserDefaults.standard.set(value, forKey: tokenKey)
-    }
+    UserDefaults.standard.set(value, forKey: tokenKey)
     NotificationCenter.default.post(name: deviceToken, object: value)
   }
 
@@ -165,7 +163,6 @@ public final class NotificationDeviceModule: Module {
 
     AsyncFunction("register") { (actions: String) in
       UserDefaults.standard.set(actions, forKey: actionsKey)
-      DispatchQueue.main.async { NotificationButtons.install() }
       #if !targetEnvironment(simulator)
       UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
         if granted {

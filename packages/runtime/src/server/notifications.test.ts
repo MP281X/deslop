@@ -300,18 +300,21 @@ it.layer(database)(test => {
 			const [renewed] = yield* store.list
 			assert.deepStrictEqual(Array.map(renewed?.receipts ?? [], Struct.get('id')), [FAILING.id])
 			assert.deepStrictEqual(renewed?.session, next)
+			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
 		})
 	)
 
 	test.effect(
-		'a push that fails repeats none that Apple already took',
+		'a push that fails holds back no other and repeats none that Apple already took',
 		Effect.fnUntraced(function* () {
 			const sent = yield* Ref.make(Array.empty<string>())
 			const store = yield* devicesWith(
 				Layer.mock(Apns, {
 					enabled: true,
 					sendToDevice: Effect.fnUntraced(function* (...sending: Parameters<typeof Apns.Service.sendToDevice>) {
-						if (Array.contains(yield* Ref.getAndUpdate(sent, Array.append(Option.getOrThrow(sending[4]))), 'first')) {
+						const id = Option.getOrThrow(sending[4])
+						yield* Ref.update(sent, Array.append(id))
+						if (id === 'second') {
 							return yield* ApnsError.make({message: 'APNs did not answer.'})
 						}
 						return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
@@ -320,13 +323,13 @@ it.layer(database)(test => {
 				[]
 			)
 			yield* store.register(phone())
-			const notices = Array.map(['first', 'second'], id =>
+			const notices = Array.map(['first', 'second', 'third'], id =>
 				Notice.make(Struct.assign(FAILING, {id: NoticeId.make(id), lasting: true}))
 			)
 			for (const _ of Array.range(1, 2)) {
 				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
 			}
-			assert.deepStrictEqual(yield* Ref.get(sent), ['first', 'second', 'second'])
+			assert.deepStrictEqual(yield* Ref.get(sent), ['first', 'second', 'third', 'second'])
 			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
 		})
 	)

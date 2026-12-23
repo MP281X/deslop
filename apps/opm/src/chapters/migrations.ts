@@ -51,7 +51,7 @@ export const migrations = {
 					SELECT 1 FROM deliveries WHERE deliveries.series = chapters.series AND deliveries.number = chapters.number
 						AND deliveries.token = devices.token AND done = 0
 				)
-			) FROM devices WHERE kind = 'alert' AND bundle = 'xyz.mp281x.opm'
+			) FROM devices WHERE kind = 'alert' AND bundle = 'xyz.mp281x.opm' GROUP BY lower(token)
 		`
 		yield* sql`DROP TABLE deliveries`
 		yield* sql`DROP TABLE devices`

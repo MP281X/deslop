@@ -323,6 +323,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		// A phone whose session ended is let go: its activities' channels are deleted with no final push to it.
 		const signOut = Effect.fn('Activities.signOut')(
 			function* (starter: Starter, now: DateTime.Utc) {
+				// One that signed in again meanwhile keeps its activities.
+				if (Option.isNone(yield* devices.forget(starter.device))) return
 				yield* sql`UPDATE retirements SET props = NULL WHERE bundle = ${starter.bundle}`
 				yield* sql`
 					INSERT INTO retirements (bundle, channel, props, retiredAt)
@@ -330,7 +332,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					WHERE endedAt IS NULL AND bundle = ${starter.bundle} ON CONFLICT (channel) DO NOTHING
 				`
 				yield* sql`DELETE FROM activities WHERE bundle = ${starter.bundle}`
-				yield* devices.forget(starter.device)
 			},
 			sql.withTransaction,
 			asPushSaveError

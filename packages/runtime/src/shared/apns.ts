@@ -38,9 +38,6 @@ export const ApnsAnswer = Schema.TaggedUnion({
 	TooLarge: answerFields
 })
 
-// Apple's word that it took a push, the evidence a delivery is recorded on: a receipt written from a failure or a guess has none to pass.
-export type Delivered = typeof ApnsAnswer.cases.Accepted.Type
-
 // The cause names the kind of failure only, never a key, bearer or device token, and stays in the process that raised it.
 export class ApnsError extends Schema.TaggedError<ApnsError, {readonly brand: unique symbol}>()('ApnsError', {
 	cause: LocalCause,

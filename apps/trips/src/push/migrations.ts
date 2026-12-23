@@ -67,7 +67,7 @@ export const migrations = {
 					'at', sentAt, 'id', id, 'level', 'active', 'open', json('false'), 'print', print
 				)) FROM (
 					SELECT max(sentAt) AS sentAt, coalesce(value, '') AS print,
-						flightId || ':' || category || iif(category IN ('delay', 'connection'), ':' || value, '') AS id
+						flightId || ':' || category || iif(category IN ('delay', 'connection'), coalesce(':' || value, ''), '') AS id
 					FROM deliveries WHERE deliveries.token = latest.token GROUP BY id
 				)
 			) FROM (

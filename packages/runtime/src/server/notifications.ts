@@ -18,6 +18,7 @@ import {
 	Queue,
 	Record,
 	Redacted,
+	Result,
 	Schema,
 	Stream,
 	Struct,
@@ -31,14 +32,14 @@ import type {HttpClient} from 'effect/http'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns, layerApnsClient} from '#server/apns.ts'
-import {identifyRequestOf, route} from '#server/auth.ts'
+import {Auth, identifyRequestOf, route} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
 import {SCRATCH_PORTS} from '#server/scratch.ts'
 import {dataDirectory} from '#server/store.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
-import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds} from '#shared/auth.ts'
+import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {
@@ -271,11 +272,12 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				execute: device => sql`UPDATE notification_devices SET receipts = ${device.receipts}
 					WHERE token = ${device.token} OR starts = ${device.starts}`
 			})
-			// Only the registration that was checked: one made since stays.
-			const forget = SqlSchema.void({
+			// Only the registration that was checked, which it answers: one made since stays.
+			const forget = SqlSchema.findOneOption({
 				Request: Registered,
+				Result: Schema.Struct({token: Registered.fields.token}),
 				execute: device => sql`DELETE FROM notification_devices WHERE token = ${device.token}
-					AND session IS ${device.session}`
+					AND session IS ${device.session} RETURNING token`
 			})
 			const active = Effect.fnUntraced(function* (sessions: readonly SessionId[]) {
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions
@@ -316,10 +318,14 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 										5,
 										Option.none()
 									)
-							})
-							if (ApnsAnswer.isAnyOf(['DeadToken'])(answer)) return yield* Effect.asVoid(forget(device))
+							}).pipe(
+								Effect.asSome,
+								// The next round tries it again; the others still go out.
+								Effect.catch(() => Effect.as(Effect.logWarning('A push did not reach Apple'), Option.none()))
+							)
+							if (Option.exists(answer, ApnsAnswer.isAnyOf(['DeadToken']))) return yield* Effect.asVoid(forget(device))
 							// A refused or oversized push would only be refused again: it counts as sent, so it is not repeated every round. Each is recorded before the next goes out, so one that fails repeats none before it.
-							if (ApnsAnswer.isAnyOf(['Accepted', 'Refused', 'TooLarge'])(answer)) {
+							if (Option.exists(answer, ApnsAnswer.isAnyOf(['Accepted', 'Refused', 'TooLarge']))) {
 								MutableRef.update(receipts, Record.set(step.receipt.id, step.receipt))
 								yield* record
 							}
@@ -386,7 +392,12 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 			Effect.gen(function* () {
 				if (!enabled) return HttpServerResponse.empty({status: 403})
 				const request = yield* HttpServerRequest.HttpServerRequest
-				const secret = identifyRequestOf(request.headers, 'verify').session
+				const account = yield* Effect.result((yield* Auth).recheck(request.headers))
+				if (Result.isFailure(account)) return HttpServerResponse.empty(failureOptions(account.failure))
+				// A tailnet phone may still send a session that ended: it is let in without one, so none is kept.
+				const secret = account.success.signOut
+					? identifyRequestOf(request.headers, 'verify').session
+					: Option.none<Redacted.Redacted>()
 				const session = Option.isNone(secret)
 					? Option.none<SessionId>()
 					: Option.some(

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Deferred, Effect, Option, Queue, Ref, Stream, String} from 'effect'
+import {Array, Deferred, Effect, Option, Queue, Ref, Stream, String} from 'effect'
 
 import {RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
@@ -41,7 +41,7 @@ const standIn = Effect.fnUntraced(function* () {
 })
 
 it.effect(
-	'ignores invalid and repeated tokens, and gives up on a token after four drops',
+	'ignores invalid and repeated tokens, and tries a dropped one again until it is taken or replaced',
 	Effect.fnUntraced(function* () {
 		const phone = yield* standIn()
 		yield* Effect.forkChild(phone.watch(token => (token === A ? Effect.fail(dropped) : Effect.void)))
@@ -51,7 +51,9 @@ it.effect(
 		yield* phone.send(A)
 		assert.strictEqual(yield* Queue.take(phone.asked), A)
 		yield* TestClock.adjust('1 minute')
-		assert.deepStrictEqual(yield* Queue.clear(phone.asked), [A, A, A])
+		assert.isTrue(Array.every(yield* Queue.takeAll(phone.asked), token => token === A))
+		yield* TestClock.adjust('1 hour')
+		assert.isTrue(Array.every(yield* Queue.takeAll(phone.asked), token => token === A))
 		assert.isEmpty(yield* Queue.clear(phone.acknowledged))
 		yield* phone.send(B)
 		assert.strictEqual(yield* Queue.take(phone.acknowledged), B)

@@ -27,6 +27,7 @@ import {NotificationDevices, Registered} from '@deslop/runtime/server/notificati
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {ApnsAnswer, ApnsError, ApnsToken} from '@deslop/runtime/shared/apns'
+import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {Rounds} from './server.ts'
 
@@ -463,6 +464,10 @@ it.layer(
 				Effect.gen(function* () {
 					const activities = yield* Activities
 					yield* registered
+					assert.strictEqual((yield* activities.list).length, 1)
+					// It signed in again since Gateway was asked about the old session.
+					const before = Registered.make(Struct.assign(STARTER, {session: Option.some(SessionId.make('ended'))}))
+					yield* activities.signOut({bundle: 'xyz.mp281x.trips', device: before}, yield* DateTime.now)
 					assert.strictEqual((yield* activities.list).length, 1)
 					yield* activities.signOut({bundle: 'xyz.mp281x.trips', device: STARTER}, yield* DateTime.now)
 					assert.deepStrictEqual([yield* activities.list, yield* (yield* NotificationDevices).list], [[], []])

@@ -16,7 +16,7 @@ const NEWS = Duration.days(3)
 export function chapterNotice(chapter: Chapter) {
 	const name = pipe(
 		String.trim(chapter.title),
-		Option.liftPredicate(title => String.isNonEmpty(title) && title.length <= 1000),
+		Option.liftPredicate(title => String.isNonEmpty(title) && title.length <= 500),
 		Option.getOrElse(Function.constant('New English chapter'))
 	)
 	return Notice.make({

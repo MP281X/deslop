@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, Option, Redacted, Ref, String} from 'effect'
+import {Array, Effect, Layer, Option, Redacted, Ref, String, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -30,7 +30,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const forgotten = yield* Ref.make(Array.empty<Registered>())
 		const services = yield* Layer.build(
-			Layer.mock(NotificationDevices, {forget: removed => Ref.update(forgotten, Array.append(removed))})
+			Layer.mock(NotificationDevices, {
+				forget: removed =>
+					pipe(forgotten, Ref.update(Array.append(removed)), Effect.as(Option.some({token: removed.token})))
+			})
 		)
 		const starts = yield* Effect.provideContext(startAnswers, services)
 		const refused = target('a')
