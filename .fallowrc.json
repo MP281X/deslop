@@ -96,7 +96,6 @@
 		"ignore": [
 			// The generators copy their templates, so a new app or package starts as their copy.
 			"tools/create/*/template/**",
-			"apps/*/src/*/migrations.ts",
 			"apps/*/src/*/{iphone,web}.ts",
 			// Each font family repeats the package's Latin unicode ranges, which CSS cannot share.
 			"packages/components/src/web/fonts.css"

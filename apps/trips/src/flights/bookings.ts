@@ -39,35 +39,18 @@ function withTravellers(flight: SavedFlight, travellers: readonly SavedTraveller
 }
 
 // What names one service: a flight number from one airport on one local date there, as the airline prints it, so BA15's two legs a day and BA801 on two evenings stay apart.
-export type Service = {
-	readonly airlineCode: string
-	readonly departs: DateTime.Utc
-	readonly number: string
-	readonly origin: string
-	readonly timeZone: string
-}
-
-// One key per service, read alike when a ticket is saved and when old rows are joined.
-export function serviceOf(service: Service) {
-	return `${service.airlineCode} ${service.number} ${service.origin} ${DateTime.formatIsoDateUtc(localDate(service.departs, service.timeZone))}`
-}
-
 function serviceOfFlight(flight: SavedFlight) {
 	if (flight.mode === 'bus') {
 		const stops = Array.map([flight.from, flight.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
 		return `FlixBus ${DateTime.toEpochMillis(flight.departs)} ${Array.join(stops, ' → ')}`
 	}
-	return `${flight.mode} ${serviceOf({
-		airlineCode: flight.airlineCode,
-		departs: flight.departs,
-		// A flight saved before numbers were read without leading zeros still meets its other document.
-		number: tripNumberOf(flight.number),
-		origin:
-			flight.mode === 'train'
-				? String.toUpperCase(flight.from.name)
-				: Option.getOrElse(flight.from.code, () => flight.from.name),
-		timeZone: flight.from.timeZone
-	})}`
+	// A flight saved before numbers were read without leading zeros still meets its other document.
+	const number = tripNumberOf(flight.number)
+	const origin =
+		flight.mode === 'train'
+			? String.toUpperCase(flight.from.name)
+			: Option.getOrElse(flight.from.code, () => flight.from.name)
+	return `${flight.mode} ${flight.airlineCode} ${number} ${origin} ${DateTime.formatIsoDateUtc(localDate(flight.departs, flight.from.timeZone))}`
 }
 
 // A flight and the travellers a segment would take off it.

@@ -30,9 +30,6 @@ import {layerDataStore} from './store.ts'
 
 import {Device} from '#shared/apns.ts'
 
-// What no release reads any more, kept only so that Gateway's release before one person can be put back.
-const UNREAD = ['ai_calls.keyId', 'ai_keys.addedAt', 'revoked_keys.addedAt', 'session_requests']
-
 type Model = Schema.Top & {readonly table: string}
 
 // A service's migrations need only the app's SqlClient.
@@ -134,15 +131,13 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		execute: () => sql`
 			SELECT name FROM pragma_table_list
 			WHERE schema = 'main' AND type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%_migrations'
-				AND name NOT IN ${sql.in(UNREAD)}
 			ORDER BY name
 		`
 	})()
 	const tableColumns = SqlSchema.findAll({
 		Request: Schema.String,
 		Result: Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String}),
-		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table})
-			WHERE ${table} || '.' || name NOT IN ${sql.in(UNREAD)} ORDER BY name`
+		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
 	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
 	const models =
