@@ -122,7 +122,7 @@ function page(n) {
 
 function seedOpm(db, now) {
 	const insert = db.prepare(
-		'INSERT INTO chapters (series, number, title, pages, notified, revisedAt, source, postedAt) VALUES (?, ?, ?, ?, 1, NULL, ?, ?)'
+		'INSERT INTO chapters (series, number, title, pages, revisedAt, source, postedAt) VALUES (?, ?, ?, ?, NULL, ?, ?)'
 	)
 	for (let number = 1; number <= 30; number++) {
 		insert.run(
