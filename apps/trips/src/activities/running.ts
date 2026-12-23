@@ -7,7 +7,7 @@ import {ACTIVITY_NAME, Activity, ActivityPropsJson, RunningActivity} from './con
 import type {ActivityProps, ChannelId} from './contract.ts'
 
 import type {FlightId} from '#flights/contract.ts'
-import type {PhoneId, PushBundle} from '#push/contract.ts'
+import type {PushBundle} from '#push/contract.ts'
 import {asPushReadError} from '#push/server.ts'
 import {schemeOf} from '#push/shared.ts'
 
@@ -22,26 +22,22 @@ export function dayUrl(bundle: string, id: FlightId) {
 	return `${schemeOf(bundle)}://day/${id}?ticket=open`
 }
 
-// What the server keeps running and updating on one phone's app, for the phone to start again what iOS dropped and end what it no longer updates.
+// What the server keeps running and updating on the phone, for the phone to start again what iOS dropped and end what it no longer updates.
 export const runningOn = Effect.fn('Activities.runningOn')(function* (
 	sql: SqlClient.SqlClient,
-	phone: {bundle: PushBundle; phone: PhoneId}
+	app: {bundle: PushBundle}
 ) {
 	return Array.map(
 		yield* asPushReadError(
 			SqlSchema.findAll({
-				Request: Schema.Struct({bundle: Schema.String, phone: Schema.String}),
+				Request: Schema.Struct({bundle: Schema.String}),
 				Result: Activity,
 				execute: row => sql`
 				SELECT * FROM ${sql(Activity.table)}
-				WHERE bundle = ${row.bundle} AND phone = ${row.phone} AND endedAt IS NULL
-					AND EXISTS (
-						SELECT 1 FROM devices WHERE devices.bundle = activities.bundle AND devices.phone = activities.phone
-							AND kind = 'start' AND registeredAt IS NOT NULL
-					)
+				WHERE bundle = ${row.bundle} AND endedAt IS NULL
 				ORDER BY startedAt DESC LIMIT 1
 			`
-			})(phone)
+			})(app)
 		),
 		activity =>
 			RunningActivity.make({

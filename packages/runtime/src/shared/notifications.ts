@@ -1,27 +1,17 @@
 import {Schema} from 'effect'
 
 import {ApnsToken} from '#shared/apns.ts'
-import {SessionId, UserId} from '#shared/auth.ts'
 
 export const NOTIFICATIONS_PATH = '/api/notifications'
-export const RECIPIENTS_PATH = '/api/notifications/recipients'
 export const NOTIFICATION_ACTIONS_PATH = '/api/notifications/actions'
 
 export class NotificationToken extends Schema.Class<NotificationToken, {readonly brand: unique symbol}>(
 	'runtime/NotificationToken'
-)({token: Schema.RedactedFromValue(ApnsToken.check(Schema.isLowercased()))}) {}
-
-// Only the hash of a browser session travels to Gateway. No token, cookie or notification content.
-export class Recipient extends Schema.Class<Recipient, {readonly brand: unique symbol}>('runtime/Recipient')({
-	owner: UserId,
-	session: Schema.OptionFromNullOr(SessionId)
+)({
+	// The bundle whose Live Activities the token starts; none for one that takes alerts.
+	starts: Schema.OptionFromOptionalKey(Schema.NonEmptyString),
+	token: Schema.RedactedFromValue(ApnsToken.check(Schema.isLowercased()))
 }) {}
-
-export type Recipients = typeof Recipients.Type
-export const Recipients = Schema.Array(Recipient)
-export type RecipientRoles = typeof RecipientRoles.Type
-// Whether each device is still its owner's: `admin` is, in the word releases from before one person also read. Such a release may still answer `member`, which opens nothing here.
-export const RecipientRoles = Schema.Array(Schema.Literals(['admin', 'denied', 'member']))
 
 // How a notice may interrupt: passive never sounds or lights the screen, time-sensitive breaks through Focus.
 export type NoticeLevel = typeof NoticeLevel.Type

@@ -38,7 +38,6 @@ import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
-import {registerChapters} from '#push/screen.ts'
 import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from '#reader/screen.ts'
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
@@ -162,7 +161,6 @@ export function chapterSubscriptions(model: Model) {
 		...Array.map(undrawnPages(model), page =>
 			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
 		),
-		Subscription.make('push-registration', registerChapters),
 		Predicate.isNotUndefined(target) &&
 			// A manifest still on its way is not an unknown chapter.
 			!AsyncResult.isInitial(model.manifest) &&

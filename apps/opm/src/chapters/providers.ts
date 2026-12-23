@@ -109,10 +109,14 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 			if (Array.some(pages, page => HashSet.has(gone, page))) return yield* MissingPagesError.make({url: link})
 			return Chapter.make({
 				// MangaBerri gives a date without a time: the next day stays eligible, so rounding down to midnight cannot swallow an alert.
-				notified: pipe(
-					post.postedAt,
-					DateTime.distance(now),
-					Duration.isGreaterThan(post.series === 'manga' && !CUBARI.test(link) ? Duration.days(2) : Duration.days(1))
+				announcedAt: Option.liftPredicate(now, at =>
+					pipe(
+						post.postedAt,
+						DateTime.distance(at),
+						Duration.isLessThanOrEqualTo(
+							post.series === 'manga' && !CUBARI.test(link) ? Duration.days(2) : Duration.days(1)
+						)
+					)
 				),
 				number: post.number,
 				pages,

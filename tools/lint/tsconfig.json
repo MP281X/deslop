@@ -91,7 +91,6 @@
 					"effect",
 					"expo",
 					"expo-file-system",
-					"expo-notifications",
 					"expo-secure-store",
 					"expo-web-browser",
 					"react-native",

@@ -1,11 +1,13 @@
-import {ByteSize, Layer, Schema} from 'effect'
+import {ByteSize, Effect, Layer, Schema} from 'effect'
 
 import {McpServer} from 'effect/ai'
+import {Digest} from 'effect/crypto'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerHttp, layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {NotificationDevices, registrationRoutes} from '@deslop/runtime/server/notifications'
 
 import {RpcContracts} from '#contracts'
 
@@ -18,11 +20,25 @@ import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
 import {itineraryResource} from '#flights/mcp-app.ts'
 import {itineraryToolHandlers, itineraryTools} from '#flights/mcp.ts'
 import {Flights, Places} from '#flights/server.ts'
-import {pushHandlers} from '#push/handlers.ts'
-import {Push} from '#push/server.ts'
 import {Rounds} from '#rounds/server.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
 import {Tracking, Trains} from '#tracking/server.ts'
+
+// A round follows each registration, so a phone that registers inside a flight's window gets its Live Activity and the alerts it is owed at once; activities start only this way.
+const layerRegistration = Layer.provide(
+	layerHttp(
+		Effect.gen(function* () {
+			const activities = yield* Activities
+			const rounds = yield* Rounds
+			return yield* registrationRoutes({
+				app: 'trips',
+				registered: device => Effect.andThen(activities.clearStartHold(device), rounds.registered),
+				told: Effect.succeed([])
+			})
+		})
+	),
+	Digest.layerWebCrypto
+)
 
 runApp({
 	icon,
@@ -36,11 +52,11 @@ runApp({
 					'activities.running',
 					Activities.useSync(activities => activities.running)
 				),
-				flightsHandlers,
-				pushHandlers
+				flightsHandlers
 			)
 		}),
 		flightsHttp,
+		layerRegistration,
 		layerMcp({
 			instructions:
 				'show_itinerary shows the coming trains and what changed on them; it never names travellers, booking codes, tickets or documents.',
@@ -52,7 +68,7 @@ runApp({
 	).pipe(
 		Layer.provide(
 			Layer.mergeAll(
-				Layer.provideMerge(Rounds.layer, Layer.provideMerge(Activities.layer, Push.layer)),
+				Layer.provideMerge(Rounds.layer, Layer.provideMerge(Activities.layer, NotificationDevices.layer)),
 				Layer.provide(Tracking.layer, FlightAware.layer),
 				Trains.layer
 			)

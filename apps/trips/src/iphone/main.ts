@@ -1,4 +1,4 @@
-import {Array, Effect, Filter, Layer, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Queue, Schema, Stream, String, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -21,7 +21,7 @@ import type {BookingDocument, DocumentId, TicketPage} from '#flights/contract.ts
 import {NativeShares, settledShares} from '#flights/screen.ts'
 import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
-import {PushPhone} from '#push/screen.ts'
+import {PushBundle} from '#push/contract.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {TicketCode} from '#tickets/shared.ts'
@@ -62,10 +62,6 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-class ActivityToken extends Schema.Class<ActivityToken, {readonly brand: unique symbol}>('trips/ActivityToken')({
-	value: Schema.String
-}) {}
-
 const activation = Stream.callback<void>(queue =>
 	listen(() =>
 		AppState.addEventListener('change', state => {
@@ -74,15 +70,14 @@ const activation = Stream.callback<void>(queue =>
 	)
 )
 
-const starts = Stream.filterMap(
-	Stream.callback<unknown>(queue =>
-		listen(() =>
-			trips.addListener('activityToken', reply => {
-				Queue.offerUnsafe(queue, reply)
-			})
-		)
-	),
-	Filter.fromPredicateOption(Schema.decodeUnknownOption(ActivityToken))
+// An app other than the two the server starts Live Activities on registers nothing.
+const bundle = Schema.decodeUnknownOption(PushBundle)(trips.bundle)
+const starts = Stream.callback<{value: unknown}>(queue =>
+	listen(() =>
+		trips.addListener('activityToken', reply => {
+			Queue.offerUnsafe(queue, reply)
+		})
+	)
 )
 
 const layerShell = layerIPhoneShell({
@@ -96,6 +91,7 @@ const layerShell = layerIPhoneShell({
 	},
 	linkScheme: scheme,
 	name: 'trips',
+	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),
 	replace: route => Option.isSome(targetOf(route)),
 	route: TripsRoute,
 	// The Keychain files the session in the build's first access group, which the share extension shares in a release build.
@@ -123,16 +119,11 @@ const layerActions = Layer.succeed(Handset, {
 		const uri = yield* tickets.open(id, read)
 		return {pages: [], uri}
 	}),
-	push: Option.some({
-		device: Effect.flatMap(
-			nativeCall(() => trips.device(), 'iOS did not name this iPhone.'),
-			decodeReply(PushPhone, 'iOS did not name this iPhone.')
-		),
-		starts
-	}),
-	restoreActivities: Option.some((running: typeof RunningActivities.Encoded) =>
-		nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
-	),
+	restoreActivities: Option.map(bundle, app => ({
+		bundle: app,
+		show: (running: typeof RunningActivities.Encoded) =>
+			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
+	})),
 	savedDocuments: tickets.saved,
 	// The share sheet queues each booking in the app group; the app reads the queue and sends again what failed.
 	shares: Option.some({

@@ -26,9 +26,8 @@ import type {Migrator, SqlError} from 'effect/sql'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads every app's tables, which no service answer shows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {Registered} from './notifications.ts'
 import {layerDataStore} from './store.ts'
-
-import {Device} from '#shared/apns.ts'
 
 type Model = Schema.Top & {readonly table: string}
 
@@ -139,12 +138,8 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		Result: Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String}),
 		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
-	// The runtime's shared Device model describes the table of every app whose push migration creates one, unless the app models it itself.
-	const models =
-		Array.some(tables, table => table.name === Device.table) &&
-		!Array.some(owned, model => model.table === Device.table)
-			? [...owned, Device]
-			: owned
+	// The runtime's ledger of phones is in every app whose own phones moved to it.
+	const models = Array.some(tables, table => table.name === Registered.table) ? [...owned, Registered] : owned
 	assert.deepStrictEqual(
 		Array.map(tables, Struct.get('name')),
 		pipe(models, Array.map(Struct.get('table')), Array.sort(Order.String)),

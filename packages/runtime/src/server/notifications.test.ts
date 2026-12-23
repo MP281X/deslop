@@ -2,6 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	Context,
 	DateTime,
 	Deferred,
 	Duration,
@@ -17,6 +18,7 @@ import {
 	Struct
 } from 'effect'
 
+import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {Apns} from './apns.ts'
@@ -29,15 +31,14 @@ import {
 	Step,
 	collapseOf,
 	noticePayload,
-	notificationStore
+	NotificationDevices
 } from './notifications.ts'
+import {Origins} from './origins.ts'
 import {layerMemoryStore} from './store.ts'
 
-import {ApnsToken, apnsAnswer} from '#shared/apns.ts'
-import {SessionId, UserId} from '#shared/auth.ts'
+import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
+import {ACTIVE_SESSIONS_PATH, SessionId} from '#shared/auth.ts'
 
-const owner = UserId.make('github:1')
-const other = UserId.make('github:2')
 const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
 const session = Option.some(SessionId.make('original'))
 const NOW = DateTime.makeUnsafe('2026-12-18T12:00:00Z')
@@ -61,8 +62,48 @@ const RECOVERED = Notice.make(
 )
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
+// The phones of one app: what Apple answers each push, and the sessions Gateway says still stand.
+const devicesWith = Effect.fnUntraced(function* (apns: Layer.Layer<Apns>, live: readonly SessionId[]) {
+	return Context.get(
+		yield* Layer.build(
+			Layer.provide(Layer.effect(NotificationDevices, NotificationDevices.make), [
+				apns,
+				Layer.succeed(
+					Origins,
+					Origins.of({
+						app: new URL('https://scope.example.test'),
+						domain: Option.some({
+							gateway: new URL('https://example.test'),
+							traces: new URL('https://traces.example.test')
+						})
+					})
+				),
+				Layer.succeed(
+					HttpClient.HttpClient,
+					HttpClient.make(request => {
+						assert.strictEqual(new URL(request.url).pathname, ACTIVE_SESSIONS_PATH)
+						return Effect.succeed(
+							HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe(live)))
+						)
+					})
+				)
+			])
+		),
+		NotificationDevices
+	)
+})
+
 function phone(receipts: readonly Receipt[] = []) {
-	return Registered.make({owner, receipts, session, token})
+	return Registered.make({receipts, session, starts: Option.none(), token})
+}
+
+function phoneOf(name: string, held: Registered['session']) {
+	return Registered.make({
+		receipts: [],
+		session: held,
+		starts: Option.none(),
+		token: Redacted.make(ApnsToken.make(String.repeat(name, 64)))
+	})
 }
 
 function stepsOf(device: Registered, notices: readonly Notice[], at = NOW) {
@@ -139,8 +180,8 @@ it('withdraws an incident that ended without a recovery, and holds a reopening u
 	])
 	const spend = Notice.make(Struct.assign(FAILING, {reopen: Option.some(Duration.hours(3))}))
 	assert.deepStrictEqual(stepsOf(closed, [spend], DateTime.add(NOW, {hours: 2})), [])
-	// A receipt older than a day is forgotten.
-	assert.deepStrictEqual(Registered.plan(closed, [], DateTime.add(NOW, {days: 2}), OPTIONS).kept, [])
+	// A receipt older than a week is forgotten.
+	assert.deepStrictEqual(Registered.plan(closed, [], DateTime.add(NOW, {days: 8}), OPTIONS).kept, [])
 })
 
 it('sends a muted incident nothing, neither an update nor a withdrawal', () => {
@@ -149,12 +190,15 @@ it('sends a muted incident nothing, neither an update nor a withdrawal', () => {
 })
 
 it('replaces a lasting digest whenever it changes and never withdraws it', () => {
-	const digest = Notice.make(Struct.assign(FAILING, {actions: Option.none(), lasting: true, revision: '4'}))
+	const digest = Notice.make(
+		Struct.assign(FAILING, {actions: Option.none(), lasting: true, revision: Option.some('4')})
+	)
 	const [sent] = Registered.plan(phone(), [digest], NOW, OPTIONS).steps
 	assert.deepStrictEqual([sent?._tag, sent?.receipt.open], ['Send', false])
 	const shown = phone(Option.fromUndefinedOr(sent).pipe(Option.map(Struct.get('receipt')), Option.toArray))
 	assert.deepStrictEqual(stepsOf(shown, [digest]), [])
-	assert.deepStrictEqual(stepsOf(shown, [Notice.make(Struct.assign(digest, {revision: '5'}))]), [
+	assert.deepStrictEqual(stepsOf(shown, [digest], DateTime.addDuration(NOW, '29 days')), [])
+	assert.deepStrictEqual(stepsOf(shown, [Notice.make(Struct.assign(digest, {revision: Option.some('5')}))]), [
 		{id: FAILING.id, open: false, tag: 'Send'}
 	])
 	assert.deepStrictEqual(stepsOf(shown, []), [])
@@ -189,20 +233,22 @@ it.layer(database)(test => {
 		Effect.fnUntraced(function* () {
 			const sent = yield* Ref.make<readonly {collapse: Option.Option<string>; kind: string; priority: number}[]>([])
 			const status = yield* Ref.make(503)
-			const apns = Layer.mock(Apns, {
-				enabled: true,
-				sendToDevice: Effect.fnUntraced(function* (
-					...[target, kind, , priority, collapse]: Parameters<typeof Apns.Service.sendToDevice>
-				) {
-					assert.strictEqual(target.bundle, 'xyz.mp281x.scope')
-					yield* Ref.update(sent, Array.append({collapse, kind, priority}))
-					return apnsAnswer({channel: Option.none(), reason: Option.none(), status: yield* Ref.get(status)})
-				})
-			})
-			const store = yield* Effect.provideContext(notificationStore(), yield* Layer.build(apns))
-			yield* store.register({owner, session, token})
+			const store = yield* devicesWith(
+				Layer.mock(Apns, {
+					enabled: true,
+					sendToDevice: Effect.fnUntraced(function* (
+						...[target, kind, , priority, collapse]: Parameters<typeof Apns.Service.sendToDevice>
+					) {
+						assert.strictEqual(target.bundle, 'xyz.mp281x.scope')
+						yield* Ref.update(sent, Array.append({collapse, kind, priority}))
+						return apnsAnswer({channel: Option.none(), reason: Option.none(), status: yield* Ref.get(status)})
+					})
+				}),
+				[]
+			)
+			yield* store.register(phone())
 			const round = Effect.fnUntraced(function* (notices: readonly Notice[]) {
-				for (const device of yield* store.targets()) yield* store.deliver(device, notices, {allowed: true}, SETTINGS)
+				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
 			})
 			yield* round([FAILING])
 			yield* Ref.set(status, 200)
@@ -214,7 +260,7 @@ it.layer(database)(test => {
 				{collapse: Option.some(FAILING.id), kind: 'alert', priority: 10},
 				{collapse: Option.none(), kind: 'background', priority: 5}
 			])
-			const [device] = yield* store.targets()
+			const [device] = yield* store.list
 			assert.deepStrictEqual(
 				Array.map(device?.receipts ?? [], receipt => [receipt.id, receipt.open]),
 				[[FAILING.id, false]]
@@ -222,7 +268,7 @@ it.layer(database)(test => {
 			yield* Ref.set(status, 410)
 			yield* TestClock.adjust('30 minutes')
 			yield* round([FAILING])
-			assert.deepStrictEqual(yield* store.targets(), [])
+			assert.deepStrictEqual(yield* store.list, [])
 		})
 	)
 
@@ -231,7 +277,7 @@ it.layer(database)(test => {
 		Effect.fnUntraced(function* () {
 			const sending = yield* Deferred.make<void>()
 			const answered = yield* Deferred.make<void>()
-			const context = yield* Layer.build(
+			const store = yield* devicesWith(
 				Layer.mock(Apns, {
 					enabled: true,
 					sendToDevice: Effect.fnUntraced(function* () {
@@ -239,42 +285,91 @@ it.layer(database)(test => {
 						yield* Deferred.await(answered)
 						return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
 					})
-				})
+				}),
+				[]
 			)
-			const store = yield* Effect.provideContext(notificationStore(), context)
-			yield* store.register({owner, session, token})
-			const [previous] = yield* store.targets()
+			yield* store.register(phone())
+			const [previous] = yield* store.list
 			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
-			const delivery = yield* Effect.forkScoped(store.deliver(previous, [FAILING], {allowed: true}, SETTINGS))
+			const delivery = yield* Effect.forkScoped(store.deliver(previous, [FAILING], SETTINGS))
 			yield* Deferred.await(sending)
 			const next = Option.some(SessionId.make('next'))
-			yield* store.register({owner, session: next, token})
+			yield* store.register(Registered.make(Struct.assign(phone(), {session: next})))
 			yield* Deferred.succeed(answered, undefined)
 			yield* Fiber.join(delivery)
 			// The same person's phone renewed its session while Apple answered: the receipt stays with it.
-			const [renewed] = yield* store.targets()
+			const [renewed] = yield* store.list
 			assert.deepStrictEqual(Array.map(renewed?.receipts ?? [], Struct.get('id')), [FAILING.id])
 			assert.deepStrictEqual(renewed?.session, next)
+			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
 		})
 	)
 
 	test.effect(
-		'a revoked session cannot delete a new registration or alert a different person',
+		'a push that fails holds back no other and repeats none that Apple already took',
 		Effect.fnUntraced(function* () {
-			const store = yield* Effect.provideContext(
-				notificationStore(),
-				yield* Layer.build(Layer.mock(Apns, {enabled: true}))
+			const sent = yield* Ref.make(Array.empty<string>())
+			const store = yield* devicesWith(
+				Layer.mock(Apns, {
+					enabled: true,
+					sendToDevice: Effect.fnUntraced(function* (...sending: Parameters<typeof Apns.Service.sendToDevice>) {
+						const id = Option.getOrThrow(sending[4])
+						yield* Ref.update(sent, Array.append(id))
+						if (id === 'second') {
+							return yield* ApnsError.make({message: 'APNs did not answer.'})
+						}
+						return apnsAnswer({channel: Option.none(), reason: Option.none(), status: 200})
+					})
+				}),
+				[]
 			)
-			yield* store.register({owner, session, token})
-			const [previous] = yield* store.targets()
-			if (Predicate.isUndefined(previous)) return assert.fail('Expected a phone')
-			yield* store.register({owner: other, session: Option.none(), token})
-			yield* store.deliver(previous, [FAILING], {allowed: false}, SETTINGS)
-			const [current] = yield* store.targets()
-			if (Predicate.isUndefined(current)) return assert.fail('Expected a new registration')
-			assert.strictEqual(current.owner, other)
-			yield* store.deliver(current, [], {allowed: false}, SETTINGS)
-			assert.deepStrictEqual(yield* store.targets(), [])
+			yield* store.register(phone())
+			const notices = Array.map(['first', 'second', 'third'], id =>
+				Notice.make(Struct.assign(FAILING, {id: NoticeId.make(id), lasting: true}))
+			)
+			for (const _ of Array.range(1, 2)) {
+				for (const device of yield* store.list) yield* store.deliver(device, notices, SETTINGS)
+			}
+			assert.deepStrictEqual(yield* Ref.get(sent), ['first', 'second', 'third', 'second'])
+			yield* Effect.forEach(yield* store.list, store.forget, {concurrency: 1, discard: true})
+		})
+	)
+
+	test.effect(
+		'forgets a phone whose session ended, never one on the tailnet or one that signed in again meanwhile',
+		Effect.fnUntraced(function* () {
+			const standing = SessionId.make('standing')
+			const store = yield* devicesWith(Layer.mock(Apns, {enabled: true}), [standing])
+			const tailnet = phoneOf('b', Option.none())
+			const current = phoneOf('c', Option.some(standing))
+			yield* Effect.forEach([phone(), tailnet, current], store.register, {concurrency: 1, discard: true})
+			const asked = yield* store.signedIn([phone(), tailnet, current])
+			assert.deepStrictEqual([asked.gone, asked.kept], [[phone()], [tailnet, current]])
+			const renewed = Registered.make(Struct.assign(phone(), {session: Option.some(standing)}))
+			assert.isTrue(Option.isSome(yield* store.renew(renewed)))
+			yield* store.forget(phone())
+			assert.deepInclude(yield* store.list, renewed)
+			yield* store.forget(renewed)
+			assert.isTrue(Option.isNone(yield* store.renew(renewed)))
+			assert.deepStrictEqual(yield* store.list, [tailnet, current])
+			yield* Effect.forEach([tailnet, current], store.forget, {concurrency: 1, discard: true})
+		})
+	)
+
+	test.effect(
+		'an app has one push-to-start token, and its next one keeps what the phone was told, even while Apple answers',
+		Effect.fnUntraced(function* () {
+			const store = yield* devicesWith(Layer.mock(Apns, {enabled: true}), [])
+			function starter(name: string, receipts: readonly Receipt[] = []) {
+				return Registered.make(Struct.assign(phoneOf(name, Option.none()), {receipts, starts: Option.some('app')}))
+			}
+			const alerts = phoneOf('d', Option.none())
+			yield* Effect.forEach([alerts, starter('a')], store.register, {concurrency: 1, discard: true})
+			yield* store.register(starter('b'))
+			// Apple took a push while the token turned from a to b.
+			yield* store.save(starter('a', [sentReceipt(FAILING)]))
+			yield* store.register(starter('c'))
+			assert.deepStrictEqual(yield* store.list, [starter('c', [sentReceipt(FAILING)]), alerts])
 		})
 	)
 })

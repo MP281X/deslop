@@ -159,7 +159,8 @@ export function missingRanges(chapters: readonly Schema.Struct.Type<typeof Chapt
 export function roundChapters(
 	current: readonly ChapterState[],
 	fromReaders: readonly Chapter[],
-	indexes: readonly {chapters: readonly Chapter[]; kind: Series}[]
+	indexes: readonly {chapters: readonly Chapter[]; kind: Series}[],
+	now: DateTime.Utc
 ) {
 	const known = HashSet.fromIterable(Array.map(current, keyOf))
 	const [fresh, revisions] = Array.partition(
@@ -181,7 +182,10 @@ export function roundChapters(
 				unknown,
 				Array.filter(chapter => chapter.number > low),
 				Array.map(chapter =>
-					Chapter.make({...Struct.pick(chapter, Struct.keys(Chapter.fields)), notified: chapter.number <= high})
+					Chapter.make({
+						...Struct.pick(chapter, Struct.keys(Chapter.fields)),
+						announcedAt: chapter.number > high ? Option.some(now) : Option.none()
+					})
 				)
 			)
 		}),
@@ -317,7 +321,7 @@ export function chaptersFromIndex(index: CubariSeries, kind: Series) {
 				Option.map(found =>
 					Chapter.make({
 						...found,
-						notified: true,
+						announcedAt: Option.none(),
 						postedAt:
 							kind === 'webcomic'
 								? Option.none()

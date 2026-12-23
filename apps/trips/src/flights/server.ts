@@ -178,11 +178,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			Array.sort(byDeparture)
 		)
 
-		const listIds = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct({id: FlightId}),
-			execute: () => sql`SELECT id FROM ${sql(SavedFlight.table)}`
-		})()
 		const listHidden = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: SavedFlight,
@@ -361,8 +356,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					asFlightsError
 				)
 			),
-			// Every flight kept, with the deleted ones an Undo can still bring back, whose traces stay as long.
-			kept: Effect.map(asFlightsError(listIds), Array.map(Struct.get('id'))),
 			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
 			// Hides the flight everywhere at once; the sweep deletes it unless it is brought back first.
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {

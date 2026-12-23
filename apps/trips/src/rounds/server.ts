@@ -16,34 +16,23 @@ import {
 	pipe
 } from 'effect'
 
-import {SqlClient} from 'effect/sql'
-
 import {Apns} from '@deslop/runtime/server/apns'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {activeWindow, expiredActivities, resumed, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
-import type {RoundState} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
 import {latestBoard, retryBoard} from '#flights/board.ts'
 import {Flights} from '#flights/server.ts'
 import {alertsOf} from '#push/policy.ts'
-import {Push, asPushSaveError} from '#push/server.ts'
+import {asPushSaveError} from '#push/server.ts'
 
 // Each round shows the day's Live Activities and sends the alerts that came due; one follows every registration and every change of the flights, and one each half minute.
 export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/server/Rounds', {
 	make: Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
 		const flights = yield* Flights
-		const push = yield* Push
 		const activities = yield* Activities
 		const apns = yield* Apns
-
-		const roundState = Effect.gen(function* () {
-			const currentActivities = yield* activities.list
-			const devices = yield* push.devices
-			return {activities: currentActivities, devices} satisfies RoundState
-		})
 
 		const ticking = yield* Semaphore.make(1)
 		const tick = Effect.ignore(
@@ -57,8 +46,8 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 
 						const now = yield* DateTime.now
 						const journeys = flightIndex(latest.flights).journeys
-						const saved = yield* roundState
-						const state = {...saved, activities: resumed(saved.activities, journeys, yield* flights.returned)}
+						const starters = yield* activities.signedIn
+						const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
 
 						const alerts = Record.fromIterableWith(latest.flights, flight =>
 							Tuple.make(flight.id, alertsOf(flight, now, latest))
@@ -70,7 +59,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 								const window = Option.getOrUndefined(activeWindow(journey, now))
 								return (
 									Predicate.isNotUndefined(window) &&
-									Array.isReadonlyArrayNonEmpty(showPlan(state.devices, state.activities, journey, window))
+									Array.isReadonlyArrayNonEmpty(showPlan(state.starters, state.activities, journey, window))
 								)
 							}),
 							Option.toArray
@@ -89,18 +78,12 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 								}),
 							{concurrency: 1, discard: true}
 						)
-						// Nothing reads an ended activity after two days or once its day left, or the alerts of a flight gone for good; one deleted a moment ago may come back, and must not be told twice.
-						const kept = yield* flights.kept
-						yield* pipe(
-							Effect.andThen(
-								activities.forgetEnded({
-									before: DateTime.subtractDuration(now, Duration.days(2)),
-									days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
-								}),
-								push.forgetAlertsExcept(kept)
-							),
-							sql.withTransaction,
-							asPushSaveError
+						// Nothing reads an ended activity after two days or once its day left.
+						yield* asPushSaveError(
+							activities.forgetEnded({
+								before: DateTime.subtractDuration(now, Duration.days(2)),
+								days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
+							})
 						)
 					}),
 					Semaphore.withPermit(ticking),

@@ -14,7 +14,6 @@ import {
 	Layer,
 	Option,
 	Predicate,
-	Redacted,
 	Schema,
 	Stream,
 	pipe
@@ -27,8 +26,7 @@ import {Command, Subscription} from 'effect/ui'
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observeRead} from '@deslop/runtime/client/shell'
-import type {ApnsToken} from '@deslop/runtime/shared/apns'
-import {AuthError, AuthReason, isDenied} from '@deslop/runtime/shared/auth'
+import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts'
@@ -57,7 +55,6 @@ import {
 	withUnsent
 } from '#progress/shared.ts'
 import type {UnsentPlaces} from '#progress/shared.ts'
-import type {ChapterBundle} from '#push/contract.ts'
 
 export type ReadError = typeof ReadError.Type
 export const ReadError = Schema.Union([
@@ -284,37 +281,15 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 	}
 
-	function isSignedIn(registry: AtomRegistry.AtomRegistry, generation: number) {
-		return Option.contains(registry.get(signedInAtom), generation)
-	}
-
 	return {
 		account: snapshot.shell.account,
 		chaptersAtom: chaptersViewAtom,
 		credentials: snapshot.shell.credentials,
-		liveChaptersAtom: chaptersAtom,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
 		native: Predicate.isNotUndefined(snapshot.device),
 		offline: snapshot.offlineAtom,
 		progressAtom,
 		progressViewAtom,
-		registerToken: Effect.fnUntraced(function* (token: ApnsToken, bundle: ChapterBundle, generation: number) {
-			const registry = yield* AtomRegistry.AtomRegistry
-			const context = yield* AtomRegistry.getResult(registry, Client.runtime)
-			if (!isSignedIn(registry, generation)) {
-				return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
-			}
-			yield* Client.pipe(
-				Effect.flatMap(call => call('push.register', {bundle, kind: 'alert', token: Redacted.make(token)})),
-				Effect.provideContext(context),
-				Effect.tapError(error => {
-					if (Predicate.isTagged(error, 'AuthError') && isDenied(error) && isSignedIn(registry, generation)) {
-						snapshot.shell.recheck()
-					}
-					return Effect.void
-				})
-			)
-		}),
 		repair: Effect.fnUntraced(function* (chapter: ChapterIdentity, src: string) {
 			const registry = yield* AtomRegistry.AtomRegistry
 			yield* Effect.ignore(
@@ -329,15 +304,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		signedInAtom
 	}
 })
-
-// Only the iPhone provides notification taps and APNs device tokens.
-export class ChapterTokens extends Context.Service<
-	ChapterTokens,
-	{
-		readonly taps: Stream.Stream<ChapterIdentity>
-		readonly tokens: Stream.Stream<{readonly bundle: ChapterBundle; readonly value: unknown}>
-	}
->()('@deslop/opm/reads/ChapterTokens') {}
 
 export class OpmReads extends Context.Service<OpmReads, Effect.Success<ReturnType<typeof makeReads>>>()(
 	'@deslop/opm/reads/OpmReads'

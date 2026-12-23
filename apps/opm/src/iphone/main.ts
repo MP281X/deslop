@@ -8,13 +8,11 @@ import {completedFiles} from '@deslop/runtime/iphone/completed-files'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {OpmApp} from '#app'
-import {layerOpm, ChapterTokens} from '#reads'
+import {layerOpm} from '#reads'
 
 import {OpmDirectory} from '#bookshelf/iphone.ts'
 import {layerPageFiles} from '#downloads/screen.ts'
 import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
-import {notifications} from '#push/iphone.ts'
-import {variant} from '#push/shared.ts'
 
 const root = new Directory(Paths.document, 'opm-offline')
 const files = completedFiles(
@@ -25,10 +23,9 @@ const layerPages = layerPageFiles(files)
 
 const layerShell = layerIPhoneShell({
 	files: {clear: files.clear, folder: root.name},
-
-	link: chapterLink(variant.scheme),
-	linkScheme: variant.scheme,
+	link: chapterLink('opm'),
 	name: 'opm',
+	notifications: true,
 	replace: route => Predicate.isNotUndefined(targetOf(route)),
 	route: OpmRoute
 })
@@ -36,9 +33,5 @@ const layerShell = layerIPhoneShell({
 registerPhone(
 	elements => OpmApp(elements, OpmDirectory),
 	Router.props(OpmRoute),
-	app =>
-		Layer.provide(
-			app,
-			Layer.provideMerge(layerOpm, Layer.mergeAll(Layer.succeed(ChapterTokens, notifications), layerShell, layerPages))
-		)
+	app => Layer.provide(app, Layer.provideMerge(layerOpm, Layer.merge(layerShell, layerPages)))
 )

@@ -1,4 +1,4 @@
-import {Cache, DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema, Tuple} from 'effect'
+import {Cache, DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema, Struct, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -17,7 +17,10 @@ export const UNSTARTED = DateTime.makeUnsafe(0)
 export type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
-export const retirements = Effect.gen(function* () {
+// `signedIn` lets go of the phones that signed out, which leaves their channels nothing to say.
+export const retirements = Effect.fn('Retirements.retirements')(function* (
+	signedIn: Effect.Effect<unknown, PushError>
+) {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
 	// Push rounds can wake repeatedly for the same flight. A failed target waits from the answer, not the round's start.
@@ -63,7 +66,10 @@ export const retirements = Effect.gen(function* () {
 	const retire = Effect.fnUntraced(
 		function* (retirement: Retirement, now: DateTime.Utc) {
 			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return
-			const props = Option.getOrUndefined(retirement.props)
+			if (Option.isSome(retirement.props)) yield* signedIn
+			const props = Option.getOrUndefined(
+				Option.flatMap(yield* asPushReadError(findRetirement(retirement.channel)), Struct.get('props'))
+			)
 			if (Predicate.isNotUndefined(props)) {
 				const answer = yield* apns.broadcast(
 					retirement.bundle,

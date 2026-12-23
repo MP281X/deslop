@@ -9,8 +9,9 @@ import {FlightsError} from '#flights/contract.ts'
 import type {SettledShares, ShareId} from '#flights/screen.ts'
 
 export type ActivityModule = {
-	addListener: (event: 'activityToken', callback: (reply: unknown) => void) => {remove: () => void}
-	device: () => PromiseLike<unknown>
+	addListener: (event: 'activityToken', callback: (reply: {value: unknown}) => void) => {remove: () => void}
+	// The app's bundle, with `.dev` after it on the Simulator, whose tokens are Apple's sandbox ones.
+	bundle: unknown
 	// Lets a queued share go.
 	dropShare: (id: ShareId) => PromiseLike<void>
 	openDocument: (uri: string) => PromiseLike<void>

@@ -12,17 +12,13 @@ public final class TripsActivityModule: Module {
         Events("activityToken")
 
         // The Simulator registers on Apple's sandbox, which the server tells by the `.dev` after the app's bundle id.
-        AsyncFunction("device") { () in
+        Constant("bundle") { () -> String? in
             #if targetEnvironment(simulator)
-            let bundle = Bundle.main.bundleIdentifier.map { "\($0).dev" }
+            return Bundle.main.bundleIdentifier.map { "\($0).dev" }
             #else
-            let bundle = Bundle.main.bundleIdentifier
+            return Bundle.main.bundleIdentifier
             #endif
-            return [
-                "bundle": bundle,
-                "phone": UIDevice.current.identifierForVendor?.uuidString,
-            ]
-        }.runOnQueue(.main)
+        }
 
         AsyncFunction("openDocument") { (url: URL) throws in
             guard url.isFileURL, url.pathExtension == "pkpass",

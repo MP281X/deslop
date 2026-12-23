@@ -40,6 +40,11 @@ export function avatarOf(id: UserId) {
 export type SessionId = typeof SessionId.Type
 export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 
+// Which of the asked sessions still stand, answered by Gateway to the apps on its machine.
+export const ACTIVE_SESSIONS_PATH = '/api/sessions/active'
+export type SessionIds = typeof SessionIds.Type
+export const SessionIds = Schema.Array(SessionId)
+
 export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 

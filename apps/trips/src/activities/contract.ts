@@ -8,7 +8,7 @@ import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {absent, DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
-import {Device, PhoneId, PushBundle, PushError} from '#push/contract.ts'
+import {PushBundle, PushError} from '#push/contract.ts'
 
 // The symbols a leg is drawn with, on the Live Activity and in the lists.
 export type Glyph = typeof Glyph.Type
@@ -92,8 +92,6 @@ export class Activity extends Model.Class<Activity>('Activity')({
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	flightId: FlightId,
 	leg: ActivityLeg,
-	// The iPhone it was started on, whose alerts it tells.
-	phone: PhoneId,
 	// What it last showed, so only a change is pushed, and urgently only when its urgency changed.
 	props: Model.JsonFromString(ActivityProps),
 	// ActivityKit's eight hours count from here.
@@ -114,9 +112,6 @@ export class Retirement extends Model.Class<Retirement>('Retirement')({
 	static readonly table = 'retirements'
 }
 
-export type ShowAction = typeof ShowAction.Type
-export const ShowAction = Schema.TaggedUnion({launch: {target: Device}, refresh: {target: Activity}})
-
 // The content-state's name every start, update and end carries.
 export const ACTIVITY_NAME = 'JourneyActivity'
 
@@ -135,9 +130,5 @@ export type RunningActivities = typeof RunningActivities.Type
 export const RunningActivities = Schema.Array(RunningActivity)
 
 export const ActivitiesRpcs = RpcGroup.make(
-	Rpc.make('activities.running', {
-		error: PushError,
-		payload: {bundle: PushBundle, phone: PhoneId},
-		success: RunningActivities
-	})
+	Rpc.make('activities.running', {error: PushError, payload: {bundle: PushBundle}, success: RunningActivities})
 ).middleware(RpcMember)

@@ -32,7 +32,6 @@
 		"#navigation/*": "./src/navigation/*",
 		"#offline/*": "./src/offline/*",
 		"#progress/*": "./src/progress/*",
-		"#push/*": "./src/push/*",
 		"#reader/*": "./src/reader/*",
 		"#reads": "./src/reads.ts"
 	},
@@ -53,7 +52,6 @@
 		"effect": "latest",
 		"expo": "latest",
 		"expo-file-system": "latest",
-		"expo-notifications": "latest",
 		"expo-secure-store": "latest",
 		"expo-web-browser": "latest",
 		"react": "latest",
@@ -64,6 +62,9 @@
 			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
+				"entitlements": {
+					"aps-environment": "production"
+				},
 				"icon": "./src/iphone/app.icon"
 			},
 			"inlineModule": true

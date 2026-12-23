@@ -76,7 +76,6 @@ const layerActions = Layer.succeed(Handset, {
 		return Effect.sync(() => location.assign(url))
 	},
 	previewDocument,
-	push: Option.none(),
 	restoreActivities: Option.none(),
 	savedDocuments: Stream.empty,
 	shares: Option.none(),
