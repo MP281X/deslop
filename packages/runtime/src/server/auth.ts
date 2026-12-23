@@ -34,6 +34,7 @@ import {RpcSchema} from 'effect/rpc'
 import {listenToGateway, sessionSecret, unheard, whileAdmitted} from '#server/changes.ts'
 import type {Changes, Follower} from '#server/changes.ts'
 import {Origins} from '#server/origins.ts'
+import {Strangers} from '#server/strangers.ts'
 import {
 	asAuthError,
 	AuthError,
@@ -82,7 +83,12 @@ export const clientAddress = HttpMiddleware.make(app =>
 				),
 				Option.match({onNone: () => unclaimed, onSome: address => Headers.set(unclaimed, CLIENT_HEADER, address)})
 			)
-			return yield* Effect.provideService(app, HttpServerRequest.HttpServerRequest, request.modify({headers}))
+			return yield* Effect.provideService(
+				app,
+				HttpServerRequest.HttpServerRequest,
+				// From here on only the header names the caller, which no record prints for an app strangers open.
+				request.modify({headers, ...((yield* Strangers) && {remoteAddress: Option.none()})})
+			)
 		})
 	)
 )

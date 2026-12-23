@@ -54,5 +54,6 @@ runApp({
 			})
 		)
 	),
-	store: false
+	store: false,
+	strangers: true
 })
