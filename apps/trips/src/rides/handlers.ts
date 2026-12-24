@@ -7,8 +7,8 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, SavedImport, TicketSource} from './contract.ts'
-import {BookingSource, retryable} from './import.ts'
+import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, TicketSource} from './contract.ts'
+import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides} from './server.ts'
 
@@ -78,10 +78,9 @@ export const ridesHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				const saved = yield* rides.save((yield* CurrentUser).id, id, source(bytes))
-				return yield* HttpServerResponse.schemaJson(
-					Schema.Struct(Struct.pick(SavedImport.fields, ['unmatchedCancellations']))
-				)(saved)
+				yield* rides.save((yield* CurrentUser).id, id, source(bytes))
+				// An iPhone app from before 25 December waits for this count; any answer of success will do once it has updated.
+				return HttpServerResponse.jsonUnsafe({unmatchedCancellations: 0})
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({
@@ -96,7 +95,7 @@ export const ridesHttp = layerHttp(
 							)
 						),
 					// Share retains an uncertain upload for the traveller to check before sending again.
-					ImportError: error => refused(error, {status: retryable(error) ? 503 : 422}),
+					ImportError: error => refused(error, {status: 503}),
 					RidesError: error => refused(error, {status: 422})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>

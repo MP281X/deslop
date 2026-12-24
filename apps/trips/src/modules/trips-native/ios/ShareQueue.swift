@@ -105,15 +105,11 @@ struct ShareAnswer: Codable {
   let message: String
   // 0 when no answer from the configured server arrived.
   let status: Int
-  // The cancellations a taken share held that matched no reservation, so they changed nothing.
-  let unmatched: Int?
 
   init(data: Data, response: URLResponse?, error: Error?) {
     let http = response as? HTTPURLResponse
     status = http?.statusCode ?? 0
     struct Refusal: Decodable { let message: String }
-    struct Receipt: Decodable { let unmatchedCancellations: Int }
-    unmatched = (try? JSONDecoder().decode(Receipt.self, from: data))?.unmatchedCancellations
     if let error {
       message = error.localizedDescription
     } else if http == nil {
@@ -146,8 +142,7 @@ struct ShareAnswer: Codable {
     let id = ShareUploads.id(body)
     let waits: @Sendable () -> Bool = { FileManager.default.fileExists(atPath: body.path) }
     if accepted {
-      guard let unmatched, unmatched > 0 else { return ShareFailure.settled(id) }
-      ShareFailure.tell(id, title: "Cancellation not applied", cause: "No reservation in Trips matches it.", waits: waits)
+      ShareFailure.settled(id)
     } else if passing {
       ShareFailure.tell(id, title: "Booking not added yet", cause: "Trips could not be reached. It is sent again when you open Trips.", waits: waits)
     } else {

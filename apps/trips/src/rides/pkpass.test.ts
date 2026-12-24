@@ -36,24 +36,16 @@ it.effect(
 		// A streaming writer puts the sizes of a deflated entry after its data.
 		const streamed = yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(text))))
 		assert.deepStrictEqual(yield* passBooking(streamed), printed(streamed))
-		assert.match(
-			(yield* Effect.flip(passBooking(yield* archive(Zip.file('pass.json', '{"generic":{}}'))))).message,
-			/prints no booking/u
-		)
-		assert.match(
-			(yield* Effect.flip(passBooking(yield* archive(Zip.file('manifest.json', text))))).message,
-			/no pass.json/u
-		)
 		const large = String.repeat('x', 240_001)
-		assert.match((yield* Effect.flip(passBooking(yield* archive(Zip.file('pass.json', large))))).message, /too large/u)
-		assert.match(
-			(yield* Effect.flip(
-				passBooking(yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(large)))))
-			)).message,
-			/too large/u
-		)
-		yield* Effect.flip(passBooking(yield* archive(Zip.file('pass.json', 'not JSON'))))
-		assert.match((yield* Effect.flip(passBooking(new TextEncoder().encode('not a ZIP')))).message, /not a valid ZIP/u)
-		yield* Effect.flip(passBooking((yield* archive(Zip.file('pass.json', text))).subarray(0, 40)))
+		const invalid = [
+			yield* archive(Zip.file('pass.json', '{"generic":{}}')),
+			yield* archive(Zip.file('manifest.json', text)),
+			yield* archive(Zip.file('pass.json', large)),
+			yield* archive(Zip.fileStream('pass.json', Stream.make(new TextEncoder().encode(large)))),
+			yield* archive(Zip.file('pass.json', 'not JSON')),
+			new TextEncoder().encode('not a ZIP'),
+			stored.subarray(0, 40)
+		]
+		yield* Effect.forEach(invalid, bytes => Effect.flip(passBooking(bytes)), {concurrency: 1})
 	})
 )

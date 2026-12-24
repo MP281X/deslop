@@ -44,5 +44,10 @@ export const migrations = {
 				unmatchedCancellations INTEGER NOT NULL DEFAULT 0
 			) STRICT, WITHOUT ROWID
 		`
+	}),
+	// A cancellation that matches no reservation is refused, so a saved share says nothing more.
+	'0023_plain_receipts': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE import_receipts DROP COLUMN unmatchedCancellations`
 	})
 }

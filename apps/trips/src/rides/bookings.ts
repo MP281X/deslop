@@ -233,12 +233,11 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 	const held = Array.filter(current, ride => !HashSet.has(leaving, ride.id))
 	// A service's tickets join its first saved ride, so a second saved row of it keeps its files.
 	const saved = HashMap.fromIterable(Array.map(Array.reverse(held), ride => Tuple.make(serviceOfRide(ride), ride)))
-	const [merged, changes] = Array.mapAccum(segments, saved, (rides, segment) => {
+	const [merged, touched] = Array.mapAccum(segments, saved, (rides, segment) => {
 		const service = serviceOfRide(segment)
 		const cancelled = !isBooked(segment.reservation)
-		const found = HashMap.get(rides, service)
 		const next = pipe(
-			found,
+			HashMap.get(rides, service),
 			Option.map(ride => joined(ride, segment)),
 			// A ride of its own, unless a cancellation finds none to cancel. The codes of the ride it replaces come along, its seat and pass do not.
 			Option.orElse(() =>
@@ -262,13 +261,14 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 		)
 		return Tuple.make(
 			HashMap.modifyAt(rides, service, () => next),
-			{
-				id: Option.match(next, {onNone: () => segment.id, onSome: Struct.get('id')}),
-				matched: !cancelled || Option.exists(found, ride => speaksOf(ride.reservation, segment.reservation))
-			}
+			// The ride it is about; none for a cancellation of another booking.
+			pipe(
+				next,
+				Option.filter(ride => !cancelled || speaksOf(ride.reservation, segment.reservation)),
+				Option.map(Struct.get('id'))
+			)
 		)
 	})
-	const matched = Array.filter(changes, Struct.get('matched'))
 	return {
 		rides: [
 			...Array.map(held, ride =>
@@ -287,7 +287,6 @@ export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]
 				Array.getSomes
 			)
 		],
-		touched: Array.map(matched, Struct.get('id')),
-		unmatchedCancellations: changes.length - matched.length
+		touched: Array.getSomes(touched)
 	}
 }

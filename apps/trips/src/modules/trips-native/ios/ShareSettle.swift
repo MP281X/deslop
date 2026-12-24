@@ -50,7 +50,7 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
   }
 }
 
-// What the queue holds: the shares the server took cleanly are let go and counted; every other one waits, as it is
+// What the queue holds: the shares the server took are let go and counted; every other one waits, as it is
 // sending, interrupted or answered, for Trips to read its cause and offer Retry or Discard. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
 actor PendingShares {
   static let shared = PendingShares()
@@ -109,14 +109,12 @@ actor PendingShares {
         queued.append(["_tag": "Interrupted", "id": id])
         continue
       }
-      if answer.accepted, answer.unmatched == 0 {
+      if answer.accepted {
         Self.remove(body)
         accepted += 1
         continue
       }
-      var share: [String: Any] = ["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status]
-      if let unmatched = answer.unmatched { share["unmatched"] = unmatched }
-      queued.append(share)
+      queued.append(["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status])
     }
     return ["accepted": accepted, "queued": queued]
   }

@@ -1,17 +1,4 @@
-import {
-	Number,
-	Array,
-	DateTime,
-	Effect,
-	Function,
-	Option,
-	Predicate,
-	Result,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Number, Array, DateTime, Effect, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
@@ -21,14 +8,13 @@ import {
 	RideExtraction,
 	RideId,
 	absent,
-	ImportError,
+	RidesError,
 	Place,
 	PlaceCode,
 	Reservation,
-	TicketSource,
-	rejectBookingLink
+	TicketSource
 } from './contract.ts'
-import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, RidesError, LocalTime} from './contract.ts'
+import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, ImportError, LocalTime} from './contract.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
@@ -45,6 +31,21 @@ export const BookingSource = Schema.TaggedUnion({
 	typed: {extraction: RideExtraction, pass: absent(Schema.Uint8Array)}
 })
 
+function refuse(segment: number, detail: string) {
+	return RidesError.make({message: `Segment ${segment}: ${detail} No segments were saved.`})
+}
+
+// A printed time in its own place's zone.
+function timeAt(segment: number) {
+	return (field: string, time: LocalTime, place: Place) =>
+		pipe(
+			DateTime.zoneMakeNamed(place.timeZone),
+			Option.flatMap(() => instantOf(time, Option.some(place.timeZone))),
+			Effect.fromOption,
+			Effect.mapError(() => refuse(segment, `The ${field} time could not be read.`))
+		)
+}
+
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
 	airport: (code: string) => Effect.Effect<Place, RidesError | ImportError>,
@@ -52,33 +53,25 @@ const resolve = Effect.fnUntraced(function* (
 	segment: number,
 	options: {readonly wallet: boolean}
 ) {
-	function issue(detail: string) {
-		return `Segment ${segment}: ${detail}`
-	}
-	function at(field: string, time: LocalTime, place: Place) {
-		return pipe(
-			instantOf(time, Option.some(place.timeZone)),
-			Effect.fromOption,
-			Effect.mapError(() => issue(`The ${field} time could not be read.`))
+	const at = timeAt(segment)
+	// Only a code the list lacks is the ticket's; a list that could not be read is not.
+	function placeOf(field: string, code: string) {
+		return Effect.catchTag(airport(code), 'RidesError', () =>
+			Effect.fail(refuse(segment, `The ${field} airport could not be read.`))
 		)
 	}
-	// Only an airport the list lacks is the segment's issue; a list that could not be read stops the import as it is.
-	const from = yield* Effect.catchTag(airport(item.from), 'RidesError', () =>
-		Effect.fail(issue('The departure airport could not be read.'))
-	)
-	const to = yield* Effect.catchTag(airport(item.to), 'RidesError', () =>
-		Effect.fail(issue('The arrival airport could not be read.'))
-	)
+	const from = yield* placeOf('departure', item.from)
+	const to = yield* placeOf('arrival', item.to)
 	const departs = yield* at('departure', item.departure, from)
 	const arrives = yield* at('arrival', item.arrival, to)
 	if (!DateTime.isLessThan(departs, arrives)) {
-		return yield* Effect.fail(issue('Arrival must be after departure.'))
+		return yield* refuse(segment, 'Arrival must be after departure.')
 	}
 	const boardingAt = yield* Effect.transposeOption(
 		Option.map(item.boarding, boarding => at('boarding', boarding, from))
 	)
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
-		return yield* Effect.fail(issue('Boarding must be at or before departure.'))
+		return yield* refuse(segment, 'Boarding must be at or before departure.')
 	}
 	const boardingPass = item.document === 'boarding-pass' || options.wallet
 	return Ride.make({
@@ -137,18 +130,11 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 				number: Option.getOrElse(item.line, Function.constant('')),
 				to: busStop(item.to)
 			}
-	function at(field: string, time: LocalTime, place: Place) {
-		return pipe(
-			DateTime.zoneMakeNamed(place.timeZone),
-			Option.flatMap(zone => instantOf(time, Option.some(zone.id))),
-			Effect.fromOption,
-			Effect.mapError(() => `Segment ${segment}: The ${field} time or zone could not be read.`)
-		)
-	}
+	const at = timeAt(segment)
 	const departs = yield* at('departure', item.departure, service.from)
 	const arrives = yield* at('arrival', item.arrival, service.to)
 	if (!DateTime.isLessThan(departs, arrives)) {
-		return yield* Effect.fail(`Segment ${segment}: Arrival must be after departure.`)
+		return yield* refuse(segment, 'Arrival must be after departure.')
 	}
 	return Ride.make({
 		...service,
@@ -190,63 +176,34 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 ) {
 	const booking = yield* input
 	const attachment = attachmentOf(booking)
+	const none = RidesError.make({
+		message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
+	})
 	const extraction = yield* BookingSource.match(booking, {
-		read: Effect.fnUntraced(function* (ticket) {
-			if (TicketSource.isAnyOf(['text'])(ticket.source)) yield* rejectBookingLink(ticket.source.text)
-			return yield* read(ticket)
-		}),
+		read: ticket =>
+			// A link alone holds no ticket and may sign its holder in, so the AI never sees it.
+			TicketSource.isAnyOf(['text'])(ticket.source) &&
+			Option.isSome(String.match(String.trim(ticket.source.text), /^https?:\/\/\S+$/iu))
+				? Effect.fail(none)
+				: read(ticket),
 		typed: typed => Effect.succeed(typed.extraction)
 	})
 	const items = extraction.flights
 	const ground = [...extraction.trains, ...extraction.buses]
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(ground)) {
-		if (extraction.codeOnly) {
-			return yield* ImportError.make({
-				message: 'This message has only the booking code, without a dated journey. Share the ticket PDF.',
-				reason: 'code-only'
-			})
-		}
-		return yield* ImportError.make({
-			message: 'No flight, train or FlixBus found. Copy a confirmation, ticket or boarding pass and try again.',
-			reason: 'no-ride'
-		})
+		return yield* none
 	}
 	// A parsed boarding-pass archive is a pass for its sole segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
 	return {
 		attachment,
-		rides: yield* pipe(
+		// The first segment that can't be read refuses the ticket.
+		rides: yield* Effect.all(
 			[
 				...Array.map(items, (item, index) => resolve(airport, item, Number.increment(index), {wallet})),
 				...Array.map(ground, (item, index) => resolveGround(item, Number.increment(items.length + index)))
 			],
-			Effect.validate(Function.identity),
-			Effect.mapError((failures: readonly (string | ImportError)[]) => {
-				const [stopped, issues] = Array.partition(failures, failure =>
-					Predicate.isString(failure) ? Result.fail(failure) : Result.succeed(failure)
-				)
-				if (Array.isReadonlyArrayNonEmpty(stopped)) return Array.headNonEmpty(stopped)
-				const details = pipe(issues, Array.take(3), Array.join(' '))
-				const more = pipe(
-					` (${issues.length} segments need attention.)`,
-					Option.liftPredicate(() => issues.length > 3),
-					Option.getOrElse(Function.constant(''))
-				)
-				return ImportError.make({
-					cause: Option.some(issues),
-					message: `${details}${more} No segments were saved.`,
-					reason: 'invalid-segments'
-				})
-			})
+			{concurrency: 1}
 		)
 	}
 })
-
-// A failure of Trips or a service it needs, never of the ticket, so the same ticket is worth sending again.
-export function retryable(error: ImportError) {
-	return error.reason === 'preparation-timeout' || error.reason === 'outage'
-}
-
-export function importOutage(message: string, cause: unknown) {
-	return ImportError.make({cause: Option.some(cause), message, reason: 'outage'})
-}

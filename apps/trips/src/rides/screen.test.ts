@@ -42,8 +42,8 @@ function shareId(n: number) {
 	return ShareId.make(`00000000-0000-4000-8000-00000000000${n}`)
 }
 
-function answer(n: number, status: number, message = '', unmatched = Option.none<number>()) {
-	return NativeShare.cases.Answered.make({id: shareId(n), message, status, unmatched})
+function answer(n: number, status: number, message = '') {
+	return NativeShare.cases.Answered.make({id: shareId(n), message, status})
 }
 
 it('says why each queued share needs a look, keeps proxy pages out and offers a resend only where it can help', () => {
@@ -56,11 +56,9 @@ it('says why each queued share needs a look, keeps proxy pages out and offers a 
 				answer(2, 0, 'The Internet connection appears to be offline.'),
 				answer(3, 401, 'Session expired'),
 				answer(4, 502, '<html><body>Bad gateway</body></html>'),
-				answer(5, 422, 'Use booking text, an image or a PDF instead.'),
+				answer(5, 422, 'Trips could not read this ticket.'),
 				answer(6, 413),
-				answer(7, 200, '', Option.some(2)),
-				answer(8, 200),
-				answer(9, 503, String.repeat('x', 500))
+				answer(7, 503, String.repeat('x', 500))
 			]
 		})
 	)
@@ -77,10 +75,8 @@ it('says why each queued share needs a look, keeps proxy pages out and offers a 
 			],
 			['failed', 'Booking unconfirmed', 'Sign in to Trips before sending again.'],
 			['failed', 'Booking unconfirmed', 'Trips is unavailable right now (HTTP 502).'],
-			['refused', 'Booking not added', 'Use booking text, an image or a PDF instead.'],
+			['refused', 'Booking not added', 'Trips could not read this ticket.'],
 			['refused', 'Booking not added', 'Trips couldn’t read this booking (HTTP 413).'],
-			['taken', '2 cancellations not applied', 'No reservation in Trips matches it.'],
-			['taken', 'Booking sent', 'Trips didn’t confirm what changed. Check the trip.'],
 			['failed', 'Booking unconfirmed', `${String.repeat('x', 239)}…`]
 		]
 	)
@@ -88,7 +84,7 @@ it('says why each queued share needs a look, keeps proxy pages out and offers a 
 
 it('reads the iPhone queue only as known shares with valid ids', () => {
 	const replies = [
-		`{"accepted":0,"queued":[{"_tag":"Answered","id":"${shareId(1)}","message":"","status":200,"unmatched":1}]}`,
+		`{"accepted":0,"queued":[{"_tag":"Answered","id":"${shareId(1)}","message":"","status":422}]}`,
 		'{"accepted":0,"queued":[{"_tag":"Sending","id":"x"}]}',
 		`{"accepted":0,"queued":[{"_tag":"Failed","id":"${shareId(1)}"}]}`
 	]

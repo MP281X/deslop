@@ -18,7 +18,7 @@ export type ActivityModule = {
 	restoreActivities: (running: typeof RunningActivities.Encoded) => PromiseLike<void>
 	// Sends a queued share again now and records the server's answer.
 	retryShare: (id: ShareId) => PromiseLike<void>
-	// Lets go of the shares the server took cleanly and reports the rest as `NativeShares`.
+	// Lets go of the shares the server took and reports the rest as `NativeShares`.
 	settleShares: () => PromiseLike<unknown>
 }
 
