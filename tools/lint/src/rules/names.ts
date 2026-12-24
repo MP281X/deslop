@@ -30,7 +30,7 @@ import {
 	writtenType
 } from '#lib/node.ts'
 import type {FunctionNode, Slot} from '#lib/node.ts'
-import {rule, visitRule} from '#lib/rule.ts'
+import {APP, rule, visitRule} from '#lib/rule.ts'
 import type {FindingOptions} from '#lib/rule.ts'
 import {definesSchema} from '#rules/schemas.ts'
 
@@ -397,14 +397,13 @@ export const noPassThroughName = rule([
 	},
 	{
 		message: 'Export the value under one name; this second name is an alias.',
-		selector: 'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[init.type="Identifier"]',
+		selector:
+			'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[id.type="Identifier"][init.type="Identifier"]',
 		when: (node, context) => {
-			if (node.type !== 'VariableDeclarator' || Predicate.isNull(node.init)) return false
-			// Taking an imported list apart names its entries; one of the web's an app never hands on.
-			if (node.id.type !== 'Identifier') {
-				return String.startsWith(importOf(context, node.init)?.source ?? '', '@deslop/components/web/')
-			}
-			const definition = variableOf(context, node.init)?.defs[0]
+			const definition =
+				node.type === 'VariableDeclarator' && Predicate.isNotNull(node.init)
+					? variableOf(context, node.init)?.defs[0]
+					: undefined
 			return (
 				matches(/^(?:ClassName|FunctionName|ImportBinding)$/u)(definition?.type ?? '') ||
 				(definition?.node.type === 'VariableDeclarator' &&
@@ -412,6 +411,14 @@ export const noPassThroughName = rule([
 					definition.node.parent.kind === 'const')
 			)
 		}
+	},
+	{
+		// Taking an imported list apart names its entries; one of the web's an app never hands on.
+		files: APP,
+		message: 'Import this list where it is used; an app never hands on what the web package owns.',
+		selector:
+			'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[id.type!="Identifier"] > .init',
+		when: (node, context) => String.startsWith(importOf(context, node)?.source ?? '', '@deslop/components/web/')
 	},
 	{
 		message: 'Remove this identity map, or pass Function.identity from effect; use Array.copy for a separate array.',

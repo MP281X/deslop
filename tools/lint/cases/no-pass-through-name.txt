@@ -236,3 +236,7 @@ export const [DOWN, CLICK] = PRESSES // reported
 import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
 
 export const [STARTED, STOPPED] = APP_LIFECYCLE_MESSAGES
+// file: packages/runtime/src/web/presses.ts
+import {PRESSES} from '@deslop/components/web/menu'
+
+export const [DOWN, CLICK] = PRESSES

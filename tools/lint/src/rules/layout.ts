@@ -3,7 +3,7 @@ import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {ancestors, globalOf, importOf, isFunction, matches, nameOf, resolve} from '#lib/node.ts'
+import {ancestors, globalOf, importOf, isFunction, matches, nameOf, resolve, variableOf} from '#lib/node.ts'
 import {APP, rule, visitorOf, visitRule} from '#lib/rule.ts'
 import {APP_FOLDER, ENTRY_POINT} from '#lib/side-effects.ts'
 
@@ -95,11 +95,12 @@ export const noBarrelModule = rule([
 		when: (node, context) => Predicate.isNotUndefined(importOf(context, node))
 	},
 	{
-		// The only files that may have a default export.
+		// The only files that may have a default export; one that also reads the import, as to check it, keeps it.
 		files: /\.config\.ts$/u,
 		message: 'Import this name from its defining module; remove the indirect export.',
 		selector: 'ExportDefaultDeclaration > Identifier.declaration',
-		when: (node, context) => Predicate.isNotUndefined(importOf(context, node))
+		when: (node, context) =>
+			Predicate.isNotUndefined(importOf(context, node)) && variableOf(context, node)?.references.length === 1
 	}
 ])
 

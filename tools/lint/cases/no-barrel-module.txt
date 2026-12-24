@@ -28,3 +28,8 @@ export {rowsOf} // reported
 import preset from './base.config.ts'
 
 export default preset // reported
+// file: apps/notes/vite.config.ts
+import preset from './base.config.ts'
+
+if (preset.limit > 9) throw new Error('Too many')
+export default preset
