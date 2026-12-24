@@ -59,7 +59,7 @@ function authOver(client: HttpClient.HttpClient) {
 }
 
 it.effect(
-	'verification reuses its answer but two uses by the same browser both reach Gateway',
+	'verification reuses its answer, as does a use without a session, but two uses by the same browser both reach Gateway',
 	Effect.fnUntraced(function* () {
 		const asked = yield* Ref.make<readonly string[]>([])
 		const Identify = Schema.fromJsonString(Schema.Struct({purpose: Schema.String}))
@@ -92,6 +92,10 @@ it.effect(
 		yield* TestClock.adjust('1 second')
 		yield* auth.user(headers)
 		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use'])
+		// Without a session there is no use to record, so the second one is answered from the first.
+		yield* auth.user(Headers.empty)
+		yield* auth.user(Headers.empty)
+		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'use'])
 	})
 )
 
