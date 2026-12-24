@@ -34,7 +34,7 @@ import {Action, Fetched, LoadPictures, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
-import {CaptureOffer, DroppedItem, captureTarget} from '#notes/shared.ts'
+import {CaptureOffer, captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
 
@@ -92,7 +92,7 @@ export const Message = UiSchema.TaggedEnum({
 	Confirm: {},
 	DismissProblem: {},
 	DismissQuestion: {},
-	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
+	DropRead: {link: Schema.OptionFromOptional(Schema.String), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
 	// The pictures of the tiles on screen, asked for together.
 	LoadPictures: {keys: Schema.Array(Schema.String)},

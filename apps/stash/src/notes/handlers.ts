@@ -78,7 +78,7 @@ export const notesHttp = layerHttp(
 					Function.constant(Effect.fail(unsupportedUpload))
 				)
 				const saved = yield* notes.captureFile({body: request.stream, id: (yield* noteIdParam).id, type})
-				return HttpServerResponse.empty({headers: {'x-stash-id': saved.id}, status: saved.inserted ? 201 : 204})
+				return HttpServerResponse.empty({status: saved.inserted ? 201 : 204})
 			}),
 			'NotesError',
 			refusal

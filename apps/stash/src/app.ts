@@ -223,9 +223,9 @@ const Screen = Component.define({
 		DismissProblem: $ => $.evolve({problem: Option.none()}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
 		DropRead: ($, input) =>
-			Option.match(input.input, {
+			Option.match(input.link, {
 				onNone: () => $.evolve({problem: input.problem}),
-				onSome: item => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: item}))
+				onSome: link => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), link}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
