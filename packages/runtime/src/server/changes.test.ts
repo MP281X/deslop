@@ -9,12 +9,12 @@ import {TestClock} from 'effect/testing'
 
 import {hearChanges, makeChanges, whileAdmitted} from './changes.ts'
 
-import {AccessChange, AuthError, AuthReason, SESSION_COOKIE, SessionId, User, UserId} from '#shared/auth.ts'
+import {AccessChange, AuthError, SESSION_COOKIE, SessionId, User, UserId} from '#shared/auth.ts'
 
 const lena = User.make({id: UserId.make('github:7'), name: 'lena'})
 const omar = User.make({id: UserId.make('github:8'), name: 'omar'})
-const signIn = Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
-const outage = Effect.fail(AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})}))
+const signIn = Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
+const outage = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
 
 // Names each session by its own secret, so a test reads which one a change is about.
 const digest = Digest.Digest.of({
@@ -73,7 +73,7 @@ it.effect(
 		assert.deepStrictEqual(MutableRef.get(app.shown), ['lena', 'omar'])
 		app.changes.heard(ended('lena-secret'))
 		const refusal = yield* Fiber.join(own)
-		assert.strictEqual(refusal.reason._tag, 'Refused')
+		assert.strictEqual(refusal.reason, 'Refused')
 		assert.isTrue(Option.isSome(refusal.readmit))
 		assert.isTrue(Predicate.isUndefined(other.pollUnsafe()))
 		app.changes.heard(ended('omar-secret'))
@@ -93,7 +93,7 @@ it.effect(
 		app.changes.heard(ended('another-secret'))
 		yield* Queue.offer(held, Effect.succeed(lena))
 		yield* Queue.offer(held, signIn)
-		assert.strictEqual((yield* Fiber.join(page)).reason._tag, 'SignIn')
+		assert.strictEqual((yield* Fiber.join(page)).reason, 'SignIn')
 		assert.deepStrictEqual(MutableRef.get(app.shown), [])
 		assert.strictEqual(MutableRef.get(app.asked), 2)
 	})
@@ -110,7 +110,7 @@ it.effect(
 		yield* TestClock.adjust('659 seconds')
 		assert.isTrue(Predicate.isUndefined(page.pollUnsafe()))
 		yield* TestClock.adjust('1 second')
-		assert.strictEqual((yield* Fiber.join(page)).reason._tag, 'Unavailable')
+		assert.strictEqual((yield* Fiber.join(page)).reason, 'Unavailable')
 
 		MutableRef.set(app.answer, Effect.succeed(lena))
 		const next = yield* app.open('lena-secret')

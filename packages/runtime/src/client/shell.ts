@@ -34,7 +34,7 @@ import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
-import {AuthError, AuthReason} from '#shared/auth.ts'
+import {AuthError} from '#shared/auth.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({
@@ -94,10 +94,7 @@ function makeShell(
 		const generation = registry.get(lifecycle.credentials)
 		const context = yield* AtomRegistry.getResult(registry, client.runtime, {suspendOnWaiting: true})
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
-			return yield* AuthError.make({
-				message: 'The account changed. Try again.',
-				reason: AuthReason.cases.Refused.make({})
-			})
+			return yield* AuthError.make({message: 'The account changed. Try again.', reason: 'Refused'})
 		}
 		return yield* Effect.provideContext(Effect.flatten(client.useSync(request)), context)
 	})
@@ -209,7 +206,7 @@ export function layerShell(
 					Effect.flatMap(shell.signOut, outcome =>
 						Option.match(SignOutOutcome.problem(outcome), {
 							onNone: () => Effect.succeed(true),
-							onSome: problem => AuthError.make({message: problem, reason: AuthReason.cases.Unavailable.make({})})
+							onSome: problem => AuthError.make({message: problem, reason: 'Unavailable'})
 						})
 					)
 			)

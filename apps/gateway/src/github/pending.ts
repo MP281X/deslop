@@ -4,7 +4,7 @@ import type {Redacted} from 'effect'
 import {Aead, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {PendingSignIn, PendingSignInJson} from './contract.ts'
 import type {GitHubOAuthState, SignInParams} from './contract.ts'
@@ -35,7 +35,7 @@ export const pendingSignIns = Effect.gen(function* () {
 				AuthError.make({
 					cause: Option.some(cause),
 					message: 'The sign-in expired or began in another browser',
-					reason: AuthReason.cases.Failed.make({})
+					reason: 'Invalid'
 				})
 			)
 		),

@@ -30,7 +30,7 @@ import {SignOutOutcome} from './sign-out.ts'
 import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
-import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
+import {AuthError, UserId} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
 import {WallRoute, tilePath} from '#shared/wall.ts'
@@ -147,7 +147,7 @@ it.effect(
 		const device = deviceSnapshots(host)
 		const board = device.snapshot(Schema.String)
 		yield* board.save(OWNER, 'B12')
-		const locked = AuthError.make({message: 'Locked', reason: AuthReason.cases.Unavailable.make({})})
+		const locked = AuthError.make({message: 'Locked', reason: 'Unavailable'})
 		assert.isTrue(
 			Option.isNone(
 				yield* deviceSnapshots({...host, hasSession: Option.some(Effect.fail(locked))}).snapshot(Schema.String).load
