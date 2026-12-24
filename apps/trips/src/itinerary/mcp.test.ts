@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {DateTime, Option, Schema} from 'effect'
+import {Array, DateTime, Option, Schema} from 'effect'
 
 import {legsOf} from './mcp.ts'
 
@@ -53,4 +53,18 @@ it('tells a leg by route, times, gate or platform, lateness and what changed, an
 			route: 'Milan → London'
 		}
 	])
+})
+
+it('still tells that a ride left late once `late` is how it lands', () => {
+	const departed = Schema.decodeSync(RideTracking)({
+		arrivalEstimated: DateTime.toEpochMillis(at('11:08')),
+		checkedAt: DateTime.toEpochMillis(at('09:55')),
+		departureActual: DateTime.toEpochMillis(at('09:20')),
+		state: 'departed'
+	})
+	const legs = legsOf([Ride.make({...BOOKED, live: Option.some(departed)})], at('10:00'))
+	assert.deepStrictEqual(
+		Array.map(legs, leg => [leg.changes, leg.late]),
+		[[['Leaves 20\u00a0min late'], Option.some('8\u00a0min late')]]
+	)
 })

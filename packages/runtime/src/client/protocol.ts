@@ -154,7 +154,7 @@ export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>) {
 	)
 }
 
-// A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect, so only the first may be offered again.
+// A write the transport failed: one the socket never sent changed nothing, while a dropped or unanswered one may have taken effect, so each says which.
 export class WriteError extends Schema.TaggedError<WriteError, {readonly brand: unique symbol}>()('WriteError', {
 	cause: Schema.Defect(),
 	message: Schema.String

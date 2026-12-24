@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, Schema, String, Struct} from 'effect'
 
-import {itinerary} from './screen.ts'
+import {dayOf, itinerary, travelled} from './screen.ts'
 
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 import {lastKnownGate} from '#rides/shared.ts'
@@ -99,6 +99,10 @@ it('keeps an overnight flight and coach as one travel day, past ones whole', () 
 		Array.map(later.behind, found => Array.map(found.legs, Struct.get('id'))),
 		[[inbound.id, coach.id]]
 	)
+	// Years on, a link to its second ride still opens the whole day.
+	const old = itinerary([inbound, coach], DateTime.addDuration(at('10:00'), Duration.days(1000)))
+	assert.isTrue(travelled(old, coach.id))
+	assert.deepStrictEqual(Option.map(dayOf(old, coach.id), Struct.get('id')), Option.some(inbound.id))
 })
 
 function uuid(index: number) {

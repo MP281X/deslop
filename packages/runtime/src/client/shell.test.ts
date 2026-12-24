@@ -1,7 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
 import {
-	Array,
 	Struct,
 	Number,
 	Context,
@@ -18,7 +17,8 @@ import {
 	Predicate,
 	Queue,
 	Schema,
-	Stream
+	Stream,
+	String
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -347,8 +347,8 @@ it.effect(
 		})
 		const unsent = yield* Effect.flip(shell.write(Answering, () => Effect.fail(unopened)))
 		const unanswered = yield* Effect.flip(shell.write(Answering, () => Effect.fail(CLOSED)))
-		assert.isTrue(Array.every([unsent, unanswered], Schema.is(WriteError)))
-		assert.notStrictEqual(unsent.message, unanswered.message)
+		assert.isTrue(Schema.is(WriteError)(unsent) && String.includes(unsent.message, 'nothing was changed'))
+		assert.isTrue(Schema.is(WriteError)(unanswered) && String.includes(unanswered.message, 'Check whether'))
 	})
 )
 

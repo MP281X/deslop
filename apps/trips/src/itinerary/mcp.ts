@@ -25,7 +25,7 @@ const Coming = Schema.Struct({
 			changes: Schema.Array(Schema.String),
 			date: Schema.String,
 			departs: Schema.String,
-			// How late it runs while its report is fresh, as every surface words it.
+			// How late it leaves, or lands once it has left, while its report is fresh, as every surface words it.
 			late: Schema.OptionFromOptionalKey(Schema.String),
 			mode: Mode,
 			// Where it is boarded once posted, with the move when it changed: `Platform 4 → 9`.
@@ -59,10 +59,10 @@ export function legsOf(rides: RideList, now: DateTime.Utc) {
 			return {
 				changes: Array.getSomes([
 					troubleOf(found.ride, now),
-					// A fresh report's delay is told as `late`.
+					// Until it leaves, a fresh report's delay is told as `late`; after, `late` is how it lands.
 					Option.liftPredicate(
 						`Leaves ${spanOf(Duration.minutes(delay))} late`,
-						() => !cancelledOf(found.ride) && delay >= 5 && Option.isNone(found.leg.lateText)
+						() => !cancelledOf(found.ride) && delay >= 5 && !Option.contains(found.leg.late, delay)
 					),
 					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => delay <= -5),
 					Option.liftPredicate(
