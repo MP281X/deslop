@@ -81,3 +81,8 @@ function kind(value: number) { switch (value) { case 1: return "one"; default: r
 // file: apps/notes/src/notes/screen.ts
 export const line = (count: number) => (count === 1 ? 'one note' : `${count} notes`) // reported
 export const short = (count: number) => (count === 1 ? 'note' : 'notes') // reported
+// file: apps/notes/src/notes/screen.ts
+export const none = 'No notes' // reported
+export const failed = {title: 'Nothing saved'} // reported
+export const empty = {title: 'No notes'}
+export const search = (query: string) => ({title: `No notes for “${query}”`})

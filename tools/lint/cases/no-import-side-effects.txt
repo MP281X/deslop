@@ -57,3 +57,7 @@ void service.start?.() // reported
 export function later() { void service.connect() }
 // file: apps/stash/src/notes/view.ts
 import './setup.ts'
+// file: packages/notes/src/shared/started.ts
+fetch('/api') // reported
+void globalThis.setTimeout(() => {}, 5) // reported
+export const answer = fetch('/api') // reported

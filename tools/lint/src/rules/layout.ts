@@ -3,11 +3,14 @@ import {Array, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {ESTree} from 'vite-plus/lint/plugins'
 
-import {ancestors, globalOf, importOf, isFunction, matches, nameOf, resolve} from '#lib/node.ts'
+import {ancestors, globalOf, importOf, isFunction, matches, nameOf, resolve, variableOf} from '#lib/node.ts'
 import {APP, rule, visitorOf, visitRule} from '#lib/rule.ts'
 import {APP_FOLDER, ENTRY_POINT} from '#lib/side-effects.ts'
 
 const SIDE_EFFECT = 'Move this initialization into the entry point so importing the module runs no work.'
+// A discarded call has no purpose except its effect.
+const DISCARDED =
+	'ExpressionStatement > CallExpression, ExpressionStatement > :matches(ChainExpression, TSNonNullExpression, UnaryExpression[operator="void"]) > CallExpression, ExpressionStatement > UnaryExpression[operator="void"] > ChainExpression > CallExpression'
 
 // A file named for its kind rather than its topic.
 const GENERIC = '(?:common|constants|helpers|index|lib|types|utils)(?:\\.test|\\.d)?\\.[cm]?[jt]sx?$'
@@ -90,6 +93,14 @@ export const noBarrelModule = rule([
 		message: 'Import this name from its defining module; remove the indirect export.',
 		selector: 'ExportNamedDeclaration[source=null] > ExportSpecifier > .local',
 		when: (node, context) => Predicate.isNotUndefined(importOf(context, node))
+	},
+	{
+		// The only files that may have a default export; one that also reads the import, as to check it, keeps it.
+		files: /\.config\.ts$/u,
+		message: 'Import this name from its defining module; remove the indirect export.',
+		selector: 'ExportDefaultDeclaration > Identifier.declaration',
+		when: (node, context) =>
+			Predicate.isNotUndefined(importOf(context, node)) && variableOf(context, node)?.references.length === 1
 	}
 ])
 
@@ -144,18 +155,11 @@ export const noImportSideEffects = rule([
 		selector: ':matches(AssignmentExpression, ImportExpression, UnaryExpression[operator="delete"], UpdateExpression)',
 		when: runsOnImport
 	},
+	{files: LOADED, message: SIDE_EFFECT, selector: DISCARDED, when: runsOnImport},
 	{
 		files: LOADED,
 		message: SIDE_EFFECT,
-		// A discarded call has no purpose except its effect.
-		selector:
-			'ExpressionStatement > CallExpression, ExpressionStatement > :matches(ChainExpression, TSNonNullExpression, UnaryExpression[operator="void"]) > CallExpression, ExpressionStatement > UnaryExpression[operator="void"] > ChainExpression > CallExpression',
-		when: runsOnImport
-	},
-	{
-		files: LOADED,
-		message: SIDE_EFFECT,
-		selector: ':matches(CallExpression, NewExpression)',
+		selector: `:matches(NewExpression, CallExpression:not(${DISCARDED}))`,
 		when: (node, context) =>
 			matches(
 				/^(?:addEventListener|fetch|requestAnimationFrame|requestIdleCallback|set(?:Immediate|Interval|Timeout)|BroadcastChannel|EventSource|SharedWorker|WebSocket|Worker)$/u

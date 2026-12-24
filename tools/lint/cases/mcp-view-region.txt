@@ -1,15 +1,3 @@
-// file: apps/stash/src/notes/primitives.ts
-export {Table} from '@deslop/components/web/table' // reported
-// file: apps/stash/src/notes/web.ts
-import {Table} from '@deslop/components/web/table'
-
-export const Grid = Table // reported
-// file: apps/stash/src/notes/cells.ts
-import {Table} from '@deslop/components/web/table'
-import {rowsOf} from '#notes/screen.ts'
-
-export {Table} // reported
-export {rowsOf}
 // file: apps/scope/src/search/handlers.ts
 import {Tool, Toolkit} from 'effect/ai'
 import {viewed} from '@deslop/runtime/server/mcp-app'

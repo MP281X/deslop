@@ -224,3 +224,19 @@ export const one = Effect.gen(function* () {
 	const stored = yield* listed // reported
 	return [...stored, 1]
 })
+// file: apps/stash/src/notes/web.ts
+import {Table} from '@deslop/components/web/table'
+
+export const Grid = Table // reported
+// file: apps/stash/src/notes/web.ts
+import {PRESSES} from '@deslop/components/web/menu'
+
+export const [DOWN, CLICK] = PRESSES // reported
+// file: apps/deploy/src/inventory/runs.ts
+import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
+
+export const [STARTED, STOPPED] = APP_LIFECYCLE_MESSAGES
+// file: packages/runtime/src/web/presses.ts
+import {PRESSES} from '@deslop/components/web/menu'
+
+export const [DOWN, CLICK] = PRESSES

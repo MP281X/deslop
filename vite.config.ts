@@ -73,9 +73,9 @@ const WORDING_SYNTAX = [
 	{
 		message:
 			'Word an empty list with noneOf, noneYetOf, noMatchOf, noneFor or noneWithin from @deslop/components/format, so the web and an MCP view say it alike.',
-		// A short phrase with no full stop, as a title or note reads, or one built around its noun, `No ${plural}`, `No logs for “${query}”`; a sentence or a log message names its own cause.
+		// `state-words` owns a title. A short phrase with no full stop, as a note reads, or one built around its noun, `No ${plural}`, `No logs for “${query}”`; a sentence or a log message names its own cause.
 		selector:
-			':matches(Literal[value=/^(?:No|Nobody|Nothing)(?: [\\w’“”-]+){0,6}$/u], TemplateElement:first-child[value.raw=/^(?:No|Nobody|Nothing) (?:matching |[\\w ]+ (?:for “|in the last ))?$/u]):not(CallExpression[callee.object.name="Effect"] > *, CallExpression[callee.object.name="Effect"] > TemplateLiteral > *, TemplateLiteral:has(TemplateElement[value.raw=/\\./u]) > *)'
+			':matches(Literal[value=/^(?:No|Nobody|Nothing)(?: [\\w’“”-]+){0,6}$/u], TemplateElement:first-child[value.raw=/^(?:No|Nobody|Nothing) (?:matching |[\\w ]+ (?:for “|in the last ))?$/u]):not(Property[key.name="title"] > Literal[value=/^No /u], Property[key.name="title"] > TemplateLiteral > TemplateElement:first-child[value.raw=/^No /u], CallExpression[callee.object.name="Effect"] > *, CallExpression[callee.object.name="Effect"] > TemplateLiteral > *, TemplateLiteral:has(TemplateElement[value.raw=/\\./u]) > *)'
 	},
 	{
 		message:
@@ -267,8 +267,6 @@ export default defineConfig({
 		css: {include: [/\/web\/tokens\.css/u]},
 		hookTimeout: 30_000,
 		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
-		// Let the concurrent lint scenarios reach the same Effect request batch. Other suites run sequentially within each file.
-		maxConcurrency: 128,
 		reporters: ['dot'],
 		silent: 'passed-only',
 		testTimeout: 120_000
