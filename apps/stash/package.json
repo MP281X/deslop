@@ -1,44 +1,11 @@
 {
 	"name": "@deslop/stash",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/stash"
-	},
-	"bin": {
-		"stash": "dist/server.js"
-	},
-	"files": [
-		"dist",
-		"bin"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#app": "./src/app.ts",
-		"#home/*": "./src/home/*",
-		"#listing/*": "./src/listing/*",
-		"#media/*": "./src/media/*",
-		"#notes/*": "./src/notes/*",
-		"#organizing/*": "./src/organizing/*",
-		"#rules/*": "./src/rules/*",
-		"#reads": "./src/reads.ts",
-		"#sources/*": "./src/sources/*",
-		"#tags/*": "./src/tags/*",
-		"#tiles/*": "./src/tiles/*",
-		"#transcripts/*": "./src/transcripts/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -63,7 +30,6 @@
 	"config": {
 		"heap": 1024,
 		"iphone": {
-			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
 				"entitlements": {
@@ -75,7 +41,6 @@
 						"$(AppIdentifierPrefix)group.xyz.mp281x.stash"
 					]
 				},
-				"icon": "./src/iphone/app.icon",
 				"infoPlist": {
 					"DeslopKeychainGroup": "$(AppIdentifierPrefix)group.xyz.mp281x.stash",
 					"UIBackgroundModes": [
@@ -103,9 +68,6 @@
 		"web": {
 			"interactiveWidget": "default"
 		}
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {

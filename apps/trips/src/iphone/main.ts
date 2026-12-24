@@ -11,8 +11,8 @@ import {registerPhone} from '@deslop/components/native/app'
 import {secureSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {TripsApp} from '#app'
-import {layerTrips} from '#reads'
+import {TripsApp} from '#app.ts'
+import {layerTrips} from '#reads.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'

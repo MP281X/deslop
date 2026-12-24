@@ -2,7 +2,10 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	ConfigProvider,
 	Data,
+	DateTime,
+	Duration,
 	Effect,
 	Exit,
 	Fiber,
@@ -23,17 +26,15 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {
-	Artifact,
 	Build,
 	MAC_RUNNERS,
-	RegistryMetadata,
-	RegistryState,
 	ReleaseError,
+	Uploads,
+	inTestFlight,
+	missingPackage,
 	publishTarball,
 	readRegistry,
-	missingPackage,
-	receiptBlocker,
-	registryState,
+	released,
 	shareBuilds
 } from './release-steps.ts'
 
@@ -78,26 +79,11 @@ const scripted = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 	}
 })
 
-it('skips a release once a newer one or the same version is out, and keeps the last fingerprint otherwise', () => {
-	const states = Array.map(
-		[
-			'{"name": "@deslop/stash", "versions": ["0.1.12"], "fingerprint": "abc"}',
-			'{"name": "@deslop/stash", "versions": ["0.1.9", "0.1.11"], "fingerprint": "abc"}',
-			'{"name": "@deslop/stash", "versions": ["0.1.9", "0.1.10"], "fingerprint": "abc"}',
-			'{"name": "@deslop/stash", "versions": ["0.0.0-stage", "0.1.0", "1.0.99", "0.1.9-rc.20"]}',
-			'{"name": "@deslop/stash", "versions": "0.1.0"}',
-			'{"name": "@deslop/stash", "versions": ["0.1.9"], "fingerprint": "abc"}'
-		],
-		json => registryState(Schema.decodeSync(RegistryMetadata)(json), 10)
+it('skips a release once a newer one or the same version is out', () => {
+	assert.deepStrictEqual(
+		Array.map(['0.1.12', '0.1.10', '0.1.9', '0.1.0'], version => released({fingerprint: Option.none(), version}, 10)),
+		[true, true, false, false]
 	)
-	assert.deepStrictEqual(states, [
-		RegistryState.cases.Superseded.make({}),
-		RegistryState.cases.Superseded.make({}),
-		RegistryState.cases.Published.make({}),
-		RegistryState.cases.Unpublished.make({fingerprint: Option.none()}),
-		RegistryState.cases.Unpublished.make({fingerprint: Option.none()}),
-		RegistryState.cases.Unpublished.make({fingerprint: Option.some('abc')})
-	])
 })
 
 it('tells a package npm never saw from a registry that did not answer', () => {
@@ -121,19 +107,19 @@ it.layer(
 			const outage = yield* scripted([{code: 1, stderr: 'npm error code EAI_AGAIN', stdout: ''}])
 			const failure = yield* Effect.flip(
 				Effect.provideService(
-					readRegistry('/repo', 'apps/stash', 10),
+					readRegistry('/repo', 'apps/stash'),
 					ChildProcessSpawner.ChildProcessSpawner,
 					outage.spawner
 				)
 			)
 			assert.instanceOf(failure, ReleaseError)
-			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name versions fingerprint --json'])
-			// An empty list is no registry state: nothing to compare against.
-			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"name": "@deslop/stash", "versions": []}'}])
+			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name version fingerprint --json'])
+			// Without a version there is nothing to compare against.
+			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"name": "@deslop/stash"}'}])
 			assert.isTrue(
 				yield* Effect.isFailure(
 					Effect.provideService(
-						readRegistry('/repo', 'apps/stash', 10),
+						readRegistry('/repo', 'apps/stash'),
 						ChildProcessSpawner.ChildProcessSpawner,
 						empty.spawner
 					)
@@ -191,50 +177,42 @@ it('shares a release round-robin across the Macs, so the busiest archives at mos
 	assert.deepStrictEqual(shareBuilds([], MAC_RUNNERS), [])
 })
 
-const RECEIPTS = [
-	Artifact.make({expired: false, name: 'stash-testflight-aaa', workflow_run: Option.some({id: 7})}),
-	Artifact.make({expired: false, name: 'stash-testflight-bbb', workflow_run: Option.some({id: 8})}),
-	Artifact.make({expired: false, name: 'opm-testflight-ccc', workflow_run: Option.some({id: 9})})
-]
-
-// GitHub answers each run lookup with the next run number; release 10 is rechecking against the receipts above.
-const recheck = Effect.fnUntraced(function* (app: string, fingerprint: string, runNumbers: readonly number[]) {
-	const github = yield* scripted(
-		Array.map(runNumbers, number => ({code: 0, stderr: '', stdout: `{"run_number": ${number}}`}))
-	)
-	const reason = yield* Effect.provideService(
-		receiptBlocker('owner/repo', RECEIPTS, Build.make({app, artifact: `${app}-testflight-${fingerprint}`}), 10),
+// Release 10 asks whether TestFlight holds its build, on day 90 of the test clock.
+const held = Effect.fnUntraced(function* (
+	age: number,
+	payload: {readonly fingerprint: string; readonly release: number}
+) {
+	const created_at = DateTime.makeUnsafe(Duration.toMillis(Duration.days(90 - age)))
+	const stdout = yield* Schema.encodeEffect(Uploads)([{created_at, payload}])
+	const github = yield* scripted([{code: 0, stderr: '', stdout}])
+	return yield* Effect.provideService(
+		inTestFlight(Build.make({app: 'stash', fingerprint: 'aaa'})),
 		ChildProcessSpawner.ChildProcessSpawner,
 		github.spawner
 	)
-	return {calls: yield* Ref.get(github.calls), reason}
 })
 
-it.layer(Path.layer)(test =>
-	test.effect(
-		'skips an app whose build or a newer one is in TestFlight, asking GitHub only for the newest receipt’s run',
-		Effect.fnUntraced(function* () {
-			const same = yield* recheck('stash', 'bbb', [])
-			assert.deepStrictEqual(same, {calls: [], reason: Option.some('already has this build in TestFlight')})
-
-			// Taking a change back returns to an older upload's build, which TestFlight no longer offers as the latest.
-			const reverted = yield* recheck('stash', 'aaa', [8])
-			assert.deepStrictEqual(reverted, {calls: ['gh api repos/owner/repo/actions/runs/8'], reason: Option.none()})
-
-			const newer = yield* recheck('stash', 'ddd', [11])
-			assert.deepStrictEqual(newer, {
-				calls: ['gh api repos/owner/repo/actions/runs/8'],
-				reason: Option.some('has a TestFlight receipt for 11')
+it.layer(
+	Layer.mergeAll(
+		Path.layer,
+		FileSystem.layerNoop({writeFileString: () => Effect.void}),
+		ConfigProvider.layer(
+			ConfigProvider.fromUnknown({
+				GITHUB_REPOSITORY: 'owner/repo',
+				GITHUB_STEP_SUMMARY: '/summary',
+				RELEASE_NUMBER: '10'
 			})
-
-			const needed = yield* recheck('opm', 'eee', [9])
-			assert.deepStrictEqual(needed.reason, Option.none())
-
-			const older = yield* recheck('stash', 'ddd', [8])
-			assert.deepStrictEqual(older, {calls: ['gh api repos/owner/repo/actions/runs/8'], reason: Option.none()})
-
-			const unseen = yield* recheck('trips', 'fff', [])
-			assert.deepStrictEqual(unseen, {calls: [], reason: Option.none()})
+		)
+	)
+)(test =>
+	test.effect(
+		'uploads an app again only when its newest upload is older and holds something else, or is about to expire',
+		Effect.fnUntraced(function* () {
+			yield* TestClock.setTime(Duration.toMillis('90 days'))
+			assert.isTrue(yield* held(84, {fingerprint: 'aaa', release: 9}))
+			assert.isFalse(yield* held(85, {fingerprint: 'aaa', release: 9}))
+			assert.isFalse(yield* held(1, {fingerprint: 'bbb', release: 9}))
+			assert.isTrue(yield* held(1, {fingerprint: 'bbb', release: 11}))
 		})
 	)
 )

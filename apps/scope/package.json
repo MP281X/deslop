@@ -1,37 +1,11 @@
 {
 	"name": "@deslop/scope",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/scope"
-	},
-	"bin": {
-		"scope": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#health/*": "./src/health/*",
-		"#ingestion/*": "./src/ingestion/*",
-		"#list/*": "./src/list/*",
-		"#search/*": "./src/search/*",
-		"#telemetry/*": "./src/telemetry/*",
-		"#traces/*": "./src/traces/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -55,8 +29,6 @@
 	"config": {
 		"heap": 2048,
 		"iphone": {
-			"signIn": true,
-			"icon": "./src/iphone/app.icon",
 			"inlineModule": true,
 			"ios": {
 				"entitlements": {
@@ -71,9 +43,6 @@
 		},
 		"port": 5106,
 		"title": "Scope"
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {

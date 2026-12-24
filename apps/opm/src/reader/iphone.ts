@@ -7,7 +7,7 @@ import {packageView, system} from '@deslop/components/native/swift-ui'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
 
-import type {OpmScreen} from '#app'
+import type {OpmScreen} from '#app.ts'
 
 import {LOADING_PAGE, PAGE_WORDS} from './screen.ts'
 

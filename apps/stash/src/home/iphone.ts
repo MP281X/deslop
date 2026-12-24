@@ -15,8 +15,8 @@ import type {Theme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
-import type {StashScreen} from '#app'
-import {Action} from '#reads'
+import type {StashScreen} from '#app.ts'
+import {Action} from '#reads.ts'
 
 import {Asked, SECTIONS, TILE_SHAPE} from './screen.ts'
 import type {Save} from './screen.ts'

@@ -17,7 +17,7 @@ import {
 	ShareAction,
 	WriteCause,
 	writeProblem
-} from '#reads'
+} from '#reads.ts'
 
 import {
 	LocalBoard,

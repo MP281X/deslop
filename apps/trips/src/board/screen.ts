@@ -25,7 +25,7 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
 
-import {RpcContracts} from '#contracts'
+import {RpcContracts} from '#contracts.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'

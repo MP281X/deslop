@@ -8,8 +8,8 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RepairChapter, saveProgress} from '#reads'
-import type {Save} from '#reads'
+import {RepairChapter, saveProgress} from '#reads.ts'
+import type {Save} from '#reads.ts'
 
 import {keyOf} from '#chapters/contract.ts'
 import {

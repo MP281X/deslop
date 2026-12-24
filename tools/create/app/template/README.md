@@ -8,6 +8,6 @@ A part exists when its files are there: `src/web` for a page, `src/iphone` for a
 
 On a Mac, set `EXPO_PUBLIC_APP_URL` in the app's `.env` to the server's HTTPS origin (defaults to `https://template-app.mp281x.xyz`), then follow [iPhone builds](../../packages/runtime/README.md#iphone-builds). Expo runs locally; there is no Expo account or service. A link such as `template-app:///?tile=first` opens that tile.
 
-The iPhone uses Gateway's tailnet identity or GitHub sign-in. For GitHub, `config.iphone.signIn` registers the app slug and signed bundle IDs with Gateway. Set `EXPO_PUBLIC_GATEWAY_URL` in the app's `.env` for a different Gateway HTTPS origin; it defaults to `https://gateway.mp281x.xyz`.
+The iPhone uses Gateway's tailnet identity or GitHub sign-in. For GitHub, having an iPhone app registers the app slug and signed bundle IDs with Gateway. Set `EXPO_PUBLIC_GATEWAY_URL` in the app's `.env` for a different Gateway HTTPS origin; it defaults to `https://gateway.mp281x.xyz`.
 
 <!-- end part -->

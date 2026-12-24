@@ -25,7 +25,7 @@ import {WatchLayout, watch} from '@deslop/components/web/layout'
 import type {WebHost} from '@deslop/components/web/page'
 import {Leaf, PageStatus, Paper, Reader, ReaderPage, Scan, Strip, Turn} from '@deslop/components/web/reader'
 
-import type {OpmScreen} from '#app'
+import type {OpmScreen} from '#app.ts'
 
 import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'

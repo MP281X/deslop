@@ -4,7 +4,7 @@ import {Array, Duration, Effect, Fiber, Function, Layer, Option, Stream, Struct,
 
 import {TestClock} from 'effect/testing'
 
-import {Device, Pictures} from '#reads'
+import {Device, Pictures} from '#reads.ts'
 
 import {NotesError} from '#notes/contract.ts'
 

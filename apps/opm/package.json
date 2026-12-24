@@ -1,42 +1,11 @@
 {
 	"name": "@deslop/opm",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/opm"
-	},
-	"bin": {
-		"opm": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#app": "./src/app.ts",
-		"#bookshelf/*": "./src/bookshelf/*",
-		"#chapters/*": "./src/chapters/*",
-		"#contracts": "./src/contracts.ts",
-		"#downloads/*": "./src/downloads/*",
-		"#library/*": "./src/library/*",
-		"#navigation/*": "./src/navigation/*",
-		"#offline/*": "./src/offline/*",
-		"#progress/*": "./src/progress/*",
-		"#reader/*": "./src/reader/*",
-		"#reads": "./src/reads.ts"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -59,21 +28,16 @@
 	},
 	"config": {
 		"iphone": {
-			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
 				"entitlements": {
 					"aps-environment": "production"
-				},
-				"icon": "./src/iphone/app.icon"
+				}
 			},
 			"inlineModule": true
 		},
 		"port": 5104,
 		"title": "OPM"
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {

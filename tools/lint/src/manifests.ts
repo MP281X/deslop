@@ -91,21 +91,18 @@ const offExpoLine = Effect.fnUntraced(function* (manifest: string, dependencies:
 	)
 })
 
-// `present` are the workspace's entry points that exist: an app declares those of its parts, and its page's bundle beside the server's.
-function sideEffects(folder: string, present: readonly string[]) {
+// An app is built from its entry points, which run whatever they declare, and nothing imports it.
+function sideEffects(folder: string) {
 	const entries = entryPoints(folder)
-	if (appWorkspace(folder)) {
-		const page = Array.contains(present, './src/web/main.ts') ? ['./dist/client/**/*.js', './dist/**/*.css'] : []
-		return [...present, './dist/server.js', ...page]
-	}
+	if (appWorkspace(folder)) return false
 	if (folder === 'packages/components') return ['**/*.css', PHONE_ENTRY]
 	if (folder === 'tools/lint') return [...entries, './dist/main.cli.js']
 	return Array.isArrayNonEmpty(entries) ? entries : false
 }
 
-export function sideEffectFindings(folder: string, workspace: Workspace, present: readonly string[]) {
+export function sideEffectFindings(folder: string, workspace: Workspace) {
 	if (Option.isNone(String.match(folder, WORKSPACE))) return []
-	const expected = sideEffects(folder, present)
+	const expected = sideEffects(folder)
 	if (Option.contains(workspace.sideEffects, expected)) return []
 	const value = expected === false ? 'false' : `["${Array.join(expected, '", "')}"]`
 	return [`${folder}/package.json: set sideEffects to ${value}.`]
@@ -184,7 +181,6 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 	const path = yield* Path.Path
 	const folder = path.dirname(manifest)
 	const workspace: Workspace = yield* readJson(Workspace, manifest)
-	const present = yield* Effect.filter(entryPoints(folder), entry => fs.exists(path.join(folder, entry)))
 	const iphone = yield* fs.exists(path.join(folder, 'src/iphone'))
 	const web = yield* fs.exists(path.join(folder, 'src/web'))
 	const imports = yield* missingImports(manifest, Option.getOrElse(workspace.imports, Record.empty))
@@ -204,7 +200,7 @@ const manifestFindings = Effect.fnUntraced(function* (manifest: string) {
 		...Array.flatMap([workspace.dependencies, workspace.devDependencies, workspace.optionalDependencies], section =>
 			dependencyFindings(manifest, Option.getOrElse(section, Record.empty))
 		),
-		...sideEffectFindings(folder, workspace, present),
+		...sideEffectFindings(folder, workspace),
 		...partFindings(folder, workspace, {iphone, web}),
 		...imports,
 		...expo

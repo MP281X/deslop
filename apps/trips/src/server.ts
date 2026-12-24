@@ -10,7 +10,7 @@ import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {NotificationDevices, registrationRoutes} from '@deslop/runtime/server/notifications'
 
-import {RpcContracts} from '#contracts'
+import {RpcContracts} from '#contracts.ts'
 
 import icon from './icon.svg'
 

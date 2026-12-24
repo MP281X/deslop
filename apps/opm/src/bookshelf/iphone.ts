@@ -12,8 +12,8 @@ import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
-import type {OpmScreen} from '#app'
-import type {OpmReads} from '#reads'
+import type {OpmScreen} from '#app.ts'
+import type {OpmReads} from '#reads.ts'
 
 import {chapterGrid, seriesItems} from '#library/iphone.ts'
 import {Reader} from '#reader/iphone.ts'

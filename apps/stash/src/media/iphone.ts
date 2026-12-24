@@ -1,6 +1,6 @@
 import {requireNativeModule} from 'expo'
 
-import type {ShareId} from '#reads'
+import type {ShareId} from '#reads.ts'
 
 // The native module that holds the session for the app and its share extension, and hands over, resends or lets go of what the share extension queued.
 export declare type StashNativeModule = {

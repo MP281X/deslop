@@ -4,7 +4,7 @@ import {Component, Subscription, UiSchema} from 'effect/ui'
 
 import {readingOf} from '@deslop/components/format'
 
-import {writeProblem} from '#reads'
+import {writeProblem} from '#reads.ts'
 
 import {TicketCode} from './shared.ts'
 

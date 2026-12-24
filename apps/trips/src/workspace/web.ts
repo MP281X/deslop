@@ -8,7 +8,7 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {RidesBones} from '@deslop/components/web/trip'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import {ridesPage} from '#home/web.ts'
 import {openedTicket} from '#tickets/web.ts'

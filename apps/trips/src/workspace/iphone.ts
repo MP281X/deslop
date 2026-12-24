@@ -9,7 +9,7 @@ import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import {homeView} from '#home/iphone.ts'
 

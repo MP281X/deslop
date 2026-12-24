@@ -9,9 +9,9 @@ import {nativeSession} from '@deslop/runtime/iphone/session'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {StashApp} from '#app'
-import type {ShareId} from '#reads'
-import {Device, Refused, layerStash} from '#reads'
+import {StashApp} from '#app.ts'
+import type {ShareId} from '#reads.ts'
+import {Device, Refused, layerStash} from '#reads.ts'
 
 import {StashPhone} from '#home/iphone.ts'
 import {StashNative} from '#media/iphone.ts'

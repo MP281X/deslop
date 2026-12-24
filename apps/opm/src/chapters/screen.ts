@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {CatalogueRead, ManifestRead, ProgressRead} from '#reads'
+import {CatalogueRead, ManifestRead, ProgressRead} from '#reads.ts'
 
 import type {ProgressPoint} from './contract.ts'
 import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, keyOf} from './contract.ts'

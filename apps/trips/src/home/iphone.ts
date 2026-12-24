@@ -5,7 +5,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import {Ink, TRIPS_WORDS, Told, boarding} from './screen.ts'
 

@@ -27,7 +27,7 @@ import {observeRead} from '@deslop/runtime/client/shell'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
-import {RpcContracts} from '#contracts'
+import {RpcContracts} from '#contracts.ts'
 
 import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'

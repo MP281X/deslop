@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Console, Effect, FileSystem, Match, Option, Order, Path, Schema, String, pipe} from 'effect'
+import {Array, Console, Effect, FileSystem, Match, Order, Path, Schema, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
@@ -47,27 +47,18 @@ const nativeFingerprint = Effect.gen(function* () {
 	return (yield* Schema.decodeEffect(NativeFingerprint)(output)).hash
 })
 
-// Each function's text from its opening line to its closing brace, so the key reads the same on every shell.
+// What the build asks of Expo and Xcode, as the scripts that do it.
 const recipe = Effect.fnUntraced(function* (build: string) {
-	const script = (yield* Path.Path).resolve(import.meta.dirname, '../../../.github/iphone.sh')
-	const text = yield* FileSystem.FileSystem.use(fs => fs.readFileString(script))
-	const functions = yield* Effect.forEach(
+	const scripts = (yield* Path.Path).resolve(import.meta.dirname, '../../../.github/iphone')
+	const texts = yield* Effect.forEach(
 		['prepare_iphone', build],
-		name =>
-			pipe(
-				text,
-				String.match(new RegExp(`^${name}\\(\\) \\{\\n[\\s\\S]*?^\\}$`, 'mu')),
-				Option.match({
-					onNone: () => ExpoError.make({message: `${script} defines no ${name}`}),
-					onSome: definition => Effect.succeed(`${definition[0]}\n`)
-				})
-			),
+		name => FileSystem.FileSystem.use(fs => fs.readFileString(`${scripts}/${name}.sh`)),
 		{concurrency: 1}
 	)
-	return `expo ${Array.join(PREBUILD, ' ')}\n${Array.join(functions, '')}`
+	return `expo ${Array.join(PREBUILD, ' ')}\n${Array.join(texts, '')}`
 })
 
-// What Xcode would place from Metro: one line per file under the embed folder, in byte order, as `.github/simulator.sh` hashes a built app.
+// What Xcode would place from Metro: one line per file under the embed folder, in byte order.
 const embedKey = Effect.fnUntraced(function* (folder: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -103,7 +94,7 @@ const native = Effect.gen(function* () {
 const embed = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	// A failed export leaves no receipt key or assets from an older bundle.
+	// A failed export leaves no fingerprint or assets from an older bundle.
 	yield* fs.remove(IPHONE_FINGERPRINT, {force: true})
 	yield* fs.remove(IPHONE_EMBED, {force: true, recursive: true})
 	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
@@ -137,17 +128,15 @@ const build = Effect.gen(function* () {
 })
 
 NodeRuntime.runMain(
-	configureIPhone.pipe(
-		Effect.andThen(
-			pipe(
-				Match.value(process.argv[2]),
-				Match.when('prepare', () => prepare),
-				Match.when('native', () => native),
-				Match.when('embed', () => embed),
-				Match.when(undefined, () => build),
-				Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`}))
-			)
-		),
+	pipe(
+		Match.value(process.argv[2]),
+		Match.when('prepare', () => Effect.andThen(configureIPhone, prepare)),
+		Match.when('native', () => Effect.andThen(configureIPhone, native)),
+		Match.when('embed', () => Effect.andThen(configureIPhone, embed)),
+		// The Mac compares what Xcode placed in the app it built with the export of the machine that planned it.
+		Match.when('key', () => Effect.flatMap(embedKey(process.argv[3] ?? IPHONE_EMBED), Console.log)),
+		Match.when(undefined, () => Effect.andThen(configureIPhone, build)),
+		Match.orElse(command => ExpoError.make({message: `Unknown iPhone build command: ${command}`})),
 		Effect.provide([NodeServices.layer, Digest.layerWebCrypto])
 	)
 )

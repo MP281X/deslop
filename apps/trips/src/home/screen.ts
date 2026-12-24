@@ -3,7 +3,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Predicate, Schema, 
 import {countOf, inZone, noneOf, spanOf} from '@deslop/components/format'
 import {State} from '@deslop/components/tokens'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Change, Leg} from '#itinerary/shared.ts'
