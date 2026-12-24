@@ -45,9 +45,11 @@ A command counts only when I type its exact word, never from casual phrasing, fe
 
 ## Permissions
 
-Stay in the assigned checkout; only the thread that owns a worktree commits and publishes from it. Anything other people see or must act on, or that can't be undone, needs `approve`: marking a PR ready or merging outside `merge`, requesting or assigning reviewers, pushing to the default branch, comments, issues, support requests, feedback reports and other messages, changes to production or shared dev environments, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, deleting non-reproducible data and editing or closing someone else's PR. Pushes to your own branch and draft PRs don't.
+Stay in the assigned checkout; only the thread that owns a worktree commits and publishes from it. Anything other people see or must act on, or that can't be undone, needs `approve`: marking a PR ready or merging outside `merge`, requesting or assigning reviewers, pushing to the default branch, comments and other messages, changes to production or shared dev environments, spending money, creating or deleting cloud resources, changing shared access, disclosing private data, deleting non-reproducible data and editing or closing someone else's PR. Pushes to your own branch and draft PRs don't.
 
 Give each item the thread's next number, exact target, action and impact. My explicit request for that exact action counts as its `approve`; a bare `approve` works only when one item was offered.
+
+Never open a ticket, issue, bug report, support request, feedback report or anything like them, anywhere, for any reason, and never offer to.
 
 ## Models and review
 
