@@ -15,6 +15,8 @@ import icon from './icon.svg'
 
 import {ActivitiesRpcs} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
+import {factsToolHandlers, factsTools} from '#facts/mcp.ts'
+import {Facts} from '#facts/server.ts'
 import {Extractor} from '#flights/extractor.ts'
 import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
 import {itineraryResource} from '#flights/mcp-app.ts'
@@ -59,10 +61,11 @@ runApp({
 		layerRegistration,
 		layerMcp({
 			instructions:
-				'show_itinerary shows the coming trains and what changed on them; it never names travellers, booking codes, tickets or documents.',
-			registrations: McpServer.toolkit(itineraryTools).pipe(
-				Layer.provide(itineraryToolHandlers),
-				Layer.merge(itineraryResource)
+				'Before looking for a flight, train, bus or stay, comparing prices or planning a trip, call read_travel_facts: it says how the user travels, so ask only what it leaves out. show_itinerary shows the coming trains and what changed on them; it never names travellers, booking codes, tickets or documents.',
+			registrations: Layer.mergeAll(
+				Layer.provide(McpServer.toolkit(itineraryTools), itineraryToolHandlers),
+				itineraryResource,
+				Layer.provide(McpServer.toolkit(factsTools), Layer.provide(factsToolHandlers, Facts.layer))
 			)
 		})
 	).pipe(

@@ -31,6 +31,7 @@
 		"#connections/*": "./src/connections/*",
 		"#contracts": "./src/contracts.ts",
 		"#day/*": "./src/day/*",
+		"#facts/*": "./src/facts/*",
 		"#flights/*": "./src/flights/*",
 		"#home/*": "./src/home/*",
 		"#itinerary/*": "./src/itinerary/*",
