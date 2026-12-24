@@ -4,7 +4,7 @@ import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
-import {chooseRow, chooseToolbar, lostPicture, searchEdit} from '@deslop/components/model'
+import {chooseRow, lostPicture, searchEdit} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
@@ -43,8 +43,6 @@ export const Model = Schema.Struct({
 	route: OpmRoute
 })
 
-export const Step = Schema.Union([SectionId, Schema.Literal('back')])
-
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
@@ -55,10 +53,10 @@ export const Message = UiSchema.TaggedEnum({
 		result: AccountRead
 	},
 	Back: {},
-	Chosen: {id: Step},
+	Chosen: {id: SectionId},
 	Image: {...chaptersMessages.Image, renderer: Schema.Natural, uri: Schema.OptionFromOptionalKey(Schema.String)},
 
-	PageFile: {...PageLocation, network: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
+	PageFile: {...PageLocation, refused: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PageRetry: {src: Schema.String},
 
 	ReaderLayout: {size: ReaderSize},
@@ -133,7 +131,10 @@ export function chapterSubscriptions(model: Model) {
 		...Array.map(readingWindow(model), page => {
 			const attempt = pipe(model.attempts, HashMap.get(page.index), Option.getOrElse(Function.constant(0)))
 			return Subscription.make(`page:${page.index}`, [model.renderer, page.src, attempt] as const, deps =>
-				Stream.map(downloadPage({...page, attempt: deps[2], renderer: deps[0], src: deps[1]}), Message.PageFile)
+				Stream.map(
+					downloadPage({attempt: deps[2], index: page.index, renderer: deps[0], src: deps[1]}),
+					Message.PageFile
+				)
 			)
 		}),
 		// A web page that failed asks again by itself, as the iPhone's downloads do.
@@ -196,7 +197,7 @@ export function chapterParts(p: Parts, model: Model) {
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
 		...chapters,
-		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),
+		choose: p.part((el, event: string, id: SectionId) => el.on(event, Message.Chosen({id}))),
 		// The Duo's sidebar opens one series, or both.
 		chooseSeries: p.part(
 			chooseRow<Message>({
@@ -215,7 +216,7 @@ export function chapterParts(p: Parts, model: Model) {
 		query: model.query,
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
 		readerBack: p.part((el, event: string) =>
-			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Chosen({id: 'back'}) : undefined))
+			el.on(event, payload => (Predicate.hasProperty(payload, 'readerBack') ? Message.Back() : undefined))
 		),
 		readerLayout: p.part((el, event: string) =>
 			el.on(event, payload =>
@@ -230,7 +231,7 @@ export function chapterParts(p: Parts, model: Model) {
 		readerPath: p.part((el, event: string) =>
 			el.on(event, payload => {
 				if (!Predicate.hasProperty(payload, 'path') || !Array.isArray(payload.path)) return undefined
-				return Array.isReadonlyArrayEmpty(payload.path) ? Message.Chosen({id: 'back'}) : undefined
+				return Array.isReadonlyArrayEmpty(payload.path) ? Message.Back() : undefined
 			})
 		),
 		readerSize: model.readerSize,

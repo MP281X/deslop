@@ -194,22 +194,6 @@ export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique sym
 export function accountLabel(name: string) {
 	return `@${name}`
 }
-// A toolbar choice as the screen's message, its id already one the screen's `id` schema names; any other choice is dropped.
-export function chooseToolbar<M, Id>(
-	id: Schema.Codec<Id, string>,
-	// oxlint-disable-next-line @deslop/lint/absence-is-option -- an effect/ui event handler drops the event when it answers undefined, so a rejected choice answers that.
-	message: (input: {id: Id}) => NoInfer<M> | undefined
-) {
-	return (el: View.ContainerBuilder<M>, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-		el.on(event, payload =>
-			pipe(
-				identify(payload),
-				Option.flatMap(Schema.decodeOption(id)),
-				Option.map(chosen => message({id: chosen})),
-				Option.getOrUndefined
-			)
-		)
-}
 
 // Each edit of the bottom search as the screen's message, made from the text the field holds.
 export function searchEdit<M>(message: (text: string) => NoInfer<M>) {
