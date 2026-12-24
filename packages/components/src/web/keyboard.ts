@@ -362,9 +362,9 @@ export function matching(all: readonly Entry[], text: string, options: {readonly
 	)
 }
 
-// A row's own write, such as Approve beside its link: it acts at once, so it runs only when chosen, never as the default.
-function rowWrite(entry: Omit<Entry, 'run'>) {
-	return entry.kind === 'Action' && Option.isSome(entry.control)
+// Whether an entry may be the default. A row's own write, such as Approve beside its link, acts at once, so it runs only when chosen.
+function isSafe(entry: Omit<Entry, 'run'>) {
+	return entry.kind !== 'Action' || Option.isNone(entry.control)
 }
 
 function isRow(entry: Omit<Entry, 'run'>) {
@@ -563,12 +563,21 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
-		// The chosen entry stays chosen while the list under it changes, but one chosen while no row was drawn, as a list starts anew, gives way to the rows.
-		const hadRows = Array.some(MutableRef.get(shown), isRow)
+		// The chosen entry stays chosen while the list under it changes, but the one the bar chose itself while no row was drawn, as a list starts anew, gives way to the rows.
+		const last = MutableRef.get(shown)
 		const before = pipe(
-			MutableRef.get(shown),
+			last,
 			Array.get(MutableRef.get(active)),
-			Option.filter(() => hadRows || !Array.some(matches, isRow))
+			Option.filter(
+				entry =>
+					Array.some(last, isRow) ||
+					!Array.some(matches, isRow) ||
+					pipe(
+						last,
+						Array.takeWhile(other => other !== entry),
+						Array.some(isSafe)
+					)
+			)
 		)
 		MutableRef.set(shown, matches)
 		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
@@ -648,7 +657,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					)
 				),
 				// A query chooses first its best match that only opens or moves, and none where every match writes.
-				Option.orElse(() => Array.findFirstIndex(matches, match => !rowWrite(match))),
+				Option.orElse(() => Array.findFirstIndex(matches, isSafe)),
 				Option.getOrElse(Function.constant(-1))
 			)
 		)

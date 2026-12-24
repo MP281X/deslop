@@ -116,18 +116,17 @@ function onPage(event: MouseEvent) {
 	return !(event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, header')))
 }
 
-// The turn a mouse asks for by pressing a side of the pages: on, on the left third, and back, on the right. The middle asks for none, and neither does a finger, which swipes.
-function sideStep(pages: HTMLElement, event: MouseEvent) {
-	if (!(event instanceof PointerEvent) || event.pointerType !== 'mouse') return 0
+// The arrow a mouse presses at a side of the pages: ← on the left third, for the next one, and → on the right. The middle is none, and neither is a finger, which swipes; Safari calls a finger's click a mouse's, so the press before it says which it was.
+function sideArrow(pages: HTMLElement, press: PointerEvent) {
 	const frame = pages.getBoundingClientRect()
-	const at = (event.clientX - frame.left) / frame.width
-	if (at < 1 / 3) return 1
-	return at > 2 / 3 ? -1 : 0
+	const at = (press.clientX - frame.left) / frame.width
+	if (press.pointerType !== 'mouse' || Number.between(at, {maximum: 2 / 3, minimum: 1 / 3})) return Option.none()
+	return Option.some(at < 1 / 2 ? 'ArrowLeft' : 'ArrowRight')
 }
 
-// A tap reveals Back for two seconds. A second tap dismisses it.
-function chrome(reader: Element) {
-	if (reader.hasAttribute('data-chrome')) {
+// A tap reveals Back for two seconds. A second tap dismisses it, and so does turning by a side.
+function chrome(reader: Element, options: {readonly turns: boolean}) {
+	if (options.turns || reader.hasAttribute('data-chrome')) {
 		return Effect.sync(() => reader.removeAttribute('data-chrome'))
 	}
 	return pipe(
@@ -149,9 +148,19 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 // Keep the pages clear until a tap, keyboard focus or a mouse hovering over the header.
 const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unknown) => {
 	if (!(node instanceof HTMLElement)) return Stream.empty
-	const taps = Stream.filter(
-		Stream.fromEventListener<MouseEvent>(node, 'click'),
-		event => onPage(event) && sideStep(node, event) === 0
+	const taps = pipe(
+		Stream.fromEventListener<PointerEvent>(node, 'pointerdown', {passive: true}),
+		Stream.merge(Stream.fromEventListener<PointerEvent>(node, 'click')),
+		Stream.mapAccum(
+			() => ({arrow: Option.none<string>(), presses: 0}),
+			(last, event) => {
+				if (event.type === 'pointerdown') {
+					return [{arrow: sideArrow(node, event), presses: Number.increment(last.presses)}, []]
+				}
+				// The second half of a double click that opened the chapter is no press on its pages.
+				return [last, onPage(event) && event.detail <= last.presses ? [last.arrow] : []]
+			}
+		)
 	)
 	const pointed = pipe(
 		Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
@@ -163,7 +172,15 @@ const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unk
 	)
 	return pipe(
 		taps,
-		Stream.switchMap(() => Stream.fromEffect(chrome(node))),
+		// A side turns the page as its arrow key does.
+		Stream.tap(
+			Option.match({
+				onNone: () => Effect.void,
+				onSome: key =>
+					Effect.sync(() => node.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key})))
+			})
+		),
+		Stream.switchMap(arrow => Stream.fromEffect(chrome(node, {turns: Option.isSome(arrow)}))),
 		Stream.drain,
 		Stream.merge(pointed)
 	)
@@ -241,13 +258,8 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? 1 : -1)
 		}
-		function press(event: MouseEvent) {
-			const step = sideStep(node, event)
-			if (step !== 0) turn(step)
-		}
 		if (options.place) reset()
 		parent.addEventListener('keydown', keydown)
-		node.addEventListener('click', press)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('wheel', reset, {passive: true})
 		const frame = requestAnimationFrame(() => {
@@ -259,7 +271,6 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 		return () => {
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
-			node.removeEventListener('click', press)
 			node.removeEventListener('pointercancel', reset)
 			node.removeEventListener('wheel', reset)
 		}
