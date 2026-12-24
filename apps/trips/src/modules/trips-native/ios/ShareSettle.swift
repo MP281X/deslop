@@ -64,7 +64,7 @@ actor PendingShares {
   }()
   // The shares being sent again now, which a look reports as on their way whatever their age.
   private var retrying = Set<String>()
-  // When each was last sent again by itself.
+  // When each was last sent again, by itself or on request.
   private var resent: [String: Date] = [:]
   private static let pause: TimeInterval = 300
 
@@ -100,7 +100,6 @@ actor PendingShares {
       }
       let answered = ShareAnswer.read(for: body)
       if answered?.passing != false, now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
-        resent[id] = now
         // Held from here, so a second look at once sees it on its way.
         retrying.insert(id)
         Task { try? await send(id) }
@@ -125,6 +124,7 @@ actor PendingShares {
   }
 
   private func send(_ id: String) async throws {
+    resent[id] = Date()
     defer { retrying.remove(id) }
     let queue = try ShareQueue(app: .main)
     guard let body = Self.body(id, in: queue), let request = queue.request(for: body) else { return }
