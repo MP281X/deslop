@@ -32,9 +32,9 @@ import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NoteTile, NotesError, NotesRpcs} from '#notes/contract.ts'
-import type {ListVersion} from '#notes/contract.ts'
-import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
+import {NoteId, NoteTile, NotesRpcs} from '#notes/contract.ts'
+import type {ListVersion, NotesError} from '#notes/contract.ts'
+import {CaptureOffer} from '#notes/shared.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
@@ -118,7 +118,7 @@ export class StashReads extends Context.Service<StashReads>()('@deslop/stash/rea
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-// What each host does on its own: take a drop and save its photo, and hand over, resend or drop the saves the share extension queued.
+// What each host does on its own: take a drop, and hand over, resend or drop the saves the share extension queued.
 export class Device extends Context.Service<
 	Device,
 	{
@@ -126,8 +126,6 @@ export class Device extends Context.Service<
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
-		// Only a host that takes drops has photos to save.
-		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<NoteId, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
@@ -219,7 +217,7 @@ export class LoadPictures extends Command.Service<LoadPictures>()('Stash/LoadPic
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
-	Capture: {id: NoteId, input: DroppedItem},
+	Capture: {id: NoteId, link: Schema.String},
 	Delete: {id: NoteId},
 	Discard: {id: ShareId},
 	Retry: {id: NoteId}
@@ -243,16 +241,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 			services,
 			use => request =>
 				Action.match(request.action, {
-					Capture: input =>
-						DroppedItem.match(input.input, {
-							Link: link => use.reads.capture(input.id, link.text),
-							Photo: photo =>
-								Option.match(use.device.savePhoto, {
-									onNone: () =>
-										Effect.fail(NotesError.make({message: 'Drop a photo on Stash’s page.', reason: Option.none()})),
-									onSome: save => save(input.id, photo.jpeg)
-								})
-						}),
+					Capture: input => use.reads.capture(input.id, input.link),
 					Delete: input => use.reads.remove(input.id),
 					Discard: input => use.device.discardShare(input.id),
 					Retry: input => use.reads.retry(input.id)
@@ -276,23 +265,20 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
-const droppedItem = {
-	onFailure: (cause: Cause.Cause<unknown>) => ({
-		input: Option.none<DroppedItem>(),
-		problem: Option.some(problemText(cause))
-	}),
-	onSuccess: (input: DroppedItem) => ({input: Option.some(input), problem: Option.none<string>()})
+const readLink = {
+	onFailure: (cause: Cause.Cause<unknown>) => ({link: Option.none<string>(), problem: Option.some(problemText(cause))}),
+	onSuccess: (link: string) => ({link: Option.some(link), problem: Option.none<string>()})
 }
 
 // Reads a drop before sending anything, so an unreadable one says why without a request.
 export class ReadDrop extends Command.Service<ReadDrop>()('Stash/ReadDrop', {
 	args: {offer: CaptureOffer},
 	success: Schema.Struct({
-		input: Schema.OptionFromOptional(DroppedItem),
+		link: Schema.OptionFromOptional(Schema.String),
 		problem: Schema.OptionFromOptional(Schema.String)
 	})
 }) {
-	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, droppedItem)))
+	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, readLink)))
 }
 
 // The saves the share extension queued, once the account answers: the outstanding ones keep their original capture ids. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.

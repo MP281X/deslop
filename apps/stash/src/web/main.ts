@@ -1,95 +1,29 @@
-import {Effect, Function, Layer, Option, Predicate, Schema, Stream, String} from 'effect'
-import type {Cause} from 'effect'
+import {Effect, Function, Layer, Option, Stream} from 'effect'
 
-import {FetchHttpClient, HttpBody, HttpClientRequest} from 'effect/http'
-import type {HttpClient, HttpClientError} from 'effect/http'
 import {Router} from 'effect/ui'
 
 import {dropTarget} from '@deslop/components/web/drop'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
-import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {WallRoute} from '@deslop/runtime/shared/wall'
-import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app.ts'
 import {Device, layerStash} from '#reads.ts'
 
 import {Stash} from '#home/web.ts'
-import {NotesError, NoteId, PHOTO_TOO_LARGE} from '#notes/contract.ts'
-import {CaptureInput, DroppedItem, droppedLink} from '#notes/shared.ts'
-
-function imageReadError(cause: Option.Option<unknown>) {
-	return NotesError.make({cause, message: 'The photo could not be read.', reason: Option.none()})
-}
-
-const readImage = Effect.fnUntraced(function* (image: Blob) {
-	const jpeg = yield* encodeJpeg(image, {
-		canvasError: () => imageReadError(Option.none()),
-		// The share extension sends photos no larger than this, and a larger canvas only costs memory.
-		maxEdge: 4096,
-		quality: 0.9,
-		readError: imageReadError
-	})
-	if (jpeg.size > 20_000_000) {
-		return yield* NotesError.make({message: PHOTO_TOO_LARGE, reason: Option.none()})
-	}
-	return DroppedItem.cases.Photo.make({jpeg})
-})
-
-function unconfirmedPhoto(cause: HttpClientError.HttpClientError | Cause.TimeoutError) {
-	return NotesError.make({
-		cause: Option.some(cause),
-		message: 'Stash did not confirm the photo was saved.',
-		reason: Option.none()
-	})
-}
-
-const savePhoto = Effect.fnUntraced(
-	function* (id: NoteId, jpeg: Blob) {
-		const answer = yield* fetchDecoded(
-			HttpClientRequest.post(`/api/files/${id}`, {
-				body: HttpBody.raw(jpeg, {contentLength: jpeg.size, contentType: 'image/jpeg'})
-			}),
-			response =>
-				response.status < 300
-					? Effect.succeed({id: Schema.decodeUnknownOption(NoteId)(response.headers['x-stash-id']), reason: ''})
-					: Effect.map(response.text, reason => ({id: Option.none<NoteId>(), reason})),
-			'60 seconds'
-		)
-		if (Option.isSome(answer.id)) return answer.id.value
-		return yield* NotesError.make({
-			message: String.isEmpty(answer.reason) ? 'The photo could not be saved.' : answer.reason,
-			reason: Option.none()
-		})
-	},
-	effect => Effect.catchTags(effect, {HttpClientError: unconfirmedPhoto, TimeoutError: unconfirmedPhoto})
-)
-
-// A dropped link is read as a link, anything else as an image.
-function dropped(input: string | Blob) {
-	if (Predicate.isString(input)) {
-		return new CaptureInput(Effect.map(droppedLink(input), text => DroppedItem.cases.Link.make({text})))
-	}
-	return new CaptureInput(readImage(input))
-}
+import {CaptureInput, droppedLink} from '#notes/shared.ts'
 
 // The page reads drops, and has no share extension whose saves it hands over.
-const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
-	Effect.map(client => ({
-		activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
-		discardShare: () => Effect.void,
-		drop: Option.some((available: boolean) =>
-			Stream.map(dropTarget('Drop a link or photo to save', {available}), dropped)
-		),
-		savePhoto: Option.some((id: NoteId, jpeg: Blob) => Effect.provideContext(savePhoto(id, jpeg), client)),
-		settleShares: Effect.succeed([]),
-		// The browser sends the session with every picture it draws.
-		thumbnail: Option.none()
-	})),
-	Layer.effect(Device),
-	Layer.provide(FetchHttpClient.layer)
-)
+const layerDevice = Layer.succeed(Device, {
+	activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
+	discardShare: Function.constant(Effect.void),
+	drop: Option.some((available: boolean) =>
+		Stream.map(dropTarget('Drop a link to save', {available}), link => new CaptureInput(droppedLink(link)))
+	),
+	settleShares: Effect.succeed([]),
+	// The browser sends the session with every picture it draws.
+	thumbnail: Option.none()
+})
 
 mountPage(WallRoute, root =>
 	Layer.provide(

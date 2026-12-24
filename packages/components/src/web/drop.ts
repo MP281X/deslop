@@ -2,7 +2,6 @@ import {Array, Effect, MutableRef, Option, Predicate, Queue, Stream, String, pip
 
 const URI = 'text/uri-list'
 const TEXT = 'text/plain'
-const ONE_FILE = 'Drop one file at a time.'
 
 function isLink(text: string) {
 	return Option.isSome(String.match(text, /^https?:\/\/[^\s]+$/iu))
@@ -13,6 +12,7 @@ export function editsText(target: unknown) {
 	return target instanceof HTMLElement && (target.isContentEditable || target.matches('input, textarea'))
 }
 
+// A file is claimed too, so the browser never opens it in place of the page.
 function transfer(event: DragEvent) {
 	if (
 		Predicate.isNull(event.dataTransfer) ||
@@ -25,22 +25,20 @@ function transfer(event: DragEvent) {
 	return event.dataTransfer
 }
 
-// A drag names its files before the drop can read them, so more than one is refused before any is read.
-function several(payload: DataTransfer) {
-	return payload.files.length > 1 || Array.countBy(Array.fromIterable(payload.items), item => item.kind === 'file') > 1
-}
-
-// Catch the browser's default navigation even over a sheet or a signed-out page. One file or link at a time: a drag of several says so and reads none of them.
+// Catch the browser's default navigation even over a sheet or a signed-out page. Only links are taken: a drag that holds a file, such as a picture from another page, does nothing.
 export function dropTarget(label: string, options: {available: boolean}) {
+	function takes(payload: DataTransfer) {
+		return options.available && !Array.contains(payload.types, 'Files')
+	}
+
 	function over(event: DragEvent) {
 		const payload = transfer(event)
 		if (Predicate.isUndefined(payload)) return
-		payload.dropEffect = options.available && !several(payload) ? ('copy' as const) : ('none' as const)
+		payload.dropEffect = takes(payload) ? ('copy' as const) : ('none' as const)
 	}
 
-	return Stream.callback<File | string>(
+	return Stream.callback<string>(
 		Effect.fnUntraced(function* (dropped) {
-			const refused = yield* Queue.unbounded<void>()
 			const target = document.createElement('div')
 			target.popover = 'manual'
 			target.setAttribute('role', 'status')
@@ -54,17 +52,11 @@ export function dropTarget(label: string, options: {available: boolean}) {
 				target.hidePopover()
 			}
 
-			function show(text: string) {
-				target.textContent = text
-				if (target.matches(':popover-open')) return
-				target.showPopover()
-			}
-
 			function enter(event: DragEvent) {
 				const payload = transfer(event)
 				if (Predicate.isUndefined(payload)) return
 				MutableRef.increment(depth)
-				if (options.available) show(several(payload) ? ONE_FILE : label)
+				if (takes(payload)) target.togglePopover(true)
 			}
 
 			function leave() {
@@ -74,18 +66,7 @@ export function dropTarget(label: string, options: {available: boolean}) {
 			function drop(event: DragEvent) {
 				clear()
 				const payload = transfer(event)
-				if (!options.available || Predicate.isUndefined(payload)) return
-				if (several(payload)) {
-					show(ONE_FILE)
-					Queue.offerUnsafe(refused, undefined)
-					return
-				}
-
-				const file = payload.files.item(0)
-				if (Predicate.isNotNull(file)) {
-					Queue.offerUnsafe(dropped, file)
-					return
-				}
+				if (Predicate.isUndefined(payload) || !takes(payload)) return
 				const input = pipe(
 					payload.getData(URI),
 					String.split(/\r?\n/u),
@@ -114,12 +95,6 @@ export function dropTarget(label: string, options: {available: boolean}) {
 					removeEventListener('drop', drop, true)
 					target.remove()
 				})
-			)
-			// A refusal stays until it has been read, unless another drag has begun over it.
-			yield* Stream.fromQueue(refused).pipe(
-				Stream.debounce('4 seconds'),
-				Stream.runForEach(() => Effect.sync(() => MutableRef.get(depth) === 0 && clear())),
-				Effect.forkScoped
 			)
 		})
 	)

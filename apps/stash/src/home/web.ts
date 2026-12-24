@@ -48,7 +48,7 @@ function lostOf(screen: StashScreen, save: Save) {
 function wall(h: WebHost, screen: StashScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return Empty(h, {
-			cause: 'Drop a link or photo anywhere on this page, or share one to Stash from your iPhone.',
+			cause: 'Drop a link anywhere on this page, or share a link or photo to Stash from your iPhone.',
 			symbol: SECTIONS[0].symbol,
 			title: noneYetOf('saves')
 		})
