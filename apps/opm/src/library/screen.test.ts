@@ -70,7 +70,7 @@ function newOf(numbers: readonly number[], opened: Parameters<typeof saved>[0]) 
 	return pipe(
 		libraryRows(chapters, 'manga', DateTime.makeUnsafe(0), saved(opened)),
 		Array.filter(Struct.get('fresh')),
-		Array.map(Struct.get('number'))
+		Array.map(row => row.badge.label)
 	)
 }
 
@@ -85,7 +85,7 @@ it('marks the unread chapters after the last one finished as new and fills each 
 		])
 	)
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [true, false, true, false])
-	assert.deepStrictEqual(Array.map(rows, Struct.get('word')), ['New', 'Page 4 of 10', 'New', 'Read'])
+	assert.deepStrictEqual(Array.map(rows, Struct.get('state')), ['new', 'reading', 'new', 'read'])
 })
 
 it('keeps a skipped chapter new, dated or not and whole or decimal, until a later one is finished', () => {
@@ -253,15 +253,24 @@ it('lists what a search finds across both series in place of the pinned row and 
 
 it('finds chapters by number, written alone or as the title, and lists every chapter for an empty search', () => {
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(2), saved([]))
-	assert.deepStrictEqual(Array.map(matchingChapters(rows, ' 244 '), Struct.get('number')), ['244'])
-	assert.deepStrictEqual(Array.map(matchingChapters(rows, 'chapter 243'), Struct.get('number')), ['243'])
-	assert.deepStrictEqual(Array.map(matchingChapters(rows, '24'), Struct.get('number')), ['245', '244', '243', '242'])
+	assert.deepStrictEqual(
+		Array.map(matchingChapters(rows, ' 244 '), row => row.badge.label),
+		['244']
+	)
+	assert.deepStrictEqual(
+		Array.map(matchingChapters(rows, 'chapter 243'), row => row.badge.label),
+		['243']
+	)
+	assert.deepStrictEqual(
+		Array.map(matchingChapters(rows, '24'), row => row.badge.label),
+		['245', '244', '243', '242']
+	)
 	assert.strictEqual(matchingChapters(rows, ''), rows)
 	assert.deepStrictEqual(matchingChapters(rows, 'zoro'), [])
 })
 
 function numberOf(rows: ReturnType<typeof libraryRows>) {
-	return Option.map(resumeOf(rows), Struct.get('number'))
+	return Option.map(resumeOf(rows), row => row.badge.label)
 }
 
 it('picks up the newest chapter part read, and nothing once every opened chapter is finished', () => {
@@ -296,6 +305,6 @@ it('counts a chapter opened at its first page as part read, which makes nothing 
 	const rows = libraryRows(library, 'manga', DateTime.makeUnsafe(3), saved([{done: false, number: 243, page: 0}]))
 	assert.deepStrictEqual(Array.map(rows, Struct.get('fresh')), [false, false, false, false])
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
-	assert.strictEqual(rows[2]?.word, 'Page 1 of 10')
+	assert.strictEqual(rows[2]?.spoken, 'Chapter 243, Page 1 of 10, Manga')
 	assert.strictEqual(rows[2]?.progressRatio, 0.1)
 })

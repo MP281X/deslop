@@ -130,16 +130,16 @@ function rowOf(
 			? Number.clamp(progress.page / entry.pageCount, {maximum: 1, minimum: 0})
 			: undefined
 	return {
+		// On its cover, which may show neither: its number, after a scroll for the webcomic.
+		badge: {label: `${entry.number}`, symbol: entry.series === 'webcomic' ? ('scroll' as const) : undefined},
 		cover: Option.getOrUndefined(entry.cover),
 		data: {id: ChapterIdentity.format(entry), number: entry.number, title},
-		date,
 		// Unread and after the last chapter finished in its series.
 		fresh: options.fresh,
 		identity: keyOf(entry),
 		muted: done,
 		// The chapter's own name, or its number alone where the source gives none.
 		name: named ? name : title,
-		number: `${entry.number}`,
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
 		progressRatio,
@@ -148,8 +148,7 @@ function rowOf(
 		series: entry.series,
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
 		spoken: Array.join([title, word, ...facts], ', '),
-		state,
-		word
+		state
 	}
 }
 
@@ -160,7 +159,7 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	const words = String.toLowerCase(String.trim(query))
 	if (String.isEmpty(words)) return rows
 	return Array.filter(rows, row =>
-		Array.some([row.data.title, row.name, row.number, SERIES_NAMES[row.series]], text =>
+		Array.some([row.data.title, row.name, row.badge.label, SERIES_NAMES[row.series]], text =>
 			String.includes(String.toLowerCase(text), words)
 		)
 	)
@@ -243,8 +242,8 @@ const cachedGrids = new WeakMap<
 	{readonly failedArt: HashSet.HashSet<string>; readonly rows: readonly ChapterRow[]}
 >()
 
-// A cover's width over its height: a manga page's, on every surface.
-export const COVER_SHAPE = 0.71
+// A cover's width over its height on every surface: a little less than a page, so more of them fit and the one being read stands nearly whole.
+export const COVER_SHAPE = 0.9
 
 // A shelf as one run of covers, in the order it lists them or what a search found, without the art that failed. The same shelf and failures are the same run, so a page turned over the grid does not gather thousands of covers again.
 export function gridOf(shelf: Shelf, failedArt: HashSet.HashSet<string>) {
