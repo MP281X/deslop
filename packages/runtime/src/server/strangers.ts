@@ -9,7 +9,7 @@ import {layerSpans} from '#shared/spans.ts'
 const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.query', 'user_agent.original']
 
 // Whether strangers open this app. What it records then says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
-export const Strangers = Context.Reference<boolean>('@deslop/runtime/server/strangers/Strangers', {
+export const Strangers = Context.Reference('@deslop/runtime/server/strangers/Strangers', {
 	defaultValue: Function.constFalse
 })
 

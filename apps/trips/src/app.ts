@@ -212,8 +212,8 @@ const Screen = definition.make({
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), ride =>
 				deleteQuestion(placeAndDay(ride), {
-					confirm: p.part((el, event: string) => el.on(event, Message.Confirm())),
-					dismiss: p.part((el, event: string) => el.on(event, Message.DismissQuestion()))
+					confirm: p.part((el, event) => el.on(event, Message.Confirm())),
+					dismiss: p.part((el, event) => el.on(event, Message.DismissQuestion()))
 				})
 			),
 			// A route the page does not answer comes before whatever failed to load.

@@ -81,7 +81,7 @@ function neighbours(items: readonly ChapterEntry[]) {
 	return pipe(items, Array.drop(1), Array.zip(items))
 }
 
-export function indexLibrary(entries: readonly ChapterEntry[]): Library {
+export function indexLibrary(entries: readonly ChapterEntry[]) {
 	const manga = Array.filter(entries, chapter => chapter.series === 'manga')
 	const webcomic = Array.filter(entries, chapter => chapter.series === 'webcomic')
 	return Library.make({

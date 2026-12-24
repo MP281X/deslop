@@ -311,7 +311,7 @@ function onBack(event: MouseEvent) {
 }
 
 function commandField() {
-	return Option.filter(first(document, FIELD), (input): input is HTMLInputElement => input instanceof HTMLInputElement)
+	return Option.filter(first(document, FIELD), input => input instanceof HTMLInputElement)
 }
 
 // Whether the app narrows its own list by what the field holds, rather than leaving the field to jump.
@@ -753,10 +753,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function onFocusIn(event: FocusEvent) {
 		if (event.target instanceof Element && event.target.matches(FIELD)) {
 			if (!document.documentElement.hasAttribute('data-command-open')) {
-				const element = Option.filter(
-					Option.fromNullishOr(event.relatedTarget),
-					(found): found is HTMLElement => found instanceof HTMLElement
-				)
+				const element = Option.filter(Option.fromNullishOr(event.relatedTarget), found => found instanceof HTMLElement)
 				MutableRef.set(
 					origin,
 					Option.some({

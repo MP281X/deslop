@@ -117,7 +117,7 @@ export type NativeArt = Schema.Struct.Type<typeof nativeArtFields>
 export const nativeArtFields = {
 	// How often each page's file failed to decode, so its next download waits longer.
 	attempts: Schema.HashMap(Schema.Natural, Schema.Natural).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<number, number>()))
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
 	),
 	native: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	nativeFiles: Schema.HashMap(

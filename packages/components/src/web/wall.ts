@@ -170,7 +170,7 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				const next = Predicate.isNull(document.querySelector('[data-opened]'))
 					? (document.querySelector<HTMLElement>(
 							`[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`
-						) ?? document.querySelector<HTMLElement>('[data-tile]'))
+						) ?? document.querySelector('[data-tile]'))
 					: document.querySelector<HTMLElement>(`[data-opened] [data-tile="${node.dataset['opened']}"]`)
 				next?.focus({preventScroll: true})
 			})
@@ -448,7 +448,7 @@ export function WallPage(
 	}
 ): View.Content<never> {
 	const screen = options.screen
-	return Option.getOrElse(shellProblem(h, webComponents<never>(), screen), () =>
+	return Option.getOrElse(shellProblem(h, webComponents(), screen), () =>
 		Screen(h).children(
 			Shell(h, {
 				account: screen.accountSignOut,

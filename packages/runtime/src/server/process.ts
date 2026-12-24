@@ -127,16 +127,15 @@ const tool = Effect.fnUntraced(function* (name: string) {
 	return target
 })
 
-export class ToolPath extends Context.Service<ToolPath, typeof tool>()('@deslop/runtime/server/process/ToolPath') {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			const paths = yield* Cache.makeWith(tool, {
-				capacity: Infinity,
-				requireServicesAt: 'lookup',
-				timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('Infinity')})
-			})
-			return (name: string) => Cache.get(paths, name)
+export class ToolPath extends Context.Service<ToolPath>()('@deslop/runtime/server/process/ToolPath', {
+	make: Effect.gen(function* () {
+		const paths = yield* Cache.makeWith(tool, {
+			capacity: Infinity,
+			requireServicesAt: 'lookup',
+			timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('Infinity')})
 		})
-	)
+		return (name: string) => Cache.get(paths, name)
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

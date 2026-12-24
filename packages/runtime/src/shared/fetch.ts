@@ -1,5 +1,5 @@
 import {Duration, Effect, Predicate, Result, Schedule} from 'effect'
-import type {Cause, Schema, Scope} from 'effect'
+import type {Schema} from 'effect'
 
 import {Headers, HttpClient, HttpClientError, HttpClientResponse} from 'effect/http'
 import type {HttpClientRequest} from 'effect/http'
@@ -9,11 +9,7 @@ export function fetchDecoded<A, E, R>(
 	request: HttpClientRequest.HttpClientRequest,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E, R>,
 	deadline: Duration.Input
-): Effect.Effect<
-	A,
-	E | HttpClientError.HttpClientError | Cause.TimeoutError,
-	HttpClient.HttpClient | Exclude<R, Scope.Scope>
-> {
+) {
 	// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- the one fetch every other reaches the client through
 	return HttpClient.HttpClient.pipe(
 		Effect.flatMap(client => HttpClient.withScope(client).execute(request)),

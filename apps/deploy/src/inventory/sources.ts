@@ -83,7 +83,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
 				Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
 				Effect.map(
-					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
+					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer) =>
 						pipe(
 							timer.activates,
 							Option.filter(jobUnit),

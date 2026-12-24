@@ -95,7 +95,7 @@ export function foundRuns(rows: readonly TraceRow[], now: DateTime.Utc) {
 						text,
 						String.indexOf(': '),
 						Option.match({
-							onNone: () => ({error: Option.none<string>(), span: text}),
+							onNone: () => ({error: Option.none(), span: text}),
 							onSome: at => ({error: Option.some(String.slice(text, at + 2)), span: String.slice(text, 0, at)})
 						})
 					)

@@ -87,7 +87,7 @@ function frameScan(image: HTMLImageElement) {
 }
 
 // A page's shape once it loads, or none when it failed; a failed one drops its source.
-const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}, (node: unknown, params) =>
+const PageShape = Mount.makeStream('Opm/PageShape', {args: {src: Schema.String}}, (node, params) =>
 	Stream.fromEffect(
 		Effect.acquireUseRelease(
 			Effect.succeed(mountedImage(node)),
@@ -147,7 +147,7 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 }
 
 // Keep the pages clear until a tap, keyboard focus or a mouse hovering over the header.
-const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unknown) => {
+const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, node => {
 	if (!(node instanceof HTMLElement)) return Stream.empty
 	// Each click with the arrow of its own press, noted as they happen, so two that wait for a busy page never share one.
 	const taps = watch<Option.Option<string>>(out => {
@@ -287,7 +287,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 const Pager = Mount.makeStream(
 	'Opm/Pager',
 	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
-	(node: unknown, initial, changes) => {
+	(node, initial, changes) => {
 		if (!(node instanceof HTMLElement)) return Stream.empty
 		const moves: StripMoves = {requested: MutableRef.make(Option.none()), stood: MutableRef.make(Option.none())}
 		return changes.pipe(
@@ -343,7 +343,7 @@ const Pager = Mount.makeStream(
 )
 
 // The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.
-const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, (node: unknown) =>
+const ReaderFocus = Mount.make('Opm/ReaderFocus', {}, node =>
 	Effect.sync(() => {
 		if (!(node instanceof HTMLElement)) return Component.noop
 		if (node.ownerDocument.activeElement?.matches('input, textarea, select') === true) return Component.noop

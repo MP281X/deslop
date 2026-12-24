@@ -143,7 +143,7 @@ export function nativeComponents<M>(
 			),
 		message: (h, options, actions) =>
 			mount(
-				unavailableView<M>(
+				unavailableView(
 					system,
 					{cause: options.cause, symbol: MESSAGE_SYMBOLS[options.kind], title: options.title},
 					Array.map(actions, action => hosted(h, system, action))

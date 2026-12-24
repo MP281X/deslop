@@ -99,7 +99,7 @@ function linkedRoute(event: MouseEvent) {
 		return Option.none()
 	}
 	return pipe(
-		Option.liftPredicate(event.target, (target): target is Element => target instanceof Element),
+		Option.liftPredicate(event.target, target => target instanceof Element),
 		Option.flatMapNullishOr(target => target.closest<HTMLAnchorElement>('a[href]')),
 		Option.filter(link => String.isEmpty(link.target)),
 		Option.map(link => new URL(link.href)),

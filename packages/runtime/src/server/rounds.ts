@@ -20,7 +20,7 @@ import {detached, layerSpans, outcomeOf, withOutcome} from '#shared/spans.ts'
 const SLOW = Duration.seconds(1)
 
 // Marks the span a round starts with.
-const Leads = Context.Reference<boolean>('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
+const Leads = Context.Reference('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
 
 // A trace this long is kept without waiting for its end, so neither memory nor the exporter's queue holds more. A stream, open for days, is judged this many steps at a time instead.
 const HELD = 1000

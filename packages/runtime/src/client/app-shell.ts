@@ -238,7 +238,7 @@ export function shellApp<
 	readonly signInError?: (route: Props['route']) => Option.Option<string>
 }) {
 	const AppShell = appShell(options)
-	const signInError = options.signInError ?? (() => Option.none<string>())
+	const signInError = options.signInError ?? (() => Option.none())
 	return function App<V extends View.Elements, R>(
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: AppScreen<Parts>) => View.Content<never, R>

@@ -103,7 +103,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 					const base = same ? before.value : NOTHING_SAVED
 
 					const revision = Option.fromUndefinedOr(options.revision)
-					const value: SavedChapters = SavedChapters.make({
+					const value = SavedChapters.make({
 						catalogue: Option.orElse(Option.fromUndefinedOr(options.catalogue), () => base.catalogue),
 						manifests: Option.match(revision, {
 							onNone: () => base.manifests,

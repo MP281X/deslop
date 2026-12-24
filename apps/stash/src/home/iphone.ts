@@ -99,7 +99,7 @@ function wall(screen: StashScreen, theme: Theme) {
 // The whole of Stash on the iPhone: a wall of what was saved, and the save opened over it.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
 	return NativeTheme(h, theme =>
-		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), screen), () =>
+		Option.getOrElse(shellProblem(h, nativeComponents(theme.scheme), screen), () =>
 			h.view.style(frame(theme)).children(
 				sidebarPage<never>({
 					accent: APP_TINTS.stash[theme.scheme],
@@ -130,7 +130,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									})
 								)
 								.children(
-									partView<never>(system, {content: () => wall(screen, theme), read: screen.read, retry: screen.retry})
+									partView(system, {content: () => wall(screen, theme), read: screen.read, retry: screen.retry})
 								),
 							'act',
 							Schema.decodeUnknownOption(Asked)
@@ -143,8 +143,8 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 								systemFailure<never>(system, failureAlert({cause, dismiss: screen.dismissProblem}))
 							)
 						) ??
-						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion<never>(system, question))) ??
-						accountAlert<never>(system, screen.accountSignOut),
+						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion(system, question))) ??
+						accountAlert(system, screen.accountSignOut),
 					writes: screen.writes
 				})
 			)

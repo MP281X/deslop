@@ -55,7 +55,7 @@ it('counts entries from where a reloaded history started and starts over before 
 })
 
 it('follows the Router index through in-page fragment moves that keep seq', () => {
-	const back = Array.reduce<AppLocation, AppHistory>(
+	const back = Array.reduce(
 		[
 			{action: 'push', index: 1, seq: 1, url: '/flight/a'},
 			{action: 'push', index: 2, seq: 1, url: '/flight/a#one'},
@@ -87,7 +87,7 @@ it('follows the Router index through in-page fragment moves that keep seq', () =
 })
 
 it('appends a fragment move after a replace, which the Router reports with the replace action and the same seq', () => {
-	const opened = Array.reduce<AppLocation, AppHistory>(
+	const opened = Array.reduce(
 		[
 			{action: 'push', index: 1, seq: 1, url: '/flight/a'},
 			{action: 'replace', index: 1, seq: 2, url: '/flight/b'},

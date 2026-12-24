@@ -4,7 +4,6 @@ import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, Stri
 import {EndedRun, ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
 import type {InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
 import {healthRank, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
-import type {Row} from './shared.ts'
 
 import type {DeployError} from '#machine/contract.ts'
 import type {AppStarts} from '#metrics/contract.ts'
@@ -47,7 +46,7 @@ const ENDS_SHOWN = 20
 const jobOrder = pipe(
 	Order.Number,
 	Order.mapInput(healthRank),
-	Order.combine(Order.mapInput(Option.makeOrder(DateTime.Order), (row: Row) => row.item.next))
+	Order.combine(Order.mapInput(Option.makeOrder(DateTime.Order), row => row.item.next))
 )
 
 function processPaths(tree: readonly ProcessSummary[], prefix: string): readonly string[] {

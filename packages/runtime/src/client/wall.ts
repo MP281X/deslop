@@ -70,10 +70,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 })
 
-class WallReads extends Context.Service<WallReads, Effect.Success<ReturnType<typeof makeReads>>>()(
-	'@deslop/runtime/client/wall/WallReads'
-) {
-	static readonly layer = Layer.effect(this, makeReads())
+class WallReads extends Context.Service<WallReads>()('@deslop/runtime/client/wall/WallReads', {make: makeReads()}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActError}) {

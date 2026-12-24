@@ -102,7 +102,7 @@ export function containerRuns(text: string, ids: readonly string[]) {
 // One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started and each failed one ended, unless nobody needs the times; unread, neither is known.
 export function dockerSource(command: Command, options: {readonly times?: boolean} = {}) {
 	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
-		Effect.flatMap((listing: string) =>
+		Effect.flatMap(listing =>
 			pipe(
 				listing,
 				String.split('\n'),

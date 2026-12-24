@@ -45,8 +45,8 @@ export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
 	return partView<never>(system, {
 		content: () => {
-			if (screen.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
-			return tileList<never>({
+			if (screen.empty) return unavailable(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+			return tileList({
 				accent: APP_TINTS.opm[theme.scheme],
 				// A list of its own for each series starts at its own top, however far down the other was.
 				key: screen.section,

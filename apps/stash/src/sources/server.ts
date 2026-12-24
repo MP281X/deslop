@@ -253,6 +253,7 @@ export class Sources extends Context.Service<
 		readonly image: (url: string, remaining: number) => Effect.Effect<Image, NotesError>
 	}
 >()('@deslop/stash/sources/server/Sources') {
+	// oxlint-disable-next-line @deslop/lint/inferred-service -- inference drops the type parameters of `icon`
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {

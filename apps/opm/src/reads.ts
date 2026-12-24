@@ -187,7 +187,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			Stream.fromEffectDrain(
 				Effect.repeat(Effect.uninterruptible(Effect.suspend(() => send(owner.get(snapshot.shell.credentials)))), {
 					schedule: Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')]),
-					until: (done: boolean) => done
+					until: done => done
 				})
 			)
 		),
@@ -235,10 +235,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 })
 
-export class OpmReads extends Context.Service<OpmReads, Effect.Success<ReturnType<typeof makeReads>>>()(
-	'@deslop/opm/reads/OpmReads'
-) {
-	static readonly layer = Layer.effect(this, makeReads())
+export class OpmReads extends Context.Service<OpmReads>()('@deslop/opm/reads/OpmReads', {make: makeReads()}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 export function watchManifest<M>(

@@ -16,7 +16,6 @@ import {
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
-import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
@@ -126,7 +125,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					yield* Effect.annotateCurrentSpan({hours, userId: id})
 					return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
 				},
-				Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
+				Effect.mapError(cause =>
 					AuthError.make({
 						cause: Option.some(cause),
 						message: 'AI usage storage failed',

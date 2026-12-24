@@ -86,7 +86,7 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 const layerShell = layerIPhoneShell({
 	// A sign-out takes the kept tickets with the saved board.
 	files: {clear: tickets.clear, folder: folder.name},
-	link: (url: string) => {
+	link: url => {
 		const app = `${scheme}://`
 		if (!String.startsWith(url, app)) return Option.none()
 		const path = String.slice(url, app.length)

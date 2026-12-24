@@ -12,7 +12,7 @@ class Item extends Schema.Class<Item, {readonly brand: unique symbol}>('list.tes
 const byTime = Order.mapInput(Order.Number, (item: Item) => item.at)
 const shown = Order.combine(
 	byTime,
-	Order.mapInput(Order.String, (item: Item) => item.id)
+	Order.mapInput(Order.String, item => item.id)
 )
 const apply = listReducer(byTime, Struct.get('id'), Order.String)
 const distinct = Array.dedupeWith((left: Item, right: Item) => left.id === right.id)

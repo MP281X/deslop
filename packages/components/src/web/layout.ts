@@ -14,7 +14,7 @@ export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => voi
 		)
 	)
 }
-export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, (node: unknown) =>
+export const WatchLayout = Mount.makeStream('WatchDesignLayout', {args: {}}, node =>
 	watch<{readonly height: number; readonly width: number}>(out => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The design layout mount needs an HTML element')
 		const observer = new ResizeObserver(() => {

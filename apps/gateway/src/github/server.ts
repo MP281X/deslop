@@ -50,6 +50,7 @@ export class GitHub extends Context.Service<
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
 	}
 >()('@deslop/gateway/github/server/GitHub') {
+	// oxlint-disable-next-line @deslop/lint/inferred-service -- two implementations answer to it: GitHub's own, and the developer's without a domain
 	static readonly layer = Layer.effect(
 		GitHub,
 		Effect.gen(function* () {

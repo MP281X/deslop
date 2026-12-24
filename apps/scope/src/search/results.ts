@@ -83,9 +83,9 @@ export function pageOf<A>(rows: readonly A[], limit: number) {
 
 const routeOrder = pipe(
 	Order.mapInput(Order.flip(Duration.Order), (key: RouteCursor) => key.totalMs),
-	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.app)),
-	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.name)),
-	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.side))
+	Order.combine(Order.mapInput(Order.String, key => key.app)),
+	Order.combine(Order.mapInput(Order.String, key => key.name)),
+	Order.combine(Order.mapInput(Order.String, key => key.side))
 )
 
 function placeOf(route: CountedOperation) {

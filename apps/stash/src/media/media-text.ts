@@ -9,9 +9,7 @@ const byStanding = pipe(
 	Order.flip(Order.Boolean),
 	Order.mapInput((comment: Comment) => Option.getOrElse(comment.is_pinned, Function.constFalse)),
 	Order.combine(
-		Order.mapInput(Order.flip(Order.Number), (comment: Comment) =>
-			Option.getOrElse(comment.like_count, Function.constant(0))
-		)
+		Order.mapInput(Order.flip(Order.Number), comment => Option.getOrElse(comment.like_count, Function.constant(0)))
 	)
 )
 
@@ -53,7 +51,7 @@ export function captionTracks(media: MediaMetadata) {
 					)
 				)
 		),
-		Array.sortWith((track: {authored: boolean; language: string}) => {
+		Array.sortWith(track => {
 			if (preferred(track.language) && track.authored) return 0
 			if (preferred(track.language)) return 1
 			if (track.authored) return 2
@@ -141,7 +139,7 @@ export function mediaMarkdown(media: MediaMetadata, link: string) {
 							comments,
 							Array.sort(byStanding),
 							Array.take(40),
-							Array.map((comment: Comment) =>
+							Array.map(comment =>
 								Array.join(
 									[
 										`**${Option.getOrElse(comment.author, Function.constant('Someone'))}**`,
@@ -186,7 +184,7 @@ export function captionTranscript(input: {authored: boolean; vtt: string}) {
 						String.split(':'),
 						Array.map(Number.parse),
 						Option.all,
-						Option.map(Array.reduce(0, (total, part: number) => total * 60 + part)),
+						Option.map(Array.reduce(0, (total, part) => total * 60 + part)),
 						Option.filter(Schema.is(Schema.Finite)),
 						Option.map(Duration.seconds)
 					)

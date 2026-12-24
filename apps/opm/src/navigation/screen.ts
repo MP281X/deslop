@@ -39,7 +39,7 @@ export const Model = Schema.Struct({
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
-	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	route: OpmRoute
 })
 
@@ -152,7 +152,7 @@ function rowParts(p: Parts) {
 		),
 		// The same of the iPhone's grid, which names the chapter itself, and the chapter a tap there opens.
 		coverLost: p.part(
-			lostPicture<Message>(lost =>
+			lostPicture(lost =>
 				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
 			)
 		),
