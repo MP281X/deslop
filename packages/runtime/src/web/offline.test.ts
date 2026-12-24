@@ -7,7 +7,7 @@ import {Effect} from 'effect'
 
 import {offlineWorker} from './offline.ts'
 
-// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, one marked `?` with a connection that breaks half way and one marked `!` with a full disk; the answer is what is kept after each, with `-` when the active release, offline, cannot open its page while the next is written or after, or a file of a release that is kept.
+// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, one marked `?` with a connection that breaks half way and one marked `!` with a full disk; the answer is what is kept after each, with `-` when the active release, offline, cannot open its own page while the next is written or after, or a file of a release that is kept.
 const BROWSER = `(async () => {
 	const stored = new Map()
 	const disk = {full: false}
@@ -35,7 +35,7 @@ const BROWSER = `(async () => {
 	const open = (path, mode) => active && new Promise(resolve => active.fetch({
 		request: {method: 'GET', mode, url: 'https://app.test' + path},
 		respondWith: answered => answered.catch(() => undefined).then(response => {
-			whole &&= response !== undefined
+			whole &&= response !== undefined && (mode !== 'navigate' || response.deploy === active.deploy)
 			resolve()
 		})
 	}))
@@ -55,12 +55,12 @@ const BROWSER = `(async () => {
 			if (!(request instanceof Request)) throw new TypeError('Offline')
 			return {clone: () => ({blob: async () => {
 				if (trouble === '?') throw new TypeError('The connection was lost')
-			}}), ok: true}
+			}}), deploy, ok: true}
 		}
 		new Function('self', 'caches', 'fetch', 'Request', 'Response', 'crypto', workerFor(deploy))(
 			self, caches, fetch, Request, {error: () => undefined}, crypto
 		)
-		await run('install').then(() => run('activate')).then(() => { active = listeners }, () => {})
+		await run('install').then(() => run('activate')).then(() => { active = {...listeners, deploy} }, () => {})
 		await open('/', 'navigate')
 		const files = [...stored.values()].flatMap(paths => [...paths.keys()])
 		await Promise.all(files.filter(path => path !== '/index.html').map(path => open(path)))
