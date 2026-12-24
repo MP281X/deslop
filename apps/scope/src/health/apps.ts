@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, Struct, pipe
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf} from '@deslop/components/format'
-import {HOURS, Hour, Tile, TileAction, TileActionId, TileId, Wall} from '@deslop/components/wall'
+import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {AppName} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
@@ -21,19 +21,13 @@ const SLOWER = {most: 3, ratio: 2, runs: 20, share: 0.3} as const
 // Requests a client holds open on purpose: how long they last is a wait, not work.
 const HELD_OPEN: readonly string[] = ['GET /api/identify/changes', 'POST /mcp']
 
-// What a broken tile offers.
-export const FIX = TileActionId.make('fix')
-
-// The failure an agent is asked to repair.
-export type Incident = {
-	readonly cause: string
-	readonly id: string
+export type AppHealth = {
+	readonly app: AppChoice
+	// Where to look at what broke it.
 	readonly release: Option.Option<ReleaseVersion>
-	readonly route: string
+	readonly tile: Tile
 	readonly trace: Option.Option<TraceId>
 }
-
-export type AppHealth = {readonly app: AppChoice; readonly incident: Option.Option<Incident>; readonly tile: Tile}
 
 // How many times its usual a route took in a slot. One with no usual yet counts as usual.
 function ratioOf(use: SlotUse, frame: RangeFrame) {
@@ -116,22 +110,17 @@ function appOf(
 		const failures = Number.sumAll(Array.map(read.failing, Struct.get('hourFailures')))
 		// The one that failed most this last hour.
 		const worst = Array.max(read.failing, Order.mapInput(Order.Number, Struct.get('hourFailures')))
-		const incident = {
-			cause: causeOf({error: worst.error, span: Option.getOrElse(worst.failingSpan, Function.constant(worst.name))}),
-			id: `${app}:${worst.runtime}:${worst.name}:${Option.match(worst.chainStart, {onNone: Function.constant(0), onSome: DateTime.toEpochMillis})}`,
-			release: worst.version,
-			route: worst.name,
-			trace: worst.trace
-		} satisfies Incident
 		return {
 			app,
-			incident: Option.some(incident),
+			release: worst.version,
 			tile: Tile.make({
 				...shared,
-				cause: Option.some(incident.cause),
+				cause: Option.some(
+					causeOf({error: worst.error, span: Option.getOrElse(worst.failingSpan, Function.constant(worst.name))})
+				),
 				facts: [
-					{label: 'Route', value: incident.route},
-					...Option.toArray(Option.map(incident.release, value => ({label: 'Release', value}))),
+					{label: 'Route', value: worst.name},
+					...Option.toArray(Option.map(worst.version, value => ({label: 'Release', value}))),
 					...Option.toArray(
 						Option.map(since, start => ({label: 'For', value: spanOf(DateTime.distance(start, read.now))}))
 					)
@@ -139,7 +128,8 @@ function appOf(
 				figure: countFormat.format(failures),
 				health: 'broken',
 				words: `${nounOf(failures, 'run', 'runs')} failed`
-			})
+			}),
+			trace: worst.trace
 		} satisfies AppHealth
 	}
 	const pace = paceOf(
@@ -183,7 +173,7 @@ function appOf(
 				words: 'slower'
 			})
 	})
-	return {app, incident: Option.none(), tile} satisfies AppHealth
+	return {app, release: Option.none(), tile, trace: Option.none()} satisfies AppHealth
 }
 
 // Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, odd while it runs slower than its own usual, else fine.
@@ -201,20 +191,5 @@ export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now:
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
 		return appOf(name, {failing: failing[app] ?? [], frame, now, uses: uses[app] ?? []})
-	})
-}
-
-// The wall of them. A broken one offers an agent to repair it, once, where one can be asked.
-export function wallOf(apps: readonly AppHealth[], asked: Option.Option<(incident: Incident) => boolean>) {
-	return Wall.make({
-		tiles: Array.map(apps, app =>
-			Tile.make({
-				...Struct.pick(app.tile, Struct.keys(Tile.fields)),
-				action: Option.zipWith(app.incident, asked, (incident, isAsked) => {
-					const done = isAsked(incident)
-					return TileAction.make({done, id: FIX, label: done ? 'Agent is on it' : 'Ask agent to fix'})
-				})
-			})
-		)
 	})
 }

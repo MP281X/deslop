@@ -37,7 +37,7 @@ import {
 	ourService,
 	traceDetailFields
 } from './contract.ts'
-import type {CountedOperation} from './contract.ts'
+import type {CountedOperation, Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {paceOf, rangeChanges, sharedTail} from './live.ts'
 import {migrations} from './migrations.ts'
@@ -99,11 +99,14 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Record.fromIterableWith(service => [service, appName(service)])
 				)
 		)
+		const RowIds = Schema.fromJsonString(Schema.Array(Schema.Int))
 		// The index on start hands the runs over oldest first, the earlier arrival first within a millisecond.
 		const listSlotRuns = SqlSchema.findAll({
 			Request: Schema.Struct({
 				apps: Senders,
 				from: Span.fields.start,
+				// Those of one release; none for every sender of ours.
+				senders: Schema.OptionFromNullOr(RowIds),
 				until: Schema.OptionFromNullOr(Span.fields.start)
 			}),
 			Result: RunColumns,
@@ -118,9 +121,27 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						onNone: () => sql``,
 						onSome: until => sql`AND traces.start < ${until}`
 					})}
+					${Option.match(Option.fromNullOr(query.senders), {
+						onNone: () => sql``,
+						onSome: senders => sql`AND traces.resource IN (SELECT value FROM json_each(${senders}))`
+					})}
 					ORDER BY traces.start, traces.id
 				) AS run ${senderOf(sql`run.resource`)}
 				GROUP BY 1, 2, 3
+			`
+		})
+		// The senders of each app's release, the newest being the one first heard from last.
+		const listReleaseSenders = SqlSchema.findAll({
+			Request: Schema.Int,
+			Result: Schema.Struct({id: Schema.Int}),
+			execute: place => sql`
+				WITH sender AS (
+					SELECT id, service, runtime, min(id) OVER (PARTITION BY service, runtime, version) AS arrival
+					FROM resources WHERE version IS NOT NULL
+				), placed AS (
+					SELECT id, dense_rank() OVER (PARTITION BY service, runtime ORDER BY arrival DESC) AS place FROM sender
+				)
+				SELECT id FROM placed WHERE place = ${place}
 			`
 		})
 		// The operations a query picks, encoded as SQL reads them.
@@ -157,10 +178,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				FROM baseline WHERE json_array_length(durations) >= ${BASELINE_MIN_SAMPLES}
 			`
 		})
-		const Arrivals = Schema.fromJsonString(Schema.Array(Schema.Int))
 		// What a row says of a run beyond its numbers: its id, and where it broke and why.
 		const listFailures = SqlSchema.findAll({
-			Request: Arrivals,
+			Request: RowIds,
 			Result: Schema.Struct({arrival: Schema.Int, ...traceDetailFields}),
 			execute: arrivals => sql`
 				SELECT traces.id AS arrival, lower(hex(traces.traceId)) AS id, broken.name AS broken, broken.error, broken.exception
@@ -186,7 +206,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			`
 		})
 		const loadSlot = Effect.fnUntraced(function* (bounds: SlotBounds) {
-			const runs = yield* listSlotRuns({apps: yield* sendersOfOurs, from: bounds.from, until: bounds.until})
+			const runs = yield* listSlotRuns({
+				...Struct.pick(bounds, ['from', 'until']),
+				apps: yield* sendersOfOurs,
+				senders: Option.none()
+			})
 			return runSlot(bounds.at, bounds.until, runs)
 		})
 		// What each operation usually took before the range, by its id: asked once, and again as the range moves on.
@@ -263,15 +287,37 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}
 		})
 
+		// A range as one release alone lived it, read when asked for.
+		const readRelease = Effect.fnUntraced(function* (range: TimeFrame, release: Release) {
+			const length = TIME_FRAME_DURATIONS[range]
+			const senders = yield* listReleaseSenders(release === 'current' ? 1 : 2)
+			return yield* readRange({
+				length,
+				readSlots: Effect.fnUntraced(function* (first) {
+					const from = DateTime.makeUnsafe((first * Duration.toMillis(length)) / SLOTS)
+					const runs = yield* listSlotRuns({
+						apps: yield* sendersOfOurs,
+						from,
+						senders: Option.some(Array.map(senders, Struct.get('id'))),
+						until: Option.none()
+					})
+					return [runSlot(first, Option.none(), runs)]
+				}),
+				usual: MutableRef.make({at: -1, known: {}})
+			})
+		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
-			range: TimeFrame,
+			asked: {readonly release: Option.Option<Release>; readonly since: TimeFrame},
 			pick: (groups: readonly CountedOperation[]) => {
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>
 			}
 		) {
-			const frame = yield* yield* RcMap.get(ranges, range)
+			const frame = yield* Option.match(asked.release, {
+				onNone: () => Effect.flatten(RcMap.get(ranges, asked.since)),
+				onSome: release => readRelease(asked.since, release)
+			})
 			const page = pick(Array.map(frame.counted, Struct.get('operation')))
 			const picked = HashSet.fromIterable(page.items)
 			const shown = Array.filter(frame.counted, counted => HashSet.has(picked, counted.operation))

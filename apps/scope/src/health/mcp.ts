@@ -54,9 +54,7 @@ export const healthToolHandlers = healthTools.toLayer(
 						Array.map(found =>
 							AppAnswer.make({
 								...Struct.pick(found.tile, ['cause', 'facts', 'figure', 'health', 'words']),
-								app: found.app,
-								release: Option.flatMap(found.incident, Struct.get('release')),
-								trace: Option.flatMap(found.incident, Struct.get('trace'))
+								...Struct.pick(found, ['app', 'release', 'trace'])
 							})
 						)
 					),

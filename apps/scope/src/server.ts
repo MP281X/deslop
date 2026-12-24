@@ -1,4 +1,4 @@
-import {Effect, Layer} from 'effect'
+import {Effect, Function, Layer} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
 
@@ -36,7 +36,8 @@ const handlers = RpcContracts.toLayer(
 		const telemetry = yield* Telemetry
 		return RpcContracts.of({
 			'activity.watch': telemetry.watchActivity,
-			'wall.act': health.act,
+			// Its tiles only show what broke.
+			'wall.act': Function.constant(Effect.void),
 			'wall.watch': () => health.watch
 		})
 	})

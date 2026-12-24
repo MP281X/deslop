@@ -9,6 +9,7 @@ import {
 	LogId,
 	LogLevel,
 	OperationState,
+	Release,
 	Side,
 	Span,
 	SpanId,
@@ -76,6 +77,13 @@ export class ListOperationsParams extends Schema.Class<ListOperationsParams, {re
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
 	),
 	operation: Schema.OptionFromOptionalKey(Schema.String),
+	release: pipe(
+		Release,
+		Schema.OptionFromOptionalKey,
+		Schema.annotateEncoded({
+			description: "Only runs of each app's 'current' or 'previous' release, to compare the two; omit for both."
+		})
+	),
 	since: Since
 }) {}
 

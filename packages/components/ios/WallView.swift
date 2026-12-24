@@ -15,7 +15,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
   }
 
   struct Action: Decodable, Equatable {
-    let done: Bool
     let id: String
     let label: String
   }
@@ -99,9 +98,43 @@ struct WallView: ExpoSwiftUI.View {
     return [first] + tiles.filter { $0.id != beside }
   }
 
-  var body: some View {
-    // A tile that keeps its size and place keeps its view; any other goes and comes back, so none ever slides over another.
+  // A tile that keeps its size and place keeps its view; any other goes and comes back, so none ever slides over another.
+  private var moving: AnyTransition {
+    if still { return .opacity }
+    let coming = AnyTransition.opacity.combined(with: .scale(scale: 0.9)).animation(.spring(duration: 0.4, bounce: 0.1).delay(0.22))
+    return .asymmetric(insertion: coming, removal: .opacity.animation(.easeOut(duration: 0.12)))
+  }
+
+  private var sheet: Binding<WallTile?> {
+    Binding(get: { wide ? nil : tiles.first { $0.id == opened } }, set: { if $0 == nil { close() } })
+  }
+
+  private var tileList: some View {
     let place = "\(plan.columns) \(plan.lead.across)x\(plan.lead.down)"
+    return WallLayout(plan: plan) {
+      ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
+        let leads = at == 0 && plan.lead != WallPlan.none.lead
+        tileView(tile, leads: leads)
+          .id(leads ? tile.id : "\(tile.id) \(place) \(at)")
+          .zIndex(leads ? 1 : 0)
+          .transition(moving)
+      }
+    }
+    .padding(.horizontal, 10)
+    .padding(.vertical, 8)
+  }
+
+  // What the hand feels as the wall turns to trouble or comes back from it.
+  private func feel(_ before: WallTile.Health?, _ now: WallTile.Health?) -> SensoryFeedback? {
+    guard let before, let now, before != now else { return nil }
+    switch now {
+    case .broken: return .error
+    case .odd: return .warning
+    case .fine: return .success
+    }
+  }
+
+  private var page: some View {
     VStack(spacing: 0) {
       if !props.notice.isEmpty {
         Button { props.onRetry([:]) } label: {
@@ -109,32 +142,21 @@ struct WallView: ExpoSwiftUI.View {
         }
         .tint(.secondary)
       }
-      WallLayout(plan: plan) {
-        ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
-          let leads = at == 0 && plan.lead != WallPlan.none.lead
-          tileView(tile, leads: leads)
-            .id(leads ? tile.id : "\(tile.id) \(place) \(at)")
-            .zIndex(leads ? 1 : 0)
-            .transition(still ? .opacity : .asymmetric(
-              insertion: .opacity.combined(with: .scale(0.9)).animation(.spring(duration: 0.4, bounce: 0.1).delay(0.22)),
-              removal: .opacity.animation(.easeOut(duration: 0.12))))
-        }
-      }
-      .padding(.horizontal, 10)
-      .padding(.vertical, 8)
+      tileList
     }
     .background(Color(uiColor: .systemGroupedBackground))
-    .sheet(item: Binding(get: { wide ? nil : tiles.first { $0.id == opened } }, set: { if $0 == nil { close() } })) { tile in
+  }
+
+  var body: some View {
+    page.sheet(item: sheet) { tile in
       OpenedTile(tile: tile, props: props, close: nil)
         .padding(20)
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .navigationTransition(.zoom(sourceID: tile.id, in: space))
     }
-    .sensoryFeedback(.impact, trigger: opened) { $1 != "" }
-    .sensoryFeedback(trigger: tiles.first?.health) { before, now in
-      before == nil || before == now ? nil : now == .broken ? .error : now == .odd ? .warning : .success
-    }
+    .sensoryFeedback(.impact, trigger: opened) { _, now in !now.isEmpty }
+    .sensoryFeedback(trigger: tiles.first?.health, feel)
     .onChange(of: props.tiles, initial: true) { read() }
     .onChange(of: props.narrow) { read() }
     .onChange(of: props.wide) { read() }
@@ -345,12 +367,12 @@ private struct OpenedTile: View {
       TileDay(tile: tile, bins: 24, usual: nil, trouble: tile.tone).frame(minHeight: 48, maxHeight: 220)
       if let action = tile.action {
         Button { props.onAct(["act": action.id]) } label: {
-          Text(action.label).font(.headline).foregroundStyle(action.done ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color(token: props.ink) ?? .white))
+          Text(action.label).font(.headline).foregroundStyle(Color(token: props.ink) ?? .white)
             .frame(maxWidth: .infinity, minHeight: 34)
         }
         .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
         .tint(Color(token: props.accent))
-        .disabled(action.done || props.running)
+        .disabled(props.running)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

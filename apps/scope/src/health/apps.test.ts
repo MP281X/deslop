@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Record, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Record, Struct, pipe} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 
-import {FIX, appsOf, wallOf} from './apps.ts'
+import {appsOf} from './apps.ts'
 
 import {OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
 import {RouteIncident} from '#telemetry/notifications.ts'
@@ -91,18 +91,4 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
 	const recovered = RouteIncident.make({...Struct.pick(incident, Struct.keys(RouteIncident.fields)), open: false})
 	assert.strictEqual(stash([use('read', 58, 30, 1)], [recovered]).tile.health, 'fine')
-})
-
-it('offers an agent only where one can be asked, once for each failure', () => {
-	const broken = stash([], [incident])
-	function action(asked: Parameters<typeof wallOf>[1]) {
-		return pipe(
-			wallOf([broken], asked).tiles,
-			Array.flatMap(tile => Option.toArray(tile.action)),
-			Array.map(Struct.pick(['done', 'id']))
-		)
-	}
-	assert.deepStrictEqual(action(Option.none()), [])
-	assert.deepStrictEqual(action(Option.some(Function.constFalse)), [{done: false, id: FIX}])
-	assert.deepStrictEqual(action(Option.some(Function.constTrue)), [{done: true, id: FIX}])
 })

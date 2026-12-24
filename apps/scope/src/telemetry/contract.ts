@@ -369,6 +369,10 @@ export class OperationKey extends Schema.Class<OperationKey, {readonly brand: un
 		`operation:${key.app}:${key.runtime}:${key.name}` as const
 }
 
+// A release an app runs now, or the one it ran before.
+export type Release = typeof Release.Type
+export const Release = Schema.Literals(['current', 'previous'])
+
 // The side the tools name instead of a package suffix; a resource without one falls back to its service name.
 export type Side = typeof Side.Type
 export const Side = Schema.Literals(['web', 'mobile', 'server'])

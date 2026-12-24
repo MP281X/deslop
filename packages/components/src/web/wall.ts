@@ -136,7 +136,7 @@ function openedTile<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPres
 			Option.zipWith(presses, tile.action, (found, action) =>
 				found
 					.act(h.button.class('ui-wall-action'), 'click', () => Option.some(action.id))
-					.attrs({disabled: action.done || found.running ? '' : undefined, type: 'button'})
+					.attrs({disabled: found.running ? '' : undefined, type: 'button'})
 					.children(action.label)
 			)
 		)

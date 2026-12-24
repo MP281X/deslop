@@ -41,7 +41,9 @@ const layer = Ingestion.layer.pipe(
 
 function everyOperation(range: TimeFrame) {
 	return Effect.map(
-		Telemetry.use(reads => reads.readOperations(range, groups => ({items: groups, last: Option.none()}))),
+		Telemetry.use(reads =>
+			reads.readOperations({release: Option.none(), since: range}, groups => ({items: groups, last: Option.none()}))
+		),
 		Struct.get('apps')
 	)
 }

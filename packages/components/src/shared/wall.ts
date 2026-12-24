@@ -33,9 +33,8 @@ export const TileId = Schema.String.pipe(Schema.brand('TileId'))
 export type TileActionId = typeof TileActionId.Type
 export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
 
-// What a tile offers once opened, the one filled button under it. One already done only says so.
+// What a tile offers once opened, the one filled button under it.
 export class TileAction extends Schema.Class<TileAction, {readonly brand: unique symbol}>('components/TileAction')({
-	done: Schema.Boolean,
 	id: TileActionId,
 	label: Schema.String
 }) {}
