@@ -166,6 +166,8 @@ export function OpenRide<M>(
 		readonly codes: View.Input<M>
 		readonly id: string
 		readonly label: string
+		// Where it goes, when and from where, quiet under the time left.
+		readonly line: Option.Option<string>
 		// What it offers beyond what it shows.
 		readonly menu: View.Input<M>
 		readonly past: boolean
@@ -194,7 +196,8 @@ export function OpenRide<M>(
 							.attrs({'data-quiet': post.seen ? '' : undefined, 'data-tone': Option.getOrUndefined(post.tone)})
 							.children(h.strong.children(post.value), h.span.children(post.label))
 					)
-				)
+				),
+				...Option.toArray(Option.map(options.line, line => h.p.class('ui-ride-line').children(line)))
 			),
 			options.codes,
 			h.footer.children(

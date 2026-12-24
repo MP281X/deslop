@@ -20,7 +20,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
 import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
+import {unsent, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
@@ -330,6 +330,8 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			),
 			remove: Effect.fn('TripsReads.remove')(function* (id: FlightId) {
+				// Offline it is refused at once, never held to run later unseen.
+				if (!sessions.get(shell.reachable)) return yield* unsent('offline')
 				const context = yield* shell.writeContext(Client.runtime)
 				return yield* pipe(
 					Client,

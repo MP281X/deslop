@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
+import {clockIn, inZone} from '@deslop/components/format'
 
 import type {Flight, FlightList, FlightTracking, Place, Reservation} from './contract.ts'
 
@@ -107,6 +107,16 @@ export function titleOf(flight: Flight) {
 
 export function cityOf(place: Place) {
 	return Option.getOrElse(place.city, () => place.name)
+}
+
+// Where a ride goes: the city, or the station when it stays in the one it left.
+export function destinationOf(flight: Flight) {
+	return cityOf(flight.from) === cityOf(flight.to) ? flight.to.name : cityOf(flight.to)
+}
+
+// A ride as its tile names it, where it goes and its day: `Milan, Sun 27 Dec`.
+export function placeAndDay(flight: Flight) {
+	return `${destinationOf(flight)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')}`
 }
 
 // "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".

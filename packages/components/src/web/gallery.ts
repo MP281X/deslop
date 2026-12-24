@@ -263,6 +263,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					figure: '24',
 					id: 'next',
 					label: 'IC 1021, Olten',
+					line: Option.some('To Olten, 14:32 from Zürich HB'),
 					menu: undefined,
 					past: false,
 					post: Option.some({label: 'platform', seen: false, tone: Option.some('warning'), value: '9'}),

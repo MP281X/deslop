@@ -37,6 +37,8 @@ struct Ride: Decodable, Equatable, Identifiable {
     // The pictures of the codes it is boarded with, in base64.
     var codes: [String]
     var figure: String
+    // Where it goes, when and from where, under the time left.
+    var line: String?
     var opens: Opens?
     var post: Post?
     var reading: Bool
@@ -209,19 +211,24 @@ struct OpenRide: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 16) {
-      HStack(alignment: .top, spacing: 12) {
-        VStack(alignment: .leading, spacing: 0) {
-          figure(open.figure, size: min(width * 0.3, width * 1.3 / CGFloat(max(2, open.figure.count)), 160, height * 0.24)).foregroundStyle(ink(open.tone))
-          Text(open.words).font(.system(size: words, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
-          if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 4) }
-        }
-        Spacer(minLength: 0)
-        if let post = open.post {
-          VStack(alignment: .trailing, spacing: 2) {
-            figure(post.value, size: min(width * 0.16, 88))
-            Text(post.label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
+      VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .top, spacing: 12) {
+          VStack(alignment: .leading, spacing: 0) {
+            figure(open.figure, size: min(width * 0.3, width * 1.3 / CGFloat(max(2, open.figure.count)), 160, height * 0.24)).foregroundStyle(ink(open.tone))
+            Text(open.words).font(.system(size: words, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
+            if let notice { Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.top, 4) }
           }
-          .foregroundStyle(post.seen ? .secondary : ink(post.tone))
+          Spacer(minLength: 0)
+          if let post = open.post {
+            VStack(alignment: .trailing, spacing: 2) {
+              figure(post.value, size: min(width * 0.16, 88))
+              Text(post.label).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.5)
+            }
+            .foregroundStyle(post.seen ? .secondary : ink(post.tone))
+          }
+        }
+        if let line = open.line {
+          Text(line).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.7)
         }
       }
       .accessibilityElement(children: .ignore)

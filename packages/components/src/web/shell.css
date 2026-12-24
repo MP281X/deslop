@@ -306,33 +306,30 @@
 	gap: 12px;
 }
 
-/* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
-@media (hover: hover) {
-	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+/* Search is its glass alone in the bar until a press, ⌘K or Ctrl+K opens it, or while it holds a query. */
+.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	justify-content: center;
+	width: var(--control);
+	min-width: 0;
+	padding: 0;
+	background: none;
+	color: var(--fg);
+	cursor: pointer;
+
+	> :is(input, .ui-icon-button, .ui-kbd) {
 		position: absolute;
 		width: 1px;
-		min-width: 0;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+		opacity: 0;
 	}
 }
-
-/* A finger has no key to ask with, so its glass stands in the bar and a tap opens it. */
+@media (hover: hover) {
+	.ui-bar .ui-command > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+		background: var(--press);
+	}
+}
 @media (hover: none) {
 	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-		justify-content: center;
 		width: var(--touch);
-		padding: 0;
-		background: none;
-		color: var(--fg);
-
-		> :is(input, .ui-icon-button, .ui-kbd) {
-			position: absolute;
-			width: 1px;
-			opacity: 0;
-		}
 	}
 }
 
@@ -353,12 +350,19 @@
 }
 
 :root[data-command-open] .ui-command {
+	pointer-events: auto;
 	position: fixed;
 	top: calc(env(safe-area-inset-top) + 4px);
 	left: 50%;
 	z-index: 30;
 	width: min(var(--command-open), 100dvw - 16px);
 	transform: translateX(-50%);
+}
+
+/* A bar that sticks or keeps still through a transition holds its own layers, so the open search rises over the page's scrim with it, and a press beside the search still closes it. */
+:root[data-command-open] .ui-shell > .ui-bar {
+	z-index: 30;
+	pointer-events: none;
 }
 
 :root[data-command-open] .ui-command > .ui-search {
@@ -609,10 +613,6 @@
 		position: sticky;
 		z-index: 3;
 		top: 0;
-	}
-	/* What sticks holds its own layers, so the open search in it rises over the page's scrim with it. */
-	:root[data-command-open] .ui-shell > .ui-bar {
-		z-index: 30;
 	}
 	/* What stays on top of its rows stays under the bar. */
 	.ui-shell[data-beside]:not([data-open]) .ui-tr[data-head] {

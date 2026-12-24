@@ -50,14 +50,6 @@ export function hasFlight(flights: FlightList, id: FlightId) {
 	return Array.some(flights, flight => flight.id === id)
 }
 
-// An invalid deep link is still missing; only a flight that actually disappeared sends its reader back.
-export function flightDisappeared(after: FlightList, before: Option.Option<FlightList>, id: Option.Option<FlightId>) {
-	return Option.exists(
-		Option.all({before, id}),
-		found => hasFlight(found.before, found.id) && !hasFlight(after, found.id)
-	)
-}
-
 export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique symbol}>('trips/LocalBoard')({
 	board: Board,
 	savedAt: DateTimeUtcFromFiniteMillis,

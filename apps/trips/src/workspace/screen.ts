@@ -21,12 +21,11 @@ import {
 
 import {DocumentId, FlightId, Board} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
-import {titleOf} from '#flights/shared.ts'
+import {placeAndDay} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
 	dayRoute,
-	flightDisappeared,
 	hasFlight,
 	home,
 	navigateTo,
@@ -44,7 +43,7 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 export type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
 
-// A delete that failed, such as “Couldn’t delete FR 206”, and why.
+// A delete that failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
 export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
 	text: Schema.String,
 	title: Schema.String
@@ -189,12 +188,14 @@ function answeredAt(board: Model['board']) {
 	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
 }
 
+function newlyAnswered(before: Model, after: Model) {
+	return Option.exists(answeredAt(after.board), at => !Option.contains(answeredAt(before.board), at))
+}
+
 // A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
 function withBoard($: Step, changed: Partial<Model>) {
 	const next = $.evolve(changed)
-	const answered =
-		next.model.returned &&
-		Option.exists(answeredAt(next.model.board), at => !Option.contains(answeredAt($.model.board), at))
+	const answered = next.model.returned && newlyAnswered($.model, next.model)
 	const same = Option.exists(
 		Option.all({after: shownFlights(next.model), before: shownFlights($.model)}),
 		found =>
@@ -251,17 +252,15 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
-	// Goes home, where the next ride stands open, once the open one is no longer on the board, which only a read that arrived can tell.
+	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
 	Board: ($, message) => {
 		const next = withBoard($, {board: message.result})
-		if (!AsyncResult.isSuccess(message.result)) return next
-		const before = shownFlights($.model)
-		const after = message.result.value.flights
-		return pipe(
-			Option.all({before, id: targetOf($.model.route)}),
-			Option.filter(lost => flightDisappeared(after, before, Option.some(lost.id))),
-			Option.match({onNone: () => next, onSome: () => next.run(Command.asNoop(Router.replace(TripsRoute, home)))})
-		)
+		const board = message.result
+		return AsyncResult.isSuccess(board) &&
+			newlyAnswered($.model, next.model) &&
+			Option.exists(targetOf($.model.route), id => !hasFlight(board.value.flights, id))
+			? next.run(Command.asNoop(Router.replace(TripsRoute, home)))
+			: next
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg.
@@ -271,7 +270,7 @@ export const update = {
 		return Option.match(askedOf($.model), {
 			onNone: () => answered,
 			onSome: flight => {
-				const name = titleOf(flight)
+				const name = placeAndDay(flight)
 				return answered.run(
 					Command.match(Delete.make({id: flight.id}), {
 						onFailure: error => Message.Deleted({error: Option.some(Cause.fail(error)), name}),

@@ -63,13 +63,19 @@ export function layerWebShell(
 					yield* Effect.acquireRelease(
 						Effect.sync(() => {
 							addEventListener('pageshow', shown)
-							if (Predicate.isNotUndefined(options.snapshots)) addEventListener('online', account.recheck)
+							if (Predicate.isNotUndefined(options.snapshots)) {
+								addEventListener('online', account.recheck)
+								addEventListener('offline', account.recheck)
+							}
 							document.addEventListener('visibilitychange', visible)
 						}),
 						Function.constant(
 							Effect.sync(() => {
 								removeEventListener('pageshow', shown)
-								if (Predicate.isNotUndefined(options.snapshots)) removeEventListener('online', account.recheck)
+								if (Predicate.isNotUndefined(options.snapshots)) {
+									removeEventListener('online', account.recheck)
+									removeEventListener('offline', account.recheck)
+								}
 								document.removeEventListener('visibilitychange', visible)
 							})
 						)

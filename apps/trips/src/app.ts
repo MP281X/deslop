@@ -1,7 +1,21 @@
-import {Array, Effect, HashMap, HashSet, Layer, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	HashMap,
+	HashSet,
+	Layer,
+	Option,
+	Record,
+	Schema,
+	Stream,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
-import {Router, Subscription} from 'effect/ui'
+import {Head, Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
 import {deleteQuestion} from '@deslop/components/components'
@@ -25,8 +39,8 @@ import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './
 import {queuedShares} from '#capture/screen.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId} from '#flights/contract.ts'
 import {ShareId, notCurrent, shownBoard} from '#flights/screen.ts'
-import {nextGateExpiry, titleOf} from '#flights/shared.ts'
-import {TRIPS_WORDS, ridesOf} from '#home/screen.ts'
+import {nextGateExpiry, placeAndDay} from '#flights/shared.ts'
+import {ridesOf} from '#home/screen.ts'
 import type {Ride} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
@@ -48,6 +62,16 @@ function rideIn(board: Itinerary, ride: Option.Option<FlightId>) {
 }
 
 const Screen = definition.make({
+	// The ride opened by its address, for the tab and the screen reader.
+	head: $ => [
+		Head.title(
+			pipe(
+				Option.all({board: shownBoard($.model).snapshot, id: targetOf($.model.route)}),
+				Option.flatMap(asked => Array.findFirst(asked.board.flights, flight => flight.id === asked.id)),
+				Option.match({onNone: Function.constant('Trips'), onSome: placeAndDay})
+			)
+		)
+	],
 	init: $ => ({
 		account: AsyncResult.initial(),
 		asking: Option.none(),
@@ -195,12 +219,7 @@ const Screen = definition.make({
 					? paneRead([model.account, model.board], {app: 'Trips', noun: 'trips'})
 					: READY,
 			local: read.local,
-			notice: Option.orElse(Option.fromUndefinedOr(notCurrent(read, Option.flatMap(board, Struct.get('notice')))), () =>
-				Option.liftPredicate(
-					TRIPS_WORDS.missing,
-					() => Option.isSome(id) && Option.exists(board, found => Option.isNone(found.selected))
-				)
-			),
+			notice: Option.fromUndefinedOr(notCurrent(read, Option.flatMap(board, Struct.get('notice')))),
 			// Opens a ride where it stands, by its id.
 			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<FlightId>) =>
 				el.on(event, payload =>
@@ -213,7 +232,7 @@ const Screen = definition.make({
 			previewIds,
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), flight =>
-				deleteQuestion(titleOf(flight), {
+				deleteQuestion(placeAndDay(flight), {
 					confirm: p.part((el, event: string) => el.on(event, Message.Confirm())),
 					dismiss: p.part((el, event: string) => el.on(event, Message.DismissQuestion()))
 				})
