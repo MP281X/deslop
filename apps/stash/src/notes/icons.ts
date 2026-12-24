@@ -38,21 +38,13 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 			Result: Schema.Struct({hash: Schema.String, icon: Schema.Uint8Array}),
 			execute: site => sql`SELECT hash, icon FROM ${sql(SiteIcon.table)} WHERE site = ${site} AND hash IS NOT NULL`
 		})
-		// Every open list hears of the notes that show a new icon. One being read is left out: its read would start over, and its end tells the lists.
-		const store = Effect.fnUntraced(function* (row: SiteIcon) {
-			const before = Option.map(yield* kept(row.site), Struct.get('hash'))
-			yield* keep(row)
-			if (Option.isNone(row.hash) || Option.contains(before, row.hash.value)) return
-			yield* sql`UPDATE note_changes SET version = (SELECT max(version) + 1 FROM note_changes)
-				WHERE id IN (SELECT id FROM notes WHERE site = ${row.site} AND status <> 'organizing')`
-		}, sql.withTransaction)
 		const refresh = Effect.fnUntraced(function* (site: string) {
 			const icon = yield* sources.icon(site, media.icon).pipe(
 				Effect.tapError(error => Effect.logInfo('A site’s icon could not be had', {error, site})),
 				Effect.option
 			)
 			const hash = yield* Effect.transposeOption(Option.map(icon, bytes => digest.digestHex(Digest.sha256, bytes)))
-			yield* store(SiteIcon.make({checkedAt: yield* DateTime.now, hash, icon, site}))
+			yield* keep(SiteIcon.make({checkedAt: yield* DateTime.now, hash, icon, site}))
 			yield* reactivity.invalidate(['notes'])
 		})
 		const pass = Effect.gen(function* () {

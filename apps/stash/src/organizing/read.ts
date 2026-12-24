@@ -33,7 +33,7 @@ import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
-import {Extraction, NoteAnswer, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
+import {Extraction, NoteAnswer, NotesError, Organization, Picture} from '#notes/contract.ts'
 import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
@@ -104,12 +104,6 @@ function* makeReader() {
 		Request: NoteAnswer.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
 	})
-	const filedUnder = SqlSchema.findAll({
-		Request: NoteId,
-		Result: Schema.Struct({tag: TagName}),
-		execute: id => sql`SELECT tag FROM note_tags WHERE noteId = ${id} ORDER BY position`
-	})
-
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
 	const watch = Effect.fnUntraced(function* (url: string, video: string, watching: Watching) {
 		const [details, stills] = yield* Effect.all(
@@ -347,8 +341,8 @@ function* makeReader() {
 			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, link)})
 			return yield* Cache.get(answers, link)
 		}),
-		// Reads a note whole and files it, unless it changed since that version; nothing of the note changes until every part has succeeded.
-		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, version: number) {
+		// Reads a note whole and files it, unless its words changed meanwhile; nothing of the note changes until every part has succeeded.
+		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note) {
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
 				const AnswerJson = Schema.fromJsonString(success)
 				const question = yield* questionOf(asked)
@@ -377,9 +371,9 @@ function* makeReader() {
 			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
 				concurrency: 1
 			})
-			const organized = yield* step(
+			const organization = yield* step(
 				'organize',
-				// Its answer files by the tags in use, so one given before a tag was folded away or split is not taken again.
+				// Its answer files by the tags in use, so one given before a tag split is not taken again.
 				[document.markdown, ...hashes, ...pipe(tags, Array.map(Struct.get('name')), Array.sort(Order.String))],
 				Organization,
 				organizer.organize({document: document.markdown, pictures, tags})
@@ -387,18 +381,10 @@ function* makeReader() {
 			yield* notes.read(note.id, {
 				author: found.author,
 				document: document.markdown,
-				// A note read again keeps the tags it was filed under; only a new save is filed by the organizer.
-				organization: pipe(
-					yield* asNotesError(filedUnder(note.id)),
-					Array.map(Struct.get('tag')),
-					Array.match({
-						onEmpty: () => organized,
-						onNonEmpty: kept =>
-							Organization.make({...Struct.omit(organized, ['definitions', 'tags']), definitions: [], tags: kept})
-					})
-				),
+				offered: Array.map(tags, Struct.get('name')),
+				organization,
 				pictures: document.pictures,
-				version
+				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
 		})

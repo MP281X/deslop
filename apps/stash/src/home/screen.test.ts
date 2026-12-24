@@ -15,8 +15,8 @@ import {
 	begin,
 	fetchedPictures,
 	initialModel,
-	landed,
 	lostKey,
+	notesOf,
 	savesOf,
 	settle,
 	troubleOf
@@ -69,37 +69,32 @@ function asked(model: Model, action: Action) {
 	return Option.getOrThrow(begin(model, action))
 }
 
-function waits(model: Model) {
-	return Array.map(model.waiting, Struct.get('id'))
-}
-
-it('keeps a deleted save waiting until it is gone, and wakes it when the delete fails', () => {
+it('takes one write at a time for a save, and does to its tile what the answer says', () => {
+	const retry = Action.cases.Retry.make({id: ID})
 	const remove = Action.cases.Delete.make({id: ID})
-	const sent = asked(holding([note()]), remove)
-	assert.isTrue(Option.isNone(begin(sent, remove)))
-	// Notes read before the delete landed still list it.
-	const late = landed(settle(sent, remove, Option.none()), {notes: AsyncResult.success([note()]), refused: []})
-	assert.deepStrictEqual(waits(late), [TILE])
-	assert.deepStrictEqual(waits(landed(late, {notes: AsyncResult.success([]), refused: []})), [])
-	const failed = settle(sent, remove, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(waits(failed), [])
-	assert.deepStrictEqual(failed.problem, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(failed.writes, {count: 1, feedback: 'error'})
+	const tried = asked(holding([note({reason: Option.some('No.'), status: 'failed'})]), retry)
+	assert.isTrue(Option.isNone(begin(tried, retry)))
+	const reading = settle(tried, retry, Option.none())
+	assert.deepStrictEqual(reading.waiting, [])
+	assert.deepStrictEqual(notesOf(reading.notes), [note({status: 'organizing'})])
+	// One being tried again can still be deleted, and the late failure of that try wakes nothing.
+	const both = asked(tried, remove)
+	assert.isTrue(Option.isNone(begin(both, remove)))
+	const late = settle(both, retry, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(late.waiting, [remove])
+	assert.deepStrictEqual(late.problem, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(late.writes, {count: 1, feedback: 'error'})
+	const kept = settle(late, remove, Option.some('No.'))
+	assert.deepStrictEqual([kept.waiting, notesOf(kept.notes)], [[], notesOf(tried.notes)])
+	assert.deepStrictEqual(notesOf(settle(late, remove, Option.none()).notes), [])
 })
 
-it('lets a save tried again wait until it is read anew, also when it fails the same way', () => {
-	const retry = Action.cases.Retry.make({id: ID})
-	const failed = note({status: 'failed'})
-	const sent = asked(holding([failed]), retry)
-	assert.isTrue(Option.isNone(begin(sent, retry)))
-	assert.deepStrictEqual(waits(landed(sent, {notes: AsyncResult.success([failed]), refused: [share()]})), [TILE])
-	assert.deepStrictEqual(waits(landed(sent, {notes: AsyncResult.success([note({status: 'failed'})]), refused: []})), [])
-})
-
-it('deletes a save being tried again, and the late failure of that try wakes nothing', () => {
-	const retry = Action.cases.Retry.make({id: ID})
-	const sent = asked(asked(holding([note({status: 'failed'})]), retry), Action.cases.Delete.make({id: ID}))
-	assert.deepStrictEqual(waits(settle(sent, retry, Option.some('Stash did not answer in time.'))), [TILE])
+it('takes a share off the wall once it is let go', () => {
+	const discard = Action.cases.Discard.make({id: ShareId.make('share-1')})
+	const shares = holding([note()], [share(), share({id: ShareId.make('share-2')})])
+	const left = settle(asked(shares, discard), discard, Option.none())
+	assert.deepStrictEqual(Array.map(left.refused, Struct.get('id')), ['share-2'])
+	assert.deepStrictEqual(notesOf(left.notes), [note()])
 })
 
 it('leads with what is stuck, then the shares on their way, then the notes', () => {

@@ -6,11 +6,9 @@ import {
 	Array,
 	Context,
 	DateTime,
-	Deferred,
 	Duration,
 	Effect,
 	Fiber,
-	FiberMap,
 	FileSystem,
 	Function,
 	Layer,
@@ -47,6 +45,7 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
+const SECOND = NoteId.make('7a2d0b63-9e1f-4d4c-8b62-3a7e8f9c0d12')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const REFUSAL = MediaError.make({
 	message: 'Save your OpenCode service account key in Gateway',
@@ -105,12 +104,13 @@ const start = Effect.fnUntraced(function* (
 							: Array.filter(input.links, (link: Linked) => link.text === 'Docs')
 					}),
 					organize: Effect.fnUntraced(function* () {
+						const name = yield* Ref.get(tag)
 						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
 						return Organization.make({
 							definitions: [],
 							lessons: [],
 							summary: 'Summary',
-							tags: [TagName.make(yield* Ref.get(tag))],
+							tags: [TagName.make(name)],
 							title: 'An article'
 						})
 					})
@@ -129,7 +129,7 @@ const start = Effect.fnUntraced(function* (
 		)
 	)
 	const notes = Context.get(context, Notes)
-	const listing = Context.get(context, Listing)
+	const sql = Context.get(context, SqliteClient.SqliteClient)
 	return {
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
@@ -138,17 +138,15 @@ const start = Effect.fnUntraced(function* (
 		offered,
 		reader: Context.get(context, Reader),
 		reads,
-		running: Context.get(context, Runs).running,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
-		settled: Effect.fnUntraced(function* (retries = 0) {
-			return yield* listing.events(Option.none()).pipe(
-				Stream.mapEffect(() => notes.get(FIRST)),
+		settled: Effect.fnUntraced(function* (retries = 0, id: NoteId = FIRST) {
+			return yield* sql.reactive(['notes'], notes.get(id)).pipe(
 				Stream.filter(note => note.status === 'ready' || (note.status === 'failed' && note.retries === retries)),
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
 			)
 		}),
-		sql: Context.get(context, SqliteClient.SqliteClient)
+		sql
 	}
 })
 
@@ -291,24 +289,61 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'reads a note again when its tags moved while it was read',
+		'keeps a note under the tag it was moved to while it was read',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			const moved = yield* Deferred.make<void>()
-			// Folding or splitting a tag moves the version of the notes it holds.
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			const first = yield* server.settled()
+			// Splitting a tag moves the notes it holds.
 			yield* Ref.set(
 				server.meanwhile,
-				server.sql`UPDATE note_changes SET version = version + 1`.pipe(
-					Effect.ignore({log: 'Warn', message: 'The version did not move'}),
-					Effect.andThen(Deferred.succeed(moved, undefined))
+				pipe(
+					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
+					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
+					Effect.mapError(() => GONE)
 				)
 			)
+			yield* server.reader.readWhole(first)
+			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['layout'])
+		})
+	)
+
+	test.effect(
+		'files a new note again when the tag chosen for it was split meanwhile',
+		Effect.fnUntraced(function* () {
+			const tag = yield* Ref.make('interface')
+			const server = yield* start(yield* Ref.make(0), tag)
+			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
+			yield* server.settled(0, SECOND)
+			yield* Ref.set(
+				server.meanwhile,
+				pipe(
+					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
+					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
+					Effect.andThen(server.sql`DELETE FROM tags WHERE name = 'interface'`),
+					Effect.andThen(Ref.set(tag, 'layout')),
+					Effect.mapError(() => GONE)
+				)
+			)
+			// Another spelling of the tag it was offered is that tag.
+			yield* Ref.set(tag, 'interfaces')
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			yield* Deferred.await(moved)
-			yield* FiberMap.awaitEmpty(server.running)
-			yield* TestClock.adjust('1 minute')
 			assert.strictEqual((yield* server.settled()).status, 'ready')
-			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS, POST, DOCS])
+			const tags = yield* server.notes.tagEntries()
+			assert.deepStrictEqual(Array.map(tags, Struct.pick(['count', 'name'])), [{count: 2, name: 'layout'}])
+		})
+	)
+
+	test.effect(
+		'files a new note once when the last note under its tag is deleted meanwhile',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
+			yield* server.settled(0, SECOND)
+			yield* Ref.set(server.meanwhile, server.notes.remove(SECOND))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			assert.strictEqual((yield* server.settled()).status, 'ready')
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
 		})
 	)
 
@@ -338,14 +373,11 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
-			yield* server.reader.readWhole(first, yield* server.notes.revision(FIRST))
+			yield* server.reader.readWhole(first)
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
-			assert.strictEqual(
-				(yield* Effect.flip(server.reader.readWhole(first, yield* server.notes.revision(FIRST)))).message,
-				GONE.message
-			)
+			assert.strictEqual((yield* Effect.flip(server.reader.readWhole(first))).message, GONE.message)
 			const kept = yield* server.notes.get(FIRST)
 			assert.deepStrictEqual([kept.status, kept.document], ['ready', first.document])
 		})

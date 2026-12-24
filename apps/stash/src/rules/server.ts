@@ -21,9 +21,8 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
-import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
-import {citingLive, pageMarkdown} from './shared.ts'
+import {citingLive, pageMarkdown, TagRow} from './shared.ts'
 
 import {Lesson, NamedTag, NoteId, NotesError, Rule, TagName, WrittenPage} from '#notes/contract.ts'
 import {asNotesError} from '#notes/writes.ts'

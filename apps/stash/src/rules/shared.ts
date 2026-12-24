@@ -1,15 +1,24 @@
-import {Array, Function, HashSet, Option, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {noneYetOf} from '@deslop/components/format'
 
-import {Rule} from '#notes/contract.ts'
+import {Rule, TagEntry} from '#notes/contract.ts'
 
 // A tag's page that has nothing to show, as the web titles it.
 export const NO_RULES = noneYetOf('rules')
-// Past this many notes a tag splits in two; under the other it folds into its nearest, once it had time to grow.
+// Past this many notes a tag splits in two, neither half with fewer than the other.
 export const SPLIT_ABOVE = 60
-export const FOLD_UNDER = 5
-export const FOLD_GRACE_DAYS = 14
+export const HALF_OF_A_SPLIT = 5
+
+export class TagRow extends TagEntry.extend<TagRow>('stash/TagRow')({
+	newest: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
+}) {
+	// The tag as the organizer weighs it, without when it was last written.
+	static entry(row: TagRow) {
+		return TagEntry.make(Struct.pick(row, Struct.keys(TagEntry.fields)))
+	}
+}
 
 // The rules citing only the notes that still exist, in their order; a rule left citing none is dropped.
 export function citingLive(rules: readonly Rule[], live: HashSet.HashSet<string>) {
