@@ -6,6 +6,7 @@ import {
 	Function,
 	HashSet,
 	Layer,
+	MutableRef,
 	Option,
 	Predicate,
 	Queue,
@@ -18,6 +19,7 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {TagRow} from './balance.ts'
@@ -149,29 +151,31 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass. It looks again after a deletion that can still be undone.
 		const pass = Effect.gen(function* () {
-			if ((yield* asNotesError(undoable(yield* DateTime.now))).count > 0) return yield* touched
+			if ((yield* asNotesError(undoable(yield* DateTime.now))).count > 0) return yield* Effect.as(touched, false)
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
-			if (Predicate.isUndefined(userId)) return
+			if (Predicate.isUndefined(userId)) return false
+			const changed = MutableRef.make(false)
 			for (const tag of yield* balanceTags(userId)) {
 				if (
 					Option.exists(tag.newest, newest =>
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					if (!(yield* write(userId, tag))) return yield* touched
+					if (!(yield* write(userId, tag))) return yield* Effect.as(touched, MutableRef.get(changed))
+					MutableRef.set(changed, true)
 				}
 			}
+			return MutableRef.get(changed)
 		})
 
-		yield* Stream.merge(Stream.tick('30 minutes'), Stream.fromQueue(signals)).pipe(
-			Stream.debounce('30 seconds'),
-			Stream.runForEach(() =>
-				pass.pipe(
-					Effect.withSpan('Pages.pass', {root: true}),
-					Effect.catch(error => Effect.logWarning('The pages were not rewritten', error))
-				)
-			),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Pages.pass',
+			{
+				every: '30 minutes',
+				failed: 'The pages were not rewritten',
+				when: Stream.debounce(Stream.fromQueue(signals), '30 seconds')
+			},
+			pass
 		)
 
 		return {

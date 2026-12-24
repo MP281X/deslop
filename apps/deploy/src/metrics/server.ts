@@ -32,6 +32,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {Migrator, SqlClient} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {HistoryQuery, HistoryRead} from './contract.ts'
@@ -176,50 +177,58 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 			return {monotonic, wall}
 		})
 		const steady = yield* Ref.make(yield* reading)
-		const prune = detached(
-			'Metrics.prune',
-			withOutcome(
-				Effect.gen(function* () {
-					const current = yield* reading
-					const since = yield* Ref.updateAndGet(steady, last => {
-						// The wall time the last reading would show had both clocks kept pace since; a drift past a minute starts over.
-						const held = DateTime.subtractDuration(current.wall, Duration.subtract(current.monotonic, last.monotonic))
-						return pipe(last.wall, DateTime.distance(held), Duration.abs, Duration.isGreaterThan(Duration.minutes(1)))
-							? current
-							: {...last, wall: held}
-					})
-					if (pipe(current.monotonic, Duration.subtract(since.monotonic), Duration.isLessThan(Duration.minutes(10)))) {
-						return yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
-					}
-					const now = yield* DateTime.now
-					yield* store.deleteExpired(now).pipe(sql.withTransaction, asHistoryError)
-				})
-			)
-		)
+		const prune = Effect.gen(function* () {
+			const current = yield* reading
+			const since = yield* Ref.updateAndGet(steady, last => {
+				// The wall time the last reading would show had both clocks kept pace since; a drift past a minute starts over.
+				const held = DateTime.subtractDuration(current.wall, Duration.subtract(current.monotonic, last.monotonic))
+				return pipe(last.wall, DateTime.distance(held), Duration.abs, Duration.isGreaterThan(Duration.minutes(1)))
+					? current
+					: {...last, wall: held}
+			})
+			if (pipe(current.monotonic, Duration.subtract(since.monotonic), Duration.isLessThan(Duration.minutes(10)))) {
+				yield* Effect.logDebug('The wall clock moved recently; history is kept until it holds')
+				return false
+			}
+			const now = yield* DateTime.now
+			yield* store.deleteExpired(now).pipe(sql.withTransaction, asHistoryError)
+			// Some point expires every minute, which is no news.
+			return false
+		})
 
 		// The first sample doesn't wait for df: its disks arrive with the first answer.
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
 		yield* Effect.addFinalizer(() => flush({everything: true}))
 		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled; their SQL still counts in the metrics, and failures still log.
+		// oxlint-disable-next-line @deslop/lint/every-so-often -- One sample a second on a fixed grid; its failures already show in the status, and a trace of each would be one a second.
 		yield* collect.pipe(
 			Effect.withSpan('Metrics.collect', {root: true, sampled: false}),
 			Effect.schedule(Schedule.fixed(Duration.seconds(1))),
 			Effect.forkScoped
 		)
+		// oxlint-disable-next-line @deslop/lint/every-so-often -- It saves those samples as one turn of six, and its failures show in the same status.
 		yield* Effect.forEach(
 			Array.range(1, 6),
 			turn => Effect.andThen(Effect.sleep(Duration.seconds(10)), flush({everything: turn === 6})),
 			{concurrency: 1, discard: true}
 		).pipe(Effect.forever, Effect.forkScoped)
-		yield* sampler.refreshStorage.pipe(Effect.repeat(Schedule.spaced(Duration.seconds(30))), Effect.forkScoped)
+		yield* everySoOften(
+			'Metrics.refreshStorage',
+			{every: '30 seconds', failed: 'The disk sizes were not read'},
+			Effect.as(sampler.refreshStorage, false)
+		)
 		// Each workload's disk space is walked at most every ten minutes, and a costly walk less often still.
-		yield* appStorage.refresh.pipe(Effect.repeat(Schedule.spaced(STORAGE_INTERVAL)), Effect.forkScoped)
+		yield* everySoOften(
+			'Metrics.refreshAppStorage',
+			{every: STORAGE_INTERVAL, failed: 'The disk space of the workloads was not read'},
+			Effect.as(appStorage.refresh, false)
+		)
 		// Expired points go every minute.
-		yield* prune.pipe(
-			Effect.ignore({log: 'Error', message: 'Expired resource history could not be deleted'}),
-			Effect.schedule(Schedule.spaced(Duration.minutes(1))),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Metrics.prune',
+			{every: '1 minute', failed: 'Expired resource history could not be deleted'},
+			prune
 		)
 
 		const projection = Effect.fnUntraced(function* (

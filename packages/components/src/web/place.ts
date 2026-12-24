@@ -87,6 +87,9 @@ export function loadingPane<M>(h: Html.H<M>, options: BonesOptions) {
 		.children(bones(h, 'bones', options.rows ?? 16, options))
 }
 
+// How long a list opened far down waits to be tall enough, about half a second.
+const OPENING_FRAMES = 30
+
 // Where each keyed list was last scrolled to, for the page's life.
 const listOffsets = MutableHashMap.empty<string, number>()
 
@@ -94,14 +97,26 @@ const listOffsets = MutableHashMap.empty<string, number>()
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: unknown, args) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
-		node.scrollTo({top: pipe(listOffsets, MutableHashMap.get(args.key), Option.getOrElse(Function.constant(0)))})
+		const top = pipe(listOffsets, MutableHashMap.get(args.key), Option.getOrElse(Function.constant(0)))
+		const opening = {frame: 0, left: 0}
+		// A list far down is short until its rows are measured, so it is taken there as it grows, unless someone scrolls first.
+		function open(frames: number) {
+			if (!(node instanceof HTMLElement) || node.scrollTop !== opening.left) return
+			node.scrollTo({top})
+			opening.left = node.scrollTop
+			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(Number.decrement(frames)))
+		}
+		open(OPENING_FRAMES)
 		function scrolled() {
 			if (node instanceof HTMLElement && node.checkVisibility()) {
 				MutableHashMap.set(listOffsets, args.key, node.scrollTop)
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
-		return () => node.removeEventListener('scroll', scrolled)
+		return () => {
+			cancelAnimationFrame(opening.frame)
+			node.removeEventListener('scroll', scrolled)
+		}
 	})
 )
 
@@ -336,6 +351,10 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 	})
 )
 
+function selectorOf(key: string) {
+	return `[data-key="${CSS.escape(key)}"]`
+}
+
 // The page's list of any length, and the rows it draws, without its headings.
 const LIST_DRAWN = `${LIST_SCROLL} [data-list]`
 const ROWS = `${LIST_DRAWN} [data-key]:not(:has([data-heading])):has([data-row-link])`
@@ -363,6 +382,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		const reached = new WeakMap<Element, number>()
 		// The row at the top of the list, and where it stands; none at the list's start.
 		const row = MutableRef.make(Option.none<{readonly key: string; readonly standing: Standing}>())
+		// The focused row while any of it is in view: a fold keeps it there.
+		const focused = MutableRef.make(Option.none<{readonly key: string; readonly standing: Standing}>())
 		const held = MutableRef.make(Option.none<ReturnType<typeof holdPlace>>())
 		// Where what scrolls starts: under the bar in the one scroll, at the column's top beside it.
 		function edge() {
@@ -374,6 +395,32 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				onNone: Function.constant(0),
 				onSome: list => shell.scrollTop + list.getBoundingClientRect().top - edge()
 			})
+		}
+		function holding() {
+			return Option.exists(MutableRef.get(held), hold => hold.holding())
+		}
+		function rememberFocused() {
+			if (holding() || place.shape !== shapeOf()) return
+			const from = edge()
+			MutableRef.set(
+				focused,
+				pipe(
+					Option.all({
+						active: Array.findFirst(Array.fromIterable(shell.querySelectorAll<HTMLElement>(ROWS)), item =>
+							item.contains(document.activeElement)
+						),
+						within: Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
+					}),
+					Option.filter(found => {
+						const box = found.active.getBoundingClientRect()
+						return box.bottom - from > 1 && box.top < scrollerOf(found.active).getBoundingClientRect().bottom
+					}),
+					Option.map(found => ({
+						key: found.active.dataset['key'] ?? '',
+						standing: standingOf(found.active, {edge: from, within: found.within})
+					}))
+				)
+			)
 		}
 		// The row at the top now. A long scroll ends before the rows it leads to are drawn, so they say it again once they are.
 		function remember() {
@@ -394,13 +441,16 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				)
 			)
 		}
-		function holding() {
-			return Option.exists(MutableRef.get(held), hold => hold.holding())
-		}
 		function scrolled(event: Event) {
 			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
-			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) return
-			if (reached.get(event.target) === event.target.scrollTop) return
+			if (
+				!(event.target instanceof HTMLElement) ||
+				place.shape !== shapeOf() ||
+				holding() ||
+				reached.get(event.target) === event.target.scrollTop
+			) {
+				return
+			}
 			if (place.one && event.target === shell) {
 				place.list = shell.scrollTop > listStart()
 				if (place.list) place.inList = shell.scrollTop - listStart()
@@ -412,12 +462,15 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
 				reached.delete(event.target)
 				place.list = false
+				// Reading the page is where they are now, not the row focus was left on; a page drawn anew stands at its start and says nothing.
+				if (event.target.scrollTop > 0) MutableRef.set(focused, Option.none())
 				place.inPage = event.target.scrollTop
 				return
 			} else {
 				return
 			}
 			remember()
+			rememberFocused()
 		}
 		// The list back at its row, or where its rows are not a list's, as far down as it was.
 		function holdRow() {
@@ -429,13 +482,24 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				if (Predicate.isNotNullish(list)) reached.set(list, list.scrollTop)
 			}
 			const within = Option.fromNullishOr(shell.querySelector<HTMLElement>(LIST_DRAWN))
+			// A page that comes in over a list at its start has no row to hold but the focused one.
+			const own = MutableRef.get(focused)
+			const top = Option.orElse(MutableRef.get(row), Function.constant(own))
+			const lead = Option.map(top, Struct.get('key'))
+			const shown = Option.map(own, kept => ({
+				after: !Option.contains(lead, kept.key),
+				guess: kept.standing.guess,
+				part: 1 / 2,
+				selector: selectorOf(kept.key)
+			}))
 			MutableRef.set(
 				held,
-				Option.map(Option.all({top: MutableRef.get(row), within}), found =>
+				Option.map(Option.all({top, within}), found =>
 					holdPlace({
 						edge,
 						frames: {most: 45, rest: 6},
-						selector: `[data-key="${CSS.escape(found.top.key)}"]`,
+						selector: selectorOf(found.top.key),
+						shown: Function.constant(shown),
 						standing: found.top.standing,
 						within: found.within
 					})
@@ -449,7 +513,7 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			place.one = scrollsAsOne()
 			Option.map(MutableRef.get(held), hold => hold.stop())
 			if (place.one) {
-				if (place.list) holdRow()
+				if (place.list || Option.isSome(MutableRef.get(focused))) holdRow()
 				else shell.scrollTop = place.inPage
 				return
 			}
@@ -489,6 +553,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		const opened = new MutationObserver(settle)
 		opened.observe(shell, {attributeFilter: ['data-open']})
 		shell.addEventListener('scroll', scrolled, {capture: true, passive: true})
+		shell.addEventListener('focusin', rememberFocused)
+		shell.addEventListener('focusout', rememberFocused)
 		return () => {
 			resized.disconnect()
 			opened.disconnect()
@@ -496,6 +562,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			drawn.disconnect()
 			Option.map(MutableRef.get(held), hold => hold.stop())
 			shell.removeEventListener('scroll', scrolled, {capture: true})
+			shell.removeEventListener('focusin', rememberFocused)
+			shell.removeEventListener('focusout', rememberFocused)
 		}
 	})
 )

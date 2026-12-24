@@ -5,11 +5,10 @@ import {
 	Duration,
 	Effect,
 	Layer,
-	Option,
 	MutableHashMap,
 	Number,
+	Option,
 	Ref,
-	Schedule,
 	Struct,
 	pipe
 } from 'effect'
@@ -18,6 +17,7 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import type {AppName} from '@deslop/runtime/shared/activity'
 
 import {IngestionAnswer, IngestionRejection, IngestionService, MalformedExportError, Rejection} from './contract.ts'
@@ -57,8 +57,9 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// Until the first clean-up is through, the routine traces it is about to drop would push out metrics that should stay.
 		const cleared = yield* Ref.make(false)
 		// Live pages include rows, indexes and search. Enforce the disk guard in the export transaction before acknowledging.
+		// Answers whether anything had to go before its time, which is news; what expires is not.
 		const boundSize = Effect.gen(function* () {
-			if (!(yield* Ref.get(cleared))) return
+			if (!(yield* Ref.get(cleared))) return false
 			const state = {size: yield* store.retainedSize()}
 			const evictsMetrics = state.size.bytes > RETAINED_BYTES && state.size.metrics
 			while (state.size.bytes > RETAINED_BYTES && state.size.metrics) {
@@ -66,7 +67,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				state.size = yield* store.retainedSize()
 			}
 			if (evictsMetrics) yield* Reactivity.invalidate(['metrics'])
-			if (state.size.bytes <= RETAINED_BYTES || !state.size.traces) return
+			if (state.size.bytes <= RETAINED_BYTES || !state.size.traces) return evictsMetrics
 			// Give each FTS index one incremental merge budget per transaction, even if several batches must go.
 			yield* sql`INSERT INTO span_search (span_search, rank) VALUES ('merge', 64)`
 			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', 64)`
@@ -75,6 +76,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				if (!(yield* store.dropSpans())) yield* publish(yield* store.deleteTraces(Option.none()))
 				state.size = yield* store.retainedSize()
 			}
+			return true
 		})
 
 		// One step of a clean-up, and whether there was anything to do. The spans the last step left go before it chooses more, in one transaction: a trace that arrived in between could otherwise take the number of one whose spans are still there.
@@ -92,18 +94,18 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			return routine.judged > 0
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
-		yield* Effect.gen(function* () {
-			const now = yield* DateTime.now
-			while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
-		}).pipe(
-			Effect.ensuring(Ref.set(cleared, true)),
-			Effect.andThen(sql.withTransaction(boundSize)),
-			asTelemetryError,
-			withReactivity,
-			Effect.withSpan('Ingestion.prune'),
-			Effect.ignore({log: 'Error', message: 'Expired telemetry could not be deleted'}),
-			Effect.repeat(Schedule.fixed(Duration.hours(1))),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Ingestion.prune',
+			{every: '1 hour', failed: 'Expired telemetry could not be deleted'},
+			Effect.gen(function* () {
+				const now = yield* DateTime.now
+				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
+			}).pipe(
+				Effect.ensuring(Ref.set(cleared, true)),
+				Effect.andThen(sql.withTransaction(boundSize)),
+				asTelemetryError,
+				withReactivity
+			)
 		)
 
 		const ingestLogGroups = Effect.fn('Ingestion.ingestLogGroups')(

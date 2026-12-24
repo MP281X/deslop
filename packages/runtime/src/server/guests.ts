@@ -92,6 +92,7 @@ export const makeGuests = Effect.fn('Guests.makeGuests')(function* (app: string)
 					)
 					yield* refresh
 					// Every five minutes, and at once when Gateway says their session changed or may have.
+					// oxlint-disable-next-line @deslop/lint/every-so-often -- It follows one visitor for as long as their page is open, not the server's own work.
 					yield* Effect.raceFirst(follower.named, follower.connected).pipe(
 						Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
 						Effect.andThen(refresh),

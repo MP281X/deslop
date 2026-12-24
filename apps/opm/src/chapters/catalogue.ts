@@ -180,6 +180,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 	)
 	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
+	// oxlint-disable-next-line @deslop/lint/every-so-often -- One reader that never ends, started again only when a read fails.
 	yield* Stream.runDrain(catalogue).pipe(
 		Effect.ignore({log: 'Warn', message: 'The chapters could not be read'}),
 		Effect.repeat(Schedule.spaced('1 second')),

@@ -44,6 +44,7 @@ import type {AccessRoute} from '#server/auth.ts'
 import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
+import {layerRounds} from '#server/rounds.ts'
 import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
@@ -149,7 +150,7 @@ export const layerTelemetry = Layer.unwrap(
 		)
 		return Layer.provideMerge(
 			layerSqlDuration,
-			(yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported
+			Layer.provideMerge(layerRounds, (yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
 		)
 	})
 )

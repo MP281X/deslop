@@ -12,8 +12,7 @@ import {
 	Order,
 	Queue,
 	Semaphore,
-	Stream,
-	pipe
+	Stream
 } from 'effect'
 import type {Tracer} from 'effect'
 
@@ -57,24 +56,24 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 				}
 				return runningFiber
 			}),
-			// Reads the notes waiting and queues every one this server is neither queuing nor running, in one turn, so repeated signals and scans start each note once.
+			// Reads the notes waiting and queues every one this server is neither queuing nor running, in one turn, so repeated signals and scans start each note once, and answers whether it queued any.
 			claim: Effect.fn('Runs.claim')(function* <E, R>(read: Effect.Effect<readonly Pending[], E, R>) {
-				yield* pipe(
+				const waiting = Array.filter(
 					yield* read,
-					Array.filter(
-						note =>
-							!MutableHashMap.has(queued, note.id) &&
-							!FiberMap.hasUnsafe(running, note.id) &&
-							!MutableHashSet.has(unrecorded, note.id)
-					),
-					Effect.forEach(
-						note => {
-							MutableHashMap.set(queued, note.id, note)
-							return Queue.offer(ready, undefined).pipe(Effect.andThen(Metric.update(notesQueued, 1)), Effect.asVoid)
-						},
-						{concurrency: 1, discard: true}
-					)
+					note =>
+						!MutableHashMap.has(queued, note.id) &&
+						!FiberMap.hasUnsafe(running, note.id) &&
+						!MutableHashSet.has(unrecorded, note.id)
 				)
+				yield* Effect.forEach(
+					waiting,
+					note => {
+						MutableHashMap.set(queued, note.id, note)
+						return Queue.offer(ready, undefined).pipe(Effect.andThen(Metric.update(notesQueued, 1)), Effect.asVoid)
+					},
+					{concurrency: 1, discard: true}
+				)
+				return Array.isReadonlyArrayNonEmpty(waiting)
 			}, Semaphore.withPermit(dispatch)),
 			// Takes the turn of whatever writes while a run could be starting or stopping.
 			exclusive: Semaphore.withPermit(dispatch),

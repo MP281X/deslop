@@ -15,6 +15,7 @@ export const makeReconciler = Effect.fn('Reconciler.makeReconciler')(function* <
 	const waiting = yield* Ref.make(yield* pending)
 	const interval = Duration.seconds(30)
 	const retry = yield* Ref.make(Option.none<{readonly outcome: Option.Option<A>; readonly seconds: number}>())
+	// oxlint-disable-next-line @deslop/lint/every-so-often -- Its wait grows after each failure and a caller awaits the pass, which is a round itself.
 	yield* Effect.gen(function* () {
 		const next = yield* Ref.get(waiting)
 		const last = Option.getOrUndefined(yield* Ref.get(retry))

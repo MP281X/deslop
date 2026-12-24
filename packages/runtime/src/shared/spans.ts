@@ -1,5 +1,5 @@
 import {Effect, Option, Predicate, References} from 'effect'
-import type {Tracer} from 'effect'
+import type {Context, Tracer} from 'effect'
 
 import {outcomeOf} from './metrics.ts'
 
@@ -13,6 +13,8 @@ export function detached<A, E, R>(
 	name: string,
 	effect: Effect.Effect<A, E, R>,
 	options: {
+		// Said to the tracer about this span alone.
+		readonly annotations?: Context.Context<never> | undefined
 		readonly attributes?: Record<string, unknown> | undefined
 		// An unsampled trace still times its SQL into the metrics, but is never exported.
 		readonly sampled?: boolean | undefined
@@ -26,6 +28,7 @@ export function detached<A, E, R>(
 		trigger =>
 			effect.pipe(
 				Effect.withSpan(name, {
+					annotations: options.annotations,
 					attributes: options.attributes,
 					links: Option.toArray(Option.map(trigger, span => ({attributes: {'link.type': 'follows-from'}, span}))),
 					root: true,

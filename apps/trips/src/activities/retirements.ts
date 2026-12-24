@@ -1,8 +1,24 @@
-import {Cache, DateTime, Duration, Effect, HashSet, Option, Predicate, Queue, Ref, Schema, Struct, Tuple} from 'effect'
+import {
+	Array,
+	Cache,
+	DateTime,
+	Duration,
+	Effect,
+	HashSet,
+	Option,
+	Predicate,
+	Queue,
+	Ref,
+	Schema,
+	Stream,
+	Struct,
+	Tuple
+} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
 import {ChannelId, Retirement} from './contract.ts'
@@ -65,7 +81,7 @@ export const retirements = Effect.fn('Retirements.retirements')(function* (
 	// The end goes first; the retirement is forgotten only after Apple deleted the channel or answered that it never will, so a throttled answer or a restart leaves it for the next pass, and an end Apple accepted is sent again when Trips stops before it saved that it was sent.
 	const retire = Effect.fnUntraced(
 		function* (retirement: Retirement, now: DateTime.Utc) {
-			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return
+			if (yield* Cache.has(retries, Tuple.make('retire', retirement.channel))) return false
 			if (Option.isSome(retirement.props)) yield* signedIn
 			const props = Option.getOrUndefined(
 				Option.flatMap(yield* asPushReadError(findRetirement(retirement.channel)), Struct.get('props'))
@@ -102,38 +118,39 @@ export const retirements = Effect.fn('Retirements.retirements')(function* (
 				})
 			}
 			yield* asPushSaveError(forgetRetirement(retirement.channel))
+			return true
 		},
 		(effect, retirement) =>
 			Effect.tapError(effect, () => Cache.set(retries, Tuple.make('retire', retirement.channel), undefined))
 	)
 
 	// A channel whose start is in flight is that start's until it saves the activity or fails.
-	const retireUnlessStarting = Effect.fnUntraced(function* (listed: Retirement, now: DateTime.Utc) {
-		if (HashSet.has(yield* Ref.get(starting), listed.channel)) return
-		// Read again, since the start may have saved the channel as an activity after the list was read.
-		const current = yield* asPushReadError(findRetirement(listed.channel))
-		if (Option.isSome(current)) yield* retire(current.value, now)
-	})
+	const retireUnlessStarting = Effect.fnUntraced(
+		function* (listed: Retirement, now: DateTime.Utc) {
+			if (HashSet.has(yield* Ref.get(starting), listed.channel)) return false
+			// Read again, since the start may have saved the channel as an activity after the list was read.
+			const current = yield* asPushReadError(findRetirement(listed.channel))
+			return Option.isSome(current) && (yield* retire(current.value, now))
+		},
+		Effect.catch(error => Effect.as(Effect.logWarning('A Live Activity channel was not retired', error), false))
+	)
 
 	// Claims every pending retirement at start, after each signal, and each minute for the answers Apple asked to retry.
-	yield* Effect.gen(function* () {
-		if (!apns.enabled) return
-		const now = yield* DateTime.now
-		yield* Effect.forEach(
-			yield* asPushReadError(listRetirements()),
-			retirement =>
-				Effect.ignore(retireUnlessStarting(retirement, now), {
-					log: 'Warn',
-					message: 'A Live Activity channel was not retired'
-				}),
-			{concurrency: 1, discard: true}
-		)
-	}).pipe(
-		Effect.withSpan('Activities.retire', {root: true}),
-		Effect.ignore({log: 'Warn', message: 'The Live Activity retirements could not be read'}),
-		Effect.andThen(Effect.timeoutOrElse(Queue.take(retiring), {duration: '1 minute', orElse: () => Effect.void})),
-		Effect.forever,
-		Effect.forkScoped
+	yield* everySoOften(
+		'Activities.retire',
+		{every: '1 minute', failed: 'The Live Activity retirements could not be read', when: Stream.fromQueue(retiring)},
+		Effect.gen(function* () {
+			if (!apns.enabled) return false
+			const now = yield* DateTime.now
+			return Array.contains(
+				yield* Effect.forEach(
+					yield* asPushReadError(listRetirements()),
+					retirement => retireUnlessStarting(retirement, now),
+					{concurrency: 1}
+				),
+				true
+			)
+		})
 	)
 
 	return {findUnstarted, forgetRetirement, recordRetirement, retries, starting, wake}

@@ -1,4 +1,5 @@
 import {
+	Array,
 	Cause,
 	DateTime,
 	Effect,
@@ -15,6 +16,7 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {readNote} from './workflow.ts'
@@ -41,11 +43,10 @@ export const layerOrganizing = Layer.effectDiscard(
 		})
 		const claim = runs.claim(asNotesError(listOrganizing()))
 		// A commit signals at once. The periodic scan also claims a note whose signal was lost.
-		yield* Stream.merge(Stream.tick('1 minute'), runs.signals).pipe(
-			Stream.runForEach(() =>
-				Effect.catch(claim, error => Effect.logWarning('The notes waiting to be organized could not be read', error))
-			),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Runs.claim',
+			{every: '1 minute', failed: 'The notes waiting to be organized could not be read', when: runs.signals},
+			claim
 		)
 
 		// One malformed or unwritable note must not prevent the next retry. A successful claim consumes one attempt.
@@ -58,22 +59,16 @@ export const layerOrganizing = Layer.effectDiscard(
 		type Failed = typeof Failed.Type
 		const Failed = Schema.Struct({...NoteChangeVersion.fields, requester: Note.fields.requester})
 		const retryDue = Effect.gen(function* () {
-			for (const row of yield* listFailed(yield* DateTime.now)) {
+			const due = yield* listFailed(yield* DateTime.now)
+			for (const row of due) {
 				yield* Schema.decodeUnknownEffect(Failed)(row).pipe(
 					Effect.flatMap(note => notes.retry(note.requester, note.id, Option.some(note.version))),
 					Effect.catch(error => Effect.logWarning('A failed note could not be asked again', error))
 				)
 			}
+			return Array.isReadonlyArrayNonEmpty(due)
 		})
-		yield* Stream.tick('1 minute').pipe(
-			Stream.runForEach(() =>
-				retryDue.pipe(
-					Effect.withSpan('Notes.retryDue', {root: true}),
-					Effect.catch(error => Effect.logWarning('The failed notes could not be listed', error))
-				)
-			),
-			Effect.forkScoped
-		)
+		yield* everySoOften('Notes.retryDue', {every: '1 minute', failed: 'The failed notes could not be listed'}, retryDue)
 
 		const pending = SqlSchema.findOneOption({
 			Request: NoteId,
