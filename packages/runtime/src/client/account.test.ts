@@ -8,6 +8,7 @@ import {
 	DateTime,
 	Deferred,
 	Effect,
+	Exit,
 	Fiber,
 	Function,
 	Layer,
@@ -25,6 +26,7 @@ import {
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
+import {accountState} from '#client/account-state.ts'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {SignOutOutcome, signOutPresentation} from '#client/sign-out.ts'
@@ -679,21 +681,26 @@ it.effect(
 )
 
 it.effect(
-	'a refusal counts even when the device never says whether it holds a session',
+	'a device that never says whether it holds a session does not hold a refusal back',
 	Effect.fnUntraced(function* () {
-		const app = yield* mount(
-			Layer.succeed(Host, {
-				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.some(Effect.never),
-				leavesForSignIn: false,
-				read: Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
-				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
-			})
+		const asking = yield* Effect.forkChild(
+			accountState(
+				{
+					acceptSignIn: Effect.succeedNone,
+					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+					hasSession: Option.some(Effect.never),
+					leavesForSignIn: false,
+					read: Effect.never,
+					recordFirstValue: Function.constant(Effect.void),
+					snapshot: Option.none()
+				},
+				AtomRegistry.make(),
+				Function.constVoid
+			).refusedSession,
+			{startImmediately: true}
 		)
 		yield* TestClock.adjust('2 seconds')
-		assert.isTrue(AsyncResult.isFailure(app.registry.get(app.lifecycle.account)))
+		assert.deepStrictEqual(asking.pollUnsafe(), Exit.succeed(false))
 	})
 )
 
