@@ -85,7 +85,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
-      withAnimation(page == nil || reduceMotion ? nil : .smooth(duration: 0.35)) { page = next }
+      withTransaction(.change(still: page == nil || reduceMotion)) { page = next }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(isPresented: $scanning) {
@@ -159,6 +159,15 @@ struct TripsHomeView: ExpoSwiftUI.View {
   }
 }
 
+extension Transaction {
+  // How the page goes from one ride to another: at once for whoever asked for less motion.
+  fileprivate static func change(still: Bool) -> Transaction {
+    var change = Transaction(animation: still ? nil : .smooth(duration: 0.35))
+    change.disablesAnimations = still
+    return change
+  }
+}
+
 // What a ride asks of the page.
 struct RideActions {
   var act: (String) -> Void
@@ -210,10 +219,8 @@ private struct LinesPage: View {
     }
     .onChange(of: page.opened?.id, initial: true) { before, opened in
       guard let opened else { return }
-      var slide = Transaction(animation: reduceMotion ? nil : .smooth(duration: 0.35))
       // The first place is where it starts, not a way there.
-      slide.disablesAnimations = before == opened
-      withTransaction(slide) { looked = opened }
+      withTransaction(.change(still: reduceMotion || before == opened)) { looked = opened }
     }
   }
 

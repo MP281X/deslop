@@ -27,6 +27,9 @@ struct LineRide: Decodable, Equatable, Identifiable {
     var quiet: Bool
     var tone: String?
     var value: String
+
+    // It says when, so it is wider.
+    var seen: Bool { quiet && label.contains(" ") }
   }
 
   struct Act: Decodable, Equatable, Identifiable {
@@ -261,7 +264,9 @@ struct RideStretch: View {
       .contentTransition(.identity)
       if let change { Text(change.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(change.tone, else: Ink.rest)) }
     }
-    .padding(.vertical, 4)
+    .padding(.top, 4)
+    // The way to another station takes some room.
+    .padding(.bottom, below == .dashed(Ink.track) ? 28 : 4)
     .padding(.leading, lanes.words(leg))
     .padding(.trailing, LineLanes.edge)
     .frame(maxWidth: .infinity, minHeight: 42, alignment: .topLeading)
@@ -289,7 +294,8 @@ struct RideStretch: View {
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
                 .contentTransition(.numericText())
             }
-            .frame(maxWidth: type.isAccessibilitySize ? .infinity : 104, alignment: .leading)
+            .frame(maxWidth: type.isAccessibilitySize ? .infinity : fact.seen ? 128 : 104, alignment: .leading)
+            .layoutPriority(fact.seen ? 1 : 0)
           }
         }
       }
