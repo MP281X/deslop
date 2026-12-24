@@ -137,7 +137,7 @@ export function itinerary(
 export function nextRide(board: Itinerary) {
 	return pipe(
 		board.next,
-		Option.orElse(() => Array.last(board.days)),
+		Option.orElse(() => Array.findLast(board.days, Struct.get('lost'))),
 		Option.flatMap(trip => {
 			const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
 			return pipe(
