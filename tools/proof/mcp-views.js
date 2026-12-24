@@ -1,14 +1,15 @@
 // Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
-// The servers keep their data in the checkout's `.deslop`, listen on scratch ports (20000–29999) and stop when the run ends. The browser is $CHROME, else Playwright's cached headless shell, else Chrome or Chromium.
+// The servers keep their data in the checkout's `.deslop`, listen on scratch ports (20000–29999) and stop when the run ends.
 import {execFileSync, spawn} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
+import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {homedir, tmpdir} from 'node:os'
+import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
+import {openBrowser} from './browser.js'
 import {freePort} from './ports.js'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -267,8 +268,7 @@ const VIEWS = [
 		},
 		tool: 'latest_chapters'
 	},
-	{app: 'portfolio', args: {}, tool: 'show_profile'},
-	{app: 'gateway', args: {}, tool: 'list_ai_keys'}
+	{app: 'portfolio', args: {}, tool: 'show_profile'}
 ]
 
 const viewName = view => `${view.app}-${view.name ?? view.tool}`
@@ -359,91 +359,6 @@ async function startApp(app, extra = []) {
 		method: 'POST'
 	})
 	return {child, port, rpc}
-}
-
-// The browser: $CHROME, Playwright's newest cached headless shell, or a Chrome on this machine.
-function browserPath() {
-	if (process.env.CHROME) return process.env.CHROME
-	const cache = join(homedir(), '.cache', 'ms-playwright')
-	const shells = existsSync(cache)
-		? readdirSync(cache)
-				.filter(name => name.startsWith('chromium_headless_shell-'))
-				.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]))
-				.flatMap(name => {
-					const dir = join(cache, name)
-					return readdirSync(dir)
-						.filter(sub => sub.startsWith('chrome-headless-shell'))
-						.map(sub => join(dir, sub, 'chrome-headless-shell'))
-				})
-		: []
-	const candidates = [
-		...shells,
-		'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-		'/usr/bin/chromium',
-		'/usr/bin/google-chrome'
-	]
-	const found = candidates.find(existsSync)
-	if (!found) throw new Error('No browser: set CHROME to a Chrome or headless shell binary.')
-	return found
-}
-
-// A Chrome DevTools Protocol session with one page.
-async function openBrowser(profile) {
-	const child = spawn(
-		browserPath(),
-		[
-			'--headless',
-			'--remote-debugging-port=0',
-			`--user-data-dir=${profile}`,
-			'--no-first-run',
-			'--hide-scrollbars',
-			'--force-color-profile=srgb',
-			'about:blank'
-		],
-		{stdio: ['ignore', 'ignore', 'pipe']}
-	)
-	const endpoint = await new Promise((done, fail) => {
-		let log = ''
-		child.stderr.on('data', chunk => {
-			log += chunk
-			const match = /DevTools listening on (ws:\/\/\S+)/u.exec(log)
-			if (match) done(match[1])
-		})
-		child.once('exit', () => fail(new Error(`The browser exited:\n${log}`)))
-	})
-	const socket = new WebSocket(endpoint)
-	await new Promise((done, fail) => {
-		socket.onopen = done
-		socket.onerror = fail
-	})
-	let next = 1
-	const pending = new Map()
-	socket.onmessage = event => {
-		const message = JSON.parse(event.data)
-		const call = pending.get(message.id)
-		if (!call) return
-		pending.delete(message.id)
-		if (message.error) call.fail(new Error(message.error.message))
-		else call.done(message.result)
-	}
-	const send = (method, params = {}, sessionId) =>
-		new Promise((done, fail) => {
-			const id = next++
-			pending.set(id, {done, fail})
-			socket.send(JSON.stringify({id, method, params, sessionId}))
-		})
-	const {targetId} = await send('Target.createTarget', {url: 'about:blank'})
-	const {sessionId} = await send('Target.attachToTarget', {flatten: true, targetId})
-	const page = (method, params) => send(method, params, sessionId)
-	await page('Page.enable')
-	await page('Runtime.enable')
-	return {
-		close() {
-			socket.close()
-			child.kill()
-		},
-		page
-	}
 }
 
 // The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width.
@@ -752,7 +667,7 @@ async function main() {
 		})
 		await new Promise(done => http.listen(0, '127.0.0.1', done))
 		const base = `http://127.0.0.1:${http.address().port}`
-		browser = await openBrowser(profile)
+		browser = await openBrowser(profile, ['--hide-scrollbars', '--force-color-profile=srgb'])
 		const report = []
 		for (const view of views) {
 			for (const theme of THEMES) {

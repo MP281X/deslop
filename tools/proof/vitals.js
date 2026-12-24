@@ -6,12 +6,13 @@
 // `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
 // Build first (`vp run build`, or `deslop-server` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
 import {spawn} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from 'node:fs'
-import {homedir, tmpdir} from 'node:os'
+import {cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as sleep} from 'node:timers/promises'
 
+import {openBrowser} from './browser.js'
 import {freePort} from './ports.js'
 import {journeys} from './vitals-journeys.js'
 
@@ -43,70 +44,6 @@ function argsOf(argv) {
 	}
 	if (options.apps.length === 0) options.apps = Object.keys(journeys)
 	return options
-}
-
-function chromePath() {
-	if (process.env.CHROME) return process.env.CHROME
-	const cache = join(homedir(), '.cache/ms-playwright')
-	const shell = existsSync(cache) && readdirSync(cache).find(name => name.startsWith('chromium_headless_shell-'))
-	if (!shell) throw new Error('No headless Chromium: run `t3 browser setup` or set CHROME')
-	return join(cache, shell, 'chrome-headless-shell-linux64/chrome-headless-shell')
-}
-
-// A minimal DevTools client over the built-in WebSocket.
-async function devtools(url) {
-	const socket = new WebSocket(url)
-	await new Promise((resolve, reject) => {
-		socket.addEventListener('open', resolve, {once: true})
-		socket.addEventListener('error', reject, {once: true})
-	})
-	const waiting = new Map()
-	const listeners = new Set()
-	let next = 0
-	socket.addEventListener('message', event => {
-		const message = JSON.parse(event.data)
-		if (message.id !== undefined) {
-			const pending = waiting.get(message.id)
-			waiting.delete(message.id)
-			if (message.error) pending.reject(new Error(`${pending.method}: ${message.error.message}`))
-			else pending.resolve(message.result)
-			return
-		}
-		for (const listener of listeners) listener(message)
-	})
-	function send(method, params = {}, sessionId) {
-		const id = ++next
-		socket.send(JSON.stringify({id, method, params, sessionId}))
-		return new Promise((resolve, reject) => waiting.set(id, {method, reject, resolve}))
-	}
-	return {close: () => socket.close(), listeners, send}
-}
-
-async function launchChrome(profile) {
-	const chrome = spawn(
-		chromePath(),
-		[
-			'--remote-debugging-port=0',
-			`--user-data-dir=${profile}`,
-			'--no-first-run',
-			'--no-default-browser-check',
-			'--disable-background-timer-throttling',
-			'--disable-renderer-backgrounding',
-			'--font-render-hinting=none',
-			'about:blank'
-		],
-		{stdio: ['ignore', 'ignore', 'pipe']}
-	)
-	const url = await new Promise((resolve, reject) => {
-		let text = ''
-		chrome.stderr.on('data', chunk => {
-			text += chunk
-			const found = /DevTools listening on (ws:\/\/\S+)/u.exec(text)
-			if (found) resolve(found[1])
-		})
-		chrome.on('exit', code => reject(new Error(`Chromium exited ${code}: ${text}`)))
-	})
-	return {client: await devtools(url), process: chrome}
 }
 
 // The page's own observers, installed before any app script runs, and a socket that answers one fixed round trip later.
@@ -292,26 +229,24 @@ async function runOnce(app, journey, seed, options, run) {
 	const ports = await portsOf(journey)
 	const stops = []
 	const profile = mkdtempSync(join(tmpdir(), 'vitals-chrome-'))
-	let chrome
+	let browser
 	try {
 		for (const server of journey.servers) {
 			stops.push(await serve(home, server, ports))
 			await server.ingest?.(`http://127.0.0.1:${ports[server.app]}`)
 		}
-		chrome = await launchChrome(profile)
-		const {client} = chrome
-		const {targetInfos} = await client.send('Target.getTargets')
-		const page = targetInfos.find(target => target.type === 'page')
-		const {sessionId} = await client.send('Target.attachToTarget', {flatten: true, targetId: page.targetId})
-		const send = (method, params) => client.send(method, params, sessionId)
+		browser = await openBrowser(profile, [
+			'--disable-background-timer-throttling',
+			'--disable-renderer-backgrounding',
+			'--font-render-hinting=none'
+		])
+		const send = browser.page
 		const [width, height] = options.viewport
 		// What the first load took off the network, as it was sent.
 		let received = 0
-		client.listeners.add(message => {
+		browser.listeners.add(message => {
 			if (message.method === 'Network.loadingFinished') received += message.params.encodedDataLength
 		})
-		await send('Page.enable')
-		await send('Runtime.enable')
 		await send('Network.enable')
 		await send('Emulation.setDeviceMetricsOverride', {deviceScaleFactor: 1, height, mobile: false, width})
 		await send('Emulation.setCPUThrottlingRate', {rate: CONDITIONS.cpu})
@@ -349,10 +284,7 @@ async function runOnce(app, journey, seed, options, run) {
 			shifts: vitals.shifts
 		}
 	} finally {
-		if (chrome) {
-			chrome.client.close()
-			chrome.process.kill('SIGKILL')
-		}
+		browser?.close()
 		for (const stop of stops.toReversed()) await stop()
 		rmSync(profile, {force: true, recursive: true})
 		rmSync(home, {force: true, recursive: true})
