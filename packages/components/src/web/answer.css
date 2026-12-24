@@ -6,6 +6,11 @@
 	overflow-wrap: anywhere;
 }
 
+/* Rows without a picture start at the headline's edge. */
+.ui-mcp > .ui-answer-lead ~ .ui-rows .ui-row-name:first-child {
+	grid-column: lead / graph;
+}
+
 .ui-answer-lead > h1 {
 	margin: 0;
 	color: var(--fg);

@@ -191,8 +191,8 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextLine>) {
 								text: Array.join([...Option.toArray(found.line.date), `${found.ride.number} to ${stops}`], ', '),
 								tone: Option.none()
 							},
-							// Large already when it will not run.
-							trouble: Option.filter(found.ride.note, note => note.text !== left.text),
+							// What the rows only state, and not what is large already.
+							trouble: Option.filter(found.ride.note, note => Option.isSome(note.tone) && note.text !== left.text),
 							value: left
 						})
 					)
