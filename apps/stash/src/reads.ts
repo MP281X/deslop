@@ -21,7 +21,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
 import {Shell} from '@deslop/runtime/client/shell'
@@ -79,8 +79,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
 		notes: saved.read(notes, Option.some),
-		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
-		recheck: shell.recheck,
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
 		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))
 	}
@@ -195,7 +193,7 @@ export const Action = Schema.TaggedUnion({
 	Retry: {id: NoteId}
 })
 
-const services = Effect.all({device: Device, reads: StashReads, registry: AtomRegistry.AtomRegistry}, {concurrency: 1})
+const services = Effect.all({device: Device, reads: StashReads}, {concurrency: 1})
 
 function problemText(cause: Cause.Cause<unknown>) {
 	const error = Cause.squash(cause)
@@ -228,30 +226,22 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 	)
 }
 
-// The saves the share extension queued, once the account answers: the outstanding ones keep their original capture ids. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
+// The saves the share extension queued: the outstanding ones keep their original capture ids. None when the queue could not be read, so the last look stands.
 export class Settle extends Command.Service<Settle>()('Stash/Settle', {
-	args: {recheck: Schema.Boolean},
+	args: {},
 	success: Schema.Option(Schema.Array(Refused))
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(services, use =>
-			Effect.fnUntraced(function* (request) {
-				if (request.recheck) use.reads.recheck()
-				if (
-					Option.isNone(
-						yield* Effect.option(AtomRegistry.getResult(use.registry, use.reads.account, {suspendOnWaiting: true}))
-					)
-				) {
-					return Option.none()
-				}
+		Effect.map(Device, device =>
+			Function.constant(
 				// A failed hand-over leaves every save queued for the next look.
-				return yield* use.device.settleShares.pipe(
+				device.settleShares.pipe(
 					Effect.asSome,
 					Effect.catchTag('NotesError', error =>
 						Effect.as(Effect.logWarning('Queued shares could not be settled', error), Option.none())
 					)
 				)
-			})
+			)
 		)
 	)
 }

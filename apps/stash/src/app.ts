@@ -70,8 +70,8 @@ function start($: Step, action: Action) {
 }
 
 // The shares the phone still holds, looked at again.
-function settleShares($: Step, options: {readonly recheck: boolean}) {
-	return $.run(Command.map(Settle.make({recheck: options.recheck}), refused => Message.Refused({refused})))
+function settleShares($: Step) {
+	return $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 }
 
 const Screen = Component.define({
@@ -234,7 +234,7 @@ const Screen = Component.define({
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			const next =
 				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-					? settleShares(retryPictures(landing), {recheck: false})
+					? settleShares(retryPictures(landing))
 					: landing
 			return isLost ? next.run(goBack($.model, WALL, {tile: Option.none()})) : next
 		},
@@ -251,7 +251,7 @@ const Screen = Component.define({
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
-			if (Action.isAnyOf(['Delete', 'Discard'])(input.action)) return settleShares(next, {recheck: false})
+			if (Action.isAnyOf(['Delete', 'Discard'])(input.action)) return settleShares(next)
 			// A drop Stash already kept opens the save it found.
 			return pipe(
 				input.saved,
@@ -260,7 +260,7 @@ const Screen = Component.define({
 			)
 		},
 		Thumbnails: ($, input) => $.evolve({thumbnails: fetchedPictures($.model.thumbnails, input.fetched)}),
-		Wake: $ => settleShares(retryPictures($), {recheck: true})
+		Wake: $ => settleShares(retryPictures($))
 	}
 })
 
