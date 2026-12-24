@@ -10,17 +10,15 @@ import {OpmApp} from '#app.ts'
 import {layerOpm} from '#reads.ts'
 
 import {OpmDirectory} from '#bookshelf/iphone.ts'
-import {completedFiles} from '#downloads/iphone.ts'
-import {layerPageFiles} from '#downloads/screen.ts'
-import {OpmRoute, chapterLink, targetOf} from '#library/screen.ts'
+import {PageDevice} from '#chapters/shared.ts'
+import {clearPages, pageDevice} from '#downloads/iphone.ts'
+import {OpmRoute, targetOf} from '#library/screen.ts'
 
 const root = new Directory(Paths.document, 'opm-offline')
-const files = completedFiles(root, new File(Paths.document, 'opm.snapshot.epoch'))
-const layerPages = layerPageFiles(files)
+const layerPages = Layer.effect(PageDevice, pageDevice(root, new File(Paths.document, 'opm.snapshot.epoch')))
 
 const layerShell = layerIPhoneShell({
-	files: {clear: files.clear, folder: root.name},
-	link: chapterLink('opm'),
+	files: {clear: clearPages(root), folder: root.name},
 	name: 'opm',
 	notifications: true,
 	replace: route => Predicate.isNotUndefined(targetOf(route)),

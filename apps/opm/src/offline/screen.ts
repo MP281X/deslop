@@ -1,4 +1,4 @@
-import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, Array, pipe} from 'effect'
+import {DateTime, Effect, Equal, MutableRef, Option, Predicate, Semaphore, Struct, Array} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
@@ -6,9 +6,8 @@ import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {Shell} from '@deslop/runtime/client/shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 
-import {Manifest} from '#chapters/contract.ts'
-import type {ProgressPoint, ReadingSave} from '#chapters/contract.ts'
-import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
+import type {Manifest, ProgressPoint, ReadingSave} from '#chapters/contract.ts'
+import {PageDevice, SavedChapters} from '#chapters/shared.ts'
 import type {Catalogue} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
@@ -26,8 +25,7 @@ export type RememberOptions = {
 
 export const chapterSnapshot = Effect.gen(function* () {
 	const shell = yield* Shell
-	const device = Option.getOrUndefined(yield* Effect.serviceOption(PageDevice))
-	const snapshot = shell.snapshot(SavedChapters, {compact: withoutCovers})
+	const snapshot = shell.snapshot(SavedChapters)
 	const copy = Option.getOrUndefined(yield* snapshot.load)
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({
@@ -59,29 +57,14 @@ export const chapterSnapshot = Effect.gen(function* () {
 		if (Predicate.isNotUndefined(found) && !AsyncResult.isSuccess(get(shell.account))) return Option.some(found.signOut)
 		return Option.none()
 	})
-	// Only page lists the reader can show matter, and restoring them only touches memory.
-	if (Predicate.isNotUndefined(device) && Predicate.isNotUndefined(copy)) {
-		yield* pipe(
-			copy.value.manifests,
-			Array.filter(Manifest.isAnyOf(['Selected'])),
-			Effect.forEach(
-				manifest =>
-					Effect.ignore(device.manifest(manifest), {
-						log: 'Warn',
-						message: 'A saved chapter manifest could not be restored'
-					}),
-				{concurrency: 'unbounded', discard: true}
-			)
-		)
-	}
 
 	return {
-		device,
 		// What this device holds for the credentials in use, which a new connection continues from.
 		held() {
 			const found = MutableRef.get(remembered)
 			return found.generation === deviceRegistry.get(shell.credentials) ? found.value : NOTHING_SAVED
 		},
+		native: Option.isSome(yield* Effect.serviceOption(PageDevice)),
 		offlineAtom,
 		refusedAtom,
 		remember(generation: number, options: RememberOptions) {
@@ -128,9 +111,6 @@ export const chapterSnapshot = Effect.gen(function* () {
 						const kept = yield* snapshot.save(generation, next)
 						if (!current()) return
 						MutableRef.set(remembered, {generation, kept, savedAt, value: next})
-					}
-					if (Option.isSome(revision) && Predicate.isNotUndefined(device)) {
-						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})
 					}
 				})
 			)

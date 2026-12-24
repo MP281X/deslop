@@ -27,7 +27,7 @@ import {
 	revisedArt
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DecodedPage, nativeFile, newRenderer} from '#downloads/screen.ts'
+import {DropPage, nativeFile, newRenderer} from '#downloads/screen.ts'
 import {OpmRoute, coverOf, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
 import type {SectionId} from '#library/screen.ts'
 import {Model, Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
@@ -47,11 +47,6 @@ const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
-
-// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
-function closeChapter($: Step) {
-	return $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()}))
-}
 
 // Reading on into another chapter moves the address there in place, so a reload opens the chapter being read.
 function follow(step: Step) {
@@ -90,7 +85,7 @@ function chooseSection($: Step, id: SectionId) {
 }
 
 function reportPage($: Step, image: {index: number; src: string}) {
-	if (Option.isSome($.model.offline) || HashSet.has($.model.reported, image.src)) return $
+	if (!live($.model.catalogue) || Option.isSome($.model.offline) || HashSet.has($.model.reported, image.src)) return $
 	const page = chapterView($.model)?.pages[image.index]
 	if (page?.src !== image.src) return $
 	if (!HashMap.has($.model.library.entries, page.chapter)) return $
@@ -132,7 +127,8 @@ const Screen = Component.define({
 			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
 			return $.set(model)
 		},
-		Back: closeChapter,
+		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
+		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
 		Catalogue: ($, next) => {
 			const model = catalogued($.model, next.catalogue)
 			const step = $.set(denied(next.catalogue) ? newRenderer(model) : model)
@@ -147,10 +143,7 @@ const Screen = Component.define({
 			}
 			return step.viewTransition(['design-layout'])
 		},
-		Chosen: ($, next) => {
-			if (next.id === 'back') return closeChapter($)
-			return chooseSection($, next.id)
-		},
+		Chosen: ($, next) => chooseSection($, next.id),
 		CoverFailed: ($, next) => {
 			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
 			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
@@ -173,22 +166,17 @@ const Screen = Component.define({
 					? reshaped($.model, loaded)
 					: loaded
 			const step = message.aspect <= 0 ? reportPage($.set(model), message) : $.set(model)
-			return Option.match(message.uri, {
+			return Option.match(message.aspect > 0 ? Option.none() : message.uri, {
 				onNone: () => recordPage(step, step.model),
-				onSome: uri => {
-					const success = message.aspect > 0
-					// A file that did not decode is downloaded again, a little later each time.
-					const update = success
-						? model
-						: {
-								...step.model,
-								attempts: HashMap.modifyAt(model.attempts, message.index, count =>
-									pipe(count, Option.getOrElse(Function.constant(0)), Number.increment, Option.some)
-								),
-								nativeFiles: HashMap.remove(model.nativeFiles, message.index)
-							}
-					return recordPage(step.run(DecodedPage.make({success, uri})), update)
-				}
+				// A file that did not decode is dropped and downloaded again, a little later each time.
+				onSome: uri =>
+					recordPage(step.run(DropPage.make({uri})), {
+						...step.model,
+						attempts: HashMap.modifyAt(model.attempts, message.index, count =>
+							pipe(count, Option.getOrElse(Function.constant(0)), Number.increment, Option.some)
+						),
+						nativeFiles: HashMap.remove(model.nativeFiles, message.index)
+					})
 			})
 		},
 		Manifest: ($, next) => {
@@ -215,7 +203,7 @@ const Screen = Component.define({
 				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
 				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
 			})
-			return Option.isNone(next.uri) && !next.network ? reportPage(step, next) : step
+			return next.refused ? reportPage(step, next) : step
 		},
 		// A web page that failed draws again from a fresh request.
 		PageRetry: ($, next) => {

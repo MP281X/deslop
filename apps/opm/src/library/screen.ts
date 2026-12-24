@@ -1,7 +1,6 @@
 import type {HashSet} from 'effect'
 import {
 	DateTime,
-	Effect,
 	Equal,
 	Array,
 	Filter,
@@ -375,17 +374,4 @@ export function targetOf(route: OpmRoute) {
 	return Option.getOrUndefined(
 		Option.map(route.search.chapter, number => ChapterIdentity.make({number, series: seriesOf(route)}))
 	)
-}
-
-export function chapterLink(linkScheme: string) {
-	type ChapterLink = typeof ChapterLink.Type
-	const ChapterLink = Schema.TemplateLiteralParser([linkScheme, '://chapter/', Series, '/', ChapterNumberFromString])
-
-	return (url: string) =>
-		Option.map(Schema.decodeUnknownOption(ChapterLink)(url), parts => ({
-			followed: Effect.void,
-			path: OpmRoute.print(
-				OpmRoute.Library({params: {}, search: {chapter: Option.some(parts[4]), series: Option.some(parts[2])}})
-			)
-		}))
 }

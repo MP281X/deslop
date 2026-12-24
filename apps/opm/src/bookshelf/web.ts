@@ -40,7 +40,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 											label: filter.label
 										}),
 										ROW_OPEN,
-										() => Option.some(filter.id)
+										filter.id
 									)
 									.key(filter.id)
 							)
