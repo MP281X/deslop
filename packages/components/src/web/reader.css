@@ -34,6 +34,11 @@ html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
 	background: var(--reader-canvas);
 }
 
+/* Only the list it opens from fades, over the reader as it is: Safari gives a page it pictures itself no touch, so a swipe in the first moments would turn nothing. */
+html:active-view-transition-type(design-detail-in):has(.ui-reader) {
+	view-transition-name: none;
+}
+
 /* Hidden, the bar including Back lets a tap through to the page, keeping the reading canvas chrome-free until hover, focus or middle tap. */
 .ui-reader > .ui-head > :not([role='alert']) {
 	opacity: 0;

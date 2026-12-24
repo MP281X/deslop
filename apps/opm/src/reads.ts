@@ -135,10 +135,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			Atom.setIdleTTL(
 				liveRead(
 					call => call('chapters.manifest', chapter),
-					(generation, manifest) => {
-						if (Predicate.isUndefined(snapshot.device)) return Effect.void
-						return snapshot.remember(generation, {revision: manifest})
-					}
+					(generation, manifest) => snapshot.remember(generation, {revision: manifest})
 				),
 				0
 			),

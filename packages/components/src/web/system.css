@@ -99,6 +99,11 @@ html[data-design='house'] #root {
 	}
 }
 
+/* What fades is only a picture of the page, so a finger or a click reaches the page itself meanwhile. */
+::view-transition {
+	pointer-events: none;
+}
+
 /* A page swapped for another, or for a problem, cross-fades quickly. */
 :active-view-transition-type(design-page) {
 	&::view-transition-group(root),

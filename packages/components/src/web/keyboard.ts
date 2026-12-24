@@ -362,9 +362,9 @@ export function matching(all: readonly Entry[], text: string, options: {readonly
 	)
 }
 
-// A row's own write, such as Approve beside its link: it acts at once, so it runs only when chosen, never as the default.
-function rowWrite(entry: Omit<Entry, 'run'>) {
-	return entry.kind === 'Action' && Option.isSome(entry.control)
+// Whether an entry may be the default. A row's own write, such as Approve beside its link, acts at once, so it runs only when chosen.
+function isSafe(entry: Omit<Entry, 'run'>) {
+	return entry.kind !== 'Action' || Option.isNone(entry.control)
 }
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
@@ -422,6 +422,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const all = MutableRef.make(Array.empty<Entry>())
 	const shown = MutableRef.make(Array.empty<Entry>())
 	const active = MutableRef.make(0)
+	// The entry an arrow or the pointer chose, while it is listed.
+	const picked = MutableRef.make(Option.none<Entry>())
 	const release = MutableRef.make(Function.constVoid)
 	const watching = MutableRef.make(Option.none<MutationObserver>())
 	// Where focus was when it came to the field.
@@ -456,6 +458,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		Option.map(chosen, option => {
 			option.scrollIntoView({block: 'nearest'})
 		})
+	}
+
+	function pick(index: number) {
+		choose(index)
+		MutableRef.set(picked, Array.get(MutableRef.get(shown), index))
 	}
 
 	function close() {
@@ -555,12 +562,24 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	}
 
 	function draw() {
-		// The chosen entry stays chosen while the list under it changes.
-		const before = Array.get(MutableRef.get(shown), MutableRef.get(active))
 		const field = commandField()
 		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
+		// An entry chosen by hand stays chosen while the list under it changes. The bar's own choice is the first, whichever comes first by then, as an app's search answers a moment after the query.
+		const kept = Option.flatMap(MutableRef.get(picked), entry =>
+			pipe(
+				matches,
+				Array.findFirstIndex(match => Option.exists(entry.control, control => Option.contains(match.control, control))),
+				Option.orElse(() =>
+					Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
+				)
+			)
+		)
+		MutableRef.set(
+			picked,
+			Option.flatMap(kept, index => Array.get(matches, index))
+		)
 		MutableRef.set(shown, matches)
 		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
@@ -614,7 +633,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 		Array.forEach(elements(matchList, '[role="option"]'), (row, index) => {
 			row.addEventListener('pointermove', () => {
-				if (MutableRef.get(active) !== index) choose(index)
+				if (MutableRef.get(active) !== index) pick(index)
 			})
 			// The field keeps focus through a press, so the bar does not close before the entry runs.
 			row.addEventListener('pointerdown', event => {
@@ -626,20 +645,9 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 		choose(
 			pipe(
-				before,
-				Option.flatMap(entry =>
-					pipe(
-						matches,
-						Array.findFirstIndex(match =>
-							Option.exists(entry.control, control => Option.contains(match.control, control))
-						),
-						Option.orElse(() =>
-							Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
-						)
-					)
-				),
+				kept,
 				// A query chooses first its best match that only opens or moves, and none where every match writes.
-				Option.orElse(() => Array.findFirstIndex(matches, match => !rowWrite(match))),
+				Option.orElse(() => Array.findFirstIndex(matches, isSafe)),
 				Option.getOrElse(Function.constant(-1))
 			)
 		)
@@ -648,12 +656,26 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	// What the page draws now: the list's rows, the bar's actions, the rows' own and the other apps.
 	function collect() {
 		const list = first(document, LIST)
+		// Scrolled, a long list draws its first rows and those in view, and none between them: the ones after that gap.
+		const drawn = Array.map(elements(document, `${LIST} [aria-posinset]`), item => ({
+			item,
+			place: Option.getOrElse(Number.parse(item.getAttribute('aria-posinset') ?? ''), Function.constant(0))
+		}))
+		const apart = pipe(
+			Array.zip(drawn, Array.drop(drawn, 1)),
+			Array.dropWhile(pair => pair[1].place <= Number.increment(pair[0].place)),
+			Array.map(pair => pair[1].item)
+		)
 		// A row as an entry: its link's label, else its name cell, else what it says.
 		const rows = Array.map(elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`), link => {
 			const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
 			return {
 				control: Option.some<Element>(link),
-				group: Predicate.isNull(link.closest(LIST)) ? 'On this page' : 'Matches',
+				// Next to the list's first rows, one after a gap would hide that some are missing, so it waits for a query too.
+				group:
+					Predicate.isNull(link.closest(LIST)) || Array.some(apart, far => far.contains(link))
+						? 'On this page'
+						: 'Matches',
 				keys: [],
 				kind: 'Row',
 				label: pipe(
@@ -796,8 +818,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			input.setAttribute('aria-controls', 'ui-palette-list')
 			input.setAttribute('aria-expanded', 'true')
 			// A fresh bar chooses its first entry, not the last query's.
-			MutableRef.set(shown, Array.empty())
-			MutableRef.set(active, 0)
+			MutableRef.set(picked, Option.none())
 			collect()
 			MutableRef.set(release, HtmlSubscription.holdModal(panel))
 			// What the page draws while the bar is open, such as rows a search just brought, joins the entries.
@@ -817,7 +838,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const count = MutableRef.get(shown).length
 		if (count === 0) return
 		const chosen = MutableRef.get(active)
-		choose(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
+		pick(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
 	}
 
 	// What each key does in the open bar's field.
