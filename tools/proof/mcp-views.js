@@ -1,15 +1,14 @@
 // Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
-// The servers keep their data in the checkout's `.deslop`, listen on scratch ports (20000–29999) and stop when the run ends.
 import {execFileSync} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {chmodSync, mkdirSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 import {openBrowser} from './browser.js'
+import {scratchFolder} from './scratch.js'
 import {openTools, startServer} from './servers.js'
 
 const root = resolve(import.meta.dirname, '../..')
@@ -134,17 +133,13 @@ const NOTES = [
 	}
 ]
 const quoted = value => (value === null || value === undefined ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
-const NOTE_IDS = NOTES.map(note => quoted(note.id)).join(', ')
 
-// Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures, such as rows the view reads, and undoes it after.
+// Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures with the rows the view reads.
 const VIEWS = [
 	{
 		app: 'gateway',
 		args: {},
-		scratch: {
-			apply: `INSERT INTO ai_keys (keyId, owner, provider, secret, last4, lastStatus, refusedCalls, refusedSince) VALUES ('proof-anthropic', 'github:0', 'anthropic', 'scratch', 'x7Qa', 200, 0, NULL), ('proof-opencode', 'github:0', 'opencode', 'scratch', 'k2Lm', 401, 86, ${hoursAhead(-2)})`,
-			undo: `DELETE FROM ai_keys WHERE keyId LIKE 'proof-%'`
-		},
+		scratch: `INSERT INTO ai_keys (keyId, owner, provider, secret, last4, lastStatus, refusedCalls, refusedSince) VALUES ('proof-anthropic', 'github:0', 'anthropic', 'scratch', 'x7Qa', 200, 0, NULL), ('proof-opencode', 'github:0', 'opencode', 'scratch', 'k2Lm', 401, 86, ${hoursAhead(-2)})`,
 		tool: 'list_ai_keys'
 	},
 	{app: 'deploy', args: {}, tool: 'list_apps'},
@@ -160,36 +155,27 @@ const VIEWS = [
 	{
 		app: 'trips',
 		args: {},
-		scratch: {
-			apply: `INSERT INTO rides (id, airline, airlineCode, number, "from", "to", departs, arrives, live, reservation, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A'))}, 'train')`,
-			undo: `DELETE FROM rides WHERE id IN (${SCRATCH_LEGS.map(quoted)})`
-		},
+		scratch: `INSERT INTO rides (id, airline, airlineCode, number, "from", "to", departs, arrives, live, reservation, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A'))}, 'train')`,
 		tool: 'show_itinerary'
 	},
 	{
 		app: 'stash',
 		// The first page of a longer list, so the view says how many of how many.
 		result: {notes: NOTES, total: 42},
-		scratch: {
-			apply: [
-				`INSERT INTO notes (id, createdAt, source, status, title, summary, text, url, issue) VALUES ${NOTES.map(
-					note =>
-						`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
-				).join(', ')}`,
-				`INSERT OR IGNORE INTO tags (name) VALUES ('design'), ('color'), ('web')`,
-				`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'design', 0), (${quoted(uuid(1))}, 'color', 1), (${quoted(uuid(3))}, 'web', 0)`
-			].join(';\n'),
-			undo: `DELETE FROM note_tags WHERE noteId IN (${NOTE_IDS}); DELETE FROM notes WHERE id IN (${NOTE_IDS})`
-		},
+		scratch: [
+			`INSERT INTO notes (id, createdAt, source, status, title, summary, text, url, issue) VALUES ${NOTES.map(
+				note =>
+					`(${quoted(note.id)}, ${Date.parse(note.saved)}, 'Website', ${quoted(note.status)}, ${quoted(note.title)}, ${quoted(note.summary)}, '', ${quoted(note.url)}, ${note.status === 'failed' ? quoted('The link answered with status 403.') : 'NULL'})`
+			).join(', ')}`,
+			`INSERT OR IGNORE INTO tags (name) VALUES ('design'), ('color'), ('web')`,
+			`INSERT INTO note_tags (noteId, tag, position) VALUES (${quoted(uuid(1))}, 'design', 0), (${quoted(uuid(1))}, 'color', 1), (${quoted(uuid(3))}, 'web', 0)`
+		].join(';\n'),
 		tool: 'search_notes'
 	},
 	{
 		app: 'gateway',
 		args: {range: '30d'},
-		scratch: {
-			apply: `INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown) VALUES ('proof-1', 'github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 'byok', 3.9, 1, 1, 1240000, 1), ('proof-2', 'github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 'balance', 0.8, 1, 0, 210000, 1), ('proof-3', 'github:0', ${hoursAhead(-9)}, 'trips', 'gpt-6.3-astra', 'openai', 'openai', 0.03, 1, 0, 8000, 1)`,
-			undo: `DELETE FROM ai_calls WHERE id LIKE 'proof-%'`
-		},
+		scratch: `INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown) VALUES ('proof-1', 'github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 'byok', 3.9, 1, 1, 1240000, 1), ('proof-2', 'github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 'balance', 0.8, 1, 0, 210000, 1), ('proof-3', 'github:0', ${hoursAhead(-9)}, 'trips', 'gpt-6.3-astra', 'openai', 'openai', 0.03, 1, 0, 8000, 1)`,
 		tool: 'read_ai_use'
 	}
 ]
@@ -301,7 +287,7 @@ async function settled(browser, timeout = 60_000) {
   const out = document.getElementById('out'), problem = document.getElementById('problem')
   if (!out || (out.getAttribute('aria-busy') !== 'false' && !problem.textContent)) return null
   await document.fonts.ready
-  return JSON.stringify({problem: problem.textContent || (out.textContent.trim() ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
+  return JSON.stringify({problem: problem.textContent || (out.textContent.trim() || out.querySelector('img, svg') ? '' : 'The view drew nothing.'), height: Math.ceil(document.documentElement.getBoundingClientRect().height), fonts: [...document.fonts].filter(face => face.status === 'loaded').map(face => face.family)})
 })()`,
 					returnByValue: true
 				})
@@ -351,68 +337,65 @@ async function capture(browser, file, width, height) {
 
 // The clip: the view drawn once, then the host switches theme and width under it.
 async function clip(browser, base, view, out) {
-	const frames = mkdtempSync(join(tmpdir(), 'mcp-views-'))
-	try {
-		await load(browser, base, view, 'dark', WIDTHS.wide)
-		// The clip is as tall as the view at its narrowest, where it wraps the most.
-		await evaluate(browser, `setHost({width: ${WIDTHS.narrow}})`)
-		const height = Math.max(await hostHeight(browser), 120)
-		await evaluate(browser, `setHost({width: ${WIDTHS.wide}})`)
-		await hostHeight(browser)
-		const steps = [{theme: 'light'}, {width: WIDTHS.narrow}, {theme: 'dark'}, {width: WIDTHS.wide}]
-		const list = []
-		let index = 0
-		const record = async ms => {
-			const until = Date.now() + ms
-			while (Date.now() < until) {
-				const at = Date.now()
-				const {data} = await browser.page('Page.captureScreenshot', {
-					clip: {height: height + (height % 2), scale: 1, width: WIDTHS.wide + 32, x: 0, y: 0},
-					format: 'png'
-				})
-				const name = `frame-${String(index++).padStart(4, '0')}.png`
-				writeFileSync(join(frames, name), Buffer.from(data, 'base64'))
-				list.push({at, name})
-			}
+	const frames = scratchFolder('frames')
+	const {problem} = await load(browser, base, view, 'dark', WIDTHS.wide)
+	if (problem) throw new Error(problem)
+	// The clip is as tall as the view at its narrowest, where it wraps the most.
+	await evaluate(browser, `setHost({width: ${WIDTHS.narrow}})`)
+	const height = Math.max(await hostHeight(browser), 120)
+	await evaluate(browser, `setHost({width: ${WIDTHS.wide}})`)
+	await hostHeight(browser)
+	const steps = [{theme: 'light'}, {width: WIDTHS.narrow}, {theme: 'dark'}, {width: WIDTHS.wide}]
+	const list = []
+	let index = 0
+	const record = async ms => {
+		const until = Date.now() + ms
+		while (Date.now() < until) {
+			const at = Date.now()
+			const {data} = await browser.page('Page.captureScreenshot', {
+				clip: {height: height + (height % 2), scale: 1, width: WIDTHS.wide + 32, x: 0, y: 0},
+				format: 'png'
+			})
+			const name = `frame-${String(index++).padStart(4, '0')}.png`
+			writeFileSync(join(frames, name), Buffer.from(data, 'base64'))
+			list.push({at, name})
 		}
-		await record(1200)
-		for (const step of steps) {
-			await evaluate(browser, `setHost(${JSON.stringify(step)})`)
-			await record(1400)
-		}
-		const lines = list.flatMap((frame, i) => [
-			`file '${frame.name}'`,
-			`duration ${(((list[i + 1]?.at ?? frame.at + 100) - frame.at) / 1000).toFixed(3)}`
-		])
-		writeFileSync(join(frames, 'list.txt'), [...lines, `file '${list.at(-1).name}'`].join('\n'))
-		const ffmpeg = join(frames, 'ffmpeg')
-		execFileSync('zstd', ['-dq', join(root, 'apps/stash/src/media/ffmpeg.zst'), '-o', ffmpeg])
-		chmodSync(ffmpeg, 0o700)
-		execFileSync(
-			ffmpeg,
-			[
-				'-y',
-				'-loglevel',
-				'error',
-				'-f',
-				'concat',
-				'-safe',
-				'0',
-				'-i',
-				'list.txt',
-				'-vf',
-				'fps=30,format=yuv420p',
-				'-c:v',
-				'libx264',
-				'-crf',
-				'20',
-				resolve(out)
-			],
-			{cwd: frames}
-		)
-	} finally {
-		rmSync(frames, {force: true, recursive: true})
 	}
+	await record(1200)
+	for (const step of steps) {
+		await evaluate(browser, `setHost(${JSON.stringify(step)})`)
+		await record(1400)
+	}
+	const lines = list.flatMap((frame, i) => [
+		`file '${frame.name}'`,
+		`duration ${(((list[i + 1]?.at ?? frame.at + 100) - frame.at) / 1000).toFixed(3)}`
+	])
+	writeFileSync(join(frames, 'list.txt'), [...lines, `file '${list.at(-1).name}'`].join('\n'))
+	const ffmpeg = join(frames, 'ffmpeg')
+	execFileSync('zstd', ['-dq', join(root, 'apps/stash/src/media/ffmpeg.zst'), '-o', ffmpeg])
+	chmodSync(ffmpeg, 0o700)
+	execFileSync(
+		ffmpeg,
+		[
+			'-y',
+			'-loglevel',
+			'error',
+			'-f',
+			'concat',
+			'-safe',
+			'0',
+			'-i',
+			'list.txt',
+			'-vf',
+			'fps=30,format=yuv420p',
+			'-c:v',
+			'libx264',
+			'-crf',
+			'20',
+			resolve(out)
+		],
+		{cwd: frames}
+	)
 }
 
 async function main() {
@@ -425,132 +408,101 @@ async function main() {
 	const views = VIEWS.filter(view => only.length === 0 || only.includes(view.app))
 	const apps = [...new Set(views.map(view => view.app))]
 	const servers = new Map()
-	const profile = mkdtempSync(join(tmpdir(), 'mcp-views-browser-'))
-	let browser
-	let http
-	// The scratch rows the views write, taken out however the run ends, an interrupt included.
-	let written = []
-	const mend = () => {
-		for (const each of written) {
-			each.database.exec(each.undo)
-			each.database.close()
-		}
-		written = []
+	for (const app of apps) {
+		const server = await startServer(app)
+		servers.set(app, server)
+		server.rpc = await openTools(server)
+		console.log(`${app} serving on ${servers.get(app).port}`)
 	}
-	const stop = async () => {
-		try {
-			mend()
-			await browser?.close()
-			http?.close()
-		} finally {
-			await Promise.all([...servers.values()].map(server => server.stop()))
-			rmSync(profile, {force: true, recursive: true})
-		}
-	}
-	process.once('SIGINT', async () => {
-		await stop()
-		process.exit(130)
-	})
-	try {
-		for (const app of apps) {
-			const server = await startServer(app)
-			servers.set(app, server)
-			server.rpc = await openTools(server)
-			console.log(`${app} serving on ${servers.get(app).port}`)
-		}
-		let seed = {}
-		if (servers.has('scope')) {
-			const traces = scopeTraces()
-			for (const [path, body] of [
-				['traces', traces.body],
-				['logs', traces.logs]
-			]) {
-				const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
-					body: JSON.stringify(body),
-					headers: {'content-type': 'application/json'},
-					method: 'POST'
-				})
-				if (!response.ok) throw new Error(`Scope refused the ${path}: ${response.status}`)
-			}
-			seed = traces
-			// The intake writes in batches.
-			for (let attempt = 0; attempt < 40; attempt++) {
-				const answer = await servers.get('scope').rpc('tools/call', {arguments: {id: seed.failed}, name: 'show_trace'})
-				if (!answer.result?.isError) break
-				await sleep(500)
-			}
-		}
-		// Each view's scratch rows land before any tool reads them, so a real tool's answer and its view agree.
-		for (const view of views.filter(each => each.scratch)) {
-			const database = new DatabaseSync(join(root, '.deslop', view.app, 'data.sqlite'))
-			written.push({database, undo: view.scratch.undo})
-			// Rows an earlier run left behind are cleared first, so the write applies again.
-			database.exec(view.scratch.undo)
-			database.exec(view.scratch.apply)
-		}
-		const scenarios = new Map()
-		for (const view of views) {
-			const server = servers.get(view.app)
-			const listed = (await server.rpc('tools/list', {})).result.tools.find(tool => tool.name === view.tool)
-			if (!listed) throw new Error(`${view.app} lists no ${view.tool}`)
-			const uri = listed._meta.ui.resourceUri
-			const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
-			const input = typeof view.args === 'function' ? view.args(seed) : (view.args ?? {})
-			const result = view.result
-				? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
-				: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result
-			scenarios.set(viewName(view), {
-				app: view.app,
-				arguments: input,
-				html: resource.text,
-				policy: contentSecurityPolicy(resource._meta?.ui?.csp),
-				result,
-				tool: view.tool
+	let seed = {}
+	if (servers.has('scope')) {
+		const traces = scopeTraces()
+		for (const [path, body] of [
+			['traces', traces.body],
+			['logs', traces.logs]
+		]) {
+			const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
+				body: JSON.stringify(body),
+				headers: {'content-type': 'application/json'},
+				method: 'POST'
 			})
+			if (!response.ok) throw new Error(`Scope refused the ${path}: ${response.status}`)
 		}
-		http = createServer(async (request, response) => {
-			const url = new URL(request.url, 'http://localhost')
-			if (url.pathname === '/host') return response.writeHead(200, {'content-type': 'text/html'}).end(HOST_PAGE)
-			if (url.pathname === '/scenario') {
-				return response
-					.writeHead(200, {'content-type': 'application/json'})
-					.end(JSON.stringify(scenarios.get(url.searchParams.get('view'))))
-			}
-			if (url.pathname === '/call') {
-				let body = ''
-				for await (const chunk of request) body += chunk
-				const call = JSON.parse(body)
-				const answer = await servers.get(call.app).rpc('tools/call', {arguments: call.arguments, name: call.name})
-				return response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(answer))
-			}
-			response.writeHead(404).end()
-		})
-		await new Promise(done => http.listen(0, '127.0.0.1', done))
-		const base = `http://127.0.0.1:${http.address().port}`
-		browser = await openBrowser(profile, ['--hide-scrollbars', '--force-color-profile=srgb'])
-		const report = []
-		for (const view of views) {
-			for (const theme of THEMES) {
-				for (const [size, width] of Object.entries(WIDTHS)) {
-					const state = await load(browser, base, view, theme, width)
-					const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
-					await capture(browser, file, width, await hostHeight(browser))
-					report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
-					console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
-				}
-			}
+		seed = traces
+		// The intake writes in batches.
+		for (let attempt = 0; attempt < 40; attempt++) {
+			const answer = await servers.get('scope').rpc('tools/call', {arguments: {id: seed.failed}, name: 'show_trace'})
+			if (!answer.result?.isError) break
+			await sleep(500)
 		}
-		const [clipApp, clipTool] = clipName.split('/')
-		const clipView = views.find(view => view.app === clipApp && (view.name ?? view.tool) === clipTool)
-		if (clipView) {
-			const file = join(out, `${viewName(clipView)}-live.mp4`)
-			await clip(browser, base, clipView, file)
-			console.log(file)
-		}
-		writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
-	} finally {
-		await stop()
 	}
+	// Each view's scratch rows land before any tool reads them, so a real tool's answer and its view agree.
+	for (const view of views.filter(each => each.scratch)) {
+		const database = new DatabaseSync(servers.get(view.app).store)
+		database.exec(view.scratch)
+		database.close()
+	}
+	const scenarios = new Map()
+	for (const view of views) {
+		const server = servers.get(view.app)
+		const listed = (await server.rpc('tools/list', {})).result.tools.find(tool => tool.name === view.tool)
+		if (!listed) throw new Error(`${view.app} lists no ${view.tool}`)
+		const uri = listed._meta.ui.resourceUri
+		const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
+		const input = typeof view.args === 'function' ? view.args(seed) : (view.args ?? {})
+		const result = view.result
+			? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
+			: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result
+		scenarios.set(viewName(view), {
+			app: view.app,
+			arguments: input,
+			html: resource.text,
+			policy: contentSecurityPolicy(resource._meta?.ui?.csp),
+			result,
+			tool: view.tool
+		})
+	}
+	const http = createServer(async (request, response) => {
+		const url = new URL(request.url, 'http://localhost')
+		if (url.pathname === '/host') return response.writeHead(200, {'content-type': 'text/html'}).end(HOST_PAGE)
+		if (url.pathname === '/scenario') {
+			return response
+				.writeHead(200, {'content-type': 'application/json'})
+				.end(JSON.stringify(scenarios.get(url.searchParams.get('view'))))
+		}
+		if (url.pathname === '/call') {
+			let body = ''
+			for await (const chunk of request) body += chunk
+			const call = JSON.parse(body)
+			const answer = await servers.get(call.app).rpc('tools/call', {arguments: call.arguments, name: call.name})
+			return response.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify(answer))
+		}
+		response.writeHead(404).end()
+	})
+	await new Promise(done => http.listen(0, '127.0.0.1', done))
+	const base = `http://127.0.0.1:${http.address().port}`
+	const browser = await openBrowser(['--hide-scrollbars', '--force-color-profile=srgb'])
+	const report = []
+	for (const view of views) {
+		for (const theme of THEMES) {
+			for (const [size, width] of Object.entries(WIDTHS)) {
+				const state = await load(browser, base, view, theme, width)
+				const file = join(out, `${viewName(view)}-${size}-${theme}.png`)
+				await capture(browser, file, width, await hostHeight(browser))
+				report.push({file, fonts: [...new Set(state.fonts)], problem: state.problem || undefined})
+				console.log(`${file}${state.problem ? `  PROBLEM: ${state.problem}` : ''}`)
+			}
+		}
+	}
+	const [clipApp, clipTool] = clipName.split('/')
+	const clipView = views.find(view => view.app === clipApp && (view.name ?? view.tool) === clipTool)
+	if (clipView) {
+		const file = join(out, `${viewName(clipView)}-live.mp4`)
+		await clip(browser, base, clipView, file)
+		console.log(file)
+	}
+	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
+	process.exit(report.some(shot => shot.problem) ? 1 : 0)
 }
 
 await main()
