@@ -1,9 +1,7 @@
 # Lint
 
-- Each rule takes its strictest useful form; real edge cases get `// oxlint-disable-next-line <rule> -- <invariant>` rather than a weaker rule, carve-out or config override. Judge a rule by mistakes caught vs. exception cost — there is no quota.
-- One way everywhere, chosen by its worst case. Standardize the idiom written out in full, never a shared helper. Rules are syntactic (oxlint's JS plugins get no type information), and every lint message names the single fix. When two forms are close in readability and safety, prefer the autofixable one — never pick a worse form just because it is fixable.
-- Prefer Effect and native Oxlint rules; keep custom rules for uncovered behavior or safe fixes, with one owner per finding.
-- Run `vp run check` and `vp test` (see [README.md](README.md) for `vp check`). Verify the packed preset with a working suppression and an unused one.
-- Every rule of every enabled plugin, and every Effect rule, is listed on or off; an off rule carries its reason in `declined.ts`.
-- Prove a replacement with the old rule's failing cases.
+- Each rule takes its strictest useful form; a real edge case gets `// oxlint-disable-next-line <rule> -- <invariant>`, never a weaker rule or carve-out.
+- One way everywhere, chosen by its worst case and written out in full, never a shared helper. Rules see syntax, not types. Every message names the single fix. When two forms are equally safe, prefer the one it can fix itself.
+- Prefer Effect and native Oxlint rules; a custom rule covers what they miss, with one owner per finding. Prove a replacement with the old rule's failing cases.
+- Run `vp run check` and `vp test`. Verify the packed preset with a working suppression and an unused one.
 - Test only custom rules, manifest checks and the rule inventory.
