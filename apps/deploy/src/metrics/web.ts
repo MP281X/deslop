@@ -18,11 +18,7 @@ const MEASURES = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<Resour
 // The chart names three moments and its end.
 const TICKS = [0, SLOTS / 3, (SLOTS * 2) / 3, Number.decrement(SLOTS)]
 
-export type Percents = {
-	readonly last: Option.Option<number>
-	readonly max: Option.Option<number>
-	readonly mean: Option.Option<number>
-}
+export type Percents = {readonly max: Option.Option<number>; readonly mean: Option.Option<number>}
 
 // What read_resource_history answered, as far as its card reads it.
 export type ResourceAnswer = {
