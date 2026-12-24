@@ -219,6 +219,27 @@ it.layer(ridesLayer)(test =>
 
 it.layer(ridesLayer)(test =>
 	test.effect(
+		'a bare link never reaches the AI, while one inside booking text imports',
+		Effect.fnUntraced(function* () {
+			const reads = MutableRef.make(0)
+			MutableRef.set(
+				next,
+				Effect.sync(() => {
+					MutableRef.increment(reads)
+					return [ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
+				})
+			)
+			assert.isTrue(Schema.is(RidesError)(yield* Effect.flip(submit('  https://example.test/ticket  '))))
+			assert.strictEqual(MutableRef.get(reads), 0)
+			yield* submit('Reservation ref BOARD — https://example.test/ticket')
+			assert.lengthOf(yield* Effect.flatMap(Rides, Struct.get('list')), 1)
+			assert.strictEqual(MutableRef.get(reads), 1)
+		})
+	)
+)
+
+it.layer(ridesLayer)(test =>
+	test.effect(
 		'any impossible segment prevents a commit, and the refusal names it',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides

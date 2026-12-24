@@ -84,7 +84,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 			entry.body.pipe(
 				Stream.mapAccumEffect(Function.constant(0), (total, chunk) =>
 					(entry.header.size ?? 0) > MAX_PASS_BYTES || total + chunk.length > MAX_PASS_BYTES
-						? Effect.fail(RidesError.make({message: UNREADABLE}))
+						? Effect.fail('pass.json is too large')
 						: Effect.succeed([total + chunk.length, [chunk]] as const)
 				),
 				Stream.decodeText,
@@ -94,9 +94,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 		Stream.runHead,
 		Effect.flatMap(Effect.fromOption),
 		Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Pass))),
-		Effect.mapError(cause =>
-			Schema.is(RidesError)(cause) ? cause : RidesError.make({cause: Option.some(cause), message: UNREADABLE})
-		)
+		Effect.mapError(cause => RidesError.make({cause: Option.some(cause), message: UNREADABLE}))
 	)
 })
 

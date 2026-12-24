@@ -54,8 +54,14 @@ const resolve = Effect.fnUntraced(function* (
 	options: {readonly wallet: boolean}
 ) {
 	const at = timeAt(segment)
-	const from = yield* airport(item.from)
-	const to = yield* airport(item.to)
+	// Only a code the list lacks is the ticket's; a list that could not be read is not.
+	function placeOf(field: string, code: string) {
+		return Effect.catchTag(airport(code), 'RidesError', () =>
+			Effect.fail(refuse(segment, `The ${field} airport could not be read.`))
+		)
+	}
+	const from = yield* placeOf('departure', item.from)
+	const to = yield* placeOf('arrival', item.to)
 	const departs = yield* at('departure', item.departure, from)
 	const arrives = yield* at('arrival', item.arrival, to)
 	if (!DateTime.isLessThan(departs, arrives)) {
@@ -170,13 +176,22 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 ) {
 	const booking = yield* input
 	const attachment = attachmentOf(booking)
-	const extraction = yield* BookingSource.match(booking, {read, typed: typed => Effect.succeed(typed.extraction)})
+	const none = RidesError.make({
+		message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
+	})
+	const extraction = yield* BookingSource.match(booking, {
+		read: ticket =>
+			// A link alone holds no ticket and may sign its holder in, so the AI never sees it.
+			TicketSource.isAnyOf(['text'])(ticket.source) &&
+			Option.isSome(String.match(String.trim(ticket.source.text), /^https?:\/\/\S+$/iu))
+				? Effect.fail(none)
+				: read(ticket),
+		typed: typed => Effect.succeed(typed.extraction)
+	})
 	const items = extraction.flights
 	const ground = [...extraction.trains, ...extraction.buses]
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(ground)) {
-		return yield* RidesError.make({
-			message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
-		})
+		return yield* none
 	}
 	// A parsed boarding-pass archive is a pass for its sole segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
