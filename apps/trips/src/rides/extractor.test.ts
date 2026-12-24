@@ -128,7 +128,18 @@ it.layer(extractorLayer)(test =>
 				['<https://example.test/m?booking=1\n&token=secret> BA 553, 15:40', '<> BA 553, 15:40'],
 				[String.String.raw`https://example.test/my\_trip?a=1\,2\;token=secret BA 553, 15:40`, ' BA 553, 15:40'],
 				['https://example.test/m?a|token=secret|BA 553, 15:40', '|BA 553, 15:40'],
+				// Lists inside it, as mail senders write them.
+				['https://example.test/r/?id=h26e8a4d4,1c3ae3bd,1c3ae3c2&p1=secret BA 553, 15:40', ' BA 553, 15:40'],
+				['https://example.test/r/?id=h26e8a4d4,1c3ae3bd,1c3ae3c2 BA 553, 15:40', ' BA 553, 15:40'],
+				['https://example.test/?data=05|02|me|0|TWFp|0|||&sdata=secret%3D&reserved=0 BA 553, 15:40', ' BA 553, 15:40'],
+				['https://example.test/a,BA553,15:40,https://example.test/b?token=secret', ',BA553,15:40,'],
 				// Words right behind it.
+				['[Add](https://example.test/a)23/11/2026 15:40', '[Add]()23/11/2026 15:40'],
+				[
+					'[Roma](https://example.test/a)/[Londra](https://example.test/b) BA 553, 15:40',
+					'[Roma]()/[Londra]() BA 553, 15:40'
+				],
+				['https://example.test/a&#13;&#10;BA 553, 15:40', '&#13;&#10;BA 553, 15:40'],
 				["(https://example.test/a)BA 553 'https://example.test/a'15:40", "()BA 553 ''15:40"],
 				['**https://example.test/a**BA 553, “https://example.test/a”15:40', '****BA 553, “”15:40'],
 				['https://example.test/a&nbsp;BA 553&nbsp;15:40', '&nbsp;BA 553&nbsp;15:40'],
