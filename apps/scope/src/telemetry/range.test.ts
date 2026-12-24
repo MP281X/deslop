@@ -59,19 +59,18 @@ it('adds an operation up across slots as if it were read at once', () => {
 	)
 })
 
-it('answers a tool with each operation’s slowest run and its newest failure in full, the app with failures first', () => {
+it('answers a tool with each operation’s slowest run and its newest failure in full', () => {
 	const counted = countedOf([
 		[columnsOf('gateway', 'sync', [passed(3, 5, 1)]), columnsOf('stash', 'read', [passed(1, 10, 50), broke(2, 20, 1)])]
 	])
-	const apps = foundOperations(counted, [detail(1), detail(2, Option.some('SELECT')), detail(3)])
+	const found = foundOperations(counted, [detail(1), detail(2, Option.some('SELECT')), detail(3)])
 	assert.deepStrictEqual(
-		Array.flatMap(apps, app => Array.map(app.operations, row => [row.slowest, row.failure])),
+		Array.map(found, row => [row.slowest, row.failure]),
 		[
-			[detail(1).id, Option.some({error: Option.some('Timeout'), span: 'SELECT', trace: detail(2).id})],
-			[detail(3).id, Option.none()]
+			[detail(3).id, Option.none()],
+			[detail(1).id, Option.some({error: Option.some('Timeout'), span: 'SELECT', trace: detail(2).id})]
 		]
 	)
-	assert.deepStrictEqual(Array.map(apps, Struct.get('name')), ['stash', 'gateway'])
 })
 
 it('leaves out a run whose root may still arrive, until its minute is up', () => {

@@ -119,20 +119,17 @@ export function tenth(duration: Duration.Duration) {
 
 // A page of routes as the tool answers it, in the page's order.
 export function routePage(page: {
-	readonly apps: readonly {
-		readonly operations: readonly {
-			readonly failure: RouteRow['failure']
-			readonly operation: CountedOperation
-			readonly slowest: TraceId
-		}[]
-	}[]
 	readonly last: Option.Option<CountedOperation>
+	readonly operations: readonly {
+		readonly failure: RouteRow['failure']
+		readonly operation: CountedOperation
+		readonly slowest: TraceId
+	}[]
 }) {
 	return RoutesAnswer.make({
 		nextCursor: Option.map(page.last, placeOf),
 		routes: pipe(
-			page.apps,
-			Array.flatMap(Struct.get('operations')),
+			page.operations,
 			Array.sortWith(row => placeOf(row.operation), routeOrder),
 			Array.map(row =>
 				RouteRow.make({

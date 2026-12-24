@@ -24,6 +24,9 @@ import {Log, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#te
 import type {Attributes, LogId} from '#telemetry/contract.ts'
 import {publicText, wordsIn} from '#telemetry/shared.ts'
 
+// How a connection breaks once open: not one that never opened, nor 4408, the clients' own code for a call never answered.
+const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
+
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 export function attributesOf(attributes: readonly Attribute[]) {
 	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
@@ -163,7 +166,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 					attributes['rpc.stream'] === true &&
 					Array.isReadonlyArrayNonEmpty(exceptions) &&
 					Array.every(exceptions, exception =>
-						Option.exists(textOf(exception, 'exception.message'), String.startsWith('Socket'))
+						Option.isSome(Option.flatMap(textOf(exception, 'exception.message'), String.match(DROPPED)))
 					)
 				const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))
 				// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.

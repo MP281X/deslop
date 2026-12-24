@@ -273,7 +273,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const picked = HashSet.fromIterable(page.items)
 			const shown = Array.filter(frame.counted, counted => HashSet.has(picked, counted.operation))
 			const runs = Array.flatMap(shown, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
-			return {apps: foundOperations(shown, yield* listFailures(Array.map(runs, Struct.get('id')))), last: page.last}
+			return {
+				last: page.last,
+				operations: foundOperations(shown, yield* listFailures(Array.map(runs, Struct.get('id'))))
+			}
 		})
 		const diagnostics = diagnosticReads(sql)
 		return {

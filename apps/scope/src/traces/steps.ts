@@ -81,10 +81,13 @@ export function groupedSteps(tree: TraceTree) {
 		HashSet.fromIterable
 	)
 	const small = Option.exists(outcome.root, Struct.get('streamed')) ? 0 : Duration.toMillis(outcome.duration) * SMALL
-	// Whether these are too short to be told, and nothing broke in them.
+	function withBelow(steps: readonly TraceSpan[]): TraceSpan[] {
+		return Array.flatMap(steps, step => [step, ...withBelow(below(step))])
+	}
+	// Whether these are too short to be told, with all they set off, and nothing broke in them.
 	function areSmall(steps: readonly TraceSpan[]) {
 		return (
-			Duration.toMillis(coveredBy(steps)) < small &&
+			Duration.toMillis(coveredBy(withBelow(steps))) < small &&
 			!Array.some(steps, step => HashSet.has(blamed, SpanLocator.key(step)))
 		)
 	}
@@ -109,7 +112,11 @@ export function groupedSteps(tree: TraceTree) {
 		const calls = Array.map(chains, Array.headNonEmpty)
 		const members = Array.flatten(chains)
 		const slowest = Array.max(chains, Order.mapInput(lengthOrder, Array.headNonEmpty<TraceSpan>))
-		const failed = Array.findFirst(members, isBroken)
+		const failed = pipe(
+			members,
+			Array.findFirst(span => Option.exists(tree.failure, locator => SpanLocator.same(span, locator))),
+			Option.orElse(() => Array.findFirst(members, isBroken))
+		)
 		const ms = coveredBy(calls)
 		return {
 			calls: calls.length,

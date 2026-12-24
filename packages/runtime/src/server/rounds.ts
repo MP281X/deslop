@@ -23,7 +23,7 @@ const SLOW = Duration.seconds(1)
 // Marks the span a round starts with.
 const Leads = Context.Reference<boolean>('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
 
-// A trace this long is decided without waiting for its end, so neither memory nor the exporter's queue holds more: a round is kept, and what an app that holds everything does is let go, as it is mostly a stream that stays open for days.
+// A trace this long is kept without waiting for its end, so neither memory nor the exporter's queue holds more. A stream, open for days, is judged this many steps at a time instead.
 const HELD = 1000
 
 // A trace held back until its first span ends.
@@ -32,6 +32,7 @@ type Held = {
 	readonly held: MutableList.MutableList<() => void>
 	// Open until it ends, and `worth` whether something in it already says to keep it.
 	readonly kept: MutableRef.MutableRef<Option.Option<boolean>>
+	lead: Option.Option<Tracer.Span>
 	worth: boolean
 }
 
@@ -39,6 +40,11 @@ type Held = {
 const Holding = Context.Reference<Option.Option<Held>>('@deslop/runtime/server/rounds/Holding', {
 	defaultValue: Option.none
 })
+
+// Held open on purpose, so its length says nothing.
+function isStream(trace: Held) {
+	return Option.exists(trace.lead, span => span.attributes.get('rpc.stream') === true)
+}
 
 function decide(trace: Held, options: {readonly kept: boolean}) {
 	MutableRef.set(trace.kept, Option.some(options.kept))
@@ -66,16 +72,23 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						Option.filter(() => !leads),
 						Option.getOrElse(
 							// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
-							(): Held => ({ended: false, held: MutableList.make(), kept: MutableRef.make(Option.none()), worth: false})
+							(): Held => ({
+								ended: false,
+								held: MutableList.make(),
+								kept: MutableRef.make(Option.none()),
+								lead: Option.none(),
+								worth: false
+							})
 						)
 					)
 					const span = inner.span({
 						...options,
 						annotations: Context.add(options.annotations, Holding, Option.some(trace))
 					})
-					// Unsampled until it is kept, so an app this one calls records no answer to what is let go.
+					if (leads) trace.lead = Option.some(span)
+					// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
 					const sampling: {sampled: boolean} = span
-					sampling.sampled = false
+					sampling.sampled = options.kind === 'server'
 					const end = span.end.bind(span)
 					const event = span.event.bind(span)
 					// A step that failed and was passed over leaves only its warning.
@@ -84,12 +97,10 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						event(name, startTime, attributes)
 					}
 					span.end = (endTime, exit) => {
-						// A stream is held open on purpose, so its length says nothing.
-						const streams = span.attributes.get('rpc.stream') === true
 						if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
 						if (leads) {
 							trace.ended = true
-							const slow = !streams && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
+							const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
 							const changed = span.attributes.get('changed') === true
 							if (Option.isNone(MutableRef.get(trace.kept))) decide(trace, {kept: trace.worth || slow || changed})
 						}
@@ -101,7 +112,11 @@ export function layerRounds(app: {readonly everything: boolean}) {
 						Option.match(MutableRef.get(trace.kept), {
 							onNone: () => {
 								MutableList.append(trace.held, release)
-								if (trace.held.length >= HELD) decide(trace, {kept: !app.everything})
+								if (trace.held.length < HELD) return
+								if (!isStream(trace)) return decide(trace, {kept: true})
+								const held = MutableList.takeAll(trace.held)
+								if (trace.worth) Array.forEach(held, step => step())
+								trace.worth = false
 							},
 							onSome: kept => {
 								if (kept) release()

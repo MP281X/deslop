@@ -83,13 +83,8 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							Option.map(
 								Option.fromNullOr(query.span),
 								name =>
-									// Work is indexed by its name; a stream, a timer and an unrouted request are few and found by their words. A span starts with its trace or later.
-									sql`traces.id IN (
-							SELECT trace FROM spans WHERE kind = 0 AND name = ${name} AND start >= ${query.cutoff}
-							UNION ALL
-							SELECT spans.trace FROM span_search JOIN spans ON spans.id = span_search.rowid
-							WHERE span_search MATCH ${`name : ${phrase(name)}`} AND spans.kind <> 0 AND spans.name = ${name}
-						)`
+									// A span starts with its trace or later.
+									sql`traces.id IN (SELECT trace FROM spans WHERE name = ${name} AND start >= ${query.cutoff})`
 							),
 							Option.map(
 								Option.fromNullOr(query.text),

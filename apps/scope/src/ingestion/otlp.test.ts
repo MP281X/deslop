@@ -69,49 +69,49 @@ it('keeps no credential or person in a name or in the words of a structured log 
 	)
 })
 
+// A span that ended on these errors.
+function ended(...messages: readonly string[]) {
+	return {
+		events: Array.map(messages, stringValue => ({
+			attributes: [{key: 'exception.message', value: {stringValue}}],
+			name: 'exception',
+			timeUnixNano: '0'
+		})),
+		status: {code: 2, message: messages[0]}
+	}
+}
+
 it('passes a subscription whose connection dropped, with the words it ended on, and fails any other', () => {
 	const stream = {key: 'rpc.stream', value: {boolValue: true}}
-	const dropped = {
-		events: [
-			{
-				attributes: [{key: 'exception.message', value: {stringValue: 'SocketCloseError: 1006'}}],
-				name: 'exception',
-				timeUnixNano: '0'
-			}
-		],
-		status: {code: 2, message: 'SocketCloseError: 1006'}
-	}
 	const rows = spansOf(
-		exported('stash-ios', [
-			span({...dropped, attributes: [stream]}),
-			span({...dropped, spanId: '2222222222222222'}),
-			span({attributes: [stream], spanId: '3333333333333333', status: {code: 2, message: 'Broken'}}),
-			// Something else broke before the connection did.
-			span({
-				...dropped,
-				attributes: [stream],
-				events: [
-					...dropped.events,
-					{
-						attributes: [{key: 'exception.message', value: {stringValue: 'Broken'}}],
-						name: 'exception',
-						timeUnixNano: '0'
-					}
+		exported(
+			'stash-ios',
+			Array.map(
+				[
+					{...ended('SocketCloseError: 1006'), attributes: [stream]},
+					{...ended('SocketReadError: An error occurred during Read'), attributes: [stream]},
+					ended('SocketCloseError: 1006'),
+					{...ended('Broken'), attributes: [stream]},
+					// Something else broke before the connection did.
+					{...ended('SocketCloseError: 1006', 'Broken'), attributes: [stream]},
+					{...ended('SocketOpenError: timeout waiting for "open"'), attributes: [stream]},
+					{...ended('SocketCloseError: 4408: No answer within 1m'), attributes: [stream]}
 				],
-				spanId: '4444444444444444'
-			})
-		]),
+				(fields, index) => span({...fields, spanId: `${index}00000000000000f`})
+			)
+		),
 		RECEIVED
 	)
-	assert.deepStrictEqual(
-		Array.map(rows.spans, row => [row.status, Option.isSome(row.error)]),
-		[
-			['ok', true],
-			['failed', true],
-			['failed', true],
-			['failed', true]
-		]
-	)
+	assert.isTrue(Array.every(rows.spans, row => Option.isSome(row.error)))
+	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('status')), [
+		'ok',
+		'ok',
+		'failed',
+		'failed',
+		'failed',
+		'failed',
+		'failed'
+	])
 })
 
 it('calls a failed span denied when every exception is an AuthError or the response is a 401', () => {

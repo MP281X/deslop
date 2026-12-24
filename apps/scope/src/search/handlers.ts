@@ -49,7 +49,7 @@ const searchTraces = Tool.make('search_traces', {
 
 const listOperations = Tool.make('list_operations', {
 	description:
-		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Scope itself keeps only its slow or failed runs, so its own counts are those. Use a failure or slowest trace id with show_trace, or continue the live list with nextCursor.',
+		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Scope itself keeps only its slow or failed runs, so its own counts are those. Use a failure or slowest trace id with show_trace, or continue with nextCursor; the list is live, so a route that grew between two pages can be missed.',
 	failure: TelemetryError,
 	parameters: ListRoutesParams,
 	// The window read as well, which the view's line for no runs names.

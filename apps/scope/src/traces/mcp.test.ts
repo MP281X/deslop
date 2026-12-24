@@ -69,6 +69,29 @@ it('gives the model the failing span, its full error and the slow spans below th
 	assert.deepEqual(Array.map(verdict.timeline, Struct.get('name')), ['Span 2', 'Span 3'])
 })
 
+it('tells a short step by the long work it set off, and equal failures by the one the run is blamed on', () => {
+	const screen = span(20, 0, 5000, Option.none())
+	const offer = span(21, 0, 1, Option.some(screen), {name: 'Queue.offer'})
+	const fetch = span(22, 1, 4900, Option.some(offer), {name: 'Sources.fetch'})
+	const later = span(23, 0, 300, Option.some(screen), {name: 'Item.read'})
+	const earlier = span(24, 10, 300, Option.some(screen), {name: 'Item.read'})
+	const second = span(25, 250, 10, Option.some(later), {error: Option.some('Refused'), name: 'Http.get'})
+	const first = span(26, 50, 10, Option.some(earlier), {error: Option.some('Refused'), name: 'Http.get'})
+	const verdict = verdictOf(
+		TraceTree.make({
+			durationMs: screen.durationMs,
+			failure: Option.some(SpanLocator.of(first)),
+			id: screen.traceId,
+			spans: [screen, offer, fetch, later, second, earlier, first],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.isTrue(Array.some(verdict.timeline, row => row.spanId === fetch.spanId))
+	const failed = Array.findFirst(verdict.timeline, row => Option.isSome(row.error))
+	assert.deepEqual(Option.map(failed, Struct.get('spanId')), Option.some(first.spanId))
+})
+
 it('keeps multiple failures with HTTP formatting and timing offsets without marking wrapper spans failed', () => {
 	const gateway = '@deslop/gateway-server'
 	const discover = span(10, 0, 1200, Option.none(), {name: 'Gateway.discover', service: gateway, status: 'failed'})
