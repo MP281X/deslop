@@ -174,10 +174,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	// The clock chooses no day: only a train does.
 	assert.deepStrictEqual(list.selected, Option.none())
 	assert.deepStrictEqual(Array.map(dayDocuments(day, documents, []), Struct.get('id')), [latest.id, old.id])
-	assert.deepStrictEqual(
-		day.legs[0].onward,
-		Option.some({number: 'FlixBus N542', state: 'fine' as const, text: '55\u00a0min to change'})
-	)
+	assert.deepStrictEqual(day.legs[0].onward, Option.some({state: 'fine' as const, text: '55\u00a0min to change'}))
 })
 
 it('keeps an overnight flight and coach as one travel day, with the station change after the flight, past ones whole', () => {
@@ -214,7 +211,7 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 			legs: Array.map(part.legs, found => ({onward: found.onward, state: found.state.state}))
 		}))
 	}
-	const change = Option.some({number: 'FlixBus N542', state: 'fine' as const, text: '55\u00a0min to change'})
+	const change = Option.some({state: 'fine' as const, text: '55\u00a0min to change'})
 	// The coach is the next departure, so it is in progress before it leaves.
 	assert.deepStrictEqual(journeys(at('22:15')), [
 		{
@@ -343,10 +340,7 @@ it('marks only the changed values, including early arrivals and moved boarding, 
 	})
 	const moved = Ride.make({...BOOKED, live: Option.some(live)})
 	const fresh = legOn(moved, {current: true})
-	assert.deepStrictEqual(
-		fresh.gate,
-		Option.some({changed: true, label: 'Gate', previous: Option.some('B12'), value: 'B14'})
-	)
+	assert.deepStrictEqual(fresh.gate, Option.some({label: 'Gate', previous: Option.some('B12'), value: 'B14'}))
 	assert.deepStrictEqual(
 		[fresh.departs, fresh.departsWas, fresh.arrives, fresh.arrivesWas, fresh.boarding],
 		['10:20', Option.some('10:00'), '10:58', Option.some('11:00'), Option.some('09:50')]
@@ -374,7 +368,7 @@ it('tells a saved platform as last seen and keeps operational alerts separate', 
 	assert.deepStrictEqual(saved.seen, Option.some({at: '09:00', label: 'Platform', value: '9'}))
 	assert.deepStrictEqual(
 		legOn(ride, {current: true}).gate,
-		Option.some({changed: true, label: 'Platform', previous: Option.some('4'), value: '9'})
+		Option.some({label: 'Platform', previous: Option.some('4'), value: '9'})
 	)
 	const diverted = Ride.make({
 		...BOOKED,
@@ -494,7 +488,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'14:50',
 				Option.none(),
 				{state: 'inactive', text: ''},
-				Option.some({number: 'RV 9741', state: 'fine', text: '23\u00a0min to change'})
+				Option.some({state: 'fine', text: '23\u00a0min to change'})
 			],
 			[
 				'RV 9741',
@@ -503,7 +497,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 				'16:19',
 				Option.some('9'),
 				{state: 'progress', text: ''},
-				Option.some({number: 'RV 3414', state: 'fine', text: '54\u00a0min to change'})
+				Option.some({state: 'fine', text: '54\u00a0min to change'})
 			],
 			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), {state: 'progress', text: ''}, Option.none()]
 		]

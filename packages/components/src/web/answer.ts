@@ -38,13 +38,20 @@ export function AnswerLead<M>(
 		)
 }
 
+export type AnswerRowOptions<M> = RowOptions<M> & {
+	readonly key: string
+	// Read aloud in its place, where colours or signs carry some of it.
+	readonly label?: string | undefined
+}
+
 // The things an answer names, a line each: its picture, person or mark, its name with a quiet word after it, what is under it, and at the end its figure or what to press, such as Deny and Allow.
-export function AnswerRows<M>(h: Html.H<M>, rows: readonly (RowOptions<M> & {readonly key: string})[]) {
+export function AnswerRows<M>(h: Html.H<M>, rows: readonly AnswerRowOptions<M>[]) {
 	return h.ul.class('ui-rows').children(
 		Array.map(rows, row =>
 			h.li
 				.key(row.key)
 				.class('ui-row')
+				.attr('aria-label', row.label)
 				.children(...rowParts(h, row))
 		)
 	)

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {nextLine, tripLines} from './screen.ts'
+import {nextRides, tripLines} from './screen.ts'
 
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
@@ -118,7 +118,7 @@ function second(state: RideTracking['state'] = 'scheduled') {
 }
 
 function next(rides: readonly Ride[], now: DateTime.Utc) {
-	return Option.getOrThrow(nextLine(itinerary(rides, now), now))
+	return Option.getOrThrow(nextRides(itinerary(rides, now), now))
 }
 
 const GONE = train('5', {arrives: at('11:00', 20), departs: at('09:00', 20), number: '9701'})
@@ -171,13 +171,26 @@ it('says any seat only on a regional train sold without one', () => {
 it('gives a chat the ride the page opens with its day, and says where to stand only while it holds', () => {
 	const today = next([LATER, second(), first()], at('22:05'))
 	assert.deepStrictEqual(
-		[today.ride.id, Array.map(today.line.rides, Struct.get('stand'))],
-		[first().id, [['Platform 9'], []]]
+		[today.ride.id, Array.map(today.rides, Struct.get('stand'))],
+		[first().id, [['Platform 9 changed'], []]]
 	)
 	const quiet = first({checkedAt: DateTime.toEpochMillis(at('21:40'))})
 	assert.deepStrictEqual(next([quiet], at('22:05')).ride.stand, ['Platform 9 at 21:40'])
 	assert.deepStrictEqual(next([ON_BOARD], NOW).ride.stand, [])
-	assert.deepStrictEqual(nextLine(itinerary([GONE], NOW), NOW), Option.none())
+	// One that arrived within the hour stands on the page, but nothing is to come.
+	for (const time of ['00:20', '03:00']) {
+		assert.deepStrictEqual(nextRides(itinerary([first()], at(time, 24)), at(time, 24)), Option.none())
+	}
+})
+
+it('tells a chat what a day lost, and the day each ride leaves', () => {
+	const cancelled = first({state: 'cancelled'})
+	const replacement = train('5', {arrives: at('23:59'), departs: at('22:40'), from: MILANO, number: '9739', to: VERONA})
+	const instead = next([cancelled, replacement], at('10:00', 21))
+	assert.deepStrictEqual(
+		[instead.ride.id, Array.map(instead.rides, Struct.get('id')), instead.ride.date],
+		[replacement.id, [cancelled.id, replacement.id], Option.some('Mon 23 Nov')]
+	)
 })
 
 function lines(rides: readonly Ride[], now: DateTime.Utc, options: {readonly past?: boolean} = {}) {

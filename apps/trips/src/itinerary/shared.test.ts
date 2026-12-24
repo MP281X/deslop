@@ -7,7 +7,7 @@ import {TestClock} from 'effect/testing'
 import {inZone} from '@deslop/components/format'
 
 import {comingOf, pastOf} from '#connections/shared.ts'
-import {nextLine} from '#home/screen.ts'
+import {nextRides} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
@@ -184,7 +184,7 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	assert.deepStrictEqual(dayOf(all, SECOND.id), Option.some(diverted.id))
 	assert.deepStrictEqual(
 		itinerary(all, now).days[0]?.legs[0]?.onward,
-		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk'})
+		Option.some({state: 'broken', text: 'Connection at risk'})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {rides: all}), alert => alert.category === 'connection'))
 })
@@ -239,20 +239,20 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
-	const flight = Option.getOrThrow(nextLine(itinerary([FIRST_AT_GATE], at('07:00')), at('07:00'))).ride
+	const flight = Option.getOrThrow(nextRides(itinerary([FIRST_AT_GATE], at('07:00')), at('07:00'))).ride
 	assert.deepStrictEqual(
-		[flight.from.time, flight.to.time, flight.stand, flight.place],
-		['10:00', '11:00', ['Gate E38', 'Boards 09:30'], Option.some('Seat 14C')]
+		[flight.stand, flight.label],
+		[
+			['Gate E38', 'Boards 09:30'],
+			'FR 1234, Gate E38, Milan Bergamo, 10:00, London Stansted, 11:00, Boards 09:30, Terminal 3, Group 3, Seat 14C'
+		]
 	)
 })
 
 it('breaks the journey at a cancelled onward leg, never leaving the first one looking healthy', () => {
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
 	const day = itinerary([FIRST, cancelled], at('08:00')).days[0]
-	assert.deepStrictEqual(
-		day?.legs[0]?.onward,
-		Option.some({number: 'FR 206', state: 'broken', text: 'Connection cancelled'})
-	)
+	assert.deepStrictEqual(day?.legs[0]?.onward, Option.some({state: 'broken', text: 'Connection cancelled'}))
 	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
 })
 

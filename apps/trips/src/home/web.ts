@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
 import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
@@ -25,7 +25,7 @@ import {
 import type {TripsScreen} from '#app.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, noLines} from './screen.ts'
-import type {LineRide, TripLine, nextLine} from './screen.ts'
+import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
@@ -173,54 +173,49 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 }
 
 // The answer to "when is my train" in a chat: the ride the page opens, then every ride of its day in two lines.
-export function tripAnswer(h: WebHost, next: ReturnType<typeof nextLine>) {
+export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 	return Option.match(next, {
 		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
 		onSome: found => {
 			const ride = found.ride
-			const last = Array.lastNonEmpty(found.line.rides)
+			const broken = Array.findFirst(found.rides, each =>
+				Option.filter(each.change, change => Option.contains(change.tone, 'error'))
+			)
+			// Where the day ends, unless a ride on the way there is not caught.
+			const end = pipe(
+				Array.last(found.rides),
+				Option.filter(last => last.id !== ride.id && Option.isNone(broken)),
+				Option.map(last => `, then ${last.to.name}`),
+				Option.getOrElse(Function.constant(''))
+			)
 			// The time beside the time left is the one it counts to.
 			const way = ride.aboard
 				? `to ${ride.to.name}, ${ride.to.time}`
-				: `from ${ride.from.name}, ${ride.from.time}, to ${ride.to.name}`
+				: `from ${Array.join([ride.from.name, ...Option.toArray(ride.date), ride.from.time], ', ')}, to ${ride.to.name}`
 			return [
-				...Option.toArray(
-					Option.map(ride.left, left =>
-						AnswerLead(h, {
-							note: {
-								text: Array.join(
-									[
-										...Option.toArray(found.line.date),
-										`${ride.number} ${way}`,
-										...(last.id === ride.id ? [] : [`then ${last.to.name}`])
-									],
-									', '
-								),
-								tone: Option.none()
-							},
-							trouble: pipe(
-								ride.facts,
-								Array.findFirst(fact => Option.isSome(fact.tone)),
-								Option.map(fact => ({text: `${fact.label} changed to ${fact.value}`, tone: fact.tone}))
-							),
-							value: {text: left.spoken, tone: left.tone}
-						})
-					)
-				),
+				AnswerLead(h, {
+					note: {text: `${ride.number} ${way}${end}`, tone: Option.none()},
+					trouble: broken,
+					value: {text: found.left.spoken, tone: found.left.tone}
+				}),
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
 				AnswerRows(
 					h,
-					Array.map(found.line.rides, each => {
-						const end = pipe(
-							each.note,
-							Option.filter(note => Option.contains(note.tone, 'error')),
-							Option.orElse(() => each.change)
+					Array.map(found.rides, each => {
+						const said = pipe(
+							each.failed,
+							Option.map(text => ({text, tone: Option.some('error' as const)})),
+							// One not caught is said on top.
+							Option.orElse(() => Option.filter(each.change, change => !Option.contains(change.tone, 'error')))
 						)
 						return {
-							end: Option.getOrUndefined(Option.map(end, Struct.get('text'))),
-							endTone: Option.getOrUndefined(Option.flatMap(end, Struct.get('tone'))),
+							end: Option.getOrUndefined(Option.map(said, Struct.get('text'))),
+							endTone: Option.getOrUndefined(Option.flatMap(said, Struct.get('tone'))),
 							key: each.id,
+							label: each.label,
 							line: Array.join([...each.stand, ...Option.toArray(each.place)], ', '),
+							// A platform that moved.
+							lineTone: Option.getOrUndefined(Array.findFirst(each.facts, Struct.get('tone'))),
 							note: `${Array.join([...Option.toArray(each.from.was), each.from.time], ' → ')} – ${each.to.time}`,
 							title: each.number
 						}

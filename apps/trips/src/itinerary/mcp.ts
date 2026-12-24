@@ -6,7 +6,7 @@ import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {nextLine} from '#home/screen.ts'
+import {nextRides} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
@@ -147,7 +147,7 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
 				const board = itinerary(yield* rides.list, now)
-				return yield* renderMcp(h => tripAnswer(h, nextLine(board, now)))
+				return yield* renderMcp(h => tripAnswer(h, nextRides(board, now)))
 			})
 		})
 	)
