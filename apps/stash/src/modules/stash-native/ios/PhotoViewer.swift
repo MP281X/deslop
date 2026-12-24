@@ -269,7 +269,7 @@ private struct ZoomScroll: UIViewRepresentable {
     let coordinator = context.coordinator
     coordinator.zoomed = $zoomed
     coordinator.missing = $missing
-    coordinator.image?.accessibilityLabel = name
+    coordinator.image?.accessibilityLabel = missing ? "\(name), picture unavailable" : name
     coordinator.show(near ? picture : nil, in: scroll)
     // A page turned away from is shown whole again.
     if !zoomed, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }

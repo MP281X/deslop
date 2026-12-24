@@ -305,15 +305,15 @@ it('leads with a cancelled ride only until one that runs takes its place', () =>
 	assert.deepStrictEqual(leads([cancelled, replacement, LATER], at('23:10')), Option.some(replacement.id))
 })
 
-it('never leads with a flight last heard of in the air long ago', () => {
+it('leads with a flight last heard of in the air long ago only when it is all there is', () => {
 	const lost = train('8', {
 		arrives: at('09:00'),
 		departs: at('07:00'),
 		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('07:30')), state: 'airborne'}),
 		number: '1'
 	})
-	const board = itinerary([lost, LATER], at('21:00'))
-	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.some(LATER.id))
+	assert.deepStrictEqual(leads([lost, LATER], at('21:00')), Option.some(LATER.id))
+	assert.deepStrictEqual(leads([lost], at('21:00')), Option.some(lost.id))
 })
 
 function facts(code: string, reservation = seated()) {

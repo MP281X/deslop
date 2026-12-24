@@ -108,7 +108,6 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var position = ReadingPosition()
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
-  @Environment(\.sharedPlace) private var shared
   @Environment(\.horizontalSizeClass) private var width
   @Environment(\.dynamicTypeSize) private var text
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -136,8 +135,6 @@ struct TileListView: ExpoSwiftUI.View {
     }
     noteLines()
     position.keep(held)
-    position.shared = shared
-    if !tiles.isEmpty { position.meet() }
   }
 
   // Every shape the page takes, also the ones iOS gives it for its own pictures while the app is away, such as without the strip beside it: any of them, as another text size, measures the lines anew.
@@ -191,7 +188,6 @@ struct TileListView: ExpoSwiftUI.View {
     .onChange(of: Pose(room: pose?.room, text: text, wide: wide, width: width, window: pose?.window)) {
       position.save()
       noteLines()
-      position.follow()
     }
     .environment(\.itemPictures, pictures)
     .onChange(of: props.pictures, initial: true) { pictures = TileRef.pictures($1) }
