@@ -233,7 +233,7 @@ private struct Day {
                 let post = window.moment == .waiting ? leg.post : nil
                 if let post { self.post(post).layoutPriority(1) }
                 ForEach([("Coach", leg.coach), ("Seat", leg.seat)].filter { $0.1 != nil }, id: \.0) { label, value in
-                    if label == "Seat" || post != nil { Spacer(minLength: 0) }
+                    if post != nil || label == "Seat" && leg.coach != nil { Spacer(minLength: 0) }
                     fact(label, value ?? "")
                 }
             }
@@ -242,17 +242,16 @@ private struct Day {
 
     private func post(_ post: JourneyProps.Post) -> some View {
         let last = stale || post.last == true
-        return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was)
-            .opacity(last ? 0.6 : 1)
+        return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was, quiet: last)
     }
 
-    private func fact(_ label: String, _ value: String, was: String? = nil) -> some View {
+    private func fact(_ label: String, _ value: String, was: String? = nil, quiet: Bool = false) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             if let was {
                 Text(was).font(.subheadline).strikethrough().foregroundStyle(.secondary).accessibilityLabel("was \(was)")
             }
-            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(was == nil ? .primary : Color.odd)
+            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(quiet ? .secondary : was == nil ? .primary : Color.odd)
         }
         .accessibilityElement(children: .combine)
     }
@@ -339,7 +338,7 @@ private enum Clock {
     private static func after(_ date: Date) -> some View {
         GeometryReader { proxy in
             threshold(
-                ProgressView(timerInterval: date.addingTimeInterval(-0.5)...date.addingTimeInterval(0.5), countsDown: false) {
+                ProgressView(timerInterval: date.addingTimeInterval(-0.05)...date.addingTimeInterval(0.05), countsDown: false) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
