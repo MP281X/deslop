@@ -1,5 +1,5 @@
 # El Purcît in Ostarie
 
-- A public page with a design of its own. Keep it legible and usable without scripts, and send none.
-- Show only confirmed details; never invent dates, a programme, a menu or booking. The map locates the town.
-- Store nothing about visitors. `strangers` in `server.ts` keeps what names them out of Scope.
+- Custom-designed public page; ship no scripts, keep legible and usable without them.
+- Confirmed details only: never invent dates, programme, menu or booking. Map locates the town.
+- Store no visitor data; `strangers` in `server.ts` keeps identifying fields out of Scope.

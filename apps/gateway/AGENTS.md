@@ -1,14 +1,14 @@
 # Gateway intent
 
-- **AI.** Two calls, one key for each: Claude's messages with the Anthropic key, Gemini's `generateContent` with the OpenCode key. Nothing else leaves with a key. Show keys only masked. Count only OpenCode calls with a reported payer. Mark estimated or incomplete spend with `~`.
-- **One glance:** who and what uses the AI, how much, and whether sign-ins and keys are fine. Tailnet callers need no session.
-- **One person.** Gateway lets in one GitHub account and the untagged devices of this machine's own Tailscale account; everybody else is told "This account has no access" or asked to sign in. The wall lists the owner's own browsers; nothing lists anyone else, asks for access or decides on it, and no app reads a role.
-- **Fail closed.** A session, device or answer that does not name the owner is nobody, whatever an older Gateway let in. Tailscale that does not answer is an outage for every other device, never a reason to sign in again; this machine is let in without it, so its apps keep their AI calls.
-- **Actions.** Never retry or repeat a mutation when it may already have taken effect.
-- **Paste.** A key is pasted on its own tile and saved at once, without a second confirmation.
-- **Excluded.** Device codes, app grants, OAuth servers, client registrations and launchers.
+- **AI.** Two calls, one key each: Claude's messages with the Anthropic key, Gemini's `generateContent` with the OpenCode key. Nothing else leaves with a key. Show keys masked. Count only OpenCode calls with a reported payer. Prefix estimated or incomplete spend with `~`.
+- **One glance:** who/what uses AI, how much, and whether sign-ins and keys are healthy. Tailnet callers need no session.
+- **One person.** Admit only one GitHub account and untagged devices of this machine's Tailscale account; tell others "This account has no access" or prompt sign-in. The wall lists only the owner's browsers; never list others, request/decide access, or expose roles to apps.
+- **Fail closed.** Any session, device or response not naming the owner is nobody, regardless of older Gateway behaviour. Unreachable Tailscale is an outage for remote devices, never a re-sign-in prompt; admit localhost without it so local apps keep AI calls.
+- **Actions.** Never retry or repeat a mutation that may have taken effect.
+- **Paste.** Paste a key on its tile to save immediately, no second confirmation.
+- **Excluded.** Device codes, app grants, OAuth servers, client registrations, launchers.
 
-Local settings go in this app’s untracked `.env`:
+Untracked `.env`:
 
 ```dotenv
 GITHUB_CLIENT_SECRET=

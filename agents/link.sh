@@ -30,6 +30,7 @@ link "$r/codex/config.toml" ~/.codex/config.toml
 if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
   unlink ~/.codex/instructions.md
 fi
+link "$r/quota" ~/.local/bin/quota
 link "$r/preferences.md" ~/.gemini/AGENTS.md
 link "$r/skills" ~/.gemini/config/skills
 link "$r/gemini/config.json" ~/.gemini/config/config.json

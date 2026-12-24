@@ -1,4 +1,6 @@
-model_reasoning_effort = "high"
+model_reasoning_effort = "medium"
+model_verbosity = "low"
+personality = "none"
 web_search = "live"
 
 [memories]

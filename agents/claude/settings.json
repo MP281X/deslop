@@ -24,6 +24,8 @@
 			"ExitPlanMode",
 			"Monitor",
 			"PushNotification",
+			"mcp__t3-code__create_issue",
+			"mcp__t3-code__t3_feedback",
 			"Read(~/.ssh/**)",
 			"Read(~/.t3/userdata/secrets/**)"
 		]

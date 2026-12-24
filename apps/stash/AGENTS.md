@@ -1,12 +1,12 @@
 # Stash intent
 
-- One glance: what was saved lately, as pictures, and what is stuck. Agents answer the rest.
-- Share on iPhone, drop a link on web. Never offer the clipboard.
-- Re-read failures individually. Resume interrupted work and replace a note only on success. A derivative for organizing does not replace the saved photo.
-- Use the person’s Anthropic key, not catalogue credit. Keep partial speech and never mistake failed transcription for silence.
-- The installed app and share extension reach production, not a local preview. Prove shares on a [scratch build that can share](../../.github/releasing.md#simulator-builds), never by retargeting the installed Stash: the sheet closes at once and an alert appears only when a share fails; save is proved when the item appears in Stash; a first upload shows as a tile marked Sending and, unanswered, is sent again from the app after 5 min; one Stash can't take yet shows as Not sent until it is; one it refused is red with why until it is deleted.
+- One glance: recent saves as pictures and what is stuck. Agents answer the rest.
+- Share on iPhone, drop a link on web; never offer clipboard.
+- Retry failures individually. Resume interrupted work; replace a note only on success. Organizing derivatives never replace saved photos.
+- Use the owner's Anthropic key, not catalogue credit. Keep partial speech; never treat failed transcription as silence.
+- Installed app and share extension hit production. Prove shares on a [scratch build that can share](../../.github/releasing.md#simulator-builds), never by retargeting installed Stash: sheet closes immediately, alerting only on failure; save is proved when the item appears; first upload shows a Sending tile and retries from the app after 5 min if unanswered; queued items show Not sent until accepted; refused items show red with the reason until deleted.
 
-Local settings go in this app’s untracked `.env`:
+Untracked `.env`:
 
 ```dotenv
 STASH_PROXY=
