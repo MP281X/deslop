@@ -89,12 +89,18 @@ export function designatorOf(flight: Flight) {
 	return `${String.toUpperCase(String.trim(flight.airlineCode))}${flight.number}`
 }
 
+// Who reports on a ride.
+export function providerOf(ride: Flight) {
+	if (ride.mode === 'flight') return 'flightaware'
+	return ride.airline === 'Italo' ? 'italo' : 'trenitalia'
+}
+
 // A report cannot wake tracking; a new operator, route, time or booking can.
 export type TrackingIdentity = ReturnType<typeof trackingIdentity>
 export function trackingIdentity(flight: Flight) {
 	return Tuple.make(
 		flight.id,
-		flight.airline,
+		providerOf(flight),
 		designatorOf(flight),
 		flight.departs,
 		flight.from.code,

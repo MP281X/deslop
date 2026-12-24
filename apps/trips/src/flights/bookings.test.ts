@@ -166,6 +166,26 @@ it('merges tickets for the same leg and retains live data only while its schedul
 	)
 })
 
+it('drops the report of an operator the ticket corrects', () => {
+	const italo = Flight.make({
+		...FLIGHT,
+		airline: 'Italo',
+		airlineCode: 'TRAIN',
+		live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 1, state: 'cancelled'})),
+		mode: 'train',
+		reservation: booked('ABC123')
+	})
+	assert.deepStrictEqual(
+		Array.map(['Italo', 'Trenitalia'], airline =>
+			Array.map(
+				upsert([italo], [Flight.make(Struct.assign(italo, {airline, live: Option.none()}))]),
+				Struct.get('live')
+			)
+		),
+		[[italo.live], [Option.none()]]
+	)
+})
+
 it('keeps the seat printed on the pass over the seat in the confirmation, in any order, batch and replay', () => {
 	const pdf = ticket(booked('N1', {seat: Option.some('12A')}))
 	const seatless = ticket(pass('N1', NOWHERE))

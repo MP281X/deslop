@@ -11,7 +11,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {Lookups} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
-import {designatorOf, flightTracking, isDue, pickFlight, trackingIdentity} from './status.ts'
+import {designatorOf, flightTracking, isDue, pickFlight, providerOf, trackingIdentity} from './status.ts'
 import type {TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, italoTracking, lookupTrenitalia} from './trains.ts'
 
@@ -53,11 +53,6 @@ const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc
 		)
 	)
 })
-
-function providerOf(ride: Flight) {
-	if (ride.mode === 'flight') return 'flightaware'
-	return ride.airline === 'Italo' ? 'italo' : 'trenitalia'
-}
 
 // What FlightAware and the train operators say of the coming rides, asked one ride after another; one that cannot be read keeps what it had and never holds up another.
 export class Tracking extends Context.Service<Tracking>()('@deslop/trips/tracking/server/Tracking', {
@@ -104,8 +99,8 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			},
 			// The operators are not callers of ours: their requests carry no trace context.
 			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-			Effect.provideContext(http),
 			Effect.withSpan('Tracking.lookup'),
+			Effect.provideContext(http),
 			Effect.ignore({log: 'Warn', message: 'A report could not be read'})
 		)
 

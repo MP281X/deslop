@@ -18,6 +18,8 @@ import {Flight, Place, Reservation, tripNumberOf} from './contract.ts'
 import type {LocalTime} from './contract.ts'
 import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
 
+import {providerOf} from '#tracking/status.ts'
+
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
 // A time with an offset or Z stands for itself, read on the printed clock; a wall time reads in the place's zone only when it names exactly one instant there.
@@ -151,6 +153,7 @@ function joined(found: Flight, item: Flight) {
 				found.live,
 				() =>
 					same &&
+					providerOf(found) === providerOf(fields) &&
 					found.airlineCode === fields.airlineCode &&
 					tripNumberOf(found.number) === tripNumberOf(fields.number) &&
 					Equal.equals(found.from.code, fields.from.code) &&
