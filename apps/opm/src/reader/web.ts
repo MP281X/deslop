@@ -116,6 +116,15 @@ function onPage(event: MouseEvent) {
 	return !(event.target instanceof Element && Predicate.isNotNull(event.target.closest('a, button, header')))
 }
 
+// The turn a mouse asks for by pressing a side of the pages: on, on the left third, and back, on the right. The middle asks for none, and neither does a finger, which swipes.
+function sideStep(pages: HTMLElement, event: MouseEvent) {
+	if (!(event instanceof PointerEvent) || event.pointerType !== 'mouse') return 0
+	const frame = pages.getBoundingClientRect()
+	const at = (event.clientX - frame.left) / frame.width
+	if (at < 1 / 3) return 1
+	return at > 2 / 3 ? -1 : 0
+}
+
 // A tap reveals Back for two seconds. A second tap dismisses it.
 function chrome(reader: Element) {
 	if (reader.hasAttribute('data-chrome')) {
@@ -140,7 +149,10 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 // Keep the pages clear until a tap, keyboard focus or a mouse hovering over the header.
 const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unknown) => {
 	if (!(node instanceof HTMLElement)) return Stream.empty
-	const taps = Stream.filter(Stream.fromEventListener<MouseEvent>(node, 'click'), onPage)
+	const taps = Stream.filter(
+		Stream.fromEventListener<MouseEvent>(node, 'click'),
+		event => onPage(event) && sideStep(node, event) === 0
+	)
 	const pointed = pipe(
 		Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
 		Stream.map(event => overChrome(node, event)),
@@ -229,8 +241,13 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? 1 : -1)
 		}
+		function press(event: MouseEvent) {
+			const step = sideStep(node, event)
+			if (step !== 0) turn(step)
+		}
 		if (options.place) reset()
 		parent.addEventListener('keydown', keydown)
+		node.addEventListener('click', press)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('wheel', reset, {passive: true})
 		const frame = requestAnimationFrame(() => {
@@ -242,6 +259,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 		return () => {
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
+			node.removeEventListener('click', press)
 			node.removeEventListener('pointercancel', reset)
 			node.removeEventListener('wheel', reset)
 		}
