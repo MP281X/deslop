@@ -29,13 +29,7 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
 	}
 	const iphone = yield* fs.exists(path.join(apps, app, 'src/iphone'))
-	return Option.some({
-		app,
-		iphone,
-		port: manifest.config.port,
-		title: manifest.config.title,
-		web: yield* fs.exists(path.join(apps, app, 'src/web'))
-	})
+	return Option.some({app, iphone, port: manifest.config.port, title: manifest.config.title})
 })
 
 // Every top-level apps/*/package.json, in name order.
@@ -67,9 +61,6 @@ export const appCatalog = Effect.fn('AppCatalog.appCatalog')(function* (root: st
 // Every app: each has a server.
 export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 
-// The apps with a web page: a \`src/web\` folder.
-export const WEB_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('web')), Array.map(Struct.get('app'))))}
-
 // The apps with an iPhone app, which signs in through Gateway: a \`src/iphone\` folder.
 export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('iphone')), Array.map(Struct.get('app'))))}
 
@@ -79,13 +70,6 @@ export const APP_TITLES = {${pipe(
 		Array.map(entry => `'${entry.app}': '${entry.title}'`),
 		Array.join(', ')
 	)}} as const satisfies Record<(typeof APP_NAMES)[number], string>
-
-// Each app's port: \`config.port\` in its manifest. On a host without a domain the apps share the host, one port each.
-export const APP_PORTS = {${pipe(
-		entries,
-		Array.map(entry => `'${entry.app}': ${entry.port}`),
-		Array.join(', ')
-	)}} as const satisfies Record<(typeof APP_NAMES)[number], number>
 `
 })
 

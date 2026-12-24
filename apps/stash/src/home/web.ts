@@ -97,8 +97,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				listKey: 'saves',
 				name: 'Stash',
 				notice: screen.notice,
-				retry: screen.retry,
-				searchless: true
+				retry: screen.retry
 			}),
 			// A save opened: its pictures over everything, and at the foot its post, its delete and, while it is stuck, why and another try.
 			...Option.toArray(

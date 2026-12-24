@@ -57,7 +57,7 @@ export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: Ha
 
 // What the chapters' pane says, as the web says it.
 export const NO_CHAPTERS = noneYetOf('chapters')
-// What the search field says it finds, in the web command bar.
+// What the search field says it finds.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {
 	return readingOf(chapterTitle(number))

@@ -112,8 +112,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					waiting: {leads: false, rows: 12, shape: 0.8}
 				},
 				name: 'Stash',
-				retry: still,
-				searchless: true
+				retry: still
 			}),
 			// An answer in T3 Code: its parts with nothing around them.
 			h.div.class('ui-mcp').children(WallCard(h, {app: 'gateway', count: 3, noun: 'apps', tiles: WALL})),

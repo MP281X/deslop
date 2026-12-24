@@ -569,8 +569,7 @@ export function WallPage(
 				},
 				name: options.name,
 				notice: Option.getOrUndefined(screen.notice),
-				retry: screen.retry,
-				searchless: true
+				retry: screen.retry
 			}),
 			...Option.toArray(
 				Option.map(screen.failure, cause => failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss})))

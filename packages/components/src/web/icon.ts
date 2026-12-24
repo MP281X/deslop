@@ -35,7 +35,6 @@ import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
-import keyboardSvg from '@phosphor-icons/core/regular/keyboard.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
@@ -98,7 +97,6 @@ const images = {
 	'info.circle': embedded(infoSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
-	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
 	link: embedded(linkSvg),
 	location: embedded(navigationArrowSvg),

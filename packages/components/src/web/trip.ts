@@ -416,7 +416,6 @@ export type RidePlaceOptions = {
 	readonly last: boolean
 	// Which ride of its day it is.
 	readonly leg: number
-	readonly terms: string
 }
 
 // Where it stands: its lane and the next one's, and whether its bend leads a lane back.
@@ -428,8 +427,7 @@ function placed(options: RidePlaceOptions) {
 			'aria-label': options.label,
 			'data-back-lane': next < lane ? '' : undefined,
 			'data-ride': options.id,
-			'data-row-link': '',
-			'data-terms': options.terms
+			'data-row-link': ''
 		},
 		style: {'--lane': `${lane}`, '--next': `${next}`}
 	}
@@ -449,21 +447,6 @@ export function OpenRide<M>(h: Html.H<M>, options: RidePlaceOptions) {
 export function ClosedRide<M>(h: Html.H<M>, options: RidePlaceOptions & {readonly href: string}) {
 	const place = placed(options)
 	return RowLink(h, Option.some(options.href)).key(options.id).class('ui-stretch').attrs(place.attrs).style(place.style)
-}
-
-// The rides on the other page, which only a search shows.
-export function HiddenRides<M>(h: Html.H<M>) {
-	return h.nav.attrs({'aria-label': 'Other trips', hidden: ''})
-}
-
-// One of them.
-export function HiddenRide<M>(
-	h: Html.H<M>,
-	options: {readonly href: string; readonly id: string; readonly label: string; readonly terms: string}
-) {
-	return RowLink(h, Option.some(options.href))
-		.key(options.id)
-		.attrs({'aria-label': options.label, 'data-row-link': '', 'data-terms': options.terms})
 }
 
 // What the open ride is boarded with: beside its line, and on a phone behind the button under the thumb.

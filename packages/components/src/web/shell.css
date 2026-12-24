@@ -155,8 +155,6 @@
 }
 
 .ui-bar-end {
-	/* Its track is named, so the command bar leaving the grid as it opens never pulls the account into the middle. */
-	grid-column: 2;
 	justify-content: flex-end;
 }
 
@@ -175,7 +173,7 @@
 }
 
 /* With no search after it, it stands at the end. */
-.ui-bar:not(:has(.ui-command)) .ui-bar-filters {
+.ui-bar:not(:has(.ui-search)) .ui-bar-filters {
 	margin-inline-start: auto;
 }
 
@@ -263,8 +261,8 @@
 	gap: 12px;
 }
 
-/* Search is its glass alone in the bar until a press, ⌘K or Ctrl+K opens it, or while it holds a query. */
-.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+/* Search is its glass alone in the bar until a press or /, or while it holds a query. */
+.ui-bar > .ui-bar-end > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
 	justify-content: center;
 	width: var(--control);
 	min-width: 0;
@@ -273,123 +271,21 @@
 	color: var(--fg);
 	cursor: pointer;
 
-	> :is(input, .ui-icon-button, .ui-kbd) {
+	> input {
 		position: absolute;
 		width: 1px;
 		opacity: 0;
 	}
 }
 @media (hover: hover) {
-	.ui-bar .ui-command > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	.ui-bar > .ui-bar-end > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
 		background: var(--press);
 	}
 }
 @media (hover: none) {
-	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	.ui-bar > .ui-bar-end > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
 		width: var(--touch);
 	}
-}
-
-/* A field holding a query keeps a readable width at the bar's end. */
-.ui-bar .ui-command > .ui-search:has(> input:not(:placeholder-shown)) {
-	width: min(280px, 40vw);
-}
-
-/* Focused, the field grows into the command bar over the page's middle, one 40 px row tall, its matches opening under it. */
-.ui-command {
-	display: flex;
-	min-width: 0;
-}
-
-.ui-command > .ui-search {
-	flex: 1;
-	min-width: 0;
-}
-
-:root[data-command-open] .ui-command {
-	pointer-events: auto;
-	position: fixed;
-	top: calc(env(safe-area-inset-top) + 4px);
-	left: 50%;
-	z-index: 30;
-	width: min(var(--command-open), 100dvw - 16px);
-	transform: translateX(-50%);
-}
-
-/* A bar that sticks or keeps still through a transition holds its own layers, so the open search rises over the page's scrim with it, and a press beside the search still closes it. */
-:root[data-command-open] .ui-shell > .ui-bar {
-	z-index: 30;
-	pointer-events: none;
-}
-
-:root[data-command-open] .ui-command > .ui-search {
-	height: 40px;
-	border-color: var(--line);
-	border-bottom-left-radius: 0;
-	border-bottom-right-radius: 0;
-	background: var(--raised);
-}
-
-:root {
-	--command-open: 720px;
-}
-
-.ui-command-panel {
-	position: fixed;
-	top: calc(env(safe-area-inset-top) + 44px);
-	left: 50%;
-	z-index: 30;
-	display: flex;
-	flex-direction: column;
-	box-sizing: border-box;
-	width: min(var(--command-open), 100dvw - 16px);
-	max-height: min(560px, 100dvh - 64px);
-	border: 1px solid var(--line);
-	border-top: 0;
-	background: var(--raised);
-	color: var(--fg);
-	font: 400 0.8125rem/1.25rem var(--font);
-	transform: translateX(-50%);
-}
-
-.ui-command-panel[hidden],
-.ui-command-scrim[hidden] {
-	display: none;
-}
-
-.ui-command-scrim {
-	position: fixed;
-	inset: 0;
-	z-index: 29;
-	background: var(--scrim);
-}
-
-.ui-command-panel > .ui-palette-list {
-	flex: 1;
-	min-height: 0;
-	overflow-y: auto;
-}
-
-.ui-command-foot {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px 16px;
-	padding: 8px 12px;
-	border-top: 1px solid var(--line);
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-command-heading {
-	padding: 8px 12px 4px;
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-command-keys {
-	display: flex;
-	gap: 4px;
-	margin-inline-start: auto;
 }
 
 /* The account's door and its menu, under the bar's end. Its place is fixed to the bar, never anchored and flipped. */
@@ -411,54 +307,12 @@
 	font: 400 0.75rem/1rem var(--font);
 }
 
-.ui-menu-item > .ui-kbd {
-	margin-inline-start: auto;
-}
-
-/* No keyboard, no shortcuts to list. */
-@media (hover: none) {
-	.ui-command-foot,
-	.ui-menu-item[data-shortcuts-open] {
-		display: none;
-	}
-	/* Signed in with nothing to press, the name needs no line under it. */
-	.ui-menu-account:not(:has(~ .ui-menu-item:not([data-shortcuts-open]))) {
-		margin-block-end: 0;
-		padding-block-end: 4px;
-		border-bottom: 0;
-	}
-}
-
-/* The keyboard map, from ? or the account menu. */
-.ui-shortcuts {
-	width: min(480px, 100dvw - 32px);
-	outline: none;
-}
-
-.ui-shortcuts dl {
-	display: grid;
-	grid-template-columns: max-content minmax(0, 1fr);
-	gap: 8px 16px;
-	margin: 0;
-	padding: 16px;
-}
-
-.ui-shortcuts dt {
-	display: flex;
-	gap: 4px;
-}
-
-.ui-shortcuts dd {
-	margin: 0;
-	color: var(--muted);
-}
-
 @media (width < 640px) {
-	.ui-bar .ui-command > .ui-search {
-		min-width: var(--control);
+	.ui-bar > .ui-bar-end > .ui-search {
 		height: var(--touch);
 	}
-	.ui-command > .ui-search > .ui-kbd {
+	/* There is no room for the filters beside an open search. */
+	.ui-bar:has(.ui-search:focus-within) .ui-bar-filters {
 		display: none;
 	}
 	/* Narrow, the reader's facts take their own line under its title, as the iPhone's subtitle does. */

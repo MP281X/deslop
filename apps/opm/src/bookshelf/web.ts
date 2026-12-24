@@ -8,7 +8,7 @@ import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {SearchInput} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell} from '@deslop/components/web/shell'
 
 import type {OpmScreen} from '#app.ts'
 
@@ -51,16 +51,13 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					// Covers stand where they will land, the one being read first and large.
 					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},
-				// Remember the scroll position for each filter.
-				listKey: screen.section,
+				// Remember the scroll position for each filter; what a search found starts at its top.
+				listKey: Option.isSome(screen.shelf.found) ? undefined : screen.section,
 				name: 'OPM',
 				// Said only while the chapters are not current: why, or since when.
 				notice: screen.notice,
 				retry: screen.retry,
-				search: screen
-					.searchInput(SearchInput(h, {label: SEARCH_CHAPTERS, placeholder: SEARCH_OR_JUMP}), 'input')
-					.attr('name', 'search')
-					.value(screen.query)
+				search: screen.searchInput(SearchInput(h, SEARCH_CHAPTERS), 'input').value(screen.query)
 			}).key('library'),
 			Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))

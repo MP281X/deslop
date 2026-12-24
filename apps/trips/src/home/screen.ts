@@ -11,7 +11,7 @@ import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {ChangeState, Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
-import {PLACE_WORDS, cityOf, daysBetween, labelled, samePlace} from '#rides/shared.ts'
+import {PLACE_WORDS, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
 const WARNING: Tone = 'warning'
@@ -237,8 +237,6 @@ function lineRide(
 			}),
 			Option.map(labelled('Boards', boards), text => ({text, tone: Option.none<Tone>()}) satisfies Said)
 		]),
-		// What a search also finds it by.
-		terms: Array.join([cityOf(ride.from), cityOf(ride.to), ...Option.toArray(ride.reservation.confirmation)], ' '),
 		to: {name: leg.to, time: leg.arrives, was: card.arrivesWas}
 	}
 }

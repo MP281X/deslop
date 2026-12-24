@@ -15,6 +15,5 @@ Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@
 - **One part's state.** `paneRead` (`@deslop/runtime/client/pane`) reads what a part of a page stands at from the reads it needs, and `paneNotice` why it may be out of date. `Shell`, `partView` (`native/states`) and the wall draw both with their reason and Retry, so no app words a failure or a wait.
 - **Answer first.** `web/answer` leads an item or an MCP view with the one thing to know, then a line per part (`AnswerRows`); an MCP view draws nothing around them.
 - **Charts.** `Plot` draws a line on its scale, once and still, as a card in T3 needs.
-- **Links between apps.** `appHref` (`web/links`) is another app's address, on its subdomain or its port.
 
 Preview the primitives in light and dark with `vp run --filter @deslop/components gallery`, or in a consuming app.

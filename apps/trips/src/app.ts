@@ -219,11 +219,6 @@ const Screen = definition.make({
 				Option.map(Struct.get('id'))
 			),
 			openingDocument: model.openingDocument,
-			// The lines of the other page, which a search finds too.
-			others: Option.match(board, {
-				onNone: Array.empty<TripLine>,
-				onSome: found => tripLines(found, now, {past: !past})
-			}),
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
 				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),

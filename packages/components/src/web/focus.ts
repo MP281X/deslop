@@ -10,11 +10,8 @@ import {DESTRUCTIVE} from './menu.ts'
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 
-// A menu's items as drawn: one the screen hides, such as the shortcuts with no pointer to hover, takes no focus.
 function stopsOf(menu: HTMLElement) {
-	return Array.filter(Array.fromIterable(menu.querySelectorAll<HTMLElement>(MENU_STOPS)), item =>
-		item.checkVisibility()
-	)
+	return Array.fromIterable(menu.querySelectorAll<HTMLElement>(MENU_STOPS))
 }
 
 function menuReturn(menu: HTMLElement) {

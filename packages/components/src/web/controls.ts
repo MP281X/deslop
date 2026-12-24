@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -8,7 +8,6 @@ import {Button as KitButton} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {keyLabel} from './platform.ts'
 
 import type {SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 
@@ -61,32 +60,26 @@ export function IconButton<M>(
 		.children(Icon(h, options.symbol))
 }
 
-// A key that does something, such as / for search, written as this platform writes it.
-export function Kbd<M>(h: Html.H<M>, key: string) {
-	return h.kbd.class('ui-kbd').attr('aria-hidden', 'true').children(keyLabel(key))
-}
-
-// The search over a list: the field the screen wires, under its glass, with the key that focuses it and, once it holds a query, the ✕ that clears it, which a finger reaches too.
-export function Search<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly shortcut?: string} = {}) {
+// The search over a list: the field the screen wires, under its glass, with the ✕ that clears it once it holds a query, which a finger reaches too.
+export function Search<M>(h: Html.H<M>, input: View.Input<M>) {
 	return h.label
 		.class('ui-search')
 		.attr('role', 'search')
 		.children(
 			Icon(h, 'magnifyingglass', 14),
 			input,
-			IconButton(h, {label: 'Clear search', symbol: 'xmark'}).attrs({'data-search-clear': '', tabindex: '-1'}),
-			Predicate.isNotUndefined(options.shortcut) && Kbd(h, options.shortcut)
+			IconButton(h, {label: 'Clear search', symbol: 'xmark'}).attrs({'data-search-clear': '', tabindex: '-1'})
 		)
 }
 
-// The search field a screen wires inside `Search`, named by `label`, which is its placeholder unless it has one.
-export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; readonly placeholder?: string}) {
+// The search field a screen wires inside `Search`, named by `label`, which is its placeholder.
+export function SearchInput<M>(h: Html.H<M>, label: string) {
 	return h.input.attrs({
-		'aria-label': options.label,
+		'aria-label': label,
 		autocapitalize: 'none',
 		autocomplete: 'off',
 		enterkeyhint: 'search',
-		placeholder: options.placeholder ?? options.label,
+		placeholder: label,
 		spellcheck: 'false',
 		type: 'search'
 	})
