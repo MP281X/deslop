@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
 import {SpanLocator} from '#telemetry/contract.ts'
 import type {TraceSpan, TraceTree} from '#telemetry/contract.ts'
@@ -31,7 +31,7 @@ function coveredBy(spans: readonly TraceSpan[]) {
 	)
 }
 
-// What the run a trace is read for came to: when it started, how long it took and how it ended. A trace can be read with others joined to it by links, so only its own spans count, as they do for the row.
+// What the run a trace is read for came to: how long it took and how it ended, which logs alone do not say. A trace can be read with others joined to it by links, so only its own spans count, as they do for the row.
 export function outcomeOf(trace: TraceTree) {
 	const own = Array.filter(trace.spans, span => span.traceId === trace.id)
 	function ownAt(locator: Option.Option<SpanLocator>) {
@@ -49,18 +49,24 @@ export function outcomeOf(trace: TraceTree) {
 			Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, end)),
 			from
 		),
-		ended: Option.match(ownAt(trace.failure), {
-			onNone: () => (Option.exists(root, span => span.status === 'denied') ? ('denied' as const) : ('passed' as const)),
-			onSome: Function.constant('failed' as const)
+		ended: Option.map(root, span => {
+			if (Option.isSome(ownAt(trace.failure))) return 'failed' as const
+			return span.status === 'denied' ? ('denied' as const) : ('passed' as const)
 		}),
-		root,
-		start: DateTime.addDuration(trace.start, from)
+		root
 	}
 }
 
-// Where a run broke: each failure at its origin, and the one the run itself is blamed on.
+// Where a run broke: each failure and each refusal at its origin, and the one the run itself is blamed on.
 export function brokenSetOf(tree: TraceTree) {
-	const origins = brokenSpans(tree.spans)
+	const denied = Array.filter(tree.spans, span => span.status === 'denied')
+	const passedOn = HashSet.fromIterable(
+		Array.flatMap(denied, span => Option.toArray(Option.map(span.parent, SpanLocator.key)))
+	)
+	const origins = HashSet.union(
+		brokenSpans(tree.spans),
+		HashSet.difference(HashSet.fromIterable(Array.map(denied, SpanLocator.key)), passedOn)
+	)
 	return Option.match(tree.failure, {
 		onNone: () => origins,
 		onSome: locator => HashSet.add(origins, SpanLocator.key(locator))
@@ -70,9 +76,9 @@ export function brokenSetOf(tree: TraceTree) {
 // The steps that explain a run, equal ones as one row, in the order they started: where it broke, then where the time went. What started the run, and what else that started, are runs of their own.
 export function groupedSteps(tree: TraceTree) {
 	const outcome = outcomeOf(tree)
-	const broken = brokenSetOf(tree)
+	const origins = brokenSetOf(tree)
 	function isBroken(span: TraceSpan) {
-		return HashSet.has(broken, SpanLocator.key(span))
+		return HashSet.has(origins, SpanLocator.key(span))
 	}
 	// The walk puts a parent before its children.
 	const reached = Array.reduce(tree.spans, HashSet.empty<string>(), (found, span) =>
@@ -137,16 +143,15 @@ export function groupedSteps(tree: TraceTree) {
 		const calls = Array.map(chains, Array.headNonEmpty)
 		const members = Array.flatten(chains)
 		const slowest = Array.max(chains, Order.mapInput(lengthOrder, Array.headNonEmpty<TraceSpan>))
-		const failed = pipe(
+		const broken = pipe(
 			members,
 			Array.findFirst(span => Option.exists(tree.failure, locator => SpanLocator.same(span, locator))),
 			Option.orElse(() => Array.findFirst(members, isBroken))
 		)
 		const ms = coveredBy(calls)
 		return {
+			broken,
 			calls: calls.length,
-			denied: Array.some(members, span => span.status === 'denied'),
-			failed,
 			first: Array.min(calls, offsetOrder),
 			ms,
 			name: pipe(
@@ -156,7 +161,7 @@ export function groupedSteps(tree: TraceTree) {
 			),
 			slowestMs: slowest[0].durationMs,
 			// The one to open: where it broke, else the slowest call's last step.
-			span: Option.getOrElse(failed, () => Array.lastNonEmpty(slowest)),
+			span: Option.getOrElse(broken, () => Array.lastNonEmpty(slowest)),
 			spans: members.length,
 			together:
 				Duration.toMillis(ms) < Number.sumAll(Array.map(calls, span => Duration.toMillis(span.durationMs))) * FILLED,
@@ -173,8 +178,7 @@ export function groupedSteps(tree: TraceTree) {
 					chain,
 					Array.flatMap(span => [
 						span.name,
-						`${span.status === 'denied'}`,
-						isBroken(span) ? Option.getOrElse(failureMessage(span), Function.constant('failed')) : ''
+						isBroken(span) ? Option.getOrElse(failureMessage(span), Function.constant(span.status)) : ''
 					]),
 					Array.prependAll([chain[0].service, chain[0].runtime, `${chain[0].streamed}`]),
 					Array.join('\n')
@@ -194,7 +198,8 @@ export function groupedSteps(tree: TraceTree) {
 	const steps = stepsUnder(children[''] ?? [], Option.none())
 	const failures = pipe(
 		steps,
-		Array.filter(step => Option.isSome(step.failed)),
+		Array.filter(step => Option.isSome(step.broken)),
+		Array.sortWith(step => step.span.status === 'denied', Order.Boolean),
 		Array.sortWith(
 			step => Option.exists(tree.failure, locator => SpanLocator.same(step.span, locator)),
 			Order.flip(Order.Boolean)
@@ -202,7 +207,7 @@ export function groupedSteps(tree: TraceTree) {
 	)
 	const passed = pipe(
 		steps,
-		Array.filter(step => Option.isNone(step.failed)),
+		Array.filter(step => Option.isNone(step.broken)),
 		Array.sortWith(Struct.get('ms'), Order.flip(Duration.Order)),
 		Array.sortWith(step => step.first.streamed, Order.Boolean)
 	)

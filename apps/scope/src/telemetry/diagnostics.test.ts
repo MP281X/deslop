@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Layer, Number, Option, Schema, String} from 'effect'
+import {Array, Effect, Layer, Number, Option, Schema, String} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -81,7 +81,6 @@ it.layer(layer)(test =>
 			const trace = (yield* telemetry.readTimeline(ID, Option.some(pick.spanId))).tree
 			assert.strictEqual(trace.spans.length, TIMELINE_SPANS)
 			assert.strictEqual(trace.omitted, rows.length - TIMELINE_SPANS)
-			assert.strictEqual(Duration.toMillis(trace.durationMs), 100)
 			// The trace's own failure comes first; the one joined to it still shows.
 			assert.deepStrictEqual(trace.failure, Option.some(SpanLocator.make({spanId: SPAN, traceId: ID})))
 			assert.isTrue(Array.some(trace.spans, span => SpanLocator.same(span, failure)))

@@ -225,7 +225,6 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 }) {}
 
 export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
-	durationMs: DurationFromFiniteMillis,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
@@ -329,7 +328,7 @@ export class OperationKey extends Schema.Class<OperationKey, {readonly brand: un
 	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
 
-	// The id a list row and its selection carry.
+	// The operation as one text, to key records.
 	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		`operation:${key.app}:${key.runtime}:${key.name}` as const
 }
@@ -354,5 +353,5 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
-// The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
+// The lowest OTLP severity that reads as each level, shared by the answers and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>

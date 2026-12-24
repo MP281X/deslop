@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -69,7 +69,7 @@ export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique
 export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
 	app: Schema.OptionFromOptionalKey(AppName),
 	at: Schema.DateTimeUtcFromString,
-	ended: Schema.Literals(['passed', 'failed', 'denied']),
+	ended: Schema.OptionFromOptionalKey(Schema.Literals(['passed', 'failed', 'denied'])),
 	id: TraceId,
 	ms: DurationFromFiniteMillis,
 	omitted: Schema.OptionFromOptionalKey(Schema.Int),
@@ -81,7 +81,7 @@ export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: un
 }) {}
 
 const showTrace = Tool.make('show_trace', {
-	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. Failed steps come with their error, the first with its logs; a denied one only lacked a sign-in. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
+	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. at is when it started, which offsetMs counts from; ended says failed when any step broke, even one the route handled. Failed steps come with their error, the first with its logs, and so do denied ones, which were refused a sign-in or a permission. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
 	failure: TelemetryError,
 	parameters: TraceInput,
 	success: TraceVerdict
@@ -102,7 +102,7 @@ export function verdictOf(
 	const traceSide = Option.flatMap(plan.outcome.root, span => sideOf(span.service, span.runtime))
 	return TraceVerdict.make({
 		app: traceApp,
-		at: plan.outcome.start,
+		at: DateTime.addDuration(tree.start, plan.from),
 		ended: plan.outcome.ended,
 		id: tree.id,
 		ms: tenth(plan.outcome.duration),
@@ -113,14 +113,18 @@ export function verdictOf(
 		startedBy: Option.map(plan.startedBy, span => ({name: diagnosticText(span.name), traceId: span.traceId})),
 		timeline: Array.map(plan.rows, step => {
 			const calls = Option.liftPredicate(step.calls, count => count > 1)
-			const failure = Option.map(step.failed, span => {
+			const failure = Option.map(step.broken, span => {
 				const diagnostic = diagnostics[SpanLocator.key(span)]
 				return spanFailureText(span, Option.fromUndefinedOr(diagnostic?.attributes), diagnostic?.message)
 			})
 			return TimelineStep.make({
 				app: Option.liftPredicate(appName(step.span.service), value => !Option.contains(traceApp, value)),
 				calls,
-				denied: step.denied ? Option.some(true as const) : Option.none(),
+				denied: pipe(
+					step.broken,
+					Option.filter(span => span.status === 'denied'),
+					Option.as(true as const)
+				),
 				detail: Option.flatMap(failure, Struct.get('detail')),
 				error: pipe(failure, Option.flatMap(Struct.get('error')), Option.map(diagnosticText)),
 				logs: pipe(
@@ -164,7 +168,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			// Only the failures shown need their full messages beyond the live timeline's frame limit.
 			const [attributeRows, attributeErrors] = yield* pipe(
 				groupedSteps(read.tree).rows,
-				Array.map(Struct.get('failed')),
+				Array.map(Struct.get('broken')),
 				Array.getSomes,
 				Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
 			)
