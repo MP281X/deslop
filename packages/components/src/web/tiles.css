@@ -114,8 +114,6 @@
 	> img {
 		width: 48px;
 		height: 48px;
-		/* Large text takes its room before the graph's. */
-		min-height: 0;
 		object-fit: cover;
 	}
 	> strong {

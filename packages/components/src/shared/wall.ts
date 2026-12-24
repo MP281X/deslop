@@ -242,7 +242,7 @@ export type WallScreenOptions = {
 export type Stand = {readonly health: Health; readonly opened: boolean; readonly wide: boolean}
 
 // Where the tiles lie: how many columns, the piece the first tile takes, and how many columns the last one runs over so no corner stays empty.
-type Plan = {
+export type Plan = {
 	readonly columns: number
 	readonly last: number
 	readonly lead: {readonly across: number; readonly down: number}

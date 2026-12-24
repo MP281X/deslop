@@ -151,7 +151,7 @@ function appBar<M>(
 			h.div
 				.class('ui-bar-start')
 				.children(
-					h.span.class('ui-home').children(mark, h.span.children(options.name)),
+					h.h1.class('ui-home').children(mark, h.span.children(options.name)),
 					Predicate.isNotUndefined(options.filters) && h.div.class('ui-bar-filters').children(options.filters)
 				),
 			h.div.class('ui-bar-end').children(

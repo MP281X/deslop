@@ -313,12 +313,12 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 				cause: pipe(
 					day.now.machine.cpu,
 					Option.filter(value => value >= BUSY),
-					Option.map(Function.constant('The processor has no room left'))
+					Option.map(Function.constant('The CPU has no room left'))
 				),
 				label: 'CPU',
 				now: Option.map(day.now.machine.cpu, value => value / 100),
 				share: (reading: ReturnType<typeof readingOf>) => Option.map(reading.means.machine.cpu, value => value / 100),
-				words: 'processor'
+				words: 'CPU'
 			},
 			{
 				cause: reads.pressure.memory,
