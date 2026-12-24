@@ -56,7 +56,13 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			options: {readonly authored: boolean}
 		) {
 			if (String.endsWith(file, '.vtt')) {
-				return captionTranscript({authored: options.authored, vtt: yield* readCaption(path.join(work, file))})
+				const vtt = yield* readCaption(path.join(work, file))
+				const transcript = captionTranscript({authored: options.authored, vtt})
+				// A site that blocks can answer a page of its own in the file's place.
+				if (String.isEmpty(String.trim(transcript)) && !String.startsWith(vtt, 'WEBVTT')) {
+					return yield* MediaError.make({message: 'yt-dlp downloaded no captions', reason: Option.none()})
+				}
+				return transcript
 			}
 			if (!String.endsWith(file, '.json')) return ''
 
@@ -98,11 +104,15 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 					reason: Option.none()
 				})
 			}
-			for (const file of yield* fs.readDirectory(work)) {
+			const files = yield* fs.readDirectory(work)
+			if (Array.isReadonlyArrayEmpty(files)) {
+				return yield* MediaError.make({message: 'yt-dlp downloaded no captions', reason: Option.none()})
+			}
+			for (const file of files) {
 				const text = yield* trackTranscript(work, file, {authored: track.authored})
 				if (String.isNonEmpty(String.trim(text))) return {kind: 'ready' as const, transcript: text}
 			}
-			return {kind: 'unavailable' as const}
+			return {kind: 'wordless' as const}
 		})
 
 		const downloadAudio = Effect.fnUntraced(function* (
@@ -178,22 +188,20 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return {missed: yield* Ref.get(missed), text: Option.none<string>()}
 		})
 
-		const transcribe = Effect.fnUntraced(function* (
+		// What its audio says, or nothing when it is too long to listen to.
+		const hear = Effect.fnUntraced(function* (
 			budget: MediaBudget,
 			userId: UserId,
 			link: string,
 			media: MediaMetadata,
 			video: Option.Option<string>
 		) {
-			const work = yield* tools.workspace(budget, 'deslop-media-')
-			const captions = yield* readCaptions(budget, link, media)
-			if (Option.isSome(captions.text)) return captions.text
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
 				return NO_SPEECH
 			}
 
-			const audio = yield* downloadAudio(budget, link, video, work)
+			const audio = yield* downloadAudio(budget, link, video, yield* tools.workspace(budget, 'deslop-media-'))
 			const seconds = yield* Option.match(media.duration, {
 				onNone: () => tools.lengthOf(budget, audio),
 				onSome: Effect.succeedSome
@@ -202,8 +210,18 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
-			const heard = yield* listen(budget, userId, {file: audio, seconds})
-			// A listed caption track proves someone speaks, so silence after a failed or blocked download is not confirmed.
+			return yield* listen(budget, userId, {file: audio, seconds})
+		})
+
+		const transcribe = Effect.fnUntraced(function* <E, R>(
+			budget: MediaBudget,
+			found: {readonly media: MediaMetadata; readonly url: string},
+			hearing: Effect.Effect<Option.Option<string>, E, R>
+		) {
+			const captions = yield* readCaptions(budget, found.url, found.media)
+			if (Option.isSome(captions.text)) return captions.text
+			const heard = yield* hearing
+			// A listed caption track proves someone speaks, so hearing nothing after one could not be had, also because the audio is too long, is not silence.
 			if (captions.missed && Option.isNone(heard)) {
 				return yield* MediaError.make({
 					message: 'Captions exist but could not be downloaded, and no speech was heard.',
@@ -219,7 +237,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 					const found = yield* tools.inspect(budget, link, video)
 					return {
 						info: mediaMarkdown(found.media, link),
-						transcript: yield* transcribe(budget, userId, found.url, found.media, video)
+						transcript: yield* transcribe(budget, found, hear(budget, userId, found.url, found.media, video))
 					}
 				},
 				Effect.scoped,

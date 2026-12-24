@@ -5,7 +5,6 @@ import {
 	Effect,
 	Fiber,
 	FileSystem,
-	Function,
 	Layer,
 	Option,
 	Path,
@@ -105,6 +104,22 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
 			const bytes = yield* asNotesError(fs.readFile(partial))
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
+			// Shown from the start, also while the read waits or fails.
+			const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
+			const photo = path.join(images, input.id)
+			// An upload that ends without its note leaves no photo; a resend of it that got through keeps its own.
+			yield* Effect.addFinalizer(() =>
+				Effect.ignore(
+					publication(
+						input.id,
+						Effect.flatMap(
+							writes.findNote(input.id),
+							Option.match({onNone: () => fs.remove(photo, {force: true}), onSome: () => Effect.void})
+						)
+					),
+					{log: 'Warn', message: 'A photo that may be unused stays until the next start'}
+				)
+			)
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -117,8 +132,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
 					}
-					const stored = path.join(images, input.id)
-					yield* asNotesError(fs.rename(partial, stored))
 					const note = newNote(
 						userId,
 						{id: input.id, text: ''},
@@ -127,21 +140,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						Option.none(),
 						identity
 					)
-					// Shown from the start, also while the read waits or fails.
-					const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
-					yield* pipe(
-						writes.insertNote(note),
-						Effect.andThen(writes.pictures.replace(note, shown)),
-						asNotesError,
-						Effect.onError(
-							Function.constant(
-								Effect.ignore(fs.remove(stored, {force: true}), {
-									log: 'Warn',
-									message: 'An unaccepted upload stays on disk'
-								})
-							)
-						)
-					)
+					yield* writes.insertNote(note)
+					yield* writes.pictures.replace(note, shown)
+					// Seen through once begun, so it never lands after its upload was called off.
+					yield* Effect.uninterruptible(fs.rename(partial, photo))
 					return {id: input.id, inserted: true}
 				}),
 				sql.withTransaction,
@@ -234,17 +236,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				)
 			),
 			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
-			read: Effect.fn('Notes.read')(function* (
-				id: NoteId,
-				input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
-			) {
-				const staged = yield* asNotesError(files.stage(input.pictures))
-				yield* Effect.forEach(
-					Option.toArray(yield* publication(id, writes.read(id, {...input, pictures: staged}))),
-					files.discard,
-					{concurrency: 1, discard: true}
-				)
-			}, withReactivity),
+			read: Effect.fn('Notes.read')(
+				function* (
+					id: NoteId,
+					input: Omit<Parameters<typeof writes.read>[1], 'pictures'> & {readonly pictures: readonly Image[]}
+				) {
+					const staged = yield* asNotesError(files.stage(input.pictures))
+					yield* Effect.forEach(
+						Option.toArray(yield* publication(id, writes.read(id, {...input, pictures: staged}))),
+						files.discard,
+						{concurrency: 1, discard: true}
+					)
+				},
+				Effect.scoped,
+				withReactivity
+			),
 			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back; one already gone fails.
 			remove: Effect.fn('Notes.remove')(
 				function* (id: NoteId) {

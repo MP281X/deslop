@@ -2,9 +2,25 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Exit,
+	Fiber,
+	Effect,
+	FileSystem,
+	HashSet,
+	Layer,
+	Option,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
+import {SqlClient} from 'effect/sql'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -222,6 +238,70 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual([pending.status, pending.document], ['organizing', Option.none()])
 			assert.deepStrictEqual(yield* found('added'), [FIRST])
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
+		})
+	)
+)
+
+// Files whose rename ends, once done, whoever asked for it.
+const layerStopping = Layer.effect(
+	FileSystem.FileSystem,
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem
+		const stop = Effect.withFiber(fiber => {
+			fiber.interruptUnsafe()
+			return Effect.void
+		})
+		return {
+			...fs,
+			rename: Effect.fnUntraced(function* (from: string, to: string) {
+				yield* fs.rename(from, to)
+				yield* stop
+			})
+		}
+	})
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'leaves no picture on disk for an upload or a read that could not be saved',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const fs = yield* FileSystem.FileSystem
+			const sql = yield* SqlClient.SqlClient
+			const kept = Effect.map(
+				Effect.all([fs.readDirectory(notes.directories.images), fs.readDirectory(notes.directories.pictures)], {
+					concurrency: 1
+				}),
+				Array.map(Array.length)
+			)
+			function upload(to: Notes['Service']) {
+				return to.captureFile(USER, {body: Stream.make(new Uint8Array([1])), id: FIRST, type: 'image/jpeg'})
+			}
+			const refuse = sql`CREATE TRIGGER refuse BEFORE INSERT ON note_pictures BEGIN SELECT RAISE(ABORT, 'full'); END`
+			yield* refuse
+			yield* Effect.flip(upload(notes))
+			assert.deepStrictEqual(yield* kept, [0, 0])
+			yield* sql`DROP TRIGGER refuse`
+			// Called off once its photo is in place, before its note is saved.
+			const stopped = yield* pipe(
+				Notes.layer(notes.directories.root),
+				Layer.fresh,
+				Layer.provide(layerStopping),
+				Layer.build,
+				Effect.flatMap(context => pipe(Context.get(context, Notes), upload, Effect.forkChild)),
+				Effect.flatMap(Fiber.await)
+			)
+			assert.isTrue(Exit.isFailure(stopped))
+			assert.deepStrictEqual(yield* kept, [0, 0])
+			assert.isTrue((yield* upload(notes)).inserted)
+			assert.deepStrictEqual(yield* kept, [1, 1])
+			yield* refuse
+			yield* Effect.flip(readWith(notes, [new Uint8Array([2])], 'interface'))
+			assert.deepStrictEqual(yield* kept, [1, 1])
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([1]))
+			yield* sql`DROP TRIGGER refuse`
+			yield* readWith(notes, [new Uint8Array([3])], 'interface')
+			assert.deepStrictEqual(yield* kept, [1, 1])
 		})
 	)
 )

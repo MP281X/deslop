@@ -21,7 +21,7 @@ import {Dns} from 'effect/net'
 import {pageText} from './article.ts'
 import {FxConversation, FxStatus, OEmbed, Reader, TikTokPage} from './contract.ts'
 import type {FxAnyPost} from './contract.ts'
-import {imageBytes, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
+import {bytesWithin, Exit, timeLimit, page, api, attempt, follow, decode} from './http.ts'
 import {iconFormat, iconLinks} from './icons.ts'
 import type {IconFormat} from './icons.ts'
 import {readPublicArticle} from './reader.ts'
@@ -218,7 +218,7 @@ const xThread = Effect.fnUntraced(function* (url: URL) {
 })
 
 const fetchIcon = Effect.fnUntraced(function* (url: URL) {
-	const bytes = (yield* follow(url, response => imageBytes(response, ICON_BYTES), 0)).body
+	const bytes = (yield* follow(url, bytesWithin(ICON_BYTES), 0)).body
 	const format = yield* pipe(
 		iconFormat(bytes),
 		Effect.fromOption,
@@ -294,7 +294,7 @@ export class Sources extends Context.Service<
 				),
 				image: Effect.fn('Sources.image')(
 					function* (link, remaining) {
-						const image = yield* follow(yield* webUrl(link), response => imageBytes(response, remaining), 0)
+						const image = yield* follow(yield* webUrl(link), bytesWithin(remaining), 0)
 						const type = yield* pipe(
 							image.type,
 							String.split(';'),

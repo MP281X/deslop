@@ -1,34 +1,37 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Ref} from 'effect'
+import {Array, Context, Deferred, Effect, Layer, Option} from 'effect'
 
 import {pictureReader} from './pictures.ts'
 
-import {Image} from '#notes/contract.ts'
+import {Image, NotesError} from '#notes/contract.ts'
 import {PictureSource} from '#sources/document.ts'
 import {Sources} from '#sources/server.ts'
 
 it.effect(
-	'shares the byte allowance in document order and keeps words for omitted pictures',
+	'keeps the first pictures that fit in document order, whichever arrives first, and the words of the others',
 	Effect.fnUntraced(function* () {
-		const bytes = new Uint8Array(20 * 1024 * 1024)
-		const budgets = yield* Ref.make(Array.empty<number>())
+		const slow = yield* Deferred.make<void>()
 		const context = yield* Layer.build(
 			Layer.mock(Sources, {
-				image: Effect.fnUntraced(function* (_url, remaining) {
-					yield* Ref.update(budgets, Array.append(remaining))
-					return Image.make({bytes, type: 'image/png'})
+				image: Effect.fnUntraced(function* (url) {
+					// The first waits for the last, so it only answers when they load together.
+					if (url === 'first') yield* Deferred.await(slow)
+					if (url === 'last') yield* Deferred.succeed(slow, undefined)
+					if (url === 'gone') return yield* NotesError.make({message: 'Gone.', reason: Option.none()})
+					return Image.make({bytes: new Uint8Array((url === 'large' ? 12 : 9) * 1024 * 1024), type: 'image/png'})
 				})
 			})
 		)
-		const read = yield* pictureReader(Context.get(context, Sources))
-		const remote = PictureSource.cases.Web.make({url: 'https://example.com/image'})
-		const found = yield* read({
-			markdown: '![First](picture:0) ![Next](picture:1) ![Last](picture:2)',
-			sources: [PictureSource.cases.Made.make({bytes, type: 'image/jpeg'}), remote, remote]
+		const found = yield* (yield* pictureReader(Context.get(context, Sources)))({
+			markdown:
+				'![Made](picture:0) ![First](picture:1) ![Gone](picture:2) ![Large](picture:3) ![Next](picture:4) ![Last](picture:5)',
+			sources: [
+				PictureSource.cases.Made.make({bytes: new Uint8Array(20 * 1024 * 1024), type: 'image/jpeg'}),
+				...Array.map(['first', 'gone', 'large', 'next', 'last'], url => PictureSource.cases.Web.make({url}))
+			]
 		})
-		assert.strictEqual(found.markdown, '![First](picture:0) ![Next](picture:1) Last')
-		assert.strictEqual(found.pictures.length, 2)
-		assert.deepStrictEqual(yield* Ref.get(budgets), [bytes.byteLength])
+		assert.strictEqual(found.markdown, '![Made](picture:0) ![First](picture:1) Gone Large ![Next](picture:2) Last')
+		assert.strictEqual(found.pictures.length, 3)
 	})
 )
