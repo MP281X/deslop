@@ -30,7 +30,7 @@ Then `html_preview` it at width 630, the user's open phone, look, and `html_rend
 
 ## Reading an answer
 
-`12 after` and `13 A` are picks. For `14 drawing 366:…`, preview the same page with the ink on it:
+`12 after` and `13 A` are picks. For `14 drawing 366:…`, preview the same page with the ink on it, 16 wider than the drawing (here 382):
 
 ```bash
 cat <scratch>/reply.html - > <scratch>/ink.html <<< '<ink>14 drawing 366:HiFNKmVz</ink>'

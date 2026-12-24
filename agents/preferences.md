@@ -26,7 +26,7 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Threads
 
-- **Planning:** plans and prototypes only. On `proceed`, start a new thread in its own worktree for each part that can ship alone. Give it what we settled, what I turned down, the approved pictures and the proof it needs.
+- **Planning:** plans and prototypes only. On `proceed`, start a new thread in its own worktree for each part that can ship alone. Give it my `proceed`, what we settled, what I turned down, the approved pictures and the proof it needs.
 - **Building:** up to a green draft PR. Questions and results go to the planning thread.
 - **Side chat:** talk only, until `handoff`.
 - Stay in your checkout and leave it clean. Settle threads only when I ask.
