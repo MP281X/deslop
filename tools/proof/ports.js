@@ -1,4 +1,4 @@
-// The ports every proof server listens on. A server started outside 20000–29999, on 20219 (the installed Deploy's Caddy), on an installed app's data or on a copy of its live addresses refuses to start (packages/runtime/src/server/scratch.ts).
+// The ports every proof server listens on. A server started outside 20000–29999, on 20219 (the installed Deploy's Caddy) or on an installed app's data refuses to start (packages/runtime/src/server/scratch.ts).
 import {createServer} from 'node:net'
 
 // A free port, tried rather than read, so a busy machine's other servers never collide with a run.

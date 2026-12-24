@@ -250,7 +250,7 @@ export function layerIcon(icon: string) {
 	return layerHttp([route.public('GET', '/icon', response), route.public('GET', '/favicon.ico', response)])
 }
 
-// Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed. Every answer about a file, a 304 included, says it varies and carries a weak tag, because one file has several encodings. And no other site may frame one, since a device on the tailnet needs no cookie and could be made to press what it shows.
+// Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed. Every answer about a file, a 304 included, says it varies and carries a weak tag, because one file has several encodings. And no other site may frame one, since a device on the tailnet needs no cookie and could be made to press what it shows; the app itself may, as Safari holds a ticket's PDF to its page's own rule.
 const compressedFiles = HttpRouter.middleware(
 	Effect.map(
 		HttpPlatform.HttpPlatform,
@@ -262,7 +262,7 @@ const compressedFiles = HttpRouter.middleware(
 						Headers.get('etag'),
 						Option.match({onNone: () => ({}), onSome: tag => ({etag: String.startsWith(tag, 'W/') ? tag : `W/${tag}`})})
 					),
-					'content-security-policy': "frame-ancestors 'none'",
+					'content-security-policy': "frame-ancestors 'self'",
 					vary: 'Accept-Encoding'
 				})
 			).pipe(HttpMiddleware.compression(), Effect.provideService(HttpPlatform.HttpPlatform, platform))

@@ -48,7 +48,7 @@ export const startAnswers = Effect.gen(function* () {
 				}),
 				Retry: retry =>
 					PushError.make({cause: Option.some(retry), message: 'Apple did not accept the Live Activity start.'}),
-				// The ride's words are too long, which no token can fix; each try costs a channel, so the next one waits too.
+				// The ride's words are too long, which no token can fix; each try costs a channel, so the next one waits too, unless the phone registers again.
 				TooLarge: Effect.fnUntraced(function* (tooLarge) {
 					yield* Cache.set(refusals, target.bundle, {dead: false, token: target.device.token})
 					return yield* PushError.make({

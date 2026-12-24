@@ -37,7 +37,7 @@ export const dataDirectory = Effect.gen(function* () {
 	return directory
 })
 
-// WAL commits need no sync of their own to survive a crash of the app. The file keeps its freed pages and fills them again, so what is deleted, such as a key or a ticket, is wiped at once: `FAST` leaves most of it readable. The planner's statistics stay current every hour.
+// WAL commits need no sync of their own to survive a crash of the app. The file keeps its freed pages and fills them again, so what is deleted, such as a key or a ticket, is overwritten there at the next checkpoint, but not in a search index: `FAST` leaves most of it readable. The planner's statistics stay current every hour.
 const tuned = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
