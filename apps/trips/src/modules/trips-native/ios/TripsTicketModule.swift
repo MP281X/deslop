@@ -61,7 +61,10 @@ struct TicketPages: UIViewRepresentable {
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
         // A photo is a page of its own size, so it zooms and folds as a PDF does.
-        if url.pathExtension == "jpg", let page = UIImage(contentsOfFile: url.path).flatMap(PDFPage.init(image:)) {
+        if url.pathExtension == "jpg", let photo = UIImage(contentsOfFile: url.path), let pixels = photo.cgImage,
+           let page = PDFPage(image: UIImage(cgImage: pixels)) {
+            // A page takes the pixels as stored, and a camera stores them on their side.
+            page.rotation = [.right: 90, .down: 180, .left: 270][photo.imageOrientation] ?? 0
             view.document = PDFDocument()
             view.document?.insert(page, at: 0)
             // A photo has no text for VoiceOver, so it reads the ticket's name.
