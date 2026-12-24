@@ -285,6 +285,30 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 	)
 })
 
+it('keeps every saved flight on passes that print no code, and moves back to a flight cancelled before', () => {
+	const bare = SavedReservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'})
+	const other = {ticket: Option.some('1252222222222')}
+	const days = [
+		leg(booked('DAYS'), '701', 'LHR', 'EDI', 0),
+		leg(booked('DAYS'), '702', 'EDI', 'LHR', 5),
+		leg(booked('DAYS', other), '704', 'LHR', 'EDI', 24)
+	]
+	const passes = [leg(pass('DAYS', NOWHERE), '701', 'LHR', 'EDI', 0), leg(bare, '702', 'EDI', 'LHR', 5)]
+	assert.deepStrictEqual(Array.map(upsert(days, passes), Struct.get('number')), ['701', '702', '704'])
+
+	const back = Array.reduce(
+		[
+			ticket(booked('BACK', other), '801'),
+			ticket(booked('BACK', {...other, status: 'cancelled'}), '801'),
+			ticket(booked('BACK', other), '701'),
+			ticket(booked('BACK', other), '801')
+		],
+		Array.empty<SavedFlight>(),
+		(flights, document) => [...upsert(flights, [document])]
+	)
+	assert.deepStrictEqual(seating(back), [['801', '', 'BACK', false]])
+})
+
 it('replaces the old flight whether the new one’s confirmation or its bare pass comes first', () => {
 	const number = {ticket: Option.some('1251111111111')}
 	const old = ticket(booked('MOVED', number), '701')

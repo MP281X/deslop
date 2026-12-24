@@ -167,14 +167,16 @@ function joined(found: SavedFlight, item: SavedFlight) {
 export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
 	const segments = Array.sort(incoming, bySegment)
 	const services = HashSet.fromIterable(Array.map(segments, serviceOfFlight))
-	// A document that books no flight beyond those saved under its code or e-ticket, such as a pass for one, replaces nothing.
+	// A document whose codes and e-tickets book no flight beyond those saved and still booked under them, such as a pass for one, replaces nothing: in doubt a flight too many stays.
 	const rebooks = Array.some(
 		segments,
 		segment =>
 			isBooked(segment.reservation) &&
+			(Option.isSome(printed(segment.reservation.confirmation)) || Option.isSome(ticketOf(segment.reservation))) &&
 			!Array.some(
 				current,
 				flight =>
+					isBooked(flight.reservation) &&
 					serviceOfFlight(flight) === serviceOfFlight(segment) &&
 					(sameTicket(flight.reservation, segment.reservation) ||
 						agree(printed(flight.reservation.confirmation), printed(segment.reservation.confirmation)))
