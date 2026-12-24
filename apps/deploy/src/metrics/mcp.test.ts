@@ -147,7 +147,6 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	assert.deepStrictEqual(result.apps[1]?.cpuMax, Option.some(10))
 	assert.strictEqual(result.apps[1]?.mib, 1100)
 	assert.strictEqual(result.apps[1]?.mibMax, 1200)
-	assert.deepStrictEqual(result.series, Option.none())
 	assert.deepStrictEqual(
 		result.cpuPct,
 		MetricSummary.make({
@@ -160,35 +159,21 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	)
 })
 
-it('defaults to 60 minutes, memory sort, limit 10 and series false', () => {
+it('defaults to 60 minutes, memory sort and limit 10', () => {
 	const input = Schema.decodeSync(ResourceHistoryInput)({})
 	assert.strictEqual(Duration.toMinutes(input.minutes), 60)
 	assert.strictEqual(input.sort, 'memory')
 	assert.strictEqual(input.limit, 10)
-	assert.isFalse(input.series)
 
 	const result = focusedResourceHistory({history, snapshot}, input)
 	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['T3 Code', 'scope', 'gateway', 'stash'])
 })
 
-it('filters by app substring and adds aligned per-app series only when series=true', () => {
-	const input = Schema.decodeSync(ResourceHistoryInput)({app: 'GATE', minutes: 60, series: true})
-	const result = focusedResourceHistory({history, snapshot}, input)
-
-	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['gateway'])
-	const series = Option.getOrThrow(result.series)
-	assert.strictEqual(series.cpuPct.length, 60)
-	assert.deepStrictEqual(series.cpuPct[57], Option.some(60))
-	assert.deepStrictEqual(series.cpuPct[58], Option.none())
-	assert.deepStrictEqual(series.cpuPct[59], Option.some(20))
-
-	const appSeries = Option.getOrThrow(series.apps)
-	assert.strictEqual(appSeries.length, 1)
-	assert.strictEqual(appSeries[0]?.name, 'gateway')
-	assert.deepStrictEqual(appSeries[0]?.cpuPct[57], Option.some(40))
-	assert.deepStrictEqual(appSeries[0]?.cpuPct[59], Option.none())
-	assert.deepStrictEqual(appSeries[0]?.mib[57], Option.some(200))
-	assert.deepStrictEqual(appSeries[0]?.mib[59], Option.none())
+it('filters by app substring', () => {
+	const input = Schema.decodeSync(ResourceHistoryInput)({app: 'GATE', minutes: 60})
+	assert.deepStrictEqual(Array.map(focusedResourceHistory({history, snapshot}, input).apps, Struct.get('name')), [
+		'gateway'
+	])
 })
 
 it('keeps unread CPU below zero CPU when sorting by cpu', () => {

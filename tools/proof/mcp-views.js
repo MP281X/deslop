@@ -112,7 +112,7 @@ const VIEWS = [
 	},
 	{app: 'deploy', args: {}, tool: 'list_apps'},
 	{app: 'deploy', args: {app: 'stash'}, name: 'list_apps-one', tool: 'list_apps'},
-	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
+	{app: 'deploy', args: {}, tool: 'read_resource_history'},
 	{app: 'scope', args: {}, tool: 'check_apps'},
 	{app: 'scope', args: {app: 'trips'}, name: 'check_apps-one', tool: 'check_apps'},
 	{

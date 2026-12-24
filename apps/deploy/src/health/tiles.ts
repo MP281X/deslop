@@ -64,11 +64,6 @@ export type Reads = {
 // A tile, and the items of the machine it stands for; an item of a helper stands under the tile that holds it too, which comes first.
 export type Stand = {readonly items: readonly ItemId[]; readonly tile: Tile}
 
-// The tile each item stands on, a helper's own rather than the one that holds it.
-export function tilesByItem(stands: readonly Stand[]) {
-	return Record.fromEntries(Array.flatMap(stands, stand => Array.map(stand.items, id => Tuple.make(id, stand.tile))))
-}
-
 function symbol(name: SymbolName) {
 	return TileMark.cases.Symbol.make({symbol: name})
 }

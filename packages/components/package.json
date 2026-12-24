@@ -10,7 +10,6 @@
 	},
 	"exports": {
 		"./apps": "./src/shared/apps.gen.ts",
-		"./board": "./src/shared/board.ts",
 		"./components": "./src/shared/components.ts",
 		"./format": "./src/shared/format.ts",
 		"./marks": "./src/shared/marks.ts",
@@ -26,7 +25,6 @@
 		"./web": "./src/web/icon.ts",
 		"./web/answer": "./src/web/answer.ts",
 		"./web/article": "./src/web/article.ts",
-		"./web/chart": "./src/web/chart.ts",
 		"./web/components": "./src/web/components.ts",
 		"./web/controls": "./src/web/controls.ts",
 		"./web/detail": "./src/web/detail.ts",

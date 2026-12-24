@@ -122,20 +122,17 @@ export const LoadAverages = Schema.Array(Schema.FiniteFromString)
 export type CgroupPath = typeof CgroupPath.Type
 export const CgroupPath = Schema.brand('DeployCgroupPath')(Schema.String)
 
-export const MetricSeries = Schema.Array(Schema.OptionFromNullOr(Schema.Finite))
-
-export class AppUsage extends Schema.Class<AppUsage, {readonly brand: unique symbol}>('deploy/AppUsage')({
-	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	mib: Schema.Int,
-	name: Schema.String
-}) {}
-
 export type ResourceSort = typeof ResourceSort.Type
 export const ResourceSort = Schema.Literals(['cpu', 'memory'])
 
-export class AppResourceUsage extends AppUsage.extend<AppResourceUsage>('deploy/AppResourceUsage')({
+export class AppResourceUsage extends Schema.Class<AppResourceUsage, {readonly brand: unique symbol}>(
+	'deploy/AppResourceUsage'
+)({
+	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	cpuMax: Schema.OptionFromOptionalKey(Schema.Finite),
-	mibMax: Schema.Int
+	mib: Schema.Int,
+	mibMax: Schema.Int,
+	name: Schema.String
 }) {}
 
 export class MachineNow extends Schema.Class<MachineNow, {readonly brand: unique symbol}>('deploy/MachineNow')({
@@ -145,20 +142,6 @@ export class MachineNow extends Schema.Class<MachineNow, {readonly brand: unique
 	load: Schema.OptionFromOptionalKey(Schema.Array(Schema.Finite)),
 	memoryGiB: Schema.Finite,
 	memoryTotalGiB: Schema.Finite
-}) {}
-
-export class ResourceHistory extends Schema.Class<ResourceHistory, {readonly brand: unique symbol}>(
-	'deploy/ResourceHistory'
-)({
-	apps: Schema.Array(AppUsage),
-	cpuPct: MetricSeries,
-	diskPct: MetricSeries,
-	error: Schema.OptionFromOptionalKey(Schema.String),
-	from: Schema.DateTimeUtcFromString,
-	memoryPct: MetricSeries,
-	now: Schema.OptionFromOptionalKey(MachineNow),
-	stale: Schema.OptionFromOptionalKey(Schema.Literal(true)),
-	stepSeconds: DurationFromSeconds
 }) {}
 
 export class Counters extends Schema.Class<Counters, {readonly brand: unique symbol}>('deploy/Counters')({

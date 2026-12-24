@@ -165,26 +165,27 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
 		const stands = Stream.map(reads, standsOf)
+		// Over the range a page or an agent asks for, read anew as often as the day.
+		function over(range: Duration.Duration) {
+			return Stream.zipLatestWith(
+				reads,
+				Stream.mapEffect(Stream.tick('1 minute'), () =>
+					Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
+				),
+				(found, past) => standsOf({...found, past: Option.some(past)})
+			)
+		}
+		function newestOf(found: typeof stands) {
+			return Effect.map(Stream.runHead(found), Option.getOrElse(Array.empty<Stand>))
+		}
 		return {
 			check,
-			newest: Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>)),
+			newest: newestOf(stands),
+			newestOver: Effect.fn('MachineHealth.newestOver')((range: Duration.Duration) => newestOf(over(range))),
 			pressure,
-			// Over the range a page asks for, read anew as often as the day.
 			watch: (asked: Option.Option<WallRange>) =>
 				watchTiles(
-					Option.match(asked, {
-						onNone: () => stands,
-						onSome: name => {
-							const range = RANGE_DURATIONS[name]
-							return Stream.zipLatestWith(
-								reads,
-								Stream.mapEffect(Stream.tick('1 minute'), () =>
-									Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
-								),
-								(found, past) => standsOf({...found, past: Option.some(past)})
-							)
-						}
-					}),
+					Option.match(asked, {onNone: () => stands, onSome: name => over(RANGE_DURATIONS[name])}),
 					'The resource history could not be read.'
 				)
 		}
