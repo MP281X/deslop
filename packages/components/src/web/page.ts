@@ -40,5 +40,6 @@ export function mountPage(
 	root.style.boxSizing = 'border-box'
 	root.style.padding = '0 env(safe-area-inset-right) 0 env(safe-area-inset-left)'
 
-	mount(root).pipe(Layer.provide(BrowserRouter.layer({routes})), Layer.launch, Effect.runFork)
+	// The browser's history would keep what a screen showed after a sign-out; the saved copy opens as fast.
+	mount(root).pipe(Layer.provide(BrowserRouter.layer({restore: false, routes})), Layer.launch, Effect.runFork)
 }
