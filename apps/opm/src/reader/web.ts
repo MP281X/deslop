@@ -270,20 +270,7 @@ const Pager = Mount.makeStream(
 					Stream.merge(navigation(node, slot, requested, {place: change.place})),
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
-			}),
-			Stream.merge(
-				watch<never>(() => {
-					// Pages that join the strip during a slide throw it past its slot, so it stops where it is and aims again.
-					const grown = new MutationObserver(() => {
-						Option.map(MutableRef.get(requested), place => {
-							node.scrollTo({behavior: 'instant', left: node.scrollLeft})
-							slideTo(place)
-						})
-					})
-					grown.observe(node, {childList: true})
-					return () => grown.disconnect()
-				})
-			)
+			})
 		)
 	}
 )
@@ -368,17 +355,17 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 										)
 							)
 						),
-						// Until the next chapter's pages arrive, its place at the end of the strip names it.
+						// Until the next chapter's pages arrive, its place at the end of the strip names it. Its first page takes over that very slot, so the strip stays on it.
 						Predicate.isNotUndefined(screen.edge) &&
-							PageStatus(h, {
-								symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
-								text: screen.edge.failed
-									? couldNotLoad(chapterTitle(screen.edge.number))
-									: loadingChapter(screen.edge.number),
-								tone: screen.edge.failed ? 'error' : undefined
-							})
-								.key('edge')
-								.attrs({'aria-hidden': screen.edge.selected ? undefined : 'true', 'data-turn': screen.edge.key})
+							Turn(h, {current: screen.edge.selected, key: screen.edge.key, of: `${screen.edge.number}`}).children(
+								PageStatus(h, {
+									symbol: screen.edge.failed ? 'exclamationmark.triangle' : undefined,
+									text: screen.edge.failed
+										? couldNotLoad(chapterTitle(screen.edge.number))
+										: loadingChapter(screen.edge.number),
+									tone: screen.edge.failed ? 'error' : undefined
+								}).key('status')
+							)
 					)
 		)
 }
