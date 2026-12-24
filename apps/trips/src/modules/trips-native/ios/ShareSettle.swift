@@ -27,14 +27,13 @@ final class ShareSessions {
   func attach(_ id: String, queue: ShareQueue, finished: (() -> Void)? = nil) {
     if let finished { completions[id, default: []].append(finished) }
     guard sessions[id] == nil else { return }
-    let recorder = ShareRecorder(folder: queue.folder) { [weak self] session in
+    sessions[id] = queue.uploads.session(id) { [weak self] session in
       MainActor.assumeIsolated {
         guard let self, self.sessions[id] === session else { return }
         self.sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
         for done in self.completions.removeValue(forKey: id) ?? [] { done() }
       }
     }
-    sessions[id] = URLSession(configuration: queue.background(id), delegate: recorder, delegateQueue: nil)
   }
 }
 
@@ -43,7 +42,7 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {
-    guard let queue = try? ShareQueue(app: .main), let id = queue.id(ofSession: identifier) else {
+    guard let queue = try? ShareQueue(app: .main), let id = queue.uploads.id(ofSession: identifier) else {
       completionHandler()
       return
     }
@@ -59,8 +58,8 @@ actor PendingShares {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
-    configuration.timeoutIntervalForRequest = 240
-    return URLSession(configuration: configuration, delegate: ShareRedirectGuard(), delegateQueue: nil)
+    configuration.timeoutIntervalForRequest = ShareQueue.patience
+    return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
   }()
   // The shares being sent again now, which a look reports as on their way whatever their age.
   private var retrying = Set<String>()
@@ -137,9 +136,7 @@ actor PendingShares {
     } catch {
       answer = ShareAnswer(data: Data(), response: nil, error: error)
     }
-    if let encoded = try? JSONEncoder().encode(answer) {
-      try? encoded.write(to: ShareAnswer.file(for: body), options: .atomic)
-    }
+    try? answer.record(for: body)
   }
 
   func drop(_ id: String) throws {
@@ -157,6 +154,6 @@ actor PendingShares {
   private static func remove(_ body: URL) {
     try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
-    ShareFailure.settled(ShareQueue.id(body))
+    ShareFailure.settled(ShareUploads.id(body))
   }
 }

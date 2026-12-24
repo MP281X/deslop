@@ -1,5 +1,4 @@
 import Foundation
-import Security
 #if canImport(DeslopComponents)
   import DeslopComponents
 #endif
@@ -10,12 +9,11 @@ struct StashServer: Sendable {
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
     configuration.timeoutIntervalForResource = 60
-    return URLSession(configuration: configuration, delegate: StashRedirectGuard(), delegateQueue: nil)
+    return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
   }()
 
-
   private let origin: URL
-  private let keychainGroup: String
+  private let session: KeychainSession
 
   init(app: Bundle) throws {
     guard
@@ -38,44 +36,21 @@ struct StashServer: Sendable {
     guard origin.scheme == "https" else { throw URLError(.badURL) }
     #endif
     self.origin = origin
-    self.keychainGroup = keychainGroup
+    session = KeychainSession(group: keychainGroup, service: "Deslop", account: "session")
   }
 
   func request(_ path: String, method: String, type: String? = nil) -> URLRequest {
     var request = URLRequest(url: origin.appendingPathComponent(path))
     request.httpMethod = method
     request.setValue(type, forHTTPHeaderField: "Content-Type")
-    request.httpShouldHandleCookies = false
-    // Gateway already recognizes a tailnet device; otherwise both targets read the session from the shared Keychain.
-    if origin.scheme == "https", let secret = try? secret() {
-      request.setValue("__Secure-deslop-session=\(secret)", forHTTPHeaderField: "Cookie")
-    }
+    session.sign(&request)
     return request
   }
 
-  private var sessionQuery: [String: Any] {
-    [
-      kSecClass as String: kSecClassGenericPassword,
-      kSecAttrService as String: "Deslop",
-      kSecAttrAccount as String: "session",
-      kSecAttrAccessGroup as String: keychainGroup,
-    ]
-  }
-
-  func secret() throws -> String? {
-    var query = sessionQuery
-    query[kSecReturnData as String] = true
-    query[kSecMatchLimit as String] = kSecMatchLimitOne
-    var value: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &value)
-    if status == errSecItemNotFound { return nil }
-    guard status == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(status)) }
-    guard let data = value as? Data else { return nil }
-    return String(data: data, encoding: .utf8)
-  }
+  func secret() throws -> String? { try session.secret() }
 
   func writeSecret(_ secret: String?) throws {
-    let query = sessionQuery
+    let query = session.item
     if let secret {
       let data = Data(secret.utf8)
       let updated = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
@@ -95,48 +70,25 @@ struct StashServer: Sendable {
       }
     }
   }
-
 }
 
 struct ShareStore: Sendable {
-  let group: String
-  let folder: URL
+  let uploads: ShareUploads
   private let server: StashServer
 
   init(app: Bundle) throws {
-    guard
-      let identifier = app.bundleIdentifier,
-      let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: "group.\(identifier)")
-    else {
-      throw CocoaError(.featureUnsupported)
+    uploads = try ShareUploads(app: app, folder: "uploads") { body, data, response, _ in
+      let answer = ShareAnswer(data: data, response: response)
+      try? answer.record(for: body)
+      answer.tell(of: body)
     }
-    group = "group.\(identifier)"
-    folder = container.appendingPathComponent("uploads", isDirectory: true)
     server = try StashServer(app: app)
   }
 
+  var folder: URL { uploads.folder }
+
   func request(_ path: String, type: String) -> URLRequest {
     server.request(path, method: "POST", type: type)
-  }
-
-  func backgroundConfiguration(_ identifier: String) -> URLSessionConfiguration {
-    let configuration = URLSessionConfiguration.background(withIdentifier: identifier)
-    configuration.sharedContainerIdentifier = group
-    configuration.httpCookieStorage = nil
-    configuration.httpShouldSetCookies = false
-    configuration.isDiscretionary = false
-    configuration.timeoutIntervalForResource = 86_400
-    return configuration
-  }
-}
-
-// Do not send an authenticated request to an endpoint other than the one the app configured.
-class StashRedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
-  func urlSession(
-    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
-  ) {
-    completionHandler(nil)
   }
 }
 
@@ -160,7 +112,7 @@ struct ShareAnswer: Codable {
 
   // Tells of a save that did not land. One that landed says nothing.
   func tell(of body: URL) {
-    let id = body.deletingPathExtension().lastPathComponent
+    let id = ShareUploads.id(body)
     if accepted { return ShareFailure.settled(id) }
     let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
     ShareFailure.tell(
@@ -175,39 +127,4 @@ struct ShareAnswer: Codable {
 
   var accepted: Bool { (200..<300).contains(status) || status == 410 }
   var final: Bool { (400..<500).contains(status) && !Self.passing.contains(status) }
-}
-
-final class ShareUploadRecorder: StashRedirectGuard, URLSessionDataDelegate, @unchecked Sendable {
-  private let folder: URL
-  private let finished: (() -> Void)?
-  // Each instance belongs to one session, whose default delegate queue is serial.
-  private var answers: [Int: Data] = [:]
-
-  init(folder: URL, finished: (() -> Void)? = nil) {
-    self.folder = folder
-    self.finished = finished
-  }
-
-  func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
-    let identifier = dataTask.taskIdentifier
-    let remaining = 1_000 - (answers[identifier]?.count ?? 0)
-    answers[identifier, default: Data()].append(data.prefix(remaining))
-  }
-
-  func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-    let data = answers.removeValue(forKey: task.taskIdentifier) ?? Data()
-    guard let name = task.taskDescription else { return }
-    // A share let go meanwhile keeps no answer.
-    let body = folder.appendingPathComponent(name)
-    guard FileManager.default.fileExists(atPath: body.path) else { return }
-    // iOS's transfer daemon follows redirects without asking its delegate. Never count that response as Stash's receipt.
-    let response = error == nil && task.originalRequest?.url == task.response?.url ? task.response : nil
-    let answer = ShareAnswer(data: data, response: response)
-    try? answer.record(for: body)
-    answer.tell(of: body)
-  }
-
-  func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {
-    if let finished { DispatchQueue.main.async { finished() } }
-  }
 }
