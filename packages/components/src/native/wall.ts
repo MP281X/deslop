@@ -12,10 +12,9 @@ import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
 
 import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
-import {appIcons} from '#src/shared/icons.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {Hour, TILE_COLORS, Tile, Wall, plansOf} from '#src/shared/wall.ts'
+import {Hour, Tile, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
@@ -59,13 +58,14 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 		...Struct.pick(tile, ['facts', 'figure', 'health', 'id', 'name', 'words']),
 		action: Option.getOrUndefined(tile.action),
 		cause: Option.getOrUndefined(tile.cause),
-		color: pipe(
-			Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
-			Option.map(Struct.get(theme.scheme)),
-			Option.getOrUndefined
-		),
+		color: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get(theme.scheme))),
 		hours: Array.map(tile.hours, hour => ({health: hour.health, none: hour.much === 0, reach: Hour.reach(hour)})),
-		icon: Option.getOrUndefined(Record.get<string, string>(appIcons, tile.id)),
+		icon: {
+			...Option.getOrUndefined(Tile.picture(tile)),
+			symbol: Option.getOrUndefined(Tile.symbol(tile)),
+			// Its square is dark in both schemes.
+			tint: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get('dark')))
+		},
 		spoken: Tile.spoken(tile)
 	}))
 	const view = wallView<never>()

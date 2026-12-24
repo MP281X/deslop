@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Effect, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -8,17 +8,15 @@ import type {Html} from 'effect/ui/html'
 
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {IconButton} from './controls.ts'
+import {Icon} from './icon.ts'
 import type {WebHost} from './page.ts'
 import {Screen, Shell} from './shell.ts'
 
 import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
-import {appIcons} from '#src/shared/icons.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {Hour, TILE_COLORS, Tile, Wall, planOf, plansOf} from '#src/shared/wall.ts'
+import {Hour, Tile, Wall, planOf, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {Plan, WallScreenOptions} from '#src/shared/wall.ts'
-
-const icons: Readonly<Record<string, string>> = appIcons
 
 // What a screen does with its wall; a card in T3 only shows it.
 export type WallPresses = {
@@ -30,13 +28,19 @@ export type WallPresses = {
 }
 
 function icon<M>(h: Html.H<M>, tile: Tile) {
-	return h.img
-		.class('ui-wall-icon')
-		.attrs({
-			alt: '',
-			'data-pixel': '',
-			src: pipe(icons, Record.get(tile.id), Option.getOrElse(Function.constant('/apple-touch-icon.png')))
-		})
+	return Option.match(Tile.symbol(tile), {
+		onNone: () => {
+			const picture = Tile.picture(tile)
+			return h.img
+				.class('ui-wall-icon')
+				.attrs({
+					alt: '',
+					'data-pixel': Option.exists(picture, Struct.get('pixel')) ? '' : undefined,
+					src: Option.match(picture, {onNone: Function.constant('/apple-touch-icon.png'), onSome: Struct.get('source')})
+				})
+		},
+		onSome: symbol => h.span.class('ui-wall-icon').attr('data-symbol', '').children(Icon(h, symbol))
+	})
 }
 
 // The last 24 hours: a usual hour is a dot, a bigger one stretches, and one that stood out takes the colour of its trouble. Where a tile is too small for them all, each pair stands as one, at the greater of the two.
@@ -71,13 +75,12 @@ function figure<M>(h: Html.H<M>, tile: Tile) {
 		)
 }
 
-// The app's own colour for its day; on red, everything is white.
-function inks(tile: Tile) {
-	return pipe(
-		Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
-		Option.map(ink => ({'--tile': `light-dark(${ink.light}, ${ink.dark})`})),
-		Option.getOrElse(() => ({}))
-	)
+// The colour of its day, which on red is white, and of a symbol, whose square is dark in both schemes.
+function inks(tile: Tile, app: string) {
+	return Option.match(tileColor(tile, app), {
+		onNone: () => ({}),
+		onSome: ink => ({'--mark': ink.dark, '--tile': `light-dark(${ink.light}, ${ink.dark})`})
+	})
 }
 
 // While a tile is open as a sheet, the page under its scrim takes no focus. Its own tile stays marked once it closes, to shrink back above the rest.
@@ -122,18 +125,22 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 })
 
 // A tile opened: what it is, its number, why, and the one thing to do about it. Beside the rest where the wall is wide, else a sheet over its lower half.
-function openedTile<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPresses>) {
+function openedTile<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	options: {readonly app: string; readonly presses: Option.Option<WallPresses>}
+) {
 	const panel = h.section
 		.key(`opened:${tile.id}`)
 		.class('ui-wall-opened')
 		.attrs({'aria-label': tile.name, 'data-health': tile.health, 'data-opened': tile.id, tabindex: '-1'})
-		.style({...inks(tile), '--motion': `tile-${tile.id}`})
-	return (Option.isSome(presses) ? panel.onMount(HoldOpened({})) : panel).children(
+		.style({...inks(tile, options.app), '--motion': `tile-${tile.id}`})
+	return (Option.isSome(options.presses) ? panel.onMount(HoldOpened({})) : panel).children(
 		h.header.children(
 			icon(h, tile),
 			h.h2.children(tile.name),
 			Option.getOrUndefined(
-				Option.map(presses, found =>
+				Option.map(options.presses, found =>
 					found.close(IconButton(h, {label: 'Close', symbol: 'xmark'}).attr('data-close', ''), 'click')
 				)
 			)
@@ -148,7 +155,7 @@ function openedTile<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPres
 			),
 		day(h, tile),
 		...Option.toArray(
-			Option.zipWith(presses, tile.action, (found, action) =>
+			Option.zipWith(options.presses, tile.action, (found, action) =>
 				found
 					.act(h.button.class('ui-wall-action'), 'click', () => Option.some(action.id))
 					.attrs({disabled: found.running ? '' : undefined, type: 'button'})
@@ -170,7 +177,13 @@ function sizes(name: string, plan: Plan) {
 // A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for, and a tile opens in place.
 export function WallView<M>(
 	h: Html.H<M>,
-	options: {readonly opened: Option.Option<string>; readonly presses?: WallPresses | undefined; readonly wall: Wall}
+	options: {
+		// The app whose screen it is.
+		readonly app: string
+		readonly opened: Option.Option<string>
+		readonly presses?: WallPresses | undefined
+		readonly wall: Wall
+	}
 ): View.Input<M> {
 	const presses = Option.fromUndefinedOr(options.presses)
 	const tiles = Wall.drawn(options.wall)
@@ -187,7 +200,7 @@ export function WallView<M>(
 		.attr('data-open', Option.isSome(opened) ? '' : undefined)
 		.style({...sizes('narrow', plans.narrow), ...sizes('wide', plans.wide)})
 		.children(
-			...Option.toArray(Option.map(opened, tile => openedTile(h, tile, presses))),
+			...Option.toArray(Option.map(opened, tile => openedTile(h, tile, {app: options.app, presses}))),
 			// What lies under the sheet; a press on it closes the sheet.
 			...Option.toArray(
 				Option.zipWith(opened, presses, (_, found) =>
@@ -211,7 +224,7 @@ export function WallView<M>(
 						'data-tile': tile.id,
 						role: Predicate.isUndefined(options.presses) ? 'img' : undefined
 					})
-					.style({...inks(tile), '--motion': `tile-${tile.id}`})
+					.style({...inks(tile, options.app), '--motion': `tile-${tile.id}`})
 					.children(icon(h, tile), tile.health !== 'fine' && figure(h, tile), day(h, tile))
 			})
 		)
@@ -259,6 +272,7 @@ export function WallPage(
 						Option.getOrUndefined(
 							Option.map(screen.wall, wall =>
 								WallView(h, {
+									app: options.app,
 									opened: screen.opened,
 									presses: {
 										act: screen.act,

@@ -1,13 +1,18 @@
-import {Array, Effect, Function, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {appIcons} from './icons.ts'
+import {Brand, brandMarks} from './marks.ts'
+import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
+
+const icons: Record.ReadonlyRecord<string, string> = appIcons
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type
@@ -33,6 +38,14 @@ export const TileId = Schema.String.pipe(Schema.brand('TileId'))
 export type TileActionId = typeof TileActionId.Type
 export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
 
+// What stands for a tile that is no app of the catalog: a company's logo, another picture's data, or a symbol in the screen's own colour.
+export type TileMark = typeof TileMark.Type
+export const TileMark = Schema.TaggedUnion({
+	Brand: {brand: Brand},
+	Logo: {source: Schema.String},
+	Symbol: {symbol: SymbolName}
+})
+
 // What a tile offers once opened, the one filled button under it.
 export class TileAction extends Schema.Class<TileAction, {readonly brand: unique symbol}>('components/TileAction')({
 	id: TileActionId,
@@ -50,11 +63,33 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	figure: Schema.String,
 	health: Health,
 	hours: Schema.Array(Hour),
-	// Its address and its mark: an app of the catalog, such as `stash`.
+	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
+	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	name: Schema.String,
 	words: Schema.String
 }) {
+	// The picture a tile stands under, and whether its pixels show, as an app's own do; none for a symbol.
+	static picture(tile: Tile) {
+		return Option.match(tile.mark, {
+			onNone: () =>
+				pipe(
+					icons,
+					Record.get(tile.id),
+					Option.map(source => ({pixel: true, source}))
+				),
+			onSome: TileMark.match({
+				Brand: mark => Option.some({pixel: false, source: brandMarks[mark.brand]}),
+				Logo: mark => Option.some({pixel: false, source: mark.source}),
+				Symbol: () => Option.none<{pixel: boolean; source: string}>()
+			})
+		})
+	}
+
+	static symbol(tile: Tile) {
+		return pipe(tile.mark, Option.filter(TileMark.isAnyOf(['Symbol'])), Option.map(Struct.get('symbol')))
+	}
+
 	// What VoiceOver reads of a tile on the wall.
 	static spoken(tile: Tile) {
 		return tile.health === 'fine' ? `${tile.name}, fine` : `${tile.name}, ${tile.figure} ${tile.words}`
@@ -168,4 +203,14 @@ export const TILE_COLORS = {
 	scope: {dark: '#9be4df', light: '#3aa8a2'},
 	stash: {dark: '#e8c06e', light: '#d29a35'},
 	trips: {dark: '#ff9a5c', light: '#ef7d31'}
-} as const satisfies Record<string, Record<Scheme, string>>
+} as const satisfies Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>>
+
+// The colour a tile's day is drawn in: its app's, else the one of the app whose screen it stands on.
+export function tileColor(tile: Tile, app: string) {
+	const colors: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = TILE_COLORS
+	return pipe(
+		colors,
+		Record.get(tile.id),
+		Option.orElse(() => Record.get(colors, app))
+	)
+}

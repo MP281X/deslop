@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Record, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -30,7 +30,7 @@ import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 import {APP_TINTS} from '#src/shared/tokens.ts'
-import {HOURS, Hour, Tile, TileId, Wall} from '#src/shared/wall.ts'
+import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
 const COLUMNS = {
 	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
@@ -77,9 +77,15 @@ const RIDE: RideOptions = {
 	symbol: 'tram.fill'
 }
 
-// One tile failing, as a wall leads with it.
+const MARKS: Record.ReadonlyRecord<string, TileMark> = {
+	openai: TileMark.cases.Brand.make({brand: 'openai'}),
+	opencode: TileMark.cases.Brand.make({brand: 'opencode'}),
+	phone: TileMark.cases.Symbol.make({symbol: 'iphone'})
+}
+
+// One tile failing, as a wall leads with it, beside a company's logo and a symbol.
 const WALL = Wall.make({
-	tiles: Array.map(['stash', 'gateway', 'opm', 'trips', 'scope', 'deploy'], app => {
+	tiles: Array.map(['stash', 'opm', 'trips', 'openai', 'opencode', 'phone'], app => {
 		const isBroken = app === 'stash'
 		return Tile.make({
 			facts: [{label: 'Route', value: 'GET /pictures'}],
@@ -89,6 +95,7 @@ const WALL = Wall.make({
 				Hour.make(isBroken && at > 20 ? {health: 'broken', much: 2.5} : {health: 'fine', much: 1 + Math.sin(at / 2)})
 			),
 			id: TileId.make(app),
+			mark: Record.get(MARKS, app),
 			name: app,
 			words: isBroken ? 'pictures lost' : 'runs today'
 		})
@@ -552,7 +559,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					plot('answer'),
 					answers
 				),
-			h.div.class('ui-mcp').children(WallView(h, {opened: Option.none(), wall: WALL})),
+			h.div.class('ui-mcp').children(WallView(h, {app: 'gateway', opened: Option.none(), wall: WALL})),
 			Shell(h, {
 				account: {...galleryAccount(still), account: Option.none()},
 				app: 'deploy',

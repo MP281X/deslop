@@ -70,7 +70,21 @@ button.ui-wall-tile:active {
 	width: min(38cqi, 40cqb, 88px);
 	aspect-ratio: 1;
 	border-radius: 24%;
+}
+.ui-wall-icon[data-pixel] {
 	image-rendering: pixelated;
+}
+/* A symbol on the dark square an app's icon has. */
+.ui-wall-icon[data-symbol] {
+	display: grid;
+	place-items: center;
+	background: var(--wall-icon);
+	color: var(--mark);
+
+	> .ui-icon {
+		width: 56%;
+		height: 56%;
+	}
 }
 
 .ui-wall-tile[data-lead] > .ui-wall-icon {

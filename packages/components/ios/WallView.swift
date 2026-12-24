@@ -35,6 +35,14 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let value: String
   }
 
+  // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
+  struct Icon: Decodable, Equatable {
+    let pixel: Bool?
+    let source: String?
+    let symbol: String?
+    let tint: String?
+  }
+
   let action: Action?
   let cause: String?
   let color: String?
@@ -42,7 +50,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let figure: String
   let health: Health
   let hours: [Hour]
-  let icon: String?
+  let icon: Icon
   let id: String
   let name: String
   let spoken: String
@@ -294,8 +302,13 @@ private struct TileIcon: View {
 
   var body: some View {
     Group {
-      if let icon = tile.icon.flatMap(InlinePictures.picture) {
-        Image(uiImage: icon).resizable().interpolation(.none)
+      if let picture = tile.icon.source.flatMap(InlinePictures.picture) {
+        Image(uiImage: picture).resizable().interpolation(tile.icon.pixel == true ? .none : .high)
+      } else if let symbol = tile.icon.symbol {
+        Image(systemName: symbol).font(.system(size: side * 0.46, weight: .medium))
+          .foregroundStyle(tile.icon.tint.flatMap(Color.init(token:)) ?? .white)
+          .frame(width: side, height: side)
+          .background(Color(white: 0.05))
       } else {
         Color(uiColor: .tertiarySystemFill)
       }
