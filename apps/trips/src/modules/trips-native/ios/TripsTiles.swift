@@ -6,6 +6,8 @@ struct Ride: Decodable, Equatable, Identifiable {
   // A figure and the words under it.
   struct Said: Decodable, Equatable {
     var figure: String
+    // What moved, on a line of its own.
+    var note: String?
     var tone: String?
     var words: String
   }
@@ -37,6 +39,8 @@ struct Ride: Decodable, Equatable, Identifiable {
     // The pictures of the codes it is boarded with, in base64.
     var codes: [String]
     var figure: String
+    // A later arrival.
+    var late: String?
     // Where it goes, when and from where, under the time left.
     var line: String?
     var opens: Opens?
@@ -178,9 +182,14 @@ struct RideTile: View {
             .contentTransition(.numericText())
             .foregroundStyle(ride.past ? .secondary : ink(ride.closed.tone))
           // Room for a long name, so the figures of a row stand on one line.
-          Text(ride.closed.words).font(.footnote.weight(.semibold)).lineLimit(2, reservesSpace: true).multilineTextAlignment(.center)
-            .minimumScaleFactor(0.7)
-            .foregroundStyle(ride.closed.tone == nil ? .secondary : ink(ride.closed.tone))
+          VStack(spacing: 0) {
+            Text(ride.closed.words).lineLimit(ride.closed.note == nil ? 2 : 1, reservesSpace: true)
+            if let note = ride.closed.note { Text(note).lineLimit(1) }
+          }
+          .font(.footnote.weight(.semibold))
+          .multilineTextAlignment(.center)
+          .minimumScaleFactor(0.7)
+          .foregroundStyle(ride.closed.tone == nil ? .secondary : ink(ride.closed.tone))
         }
         .padding(8)
         .frame(width: size.width, height: size.height)
@@ -191,7 +200,7 @@ struct RideTile: View {
     .onDisappear { pressed = false }
     // A tile has room for no larger words; held at the largest sizes, it shows them in the middle of the screen.
     .dynamicTypeSize(...DynamicTypeSize.xLarge)
-    .accessibilityShowsLargeContentViewer { Label("\(ride.closed.figure) \(ride.closed.words)", systemImage: ride.symbol) }
+    .accessibilityShowsLargeContentViewer { Label([ride.closed.figure, ride.closed.words, ride.closed.note].compactMap(\.self).joined(separator: " "), systemImage: ride.symbol) }
     .accessibilityLabel(ride.label)
   }
 }
@@ -229,6 +238,9 @@ struct OpenRide: View {
         }
         if let line = open.line {
           Text(line).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary).lineLimit(2).minimumScaleFactor(0.7)
+        }
+        if let late = open.late {
+          Text(late).font(.subheadline.weight(.semibold)).foregroundStyle(ink("warning")).lineLimit(2).minimumScaleFactor(0.7)
         }
       }
       .accessibilityElement(children: .ignore)

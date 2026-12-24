@@ -91,6 +91,7 @@ a.ui-ride:active {
 
 .ui-ride-figure {
 	display: grid;
+	grid-template-columns: minmax(0, 1fr);
 	justify-items: center;
 	gap: 8px;
 	max-width: 100%;
@@ -106,8 +107,19 @@ a.ui-ride:active {
 	color: var(--muted);
 	/* Room for a long name, so the figures of a row stand on one line. */
 	min-height: 40px;
-	font: 600 0.875rem/1.25rem var(--font);
+	font: 600 min(0.875rem, 15cqi) / 1.43 var(--font);
 	overflow-wrap: anywhere;
+}
+/* What moved keeps its line, and a long name is cut to one. */
+.ui-ride-figure > span[data-noted] {
+	max-width: 100%;
+
+	> span {
+		display: block;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 .ui-ride :is(strong, span):is([data-tone='warning'] > *) {
 	color: var(--wall-odd);
@@ -148,8 +160,23 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	justify-content: space-between;
 	gap: 16px;
 }
-.ui-ride > footer .ui-icon-button {
+.ui-ride[data-open] > footer .ui-icon-button {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	background: var(--wall-ground);
 	color: inherit;
+
+	&:hover {
+		background: color-mix(in srgb, var(--wall-tile), var(--ink) 14%);
+	}
+	&:active {
+		background: color-mix(in srgb, var(--wall-tile), var(--ink) 22%);
+	}
+	> .ui-icon {
+		width: 20px;
+		height: 20px;
+	}
 }
 .ui-ride > header > .ui-ride-figure {
 	justify-items: start;
@@ -175,6 +202,12 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	color: var(--muted);
 	font: 600 1rem/1.25rem var(--font);
 	overflow-wrap: anywhere;
+}
+.ui-ride:has(> header > .ui-ride-line + .ui-ride-line) {
+	--line-room: 56px;
+}
+.ui-ride-line[data-late] {
+	color: var(--wall-odd);
 }
 
 .ui-ride-post {

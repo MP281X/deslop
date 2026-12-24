@@ -238,21 +238,22 @@ function counted(span: string, words: string) {
 	}
 }
 
-// What an open ride that runs leads with: the time left to leave, or to arrive once under way, over a quiet line of where it goes, when and from where; a departure further off, or one travelled, by its clock, where it goes and its day.
+// What an open ride that runs leads with: the time left to leave, or to arrive once under way, over a quiet line of where it goes, when and from where, and one of a later arrival; a departure further off, or one travelled, by its clock, where it goes and its day.
 function leading(
 	leg: Leg,
 	card: ReturnType<typeof legCard>,
 	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean; readonly today: boolean}
 ) {
 	const none = Option.none<string>()
-	const late = Option.orElse(card.departs.tone, () => card.arrives.tone)
-	const arrival = Option.toArray(Option.map(card.arrives.was, was => `arrives ${leg.arrives}, not ${was}`))
+	const calm = Option.none<Tone>()
+	const late = Option.map(card.arrives.was, was => `Arrives ${leg.arrives}, not ${was}`)
 	if (options.past) {
-		return {figure: leg.departs, line: none, tone: Option.none<Tone>(), words: `Went to ${options.name}`}
+		return {figure: leg.departs, late: none, line: none, tone: calm, words: `Went to ${options.name}`}
 	}
 	if (leg.still) {
 		return {
 			figure: leg.departs,
+			late: none,
 			line: Option.some(`To ${leg.toCity} from ${leg.from}`),
 			tone: Option.some(WARNING),
 			words: String.toLowerCase(CHECK_DEPARTURE)
@@ -261,50 +262,63 @@ function leading(
 	if (DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
 		return {
 			...counted(spanOf(DateTime.distance(options.now, leg.arrivesAt)), 'to arrive'),
-			line: Option.some(`To ${leg.toCity}, ${leg.arrives}`),
-			tone: card.arrives.tone
+			late,
+			line: Option.some(`To ${leg.toCity}${Option.isSome(late) ? '' : `, ${leg.arrives}`}`),
+			tone: calm
 		}
 	}
 	const left = DateTime.distance(options.now, leg.departsAt)
 	if (Duration.isGreaterThan(left, COUNTED)) {
 		return {
 			figure: leg.departs,
-			line: pipe(
-				[...(options.today ? [`From ${leg.from}`] : []), ...arrival],
-				Array.join(', '),
-				String.capitalize,
-				Option.liftPredicate(String.isNonEmpty)
-			),
-			tone: late,
+			late,
+			line: Option.liftPredicate(`From ${leg.from}`, () => options.today),
+			tone: card.departs.tone,
 			words: `To ${options.name}`
 		}
 	}
 	return {
 		...counted(spanOf(left), 'to leave'),
-		line: Option.some(Array.join([`To ${leg.toCity}, ${leg.departs} from ${leg.from}`, ...arrival], ', ')),
-		tone: late
+		late,
+		line: Option.some(`To ${leg.toCity}, ${leg.departs} from ${leg.from}`),
+		tone: card.departs.tone
 	}
 }
 
-// What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it.
+// What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it, over a line of what moved.
 function closed(
 	leg: Leg,
 	card: ReturnType<typeof legCard>,
-	options: {readonly change: Option.Option<Change>; readonly day: string}
-) {
-	const place = {figure: options.day, words: leg.toCity}
-	const moved = Option.firstSomeOf([
-		card.departs.tone,
-		card.arrives.tone,
-		Option.flatMap(card.post, Struct.get('tone'))
-	])
-	const change = Option.getOrUndefined(options.change)
-	if (Predicate.isUndefined(change)) return {...place, tone: moved}
-	if (change.state === 'broken') return {...place, tone: Option.some(ERROR), words: 'At risk'}
-	return {
-		...counted(String.replace(change.text, / to change$/u, ''), 'to change'),
-		tone: change.state === 'tight' ? Option.some(WARNING) : moved
+	options: {
+		readonly change: Option.Option<Change>
+		readonly day: string
+		readonly now: DateTime.Utc
+		readonly past: boolean
 	}
+) {
+	const none = Option.none<string>()
+	const place = {figure: options.day, words: leg.toCity}
+	// Once it left, the change is made and only its arrival still matters.
+	const ahead = DateTime.isLessThan(options.now, leg.departsAt)
+	const change = Option.getOrUndefined(Option.filter(options.change, found => ahead || found.state === 'broken'))
+	if (change?.state === 'broken') return {...place, note: none, tone: Option.some(ERROR), words: 'At risk'}
+	if (leg.still) return {...place, note: none, tone: Option.some(WARNING), words: CHECK_DEPARTURE}
+	const said = Predicate.isUndefined(change)
+		? place
+		: counted(String.replace(change.text, / to change$/u, ''), 'to change')
+	if (change?.state === 'tight') return {...said, note: none, tone: Option.some(WARNING)}
+	const note = pipe(
+		[
+			ahead ? Option.as(card.departs.was, `leaves ${leg.departs}`) : none,
+			Option.as(card.arrives.was, `arrives ${leg.arrives}`),
+			Option.flatMap(card.post, post =>
+				ahead ? Option.as(post.tone, `${String.toLowerCase(post.label)} ${post.value}`) : none
+			)
+		],
+		Option.firstSomeOf,
+		Option.filter(() => !options.past)
+	)
+	return {...said, note, tone: Option.as(note, WARNING)}
 }
 
 // Every ride in the order it is travelled, one tile each, closed and open.
@@ -331,8 +345,8 @@ export function rideCards(board: Itinerary, now: DateTime.Utc) {
 				// Heads its menu on the iPhone, for a counter or a call.
 				booking: labelled('Booking', ride.reservation.confirmation),
 				closed: Option.match(card.failed, {
-					onNone: () => closed(placed.leg, card, {change, day: date}),
-					onSome: words => ({figure: date, tone: Option.some(ERROR), words})
+					onNone: () => closed(placed.leg, card, {change, day: date, now, past}),
+					onSome: words => ({figure: date, note: Option.none<string>(), tone: Option.some(ERROR), words})
 				}),
 				coach: Option.map(placed.leg.coach, PLACE_WORDS.coach),
 				id: placed.leg.id,
@@ -341,6 +355,7 @@ export function rideCards(board: Itinerary, now: DateTime.Utc) {
 					onNone: () => leading(placed.leg, card, {name, now, past, today}),
 					onSome: figure => ({
 						figure,
+						late: Option.none<string>(),
 						line: Option.some(`To ${placed.leg.toCity} from ${placed.leg.from}`),
 						tone: Option.some(ERROR),
 						words: `${placed.leg.departs}, ${weekday}`

@@ -154,13 +154,15 @@ export function RidesBones<M>(h: Html.H<M>) {
 }
 
 // The figure sizes itself by how many characters it has, and names its tone where the colour alone would tell it.
-function figure<M>(h: Html.H<M>, options: RideFigureOptions) {
+function figure<M>(h: Html.H<M>, options: RideFigureOptions, note = Option.none<string>()) {
 	return h.p
 		.class('ui-ride-figure')
 		.attr('data-tone', Option.getOrUndefined(options.tone))
 		.children(
 			h.strong.style({'--figures': `${Number.max(2, String.length(options.figure))}`}).children(options.figure),
-			h.span.children(options.words)
+			h.span
+				.attr('data-noted', Option.isSome(note) ? '' : undefined)
+				.children(h.span.children(options.words), ...Option.toArray(Option.map(note, moved => h.span.children(moved))))
 		)
 }
 
@@ -171,6 +173,8 @@ export function RideTile<M>(
 		readonly href: string
 		readonly id: string
 		readonly label: string
+		// What moved, on a line of its own under where it goes.
+		readonly note: Option.Option<string>
 		readonly past: boolean
 		readonly symbol: SymbolName
 		readonly terms: string
@@ -186,7 +190,7 @@ export function RideTile<M>(
 			'data-terms': options.terms
 		})
 		.style({'--motion': `ride-${options.id}`})
-		.children(Icon(h, options.symbol), figure(h, options))
+		.children(Icon(h, options.symbol), figure(h, options, options.note))
 }
 
 // The open ride: the time left, where to board, its codes and where to sit.
@@ -197,6 +201,8 @@ export function OpenRide<M>(
 		readonly codes: View.Input<M>
 		readonly id: string
 		readonly label: string
+		// A later arrival, in the colour of what needs a look.
+		readonly late: Option.Option<string>
 		// Where it goes, when and from where, quiet under the time left.
 		readonly line: Option.Option<string>
 		// What it offers beyond what it shows.
@@ -237,7 +243,10 @@ export function OpenRide<M>(
 							.children(h.strong.children(post.value), h.span.children(post.label))
 					)
 				),
-				...Option.toArray(Option.map(options.line, line => h.p.class('ui-ride-line').children(line)))
+				...Option.toArray(Option.map(options.line, line => h.p.class('ui-ride-line').children(line))),
+				...Option.toArray(
+					Option.map(options.late, late => h.p.class('ui-ride-line').attr('data-late', '').children(late))
+				)
 			),
 			options.codes,
 			h.footer.children(
