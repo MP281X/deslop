@@ -48,6 +48,7 @@ const BUSY = 90
 const LOAD = {down: 2.2, still: 0.05} as const
 
 const HELPERS = TileId.make('helpers')
+const PROCESSOR = Option.some('Processor')
 
 // The release an app runs, and when it was installed.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
@@ -254,10 +255,12 @@ function lengthOf(span: Duration.Duration) {
 	return {figure: `${minutes}`, unit: nounOf(minutes, 'minute', 'minutes')}
 }
 
-function loadFacts(usage: Usage) {
+// What a load uses now: a word more on a page whose charts say what it used before.
+function loadFacts(usage: Usage, past: Option.Option<Past>) {
+	const [memory, cpu] = Option.isSome(past) ? ['Memory now', 'CPU now'] : ['Memory', 'Processor']
 	return [
-		...Option.toArray(Option.map(usage.memory, value => ({label: 'Memory', value: bytesLabel(value)}))),
-		...Option.toArray(Option.map(usage.cpu, value => ({label: 'Processor', value: percentOf(value)})))
+		...Option.toArray(Option.map(usage.memory, value => ({label: memory, value: bytesLabel(value)}))),
+		...Option.toArray(Option.map(usage.cpu, value => ({label: cpu, value: percentOf(value)})))
 	]
 }
 
@@ -332,6 +335,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 	return Tile.make({
 		brief: Option.map(Array.head(drawn), Struct.get('figure')),
 		cause: Option.flatMap(Array.head(strange), Struct.get('cause')),
+		counted: Option.map(Array.head(drawn), measure => String.capitalize(measure.words)),
 		facts: [],
 		figure: lead?.figure ?? '–',
 		health: Array.isArrayEmpty(strange) ? 'fine' : 'odd',
@@ -408,12 +412,12 @@ function workloadTile(
 		brief: Option.map(usage.memory, bytesLabel),
 		facts: [
 			// What is down uses nothing.
-			...(row.item.running ? loadFacts(usage) : []),
+			...(row.item.running ? loadFacts(usage, reads.past) : []),
 			...Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version})))
 		],
 		health,
 		...Option.match(reads.past, {
-			onNone: () => ({hours: loadHours(day, ids, {health, release: options.release, since})}),
+			onNone: () => ({counted: PROCESSOR, hours: loadHours(day, ids, {health, release: options.release, since})}),
 			onSome: past =>
 				pastParts(past, {
 					charts: loadCharts(ids),
@@ -485,7 +489,7 @@ function helperStand(
 		tile: Tile.make({
 			...(rows.length > 1 && !isJob ? {figure: countFormat.format(rows.length), words: 'running'} : alone),
 			brief: isJob ? Option.none() : Option.map(usageOf(day, ids).memory, bytesLabel),
-			facts: loadFacts(usageOf(day, ids)),
+			facts: loadFacts(usageOf(day, ids), reads.past),
 			health: 'fine',
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
 			mark: Option.some(markOf(name, first.item)),
@@ -493,7 +497,10 @@ function helperStand(
 			url: rows.length > 1 ? Option.none() : siteOf(first),
 			within: Option.some(HELPERS),
 			...Option.match(reads.past, {
-				onNone: () => ({hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()})}),
+				onNone: () => ({
+					counted: PROCESSOR,
+					hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()})
+				}),
 				onSome: past =>
 					pastParts(past, {
 						charts: loadCharts(ids),

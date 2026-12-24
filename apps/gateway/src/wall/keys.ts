@@ -23,6 +23,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 		const refusing = Option.flatMap(row.key, Struct.get('refusedSince'))
 		const shared = {
 			action: paste,
+			counted: Option.some('Calls'),
 			hours: hoursOf(made, Struct.get('calls'), hour =>
 				Option.exists(refusing, since => hour.ago <= hoursSince(since, now)) ? 'broken' : 'fine'
 			),

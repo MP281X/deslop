@@ -6,6 +6,7 @@ import {
 	Effect,
 	FiberSet,
 	Function,
+	Number,
 	Option,
 	Predicate,
 	Record,
@@ -45,6 +46,9 @@ import {shellProblem} from '#src/shared/shell.ts'
 import {Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
+// How high an hour's usual stands over one with nothing in it.
+const USUAL = 0.25
+
 // What a screen does with its wall; a card in a chat only shows it.
 export type WallPresses = {
 	readonly act: WallScreenOptions['act']
@@ -81,9 +85,12 @@ export function TileIcon<M>(h: Html.H<M>, tile: Tile) {
 	)
 }
 
-// The last 24 hours: at the foot as usual, higher the further past it, and in its colour where something stood out.
+// The last 24 hours: at the foot with nothing in them, a step over it as usual, higher the further past that, and in its colour where something stood out.
 function daySteps(hours: readonly Hour[]) {
-	return Array.map(hours, hour => ({reach: Option.some(Hour.reach(hour)), tone: TONES[hour.health]}))
+	return Array.map(hours, hour => ({
+		reach: Option.some(USUAL * Number.min(1, hour.much) + (1 - USUAL) * Hour.reach(hour)),
+		tone: TONES[hour.health]
+	}))
 }
 
 // One of its numbers over the range asked for, in the colour of what is wrong since that began.
@@ -289,7 +296,8 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 				})
 			)
 		),
-		Array.isReadonlyArrayNonEmpty(tile.hours) && dayChart(h, tile.hours, {label: 'Last 24 hours'}),
+		Array.isReadonlyArrayNonEmpty(tile.hours) &&
+			dayChart(h, tile.hours, {label: Option.getOrElse(tile.counted, Function.constant('Last 24 hours'))}),
 		...Array.map(tile.measures, measure =>
 			dayChart(h, measure.hours, {label: String.capitalize(measure.words), trailing: measure.figure})
 		),

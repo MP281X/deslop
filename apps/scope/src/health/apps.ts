@@ -109,6 +109,7 @@ function appOf(
 		minimum: hourAt(incident.chainStart)
 	}))
 	const shared = {
+		counted: Option.some('Runs'),
 		hours: Array.makeBy(HOURS, at => {
 			const pace = paceOf(byHour[`${at}`] ?? [], read.frame)
 			// The hours of a failure reach high, however quick it is to fail, also once it is over.

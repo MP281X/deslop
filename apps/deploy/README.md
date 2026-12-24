@@ -8,4 +8,4 @@ Only an installed server (`~/.deslop/deploy`, port outside 20000–29999) manage
 
 iPhone alerts for crash loops and disk or RAM pressure go to every registered phone (see [APNs](../../packages/runtime/README.md#apns)).
 
-The screen is a wall that `src/health` works out, rows beside the open one on the web and tiles on the iPhone: the machine, one for each app and one that holds the helpers (databases, proxy, jobs). A tile turns red once an app has been down for a minute; its cause is a known error in the app's last journal lines, never the lines themselves, else what systemd says.
+The screen is a wall that `src/health` works out, rows beside the open one on the web and tiles on the iPhone: the machine, one for each app and one that holds the helpers (databases, proxy, jobs). The web draws them over the last hour, day, week or month, as `?range=` says. A tile turns red once an app has been down for a minute; its cause is a known error in the app's last journal lines, never the lines themselves, else what systemd says.

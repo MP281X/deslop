@@ -34,6 +34,7 @@ export function appTiles(calls: readonly AiHour[]) {
 				onSome: found => found >= ODD.times && today.costUsd >= ODD.usd
 			})
 			const shared = {
+				counted: Option.some('Cost'),
 				facts: [
 					{label: '30 days', value: spendText(app.use)},
 					...Array.map(byModel(app.calls), model => ({label: model.name, value: spendText(model)}))
