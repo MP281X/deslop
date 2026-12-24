@@ -160,7 +160,7 @@ export default defineConfig({
 	fmt: {
 		arrowParens: 'avoid',
 		bracketSpacing: false,
-		// Icon Composer writes and reads its own JSON layout; the prototype stays dense because agents read it into context.
+		// Icon Composer writes and reads its own JSON layout.
 		ignorePatterns: ['**/*.gen.ts', '**/*.icon/**'],
 		objectWrap: 'collapse',
 		printWidth: 120,
@@ -201,7 +201,7 @@ export default defineConfig({
 		env: {browser: true, builtin: true, node: true},
 		extends: [lint],
 		// Proof scripts run inside an app's page through preview_evaluate, or in plain Node outside the app stack.
-		ignorePatterns: ['**/*.gen.ts', 'tools/proof/**'],
+		ignorePatterns: ['**/*.gen.ts', 'agents/**', 'tools/proof/**'],
 		overrides: [
 			{
 				excludeFiles: ['**/*.test.ts', 'packages/runtime/src/{shared,server}/origins.ts'],

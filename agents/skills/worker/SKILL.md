@@ -34,4 +34,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Deslop's `.github/releasing.md` has its Simulator builds, for screens and for shares.
 - Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Open a preview on the phone on demand, tailnet only, with `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, and close it with `tailscale serve --https=<port> off`.
 
-[Pools](references/pools.md) for choosing a provider before heavy work. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for the host and agent links. [Setup](references/setup.md) only to rebuild the machine.
+[Pools](references/pools.md) for checking the quota and choosing a provider before starting any agent. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for the host and agent links. [Setup](references/setup.md) only to rebuild the machine.

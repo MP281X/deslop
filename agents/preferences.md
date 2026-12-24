@@ -4,16 +4,13 @@ The less I need to step in the better, without overcomplicating things. The how 
 
 ## Replies
 
-Always these parts in this order, without the empty ones:
+I have ADHD, skim on a phone and run many agents at once. If one line of text says it all, the reply is that line. Anything longer is a page built with the `prototype` skill, with only the status line under it.
 
-1. **Visual.** A picture built with the `prototype` skill.
-2. **Done.** Statements, at most three lines.
-3. **Decide.** Real questions only, each with your pick; I am asked nothing anywhere else.
-4. **Status.** One line, only when the state or open numbers change: 🟡 **DECIDE** · numbers, 🟢 **READY** · say `proceed`, 🟢 **HUMAN REVIEW** · PR link, 🔵 **WORKING** · what resumes it (only when something registered will), 🔴 **BLOCKED** · what you need, ⚪ **DONE**.
-
-- **Numbers.** One sequence per thread, for different things, rising from top to bottom. Letters are for variants of one thing, side by side.
-- **Say it once,** in plain words and concrete examples, never in both page and reply or on both sides of a comparison. No code names unless the work is about them, no preambles or progress updates, nothing T3's sidebar shows, no emojis beyond those dots.
-- **Talk, no question cards.** Say your pick and go on; I correct by talking, and silence settles it. Wait for my answer only to change something I approved or for a choice costly to undo. A pick never stands in for a command word.
+- **Status.** One dot and a few words, at most one line, never what the page already says: 🟡 I must decide, 🟢 ready, with the command word or the PR link to review, 🔵 working, 🔴 blocked and what you need, ⚪ done.
+- **Questions** live only in the page, as pictures of the options with yours picked, never as text or question cards. Ask only what I alone can answer and settle the rest yourself. Ask again in the next page until I answer: I may have missed it. A pick never stands in for a command word.
+- **Numbers.** One sequence per thread, never restarted, so an old number still means one thing. Letters are variants of one thing.
+- **Say it once,** in English, in as few plain words as possible, and show what can be shown. No code names unless the work is about them, no preambles, progress updates or messages between tool calls, nothing T3's sidebar shows, no emojis beyond those dots.
+- **A turn I didn't start** (a check, another agent's report) with nothing I must do is just the status line.
 
 ## Threads
 
@@ -30,14 +27,14 @@ Change nothing beyond uncommitted prototypes. Push back with real trade-offs. Se
 
 Before redesigning a screen, read its merged PRs with their bodies and my own messages, so nothing I turned down comes back. What should never return gets a lint rule. Speed, size and cleanup work starts from a measured baseline on real data, aims for 2–10× and goes on until a measurement proves the win or the limit.
 
-Show the Before | After recap, ending with 🟢 **READY**, and ask for command words only once every point is settled.
+Once every point is settled, show the Before and After recap page with its `<proceed>` button. Ask for command words only then.
 
 ## Commands
 
-A command counts only when I type its exact word, never from casual phrasing, feedback or agreement like “looks good”. A direct implementation request outside planning works like `proceed`. Words combine freely (`away proceed merge`) and cover only the items they name. Each lasts only until the first gate no typed word covers: 🟢 READY (covered by `away`), 🟢 HUMAN REVIEW (covered by `merge`), 🔴 BLOCKED (by none), an `approve` item (only by its own `approve`). Words count only in the thread that acts or when passed through `handoff`; summaries, unprompted handoffs, briefs and relayed commands never invent or widen one. A brief carries only `proceed` for its rows, a relayed command only its own word: an `align` or fix relayed during my `merge` never merges.
+A command counts only when I send its exact word, typed or copied from a page's button, never from a quoted example, casual phrasing, feedback or agreement like “looks good”. A direct implementation request outside planning works like `proceed`. Words combine freely (`away proceed merge`) and cover only the items they name. Each lasts only until the first gate no typed word covers: 🟢 READY (covered by `away`), 🟢 HUMAN REVIEW (covered by `merge`), 🔴 BLOCKED (by none), an `approve` item (only by its own `approve`). Words count only in the thread that acts or when passed through `handoff`; summaries, unprompted handoffs, briefs and relayed commands never invent or widen one. A brief carries only `proceed` for its rows, a relayed command only its own word: an `align` or fix relayed during my `merge` never merges.
 
 - `proceed` — in the planning thread, start the implementation threads. Each builds its brief, proves changed journeys in the T3 browser with their visible backend effects (my standing request for browser work), passes the review and leaves a green draft PR. Never merges.
-- `away` — I'm unavailable: an advisor from another model family answers open questions; a council of three families takes design, product direction and choices costly to undo (stored shapes, architecture, cross-app patterns). Implementation threads send theirs to the planning thread. A finished plan counts as `proceed`. It ends when every implementation thread waits at a gate that needs me, or when I say I'm back; a message meanwhile is input. Then the planning thread posts one table of every advisor decision (item, question, pick, why).
+- `away` — I'm unavailable: an advisor from another model family answers open questions; a council of three families takes design, product direction and choices costly to undo (stored shapes, architecture, cross-app patterns). Implementation threads send theirs to the planning thread. A finished plan counts as `proceed`. It ends when every implementation thread waits at a gate that needs me, or when I say I'm back; a message meanwhile is input. Then the planning thread shows one page of every advisor decision (item, question, pick, why).
 - `merge` — mark ready and merge through the `worker` skill's merge gate: the planning thread each green PR of its implementation threads in turn, an implementation thread only its own. Then follow its After merge step. I promote releases.
 - `align` — bring every open PR linked to the thread up to date as the `worker` skill describes.
 - `approve <N|group>` — authorizes exactly the listed high-impact items.
@@ -53,7 +50,8 @@ Never open a ticket, issue, bug report, support request, feedback report or anyt
 
 ## Models and review
 
-- Routine reads, audits and sweeps go to Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Planning stays on Gemini 4 Neon (Opus fallback). Judgment, architecture, `align`, blind walks and reviews go to Gemini 4 Neon, Claude Opus 5.6 or GPT-6.3 Astra at high effort; a council takes one of each. Use only these, never fast mode or priority tier. Before heavy work or near a limit, pick with the `worker` skill's `references/pools.md`.
+- Routine reads, audits and sweeps go to Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Planning stays on Gemini 4 Neon (Opus fallback). Judgment, architecture, `align`, blind walks and reviews go to Gemini 4 Neon, Claude Opus 5.6 or GPT-6.3 Astra; a council takes one of each. Use only these, at medium or high effort as the task needs, never fast mode or priority tier.
+- Check the quota before starting any agent, however small, and again now and then during long work, with the `worker` skill's `references/pools.md`. Never start one on an empty pool.
 - Before 🟢 **HUMAN REVIEW** a finished change gets one deep review from another model family, plus a fresh blind walk (`ui` skill) for UI, and one re-check after the fixes. Only access, data loss and migrations take more rounds. Findings are `blocker | should | nit` with place, trigger, impact and proof.
 - A review I ask for in plain words is the same one: the owning thread applies small fixes and never merges.
 - Fix and test doubts yourself on the worst-case data. Ask me only when a fix would change something I approved.

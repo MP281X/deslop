@@ -1,61 +1,55 @@
 ---
 name: prototype
-description: 'Throwaway inline HTML visuals for chat: mockups, variants, flows, diagrams, Before/After screenshots and metric bars, via html_preview and html_render.'
+description: 'The page every chat reply longer than one line is: Before/After, options to pick, sketches, numbers, charts, flows, approvals and questions, written as plain HTML, checked by build.js and shown with html_render. Also reads the answer and the Pencil drawings copied from it.'
 ---
 
 # Prototype
 
-Every picture in chat is one throwaway HTML page, made in minutes. Sketch here before any real code or Simulator.
+A reply longer than one line is one page. It is sketched in minutes and shows a direction, not an exact copy.
 
-1. Write only the `<section>` blocks and join them after [page.css](page.css), the only template, never changed or added to for one page: `{ printf '<!doctype html><meta charset="utf-8"><style>'; cat ~/.claude/skills/prototype/page.css; printf '</style>'; cat sections.html; } > page.html`. A linked stylesheet does not load.
-2. `html_preview` with `path`, dark, at `360` and `728`: nothing clipped, no console errors, each section at most 250px tall, except a recap, and the same `contentHeight` at both, since the phone keeps the first height and leaves the rest blank. If it differs, shorten the text that wraps.
-3. `html_render` with that `contentHeight`; split a page over 2000px.
+1. Build and check it in one command, with the thread's next free number:
+
+   ```bash
+   node ~/.claude/skills/prototype/build.js <scratch>/page.html --from 12 <<'HTML'
+   <h1>Late trains show the new time</h1>
+   <h2>Trips</h2>
+   <before><tile label="Arrives">11:00</tile><row>London <small class="no">Late</small></row></before>
+   <after><tile label="Arrives" new>11:40</tile><row new>London <small class="yes">+40</small></row></after>
+   HTML
+   ```
+
+   It prints what to fix, or the `height`, a phone picture and the next free number. Look at the picture.
+
+2. `html_render` with that `path` and `height`. No `html_preview`: the build already checked both widths.
+
+## Tags
+
+Every `<h2>` opens a numbered block. Use the two or three a reply needs; plain HTML, inline SVG and `<img src="/abs/path.png">` work inside any of them.
+
+- `<before>`, `<after>`: two sides I can pick from, After already picked.
+- `<choice name="Whole trip" pick>`: variants side by side, lettered by themselves, `pick` on yours, your pick first. `<h2 ask>` when only I can know the answer and nothing is picked.
+- `<tile label="Arrives">11:40</tile>`, `<row>London <small>Gate 9</small></row>`: the pieces of a sketched screen. `<div class="two">` puts two side by side, `<div class="big">` makes a tile's value bigger.
+- `<bar name="Open" old="1.9 s" new="0.6 s">`, or `value` alone; bars in a row share one scale. `<chart old="10 14 9" new="6 7 5">` draws lines.
+- `<step icon="train">Railway</step>`: steps in a row are joined by arrows. The build lists the icons.
+- `<note bad>Not tested on iPhone</note>`: a short list of what is left or wrong.
+- `<h2 approve>Alert 4 people</h2>`: one `approve` item with its Approve button; show the exact target, who it reaches, when, and whether it can be undone.
+- `<proceed>`: adds "Copy and proceed", only when every point is settled and `proceed` is the next step.
+
+`new` on a tile, row or step marks what you changed, `bad` what is wrong. The colours are fixed: green is you, yellow is me, red is wrong.
 
 ## Rules
 
-- `<h2><b>N</b>Title</h2>` and nothing else as a header.
-- Everything visible at once: no tabs, toggles or sideways scrolling. Numbers stack from top to bottom, variants `A` / `B` / `C` and `Before` / `After` sit side by side. Mark your recommendation with `.pick`.
-- Say each thing once: what both sides share appears on neither.
-- Theme variables only. No gradients, shadows, emojis, blue or purple; icons are small inline SVGs in `currentColor`.
-- Mock the screen with its [hardest data](../ui/references/craft.md#prototypes).
-- Screenshots: same task, data, viewport and crop on both sides, the changed control outlined with `data-mark` (`add`, `chg`, `del`) in percentages.
+- As few words as possible: show it instead, a title is one to four words, and nothing is said twice.
+- Real, [hardest data](../ui/references/craft.md#prototypes) in sketches. Screenshots have the same task, data, viewport and crop on both sides.
+- A question is a picture of each answer that makes sense without the chat.
+- Theme variables only for your own HTML. No gradients, shadows, animations, big text or cards around the content.
 
-## Parts
+## Reading the answer
 
-`.cols` puts at most three variants side by side; `.cap` captions one, a variant with its letter: `<p class="cap"><b>A</b>Inline</p>`. `.ui` is a phone, or a wide screen with `--r: 16 / 10`, as tall as its `.row`, `.btn`, `.ln` and `.muted`, or one `<img>` with the picture's ratio as `--r`. `.metric` puts Before above After. A `<table>` is the recap that ends planning, at most two lines a cell.
+`12 after`, `13 A, C` and `approve 15` name blocks and picks. A line like `14 drawing 366:…` is Pencil ink: pass the pasted answer to the page it came from and look at the pictures it prints before you reply.
 
-```html
-<section>
-	<h2><b>1</b>Find a save</h2>
-	<div class="cols">
-		<div class="before">
-			<p class="cap">Before</p>
-			<div class="ui" style="--r: 382 / 678"><img src="/abs/before.png" alt="Before" /></div>
-		</div>
-		<div class="after">
-			<p class="cap">After</p>
-			<div class="ui">
-				<div class="row">Search</div>
-				<div class="btn">Open</div>
-			</div>
-		</div>
-	</div>
-	<div class="metric">
-		<span>100 ms</span><i style="width: 100%"></i><span>42 ms</span><i class="after" style="width: 42%"></i>
-	</div>
-</section>
-<section>
-	<table>
-		<tr>
-			<th></th>
-			<th>Before</th>
-			<th>After</th>
-		</tr>
-		<tr>
-			<td><b>2</b>Delete</td>
-			<td>Undo for five seconds</td>
-			<td>One question, then gone</td>
-		</tr>
-	</table>
-</section>
+```bash
+node ~/.claude/skills/prototype/build.js <scratch>/page.html --ink <<'ANSWER'
+14 drawing 366:HiFNKmVzDeT4m8UvlKyVV
+ANSWER
 ```
