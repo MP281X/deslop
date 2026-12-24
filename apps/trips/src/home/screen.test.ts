@@ -426,6 +426,25 @@ it('says the change onto the next ride, where it is boarded, and what tells two 
 	)
 })
 
+function elsewhere(name: string) {
+	const from = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name, timeZone: 'UTC'})
+	return Array.map(
+		lines(
+			[
+				train('30', {arrives: at('09:00'), departs: at('08:00'), number: '9701'}),
+				train('31', {arrives: at('11:00'), departs: at('09:30'), from, number: '9703', to: UDINE})
+			],
+			NOW
+		)[0]?.rides ?? [],
+		Struct.get('elsewhere')
+	)
+}
+
+it('leaves from another station only when it is one, however a booking writes its name', () => {
+	assert.deepStrictEqual(elsewhere('MILANO CENTRALE'), [false, false])
+	assert.deepStrictEqual(elsewhere('Milano Porta Garibaldi'), [false, true])
+})
+
 function factsOf(rides: readonly Ride[], now: DateTime.Utc) {
 	return Array.map(lines(rides, now)[0]?.rides[0]?.facts ?? [], fact => `${fact.label} ${fact.value}`)
 }

@@ -237,7 +237,9 @@ private struct LinesPage: View {
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id { told }
+        if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id {
+          ToldCards(page: page, inks: inks, settle: settle).padding([.horizontal, .bottom], 16)
+        }
         stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
       }
       .padding(.top, at == 0 && line.id != page.lines.first?.id ? 40 : 0)
@@ -254,15 +256,6 @@ private struct LinesPage: View {
     return CGSize(
       width: insets.leading > insets.trailing ? BoardButton.size / 2 - 36 - bounds.size.width : BoardButton.size / 2 + insets.trailing - center,
       height: insets.bottom / 2)
-  }
-
-  // What was shared, and what is wrong with the whole board where no time left says it.
-  @ViewBuilder
-  private var told: some View {
-    ToldCards(page: page, inks: inks, settle: settle).padding([.horizontal, .bottom], 16)
-    if let notice = page.notice, page.opened?.left == nil {
-      Text(notice).font(.footnote).foregroundStyle(.secondary).padding([.horizontal, .bottom], 24).frame(maxWidth: .infinity, alignment: .leading)
-    }
   }
 
   private func stretch(_ ride: LineRide, _ drawn: RideStretch) -> some View {
@@ -371,7 +364,7 @@ private struct LineBones: View {
   }
 }
 
-// Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out.
+// Bookings shared from other apps: how many are being read, then each that did not simply land, with why and its way out. Then what is wrong with the whole board, where no time left says it.
 private struct ToldCards: View {
   let page: TripsPage
   let inks: AppInks
@@ -409,6 +402,9 @@ private struct ToldCards: View {
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(16)
       .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 26, style: .continuous))
+    }
+    if let notice = page.notice, page.opened?.left == nil {
+      Text(notice).font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 }

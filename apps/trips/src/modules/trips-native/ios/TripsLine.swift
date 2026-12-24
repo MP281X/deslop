@@ -57,6 +57,8 @@ struct LineRide: Decodable, Equatable, Identifiable {
 
   var aboard: Bool
   var change: Said?
+  // The ride before it ends at another station.
+  var elsewhere: Bool
   var facts: [Fact]
   var from: Stop
   var id: String
@@ -168,9 +170,9 @@ struct RideStretch: View {
   // On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
   private var waits: Bool { open && !ride.aboard && ride.left != nil }
   // Its own station stands on the line where it opens the day, where it is open, and where the ride before it ends at another one.
-  private var stands: Bool { before == nil || open || before?.to.name != ride.from.name }
+  private var stands: Bool { before == nil || open || ride.elsewhere }
   // Once it is reached, the station where the open ride leaves says it alone.
-  private var reached: Bool { open && before?.over == true && before?.to.name == ride.from.name }
+  private var reached: Bool { open && before?.over == true && !ride.elsewhere }
   private var waiting: Track { .dashed(Ink.of(ride.left?.tone)) }
   // The height its bend takes at the foot of the ride.
   private var tail: CGFloat { lanes.step + (open ? 64 : 44) }

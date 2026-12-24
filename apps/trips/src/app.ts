@@ -95,18 +95,15 @@ const Screen = definition.make({
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
 		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
-		const looked = TripsRoute.isAnyOf(['Past'])(model.route)
-		const past = looked || Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until its trip is over. Among the trips travelled none stands open by itself.
-		const open = pipe(
-			board,
-			Option.filter(() => !looked),
-			Option.flatMap(found =>
-				pipe(
-					rideIn(found, linked ? Option.none() : id),
-					Option.orElse(() => Option.filter(rideIn(found, model.held), held => past || !travelled(found, held.id))),
-					Option.orElse(() => rideIn(found, nextRide(found)))
-				)
+		const past =
+			TripsRoute.isAnyOf(['Past'])(model.route) ||
+			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until its trip is over.
+		const open = Option.flatMap(board, found =>
+			pipe(
+				rideIn(found, linked ? Option.none() : id),
+				Option.orElse(() => Option.filter(rideIn(found, model.held), held => linked || !travelled(found, held.id))),
+				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
 		const tickets = Option.match(open, {

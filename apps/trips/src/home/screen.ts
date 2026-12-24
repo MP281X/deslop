@@ -23,7 +23,7 @@ import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Change, ChangeState, Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, legIndexOf, paceOf} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
-import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay} from '#rides/shared.ts'
+import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
 const WARNING: Tone = 'warning'
@@ -295,12 +295,15 @@ function lineRide(
 	const post = Option.filter(card.post, () => !over && !aboard)
 	const seat = Option.orElse(leg.seat, () => Option.liftPredicate('Any', () => card.anySeat))
 	const change = Option.filter(leg.onward, () => !over)
+	const before = Array.get(day.journey, Number.decrement(index))
 	return {
 		aboard,
 		// Heads its menu, for a counter or a call.
 		booking: labelled('Booking', ride.reservation.confirmation),
 		// The time there is to change onto the next ride.
 		change: Option.map(change, found => ({text: found.text, tone: CHANGE_TONES[found.state]}) satisfies Said),
+		// The ride before it ends at another station, however each booking writes the name.
+		elsewhere: Option.exists(before, found => found.to.name !== ride.from.name && !samePlace(found.to, ride.from)),
 		facts: Array.getSomes([
 			pipe(
 				post,

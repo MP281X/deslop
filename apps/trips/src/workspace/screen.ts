@@ -171,7 +171,9 @@ function heldRide(model: Model, props: Step['props']) {
 
 // Whether a ride the board had stands with the trips travelled.
 function wasTravelled($: Step, id: RideId) {
-	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
+	return Option.exists(shownRides($.model), rides =>
+		travelled(itinerary(rides, clockOf($.model, $.props.now), {target: Option.some(id)}), id)
+	)
 }
 
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.

@@ -28,6 +28,7 @@ type LineRide = typeof LineRide.Type
 const LineRide = Schema.Struct({
 	aboard: Schema.Boolean,
 	change: Said,
+	elsewhere: Schema.Boolean,
 	facts: Schema.Array(Schema.Struct({label: Schema.String, quiet: Schema.Boolean, tone: Ink, value: Schema.String})),
 	from: Stop,
 	id: RideId,
@@ -98,6 +99,8 @@ const tripsHome = packageView<TripsHomeEncoded>(
 
 export function homeView(screen: TripsScreen, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
+	// Among the trips travelled a ride stands open only once it is chosen.
+	const opened = Option.filter(screen.opened, () => !screen.past.shown || screen.selection.open)
 	const profile = Option.flatMap(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -120,7 +123,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 								...Option.toArray(
 									pipe(
 										ride.left,
-										Option.filter(() => Option.contains(screen.opened, ride.id)),
+										Option.filter(() => Option.contains(opened, ride.id)),
 										Option.map(Struct.get('spoken'))
 									)
 								),
@@ -134,7 +137,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 								...boarding(ride, screen),
 								actions: Array.map(screen.actions, Struct.pick(['destructive', 'id', 'label', 'symbol']))
 							},
-							() => Option.contains(screen.opened, ride.id)
+							() => Option.contains(opened, ride.id)
 						)
 					}) satisfies LineRide
 			)
