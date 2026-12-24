@@ -165,11 +165,12 @@ export function startAlert(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// A new phase, platform, problem or five more minutes of delay comes at once; anything else may wait for the phone.
+// A new phase, colour, platform, problem or five more minutes of delay comes at once; anything else may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
 	return {
 		held: props.held,
 		late: Array.map(props.legs, leg => Option.map(leg.late, minutes => Number.round(minutes / 5, 0))),
+		paces: Array.map(props.legs, Struct.get('paces')),
 		phase: props.phase,
 		posts: Array.map(props.legs, leg => Option.flatMap(leg.post, Struct.get('value'))),
 		problems: Array.map(props.legs, leg => [leg.problem, Option.flatMap(leg.onward, Struct.get('tone'))])

@@ -38,7 +38,7 @@ export const migrations = {
 				SELECT json_group_array(json_set(
 					value, '$.from', '', '$.goAt', json_extract(value, '$.departsAt'),
 					'$.paces', json('{"going":"healthy","waiting":"healthy"}')
-				)) FROM json_each(props, '$.legs')
+				) ORDER BY key) FROM json_each(props, '$.legs')
 			)))
 		`)
 		yield* sql`UPDATE activities SET props = ${legs}`
