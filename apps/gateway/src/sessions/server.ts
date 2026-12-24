@@ -9,7 +9,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AccessChange, AuthError, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
-import {CookieSession, IDLE_DAYS, ListedSession} from './contract.ts'
+import {CookieSession, IDLE_DAYS} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import {ownerId} from '#github/server.ts'
@@ -17,8 +17,6 @@ import type {Machine} from '#tailnet/server.ts'
 
 const HOUR = 3_600_000
 
-// Drop what has expired from the list even when nothing else changes.
-const REFRESH = Duration.minutes(1)
 // An app that misses two takes its connection for dead.
 const SIGN_OF_LIFE = Duration.seconds(20)
 // A bit for each hour of a day.
@@ -26,7 +24,6 @@ const DAY_BITS = 0xff_ff_ff
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly sessionActivity: never
 		readonly sessions: never
 	}
 }
@@ -35,15 +32,6 @@ declare module 'effect/reactivity/Reactivity' {
 function cutoff(now: DateTime.Utc) {
 	return DateTime.toEpochMillis(DateTime.subtract(now, {days: IDLE_DAYS}))
 }
-
-// Each row is read alone, so one that no longer reads is left out of a list, never the whole list with it. Its cookie still opens nothing: signing in reads that one row and refuses.
-const readable = Effect.fnUntraced(function* (rows: readonly unknown[]) {
-	const read = Array.getSomes(Array.map(rows, row => Schema.decodeUnknownOption(CookieSession)(row)))
-	if (read.length < rows.length) {
-		yield* Effect.logWarning(`${rows.length - read.length} stored sessions could not be read`)
-	}
-	return read
-})
 
 // The browsers signed in at Gateway. Every read and write but `current` touches the owner's sessions alone.
 export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessions/server/Sessions', {
@@ -81,13 +69,6 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				Effect.map(Array.isReadonlyArrayNonEmpty)
 			)
 		)
-		const list = Effect.gen(function* () {
-			const since = cutoff(yield* DateTime.now)
-			return yield* readable(
-				yield* sql`SELECT * FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${since}
-							ORDER BY createdAt DESC`
-			)
-		}).pipe(Effect.withSpan('Sessions.list'), asAuthError('Cannot list sessions'))
 		return {
 			// Which sessions are still live, answered only to an app on this machine.
 			active: Effect.fn('Sessions.active')(function* (_machine: Machine, ids: readonly SessionId[]) {
@@ -154,9 +135,8 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 						() => sql`UPDATE ${table} SET lastSeenAt = iif(userId = ${owner}, max(lastSeenAt, ${now}), lastSeenAt)${active}
 								WHERE id = ${id} AND lastSeenAt > ${cutoff(at)} RETURNING *`
 				})()
-				if (Option.isSome(found)) {
-					yield* sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['sessionActivity'])))
-				}
+				// A check changes nothing the wall shows, and every open page makes one.
+				if (Option.isSome(found) && purpose === 'use') yield* changed
 				return found
 			}, asAuthError('Cannot read the session')),
 			// The same changes, for the pages Gateway itself has open.
@@ -170,6 +150,20 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				sql.withTransaction,
 				asAuthError('Cannot sign out; no changes committed')
 			),
+			// The browsers signed in now, the newest first; `secret` is the asking one's own.
+			list: Effect.fn('Sessions.list')(function* (secret: Option.Option<string>) {
+				const since = cutoff(yield* DateTime.now)
+				const own = yield* Effect.transposeOption(Option.map(secret, hash))
+				return Array.map(
+					yield* SqlSchema.findAll({
+						Request: Schema.Void,
+						Result: CookieSession,
+						execute: () =>
+							sql`SELECT * FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${since} ORDER BY createdAt DESC`
+					})(),
+					session => ({current: Option.contains(own, session.id), session})
+				)
+			}, asAuthError('Cannot list sessions')),
 			// Ends a session, and fails when it already ended.
 			remove: Effect.fn('Sessions.remove')(
 				function* (id: string) {
@@ -184,34 +178,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				},
 				sql.withTransaction,
 				asAuthError('Cannot sign out the session; no changes committed')
-			),
-			watch: (secret: Option.Option<string>) =>
-				Stream.unwrap(
-					Effect.gen(function* () {
-						const own = yield* Option.match(secret, {
-							onNone: () => Effect.succeed(Option.none<SessionId>()),
-							onSome: value => Effect.asSome(hash(value))
-						})
-						return Stream.merge(
-							sql.reactive(['sessionActivity', 'sessions'], list),
-							Stream.tick(REFRESH).pipe(
-								Stream.drop(1),
-								Stream.mapEffect(() => list)
-							)
-						).pipe(
-							Stream.map(
-								Array.map(row =>
-									ListedSession.make({
-										...Struct.pick(row, ['activeHours', 'address', 'browser', 'createdAt', 'id', 'lastActivityAt']),
-										current: Option.contains(own, row.id)
-									})
-								)
-							),
-							Stream.changesWith(Schema.toEquivalence(Schema.Array(ListedSession))),
-							Stream.buffer({capacity: 1, strategy: 'sliding'})
-						)
-					}).pipe(asAuthError('Cannot list sessions'))
-				)
+			)
 		}
 	})
 }) {

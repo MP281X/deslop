@@ -32,7 +32,7 @@ import {MONTH_HOURS} from './shared.ts'
 import {AiMetering} from '#ai-metering/server.ts'
 import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
-import {ListedSession} from '#sessions/contract.ts'
+import type {CookieSession} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
 
@@ -50,19 +50,29 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 		const reactivity = yield* Reactivity.Reactivity
 
 		// The name of the tailnet device a browser signed in from.
-		const withHost = Effect.fnUntraced(function* (row: ListedSession) {
-			const address = Option.getOrUndefined(Option.filter(row.address, isTailnetAddress))
-			if (Predicate.isUndefined(address)) return row
+		const hostOf = Effect.fnUntraced(function* (from: CookieSession['address']) {
+			const address = Option.getOrUndefined(Option.filter(from, isTailnetAddress))
+			if (Predicate.isUndefined(address)) return Option.none()
 			const found = Option.getOrUndefined(yield* Effect.option(tailnet.whois(address)))
-			if (Predicate.isUndefined(found)) return row
+			if (Predicate.isUndefined(found)) return Option.none()
 			const name = Option.map(found.Node.Name, dns => String.split(dns, '.')[0])
-			const host = pipe(
+			return pipe(
 				found.Node.ComputedName,
 				Option.filter(String.isNonEmpty),
 				Option.orElse(() => name),
 				Option.filter(String.isNonEmpty)
 			)
-			return ListedSession.make(Struct.assign(row, {host}))
+		})
+		const devices = Effect.fnUntraced(function* (secret: Option.Option<string>) {
+			const rows = yield* sessions.list(secret)
+			return Array.zipWith(
+				rows,
+				yield* Effect.all(
+					Array.map(rows, row => hostOf(row.session.address)),
+					{concurrency: 4}
+				),
+				(row, host) => Struct.assign(row, {host})
+			)
 		})
 
 		const use = Effect.fnUntraced(function* (id: UserId) {
@@ -117,24 +127,19 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 			// `secret` is the asking browser's own session, whose tile says so.
 			watch: (id: UserId, secret: Option.Option<string>) =>
 				pipe(
-					Reactivity.stream(Effect.void, {aiKeys: [id], aiUsage: [id]}),
-					// Hours pass without a call.
+					Reactivity.stream(Effect.void, {aiKeys: [id], aiUsage: [id], sessions: []}),
+					// Hours pass, and sessions run out, without a word.
 					Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
-					liveRead(use(id)),
+					liveRead(Effect.all({devices: devices(secret), use: use(id)}, {concurrency: 'unbounded'})),
 					Stream.provideService(Reactivity.Reactivity, reactivity),
-					Stream.zipLatest(
-						Stream.mapEffect(sessions.watch(secret), rows => Effect.all(Array.map(rows, withHost), {concurrency: 4}))
-					),
-					Stream.mapEffect(read =>
-						Effect.map(DateTime.now, now =>
-							Wall.make({
-								tiles: [
-									...appTiles(read[0].calls),
-									...keyTiles(read[0].keys, read[0].calls, read[0].now),
-									...deviceTiles(read[1], now)
-								]
-							})
-						)
+					Stream.map(read =>
+						Wall.make({
+							tiles: [
+								...appTiles(read.use.calls),
+								...keyTiles(read.use.keys, read.use.calls, read.use.now),
+								...deviceTiles(read.devices, read.use.now)
+							]
+						})
 					),
 					Stream.changesWith(Schema.toEquivalence(Wall)),
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),

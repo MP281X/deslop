@@ -29,7 +29,6 @@ import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import type {AccessChange, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
-import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
@@ -40,14 +39,11 @@ function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
 }
 
-// The browsers signed in now, as the page first lists them.
-const list = Sessions.pipe(
-	Effect.flatMap(sessions => Stream.runHead(sessions.watch(Option.none()))),
-	Effect.flatMap(Effect.fromOption)
-)
+// The browsers signed in now.
+const list = Sessions.use(sessions => sessions.list(Option.none()))
 
-function order(rows: readonly ListedSession[]) {
-	return Array.map(rows, row => [row.browser, row.current])
+function order(rows: Effect.Success<typeof list>) {
+	return Array.map(rows, row => [row.session.browser, row.current])
 }
 
 // A browser of the owner's, by the name it goes by.
@@ -81,7 +77,7 @@ it.layer(layer)(test =>
 			yield* TestClock.setTime(daysAgo(30))
 			yield* sessions.create(browser('Firefox'))
 			yield* sessions.create(browser('Safari'))
-			const [first, second] = yield* list
+			const [first, second] = Array.map(yield* list, Struct.get('session'))
 			if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) return assert.fail('Expected two sessions')
 			const ids = [first.id, second.id]
 			yield* sessions.remove(first.id)
@@ -139,21 +135,13 @@ it.layer(layer)(test =>
 			const first = yield* sessions.create(browser('Firefox'))
 			yield* TestClock.adjust(Duration.millis(1))
 			const second = yield* sessions.create(browser('Safari'))
-			const a = yield* Queue.unbounded<readonly ListedSession[]>()
-			const b = yield* Queue.unbounded<readonly ListedSession[]>()
-			yield* sessions.watch(Option.some(first)).pipe(
-				Stream.runForEach(rows => Queue.offer(a, rows)),
-				Effect.forkScoped
-			)
-			yield* sessions.watch(Option.some(second)).pipe(
-				Stream.runForEach(rows => Queue.offer(b, rows)),
-				Effect.forkScoped
-			)
-			assert.deepStrictEqual(order(yield* Queue.take(a)), [
+			const a = sessions.list(Option.some(first))
+			const b = sessions.list(Option.some(second))
+			assert.deepStrictEqual(order(yield* a), [
 				['Safari', false],
 				['Firefox', true]
 			])
-			assert.deepStrictEqual(order(yield* Queue.take(b)), [
+			assert.deepStrictEqual(order(yield* b), [
 				['Safari', true],
 				['Firefox', false]
 			])
@@ -165,22 +153,22 @@ it.layer(layer)(test =>
 
 			yield* TestClock.adjust('1 second')
 			assert.isTrue(Option.isSome(yield* sessions.current(first, 'use')))
-			const used = yield* Queue.take(a)
+			const used = yield* a
 			// The newest stays first, whichever is used.
 			assert.deepStrictEqual(order(used), [
 				['Safari', false],
 				['Firefox', true]
 			])
-			assert.deepStrictEqual(order(yield* Queue.take(b)), [
+			assert.deepStrictEqual(order(yield* b), [
 				['Safari', true],
 				['Firefox', false]
 			])
 			const active = yield* Effect.fromOption(Array.last(used))
-			assert.deepStrictEqual(active.lastActivityAt, Option.some(DateTime.makeUnsafe(2001)))
+			assert.deepStrictEqual(active.session.lastActivityAt, Option.some(DateTime.makeUnsafe(2001)))
 
 			yield* sessions.forget(second)
-			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
-			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
+			assert.deepStrictEqual(order(yield* a), [['Firefox', true]])
+			assert.deepStrictEqual(order(yield* b), [['Firefox', false]])
 			// Every session last seen a millisecond short of thirty days earlier.
 			yield* SqlClient.SqlClient.use(
 				sql =>
@@ -189,10 +177,8 @@ it.layer(layer)(test =>
 			assert.lengthOf(yield* list, 1)
 			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
-			// Refused to the millisecond; an open page drops it at its next minute.
-			yield* TestClock.adjust('1 minute')
-			assert.deepStrictEqual(yield* Queue.take(a), [])
-			assert.deepStrictEqual(yield* Queue.take(b), [])
+			assert.deepStrictEqual(yield* a, [])
+			assert.deepStrictEqual(yield* b, [])
 		})
 	)
 )
