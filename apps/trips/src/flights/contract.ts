@@ -145,6 +145,8 @@ export class Reservation extends Schema.Class<Reservation, {readonly brand: uniq
 	coach: absent(Schema.String),
 	confirmation: absent(Schema.String),
 	seat: absent(Schema.String),
+	// The seat came from a boarding pass, so a later booking that prints another never replaces it.
+	seatOnPass: absent(Schema.Literal(true)),
 	status: ReservationStatus,
 	ticket: absent(Schema.String)
 }) {}
@@ -153,7 +155,7 @@ export class Reservation extends Schema.Class<Reservation, {readonly brand: uniq
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['flight', 'train', 'bus'])
 
-// One service, a flight, train or bus ride, as `SavedFlight` keeps it; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+// One service, a flight, train or bus ride; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Flight extends Model.Class<Flight>('Flight')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
@@ -167,7 +169,9 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	number: Schema.String,
 	reservation: Model.JsonFromString(Reservation),
 	to: Model.JsonFromString(Place)
-}) {}
+}) {
+	static readonly table = 'flights'
+}
 
 export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
 	addedAt: Schema.DateTimeUtcFromMillis,

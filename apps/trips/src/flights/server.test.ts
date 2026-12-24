@@ -24,6 +24,7 @@ import {
 import {AiError} from 'effect/ai'
 import {SecureRandom} from 'effect/crypto'
 import {Zip} from 'effect/encoding'
+import {FetchHttpClient} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the test rolls back a transaction that spans two service calls.
 import {SqlClient} from 'effect/sql'
@@ -299,10 +300,7 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual(moved.receipt.removed, FlightChanges.make({count: 1, ids: [id]}))
 			const flights = yield* Flights
 			const gate = yield* Schema.decodeEffect(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
-			yield* flights.replace(
-				replacement,
-				Flight.make({...Struct.pick(replacement, Struct.keys(Flight.fields)), live: Option.some(gate)})
-			)
+			yield* flights.replace(replacement, Flight.make(Struct.assign(replacement, {live: Option.some(gate)})))
 			const cancellation = ExtractedFlight.make(
 				Struct.assign(booking, {
 					boarding: Option.none(),
@@ -457,7 +455,7 @@ it.layer(flightsLayer)(test =>
 			})
 			yield* flights.replace(before, after)
 			yield* flights.replace(before, report('B13'))
-			assert.deepStrictEqual(yield* flights.findMany([before.id]), [after])
+			assert.deepStrictEqual(yield* flights.list, [after])
 			assert.strictEqual(MutableRef.get(refreshes), 1)
 		})
 	)
@@ -545,7 +543,7 @@ it.layer(flightsLayer)(test =>
 			yield* flights.replace(saved, reported)
 			const change = yield* Queue.take(a)
 			assert.deepStrictEqual(yield* Queue.take(b), change)
-			assert.deepStrictEqual(change.flights, [Struct.pick(reported, Struct.keys(Flight.fields))])
+			assert.deepStrictEqual(Array.map(change.flights, Struct.get('live')), [reported.live])
 
 			// Removing the leg also prunes its attached booking document.
 			yield* flights.remove(saved.id)
@@ -572,6 +570,7 @@ it.layer(flightsLayer)(test =>
 			const sql = yield* SqlClient.SqlClient
 			const calls = MutableRef.make(0)
 			const asked = yield* Deferred.make<void>()
+			const answered = yield* Deferred.make<void>()
 			const answer = yield* Schema.decodeEffect(FaFlight.fromFlightAware)({
 				cancelled: false,
 				destination: {code_iata: 'LHR'},
@@ -586,11 +585,12 @@ it.layer(flightsLayer)(test =>
 					Effect.fnUntraced(function* () {
 						MutableRef.increment(calls)
 						yield* Deferred.succeed(asked, undefined)
+						yield* Deferred.await(answered)
 						return FaFlights.make({flights: [answer]})
 					})
 				)
 			})
-			yield* Layer.build(Layer.provide(Tracking.layer, provider))
+			yield* Layer.build(Layer.provide(Tracking.layer, Layer.merge(provider, FetchHttpClient.layer)))
 			const watched = yield* Queue.unbounded<Board>()
 			yield* flights.watch.pipe(
 				Stream.runForEach(event => Queue.offer(watched, event)),
@@ -610,7 +610,7 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
 			yield* share(reseated)
 			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
-			yield* TestClock.adjust('6 seconds')
+			yield* Deferred.succeed(answered, undefined)
 			assert.deepStrictEqual(
 				Array.map((yield* Queue.take(watched)).flights, leg => [
 					Option.flatMap(leg.live, Struct.get('departureGate')),

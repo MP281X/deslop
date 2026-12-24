@@ -4,7 +4,6 @@ import {Array, DateTime, Duration, Function, Option, Order, Predicate, Schema, S
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import {FlightId, Flight, FlightTracking, Place, Reservation, TripNumber} from './contract.ts'
-import {SavedFlight, SavedReservation, publicFlight} from './saved.ts'
 import {arrivalClockOf, daysBetween, cancelledOf} from './shared.ts'
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
@@ -88,8 +87,8 @@ it('counts calendar days between local dates and marks an arrival on another dat
 })
 
 // What a ticket prints under a booking code; a seat printed on a boarding pass is the pass's own.
-function booked(confirmation: string, printed: Partial<SavedReservation> = {}) {
-	return SavedReservation.make({
+function booked(confirmation: string, printed: Partial<Reservation> = {}) {
+	return Reservation.make({
 		boardingPass: false,
 		confirmation: Option.some(confirmation),
 		seatOnPass: Option.liftPredicate(
@@ -106,8 +105,8 @@ function pass(confirmation: string, seat: Option.Option<string>) {
 }
 
 // One ticket for BA 553, or another flight on the same route, read under an id of its own as each shared ticket is.
-function ticket(reservation: SavedReservation, number = '553', departs = DEPARTS) {
-	return SavedFlight.make({
+function ticket(reservation: Reservation, number = '553', departs = DEPARTS) {
+	return Flight.make({
 		...FLIGHT,
 		departs,
 		id: FlightId.make(`${String.padEnd(number, 8, '0')}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
@@ -117,8 +116,8 @@ function ticket(reservation: SavedReservation, number = '553', departs = DEPARTS
 }
 
 // A BA flight between two airports, its hours from DEPARTS, read under an id of its own.
-function leg(reservation: SavedReservation, number: string, from: string, to: string, hours: number, length = 1.5) {
-	return SavedFlight.make({
+function leg(reservation: Reservation, number: string, from: string, to: string, hours: number, length = 1.5) {
+	return Flight.make({
 		...FLIGHT,
 		arrives: DateTime.addDuration(DEPARTS, Duration.hours(hours + length)),
 		departs: DateTime.addDuration(DEPARTS, Duration.hours(hours)),
@@ -132,24 +131,24 @@ function leg(reservation: SavedReservation, number: string, from: string, to: st
 	})
 }
 
-function upsert(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
+function upsert(current: readonly Flight[], incoming: readonly Flight[]) {
 	return mergeBooking(current, incoming).flights
 }
 
 // Each flight with its seat, code and whether it reads cancelled.
-function seating(flights: readonly SavedFlight[]) {
+function seating(flights: readonly Flight[]) {
 	return Array.map(flights, flight => [
 		flight.number,
 		Option.getOrElse(flight.reservation.seat, Function.constant('')),
 		Option.getOrElse(flight.reservation.confirmation, Function.constant('')),
-		cancelledOf(publicFlight(flight))
+		cancelledOf(flight)
 	])
 }
 
 const NOWHERE = Option.none<string>()
 
 it('merges tickets for the same leg and retains live data only while its schedule matches', () => {
-	const tracked = SavedFlight.make({
+	const tracked = Flight.make({
 		...FLIGHT,
 		live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})),
 		reservation: booked('ABC123')
@@ -178,12 +177,12 @@ it('keeps the seat printed on the pass over the seat in the confirmation, in any
 		[seatless, reissued, pdf]
 	]) {
 		for (const batches of [[order], Array.map(order, Array.of)]) {
-			const merged = Array.reduce([...batches, ...batches], Array.empty<SavedFlight>(), upsert)
+			const merged = Array.reduce([...batches, ...batches], Array.empty<Flight>(), upsert)
 			assert.deepStrictEqual(Array.map(merged, Struct.get('reservation')), [reissued.reservation])
 		}
 	}
 	// A seat on a flight whose pass printed none is the booking's to change.
-	const unprinted = SavedReservation.make(Struct.assign(pdf.reservation, {boardingPass: true}))
+	const unprinted = Reservation.make(Struct.assign(pdf.reservation, {boardingPass: true}))
 	assert.deepStrictEqual(seating(upsert([ticket(unprinted)], [ticket(booked('N1', {seat: Option.some('14C')}))])), [
 		['553', '14C', 'N1', false]
 	])
@@ -208,12 +207,12 @@ it('replaces the reservation with one booked anew for the same flight, and keeps
 	const recoded = booked('NEW42', {ticket: Option.some('1252345678901')})
 	assert.deepStrictEqual(seating(upsert([issued], [ticket(recoded)])), [['553', '14D', 'NEW42', false]])
 	// A document that prints no code speaks of the one held.
-	const uncoded = SavedReservation.make(Struct.assign(booked('X', {seat: Option.some('9C')}), {confirmation: NOWHERE}))
+	const uncoded = Reservation.make(Struct.assign(booked('X', {seat: Option.some('9C')}), {confirmation: NOWHERE}))
 	assert.deepStrictEqual(seating(upsert([ticket(booked('ONE'))], [ticket(uncoded)])), [['553', '9C', 'ONE', false]])
 })
 
 it('cancels the reservation a cancellation names, and changes nothing for any other', () => {
-	function cancellation(code: string, printed: Partial<SavedReservation> = {}) {
+	function cancellation(code: string, printed: Partial<Reservation> = {}) {
 		return ticket(booked(code, {...printed, status: 'cancelled'}))
 	}
 	const held = ticket(pass('ONE', Option.some('3A')))
@@ -236,7 +235,7 @@ it('cancels the reservation a cancellation names, and changes nothing for any ot
 
 it('moves a rebooking to the new service, a flight of its own that lends nothing of the old one but its codes', () => {
 	const number = Option.some('1251111111111')
-	const held = SavedFlight.make({
+	const held = Flight.make({
 		...FLIGHT,
 		boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(40))),
 		live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})),
@@ -286,7 +285,7 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 })
 
 it('keeps every saved flight on passes that print no code, and moves back to a flight cancelled before', () => {
-	const bare = SavedReservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'})
+	const bare = Reservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'})
 	const other = {ticket: Option.some('1252222222222')}
 	const days = [
 		leg(booked('DAYS'), '701', 'LHR', 'EDI', 0),
@@ -303,7 +302,7 @@ it('keeps every saved flight on passes that print no code, and moves back to a f
 			ticket(booked('BACK', other), '701'),
 			ticket(booked('BACK', other), '801')
 		],
-		Array.empty<SavedFlight>(),
+		Array.empty<Flight>(),
 		(flights, document) => [...upsert(flights, [document])]
 	)
 	assert.deepStrictEqual(seating(back), [['801', '', 'BACK', false]])
@@ -329,10 +328,7 @@ it('a revised confirmation takes the flight it lacks, also after the new one’s
 it('replaces the old flight whether the new one’s confirmation or its bare pass comes first', () => {
 	const number = {ticket: Option.some('1251111111111')}
 	const old = ticket(booked('MOVED', number), '701')
-	const bare = ticket(
-		SavedReservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'}),
-		'801'
-	)
+	const bare = ticket(Reservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'}), '801')
 	const confirmed = ticket(booked('MOVED', number), '801')
 	for (const order of [
 		[bare, confirmed],
@@ -402,7 +398,7 @@ it('keeps one flight number on two local dates as two services, however close in
 })
 
 it('keeps distinct legs of the same flight number as distinct flights', () => {
-	const back = SavedFlight.make({
+	const back = Flight.make({
 		...FLIGHT,
 		departs: DateTime.addDuration(DEPARTS, Duration.hours(15)),
 		from: FLIGHT.to,
@@ -414,7 +410,7 @@ it('keeps distinct legs of the same flight number as distinct flights', () => {
 })
 
 it('a destination correction keeps the saved leg but not the old route’s report', () => {
-	const before = SavedFlight.make({
+	const before = Flight.make({
 		...FLIGHT,
 		live: Option.some(
 			Schema.decodeSync(FlightTracking)({
@@ -426,8 +422,8 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 		),
 		reservation: booked('ROUTE')
 	})
-	const correction = SavedFlight.make({
-		...Struct.pick(ticket(booked('ROUTE')), Struct.keys(SavedFlight.fields)),
+	const correction = Flight.make({
+		...Struct.pick(ticket(booked('ROUTE')), Struct.keys(Flight.fields)),
 		to: Schema.decodeSync(Place)({code: 'STN', name: 'Stansted', timeZone: 'Europe/London'})
 	})
 	assert.deepStrictEqual(
@@ -438,7 +434,7 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 
 it('joins a flight saved with a leading zero to its pass, and keeps a second saved row of that service whole', () => {
 	const seated = ticket(pass('DEMO01', Option.some('12A')))
-	const second = SavedFlight.make({...FLIGHT, reservation: booked('DEMO02')})
+	const second = Flight.make({...FLIGHT, reservation: booked('DEMO02')})
 	assert.deepStrictEqual(seating(upsert([ticket(booked('DEMO01'), '0553'), second], [seated])), [
 		['553', '12A', 'DEMO01', false],
 		['553', '', 'DEMO02', false]
@@ -465,7 +461,7 @@ function flightId(group: BookingSide, index: number) {
 function legFlight(bookingLeg: BookingLeg, id: FlightId) {
 	const from = bookingLeg.origin === 'FCO' ? 'FCO' : 'LHR'
 	const to = bookingLeg.origin === 'FCO' ? 'LHR' : 'FCO'
-	return SavedFlight.make({
+	return Flight.make({
 		...Struct.pick(FLIGHT, Struct.keys(Flight.fields)),
 		departs: DateTime.addDuration(DEPARTS, Duration.hours(bookingLeg.offset)),
 		from: Schema.decodeSync(Place)({
@@ -480,7 +476,7 @@ function legFlight(bookingLeg: BookingLeg, id: FlightId) {
 	})
 }
 
-function byId(flights: readonly SavedFlight[]) {
+function byId(flights: readonly Flight[]) {
 	return Array.sortWith(flights, Struct.get('id'), Order.String)
 }
 
