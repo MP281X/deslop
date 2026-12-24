@@ -7,8 +7,7 @@ import {chooseRow} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {readState} from '@deslop/runtime/client/shell'
-import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
+import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {goBack, openItem, selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -16,8 +15,6 @@ import {AddItem, AppRoute, isDetail, itemOf, readItems} from './reads.ts'
 
 import {ItemId} from '#items/contract.ts'
 import {ADD, Draft, SUBMIT, itemsFields, itemsMessages, rowsOf} from '#items/screen.ts'
-
-const LIST_STATUS = {failed: 'The service did not answer.', stale: 'Items may be out of date'} as const
 
 export type Model = typeof Model.Type
 // The screen's model and messages: each feature's part, and the route's. The shell owns the session, the clock and the retry.
@@ -43,10 +40,6 @@ const Screen = Component.define({
 		const explicitId = itemOf(model.route)
 		const id = Option.orElse(explicitId, () => Option.map(Array.head(items), Struct.get('id')))
 		const item = Array.findFirst(items, candidate => Option.contains(id, candidate.id))
-		// A saved view says how old it is; an outage or failure says the list may be out of date.
-		const listProblem = isSavedRead(model.items)
-			? Option.map(savedNotice(model.items), text => ({state: 'stale' as const, text}))
-			: Option.map(readState([model.items]), value => ({state: value, text: LIST_STATUS[value]}))
 		return {
 			add: p.part((el, event: string) => el.on(event, Message.Add(), {preventDefault: 'always'})),
 			// Writes need the live list: a saved view or a failed read offers no Add.
@@ -78,10 +71,10 @@ const Screen = Component.define({
 			),
 			id,
 			list: items,
-			listProblem,
-			loading: AsyncResult.isInitial(model.items),
 			// Only a live list confirms an item is gone; a saved or stale one may lack an item added since.
 			missing: Option.isSome(explicitId) && Option.isNone(item) && AsyncResult.isSuccess(model.items),
+			notice: paneNotice([model.items], 'template-app'),
+			read: paneRead([model.items], {app: 'template-app', noun: 'items'}),
 			reads: [model.items],
 			routeMissing: AppRoute.isAnyOf(['NotFound'])(model.route),
 			selection: selection(p, {

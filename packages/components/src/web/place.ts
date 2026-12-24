@@ -1,16 +1,4 @@
-import {
-	Array,
-	Function,
-	MutableHashMap,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Function, MutableHashMap, MutableRef, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -104,26 +92,6 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		return () => node.removeEventListener('scroll', scrolled)
 	})
 )
-
-// The event `NextPage` fires as it comes into view.
-export const NEXT_PAGE = 'nextpage'
-
-// Fires `NEXT_PAGE` on its node each time it comes into view.
-const NextPageSeen = Mount.makeStream('DeslopNextPageSeen', {args: {}}, (node: unknown) =>
-	watch<never>(() => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The next page needs an HTML element')
-		const observer = new IntersectionObserver(entries => {
-			if (Array.some(entries, Struct.get('isIntersecting'))) node.dispatchEvent(new Event(NEXT_PAGE))
-		})
-		observer.observe(node)
-		return () => observer.disconnect()
-	})
-)
-
-// The place under a list that reads its next page once it comes into view, as the iPhone's last row does: a press on `NEXT_PAGE` reads it. Keyed by the pages read, so a page too short to push it out of view still reads the next.
-export function NextPage<M>(h: Html.H<M>, key: string) {
-	return h.div.key(key).class('ui-next-page').attr('aria-hidden', 'true').onMount(NextPageSeen({}))
-}
 
 // Where focus lands in a pane with no control of its own to return to, the first that shows: its recovery action, the open row's link, then its heading or Back. Selectors in a comma list use document order, so a heading would beat the action below it.
 function fallback(pane: HTMLElement) {

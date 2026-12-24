@@ -27,6 +27,7 @@
 		"./tokens": "./src/shared/tokens.ts",
 		"./undo": "./src/shared/undo.ts",
 		"./verdict": "./src/shared/verdict.ts",
+		"./wall": "./src/shared/wall.ts",
 		"./web": "./src/web/icon.ts",
 		"./web/answer": "./src/web/answer.ts",
 		"./web/article": "./src/web/article.ts",
@@ -60,6 +61,7 @@
 		"./web/table": "./src/web/table.ts",
 		"./web/tiles": "./src/web/tiles.ts",
 		"./web/trip": "./src/web/trip.ts",
+		"./web/wall": "./src/web/wall.ts",
 		"./web/tokens.css": "./src/web/tokens.css"
 	},
 	"scripts": {

@@ -15,7 +15,7 @@ import {
 
 import {capacityFigure, figureText, memoryFigure, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
-import {scopePath} from '@deslop/runtime/shared/activity'
+import {tilePath} from '@deslop/runtime/shared/wall'
 
 import {MACHINE} from '#inventory/contract.ts'
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
@@ -188,7 +188,7 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				// Scope's iPhone app, at the app's page.
-				link: Option.map(crash.source, source => `scope://${scopePath(source)}`),
+				link: Option.map(crash.source, source => `scope://${tilePath(source)}`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps restarting`

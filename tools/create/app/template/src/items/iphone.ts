@@ -11,12 +11,11 @@ import {section} from '@deslop/components/native/pane'
 import type {Content, Leaf} from '@deslop/components/native/pane'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
-import {loadingView, unavailable} from '@deslop/components/native/states'
+import {partView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
 import {formField} from '@deslop/components/native/writing-field'
-import {paneProblem} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -24,7 +23,7 @@ import {iphonePalettes} from '@deslop/components/tokens'
 import type {ItemsScreen} from '#app'
 
 import type {Item} from './contract.ts'
-import {ADD_ITEM, SUBMIT, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, SUBMIT, Shown, addToolbar, shownDetail} from './screen.ts'
 import {SECTIONS} from './shared.ts'
 
 const MARK = {kind: 'symbol', symbol: SECTIONS[0].symbol} as const
@@ -38,13 +37,12 @@ function everyItem(screen: ItemsScreen) {
 
 // The item on show: its name, its line or that the list may be out of date, and its text.
 function itemPage(screen: ItemsScreen, theme: Theme, item: Item) {
-	const stale = staleLine(screen)
 	return rowList<never>({
 		accent: iphonePalettes[theme.scheme].ink,
 		key: 'item',
 		lead: {
-			line: Option.getOrElse(stale, () => item.line),
-			lineTone: Option.isSome(stale) ? 'warning' : undefined,
+			line: Option.getOrElse(screen.notice, () => item.line),
+			lineTone: Option.isSome(screen.notice) ? 'warning' : undefined,
 			title: item.title
 		},
 		open: screen.chosen,
@@ -61,7 +59,7 @@ function itemPage(screen: ItemsScreen, theme: Theme, item: Item) {
 
 // An old list may miss the item a link names, or every item: it says so and offers Retry.
 function orOutdated(screen: ItemsScreen, current: () => Leaf<never>) {
-	return Option.match(staleLine(screen), {
+	return Option.match(screen.notice, {
 		onNone: current,
 		onSome: title => unavailable<never>(system, {retry: screen.retry, symbol: STATE_SYMBOLS.failed, title})
 	})
@@ -74,7 +72,6 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 			onNone: () => {
 				const accent = iphonePalettes[theme.scheme].ink
 				const selected = Option.getOrUndefined(screen.id)
-				const read = paneRead(screen)
 				// The title field, its problem under it, and Add in its bar.
 				const sheet = Option.map(
 					screen.draft,
@@ -138,24 +135,19 @@ export function Workspace(h: PhoneHost, screen: ItemsScreen) {
 							controls: addToolbar(screen),
 							items: Array.map(screen.list, item => ({id: item.id, mark: MARK, title: item.title})),
 							main: () =>
-								Option.match(paneProblem(read), {
-									onNone: () =>
-										Shown.match(shownDetail(screen, read), {
+								partView<never>(system, {
+									content: () =>
+										Shown.match(shownDetail(screen), {
 											Item: found => itemPage(screen, theme, found.item),
 											Missing: () => unavailable<never>(system, {symbol: STATE_SYMBOLS.missing, title: NOT_FOUND}),
 											Nothing: () =>
 												orOutdated(screen, () =>
 													unavailable<never>(system, {symbol: SECTIONS[0].symbol, title: noneOf('items')})
 												),
-											Read: () => orOutdated(screen, () => loadingView<never>(system))
+											Read: () => orOutdated(screen, () => system.Progress<never>())
 										}),
-									onSome: problem =>
-										unavailable<never>(system, {
-											cause: problem.cause,
-											retry: problem.retry ? screen.retry : undefined,
-											symbol: STATE_SYMBOLS.failed,
-											title: problem.title
-										})
+									read: screen.read,
+									retry: screen.retry
 								}),
 							open: screen.chosen,
 							over:

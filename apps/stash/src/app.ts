@@ -16,14 +16,14 @@ import {
 	undoExpired,
 	undoRow
 } from '@deslop/components/undo'
-import {headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {undoEnding, undoOffer} from '@deslop/runtime/client/deletes'
+import {paneNotice} from '@deslop/runtime/client/pane'
 import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
-import {isSavedRead, readFreshness, savedNotice} from '@deslop/runtime/client/snapshot'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {selection, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -274,17 +274,7 @@ const Screen = Component.define({
 			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
 			rows,
 			// Why the notes are not current: a saved copy of them, or a connection lost since they last answered.
-			saved: pipe(
-				savedNotice(model.notes),
-				Option.orElse(() =>
-					pipe(
-						Option.liftPredicate(model.notes, AsyncResult.isFailure),
-						Option.filter(read => Option.isSome(read.previousSuccess) && !isSavedRead(read)),
-						Option.map(read => `Offline · ${headLine(readFreshness(read, {live: false}), [])}`)
-					)
-				),
-				Option.getOrUndefined
-			),
+			saved: Option.getOrUndefined(paneNotice([model.notes], 'Stash')),
 			searchField: p.part(el => el.ref(SearchField.ref)),
 			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
 			searchText: model.search.text,

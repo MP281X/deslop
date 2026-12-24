@@ -9,7 +9,6 @@ import {
 	Predicate,
 	Record,
 	Schema,
-	Stream,
 	Struct,
 	Tuple,
 	pipe
@@ -21,18 +20,18 @@ import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {WATERFALL} from './mcp-app.ts'
-import {landedPage, outcomeOf} from './screen.ts'
+import {outcomeOf} from './screen.ts'
 import {traceView} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog} from '#search/results.ts'
-import {DiagnosticQuery, DiagnosticRead, SpanId, SpanLocator, TraceId, appName} from '#telemetry/contract.ts'
+import {SpanId, SpanLocator, TraceId, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanFailureText} from '#telemetry/screen.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {brokenSpans, diagnosticText, failureMessage} from '#telemetry/shared.ts'
 
-// The failing span's own lines the model reads; the page shows every span's.
+// The failing span's own lines the model reads, and those of a span it opens.
 const FAILURE_LOGS = 10
 const SPAN_LOGS = 50
 // Bound inline waterfall rows so one show_trace answer carries all key failures and timing offsets without extra calls or token bloat.
@@ -277,37 +276,22 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				traceId: id
 			})
 		}, asTelemetryError)
-		// The first page of a trace's or a span's details, as the page's read lands.
-		const landed = Effect.fnUntraced(function* (id: TraceId, span: Option.Option<SpanLocator>) {
-			return Option.getOrElse(
-				yield* Stream.runHead(telemetry.watchDiagnostic(DiagnosticQuery.make({after: Option.none(), id, span}))),
-				() => DiagnosticRead.cases.Missing.make({})
-			)
+		// A step read whole, for the card that opens it.
+		const stepOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
+			const kept = yield* telemetry.readAttributes(ids, span)
+			const page = yield* logsOf(ids, span, SPAN_LOGS)
+			return Option.map(kept, row => ({attributes: row.attributes, key: SpanLocator.key(span), logs: page.logs}))
 		})
 		// The run as its answer, one step of it read whole: the span asked for, which starts open, else where it broke.
-		const drawTrace = Effect.fnUntraced(function* (id: TraceId, asked: Option.Option<SpanId>) {
-			const read = yield* telemetry.readTimeline(id, asked)
-			const open = Option.match(asked, {
-				onNone: () => read.tree.failure,
-				onSome: spanId =>
-					pipe(
-						read.tree.spans,
-						Array.findFirst(span => span.spanId === spanId && span.traceId === id),
-						Option.map(SpanLocator.of)
-					)
-			})
-			const openPage = Effect.fnUntraced(function* (span: SpanLocator) {
-				return Tuple.make(
-					SpanLocator.key(span),
-					landedPage(id, Option.some(span), yield* landed(id, Option.some(span)))
-				)
-			})
-			const pages = Record.fromEntries(yield* Effect.forEach(Option.toArray(open), openPage, {concurrency: 1}))
-			const options = {
-				asked: Option.filter(open, () => Option.isSome(asked)),
-				page: (key: string) => Option.getOrUndefined(Record.get(pages, key))
-			}
-			return yield* renderMcp(h => traceView(h, read.tree, options))
+		const drawTrace = Effect.fnUntraced(function* (id: TraceId, asked: Option.Option<SpanLocator>) {
+			const read = yield* telemetry.readTimeline(id, Option.map(asked, Struct.get('spanId')))
+			const steps = yield* pipe(
+				asked,
+				Option.orElse(() => read.tree.failure),
+				Option.toArray,
+				Effect.forEach(span => stepOf(read.ids, span), {concurrency: 1})
+			)
+			return yield* renderMcp(h => traceView(h, read.tree, {asked, read: Option.flatten(Array.head(steps))}))
 		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: input =>
@@ -320,7 +304,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			show_trace_view: input =>
 				Option.match(input.result.span, {
 					onNone: () => drawTrace(input.result.id, Option.none()),
-					onSome: span => drawTrace(span.traceId, Option.some(span.spanId))
+					onSome: span => drawTrace(span.traceId, Option.some(SpanLocator.of(span)))
 				})
 		})
 	})

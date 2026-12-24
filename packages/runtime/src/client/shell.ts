@@ -9,7 +9,7 @@ import {Command} from 'effect/ui'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {refreshFailed} from '#client/atom.ts'
-import {blockingFailure, isDeniedCause, isDropped, isReadmittedCause, needsSignInCause} from '#client/live-stream.ts'
+import {isDeniedCause, isDropped, isReadmittedCause, needsSignInCause} from '#client/live-stream.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
@@ -257,14 +257,4 @@ export function observeSearch<A extends AsyncResult.AsyncResult<unknown, unknown
 	toMessage: (value: A) => M
 ) {
 	return observeRead(Effect.delay(source, '150 millis'), toMessage)
-}
-
-export type ReadState = typeof ReadState.Type
-export const ReadState = Schema.Literals(['failed', 'stale'])
-
-// How reads stand: `failed` when one has nothing to show, `stale` when one failed but keeps its last value.
-export function readState(reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) {
-	if (Array.some(reads, read => Option.isSome(blockingFailure(read)))) return Option.some<ReadState>('failed')
-	if (Array.some(reads, AsyncResult.isFailure)) return Option.some<ReadState>('stale')
-	return Option.none<ReadState>()
 }

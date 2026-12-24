@@ -3,20 +3,12 @@ import type {Native} from '@effect/ui-native'
 import {Array, Option} from 'effect'
 
 import {Modifier} from './modifiers.ts'
-import {NO_SEPARATOR} from './swift-ui.ts'
+import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-
-// The rows a first read will fill, drawn as the system's placeholder: grey shapes of a name, its line and a value, so nothing moves when the read lands. Widths vary so the column reads as a list, not a grid.
-const PLACEHOLDER_NAMES = [
-	'Placeholder service',
-	'Placeholder',
-	'Placeholder name here',
-	'Placeholder row',
-	'Placeholder item'
-]
-const PLACEHOLDER_LINES = ['placeholder · line', 'placeholder line here', 'placeholder', 'placeholder · placeholder']
+import {PaneRead, paneProblem} from '#src/shared/panes.ts'
+import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
 
@@ -76,55 +68,25 @@ export function unavailable<M>(
 	)
 }
 
-// Keep search attached to its list while waiting, after an empty answer and through Retry. The message stands alone, centred across the row with no separator above or below it, as a pane's own state does.
-export function listMessage<M>(ui: SwiftUI, options: Parameters<typeof unavailable<M>>[1]) {
-	return unavailable<M>(ui, {
-		...options,
-		modifiers: [Modifier.cases.listRowBackground.make({color: '#00000000'}), NO_SEPARATOR]
-	}).key('none')
-}
-
-function placeholderRow<M>(ui: SwiftUI, index: number) {
-	return ui
-		.Stack<M>()
-		.key(`placeholder:${index}`)
-		.prop('spacing', 12)
-		.prop('modifiers', [Modifier.cases.accessibilityHidden.make({hidden: true})])
-		.children(
-			ui
-				.Column<M>()
-				.prop('alignment', 'leading')
-				.prop('spacing', 2)
-				.children(
-					ui.Text<M>().prop('text', PLACEHOLDER_NAMES[index % PLACEHOLDER_NAMES.length] ?? ''),
-					ui
-						.Text<M>()
-						.prop('text', PLACEHOLDER_LINES[index % PLACEHOLDER_LINES.length] ?? '')
-						.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('footnote')})])
-				),
-			ui.Spacer<M>(),
-			ui
-				.Text<M>()
-				.prop('text', '000 MB')
-				.prop('modifiers', [
-					Modifier.cases.font.make({design: Option.some('monospaced'), textStyle: Option.some('subheadline')})
-				])
-		)
-}
-
-const PLACEHOLDER = [
-	Modifier.cases.listStyle.make({style: 'insetGrouped'}),
-	Modifier.cases.redacted.make({reasons: ['placeholder']}),
-	Modifier.cases.disabled.make({disabled: true}),
-	Modifier.cases.accessibilityLabel.make({label: 'Loading'})
-]
-
-// A pane's first read: the grouped list it will become, its rows as placeholders, so the rows land where the shapes stood.
-export function loadingView<M>(ui: SwiftUI) {
-	const rows = Array.makeBy(10, index => placeholderRow<M>(ui, index))
-	return ui
-		.List<M>()
-		.key('loading')
-		.prop('modifiers', PLACEHOLDER)
-		.children(ui.Section<M>().key('placeholders').children(ui.Slot<M>().prop('name', 'content').children(rows)))
+// One independent part of a page on its read: the system's spinner while its first answer is on the way, why it failed with Retry, or what it holds. A part never draws a failure or a wait of its own.
+export function partView<M>(
+	ui: SwiftUI,
+	part: {readonly content: () => Leaf<M>; readonly read: PaneRead; readonly retry: Press}
+) {
+	return Option.match(paneProblem(part.read), {
+		onNone: () =>
+			PaneRead.is('Ready')(part.read)
+				? part.content()
+				: ui
+						.Progress<M>()
+						.key('loading')
+						.prop('modifiers', [Modifier.cases.accessibilityLabel.make({label: 'Loading'}), FILL]),
+		onSome: problem =>
+			unavailable<M>(ui, {
+				cause: problem.cause,
+				retry: problem.retry ? part.retry : undefined,
+				symbol: STATE_SYMBOLS.failed,
+				title: problem.title
+			})
+	})
 }

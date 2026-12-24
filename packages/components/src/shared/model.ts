@@ -61,6 +61,16 @@ export type SheetOptions<Content> = {
 export type FailureAlertOptions = {dismiss: Selection['back']; failure: FailureOptions; label: string}
 
 // Why an action failed, in one line, and the way to ask again when asking can help.
+// The shell's account as every screen draws it: who is signed in, how to sign out and why the last one failed.
+export type AccountSignOut = {
+	readonly account: Option.Option<SignedIn>
+	readonly acknowledge: Press
+	readonly canEndRefusedSession: boolean
+	readonly pending: boolean
+	readonly press: Press
+	readonly problem: Option.Option<string>
+}
+
 export type FailureOptions = {cause: string; retry?: Press | undefined}
 
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]

@@ -2,25 +2,24 @@ import {Array, Filter, Number, Option, Predicate} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import {inZone, middle} from '@deslop/components/format'
-import {sectionOf} from '@deslop/components/sections'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {quantity} from '@deslop/components/web/status'
 import {Cell, Ends, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {SECTIONS} from '#activity/shared.ts'
-import {operationFacesOf} from '#directory/screen.ts'
-import type {RouteFace} from '#directory/screen.ts'
+import {LIST_WORDS, operationFacesOf} from './screen.ts'
+import type {RouteFace} from './screen.ts'
+
 import type {OperationsAnswer} from '#search/contract.ts'
-import {SEARCH_WORDS} from '#search/screen.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 import {logSummary} from '#telemetry/shared.ts'
-import {TRACE_WORDS} from '#traces/screen.ts'
 import type {runRow} from '#traces/screen.ts'
 import {logTable} from '#traces/web.ts'
 
-// The Overview's rows: a name with its line, the range's bars where the row has room, and the figure it answers with.
+const SCOPE = 'waveform.path.ecg'
+
+// A route's row: a name with its line, and the figure it answers with.
 const ROW = {
 	figure: {end: true, label: 'p95', width: '72px'},
 	name: {label: 'Name', width: 'minmax(0, 1fr)'}
@@ -48,7 +47,7 @@ function routeRow(h: WebHost, row: RouteFace) {
 
 // What a route's runs say when it has none in the hour.
 export function noRuns(h: WebHost, range: string) {
-	return Empty(h, {symbol: sectionOf(SECTIONS, 'overview').symbol, title: TRACE_WORDS.noRuns(range)})
+	return Empty(h, {symbol: SCOPE, title: LIST_WORDS.noRuns(range)})
 }
 
 // The list_operations view keeps failures first across apps.
@@ -68,17 +67,14 @@ export function operationsView(h: WebHost, answer: {readonly apps: OperationsAns
 	})
 }
 
-// The search_logs view: the lines the model read, newest first, as the Logs section draws them.
+// The search_logs view: the lines the model read, newest first, as a run's own are drawn.
 export function logsView(
 	h: WebHost,
 	logs: readonly {readonly at: DateTime.Utc; readonly id: number; readonly level: LogLevel; readonly message: string}[],
 	options: {readonly since: string; readonly text: string}
 ) {
 	if (Array.isReadonlyArrayEmpty(logs)) {
-		return Empty(h, {
-			symbol: sectionOf(SECTIONS, 'overview').symbol,
-			title: SEARCH_WORDS.noLogs(options.text, options.since)
-		})
+		return Empty(h, {symbol: SCOPE, title: LIST_WORDS.noLogs(options.text, options.since)})
 	}
 	return logTable(h, {
 		key: 'logs',

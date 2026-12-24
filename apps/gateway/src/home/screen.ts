@@ -1,14 +1,11 @@
-import {Array, Cause, Number, Option, Predicate, Schema, pipe} from 'effect'
+import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {RECONNECTING} from '@deslop/components/format'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {isSavedRead, savedNotice} from '@deslop/runtime/client/snapshot'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {LOADING, PaneRead, READY, paneProblem} from '@deslop/components/panes'
+import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import type {ShellScreen} from '#app'
@@ -77,39 +74,18 @@ export function gatewayScreen(screen: ShellScreen) {
 	}
 }
 
-// Why a read shows nothing new, in the line above the page.
-function noticeOf(read: AsyncResult.AsyncResult<unknown, unknown>, what: string) {
-	if (!AsyncResult.isFailure(read)) return Option.none<string>()
-	if (isSavedRead(read)) return savedNotice(read)
-	const error = Option.getOrUndefined(Cause.findErrorOption(read.cause))
-	if (Schema.is(AuthError)(error) && Predicate.isTagged(error.reason, 'Failed')) return Option.some(error.message)
-	return Option.some(Option.isSome(blockingFailure(read)) ? RECONNECTING : `Couldn’t refresh ${what}`)
-}
-
-// Whether the page can be drawn without moving again. The reads wait for the account, so one that is out of reach is why there is nothing yet.
-function readOf(model: Model) {
-	if (!(
-		AsyncResult.isInitial(model.keys) ||
-		AsyncResult.isInitial(model.sessions) ||
-		AsyncResult.isInitial(model.usage)
-	)) {
-		return READY
-	}
-	return Option.isSome(blockingFailure(model.account))
-		? PaneRead.Failed({cause: RECONNECTING, noun: 'Gateway'})
-		: LOADING
-}
-
-// How the page stands, and what it last failed to read. One read's outage never hides another's data.
+// How the page stands, and what it last failed to read. The reads wait for the account, so one that is out of reach is why there is nothing yet; one read's outage never hides another's data.
 export function homeOf(model: Model) {
+	const part = {app: 'Gateway', noun: 'Gateway'}
+	const reads = [model.usage, model.keys, model.sessions]
+	const account = paneRead([model.account], part)
+	const waiting = PaneRead.is('Ready')(account) ? LOADING : account
 	return {
-		read: readOf(model),
-		stale: Array.head(
-			Array.getSomes([
-				noticeOf(model.usage, 'usage'),
-				noticeOf(model.keys, 'keys'),
-				noticeOf(model.sessions, 'browsers')
-			])
+		read: Array.some<AsyncResult.AsyncResult<unknown, unknown>>(reads, AsyncResult.isInitial) ? waiting : READY,
+		stale: Array.findFirst(reads, read =>
+			Option.orElse(paneNotice([read], part.app), () =>
+				Option.map(paneProblem(paneRead([read], part)), Struct.get('cause'))
+			)
 		)
 	}
 }

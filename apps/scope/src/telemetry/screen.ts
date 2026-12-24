@@ -1,16 +1,8 @@
-import {Array, DateTime, Equal, Function, Number, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
-
-import {AsyncResult} from 'effect/reactivity'
-import {Subscription} from 'effect/ui'
+import {Array, Function, Number, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {STATUS, inZone, shortHash} from '@deslop/components/format'
-import {blockingFailure} from '@deslop/runtime/client/live-stream'
-import {observeRead} from '@deslop/runtime/client/shell'
 
-import {ScopeReadFailure, ScopeReads, readProblem} from '#reads'
-
-import {DiagnosticQuery, DiagnosticRead, LogCursor, LogId, LogLevel, SpanLocator} from './contract.ts'
-import type {Attributes, DiagnosticLog, TraceId, TraceSpan} from './contract.ts'
+import type {Attributes, DiagnosticLog, TraceSpan} from './contract.ts'
 import {
 	diagnosticText,
 	failureMessage,
@@ -34,138 +26,19 @@ const HTTP_ATTRIBUTES = [
 	'url.scheme'
 ] as const
 
-export type DiagnosticResult = typeof DiagnosticResult.Type
-export const DiagnosticResult = AsyncResult.Schema({error: ScopeReadFailure, success: DiagnosticRead})
-
-// A log line as every surface draws it, with its level and the second it was written.
-export type LogEntry = typeof LogEntry.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
-export const LogEntry = Schema.Struct({
-	failed: Schema.Boolean,
-	id: LogId,
-	level: LogLevel,
-	text: Schema.String,
-	time: Schema.String
-})
-
-function entryOf(log: DiagnosticLog) {
-	const level = logLevelOf(log.severity)
-	return {
-		failed: level === 'error',
-		id: log.id,
-		level,
-		text: logSummary(log.message, level),
-		time: inZone(log.time, 'second')
-	} satisfies LogEntry
-}
-
-export type DiagnosticState = typeof DiagnosticState.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- Screen state inside the Effect UI model, which updates it by spreading records.
-export const DiagnosticState = Schema.Struct({
-	// The lines of the pages already read past, worded once and kept above the page the cursor reads.
-	earlier: Schema.Array(LogEntry),
-	history: Schema.Array(LogCursor),
-	scope: Schema.String,
-	value: Schema.OptionFromOptionalKey(Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult}))
-})
-
-export type DiagnosticUpdate = typeof DiagnosticUpdate.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- The fields of the Diagnostic message, which Effect UI builds as its own tagged record.
-export const DiagnosticUpdate = Schema.Struct({key: DiagnosticQuery, result: DiagnosticResult})
-
-export function diagnosticOf(id: TraceId, span: Option.Option<SpanLocator>, state: Option.Option<DiagnosticState>) {
-	const scope = Option.match(span, {onNone: () => id, onSome: locator => `${id}:${SpanLocator.key(locator)}`})
-	const current = Option.filter(state, saved => saved.scope === scope)
-	const history = Option.match(current, {onNone: () => [], onSome: saved => saved.history})
-	const earlier = Option.match(current, {onNone: () => [], onSome: saved => saved.earlier})
-	const key = DiagnosticQuery.make({after: Array.last(history), id, span})
-	const value = Option.flatMap(current, Struct.get('value'))
-	const result = pipe(
-		value,
-		Option.filter(read => Equal.equals(read.key, key)),
-		Option.match({onNone: () => AsyncResult.initial(), onSome: read => read.result})
-	)
-	const present = Option.filter(AsyncResult.value(result), DiagnosticRead.isAnyOf(['Present']))
-
-	return {
-		attributes: pipe(
-			value,
-			Option.flatMap(read => AsyncResult.value(read.result)),
-			Option.filter(DiagnosticRead.isAnyOf(['Present'])),
-			Option.flatMap(Struct.get('attributes'))
-		),
-		earlier,
-		history,
-		key,
-		next: Option.flatMap(present, Struct.get('next')),
-		present,
-		result,
-		scope,
-		value
-	}
-}
-
-export type DiagnosticPage = ReturnType<typeof diagnosticOf>
-
-// The next page of entries joins those shown, which stay in place above it while it loads.
-export function changePage(page: DiagnosticPage): Option.Option<DiagnosticState> {
-	return Option.map(Option.all({next: page.next, present: page.present}), found => ({
-		earlier: [...page.earlier, ...Array.map(found.present.logs, entryOf)],
-		history: [...page.history, found.next],
-		scope: page.scope,
-		value: page.value
-	}))
-}
-
-export function diagnosticSubscription<M>(page: DiagnosticPage, receive: (update: DiagnosticUpdate) => M) {
-	// Capture just the query for the stream, leaving earlier pages collectible.
-	const key: DiagnosticQuery = page.key
-	const deps = Option.match(key.after, {
-		onNone: () => [page.scope],
-		onSome: cursor => [page.scope, cursor.id, DateTime.toEpochMillis(cursor.time)]
+// Log lines as a table draws them, each with its level and the second it was written.
+export function logRows(logs: readonly DiagnosticLog[]) {
+	return Array.map(logs, log => {
+		const level = logLevelOf(log.severity)
+		return {
+			failed: level === 'error',
+			id: `${log.id}`,
+			level,
+			// One record can be a megabyte: a line is cut to what it can hold.
+			text: String.takeLeft(logSummary(log.message, level), 1024),
+			time: inZone(log.time, 'second')
+		}
 	})
-	return Subscription.make(`Scope/Diagnostic/${page.scope}`, deps, () =>
-		observeRead(
-			ScopeReads.useSync(reads => reads.diagnostic(key)),
-			result => receive({key, result})
-		)
-	)
-}
-
-export function recordDiagnostic(page: DiagnosticPage, update: DiagnosticUpdate): Option.Option<DiagnosticState> {
-	return Option.liftPredicate(
-		{
-			earlier: page.earlier,
-			history: page.history,
-			scope: page.scope,
-			value: Option.some({key: page.key, result: update.result})
-		},
-		() => Equal.equals(page.key, update.key)
-	)
-}
-
-// A scope's entries, oldest first, each with its level and the second it was written; `more` holds the place of the page that follows, read once it comes on screen, and stays while that page loads. Reconnecting resumes the cursor after the entries already read.
-export function logRows(page: Option.Option<DiagnosticPage>) {
-	const result = Option.getOrUndefined(page)?.result ?? AsyncResult.initial()
-	const problem = Option.isSome(blockingFailure(result)) ? readProblem(result) : undefined
-	return {
-		entries: Option.match(page, {
-			onNone: Array.empty<LogEntry>,
-			onSome: value => [
-				...value.earlier,
-				...Option.match(value.present, {onNone: Array.empty, onSome: found => Array.map(found.logs, entryOf)})
-			]
-		}),
-		more: Option.exists(
-			page,
-			value =>
-				Predicate.isUndefined(problem) &&
-				(Option.isSome(value.next) || (Option.isNone(value.present) && Array.isReadonlyArrayNonEmpty(value.history)))
-		),
-		// Which page the place of the next one follows, so each page's place is a row of its own.
-		pages: Option.match(page, {onNone: Function.constant(0), onSome: value => value.history.length}),
-		problem
-	}
 }
 
 export type Wrapped = typeof Wrapped.Type

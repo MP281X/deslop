@@ -6,11 +6,9 @@ import {SqlSchema} from 'effect/sql'
 
 import {TIME_FRAME_DURATIONS, type TimeFrame} from '@deslop/runtime/shared/time'
 
-import {Span} from './contract.ts'
+import {SLOTS, Span} from './contract.ts'
 import {toTelemetryError, type ReadFailure} from './diagnostics.ts'
 import {finite} from './numbers.ts'
-
-import {SLOTS} from '#activity/contract.ts'
 
 // The slots of a range move on as each one passes, though nothing was written; a minute at most, since what a fast clock dated ahead comes due in between.
 export function slotWake(range: TimeFrame) {

@@ -5,13 +5,11 @@ import {accountAlert} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {rowList} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
-import {loadingView, unavailable} from '@deslop/components/native/states'
+import {partView} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {paneProblem} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -37,15 +35,10 @@ function canvas(h: PhoneHost, screen: DeployScreen, theme: Theme) {
 			...shared,
 			items: [],
 			main: () =>
-				Option.match(paneProblem(screen.inventoryRead), {
-					onNone: () => loadingView<never>(system),
-					onSome: problem =>
-						unavailable<never>(system, {
-							cause: problem.cause,
-							retry: problem.retry ? screen.retry : undefined,
-							symbol: STATE_SYMBOLS.failed,
-							title: problem.title
-						})
+				partView<never>(system, {
+					content: () => system.Progress<never>(),
+					read: screen.inventoryRead,
+					retry: screen.retry
 				})
 		})
 	}

@@ -17,7 +17,7 @@ export function tracesView(h: WebHost, runs: Parameters<typeof runsTable>[1], ra
 	return Array.isReadonlyArrayEmpty(runs) ? noRuns(h, range) : runsTable(h, runs)
 }
 
-// Every list a tool returns has a view drawn with the page's own rows.
+// Every list a tool returns has a view.
 export const scopeViews = Layer.mergeAll(
 	layerMcpView({name: 'Scope routes', tool: 'list_operations', uri: ROUTES}),
 	layerMcpView({name: 'Scope logs', tool: 'search_logs', uri: LOGS}),

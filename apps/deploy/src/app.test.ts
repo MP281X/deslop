@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {ActivityOverview} from '@deslop/runtime/shared/activity'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {inventoryAge, inventoryStatus} from './workspace/screen.ts'
+import {inventoryAge, unreadSources} from './workspace/screen.ts'
 
 import {
 	FailureCount,
@@ -64,23 +64,18 @@ it('maps only owned app units to their exact Scope source over the hour on scree
 	assert.deepStrictEqual(deslopApp(unitItem(ItemId.make('user:preview-stash.service'))), Option.none())
 })
 
-it('says a kept inventory failed to refresh and how old it is, and nothing of a live one', () => {
+it('says how old a kept inventory is, and nothing of a live one', () => {
 	const result = inventory([first], {failed: false})
 	const outage = AsyncResult.failure(Cause.fail(DeployError.make({message: 'Unavailable'})), {
 		previousSuccess: Option.some(result)
 	})
-	assert.deepStrictEqual(inventoryStatus(AsyncResult.waiting(result)), Option.none())
 	assert.deepStrictEqual(inventoryAge(AsyncResult.waiting(result), now), Option.none())
-	assert.deepStrictEqual(inventoryStatus(outage), Option.some('Couldn’t refresh apps. Check the Deploy service.'))
 	assert.deepStrictEqual(inventoryAge(outage, DateTime.add(now, {minutes: 8})), Option.some('8m ago'))
 	assert.strictEqual(rowsOf(outage).length, 1)
 })
 
 it('names failed sources and dates a stalled inventory even while the transport stays connected', () => {
-	assert.deepStrictEqual(
-		inventoryStatus(inventory([first], {failed: true})),
-		Option.some('Unavailable · User services')
-	)
+	assert.deepStrictEqual(unreadSources(inventory([first], {failed: true})), Option.some('Unavailable · User services'))
 	assert.deepStrictEqual(
 		inventoryAge(inventory([first], {failed: false}), DateTime.add(now, {seconds: 31})),
 		Option.some('Just now')
@@ -91,12 +86,11 @@ it('names failed sources and dates a stalled inventory even while the transport 
 	)
 })
 
-it('keeps the rows through a lost connection and says it is reconnecting', () => {
+it('keeps the rows through a lost connection', () => {
 	const lost = AsyncResult.failureWithPrevious(
 		Cause.fail(AuthError.make({message: 'Disconnected', reason: AuthReason.cases.Unavailable.make({})})),
 		{previous: Option.some(inventory([second], {failed: false}))}
 	)
-	assert.deepStrictEqual(inventoryStatus(lost), Option.some('Reconnecting…'))
 	assert.lengthOf(rowsOf(lost), 1)
 })
 

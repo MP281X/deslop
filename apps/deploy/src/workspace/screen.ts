@@ -1,14 +1,13 @@
-import {Array, Cause, DateTime, Duration, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {UiSchema} from 'effect/ui'
 
-import {RECONNECTING, agoOf, couldNotLoad} from '@deslop/components/format'
+import {agoOf, couldNotLoad} from '@deslop/components/format'
 import {SignedIn} from '@deslop/components/model'
-import {LOADING, READY} from '@deslop/components/panes'
 import {Range} from '@deslop/components/range'
-import {blockingFailure, failedPane, isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
-import {readState} from '@deslop/runtime/client/shell'
+import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {DeployRoute, appOf, rangeOf} from '#reads'
@@ -20,13 +19,6 @@ import {boardOf, boardOfHistory, historyNotice, machineDetail} from '#machine/sc
 import {metricsFields, metricsMessages} from '#metrics/screen.ts'
 import type {MetricsRead} from '#metrics/screen.ts'
 import {overviewOf} from '#overview/screen.ts'
-
-// Why the inventory is not there, under “Couldn’t load apps”, or why it stopped refreshing, in the list's bar.
-const CHECK_SERVICE = 'Check the Deploy service.'
-const LIST_STATUS = {
-	failed: `${couldNotLoad('apps')}. ${CHECK_SERVICE}`,
-	stale: `Couldn’t refresh apps. ${CHECK_SERVICE}`
-} as const
 
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an Effect UI model is a plain struct that $.evolve and restore copy field by field.
@@ -71,13 +63,9 @@ export function inventoryAge(inventory: InventoryRead, now: DateTime.Utc) {
 	)
 }
 
-// Why the inventory can't be trusted whole, said under the list's title: a read that failed, or sources it couldn't read.
-export function inventoryStatus(inventory: InventoryRead) {
-	if (isSavedRead(inventory)) return Option.none<string>()
-	if (AsyncResult.isFailure(inventory) && Option.exists(Cause.findErrorOption(inventory.cause), isDropped)) {
-		return Option.some(RECONNECTING)
-	}
-	if (!AsyncResult.isSuccess(inventory)) return Option.map(readState([inventory]), state => LIST_STATUS[state])
+// The sources the last inventory couldn't read, said under the list's title.
+export function unreadSources(inventory: InventoryRead) {
+	if (!AsyncResult.isSuccess(inventory)) return Option.none<string>()
 	const failed = pipe(
 		inventory.value.sources,
 		Array.filter(source => Option.isSome(source.error)),
@@ -138,7 +126,6 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		Option.orElse(() => Option.filter(model.opened, opened => Array.some(rows, row => row.item.id === opened))),
 		Option.getOrElse(() => MACHINE)
 	)
-	const listStatus = read.denied ? Option.some('Inventory access denied') : inventoryStatus(model.inventory)
 	const startsFailure =
 		AsyncResult.isFailure(model.starts) ||
 		Option.exists(AsyncResult.value(model.starts), found => Option.isSome(found.error))
@@ -163,25 +150,22 @@ export function screenOf(model: Model, now: DateTime.Utc) {
 		)
 	)
 	return {
-		inventoryRead: Option.isSome(read.snapshot)
-			? READY
-			: Option.match(listStatus, {
-					onNone: () => LOADING,
-					onSome: message =>
-						failedPane(
-							Option.getOrElse(blockingFailure(model.inventory), () => Cause.empty),
-							{app: 'Deploy', noun: 'apps', why: message === LIST_STATUS.failed ? CHECK_SERVICE : message}
-						)
-				}),
+		inventoryRead: paneRead([model.inventory], {app: 'Deploy', noun: 'apps'}),
 		notice: Option.isSome(read.snapshot)
-			? Option.getOrUndefined(
-					Option.orElse(listStatus, () => {
+			? pipe(
+					paneNotice(
+						Array.filter([model.inventory], inventory => !isSavedRead(inventory)),
+						'Deploy'
+					),
+					Option.orElse(() => unreadSources(model.inventory)),
+					Option.orElse(() => {
 						if (read.history === 'failed') return read.warning
 						if (Option.isSome(read.age)) return Option.map(read.age, value => `Last read ${String.uncapitalize(value)}`)
 						if (startsFailure) return Option.some(couldNotLoad('app starts'))
 						if (Option.isNone(model.failures)) return Option.some('Scope unavailable')
 						return read.warning
-					})
+					}),
+					Option.getOrUndefined
 				)
 			: undefined,
 		overview,

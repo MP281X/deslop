@@ -7,7 +7,7 @@ import {couldNotLoad, updateToRead} from './format.ts'
 // How a pane's read stands, on the web and the iPhone alike: waiting for its first answer, ready, failed with nothing to show, or out of the app's reach until it is updated. A failed refresh that keeps its content is Ready, under the split's notice.
 export type PaneRead = typeof PaneRead.Type
 export const PaneRead = UiSchema.TaggedEnum({
-	// Titled by what the pane lists, “Couldn’t load notes”, with why under it, such as `RECONNECTING`, and Retry always beside it. A refusal or a sign-in replaces the whole screen instead.
+	// Titled by what the pane lists, “Couldn’t load notes”, with why under it, as `paneRead` in the runtime words it, and Retry always beside it. A refusal or a sign-in replaces the whole screen instead.
 	Failed: {cause: Schema.String, noun: Schema.String},
 	Loading: {},
 	// The app no longer reads what its server sends, which only its update mends: no Retry stands beside it.

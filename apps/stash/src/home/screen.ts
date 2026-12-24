@@ -24,9 +24,8 @@ import type {Component} from 'effect/ui'
 
 import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
-import {LOADING, READY} from '@deslop/components/panes'
 import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
-import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
+import {paneRead} from '@deslop/runtime/client/pane'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -747,10 +746,6 @@ export function withTag(query: string, tag: TagName) {
 	)
 }
 
-// How a pane's read stands: waiting for its first answer, failed with nothing to show and why, or ready. Live subscriptions reopen automatically. A failure after a first answer leaves the last value on screen.
 export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun = 'notes') {
-	return Option.match(blockingFailure(read), {
-		onNone: () => (Option.isNone(AsyncResult.value(read)) ? LOADING : READY),
-		onSome: cause => failedPane(cause, {app: 'Stash', noun, why: readCause(cause, 'Stash')})
-	})
+	return paneRead([read], {app: 'Stash', noun})
 }

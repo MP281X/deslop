@@ -24,7 +24,7 @@ const CASE_CALLEES = [
 const WORDS = [
 	{
 		message:
-			'Say `RECONNECTING` from `@deslop/components/format`: the one word, on every surface, for a read whose connection opens again.',
+			'Take why a read is not there from `paneRead` or `paneNotice` in `@deslop/runtime/client/pane`: only they know a dropped connection from a failure that will not heal.',
 		start: /^(?:Reconnecting\b|Connection lost\b|Waiting for (?:a connection|\S+ to reconnect))/u
 	},
 	{
@@ -34,7 +34,7 @@ const WORDS = [
 	},
 	{
 		message:
-			'Draw what is on its way in the shape of its rows (bones, `loadingView`), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
+			'Draw what is on its way in the shape of its rows (bones, or `partView` on iPhone), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
 		// A line that says something is on its way: `Loading` or `Fetching` and up to three words of what, with its ellipsis or without, as `Loading Chapter 30`; `Reading` or `Opening` only with its ellipsis, as `Opening ticket…`, since `Reading list` and `Opening hours` are names. Never a sentence about it, such as `Loading the picture took too long.` or `Fetching chapters failed`.
 		start:
 			/^(?:(?:Loading|Fetching)(?: (?!(?:failed|took|is|was|has|could)\b)\S+){0,3}…?|(?:Reading|Opening)(?: \S+){0,3}…)$/u
@@ -115,9 +115,7 @@ export const stateWords = defineRule({
 			examples: {
 				accepted: [
 					{
-						'apps/trips/src/home/screen.ts': `declare const RECONNECTING: string
-declare function noneOf(plural: string): string
-export const read = {cause: RECONNECTING, noun: 'trips'}
+						'apps/trips/src/home/screen.ts': `declare function noneOf(plural: string): string
 export const empty = {title: noneOf('trips')}
 export const cause = 'No reservation in Trips matches it.'
 export const lastRead = 'Last read 5 min ago'

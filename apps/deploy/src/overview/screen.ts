@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {countOf, dayOf, inZone, isSameDay, listOf, nounOf, timesOf} from '@deslop/components/format'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {scopePath} from '@deslop/runtime/shared/activity'
+import {tilePath} from '@deslop/runtime/shared/wall'
 
 import type {Alarm, Metric} from '#home/screen.ts'
 import {lookRank, timeline} from '#home/screen.ts'
@@ -126,7 +126,7 @@ export function appsOf(inventory: InventoryRead, look: Look) {
 						Option.filter(count => count.count > 0),
 						Option.map(Struct.get('count'))
 					)
-					const path = scopePath(found.app, {range: look.board.range})
+					const path = tilePath(found.app)
 					return {failures, path, url: new URL(path, found.origin).href}
 				}),
 				spark: sparkOf(timeline(look.board, Option.some(itemOwner(app.item))).cpu),

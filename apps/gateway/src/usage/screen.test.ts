@@ -178,9 +178,9 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 		]),
 		'24h'
 	)
-	const flow = flowOf(Option.some(report), [], '7d', 'Claude Haiku 5.5')
+	const flow = flowOf(Option.some(report), [], 'Claude Haiku 5.5')
 	assert.deepStrictEqual(Array.map(flow.targets, Struct.get('id')), ['anthropic', 'openai', 'opencode', ''])
-	assert.deepStrictEqual(Array.map(flow.apps, Struct.get('path')), ['/?app=stash&range=7d', '/?app=trips&range=7d', ''])
+	assert.deepStrictEqual(Array.map(flow.apps, Struct.get('path')), ['/?tile=stash', '/?tile=trips', ''])
 	assert.strictEqual(flow.left.length, 3)
 	assert.strictEqual(flow.right.length, 4)
 	for (const side of [flow.left, flow.right]) {
@@ -197,7 +197,7 @@ it('conserves spend across fan-in and fan-out and keeps unused credentials acces
 	// An app keeps its ink from its bar through the model to the key.
 	const inks = Record.fromEntries(Array.map(report.bars, (bar, index) => Tuple.make(bar.id, appInk(index))))
 	for (const band of [...flow.left, ...flow.right]) assert.deepStrictEqual(inks[band.app], band.tint)
-	assert.strictEqual(flowOf(Option.none(), [], '24h', '').targets.length, 3)
+	assert.strictEqual(flowOf(Option.none(), [], '').targets.length, 3)
 })
 
 it('counts a stored call whose app does not read, with its cost', () => {
@@ -229,6 +229,6 @@ it('charts a model named like a property every object has, beside an app that ne
 		bucket({app: Option.some('stash'), costUsd: 1, model: Option.some(AiModelId.make('vendor/__proto__'))}),
 		bucket({app: Option.some('trips'), costUsd: 1, model: Option.some(haiku)})
 	]
-	const flow = flowOf(Option.some(usageOf(windowOf(routes), '24h')), [], '24h', '')
+	const flow = flowOf(Option.some(usageOf(windowOf(routes), '24h')), [], '')
 	assert.deepStrictEqual([flow.models.length, flow.left.length, flow.right.length], [2, 2, 2])
 })

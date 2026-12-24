@@ -25,7 +25,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 		board: AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}),
 		reachable: false
 	})
-	assert.deepStrictEqual([disconnected.snapshot, notCurrent(disconnected)], [Option.some(board), 'Reconnecting…'])
+	assert.deepStrictEqual([disconnected.snapshot, notCurrent(disconnected)], [Option.some(board), SAVED])
 	const connected = shownBoard({...model, board: AsyncResult.success(board), reachable: true})
 	assert.deepStrictEqual([connected.snapshot, notCurrent(connected)], [Option.some(board), undefined])
 	const outage = shownBoard({

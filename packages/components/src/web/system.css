@@ -16,6 +16,7 @@
 @import './tiles.css';
 @import './answer.css';
 @import './trip.css';
+@import './wall.css';
 
 html[data-design='house'] {
 	background: var(--panel);

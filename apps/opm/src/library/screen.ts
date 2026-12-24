@@ -56,9 +56,8 @@ export function coverOf(model: {library: Library}, id: ChapterKey) {
 
 export const emptyLibrary = Library.make({adjacent: HashMap.empty(), entries: HashMap.empty(), manga: [], webcomic: []})
 
-// What the chapters' pane and reader say, as the web says them.
+// What the chapters' pane says, as the web says it.
 export const NO_CHAPTERS = noneYetOf('chapters')
-export const LOADING_CHAPTERS = readingOf('chapters')
 // What the search field says it finds, in the web command bar.
 export const SEARCH_CHAPTERS = 'Search chapters'
 export function loadingChapter(number: number) {

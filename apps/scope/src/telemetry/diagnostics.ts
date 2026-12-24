@@ -1,31 +1,13 @@
 import type {Cause} from 'effect'
-import {
-	Number,
-	Array,
-	Effect,
-	Function,
-	Option,
-	Order,
-	Predicate,
-	RcMap,
-	Record,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	SubscriptionRef,
-	pipe
-} from 'effect'
+import {Number, Array, Effect, Option, Order, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {TelemetryError} from '@deslop/runtime/shared/activity'
-import {liveRead} from '@deslop/runtime/shared/live-read'
 
 import {
 	DiagnosticLog,
-	DiagnosticRead,
 	Log,
 	LogCursor,
 	LogPage,
@@ -37,19 +19,13 @@ import {
 	StoredAttributes,
 	StoredSpanLink,
 	TraceId,
-	TraceIds,
-	TraceRead
+	TraceIds
 } from './contract.ts'
-import type {DiagnosticQuery, TimelineQuery, Attributes} from './contract.ts'
 import {finite} from './numbers.ts'
-import {logLevelOf, logSummary} from './shared.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.
 export const TIMELINE_SPANS = 512
-
-// A page of log lines: most runs fit in one.
-const LINES = 100
 
 // What a read's failure says to whoever asked: its own words where it has them, else that the store failed.
 export type ReadFailure = SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError
@@ -59,19 +35,7 @@ export function toTelemetryError(cause: ReadFailure) {
 		: TelemetryError.make({cause: Option.some(cause), message: 'The telemetry storage could not be read or written.'})
 }
 
-declare module 'effect/reactivity/Reactivity' {
-	interface Keys {
-		readonly metrics: never
-		readonly traces: never
-		readonly [trace: `trace:${string}`]: never
-	}
-}
-
-export function traceKey(id: TraceId) {
-	return `trace:${id}` as const
-}
-
-export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function* (sql: SqlClient.SqlClient) {
+export function diagnosticReads(sql: SqlClient.SqlClient) {
 	// Ids are blobs in SQL and hex outside; `nullif` turns `hex(NULL)`'s '' back into an absence.
 	// A single export can be a megabyte. Bound the text too so even 512 wide spans fit a binary frame.
 	// Inspection reads complete failures with the selected spans’ attributes.
@@ -103,15 +67,12 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const listSpanMetadata = SqlSchema.findAll({
 		Request: Schema.Struct({
 			ids: TraceIds,
-			page: Schema.Natural,
 			pins: Schema.fromJsonString(Schema.Array(SpanLocator)),
 			spanId: Schema.OptionFromNullOr(SpanId)
 		}),
 		Result: Schema.Struct({
 			...SpanMetadata.fields,
 			failedChildOmitted: Schema.BooleanFromBit,
-			page: Schema.Natural,
-			pages: Schema.Natural,
 			total: Schema.Natural,
 			visible: Schema.BooleanFromBit
 		}),
@@ -124,7 +85,7 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
 				UNION SELECT s.id FROM json_each(${query.pins}) p CROSS JOIN members m ON m.traceId = unhex(p.value ->> 'traceId')
 					CROSS JOIN spans s ON s.trace = m.id AND s.span = unhex(p.value ->> 'spanId')
-				-- The longest steps of the whole run, as many as a page shows of a long one.
+				-- The longest steps of the whole run, as many as are shown of a long one.
 				UNION SELECT id FROM (
 					SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id
 					CROSS JOIN spans parent ON parent.trace = s.trace AND parent.span = s.parent
@@ -141,31 +102,27 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 				SELECT id FROM spans INDEXED BY spans_by_trace_failure
 					WHERE trace IN (SELECT id FROM members) AND status = 1 ORDER BY trace, start, id LIMIT 64
 			), anchors(id) AS MATERIALIZED (
-				-- Keep the clock, links and selection stable as the other spans page.
+				-- What the clock, the links and the failures stand on.
 				SELECT id FROM ancestors UNION SELECT id FROM failures
 			), budget AS (
 				SELECT (SELECT sum(spans) FROM members) AS total, count(*) AS fixed FROM anchors
 			), bounds AS (
-				SELECT total, ${TIMELINE_SPANS} - fixed AS size,
-					max(1, CAST((total - fixed + ${TIMELINE_SPANS} - fixed - 1) / (${TIMELINE_SPANS} - fixed) AS INTEGER)) AS pages FROM budget
-			), window AS (
-				SELECT *, min(${query.page}, pages - 1) AS page FROM bounds
+				SELECT total, ${TIMELINE_SPANS} - fixed AS size FROM budget
 			), work AS (
 				SELECT id FROM spans INDEXED BY spans_by_trace_start
 					WHERE trace IN (SELECT id FROM members) AND id NOT IN anchors ORDER BY trace, start, id
-				LIMIT (SELECT size FROM window) OFFSET (SELECT size * page FROM window)
+				LIMIT (SELECT size FROM bounds)
 			), visible(id) AS MATERIALIZED (
 				SELECT id FROM anchors UNION ALL SELECT id FROM work
 			), chosen(id) AS (
-				-- Walk every ancestor of this page. UNION breaks cycles and deduplicates
+				-- Walk every ancestor of these. UNION breaks cycles and deduplicates
 				-- shared parents. Only visible spans go into the response frame.
 				SELECT id FROM visible
 				UNION SELECT parent.id FROM chosen
 					JOIN spans child ON child.id = chosen.id
 					JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
 			)
-			SELECT ${spanColumns}, spans.id IN visible AS visible, (SELECT total FROM window) AS total,
-				(SELECT page FROM window) AS page, (SELECT pages FROM window) AS pages,
+			SELECT ${spanColumns}, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
 				spans.status = 1 AND EXISTS (
 					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
 						AND child.status = 1 AND child.id NOT IN visible
@@ -281,33 +238,14 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
 		return pipe(yield* listLinkedTraces(traceId), Array.map(Struct.get('id')), Array.sort(Order.String))
 	})
-	const timelineOf = Effect.fnUntraced(function* (
-		id: TraceId,
-		ids: readonly TraceId[],
-		options: {
-			readonly page?: number
-			readonly span?: Option.Option<SpanLocator>
-			readonly spanId?: Option.Option<SpanId>
-		}
-	) {
-		if (Array.isReadonlyArrayEmpty(ids)) return TraceRead.cases.Missing.make({})
+	const timelineOf = Effect.fnUntraced(function* (id: TraceId, ids: readonly TraceId[], spanId: Option.Option<SpanId>) {
+		if (Array.isReadonlyArrayEmpty(ids)) return Option.none()
 		const links = yield* listLinks(ids)
-		const spans = yield* listSpanMetadata({
-			ids,
-			page: options.page ?? 0,
-			pins: [...Option.toArray(options.span ?? Option.none()), ...Array.map(links, SpanLink.target)],
-			spanId: options.spanId ?? Option.none()
-		})
+		const spans = yield* listSpanMetadata({ids, pins: Array.map(links, SpanLink.target), spanId})
 		if (Array.isReadonlyArrayNonEmpty(spans)) {
-			return TraceRead.cases.Present.make({
-				page: spans[0].page,
-				pages: spans[0].pages,
-				trace: traceTree(id, spans, spans[0].start, links, spans[0].total)
-			})
+			return Option.some(traceTree(id, spans, spans[0].start, links, spans[0].total))
 		}
-		const start = (yield* earliestLog(ids)).at
-		if (Option.isNone(start)) return TraceRead.cases.Missing.make({})
-		return TraceRead.cases.Present.make({page: 0, pages: 1, trace: traceTree(id, [], start.value, [])})
+		return Option.map((yield* earliestLog(ids)).at, start => traceTree(id, [], start, []))
 	})
 	const attributesOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 		if (!Array.contains(ids, span.traceId)) return Option.none()
@@ -339,78 +277,15 @@ export const diagnosticReads = Effect.fn('Diagnostics.diagnosticReads')(function
 		})
 	})
 
-	// Watch the entry even when it is absent. Linked keys change only when the component does.
-	function watchComponent<A, E extends ReadFailure>(
-		id: TraceId,
-		read: (ids: readonly TraceId[]) => Effect.Effect<A, E>
-	) {
-		return Stream.unwrap(
-			Effect.map(SubscriptionRef.make<readonly TraceId[]>([id]), shown =>
-				SubscriptionRef.changes(shown).pipe(
-					Stream.changesWith(Schema.toEquivalence(Schema.Array(TraceId))),
-					Stream.switchMap(ids => sql.reactive(Array.map(ids, traceKey), Effect.void)),
-					liveRead(
-						Effect.gen(function* () {
-							const ids = yield* linkedIds(id)
-							yield* SubscriptionRef.set(shown, Array.match(ids, {onEmpty: () => [id], onNonEmpty: Function.identity}))
-							return yield* read(ids)
-						})
-					),
-					Stream.mapError(toTelemetryError)
-				)
-			)
-		)
-	}
-	const timelines = yield* RcMap.make({
-		lookup: (query: TimelineQuery) =>
-			watchComponent(query.id, ids => timelineOf(query.id, ids, query)).pipe(
-				Stream.changesWith(Schema.toEquivalence(TraceRead)),
-				Stream.withSpan('Telemetry.watchTrace', {attributes: {id: query.id, 'rpc.stream': true}}),
-				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-			)
-	})
-
 	return {
 		fragments: {logColumns, logFrom},
 		readAttributes: attributesOf,
 		readLogs: logsOf,
 		readTimeline: Effect.fnUntraced(function* (id: TraceId, spanId: Option.Option<SpanId> = Option.none()) {
 			const ids = yield* linkedIds(id)
-			const result = yield* timelineOf(id, ids, {spanId})
-			if (TraceRead.isAnyOf(['Missing'])(result)) {
-				return yield* TelemetryError.make({message: MISSING})
-			}
-			return {ids, tree: result.trace}
-		}),
-		watchDiagnostic: (query: DiagnosticQuery) =>
-			Stream.changesWith(
-				watchComponent(
-					query.id,
-					Effect.fnUntraced(function* (ids) {
-						if (Array.isReadonlyArrayEmpty(ids)) return DiagnosticRead.cases.Missing.make({})
-						const attributes = yield* Option.match(query.span, {
-							onNone: () => Effect.succeed(Option.none<Attributes>()),
-							onSome: span =>
-								Effect.map(
-									attributesOf(ids, span),
-									Option.map(row => row.attributes)
-								)
-						})
-						if (Option.isSome(query.span) && Option.isNone(attributes)) return DiagnosticRead.cases.Missing.make({})
-						const page = yield* logsOf(ids, query.span, query.after, LINES)
-						return DiagnosticRead.cases.Present.make({
-							attributes,
-							logs: Array.map(page.logs, log => {
-								// One record can be a megabyte, which only the tools read whole: a line on screen is cut to what it can hold.
-								const line = logSummary(log.message, logLevelOf(log.severity))
-								return DiagnosticLog.make(Struct.assign(log, {message: String.takeLeft(line, 1024)}))
-							}),
-							next: page.next
-						})
-					})
-				),
-				Schema.toEquivalence(DiagnosticRead)
-			),
-		watchTrace: (query: TimelineQuery) => Stream.unwrap(RcMap.get(timelines, query))
+			const tree = yield* timelineOf(id, ids, spanId)
+			if (Option.isNone(tree)) return yield* TelemetryError.make({message: MISSING})
+			return {ids, tree: tree.value}
+		})
 	}
-})
+}

@@ -80,7 +80,7 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 			'thread-id': 'crashes'
 		},
 		id: NoticeId.make('crash:user:deslop-trips.service'),
-		link: 'scope:///?app=trips',
+		link: 'scope:///?tile=trips',
 		path: '/?app=user%3Adeslop-trips.service'
 	})
 	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})

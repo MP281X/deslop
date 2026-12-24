@@ -27,7 +27,7 @@ import {TestClock} from 'effect/testing'
 
 import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
-import {Shell, layerShell, observeRead, readState} from '#client/shell.ts'
+import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
@@ -146,8 +146,8 @@ it.layer(host)(test => {
 
 			yield* TestClock.adjust('59 seconds')
 			yield* Deferred.fail(first, FirstReadError.make({}))
-			assert.strictEqual(Option.getOrThrow(readState([yield* left.next])), 'failed')
-			assert.strictEqual(Option.getOrThrow(readState([yield* right.next])), 'failed')
+			assert.isTrue(AsyncResult.isFailure(yield* left.next))
+			assert.isTrue(AsyncResult.isFailure(yield* right.next))
 			const registry = yield* AtomRegistry.AtomRegistry
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(registry.get(healthyAtom))), 'healthy')
 

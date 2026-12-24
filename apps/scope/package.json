@@ -23,20 +23,14 @@
 	],
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#activity/*": "./src/activity/*",
-		"#app": "./src/app.ts",
 		"#contracts": "./src/contracts.ts",
-		"#directory/*": "./src/directory/*",
+		"#health/*": "./src/health/*",
 		"#ingestion/*": "./src/ingestion/*",
 		"#list/*": "./src/list/*",
 		"#metrics/*": "./src/metrics/*",
-		"#operations/*": "./src/operations/*",
-		"#page/*": "./src/page/*",
-		"#reads": "./src/reads.ts",
 		"#search/*": "./src/search/*",
 		"#telemetry/*": "./src/telemetry/*",
-		"#traces/*": "./src/traces/*",
-		"#workspace/*": "./src/workspace/*"
+		"#traces/*": "./src/traces/*"
 	},
 	"publishConfig": {
 		"access": "public"

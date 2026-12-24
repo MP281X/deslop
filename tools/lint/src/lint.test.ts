@@ -516,7 +516,7 @@ export function leg(scheme: string) {
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(
 				yield* lintSource({
-					'packages/components/src/native/mirror.ts': `declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
+					'packages/components/src/native/chart.ts': `declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
 export const chart = [
 	Modifier.cases.frame.make({height: 42}),
 	Modifier.cases.frame.make({maxWidth: Infinity, minWidth: 0}),

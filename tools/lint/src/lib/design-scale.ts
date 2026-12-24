@@ -29,8 +29,8 @@ const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 const FONT_SIZES = [11, 12, 13, 14, 16, 24, 40]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
-// Square corners; a circle is 50%.
-const RADII = [0]
+// Square corners, but for a wall's tiles and the sheet and button one opens, as the iPhone draws them; a circle is 50%.
+const RADII = [0, 24]
 // The 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24, 32]
 // The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.

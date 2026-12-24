@@ -1,13 +1,16 @@
 import {Array, Effect, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
+import {RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {APP_NAMES} from '@deslop/components/apps'
-import {AppName, Runtime, TelemetryError} from '@deslop/runtime/shared/activity'
+import {ActivityWatch, AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {RpcMember} from '@deslop/runtime/shared/auth'
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
+
+// Every range is counted in this many slots, the newest last.
+export const SLOTS = 60
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
@@ -228,31 +231,8 @@ export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
-// The one run a route's row opens and takes its cause from.
-export class TellingRun extends Schema.Class<TellingRun, {readonly brand: unique symbol}>('scope/TellingRun')(
-	Struct.pick(OperationTrace.fields, ['failure', 'id', 'start'])
-) {}
-
 export type OperationState = typeof OperationState.Type
 export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
-
-// One operation as one side of the app started it: the same name from its web client and its server are two.
-export class Operation extends Schema.Class<Operation, {readonly brand: unique symbol}>('scope/Operation')({
-	count: Schema.Int,
-	failures: Schema.Int,
-	name: Schema.String,
-	p50Ms: DurationFromFiniteMillis,
-	p95Ms: DurationFromFiniteMillis,
-	runtime: Runtime,
-	state: OperationState,
-	// The run its row opens: its newest failed run while it needs a look, else its slowest.
-	telling: TellingRun,
-	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
-}) {}
-
-export class Overview extends Schema.Class<Overview, {readonly brand: unique symbol}>('scope/Overview')({
-	apps: Schema.Array(Schema.Struct({name: AppName, operations: Schema.Array(Operation)}))
-}) {}
 
 export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
@@ -275,18 +255,6 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
-export class TimelineQuery extends Schema.Class<TimelineQuery, {readonly brand: unique symbol}>('scope/TimelineQuery')({
-	id: TraceId,
-	page: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
-	span: Schema.OptionFromOptionalKey(SpanLocator)
-}) {}
-
-export type TraceRead = typeof TraceRead.Type
-export const TraceRead = Schema.TaggedUnion({
-	Missing: {},
-	Present: {page: Schema.Natural, pages: Schema.Natural, trace: TraceTree}
-})
-
 // Where the next page of logs starts: after this record in time, then id, order.
 export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(
 	Struct.pick(Log.fields, ['id', 'time'])
@@ -296,10 +264,6 @@ export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique s
 		LogCursor.make({id: log.id, time: log.time})
 }
 
-export class DiagnosticQuery extends Schema.Class<DiagnosticQuery, {readonly brand: unique symbol}>(
-	'scope/DiagnosticQuery'
-)({after: Schema.OptionFromOptionalKey(LogCursor), id: TraceId, span: Schema.OptionFromOptionalKey(SpanLocator)}) {}
-
 export class DiagnosticLog extends Schema.Class<DiagnosticLog, {readonly brand: unique symbol}>('scope/DiagnosticLog')(
 	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
 ) {}
@@ -308,12 +272,6 @@ export class LogPage extends Schema.Class<LogPage, {readonly brand: unique symbo
 	logs: Schema.Array(DiagnosticLog),
 	next: Schema.OptionFromOptionalKey(LogCursor)
 }) {}
-
-export type DiagnosticRead = typeof DiagnosticRead.Type
-export const DiagnosticRead = Schema.TaggedUnion({
-	Missing: {},
-	Present: {...LogPage.fields, attributes: Schema.OptionFromOptionalKey(Attributes)}
-})
 
 export function appName(service: ServiceName) {
 	return AppName.make(pipe(service, String.replace(/^@deslop\//u, ''), String.replace(/-(?:server|client|ios)$/u, '')))
@@ -384,10 +342,20 @@ export const traceDetailFields = {
 	broken: Schema.OptionFromNullOr(Span.fields.name)
 }
 
-// An operation counted over a whole range.
+// An operation counted over a whole range, as one side of the app started it: the same name from its web client and its server are two.
 export class CountedOperation extends Schema.Class<CountedOperation, {readonly brand: unique symbol}>(
 	'scope/CountedOperation'
-)({...Struct.omit(Operation.fields, ['telling']), app: AppName, p50Ms: DurationFromFiniteMillis}) {}
+)({
+	app: AppName,
+	count: Schema.Int,
+	failures: Schema.Int,
+	name: Schema.String,
+	p50Ms: DurationFromFiniteMillis,
+	p95Ms: DurationFromFiniteMillis,
+	runtime: Runtime,
+	state: OperationState,
+	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
+}) {}
 
 // One operation as one side of one app started it. Data equality keys in-memory maps of operations directly.
 export class OperationKey extends Schema.Class<OperationKey, {readonly brand: unique symbol}>('scope/OperationKey')(
@@ -420,65 +388,5 @@ export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'war
 // The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>
 
-// A route opened over a range.
-export class RouteQuery extends Schema.Class<RouteQuery, {readonly brand: unique symbol}>('scope/RouteQuery')({
-	...OperationKey.fields,
-	range: TimeFrame
-}) {}
-
-// The bar of a latency chart pointed at: its slot's number counted from the epoch, and the app or the route the chart is of, none of them for every app.
-export class RunBehind extends Schema.Class<RunBehind, {readonly brand: unique symbol}>('scope/RunBehind')({
-	app: Schema.OptionFromOptionalKey(AppName),
-	at: Schema.Int,
-	operation: Schema.OptionFromOptionalKey(OperationKey),
-	range: TimeFrame
-}) {}
-
-// How long a route's slowest run took in one slot of the range, and whether any run failed in it.
-export class RouteSlot extends Schema.Class<RouteSlot, {readonly brand: unique symbol}>('scope/RouteSlot')({
-	at: Schema.Int,
-	durationMs: DurationFromFiniteMillis,
-	failed: Schema.Boolean
-}) {}
-
-// What a route opened adds to its row: its slowest run in each slot it ran in.
-export class RouteRuns extends Schema.Class<RouteRuns, {readonly brand: unique symbol}>('scope/RouteRuns')({
-	// The number of the slot the range starts in, counted from the epoch, and one slot's length in milliseconds.
-	first: Schema.Int,
-	slot: Schema.Finite,
-	slots: Schema.Array(RouteSlot)
-}) {}
-
-export class TrendQuery extends Schema.Class<TrendQuery, {readonly brand: unique symbol}>('scope/TrendQuery')({
-	app: AppName,
-	range: TimeFrame
-}) {}
-
-// A route's small chart: how long its runs took in each of the range's 60 slots, as a hundredth of its slowest slot, and which of the slots saw a failure. Every route of an app has one, so it is sent as small as it is drawn.
-export class RouteTrend extends Schema.Class<RouteTrend, {readonly brand: unique symbol}>('scope/RouteTrend')({
-	failed: Schema.Array(Schema.Natural),
-	name: Schema.String,
-	runtime: Runtime,
-	slots: Schema.Array(Schema.Natural)
-}) {}
-
-export const TelemetryRpcs = RpcGroup.make(
-	Rpc.make('telemetry.watch', {error: TelemetryError, payload: TimeFrame, stream: true, success: Overview}),
-	// The run a chart's bar opens: its newest failure, else its slowest; none once its slot left the range.
-	Rpc.make('telemetry.behind', {error: TelemetryError, payload: RunBehind, success: Schema.OptionFromNullOr(TraceId)}),
-	Rpc.make('telemetry.route', {error: TelemetryError, payload: RouteQuery, stream: true, success: RouteRuns}),
-	// The small charts beside an app's routes.
-	Rpc.make('telemetry.trends', {
-		error: TelemetryError,
-		payload: TrendQuery,
-		stream: true,
-		success: Schema.Array(RouteTrend)
-	}),
-	Rpc.make('telemetry.trace', {error: TelemetryError, payload: TimelineQuery, stream: true, success: TraceRead}),
-	Rpc.make('telemetry.diagnostic', {
-		error: TelemetryError,
-		payload: DiagnosticQuery,
-		stream: true,
-		success: DiagnosticRead
-	})
-).middleware(RpcMember)
+// Deploy reads what every app did from here.
+export const ActivityRpcs = RpcGroup.make(ActivityWatch).middleware(RpcMember)

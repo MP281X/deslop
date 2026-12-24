@@ -235,7 +235,7 @@ struct MarkPicture<Rest: View>: View {
 
 // Inline pictures, such as the bundled logos, each decoded once however many rows draw it.
 @MainActor
-private enum InlinePictures {
+enum InlinePictures {
   // The apps' own marks are drawn by hand on this many pixels a side; every other bundled logo is a larger, smooth picture.
   static let pixels: CGFloat = 32
   private static let cache = NSCache<NSString, UIImage>()

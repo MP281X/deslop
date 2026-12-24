@@ -1,12 +1,11 @@
-import {Array, Cause, Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, Effect, Option, Schema, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 
 import {Control} from '@deslop/components/model'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import type {ReadState} from '@deslop/runtime/client/shell'
+import {PaneRead} from '@deslop/components/panes'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
 import type {ItemsScreen} from '#app'
@@ -67,37 +66,17 @@ export function rowsOf(items: ItemsRead) {
 	return Option.getOrElse(AsyncResult.value(items), Array.empty<Item>)
 }
 
-export type ListProblem = Option.Option<{readonly state: ReadState; readonly text: string}>
-
-// What the list and detail panes show while the read loads or fails; a failed refresh keeps the items shown, under its stale line.
-export function paneRead(screen: {readonly listProblem: ListProblem; readonly loading: boolean}) {
-	return pipe(
-		screen.listProblem,
-		Option.filter(problem => problem.state === 'failed'),
-		Option.match({
-			onNone: () => (screen.loading ? LOADING : READY),
-			onSome: problem => PaneRead.Failed({cause: problem.text, noun: 'items'})
-		})
-	)
-}
-
-export function staleLine(screen: {readonly listProblem: ListProblem}) {
-	return pipe(
-		screen.listProblem,
-		Option.filter(problem => problem.state === 'stale'),
-		Option.map(Struct.get('text'))
-	)
-}
-
 // What the detail pane shows: the read in flight, the chosen item, a link that leads to no item, or nothing.
 export type Shown = typeof Shown.Type
 export const Shown = Schema.TaggedUnion({Item: {item: Item}, Missing: {}, Nothing: {}, Read: {}})
 
-export function shownDetail(
-	screen: {readonly detail: Option.Option<Item>; readonly list: readonly Item[]; readonly missing: boolean},
-	read: PaneRead
-): Shown {
-	if (!PaneRead.is('Ready')(read)) return Shown.cases.Read.make({})
+export function shownDetail(screen: {
+	readonly detail: Option.Option<Item>
+	readonly list: readonly Item[]
+	readonly missing: boolean
+	readonly read: PaneRead
+}): Shown {
+	if (!PaneRead.is('Ready')(screen.read)) return Shown.cases.Read.make({})
 	return Option.match(screen.detail, {
 		// A list with rows always shows one, so no item beside it is a link a saved or stale copy cannot yet confirm: it waits rather than saying the list is empty.
 		onNone: () => {

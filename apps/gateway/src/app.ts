@@ -143,7 +143,7 @@ const Screen = Component.define({
 			failureDismiss: p.part((el, event: string) =>
 				el.on(event, Message.DismissFailure({refused: model.refused.length}))
 			),
-			flow: flowOf(usage, rows, model.usageRange, model.highlight),
+			flow: flowOf(usage, rows, model.highlight),
 			highlight: p.part(chooseToolbar(Schema.String, choice => Message.Highlight({model: choice.id}))),
 			home: homeOf(model),
 			keys: {

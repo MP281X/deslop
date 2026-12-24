@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, DateTime, Duration, Function, HashSet, Option, Record, String, Struct} from 'effect'
+import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, Struct} from 'effect'
 
 import {durationOf} from '@deslop/components/format'
 
-import {milliseconds, outcomeOf, spanLabel, spanStates, timelineOf, toggleSpan} from './screen.ts'
+import {milliseconds, outcomeOf, spanLabel, spanStates, stepsOf, timelineOf} from './screen.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanDetail} from '#telemetry/screen.ts'
@@ -212,14 +212,6 @@ it('includes every returned span in walk order even for deep traces and parent c
 	assert.deepStrictEqual(Array.map(tracks, Struct.get('id')), Array.map(looped, SpanLocator.key))
 })
 
-it('keeps independent disclosures for identical span ids from linked traces', () => {
-	const first = SpanLocator.of(span(1, 'gateway-server', 0, 4, Option.none()))
-	const linked = SpanLocator.make({spanId: first.spanId, traceId: TraceId.make('11111111111111111111111111111111')})
-	const open = toggleSpan(toggleSpan({}, first), linked)
-	assert.deepStrictEqual(Record.keys(open), [SpanLocator.key(first), SpanLocator.key(linked)])
-	assert.deepStrictEqual(Record.keys(toggleSpan(open, first)), [SpanLocator.key(linked)])
-})
-
 it('keeps independent failure origins ahead of the wrappers that carry them', () => {
 	const wrappers = Array.map(chain(200), item => failed(item, 'Timeout'))
 	const second = failed(span(300, 'gateway-server', 210, 1, Option.none()), 'Refused')
@@ -271,4 +263,35 @@ it('reads a run joined to another trace by its own spans: when it started, how l
 	})
 	const broke = failed(late, 'Refused')
 	assert.deepStrictEqual(read([parent, run, broke], broke).failed, Option.some(broke))
+})
+
+it('cuts a long run to where it broke, what led there and its longest steps, in the order they ran', () => {
+	const root = span(1, '@deslop/opm-server', 1, 1000, Option.none())
+	const quick = Array.makeBy(20, index =>
+		span(10 + index, '@deslop/opm-server', 10 + index, 20 + index, Option.some(root))
+	)
+	const leads = span(40, '@deslop/opm-server', 40, 3, Option.some(root))
+	const broke = span(41, '@deslop/opm-server', 41, 1, Option.some(leads), {status: 'failed'})
+	const chart = timelineOf([root, ...quick, leads, broke], root.durationMs)
+	const cut = stepsOf(chart, {kept: [], omitted: 0})
+	assert.deepStrictEqual(
+		Array.map(cut.rows, row => row.span.name),
+		['Span 1', 'Span 25', 'Span 26', 'Span 27', 'Span 28', 'Span 29', 'Span 40', 'Span 41']
+	)
+	assert.strictEqual(cut.hidden, 15)
+	// What the server left out counts among the rest.
+	assert.strictEqual(stepsOf(chart, {kept: [], omitted: 100}).hidden, 115)
+	// Where it broke and the step asked for show however deep they ran, with what they ran in.
+	const deep = Array.mapAccum(Array.range(50, 80), root, (above, id) => {
+		const under = span(id, '@deslop/opm-server', id, 2, Option.some(above), {status: id === 80 ? 'failed' : 'ok'})
+		return [under, under]
+	})[1]
+	const linked = span(90, '@deslop/opm-server', 90, 1, Option.some(root))
+	const names = Array.map(
+		stepsOf(timelineOf([root, ...deep, linked], root.durationMs), {kept: [SpanLocator.of(linked)], omitted: 0}).rows,
+		row => row.span.name
+	)
+	assert.deepStrictEqual(names, ['Span 1', 'Span 75', 'Span 76', 'Span 77', 'Span 78', 'Span 79', 'Span 80', 'Span 90'])
+	// One more row than fits would only hide itself.
+	assert.strictEqual(stepsOf(Array.take(chart, 9), {kept: [], omitted: 0}).hidden, 0)
 })

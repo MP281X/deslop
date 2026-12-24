@@ -168,7 +168,7 @@ it('says what went, and what may still be there when nobody confirmed it', () =>
 	])
 })
 
-it('draws once every read has answered, and says which one could not refresh', () => {
+it('draws once every read has answered, and says why one could not refresh', () => {
 	assert.deepStrictEqual(homeOf(modelOf()), {read: READY, stale: Option.none()})
 	for (const read of ['keys', 'sessions', 'usage']) {
 		assert.deepStrictEqual(homeOf(modelOf({[read]: AsyncResult.initial()})).read, LOADING)
@@ -179,7 +179,7 @@ it('draws once every read has answered, and says which one could not refresh', (
 	const failed = modelOf({usage: AsyncResult.failure(Cause.fail(unavailable))})
 	assert.deepStrictEqual(homeOf(failed), {read: READY, stale: Option.some('Reconnecting…')})
 	const stale = AsyncResult.failure(Cause.fail(unavailable), {previousSuccess: Option.some(AsyncResult.success([mac]))})
-	assert.deepStrictEqual(homeOf(modelOf({sessions: stale})).stale, Option.some('Couldn’t refresh browsers'))
+	assert.deepStrictEqual(homeOf(modelOf({sessions: stale})).stale, Option.some('Reconnecting…'))
 })
 
 it('puts a failed revoke’s row back and stops offering it, whatever was revoked since', () => {

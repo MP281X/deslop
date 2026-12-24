@@ -21,10 +21,9 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {AppName} from '@deslop/runtime/shared/activity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 
-import {RouteQuery, ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
+import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
 import {routeIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
@@ -367,14 +366,9 @@ it.layer(layer)(test =>
 			])
 			const [route] = yield* routeIncidents
 			const [notice] = scopeNotices(Predicate.isUndefined(route) ? [] : [route])
-			// The newest failing run, its failing span open.
+			// It opens the tile of its app.
 			assert.strictEqual(notice?.body, '9 of 9 runs of Read failed this hour')
-			assert.deepStrictEqual(
-				notice?.path,
-				Option.some(
-					'/?app=stash&operation=Read&side=server&trace=00000000000000000000000000000031&span=00000000000000000000000000000031:1111111111111111'
-				)
-			)
+			assert.deepStrictEqual(notice?.path, Option.some('/?tile=stash'))
 			// Past the rule's own ten minutes only the chain keeps it open: the last failure, at minute 2, is nine whole minutes back.
 			yield* TestClock.setTime(11 * 60_000 + 59_000)
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
@@ -554,99 +548,11 @@ it.layer(layer)(test =>
 	)
 )
 
-it.layer(layer)(test => {
-	test.effect(
-		'draws every app that ran in its slots, and each route’s own under the same numbers',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			function sender(service: string, spans: readonly ReturnType<typeof minuteRun>[]) {
-				return {resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]}, scopeSpans: [{spans}]}
-			}
-			yield* TestClock.setTime(45 * 60_000)
-			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
-					resourceSpans: [
-						sender('@deslop/deploy-server', [
-							minuteRun(1, 'deploy', 0, 1),
-							minuteRun(2, 'deploy', 2, 2),
-							minuteRun(3, 'deploy', 2, 3),
-							minuteRun(4, 'build', 2, 4),
-							minuteRun(30, 'deploy', 2, 5)
-						]),
-						sender('@deslop/stash-server', [minuteRun(40, 'read', 0, 6)])
-					]
-				}),
-				'identified'
-			)
-			const hour = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHistory('1h')))
-			assert.deepStrictEqual([hour.first, hour.slot], [45 - 59, 60_000])
-			assert.deepStrictEqual(
-				Array.map(hour.apps, app => [app.name, Array.map(app.slots, Struct.pick(['at', 'runs', 'failures']))]),
-				[
-					[
-						'deploy',
-						[
-							{at: 1, failures: 0, runs: 1},
-							{at: 2, failures: 1, runs: 1},
-							{at: 3, failures: 1, runs: 1},
-							{at: 4, failures: 1, runs: 1},
-							{at: 30, failures: 1, runs: 1}
-						]
-					],
-					['stash', [{at: 40, failures: 0, runs: 1}]]
-				]
-			)
-			// A day reads the same runs in 24-minute slots: minutes 30 and 40 fall in the second.
-			const day = Option.getOrThrow(yield* Stream.runHead(telemetry.watchHistory('24h')))
-			assert.deepStrictEqual(
-				[day.slot, Array.map(day.apps, app => [app.name, Array.map(app.slots, Struct.pick(['at', 'runs']))])],
-				[
-					24 * 60_000,
-					[
-						[
-							'deploy',
-							[
-								{at: 0, runs: 4},
-								{at: 1, runs: 1}
-							]
-						],
-						['stash', [{at: 1, runs: 1}]]
-					]
-				]
-			)
-			const deployed = yield* Effect.map(
-				Telemetry.use(reads =>
-					Stream.runHead(
-						reads.watchRoute(
-							RouteQuery.make({app: AppName.make('deploy'), name: 'deploy', range: '1h', runtime: 'server'})
-						)
-					)
-				),
-				Option.getOrThrow
-			)
-			assert.deepStrictEqual(
-				[deployed.first, Array.map(deployed.slots, slot => [slot.at, slot.failed])],
-				[
-					hour.first,
-					[
-						[1, false],
-						[2, true],
-						[3, true],
-						[30, true]
-					]
-				]
-			)
-		})
-	)
-})
-
 it.layer(layer)(test =>
 	test.effect(
 		'uses earlier passing runs of the same operation and reads health from the full outcome sequence',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
 			yield* TestClock.setTime(120 * 60_000)
 			const earlier = Array.makeBy(5, index => minuteRun(Number.increment(index), 'slow', 0, Number.increment(index)))
 			const blocked = Array.makeBy(5, index => minuteRun(Number.increment(index), 'sparse', 2, index + 10))
@@ -675,19 +581,19 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			const overview = Option.getOrThrow(yield* Stream.runHead(telemetry.watch('1h')))
 			assert.deepStrictEqual(
-				Array.map(overview.apps[0]?.operations ?? [], op => [
-					op.name,
-					op.state,
-					Option.getOrUndefined(Option.map(op.usualMs, Duration.toMillis))
-				]),
+				pipe(
+					yield* everyOperation('1h'),
+					Array.flatMap(Struct.get('operations')),
+					Array.map(Struct.get('operation')),
+					Array.map(row => [row.name, row.state, Option.getOrUndefined(Option.map(row.usualMs, Duration.toMillis))])
+				),
 				[
-					['broken', 'failing', undefined],
-					['flaky', 'partial', undefined],
 					['slow', 'slow', 10_000],
+					['sparse', 'healthy', undefined],
+					['flaky', 'partial', undefined],
 					['restarted', 'recovered', undefined],
-					['sparse', 'healthy', undefined]
+					['broken', 'failing', undefined]
 				]
 			)
 		})
