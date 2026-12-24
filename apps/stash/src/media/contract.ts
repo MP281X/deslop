@@ -6,9 +6,7 @@ export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: 
 	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String,
 	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too.
-	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Unconfirmed'])).pipe(
-		Schema.withConstructorDefault(Effect.succeedNone)
-	)
+	reason: Schema.OptionFromOptional(Schema.Literal('Refused')).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.

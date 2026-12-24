@@ -73,7 +73,7 @@ const start = Effect.fnUntraced(function* (
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
 	// What happens to the notes while the next one is organized.
-	const meanwhile = yield* Ref.make<Effect.Effect<unknown>>(Effect.void)
+	const meanwhile = yield* Ref.make<Effect.Effect<unknown, NotesError>>(Effect.void)
 	const offered = yield* Ref.make(Array.empty<readonly Linked[]>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
@@ -243,6 +243,19 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'asks a lost AI answer again by itself, and none it already has',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			yield* Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI answer was lost.'})))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			assert.strictEqual((yield* server.settled()).status, 'failed')
+			yield* TestClock.adjust('11 minutes')
+			assert.strictEqual((yield* server.settled(1)).status, 'ready')
+			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
+		})
+	)
+
+	test.effect(
 		'waits for all three failed retries and forgets a recovered save',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
@@ -362,18 +375,6 @@ it.layer(NodeServices.layer)(test => {
 				[DOCS]
 			)
 			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
-		})
-	)
-
-	test.effect(
-		'leaves a lost paid answer for an explicit new read',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
-				transcriptFailure: MediaError.make({message: 'Lost response', reason: Option.some('Unconfirmed')})
-			})
-			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
-			const failed = yield* server.settled()
-			assert.deepStrictEqual([failed.failure, failed.retryAt], [Option.some('Permanent'), Option.none()])
 		})
 	)
 
