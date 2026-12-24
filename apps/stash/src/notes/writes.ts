@@ -7,18 +7,7 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
-import {
-	NamedTag,
-	Note,
-	NoteAnswer,
-	NoteId,
-	NoteTag,
-	NotesError,
-	RetiredNote,
-	Source,
-	Tag,
-	TagEntry
-} from './contract.ts'
+import {NamedTag, Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
 import type {Capture, Failure, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Folder, Staged} from './pictures.ts'
@@ -63,24 +52,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		execute: request => sql`
 				SELECT * FROM notes WHERE id = ${request.id} OR identity = ${request.identity}
 				ORDER BY id = ${request.id} DESC
-				LIMIT 1
-			`
-	})
-	// The newest note matching optional source and tag filters, ordered as the list orders notes.
-	const findLatest = SqlSchema.findOneOption({
-		Request: Schema.Struct({source: Schema.Option(Source), tag: Schema.Option(Schema.String)}),
-		Result: Note,
-		execute: request => sql`
-				SELECT * FROM notes
-				WHERE ${sql.and([
-					sql`1`,
-					...Array.map(Option.toArray(request.source), source => sql`source = ${source}`),
-					...Array.map(
-						Option.toArray(request.tag),
-						tag => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${tag})`
-					)
-				])}
-				ORDER BY createdAt DESC, id DESC
 				LIMIT 1
 			`
 	})
@@ -234,7 +205,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 			Reactivity.mutation(CHANGED),
 			asNotesError
 		),
-		findLatest,
 		findNote,
 		findSaved,
 		// A new note is searchable and waits to be read from the transaction that saves it.

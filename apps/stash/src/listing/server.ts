@@ -6,7 +6,7 @@ import {SqlClient} from 'effect/sql'
 import {listingQueries} from './queries.ts'
 
 import {ListVersion, NotesEvent} from '#notes/contract.ts'
-import type {NoteId, NoteItem, NoteStatus, NotesCursor} from '#notes/contract.ts'
+import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 import {tileOf} from '#tiles/shared.ts'
@@ -53,7 +53,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 									}
 									const version = ListVersion.make({epoch, version: cut.latest})
 									const items = yield* Option.match(cut.changed, {
-										onNone: () => queries.listItems,
+										onNone: () => queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
 										onSome: queries.itemsOf
 									})
 									return Tuple.make(next, [
@@ -81,8 +81,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 			}),
 			// A page of the notes matching a query, newest first, and how many match in all.
 			list: Effect.fn('Listing.list')(function* (input: {
-				cursor: Option.Option<NotesCursor>
 				limit: number
+				offset: number
 				query: string
 				status: Option.Option<NoteStatus>
 			}) {
@@ -97,20 +97,17 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				}
 				// The page and its total come from one short read, so a deletion between them cannot disagree.
 				const read = yield* pipe(
-					Effect.gen(function* () {
-						const page = yield* queries.page({cursor: input.cursor, limit: input.limit, ...search})
-						const items = yield* queries.itemsOf(Array.map(page.cursors, Struct.get('id')))
-						return {items, page, total: (yield* queries.countMatching(search)).count}
-					}),
+					Effect.all(
+						{
+							items: queries.matching({limit: input.limit, offset: input.offset, ...search}),
+							total: Effect.map(queries.countMatching(search), Struct.get('count'))
+						},
+						{concurrency: 1}
+					),
 					sql.withTransaction,
 					asNotesError
 				)
-				// A page ends at its last note even when that one could not be read, so the next page never repeats or skips one.
-				return {
-					items: read.items,
-					next: Option.filter(Array.last(read.page.cursors), () => read.page.more),
-					total: read.total
-				}
+				return {...read, next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.total)}
 			})
 		}
 	})

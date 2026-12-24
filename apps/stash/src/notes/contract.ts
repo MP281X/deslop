@@ -261,11 +261,6 @@ export class NoteTag extends Model.Class<NoteTag>('NoteTag')({noteId: NoteId, po
 	static readonly table = 'note_tags'
 }
 
-// Where a page of notes, newest first, continues.
-export class NotesCursor extends Schema.Class<NotesCursor, {readonly brand: unique symbol}>('stash/NotesCursor')(
-	Struct.pick(Note.json.fields, ['createdAt', 'id'])
-) {}
-
 // What a link holds, as Markdown with its pictures inline at their web addresses.
 export class Extraction extends Schema.Class<Extraction, {readonly brand: unique symbol}>('stash/Extraction')({
 	author: Schema.Option(Schema.String),
