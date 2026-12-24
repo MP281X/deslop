@@ -1,0 +1,259 @@
+// file: sample.ts
+export function previous(input: {size: number}) { return [input.size - 1] } // reported
+// file: counts.ts
+import {Array, String, pipe} from 'effect'
+
+declare const values: string[]
+declare const flags: boolean[]
+export const count = Array.filter(values, value => value.length > 3).length // reported
+export const empty = Array.filter(values, value => value.length > 3).length === 0 // reported
+export const present = Array.filter(values, value => value.length > 3).length > 0 // reported
+export const computed = Array["filter"](values, String.isNonEmpty)["length"]
+export const refined = Array.filter(flags, (value): value is true => value).length // reported
+export const direct = Array.countBy(values, value => value.length > 3)
+export const directEmpty = Array.countBy(values, value => value.length > 3) === 0
+export const directPresent = Array.countBy(values, value => value.length > 3) > 0
+export function kept() { const matches = Array.filter(values, String.isNonEmpty); return {entries: matches, total: matches.length} }
+export function shadowed(Array: {filter: (values: string[], predicate: (value: string) => boolean) => string[]}) { return Array.filter(values, String.isNonEmpty).length } // reported
+export const curried = pipe(values, Array.filter(String.isNonEmpty)).length
+export const optionalCall = Array.filter?.(values, String.isNonEmpty).length // reported
+export const optionalMember = Array.filter(values, String.isNonEmpty)?.length // reported
+export const optionalCallee = Array?.filter(values, String.isNonEmpty).length // reported
+export const spread = Array.filter(...[values, String.isNonEmpty] as const).length
+Array.filter(values, String.isNonEmpty).length = 0 // reported
+Array.filter(values, String.isNonEmpty).length++ // reported
+delete Array.filter(values, String.isNonEmpty).length // reported
+;[Array.filter(values, String.isNonEmpty).length] = [0] // reported
+;({length: Array.filter(values, String.isNonEmpty).length} = {length: 0}) // reported
+;[Array.filter(values, String.isNonEmpty).length = 0] = [] // reported
+;[...Array.filter(values, String.isNonEmpty).length] = [] // reported
+for (Array.filter(values, String.isNonEmpty).length of [0]) {} // reported
+for (Array.filter(values, String.isNonEmpty).length in {zero: 0}) {} // reported
+export function defaultRead() { const [count = Array.filter(values, String.isNonEmpty).length] = []; return [count, count] } // reported
+export function keyRead(input: Record<number, string>) { const {[Array.filter(values, String.isNonEmpty).length]: value} = input; return [value, value] } // reported
+export const someNonZero = Array.filter(values, String.isNonEmpty).length !== 0 // reported
+export const someAtLeastOne = Array.filter(values, String.isNonEmpty).length >= 1 // reported
+export const noneBelowOne = Array.filter(values, String.isNonEmpty).length < 1 // reported
+export const nonZero = values.length !== 0 // reported
+export const atLeastOne = values.length >= 1 // reported
+export const belowOne = values.length < 1 // reported
+export const single = values.length === 1
+// file: sample.ts
+import {Array, Struct} from 'effect'
+
+export function splitNotes(notes: readonly {pinned: boolean}[]) { return {
+pinned: Array.filter(notes, Struct.get('pinned')),
+other: Array.filter(notes, note => !note.pinned) // reported
+} }
+export function splitNamed(notes: readonly {pinned: boolean}[]) { return {
+pinned: Array.filter(notes, note => note.pinned), // reported
+other: Array.filter(notes, item => !item.pinned) // reported
+} }
+export function maximumOf(values: readonly number[]) { return Array.reduce(values, 0, (highest, value) => Math.max(highest, value)) } // reported
+// file: sample.ts
+import {Array, Effect, Option, Order, Record, Result, pipe} from 'effect'
+
+type Note = {readonly amount: number; readonly id: string; readonly pinned: boolean; readonly tags: readonly string[]}
+export function cases(notes: readonly Note[], note: Option.Option<Note>, result: Result.Result<Note, string>, loaded: Effect.Effect<Note>, byName: Record<string, Note>) {
+return [
+Array.map(notes, item => item.id), // reported
+pipe(notes, Array.filter(item => item.pinned), Array.map(item => item.id)), // reported 2
+Array.sortWith(notes, item => item.amount, Order.Number), // reported
+Option.exists(note, item => item.pinned), // reported
+Result.map(result, item => item.id), // reported
+Effect.map(loaded, item => item.id), // reported
+Record.map(byName, item => item.amount), // reported
+Option.flatMap(note, item => Option.fromNullishOr(item.tags[0])), // reported
+Array.map(notes, item => [item.id, item.amount] as const), // reported
+Record.fromIterableWith(notes, item => [item.id, item]), // reported
+Array.sort(notes, Order.mapInput(Order.Number, (item: Note) => item.amount)), // reported
+Array.flatten(Array.map(notes, item => [item.amount, item.amount])), // reported
+Option.flatten(Option.map(note, item => Option.fromNullishOr(item.tags[0]))), // reported
+Array.flatMap(notes, item => [item.amount * 2]), // reported
+Option.flatMap(note, item => Option.some(item.amount * 2)), // reported
+Result.flatMap(result, item => Result.succeed({total: item.amount})), // reported
+Array.map(Array.map(notes, (item: Note) => item.tags), tags => tags.length),
+Array.map(notes, (_item, index) => index),
+Array.map(notes, item => item.tags[0]),
+Array.map(notes, item => [item.id, item]),
+Array.flatMap(notes, item => [item.amount, item.amount]),
+Option.flatMap(note, item => Option.fromUndefinedOr(item.tags[0])),
+Record.fromIterableWith(notes, item => [item.id, item.amount]),
+Array.sort(notes, Order.mapInput(Order.Number, (item: Note) => item.amount * 2).pipe(Order.flip))
+]
+}
+// file: reads.ts
+import {Option, String, pipe} from 'effect'
+
+export function some(title: Option.Option<string>) { if (Option.isSome(title)) return Option.getOrThrow(title); return '' } // reported
+export function none(title: Option.Option<string>) { if (Option.isNone(title)) return ''; return Option.getOrThrow(title) } // reported
+export function exists(title: Option.Option<string>) { if (Option.exists(title, String.isNonEmpty)) return Option.getOrThrow(title); return '' } // reported
+export function contains(title: Option.Option<string>) { return Option.contains(title, 'yes') && Option.getOrThrow(title) } // reported
+export function unless(title: Option.Option<string>) { if (!Option.exists(title, String.isNonEmpty)) return ''; return Option.getOrThrow(title) } // reported
+export function piped(title: Option.Option<string>) { if (Option.isNone(title)) return ''; return pipe(title, Option.getOrThrow, String.capitalize) } // reported
+// file: picks.ts
+import {Array, Order, Struct, pipe} from 'effect'
+
+declare const notes: {pinned: boolean; rank: number}[]
+declare const byRank: Order.Order<{pinned: boolean; rank: number}>
+export const smallest = Array.head(Array.sort(notes, byRank)) // reported
+export const pipedSmallest = pipe(notes, Array.sort(byRank), Array.head) // reported
+export const firstPinned = Array.head(Array.filter(notes, Struct.get('pinned'))) // reported
+export const pipedPinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.head) // reported
+export const anyPinned = Array.isArrayNonEmpty(Array.filter(notes, Struct.get('pinned'))) // reported
+export const nonePinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.isArrayEmpty) // reported
+export const indexed = Array.filter(notes, Struct.get('pinned'))[0] // reported
+export const sortedFirst = Array.sort(notes, byRank)[0] // reported
+export const pinned = Array.filter(notes, Struct.get('pinned'))
+export const separate = pipe(notes, Array.filter(Struct.get('pinned')), Array.map(Struct.get('rank')), Array.head)
+// file: sample.ts
+import {Array, Record} from 'effect'
+
+export function indexed(items: readonly {name: string}[]) { return Record.fromEntries(Array.map(items, (item, index) => [item.name, index])) }
+export function rest(items: readonly {name: string}[]) { return Record.fromEntries(Array.map(items, (...args: [{name: string}, number]) => [args[0].name, args[1]])) } // reported
+// file: sample.ts
+import {Array, Option, Struct} from 'effect'
+
+type Note = {readonly amount: number; readonly id: string; readonly parent: Option.Option<string>; readonly tags: readonly string[]}
+export function annotated(notes: readonly Note[]) { return Array.map(notes, (note: Note) => note.id) }
+export function tags(notes: readonly Note[]) { return Array.flatMap(notes, Struct.get('tags')) }
+// file: sums.ts
+import {Array, Number, pipe} from 'effect'
+
+declare const disks: {total: number; used: number}[]
+export const used = Array.reduce(disks, 0, (sum, disk) => sum + disk.used) // reported
+export const flipped = Array.reduce(disks, 0, (sum, disk) => disk.total + sum) // reported
+export const piped = pipe(disks, Array.reduce(0, (sum, disk) => sum + disk.used)) // reported
+export const seeded = Array.reduce(disks, 1, (sum, disk) => sum + disk.used)
+export const counted = Array.reduce(disks, 0, sum => sum + 1) // reported
+export const scaled = Array.reduce(disks, 0, (sum, disk) => sum * 60 + disk.used)
+export const doubled = Array.reduce(disks, 0, (sum, disk) => sum + sum + disk.used)
+export const largest = Array.reduce(disks, 0, (most, disk) => Number.max(most, disk.used))
+// file: totals.ts
+import {Array, Effect, MutableRef} from 'effect'
+
+type Note = {tags: string[]; words: number}
+export function wordCount(notes: Note[]) {
+	const total = MutableRef.make(0)
+	for (const note of notes) MutableRef.update(total, count => count + note.words) // reported
+	return MutableRef.get(total)
+}
+export function counted(notes: Note[]) {
+	const total = MutableRef.make(0)
+	Array.forEach(notes, () => {
+		MutableRef.update(total, count => 1 + count) // reported
+	})
+	return MutableRef.get(total)
+}
+export function seeded(notes: Note[]) {
+	const total = MutableRef.make(10)
+	for (const note of notes) MutableRef.update(total, count => count + note.words)
+	return MutableRef.get(total)
+}
+export function logged(notes: Note[]) {
+	const total = MutableRef.make(0)
+	for (const note of notes) {
+		MutableRef.update(total, count => count + note.words)
+		Effect.runSync(Effect.log(note.words))
+	}
+	return MutableRef.get(total)
+}
+export function compounded(notes: Note[]) {
+	const total = MutableRef.make(0)
+	for (const note of notes) MutableRef.update(total, count => count + count * note.words)
+	return MutableRef.get(total)
+}
+// file: sample.ts
+export function next(value: number) { return [value + 1] } // reported
+// file: sample.ts
+export function named(value: string) { return value !== '' ? [value] : [] } // reported
+// file: sample.ts
+export function only(input: {id?: string}) { return input.id === undefined ? [] : [input.id] } // reported
+// file: sample.ts
+import {Array, Record, String, pipe} from 'effect'
+
+export function indexed(items: readonly {name: string}[]) { return Record.fromEntries(Array.map(items, item => [item.name, item])) } // reported
+export function named(items: readonly {name: string}[]) { return Record.fromEntries(pipe(items, Array.filter(item => String.isNonEmpty(item.name)), Array.map(item => [item.name, item.name]))) } // reported
+// file: sample.ts
+export function describeValue(value: unknown) { return {isMissing: value === null || value === undefined, isText: typeof value === 'string', value} } // reported 3
+// file: sample.ts
+import {Array} from 'effect'
+
+export function firstPinned(notes: readonly {pinned: boolean}[]) { return Array.head(Array.filter(notes, note => note.pinned)) } // reported 2
+export function hasPinned(notes: readonly {pinned: boolean}[]) { return Array.isReadonlyArrayNonEmpty(Array.filter(notes, note => note.pinned)) } // reported 2
+// file: sample.ts
+import {Array} from 'effect'
+
+export function totalAmount(notes: readonly {amount: number}[]) { return Array.reduce(notes, 0, (total, note) => total + note.amount) } // reported
+// file: sample.ts
+import {String} from 'effect'
+
+export function titleOf(text: string) { return [String.toUpperCase(String.slice(text, 0, 1)) + String.slice(text, 1)] } // reported
+// file: sample.ts
+import {Array, Option, Order, Record, Result, pipe} from 'effect'
+
+type Note = {readonly amount: number; readonly id: string; readonly pinned: boolean; readonly tags: readonly string[]}
+export function ids(notes: readonly Note[]) { return pipe(notes, Array.filter(note => note.pinned), Array.map(note => note.id)) } // reported 2
+export function title(note: Option.Option<Note>) { return Option.map(note, item => item.id) } // reported
+export function firstTag(note: Option.Option<Note>) { return Option.flatMap(note, item => Option.fromNullishOr(item.tags[0])) } // reported
+export function byId(notes: readonly Note[]) { return Record.fromIterableWith(notes, note => [note.id, note]) } // reported
+export function pairs(notes: readonly Note[]) { return Array.map(notes, note => [note.id, note] as const) } // reported
+export function sorted(notes: readonly Note[]) { return Array.sort(notes, Order.mapInput(Order.Number, (note: Note) => note.amount)) } // reported
+export function tags(notes: readonly Note[]) { return Array.flatten(Array.map(notes, note => note.tags)) } // reported 2
+export function doubled(notes: readonly Note[]) { return Array.flatMap(notes, note => [note.amount * 2]) } // reported
+export function total(note: Result.Result<Note, string>) { return Result.flatMap(note, item => Result.succeed({total: item.amount})) } // reported
+// file: missing.ts
+import {Array} from 'effect'
+
+declare const words: string[]
+export const titles = Array.map(words, word => (word[0] ?? '').toUpperCase() + word.substring(1)) // reported
+// file: picks.ts
+import {Array, Struct, pipe} from 'effect'
+
+declare const notes: {pinned: boolean; rank: number}[]
+export const pipedPinned = pipe(notes, Array.filter(Struct.get('pinned')), Array.head, Array.isSome) // reported
+export const nonePinned = Array.isReadonlyArrayEmpty(Array.filter(notes, Struct.get('pinned'))) // reported
+// file: sample.ts
+export function next(value: number) { return [value + 1] } // reported
+// file: sample.ts
+export function named(value: string) { return value !== '' ? [value] : [] } // reported
+// file: sample.ts
+export function only(input: {id?: string}) { return input.id === undefined ? [] : [input.id] } // reported
+// file: sample.ts
+export function describeValue(value: unknown) { return {isMissing: value === null || value === undefined, isText: typeof value === 'string', value} } // reported 3
+// file: guard.ts
+export function kinds(value: unknown) { return {isText: typeof value === 'string'} } // reported
+// file: nullish.ts
+declare const loose: string | null | undefined
+export const present = loose !== null && loose !== undefined // reported 2
+// file: bare.ts
+declare const value: unknown
+export const isText = typeof value === 'string' // reported
+// file: sample.ts
+import {Array, Record, String, pipe} from 'effect'
+
+export function named(items: readonly {name: string}[]) {
+	return pipe(
+		items,
+		Array.filter(item => String.isNonEmpty(item.name)),
+		Record.fromIterableWith(item => [item.name, item.name])
+	)
+}
+// file: invalid.ts
+import {Option as Maybe} from 'effect'
+
+declare const holder: {slot: Maybe.Option<string>}
+const keyed = "slot" in holder // reported
+// file: helpers.ts
+import {String} from 'effect'
+
+declare const word: string
+declare const width: number
+export const padded = String.repeat(width - word.length)(' ') + word // reported
+export const trailing = `${word}${String.repeat(width - String.length(word))('.')}` // reported
+// file: fixes.ts
+declare const value: object
+export const keyed = 'key' in value // reported
+// file: guards.ts
+export function isDate(value: unknown): value is Date { return value instanceof Date } // reported
+export function isShare(value: unknown): value is Share { return value instanceof Share }

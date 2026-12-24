@@ -95,7 +95,14 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 					Array.match({
 						onEmpty: () => Effect.succeedNone,
 						onNonEmpty: waiting => {
-							const next = Array.max(waiting, Order.Struct({createdAt: DateTime.Order, id: Order.String}))
+							const next = Array.max(
+								waiting,
+								pipe(
+									DateTime.Order,
+									Order.mapInput((note: Pending) => note.createdAt),
+									Order.combine(Order.mapInput(Order.String, (note: Pending) => note.id))
+								)
+							)
 							MutableHashMap.remove(queued, next.id)
 							return Effect.asSome(FiberMap.run(running, next.id, organize(next.id)))
 						}

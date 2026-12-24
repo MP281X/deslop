@@ -1,0 +1,43 @@
+// file: sample.ts
+import {Array} from 'effect'
+
+export function noteIds(notes: readonly {id: string}[]) { return Array.reduce(notes, Array.empty<string>(), (ids, note) => [...ids, note.id]) } // reported
+// file: copies.ts
+import {Array, Boolean, HashMap, MutableList, Record, pipe} from 'effect'
+
+declare const items: string[]
+export const badSpread = Array.reduce(items, [], (all, item) => [...all, item]) // reported
+export const badPrepend = Array.reduceRight(items, [], (all, item) => [item, ...all]) // reported
+export const badRecord = Array.reduce(items, {}, (all, item) => ({...all, [item]: item})) // reported
+export const badAppend = Array.reduce(items, [], (all, item) => Array.append(all, item)) // reported
+export const badOptionalCopy = Array.reduce(items, [], (all, item) => Array.append?.(all, item)) // reported
+export const badAppendAll = Array.reduce(items, [], (all, item) => Array.appendAll(all, [item])) // reported
+export const badPrependAll = Array.reduce(items, [], (all, item) => Array.prependAll(all, [item])) // reported
+export const badRightAppendAll = Array.reduce(items, [], (all, item) => Array.appendAll([item], all)) // reported
+export const badRightPrependAll = Array.reduce(items, [], (all, item) => Array.prependAll([item], all)) // reported
+export const badCurriedAppendAll = Array.reduce(items, [], (all, item) => Array.appendAll(all)([item])) // reported
+export const badCurriedPrependAll = Array.reduce(items, [], (all, item) => Array.prependAll(all)([item])) // reported
+export const badPipedAppendAll = Array.reduce(items, [], (all, item) => pipe([item], Array.appendAll(all))) // reported
+export const badPipedPrependAll = Array.reduce(items, [], (all, item) => pipe([item], Array.prependAll(all))) // reported
+export const badSet = Array.reduce(items, {}, (all, item) => Record.set(all, item, item)) // reported
+export const badCurried = pipe(items, Array.reduce([], (all, item) => Array.prepend(item)(all))) // reported
+export const badPipe = Array.reduce(items, [], (all, item) => pipe(all, Array.append(item))) // reported
+export const badCurriedSet = Array.reduce(items, {}, (all, item) => Record.set(item, item)(all)) // reported
+export const badFunction = Array.reduce(items, [], function (all, item) { return [...all, item] }) // reported
+export const badBranch = Array.reduce(items, [], (all, item) => Boolean.match(item.length > 0, {onFalse: () => all, onTrue: () => [...all, item]})) // reported
+export const badNested = Array.reduce(items, {rows: []}, (state, item) => ({...state, rows: Array.append(state.rows, item)})) // reported
+export const badNestedSpread = Array.reduce(items, {rows: []}, (state, item) => ({rows: [...state.rows, item]})) // reported
+export const badRecordFold = Record.reduce({a: 1}, [], (all, n) => [...all, n]) // reported
+export const badState = Array.mapAccum(items, [], (all, item) => [[...all, item], item]) // reported
+export const badDuplicate = Array.reduce(items, [], (all, item) => [...all, ...all, item]) // reported
+export const goodScalar = Array.reduce(items, 0, (all, item) => all + item.length)
+export const goodPersistent = Array.reduce(items, HashMap.empty(), (all, item) => HashMap.set(all, item, item))
+export const goodFixed = Array.reduce(items, {count: 0}, (all, item) => ({...all, count: all.count + item.length}))
+export const goodCollector = Array.reduce(items, MutableList.make(), (all, item) => { MutableList.append(all, item); return all })
+export const goodElement = Array.reduce(items, [], (all, item) => [all, item])
+export const goodAppendElement = Array.reduce(items, [], (all, item) => Array.append([item], all))
+export const goodPrependElement = Array.reduce(items, [], (all, item) => Array.prepend([item], all))
+export const goodCurriedElement = Array.reduce(items, [], (all, item) => Array.append(all)([item]))
+export const goodPipedElement = Array.reduce(items, [], (all, item) => pipe([item], Array.prepend(all)))
+export const goodRecordValue = Array.reduce(items, {}, (all, item) => Record.set({}, item, all))
+export function goodLocal(Array: {reduce: Function}) { return Array.reduce(items, [], (all, item) => [...all, item]) } // reported

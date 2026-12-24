@@ -1,16 +1,32 @@
-import {String} from 'effect'
+import {Array, Option, Record, String, pipe} from 'effect'
 
 export const PHONE_ENTRY = './src/native/app.ts'
 
-export function appWorkspace(folder: string) {
-	return String.startsWith(folder, 'apps/') || folder === 'tools/create/app/template'
+// The one kind of folder an app lives in, and the template new ones start from.
+export const APP_FOLDER = '(?:apps/[^/]+|tools/create/app/template)'
+
+// Only these source files can start work when loaded, by the folder they start; an app has those of its parts. The style sheets and the native setup have narrower exceptions.
+const ENTRIES = {
+	[APP_FOLDER]: ['iphone/main', 'server', 'web/main'],
+	'tools/build': ['iphone', 'release', 'server'],
+	'tools/create': ['app.cli', 'package.cli'],
+	'tools/lint': ['main.cli']
 }
 
-// Only these source files can start work when loaded; an app has those of its parts. The bundles and the native setup have narrower exceptions.
+export const ENTRY_POINT = pipe(
+	Record.toEntries(ENTRIES),
+	Array.map(entry => `${entry[0]}/src/(?:${Array.join(entry[1], '|')})\\.ts`),
+	Array.join('|')
+)
+
+export function appWorkspace(folder: string) {
+	return Option.isSome(String.match(folder, new RegExp(`^${APP_FOLDER}$`, 'u')))
+}
+
 export function entryPoints(folder: string) {
-	if (appWorkspace(folder)) return ['./src/iphone/main.ts', './src/server.ts', './src/web/main.ts']
-	if (folder === 'tools/build') return ['./src/iphone.ts', './src/release.ts', './src/server.ts']
-	if (folder === 'tools/create') return ['./src/app.cli.ts', './src/package.cli.ts']
-	if (folder === 'tools/lint') return ['./src/main.cli.ts']
-	return []
+	return pipe(
+		Record.toEntries(ENTRIES),
+		Array.findFirst(entry => Option.isSome(String.match(folder, new RegExp(`^${entry[0]}$`, 'u')))),
+		Option.match({onNone: Array.empty, onSome: entry => Array.map(entry[1], file => `./src/${file}.ts`)})
+	)
 }

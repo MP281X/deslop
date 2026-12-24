@@ -1,0 +1,44 @@
+// file: closed-sets.ts
+import {Schema} from 'effect'
+
+const TABLE = [{kind: "a"}, {kind: "b"}] as const
+export type Kind = (typeof TABLE)[number]["kind"] // reported
+export type Index = keyof typeof TABLE // reported
+export type Letter = typeof Letter.Type
+export const Letter = Schema.Literals(["a", "b"])
+export type Field = (typeof Letter.Type)[number]
+const OWNER = {table: ["a", "b"]} as const
+export type Owned = (typeof OWNER.table)[number] // reported
+type Known = Record<string, string>
+export type Keyed = Known[(typeof TABLE)[number]["kind"]] // reported
+// file: choices.ts
+export type Phase = 'idle' | 'ready' // reported
+export function select(phase: 'idle' | 'ready') { return phase.length } // reported
+export type Loading = {_tag: 'Ready'; value: string} | {_tag: 'Failed'; message: string} // reported
+export type Nested = {tone: 'good' | 'plain'} | {tone: 'bad' | 'warn'; label: string} // reported
+export type Mixed = 'idle' | {failed: string} // reported
+export type Priority = 5 | 10 // reported
+export type Decision = true | false | 'pending' // reported
+export type Missing = string | null | undefined
+function inferred(value: number): 'small' | 'large' { if (value < 2) return 'small'; return 'large' } // reported
+export function exported(value: number): 'small' | 'large' { if (value < 2) return 'small'; return 'large' } // reported
+export function recursive(value: number): 'small' | 'large' { if (value < 2) return 'small'; return recursive(value - 1) } // reported
+// file: tags.ts
+import {Match, Schema, pipe} from 'effect'
+
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Ready: {value: Schema.String}, Failed: {message: Schema.String}})
+export const raw = {_tag: 'Ready', value: 'yes'} // reported
+export const quoted = {'_tag': 'Ready', value: 'yes'} // reported
+export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported
+// file: native-unions.ts
+export type Duplicate = 'ready' | 'ready' // reported
+export type Wide = 'ready' | string // reported
+export type Numeric = 5 | number // reported
+export type Unknown = 'ready' | unknown // reported
+// file: sample.ts
+import {Match, Schema, pipe} from 'effect'
+
+export type Loading = typeof Loading.Type
+export const Loading = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {value: Schema.String}})
+export function titleOf(state: Loading) { return pipe(Match.value(state), Match.when({_tag: 'Ready'}, ready => ready.value), Match.orElse(failed => failed.message)) } // reported

@@ -1,0 +1,70 @@
+// file: controls.test.ts
+import {Effect} from 'effect'
+
+declare const load: Effect.Effect<number, string>
+export const setup = Effect.orDie(load) // reported
+// file: controls.ts
+import {Effect} from 'effect'
+
+declare const load: Effect.Effect<number, string>
+export const ignored = Effect.ignore(load) // reported
+export const causeIgnored = Effect.ignoreCause(load) // reported
+export const caught = Effect.tryPromise({catch: cause => cause, try: () => Promise.resolve(1)})
+export const crashed = Effect.orDie(load) // reported
+export const logged = Effect.ignore(load, {log: 'Warn', message: 'The preview was not kept'})
+export const curried = Effect.ignore({'log': 'Warn'})(load)
+export const unset = Effect.ignore(load, {log: undefined}) // reported
+export const overridden = Effect.ignore(load, {log: 'Warn', ...{log: false}}) // reported
+// file: effects.ts
+import {Array, Effect, Schema} from 'effect'
+
+declare function load(id: number): Effect.Effect<number>
+declare function download(): Promise<string>
+class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {}
+export const dropped = Effect.mapError(load(1), failure => Failed.make({message: "Cannot load"})) // reported
+export const tried = Effect.tryPromise({catch: failure => Failed.make({message: "Cannot download"}), try: download}) // reported
+export const kept = Effect.mapError(load(1), cause => Failed.make({cause, message: "Cannot load"}))
+export const spread = Effect.mapError(load(1), failure => Failed.make({...{message: "Cannot load"}})) // reported
+export const both = Effect.mapBoth(load(1), {onFailure: failure => Failed.make({message: "Cannot load"}), onSuccess: value => value}) // reported
+export const bothKept = Effect.mapBoth(load(1), {onFailure: cause => Failed.make({cause, message: "Cannot load"}), onSuccess: value => value})
+export const emptied = Effect.orElseSucceed(load(1), () => []) // reported
+export const emptyArray = Effect.orElseSucceed(load(1), () => Array.empty<number>()) // reported
+export const described = Effect.catch(load(1), failure => Effect.succeed(`${failure}`)) // reported
+export const silenced = Effect.catch(load(1), () => Effect.void) // reported
+export const blanked = Effect.catch(load(1), () => Effect.succeed("")) // reported
+export const optional = Effect.option(load(1))
+export const zero = Effect.orElseSucceed(load(1), () => 0) // reported
+// file: precision.ts
+import {Effect, Redacted, Schema} from 'effect'
+
+class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.Unknown}) {}
+class Wrapped extends Schema.TaggedError<Wrapped, {readonly brand: unique symbol}>()("Wrapped", {reason: Failed}) {}
+export const missing = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined})) // reported
+export const nullCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({"cause": null})) // reported
+export const voidCause = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: void failure})) // reported
+export const kept = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: failure}))
+export const redacted = Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: Redacted.make(failure)}))
+export const nestedKept = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: failure})}))
+export const nestedDropped = Effect.mapError(Effect.fail("failure"), failure => Wrapped.make({reason: Failed.make({cause: undefined})})) // reported
+export function shadowed(undefined: string) { return Effect.mapError(Effect.fail("failure"), failure => Failed.make({cause: undefined})) } // reported
+// file: sample.ts
+import {Effect, Schema} from 'effect'
+
+class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.Defect(), message: Schema.String}) {}
+export const failure = Effect.mapError(Effect.fail('offline'), cause => ReadError.make({cause, message: 'The read failed.'}))
+// file: sample.ts
+import {Effect, Option, Schema} from 'effect'
+
+class ReadError extends Schema.TaggedError<ReadError, {readonly brand: unique symbol}>()('ReadError', {cause: Schema.OptionFromOptionalKey(Schema.Defect()), message: Schema.String}) {}
+export const failure = Effect.mapError(Effect.fail('offline'), () => ReadError.make({cause: Option.none(), message: 'The read failed.'})) // reported
+// file: kept.ts
+import {Effect, Schema} from 'effect'
+
+class Narrow extends Schema.TaggedError<Narrow, {readonly brand: unique symbol}>()('Narrow', {cause: Schema.String, message: Schema.String}) {}
+export const narrowed = Effect.mapError(Effect.fail(1), () => Narrow.make({message: 'bad'})) // reported
+// file: boundaries.ts
+import {Effect} from 'effect'
+
+declare const work: Effect.Effect<void, {message: string; reason: string}>
+export const retry = Effect.retry(work, {while: failure => failure.message === "offline"}) // reported
+export const catchMessage = Effect.catchIf(work, failure => failure.message !== "offline", () => Effect.void) // reported

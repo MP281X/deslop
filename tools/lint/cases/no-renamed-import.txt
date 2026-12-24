@@ -1,0 +1,9 @@
+// file: single.ts
+declare const entries: {tag: string}[]
+export {entries as allEntries} // reported
+// file: sample.ts
+import {Function, Option as Maybe, String, pipe} from 'effect' // reported
+// file: sample.ts
+import {Function, Option as Maybe, String, pipe} from 'effect' // reported
+// file: invalid.ts
+import {Array, Context, Effect, Layer, Option as Maybe, Schema, SchemaGetter, SchemaTransformation, identity, pipe} from 'effect' // reported

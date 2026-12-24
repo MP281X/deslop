@@ -1,0 +1,246 @@
+import {Array, Option, Order, Predicate, String, pipe} from 'effect'
+
+import type {Context, ESTree} from 'vite-plus/lint/plugins'
+
+import {
+	among,
+	ancestors,
+	called,
+	isFunction,
+	matches,
+	nameOf,
+	propertyName,
+	readsOf,
+	suspends,
+	textOf,
+	variableOf,
+	within
+} from '#lib/node.ts'
+import type {FunctionNode, Slot} from '#lib/node.ts'
+import {rule, visitRule} from '#lib/rule.ts'
+
+const WHOLE = 'Take the parameter whole (`(input: T) => input.a`) instead of destructuring (`({a}: T) => a`).'
+
+export const valueChoice = rule([
+	{
+		message: 'Name the inner choice with a const, so that no ternary holds another.',
+		selector: 'ConditionalExpression ConditionalExpression',
+		when: node =>
+			pipe(
+				ancestors(node),
+				Array.takeWhile(around => !isFunction(around)),
+				Array.some(around => around.type === 'ConditionalExpression')
+			)
+	},
+	{
+		message: 'Declare each function with its own name, then choose between the names.',
+		selector:
+			'ConditionalExpression > :matches(ArrowFunctionExpression, FunctionExpression)[body.type="BlockStatement"]'
+	},
+	{
+		message: 'Choose the Effect or Promise with the ternary, then yield or await the choice once.',
+		selector: 'ConditionalExpression > :matches(AwaitExpression, YieldExpression):not(.test)'
+	},
+	{
+		message: 'A ternary chooses a value; choose an action with `if (condition) return …`.',
+		selector:
+			'ConditionalExpression > :matches(AssignmentExpression, SequenceExpression, UpdateExpression, UnaryExpression[operator=/^(?:delete|void)$/]):not(.test)'
+	},
+	{
+		message: 'Choose a value with `condition ? whenTrue : whenFalse`, and an action with `if (condition) return …`.',
+		selector: 'MemberExpression[object.name="Boolean"][property.name="match"]'
+	}
+])
+
+// The order eslint/sort-keys sorts by: a run of digits as one number, then symbols, digits, capitals and small letters.
+const NATURAL = Order.mapInput(Order.String, (member: ESTree.TSSignature) =>
+	pipe(
+		propertyName(member),
+		String.replaceAll('_', '/'),
+		String.split(/(?<digits>\d+)/u),
+		Array.map(part => (matches(/^\d/u)(part) ? String.padStart(part, 16, '0') : part)),
+		Array.join('')
+	)
+)
+
+// eslint/sort-keys sorts the keys of objects; these are the cases it leaves out or would sort into other behavior.
+export const sortKeys = visitRule(context => ({
+	':matches(TSInterfaceBody, TSTypeLiteral)': (node: ESTree.TSInterfaceBody | ESTree.TSTypeLiteral) => {
+		// An index or call signature keeps its place; the keys on each side of it sort on their own.
+		pipe(
+			node.type === 'TSTypeLiteral' ? node.members : node.body,
+			Array.window(2),
+			Array.findFirst(
+				pair => Array.every(pair, member => String.isNonEmpty(propertyName(member))) && NATURAL(pair[0], pair[1]) > 0
+			),
+			Option.map(pair => {
+				context.report({
+					message: `Sort the keys alphabetically: move '${propertyName(pair[1])}' above '${propertyName(pair[0])}'.`,
+					node: pair[1]
+				})
+			})
+		)
+	},
+	'CallExpression[callee.object.name=/^(?:Order|Struct)$/][callee.property.name=/^(?:Struct|makeOrder)$/] > ObjectExpression.arguments[properties.length>1]':
+		(node: ESTree.Node) => {
+			context.report({
+				message:
+					'Compare by several fields with Order.combine, which states their order; these keys are compared in the order they are sorted.',
+				node
+			})
+		},
+	'ObjectExpression[properties.length>1]': (node: ESTree.ObjectExpression) => {
+		if (Array.countBy(node.properties, property => suspends(context, property)) > 1) {
+			context.report({
+				message:
+					'Bind each yield or await in execution order before constructing the object. Sorting keys can reorder those operations.',
+				node
+			})
+		}
+	}
+}))
+
+// The body of a function Effect.fn or Effect.fnUntraced defines, which is our own function like any other.
+function effectBody(node: FunctionNode) {
+	return (
+		matches(/^Effect\.fn(?:Untraced)?$/u)(called(node.parent)) &&
+		node.parent.type === 'CallExpression' &&
+		node.parent.callee !== node
+	)
+}
+
+// A callback passed inline as an argument or a property takes the parameters its target's type declares.
+function isCallback(node: ESTree.Node): boolean {
+	if (!isFunction(node) || node.type === 'FunctionDeclaration') return false
+	if (node.parent.type === 'Property') return !node.parent.method
+	if (node.parent.type === 'CallExpression') return among(node.parent.arguments, node) && !effectBody(node)
+	return node.parent.type === 'ArrowFunctionExpression' && isCallback(node.parent)
+}
+
+const FLAG = matches(/^:\s*\(?(?:boolean|false|true)(?:\s*\|\s*(?:Absent|boolean|false|null|true|undefined))*\)?$/u)
+
+export const noBooleanParameter = rule([
+	{
+		message: 'Move this flag into a named key of an options object (`{open}`), so no call passes a bare true or false.',
+		selector: ':matches(:function, TSDeclareFunction) > .params',
+		when: (node, context) => {
+			const parameter = node.type === 'TSParameterProperty' ? node.parameter : node
+			const binding = parameter.type === 'AssignmentPattern' ? parameter.left : parameter
+			const type = binding.type === 'Identifier' ? binding.typeAnnotation : undefined
+			return (
+				!(Predicate.isNotNullish(node.parent) && isCallback(node.parent)) &&
+				((Predicate.isNotNullish(type) && FLAG(context.sourceCode.getText(type))) ||
+					(parameter.type === 'AssignmentPattern' &&
+						parameter.right.type === 'Literal' &&
+						Predicate.isBoolean(parameter.right.value)))
+			)
+		}
+	}
+])
+
+// A tuple whose every element has a name, spelled out or through a type alias, reads as well by position as an object.
+function namesElements(context: Context, type: Slot, seen: readonly ESTree.Node[] = []): boolean {
+	if (Predicate.isNullish(type) || among(seen, type)) return false
+	if (type.type === 'TSTupleType') {
+		return (
+			Array.isArrayNonEmpty(type.elementTypes) &&
+			Array.every(type.elementTypes, one => one.type === 'TSNamedTupleMember')
+		)
+	}
+	if (type.type === 'TSTypeOperator' || type.type === 'TSParenthesizedType') {
+		return namesElements(context, type.typeAnnotation, [...seen, type])
+	}
+	const alias = type.type === 'TSTypeReference' ? variableOf(context, type.typeName)?.defs[0]?.node : undefined
+	return alias?.type === 'TSTypeAliasDeclaration' && namesElements(context, alias.typeAnnotation, [...seen, type])
+}
+
+export const noDestructuredParameter = rule([
+	{
+		message: WHOLE,
+		selector: ':function > .params',
+		when: (node, context) => {
+			const pattern = node.type === 'AssignmentPattern' ? node.left : node
+			return (
+				pattern.type === 'ObjectPattern' ||
+				(pattern.type === 'ArrayPattern' && !namesElements(context, pattern.typeAnnotation?.typeAnnotation))
+			)
+		}
+	},
+	{
+		message: WHOLE,
+		selector:
+			':matches(ForInStatement, ForOfStatement) > VariableDeclaration.left:has(> VariableDeclarator:has(> :matches(ArrayPattern, ObjectPattern)))'
+	},
+	{
+		message: 'Read fields directly (`value.a`) instead of destructuring into local names (`const {a} = value`).',
+		selector: ':not(ForInStatement, ForOfStatement) > VariableDeclaration > VariableDeclarator > ObjectPattern.id'
+	}
+])
+
+// How a node checks the value under a name, in words such as `instanceof SocketError`, `Schema.is(NotFoundError)` or `Predicate.isString`; empty when it does not.
+function checkOf(context: Context, node: ESTree.Node, name: string) {
+	if (node.type === 'BinaryExpression' && node.operator === 'instanceof' && nameOf(node.left) === name) {
+		return `instanceof ${nameOf(node.right)}`
+	}
+	if (node.type === 'UnaryExpression' && node.operator === 'typeof' && nameOf(node.argument) === name) return 'typeof'
+	return node.type === 'CallExpression' &&
+		Array.some(node.arguments, one => nameOf(one.type === 'LogicalExpression' ? one.left : one) === name)
+		? context.sourceCode.getText(node.callee)
+		: ''
+}
+
+export const noUnknownParameter = visitRule(context => ({
+	':function > :matches(Identifier.params, AssignmentPattern.params):matches([typeAnnotation.typeAnnotation.type="TSUnknownKeyword"], [left.typeAnnotation.typeAnnotation.type="TSUnknownKeyword"])':
+		(node: ESTree.Node) => {
+			if (Predicate.isNullish(node.parent) || !isFunction(node.parent)) return
+			const [name, declared] = [textOf(node), nameOf(node.parent.id)]
+			// Our own function types its parameters itself: a declaration without overloads, a named function or the body of Effect.fn.
+			if (
+				node.parent.returnType?.typeAnnotation.type === 'TSTypePredicate' ||
+				(node.parent.type === 'FunctionDeclaration'
+					? Array.some(
+							within(context, context.sourceCode.ast),
+							other => other.type === 'TSDeclareFunction' && nameOf(other.id) === declared
+						)
+					: node.parent.parent.type !== 'VariableDeclarator' && !effectBody(node.parent))
+			) {
+				return
+			}
+			const body = node.parent.body ?? node.parent
+			const reads = readsOf(variableOf(context, body, name))
+			// A thrown value only ever becomes a typed failure's `cause`.
+			if (
+				Array.isArrayNonEmpty(reads) &&
+				Array.every(reads, read => {
+					const held = called(read.parent) === 'Option.some' ? read.parent.parent : read.parent
+					return held?.type === 'Property' && propertyName(held) === 'cause'
+				})
+			) {
+				return
+			}
+			const checks = Array.map(within(context, body), part => checkOf(context, part, name))
+			if (
+				matches(/^(?:cause|error|failure)$/u)(name) ||
+				Array.some(checks, matches(/^instanceof .*Error$|\.is\w*Error$|\.isTagged$|^Schema\.\w+\([\w.]*Error\)$/u))
+			) {
+				context.report({
+					message:
+						'A function that sorts failures takes the union of failures its callers pass, so a field whose type changes stops compiling instead of silently not matching: type this parameter with that union.',
+					node
+				})
+				return
+			}
+			if (
+				!Array.some(
+					checks,
+					matches(/^(?:instanceof|typeof)|\.(?:has|is)[A-Z]\w*$|^Schema\.(?:asserts|decodeUnknown|is)\w*\(/u)
+				)
+			) {
+				context.report({
+					message:
+						'Type this parameter with what callers pass; only a decoder takes unknown, checking it with Schema.decodeUnknown*, Schema.is, a guard such as Predicate.hasProperty or instanceof, or returning `value is T`.',
+					node
+				})
+			}
+		}
+}))

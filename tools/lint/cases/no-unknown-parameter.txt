@@ -1,0 +1,43 @@
+// file: sample.ts
+export function isMissing(status: unknown) { return status === 404 } // reported
+// file: sample.ts
+import {Effect} from 'effect'
+
+export const isMissing = Effect.fn('isMissing')(function* (status: unknown) { return yield* Effect.succeed(status === 404) }) // reported
+// file: sample.ts
+import {Effect} from 'effect'
+
+const isMissing = Effect.fnUntraced(function* (status: unknown) { return yield* Effect.succeed(status === 404) }) // reported
+export const missing = isMissing(404)
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
+export function isMissing(failure: unknown) { return Schema.is(MissingError)(failure) && failure.status === 404 } // reported
+// file: failures.ts
+import {Cause, Predicate, Schema} from 'effect'
+import {HttpClientError} from 'effect/http'
+
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
+export function named(error: unknown) { return Predicate.hasProperty(error, "message") } // reported
+export function guarded(input: unknown) { return HttpClientError.isHttpClientError(input) } // reported
+export function classed(input: unknown) { return input instanceof MissingError } // reported
+export function schema(input: unknown) { return Schema.is(MissingError)(input) } // reported
+export function tagged(input: unknown) { return Predicate.isTagged(input, 'MissingError') } // reported
+export function typed(failure: MissingError | Cause.TimeoutError) { return Predicate.isTagged(failure, "MissingError") }
+export function element(node: unknown) { return node instanceof HTMLElement ? node : undefined }
+export function payload(input: unknown) { return Predicate.hasProperty(input, 'value') }
+export function wrapped(cause: unknown) { return new MissingError({cause, status: 0}) }
+// file: sample.ts
+import {Schema} from 'effect'
+
+export type Port = typeof Port.Type
+export const Port = Schema.Int
+export function readPort(input: unknown) { return Schema.decodeUnknownEffect(Port)(input) }
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
+export function isMissing(failure: MissingError) { return failure.status === 404 }
+// file: unfixable.ts
+export function shadowed(input: unknown, undefined: unknown) { return input !== null && input !== undefined } // reported 2

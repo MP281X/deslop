@@ -1,0 +1,10 @@
+// file: src/lib/utils.ts
+export function remaining(limit: number, used: number) { return limit - used } // reported
+// file: packages/notes/src/shared/types.ts
+export const value = 1 // reported
+// file: tools/notes/src/lib/utils.ts
+export const value = 1 // reported
+// file: constants.ts
+declare function use(...values: unknown[]): void // reported
+// file: keyed-lock.ts
+export function remaining(limit: number, used: number) { return limit - used }

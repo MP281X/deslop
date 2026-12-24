@@ -1,0 +1,33 @@
+// file: apps/trips/src/app.ts
+export const cause = 'Waiting for Trips to reconnect…' // reported
+// file: apps/scope/src/reads.ts
+export const cause = (noun: string) => `Reconnecting to ${noun}…` // reported
+// file: apps/opm/src/library/screen.ts
+export const CHAPTERS_FAILED = 'Couldn’t load chapters' // reported
+// file: apps/gateway/src/home/screen.ts
+export const label = 'Loading activity…' // reported
+// file: apps/opm/src/library/screen.ts
+export const loading = (title: string) => `Loading ${title}` // reported
+// file: apps/trips/src/tickets/view.ts
+export const OPENING_TICKET = 'Opening ticket…' // reported
+// file: apps/deploy/src/home/iphone.ts
+export const label = 'Loading' // reported
+// file: apps/stash/src/home/web.ts
+export const size = 'Loading 2.5 MB…' // reported
+// file: apps/opm/src/reader/web.ts
+export const page = 'Reading page…' // reported
+// file: apps/trips/src/day/shared.ts
+export const line = (clock: string) => `Updated ${clock}` // reported
+// file: apps/trips/src/home/web.ts
+export const empty = {title: 'No trips'} // reported
+// file: apps/trips/src/home/screen.ts
+declare const RECONNECTING: string
+declare function noneOf(plural: string): string
+export const read = {cause: RECONNECTING, noun: 'trips'}
+export const empty = {title: noneOf('trips')}
+export const cause = 'No reservation in Trips matches it.'
+export const lastRead = 'Last read 5 min ago'
+export const slow = 'Loading the picture took too long.'
+// file: apps/stash/src/home/web.ts
+declare function Empty(h: string, options: {readonly symbol: string; readonly title: string}): string
+export const noMatch = Empty('h', {symbol: 'magnifyingglass', title: 'No notes for “q”'}) // reported

@@ -1,0 +1,25 @@
+// file: tags.ts
+import {Schema} from 'effect'
+import {Sse} from 'effect/encoding'
+
+export type State = typeof State.Type
+export const State = Schema.TaggedUnion({Failed: {reason: Schema.String}, Idle: {}, Ready: {value: Schema.Number}})
+export function ready(state: State) { return state._tag === 'Ready' } // reported
+export function failed(state?: State) { return 'Ready' !== state?._tag } // reported
+export const parser = Sse.makeParser(event => { if (event._tag === 'Event') return event.data; return event.duration }) // reported
+export function described(state: State) {
+	if (state._tag === 'Failed') return state.reason // reported
+	if (state._tag === 'Ready') return 'ready' // reported
+	return 'idle'
+}
+export function nested(state: State) {
+	if (state._tag === 'Failed') { return state.reason } else if (state._tag === 'Ready') { return 'ready' } // reported 2
+	return 'idle'
+}
+// file: sample.ts
+import {Schema} from 'effect'
+
+export type Loaded = typeof Loaded.Type
+export const Loaded = Schema.TaggedUnion({Failed: {reason: Schema.String}, Ready: {value: Schema.Finite}})
+export function ready(state: Loaded) { return state._tag === 'Ready' && state.value > 0 } // reported
+export function failed(options: {state?: Loaded}) { return options.state?._tag !== 'Ready' } // reported

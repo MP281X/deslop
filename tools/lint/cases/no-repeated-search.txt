@@ -1,0 +1,39 @@
+// file: sample.ts
+import {Array} from 'effect'
+
+export function selectedNotes(notes: readonly {id: string}[], ids: readonly string[]) { return Array.filter(notes, note => Array.contains(ids, note.id)) } // reported
+// file: searches.ts
+import {Array, HashMap, pipe} from 'effect'
+
+type Span = {id: string; serviceId: string}
+type Service = {id: string; name: string}
+declare const spans: Span[]
+declare const services: Service[]
+export const attached = Array.map(spans, span => ({
+	...span,
+	service: Array.findFirst(services, service => service.id === span.serviceId) // reported
+}))
+export function looped() {
+	for (const span of spans) {
+		if (Array.some(services, service => service.id === span.serviceId)) return span // reported
+	}
+	return undefined
+}
+const byId = HashMap.fromIterable(Array.map(services, service => [service.id, service] as const))
+declare const model: {services: Service[]}
+export const lookedUp = Array.map(spans, span => Array.findFirstWithIndex(model.services, service => { return span.serviceId === service.id })) // reported
+export const reduced = Array.reduce(spans, 0, (total, span) => total + Array.filter(services, service => service.id === span.serviceId).length) // reported
+const copied = [...services]
+export const copiedSearch = Array.map(spans, span => Array.some(copied, service => service.id === span.serviceId)) // reported
+export const indexed = Array.map(spans, span => HashMap.get(byId, span.serviceId))
+export const pairwise = Array.filter(spans, span => Array.some(spans, other => other.id === span.serviceId))
+export function attachNative(spans: Span[], services: Service[]) {
+	return spans.map(span => ({...span, service: services.find(service => service.id === span.serviceId)})) // reported
+}
+declare const ids: string[]
+export const curried = Array.map(spans, span => pipe(services, Array.findFirst(service => service.id === span.serviceId))) // reported
+export const applied = Array.map(spans, span => Array.findFirst((service: Service) => service.id === span.serviceId)(services)) // reported
+export const primitive = Array.filter(spans, span => Array.some(ids, id => id === span.serviceId)) // reported
+export const contained = Array.filter(spans, span => Array.contains(ids, span.serviceId)) // reported
+export const pipedContained = Array.filter(spans, span => pipe(ids, Array.contains(span.serviceId))) // reported
+export const included = spans.filter(span => ids.includes(span.serviceId)) // reported

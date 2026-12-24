@@ -101,5 +101,5 @@ export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 	if (!Array.every(addresses, isPublicIp)) {
 		return yield* NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
 	}
-	return {address: Array.headNonEmpty(addresses), url, [Checked]: true} satisfies PublicUrl
+	return {[Checked]: true, address: Array.headNonEmpty(addresses), url} satisfies PublicUrl
 })

@@ -1,0 +1,80 @@
+// file: apps/opm/src/push/contract.ts
+import {Schema} from 'effect'
+
+export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {readonly brand: unique symbol}>()('PushError', {message: Schema.String}) {} // reported
+// file: atoms.ts
+import {Atom} from 'effect/reactivity'
+import {Effect, Layer} from 'effect'
+
+export const bad = Atom.runtime(Layer.empty).atom(Effect.void) // reported
+export const goodAtom = Atom.runtime(Layer.empty).atom(Effect.void)
+// file: sample.ts
+const helper = 3 // reported 2
+export function doubledPrice(price: number) { const data = price * 2; return data } // reported
+// file: names.ts
+declare const session: {expiresAt: number}
+declare const now: number
+declare const items: string[]
+export function isExpired() { return session.expiresAt - now } // reported
+export function isLate() { return session.expiresAt < now }
+export function hasRows(rows: string[]) { if (rows.length === 0) return 0; return rows.length } // reported
+export const isReady = 'yes' // reported
+export const canEdit = {edit: true} // reported
+export const shouldRetry = () => `${now}` // reported
+export const hasItems = items.length // reported
+export const isOpen = false
+export const isUnset = null
+export const hasLabel = (label: string) => label.length > 0
+export function isInner() { return items.every(() => { return 1 }) }
+export const counter = 1 + 2
+export function hasText(text: string) { return text.length } // reported
+export function hasTuple(tuple: readonly [string]) { return tuple.length } // reported
+export function canCount(count: number) { return count } // reported
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {cause: Schema.Defect()}) {}
+// file: sample.ts
+const LIMIT = 4
+// file: sample.ts
+const limit = 4 // reported
+// file: annotated.ts
+const labels: Record<string, string> = {small: "s"} // reported
+// file: rename.ts
+const maxSize = 10 // reported
+// file: sample.ts
+const limit = 4 // reported
+// file: calls.ts
+import {Effect, Schema, pipe} from 'effect'
+
+class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()('Missing', {}) {} // reported
+export const schema = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey(Effect.succeed(30))) // reported
+export const appliedSchema = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey<typeof Schema.Int>(Effect.succeed(30))) // reported
+// file: sample.ts
+import {Effect} from 'effect'
+
+export const isMissing = Effect.fn('isMissing')(function* (status: unknown) { return yield* Effect.succeed(status === 404) }) // reported
+// file: packages/runtime/src/server/services.ts
+import {Effect} from 'effect'
+
+const helper = Effect.fn('Services.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
+// file: invalid.ts
+import {Effect, Schema} from 'effect'
+
+class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {} // reported
+const failing = Effect.gen(function* () { yield* Effect.void; return yield* Effect.fail(new Missing()) })
+const failingFn = Effect.fn("failing")(function* (id: string) { yield* Effect.logInfo(id); return yield* Effect.fail(Missing.make({})) }) // reported
+// file: effects.ts
+import {Effect, Schema} from 'effect'
+
+declare function load(id: number): Effect.Effect<number>
+class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {} // reported
+export const optional = Effect.option(load(1))
+// file: failures.ts
+import {Effect, Function} from 'effect'
+import {Tool} from 'effect/ai'
+
+const toNoteError = Effect.mapError(NoteError.make) // reported
+const asNoteError = Effect.mapError(NoteError.make)
+export const readNote = Tool.make('readNote', {}) // reported
+export const searchNotes = Tool.make('search_notes', {})

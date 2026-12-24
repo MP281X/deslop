@@ -2,6 +2,9 @@ import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {BLUE_MESSAGE, blueColour} from './blue.ts'
 
+// SwiftUI's gradients: a type or a shape style such as LinearGradient(…) or .radialGradient(…), and a colour's own .gradient.
+const SWIFT_FADE =
+	/\b(?:Angular|Elliptical|Linear|Mesh|Radial)Gradient\b|\.(?:angular|conic|elliptical|linear|radial)Gradient\b|\.gradient\b/u
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -14,15 +17,13 @@ const RULE_HEAD = /(?<selector>[^{};]*)\{[^{}]*$/u
 const DOCUMENT_ROOT = /^(?:html(?:\[[^\]]*\])*|:root)$/u
 // The reader and the photo viewer keep the iPhone's black canvas in both appearances, so they are the surfaces that pin the dark scheme below the root.
 const DARK_SURFACE = /^\.ui-(?:lightbox|reader)$/u
-// Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 // light-dark() whose first branch is not a colour, such as a percentage: no browser accepts it, so whatever reads the value falls back.
 const SCHEMED_NUMBER = /light-dark\(\s*-?[\d.]+(?:%|px|em|rem)?\s*,/u
-
 // A public document with a design of its own says so, and why, on its sheet's first line.
 const OWN_LOOK = /^\/\* design-scale: off -- \S[^\n]*\S \*\/(?:\n|$)/u
 // A class of the sheet's own, which scopes what it holds.
 const OWN_CLASS = /\.(?!ui-)[a-z]/iu
-
+// Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
 // Deslop's design scale, the one every web view, stylesheet and MCP App uses, words in Geist and figures in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, readout 24/28, and a page's one focal figure 40/40.
@@ -62,6 +63,55 @@ function pixels(text: string) {
 
 function firstOff(scale: readonly number[], found: readonly number[]) {
 	return Array.findFirst(found, length => !Array.contains(scale, Math.abs(length)))
+}
+
+export const FADE_MESSAGE =
+	'Nothing fades from one colour into another: fill it with one colour role from @deslop/components/tokens.'
+
+// A CSS gradient whose colours blend. One whose neighbours meet at a hard stop, such as a meter's fill or a dashed rule, draws solid colours.
+export function fades(value: string) {
+	return pipe(
+		value,
+		String.replaceAll(/(?:var|calc|color-mix|light-dark|oklch|rgba?|hsla?|min|max)\((?:[^()]|\([^()]*\))*\)/gu, 'x'),
+		String.matchAll(/gradient\((?<stops>[^)]*)/gu),
+		Array.fromIterable,
+		Array.some(found =>
+			pipe(
+				found.groups?.['stops'] ?? '',
+				String.split(','),
+				Array.map(String.trim),
+				Array.map(stop => String.split(stop, /\s+/u)),
+				Array.filter(stop =>
+					Option.isNone(
+						String.match(stop[0], /^(?:to|from|at|in|-?[\d.]+(?:deg|turn)|(?:farthest|closest)-\w+|circle|ellipse)$/u)
+					)
+				),
+				Array.window(2),
+				Array.some(
+					pair =>
+						!Option.exists(Array.last(Array.drop(pair[0], 1)), from => Array.contains([from, '0'], pair[1][1] ?? ''))
+				)
+			)
+		)
+	)
+}
+
+// What is wrong with the colours a token sheet or a Swift source writes, by line.
+export function colourFindings(file: string, text: string) {
+	return pipe(
+		text,
+		String.split('\n'),
+		Array.flatMap((line, index) => {
+			if (Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u))) return []
+			return Array.map(
+				[
+					...(Option.isSome(blueColour(line)) ? [BLUE_MESSAGE] : []),
+					...(fades(line) || SWIFT_FADE.test(line) ? [FADE_MESSAGE] : [])
+				],
+				message => `${file}:${Number.increment(index)}: ${message}`
+			)
+		})
+	)
 }
 
 // A colour written out, rather than a token's name.
@@ -201,6 +251,7 @@ export function stylesheetFindings(css: string) {
 								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
 							)
 						}
+						if (fades(value)) return Option.some(`${property}: ${FADE_MESSAGE}`)
 						if (Option.isSome(blueColour(value))) return Option.some(`${property}: ${BLUE_MESSAGE}`)
 						if (String.startsWith(property, '--') && colourLiteral(value)) {
 							return Option.some(

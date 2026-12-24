@@ -1,0 +1,44 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+
+function hasBudget(balance: number) { return balance > 0 }
+it.skipIf(true)('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)) }) // reported
+// file: skips.test.ts
+import {describe, it} from '@effect/vitest'
+import {Effect, Layer} from 'effect'
+import {it as plainIt} from 'vite-plus/test'
+
+declare const ci: boolean
+it.effect.only('runs alone', () => Effect.void) // reported
+it.live.skip('never runs', () => Effect.void) // reported
+it.effect('runs', () => Effect.void)
+it.layer(Layer.empty)(test => { test.effect.only('runs alone in its layer', () => Effect.void) }) // reported
+it.layer(Layer.empty)(check => { check.skip('never runs in its layer', () => Effect.void) }) // reported
+it.layer(Layer.empty)(test => { test.skip('never runs in its layer either', () => Effect.void) }) // reported
+it.skipIf(ci)('skips on CI', () => {}) // reported
+it.effect.runIf(ci)('runs only on CI', () => Effect.void) // reported
+it.fails('passes by failing', () => {}) // reported
+it('skips through options', {skip: true}, () => {}) // reported
+plainIt.skip('a runner import belongs to the native rule', () => {}) // reported
+describe('runs together', {concurrent: true}, () => { it('runs', () => {}) })
+// file: loops.test.ts
+import {describe, it} from '@effect/vitest'
+import {Array, Effect, Layer} from 'effect'
+
+const cases = [1, 2]
+for (const value of cases) it.effect(`runs ${value}`, () => Effect.void) // reported
+for (const value of cases) it(`plain ${value}`, () => {}) // reported
+for (const value of cases) it.concurrent(`concurrent ${value}`, () => {}) // reported
+Array.makeBy(2, index => it(`made ${index}`, () => {})) // reported
+Array.forEach(cases, value => { it(`each ${value}`, () => {}) }) // reported
+cases.map(value => describe(`group ${value}`, () => {})) // reported
+it.layer(Layer.empty)(test => { for (const value of cases) test.effect(`layer ${value}`, () => Effect.void) }) // reported
+it.effect.each(cases)('runs %d', () => Effect.void)
+// file: history.test.ts
+import {assert, it} from '@effect/vitest'
+
+declare function answer(): string
+it('no longer sends the removed field', () => assert.strictEqual(answer(), 'ok')) // reported
+it('fixes issue #123', () => assert.strictEqual(answer(), 'ok')) // reported
+const TITLE = 'legacy field'
+it(TITLE, () => assert.strictEqual(answer(), 'ok')) // reported

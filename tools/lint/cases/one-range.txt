@@ -1,0 +1,9 @@
+// file: apps/gateway/src/reads.ts
+import {Schema} from 'effect'
+
+export const SpendRange = Schema.Literals(['1h', '24h', '7d', '30d']) // reported
+// file: apps/gateway/src/reads.ts
+import {Schema} from 'effect'
+
+export type Section = typeof Section.Type
+export const Section = Schema.Literals(['usage', 'people'])

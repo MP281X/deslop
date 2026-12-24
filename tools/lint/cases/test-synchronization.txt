@@ -1,0 +1,94 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+import {Effect} from 'effect'
+
+it.effect('settles after a pause', () => Effect.map(Effect.sleep('1 second'), () => assert.isTrue(true))) // reported
+// file: limits.test.ts
+import {afterAll, beforeEach, describe, flakyTest, it} from '@effect/vitest'
+import {Effect, Layer} from 'effect'
+
+declare const work: Effect.Effect<void>
+const LONG = 60_000
+const OPTIONS = {timeout: 5_000}
+it.effect('waits long', () => Effect.void, 60_000) // reported
+it.effect('waits through a constant', () => Effect.void, LONG) // reported
+it.effect('builds its body', Effect.fnUntraced(function* () { yield* work }), 60_000) // reported
+it('times out through shared options', OPTIONS, () => {}) // reported
+const scenario = () => work
+it.effect('names its body', scenario, 60_000) // reported
+it.prop('samples', {}, () => true, {fastCheck: {numRuns: 10}})
+afterAll(() => {}, 10 * 1000) // reported
+it.effect('retries', () => Effect.void, {retry: 3}) // reported
+it('times out in options', {timeout: 1_000}, () => {}) // reported
+describe('repeats', {repeats: 5}, () => {}) // reported
+beforeEach(() => {}, 10_000) // reported
+it.layer(Layer.empty, {timeout: 30_000})(test => { test.effect('runs', () => Effect.void) }) // reported
+it.effect('guards a hang', () => Effect.timeout(work, '5 seconds')) // reported
+it.effect('falls back', () => Effect.timeoutOption(work, '1 second')) // reported
+it.effect('is flaky', () => flakyTest(work)) // reported
+it.effect('is flaky through it', () => it.flakyTest(work)) // reported
+describe('runs together', {concurrent: true}, () => { it.effect('runs', () => work) })
+afterAll(() => {})
+it.effect.each([1, 2])('runs %d', () => work)
+// file: sleeps.test.ts
+import {it} from '@effect/vitest'
+import {setTimeout as wait} from 'node:timers/promises' // reported
+import {Effect, Fiber, Layer, Schedule, pipe} from 'effect'
+import {TestClock} from 'effect/testing'
+
+declare const work: Effect.Effect<void>
+it.effect('sleeps before it moves the clock', () => Effect.gen(function* () { yield* Effect.sleep('1 second'); yield* TestClock.adjust('1 second') })) // reported
+it.effect('delays before it moves the clock', () => Effect.gen(function* () { yield* Effect.delay(work, '1 second'); yield* TestClock.setTime(1000) })) // reported
+it.effect('forks the sleep, moves the clock, then joins', () => Effect.gen(function* () { const sleeper = yield* pipe(Effect.sleep('1 second'), Effect.forkChild); yield* TestClock.adjust('1 second'); yield* Fiber.join(sleeper) }))
+it.effect('sleeps in a fiber of its own', () => Effect.gen(function* () { yield* Effect.forkChild(Effect.gen(function* () { yield* Effect.sleep('1 second') })); yield* TestClock.adjust('1 second') }))
+it.effect('moves time', () => Effect.gen(function* () { yield* Effect.forkChild(Effect.sleep('1 minute')); yield* TestClock.adjust('1 minute') }))
+it.effect('sleeps while a forked fiber moves the clock', () => Effect.gen(function* () { const driver = yield* Effect.forkChild(TestClock.adjust('1 second')); yield* Effect.sleep('1 second'); yield* Fiber.join(driver); yield* TestClock.adjust('1 second') }))
+it.effect('sleeps no time', () => Effect.gen(function* () { yield* Effect.sleep(0); yield* TestClock.adjust('1 second') }))
+it.effect('forks the clock driver after it sleeps', () => Effect.gen(function* () { yield* Effect.sleep('1 second'); yield* Effect.forkChild(TestClock.adjust('1 second')) })) // reported
+it.effect('forks a driver that moves the clock too little', () => Effect.gen(function* () { yield* Effect.forkChild(TestClock.adjust('1 millis')); yield* Effect.sleep('1 second'); yield* TestClock.adjust('1 second') })) // reported
+it.effect('forks only a driver that moves the clock too little', () => Effect.gen(function* () { yield* Effect.forkChild(TestClock.adjust(1)); yield* Effect.sleep(1000) })) // reported
+it.effect('forks a driver that moves the clock by nanoseconds', () => Effect.gen(function* () { yield* Effect.forkChild(TestClock.adjust(1n)); yield* Effect.sleep('1 second'); yield* TestClock.adjust('1 second') })) // reported
+it.effect('sleeps for real', () => TestClock.withLive(Effect.sleep('100 millis'))) // reported
+it.effect('pipes into the live clock', () => Effect.sleep('100 millis').pipe(TestClock.withLive)) // reported
+it.live('sleeps live', () => Effect.sleep('100 millis')) // reported
+it.layer(Layer.empty, {excludeTestServices: true})(test => { test.effect('sleeps without test services', () => Effect.delay(work, '1 second')) }) // reported
+it('waits a turn', () => new Promise(resolve => setImmediate(resolve))) // reported
+it.effect('repeats on the test clock', () => Effect.repeat(work, Schedule.spaced('1 second'))) // reported 2
+// file: polls.test.ts
+import {it} from '@effect/vitest'
+import {Effect, Queue, Schedule, pipe} from 'effect'
+import {TestClock} from 'effect/testing'
+
+declare const ready: Effect.Effect<boolean>
+declare function flag(): boolean
+declare const events: Queue.Queue<boolean>
+it.effect('spins until ready', () => Effect.gen(function* () { while (!(yield* ready)) yield* Effect.sleep('20 millis') })) // reported 2
+it.effect('yields until ready', () => Effect.gen(function* () { while (true) { if (yield* ready) return; yield* Effect.yieldNow } })) // reported
+it.effect('repeats until ready', () => Effect.repeat(ready, {schedule: Schedule.spaced('10 millis'), until: done => done})) // reported 2
+it.effect('pipes a repeat', () => Effect.sleep('1 millis').pipe(Effect.andThen(ready), Effect.repeat({until: done => done}))) // reported 2
+it.effect('retries eventually', () => Effect.eventually(ready)) // reported
+it.effect('spins on a repeat', () => Effect.repeat(ready, {until: done => done})) // reported
+it.effect('spins on a retry', () => Effect.retry(ready, {while: () => true})) // reported
+const UNTIL_READY = {until: (done: boolean) => done}
+it.effect('spins through shared options', () => Effect.repeat(ready, UNTIL_READY)) // reported
+it.effect('takes events until one holds', () => Effect.repeat(Queue.take(events), {until: done => done}))
+it('awaits ticks', async () => { while (!flag()) await Promise.resolve() }) // reported
+it.effect('moves time a fixed number of times', () => Effect.repeat(TestClock.adjust('1 second'), {times: 30}))
+it.effect('steps until it holds', () => Effect.repeat(ready, {times: 9, until: done => done}))
+it.effect('yields a fixed number of times', () => Effect.gen(function* () { for (let step = 0; step < 3; step += 1) yield* Effect.yieldNow }))
+// file: undriven.test.ts
+import {it} from '@effect/vitest'
+import {Effect} from 'effect'
+import {TestClock} from 'effect/testing'
+
+it.effect('never moves time', () => Effect.sleep('1 second')) // reported
+it.effect('times out on the time it moves', () => Effect.gen(function* () { yield* Effect.forkChild(Effect.timeoutOption(Effect.never, '1 second')); yield* TestClock.adjust('1 second') }))
+it.effect('guards a hang beside a case that moves time', () => Effect.timeoutOption(Effect.never, '1 second')) // reported
+// file: failure.test.ts
+import {assert, it} from '@effect/vitest'
+import {Effect, Schedule, pipe} from 'effect'
+
+declare const error: Error
+const check = Effect.sync(() => assert.instanceOf(error, Error))
+it.effect('asserts a failure', () => Effect.retry(check, {times: 3})) // reported
+it.effect('asserts on a recurring schedule', () => pipe(check, Effect.schedule(Schedule.recurs(3)))) // reported

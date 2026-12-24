@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Number, Array, Effect, FileSystem, Option, Path, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Predicate, Schema, String, pipe} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
@@ -10,8 +10,7 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {checkAgentText} from '#agent-text.ts'
 import {checkManifests} from '#manifests.ts'
 
-import {BLUE_MESSAGE, blueColour} from '#lib/blue.ts'
-import {sheetFindings} from '#lib/design-scale.ts'
+import {colourFindings, sheetFindings} from '#lib/design-scale.ts'
 import {swiftSymbolOnly} from '#lib/system-controls.ts'
 
 // The Markdown an agent or a reader loads by name. A third-party binary's notice sits beside it.
@@ -117,7 +116,7 @@ const checkFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue, and no Swift control draws an action's symbol alone.
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue or fades from one colour into another, and no Swift control draws an action's symbol alone.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const system = [
@@ -129,23 +128,15 @@ const checkStyles = Effect.gen(function* () {
 			found => Option.toArray(Option.fromUndefinedOr(found.groups?.['name']))
 		)
 	]
-	// The token sheet and every Swift source write colours too, and none of them is blue; no Swift control draws an action's symbol alone.
-	const blue = yield* pipe(
+	// The token sheet and every Swift source write colours too, and none of them is blue or fades; no Swift control draws an action's symbol alone.
+	const colours = yield* pipe(
 		[TOKENS, ...(yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'))],
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (!(yield* fs.exists(file))) return []
 				const text = yield* fs.readFileString(file)
 				return [
-					...pipe(
-						text,
-						String.split('\n'),
-						Array.flatMap((line, index) =>
-							Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) || Option.isNone(blueColour(line))
-								? []
-								: [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
-						)
-					),
+					...colourFindings(file, text),
 					// A Swift control shows its word beside its symbol, as `action-symbol` asks of the TypeScript ones.
 					...(String.endsWith(file, '.swift') ? swiftSymbolOnly(file, text) : [])
 				]
@@ -171,7 +162,7 @@ const checkStyles = Effect.gen(function* () {
 			{concurrency: 1}
 		),
 		Effect.map(Array.flatten),
-		Effect.map(Array.appendAll(blue))
+		Effect.map(Array.appendAll(colours))
 	)
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })

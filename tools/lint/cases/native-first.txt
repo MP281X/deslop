@@ -1,0 +1,31 @@
+// file: apps/stash/src/home/iphone.ts
+declare const Modifier: {cases: {font: {make: (value: object) => object}}}
+export const title = Modifier.cases.font.make({size: 17, weight: 'semibold'}) // reported
+// file: packages/components/src/native/navigation.ts
+declare const Modifier: {cases: {font: {make: (value: object) => object}}}
+export const avatar = Modifier.cases.font.make({size: 26}) // reported
+// file: apps/gateway/src/people/iphone.ts
+declare const iphonePalettes: Record<string, {new: string}>
+export const approve = iphonePalettes.light?.new // reported
+// file: apps/opm/src/reader/iphone.ts
+declare const iphonePalettes: Record<string, {ink: string}>
+export const page = iphonePalettes['dark']?.ink // reported
+// file: apps/trips/src/pass/iphone.ts
+declare const Modifier: {cases: {font: {make: (value: object) => object}; frame: {make: (value: object) => object}}}
+declare const iphonePalettes: Record<string, {ink: string; warning: string}>
+export function leg(scheme: string) {
+	return [
+		Modifier.cases.font.make({textStyle: 'headline'}),
+		Modifier.cases.frame.make({size: 20}),
+		iphonePalettes[scheme]?.ink,
+		Modifier.cases.font.make({size: 13, weight: 'semibold'}), // reported
+		iphonePalettes.light?.warning, // reported
+		iphonePalettes['dark']?.ink // reported
+	]
+}
+// file: apps/stash/src/home/iphone.ts
+declare const Modifier: {cases: {font: {make: (value: object) => object}}}
+declare const iphonePalettes: Record<string, {ink: string}>
+export function title(theme: {readonly scheme: string}) {
+	return [Modifier.cases.font.make({textStyle: 'headline'}), iphonePalettes[theme.scheme]?.ink]
+}

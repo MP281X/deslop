@@ -1,0 +1,74 @@
+// file: apps/portfolio/src/title/view.ts
+import {Meta} from '@deslop/components/web/table'
+
+declare const title: {class: (value: string) => object}
+export function heading(h: object) { return [Meta(h, 'role'), title.class('portfolio-title')] } // reported
+// file: apps/scope/src/axis/web.ts
+import {Meta} from '@deslop/components/web/table'
+
+export const quiet = Meta
+declare const when: {class: (value: string) => object}
+export function axis() { return when.class('ui-meta') } // reported
+// file: apps/stash/src/row/web.ts
+import {Meta} from '@deslop/components/web/table'
+
+export const quiet = Meta
+declare const row: {style: (value: object) => object}
+export function tight() { return row.style({minHeight: '36px', padding: '0 12px'}) } // reported
+// file: apps/scope/src/clip/web.ts
+import {truncate} from '@deslop/components/web/table'
+
+declare const name: {style: (value: object) => object}
+export function clipped() { return name.style(truncate) } // reported
+// file: apps/gateway/src/home/iphone.ts
+export const tint = {style: '#dd3322'} // reported
+// file: apps/scope/src/web/main.ts
+export const tone = 'var(--healthy)' // reported
+// file: packages/components/src/web/read.ts
+import type {Html} from 'effect/ui/html'
+
+export function line(h: Html.H<never>) {return h.span.style({gap:'8px'}).class('title').style({opacity:'0.5'})} // reported
+// file: apps/stash/src/web/main.ts
+export function open() {return document.querySelector('.stash-search')} // reported
+// file: apps/gateway/src/web/main.ts
+export const color = 'var(--muted)' // reported
+// file: apps/gateway/src/web/main.ts
+export const style = {'--accent': '#ff0000'} // reported
+// file: apps/gateway/src/web/main.ts
+export const style = {color: '#141414'} // reported
+// file: apps/stash/src/home/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+const row = {alignItems: 'center', display: 'flex'} as const
+const stack = {display: 'flex', flexDirection: 'column'} as const
+export function failed(h: WebHost) { return h.span.style({...row, ...stack}) } // reported
+// file: packages/components/src/web/line.ts
+import type {Html} from 'effect/ui/html'
+
+export type Host = Html.H<never>
+declare const span: {style(value: object): {style(value: object): unknown}}
+const row = {alignItems: 'center', display: 'flex'} as const
+const stack = {display: 'flex', flexDirection: 'column'} as const
+const tight = {...row, gap: '4px'} as const
+export function chevron() { return span.style({...row, gap: '8px'}) }
+export function size(width: number) { return span.style({...row, display: 'grid', '--width': `${width}px`}) }
+export function column() { return span.style({...row, ...stack}) } // reported
+export function nested() { return span.style({...tight, ...stack}) } // reported
+export function chained() { return span.style(row).style(stack) } // reported
+// file: apps/scope/src/list/web.ts
+import {Meta} from '@deslop/components/web/table'
+
+export function span(h: object, from: string) { return [Meta(h, from), Meta(h, 'now')] }
+// file: apps/scope/src/bars/web.ts
+import {Meta} from '@deslop/components/web/table'
+
+declare const bars: {style: (value: object) => object}
+export function tall(h: object, height: number) { return [Meta(h, 'peak'), bars.style({'--bars-height': `${height}px`})] }
+// file: packages/components/src/web/read.ts
+import type {Html} from 'effect/ui/html'
+
+const BASE = {alignItems: 'center', display: 'flex'} as const
+export function line(h: Html.H<never>, at: number) {return h.span.style({...BASE, '--at': `${at}`, display: 'grid'})}
+// file: apps/stash/src/home/iphone.ts
+declare const view: {style: (value: object) => object}
+export function frame() { return view.style({flex: 1}) }

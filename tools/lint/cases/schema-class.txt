@@ -1,0 +1,25 @@
+// file: sample.ts
+import {Schema} from 'effect'
+
+export type Note = typeof Note.Type
+export const Note = Schema.Struct({title: Schema.String}).annotate({description: 'A note'}) // reported
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class Note extends Schema.Opaque<Note, {readonly brand: unique symbol}>()(Schema.Struct({title: Schema.String})) {} // reported
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('notes/Note')({body: Schema.String, title: Schema.String}) {}
+export type Draft = typeof Draft.Type
+export const Draft = Note.mapFields(fields => ({title: fields.title})) // reported
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('notes/Note')({title: Schema.String}) {}
+export type Notes = typeof Notes.Type
+export const Notes = Schema.Array(Schema.Struct({note: Note, pinned: Schema.Boolean}))
+// file: grant.ts
+import {Schema} from 'effect'
+
+export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, code_verifier: Schema.String, scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)}) // reported

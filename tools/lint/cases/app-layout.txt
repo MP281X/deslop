@@ -1,0 +1,32 @@
+// file: apps/scope/src/lib/utils.ts
+export function remaining(limit: number, used: number) { return limit - used } // reported
+// file: apps/deploy/helpers.ts
+export const value = 1 // reported
+// file: apps/deploy/src/exposures/lib/format.ts
+export const value = 1 // reported
+// file: apps/deploy/src/exposures/utils.ts
+export const value = 1 // reported
+// file: apps/deploy/src/iphone/origin.ts
+export const value = 1 // reported
+// file: apps/deploy/src/iphone/router.ts
+export const value = 1 // reported
+// file: apps/deploy/src/iphone/session.ts
+export const value = 1 // reported
+// file: apps/deploy/src/lib/format.ts
+export const value = 1 // reported
+// file: apps/deploy/src/screens/items.ts
+export const value = 1 // reported
+// file: apps/deploy/src/server/main.ts
+export const value = 1 // reported
+// file: apps/deploy/src/stray.ts
+export const value = 1 // reported
+// file: apps/deploy/src/web/render.ts
+export const value = 1 // reported
+// file: apps/fresh/src/lib/format.ts
+export const value = 1 // reported
+// file: apps/portfolio/src/lib/format.ts
+export const value = 1 // reported
+// file: tools/create/app/template/src/lib/format.ts
+export const value = 1 // reported
+// file: sample.ts
+export function remaining(limit: number, used: number) { return limit - used }
