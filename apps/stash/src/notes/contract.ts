@@ -436,6 +436,6 @@ export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
-	// Deletes the note for good; one already gone is deleted.
+	// Deletes the note for good; one already gone fails.
 	Rpc.make('notes.remove', {error: NotesError, payload: {id: NoteId}, success: Schema.Void})
 ).middleware(RpcMember)

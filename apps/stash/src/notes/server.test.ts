@@ -480,8 +480,8 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* seen(), [[FIRST], [FIRST], ['interface'], true, true, true])
 			yield* notes.remove(FIRST)
 			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false, false])
-			// Deleted again, such as from another device, it is still deleted.
-			yield* notes.remove(FIRST)
+			// Deleted again, such as from another device, it says so.
+			yield* Effect.flip(notes.remove(FIRST))
 		})
 	)
 )

@@ -140,11 +140,11 @@ it.layer(
 			yield* save('sk-ant-first-000000001111')
 			const [first] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(first)) return assert.fail('Expected a key')
-			yield* ai.removeKey(UserId.make('github:2'), first.id)
+			yield* Effect.flip(ai.removeKey(UserId.make('github:2'), first.id))
 			assert.deepStrictEqual(yield* ai.keys(owner), [first])
 
 			yield* save('sk-ant-second-00000002222')
-			yield* ai.removeKey(owner, first.id)
+			yield* Effect.flip(ai.removeKey(owner, first.id))
 			const [second] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(second)) return assert.fail('Expected the key saved since')
 			assert.strictEqual(second.last4, '2222')

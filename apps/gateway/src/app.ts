@@ -1,4 +1,4 @@
-import {Array, Function, Layer, Number, Option, Predicate, Redacted, Result, Schema, String} from 'effect'
+import {Array, Function, Layer, Number, Option, Predicate, Redacted, Result, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -168,8 +168,22 @@ const Screen = Component.define({
 	},
 	update: {
 		Account: ($, message) => $.evolve({account: message.result}),
+		// The key's dialog closes for the question, so one never stands over the other.
 		AskRevoke: ($, message) =>
-			$.evolve({asking: Array.findFirst(listed($.model), row => row.id === message.id && canRevoke($.model, row))}),
+			pipe(
+				listed($.model),
+				Array.findFirst(row => row.id === message.id && canRevoke($.model, row)),
+				Option.match({
+					onNone: () => $.model,
+					onSome: row =>
+						$.evolve({
+							asking: Option.some(row),
+							keyDraft: Option.none(),
+							keyError: Option.none(),
+							replacing: Option.none()
+						})
+				})
+			),
 		Back: $ => $.run(inPlace(GatewayRoute.Home({search: {}}))),
 		DismissFailure: ($, message) => $.evolve({refused: Array.drop($.model.refused, message.refused)}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
@@ -232,17 +246,12 @@ const Screen = Component.define({
 			const range = Option.liftPredicate(message.range, found => found !== SPEND_RANGE)
 			return $.run(inPlace(GatewayRoute.Home({search: {range}})))
 		},
-		// The key's dialog closes with the question; the row stays until the live list drops it.
+		// The row stays until the live list drops it.
 		Revoke: $ =>
 			Option.match($.model.asking, {
 				onNone: () => $.model,
 				onSome: row =>
-					$.evolve({
-						asking: Option.none(),
-						keyDraft: Option.none(),
-						keyError: Option.none(),
-						replacing: Option.none()
-					}).run(
+					$.evolve({asking: Option.none()}).run(
 						Command.match(Revoke.make({row}), {
 							onFailure: error => Message.RevokeFailed({row, text: error.message}),
 							onSuccess: () => Message.Revoked()

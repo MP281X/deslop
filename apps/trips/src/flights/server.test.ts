@@ -420,7 +420,7 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'a delete removes only the flight it names, and asked again changes nothing',
+		'a delete removes only the flight it names, and asked again fails and changes nothing',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
 			yield* share([flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
@@ -429,7 +429,7 @@ it.layer(flightsLayer)(test =>
 			// Another ticket is shared while the phone still shows the first.
 			yield* share([flight('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO')])
 			yield* flights.remove(Array.headNonEmpty(shown).id)
-			yield* flights.remove(Array.headNonEmpty(shown).id)
+			yield* Effect.flip(flights.remove(Array.headNonEmpty(shown).id))
 			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['554'])
 		})
 	)

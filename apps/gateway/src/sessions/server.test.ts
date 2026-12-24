@@ -277,7 +277,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(yield* next, [id])
 			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
 			// Asked again it already ended, and nobody has anything open.
-			yield* sessions.remove(id)
+			yield* Effect.flip(sessions.remove(id))
 			yield* sessions.forget(secret)
 			assert.strictEqual(yield* Queue.size(told), 0)
 		})

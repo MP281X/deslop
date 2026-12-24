@@ -337,12 +337,18 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			),
 			removeKey: Effect.fn('AiProxy.removeKey')(function* (id: UserId, key: AiKeyId) {
 				yield* Effect.annotateCurrentSpan('userId', id)
-				yield* pipe(
-					sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${id} AND keyId = ${key}`,
+				const gone = yield* pipe(
+					sql`DELETE FROM ${sql(AiKey.table)} WHERE owner = ${id} AND keyId = ${key} RETURNING keyId`,
 					Reactivity.mutation({aiKeys: [id]}),
 					withReactivity,
 					asAuthError
 				)
+				if (Array.isReadonlyArrayEmpty(gone)) {
+					return yield* AuthError.make({
+						message: 'This key was already deleted or replaced.',
+						reason: AuthReason.cases.Failed.make({})
+					})
+				}
 			}),
 			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, input: AiSetKey) {
 				yield* Effect.annotateCurrentSpan('userId', id)

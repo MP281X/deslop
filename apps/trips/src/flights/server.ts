@@ -206,7 +206,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 			)
 
-		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight a rebooking left with nobody on it goes.
+		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight rebooked onto another goes.
 		const merge = Effect.fnUntraced(function* (
 			incoming: readonly SavedFlight[],
 			attachment: Option.Option<TicketAttachment>
@@ -296,19 +296,24 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				findMany(ids).pipe(Effect.map(Array.map(publicFlight)), asFlightsError)
 			),
 			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
-			// Deletes the flight and the files only it had; one already gone is as asked.
+			// Deletes the flight and the files only it had; one already gone, such as rebooked meanwhile, fails.
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
-				yield* pipe(
-					Effect.gen(function* () {
-						if (Option.isNone(yield* find(id))) return
-						yield* forget(id)
-						yield* documents.prune
-						yield* publish
-					}),
-					sql.withTransaction,
-					asFlightsError
-				)
+				if (
+					!(yield* pipe(
+						Effect.gen(function* () {
+							if (Option.isNone(yield* find(id))) return false
+							yield* forget(id)
+							yield* documents.prune
+							yield* publish
+							return true
+						}),
+						sql.withTransaction,
+						asFlightsError
+					))
+				) {
+					return yield* FlightsError.make({message: 'It was already gone.'})
+				}
 			}),
 			// A status check owns only the live fields. Save it onto the current ticket unless the flight or report changed.
 			replace: Effect.fn('Flights.replace')(function* (before: Flight, after: Flight) {

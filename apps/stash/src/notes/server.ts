@@ -300,24 +300,25 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const gone = yield* pipe(
 						Effect.gen(function* () {
 							const current = yield* writes.findNote(id)
-							if (Option.isNone(current)) return Option.none()
+							if (Option.isNone(current)) {
+								return yield* NotesError.make({message: 'It was already gone.', reason: Option.none()})
+							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
 							yield* writes.storeChange(current.value, NoteChange.cases.remove.make({into: Option.none()}))
-							return Option.some({
+							return {
 								folder: Option.map(first, Struct.get('folder')),
 								note: current.value,
 								run: yield* runs.cancel(id, {removed: true})
-							})
+							}
 						}),
 						sql.withTransaction,
 						asNotesError,
 						runs.exclusive
 					)
-					if (Option.isNone(gone)) return
 					// The run writes the note's files, so they go once it ended; the note is gone by then, and a file left behind goes at the next start.
-					yield* Effect.forEach(Option.toArray(gone.value.run), Fiber.await, {concurrency: 1, discard: true}).pipe(
-						Effect.andThen(publication(id, forgetFiles(gone.value.note, gone.value.folder))),
+					yield* Effect.forEach(Option.toArray(gone.run), Fiber.await, {concurrency: 1, discard: true}).pipe(
+						Effect.andThen(publication(id, forgetFiles(gone.note, gone.folder))),
 						Effect.catch(error => Effect.logWarning('A deleted note left files behind', error))
 					)
 				},

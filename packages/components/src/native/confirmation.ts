@@ -1,6 +1,5 @@
 import {Option} from 'effect'
 
-import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import {SIGN_OUT_FAILED} from '#src/shared/components.ts'
@@ -43,19 +42,15 @@ export function accountAlert<M>(
 	)
 }
 
-// The question before something goes for good, as the system's alert: Cancel, and the act in red. One asked inside a sheet takes the button that asks as its `trigger`, so the alert stands over the sheet.
-export function systemQuestion<M>(
-	ui: SwiftUI,
-	question: QuestionOptions,
-	trigger: Leaf<M> = ui.Text<M>().prop('text', '')
-) {
+// The question before something goes for good, as the system's alert: Cancel, and the act in red.
+export function systemQuestion<M>(ui: SwiftUI, question: QuestionOptions) {
 	return ui
 		.Alert<M>()
 		.key('question')
 		.prop('isPresented', true)
 		.prop('title', question.title)
 		.children(
-			ui.Slot<M>().prop('name', 'trigger').children(trigger),
+			ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', '')),
 			ui
 				.Slot<M>()
 				.prop('name', 'actions')

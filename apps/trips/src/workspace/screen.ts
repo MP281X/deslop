@@ -21,7 +21,7 @@ import {
 
 import {journeyOf, onBoard} from '#connections/shared.ts'
 import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
-import type {Flight, FlightList} from '#flights/contract.ts'
+import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {
@@ -219,11 +219,12 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
-	// Leaves the open trip once its train is no longer on the board.
+	// Leaves the open trip once its train is no longer on the board, which only a read that arrived can tell.
 	Board: ($, message) => {
+		if (!AsyncResult.isSuccess(message.result)) return $.evolve({board: message.result})
 		const next = $.evolve({board: message.result})
 		const before = shownFlights($.model)
-		const after = Option.getOrElse(shownFlights(next.model), Array.empty<Flight>)
+		const after = message.result.value.flights
 		return pipe(
 			Option.all({before, id: targetOf($.model.route)}),
 			Option.filter(lost => flightDisappeared(after, before, Option.some(lost.id))),

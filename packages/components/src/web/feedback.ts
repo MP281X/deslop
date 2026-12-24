@@ -89,15 +89,18 @@ export type DialogOptions<M> = {
 	readonly open: boolean
 	// A write in flight, during which Escape and a click outside leave the dialog open.
 	readonly pending: boolean
+	// A press outside leaves it open, as it does the iPhone's alert, so the second press of a double click never takes it away.
+	readonly stays?: boolean
 	// What the answer does, in a sentence under the body, such as This permanently deletes the original.
 	readonly text?: string | undefined
 }
 
 // The one dialog, a modal over the page.
 export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
+	const closing = options.stays === true ? 'closerequest' : 'any'
 	const dialog = h.dialog
 		.modal(options.open)
-		.attr('closedby', options.pending ? 'none' : 'any')
+		.attr('closedby', options.pending ? 'none' : closing)
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (
 		(options.pending || Predicate.isUndefined(options.dismiss) ? dialog : options.dismiss(dialog, 'cancel'))
@@ -128,7 +131,8 @@ export function Question<M>(h: Html.H<M>, asked: Option.Option<QuestionOptions>)
 				dismiss: question.dismiss,
 				label: question.title,
 				open: true,
-				pending: false
+				pending: false,
+				stays: true
 			})
 		})
 	)

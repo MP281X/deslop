@@ -6,8 +6,8 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {AccessChange, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
-import type {AuthError, IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {AccessChange, AuthError, AuthReason, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession, IDLE_DAYS, ListedSession} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
@@ -62,7 +62,7 @@ export class Sessions extends Context.Service<
 		// The same changes, for the pages Gateway itself has open.
 		readonly ended: Stream.Stream<AccessChange>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
-		// Ends a session, or does nothing when it already ended.
+		// Ends a session, and fails when it already ended.
 		readonly remove: (id: string) => Effect.Effect<void, AuthError>
 		readonly watch: (secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
@@ -206,7 +206,10 @@ export class Sessions extends Context.Service<
 									yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`
 								)
 							) {
-								return
+								return yield* AuthError.make({
+									message: 'This browser was already signed out.',
+									reason: AuthReason.cases.Failed.make({})
+								})
 							}
 							yield* tell(SessionId.make(id))
 						},
