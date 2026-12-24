@@ -21,40 +21,47 @@ public final class TripsTicketModule: Module {
 private final class TicketPDF: PDFView {
     private var fitted = CGSize.zero
     private var fit: CGFloat = 0
-    // The spot last zoomed to: an open phone may not be able to centre it, and folding back returns to it. A finger or another zoom lets it go.
-    private var kept: (spot: CGPoint, scale: CGFloat)?
+    // What stood in the middle when a finger last moved the page, and how far in it was zoomed. A fold moves the page before it lays it out, and an open phone may not be able to centre the spot, so neither changes it.
+    private var kept: (spot: CGPoint, zoom: CGFloat)?
+    private var observation: NSKeyValueObservation?
 
     override func layoutSubviews() {
         let pages = subviews.lazy.compactMap { $0 as? UIScrollView }.first
-        let spot = pages.map {
-            if let kept, kept.scale == scaleFactor { return kept.spot }
-            return CGPoint(x: ($0.contentOffset.x + fitted.width / 2) / max($0.contentSize.width, 1),
-                           y: ($0.contentOffset.y + fitted.height / 2) / max($0.contentSize.height, 1))
-        }
+        let zoom = fit > 0 ? max(1, scaleFactor / fit) : 1
+        // A double tap zooms without a finger moving the page.
+        let spot = kept.flatMap { abs($0.zoom - zoom) < 0.01 ? $0.spot : nil } ?? pages.map(middle(of:))
         super.layoutSubviews()
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
               let page = currentPage ?? document?.page(at: 0) else { return }
         let size = page.bounds(for: displayBox).size
         guard size.width > 0, size.height > 0 else { return }
         fitted = bounds.size
-        let factor = fit > 0 ? max(1, scaleFactor / fit) : 1
         let rotated = page.rotation % 180 != 0
         fit = min(bounds.width / (rotated ? size.height : size.width),
                   bounds.height / (rotated ? size.width : size.height))
         minScaleFactor = fit
         maxScaleFactor = max(12, fit * 6)
-        scaleFactor = min(maxScaleFactor, fit * factor)
-        guard factor > 1, let pages, let spot else { return }
+        scaleFactor = min(maxScaleFactor, fit * zoom)
+        guard let pages, let spot else { return }
+        observation = observation ?? pages.observe(\.contentOffset) { [weak self] pages, _ in
+            MainActor.assumeIsolated {
+                guard let self, pages.isTracking || pages.isDecelerating || pages.isZooming else { return }
+                self.kept = (self.middle(of: pages), self.scaleFactor / self.fit)
+            }
+        }
+        guard zoom > 1 else { return }
         func offset(_ fraction: CGFloat, _ length: CGFloat, _ room: CGFloat) -> CGFloat {
             length > room ? min(length - room, max(0, fraction * length - room / 2)) : (length - room) / 2
         }
         pages.contentOffset = CGPoint(x: offset(spot.x, pages.contentSize.width, bounds.width),
                                       y: offset(spot.y, pages.contentSize.height, bounds.height))
-        kept = (spot, scaleFactor)
-        pages.panGestureRecognizer.addTarget(self, action: #selector(moved))
+        kept = (spot, scaleFactor / fit)
     }
 
-    @objc private func moved() { kept = nil }
+    private func middle(of pages: UIScrollView) -> CGPoint {
+        CGPoint(x: (pages.contentOffset.x + fitted.width / 2) / max(pages.contentSize.width, 1),
+                y: (pages.contentOffset.y + fitted.height / 2) / max(pages.contentSize.height, 1))
+    }
 }
 
 struct TicketPages: UIViewRepresentable {
