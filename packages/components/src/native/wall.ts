@@ -11,7 +11,7 @@ import {packageView, system} from './swift-ui.ts'
 import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
 
-import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
+import {failureAlert} from '#src/shared/components.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
 import {TilePress, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
@@ -126,9 +126,7 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 								pipe(
 									options.screen.failure,
 									Option.filter(() => Option.isNone(standing(options.screen))),
-									Option.map(cause =>
-										failureAlert({cause, dismiss: options.screen.failureDismiss, title: ACTION_FAILED})
-									)
+									Option.map(cause => failureAlert({cause, dismiss: options.screen.failureDismiss}))
 								)
 							)
 						}) ?? accountAlert<never>(system, options.screen.accountSignOut),

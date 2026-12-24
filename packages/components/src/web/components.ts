@@ -82,7 +82,7 @@ export function failureToast<M>(h: Html.H<M>, alert: FailureAlertOptions) {
 			alert.dismiss(Button(h), 'click').children('OK'),
 			Predicate.isNotUndefined(alert.failure.retry) && alert.failure.retry(Button(h), 'click').children('Retry')
 		],
-		text: `${alert.label}. ${alert.failure.cause}`,
+		text: Predicate.isUndefined(alert.failure.cause) ? alert.label : `${alert.label}. ${alert.failure.cause}`,
 		tone: 'error'
 	})
 }

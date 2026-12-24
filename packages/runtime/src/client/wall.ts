@@ -111,6 +111,15 @@ function layoutOf(read: WallRead) {
 	return Option.map(AsyncResult.value(read), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
 }
 
+// A tile opened from the wall, or from the one that holds it, leaves that behind for Back; any other takes the place of the one before.
+function leavesBehind(read: WallRead, from: Option.Option<TileId>, to: TileId) {
+	return Option.match(from, {
+		onNone: Function.constTrue,
+		onSome: holder =>
+			Option.exists(AsyncResult.value(read), wall => Array.some(Wall.held(wall, holder), held => held.id === to))
+	})
+}
+
 // An app's root when its screen is a wall. `name` is what it is called, such as Scope.
 export function wallApp(name: string) {
 	return shellApp({
@@ -123,10 +132,10 @@ export function wallApp(name: string) {
 				account: AccountRead,
 				// Whether the opened tile's removal waits for its answer.
 				asking: Schema.Boolean,
+				// The pages Back goes through, by the tile each had open: the wall has none, and a page opened by a link has nothing behind it.
+				behind: Schema.Array(Schema.Option(TileId)),
 				// Why the last press did nothing, until it is closed.
 				failure: Schema.Option(Schema.String),
-				// A tile opened from the wall leaves it behind for Back; one opened by a link has none.
-				hasListBehind: Schema.Boolean,
 				route: WallRoute,
 				wall: WallRead
 			}),
@@ -136,8 +145,8 @@ export function wallApp(name: string) {
 			init: $ => ({
 				account: AsyncResult.initial(),
 				asking: false,
+				behind: [],
 				failure: Option.none(),
-				hasListBehind: false,
 				route: $.props.route,
 				wall: AsyncResult.initial()
 			}),
@@ -218,13 +227,26 @@ export function wallApp(name: string) {
 							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 				Ask: ($, message) => $.evolve({asking: message.asking}),
-				// Asked twice, as by a double click, it still goes back once.
+				// The wall, however many tiles deep. Asked twice, as by a double click, it still goes back once.
 				Close: $ =>
-					$.evolve({hasListBehind: false}).run(
-						goBack($.model, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
+					$.evolve({behind: []}).run(
+						...(Option.exists(Array.head($.model.behind), Option.isNone)
+							? Array.map($.model.behind, () => Command.asNoop(Router.Back.make({})))
+							: [
+									goBack({hasListBehind: false, route: $.model.route}, WallRoute.Home({search: {tile: Option.none()}}), {
+										tile: Option.none()
+									})
+								])
 					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
-				Open: ($, message) => $.run(openItem($.model.route, isTileOpen, {tile: Option.some(message.tile)})),
+				Open: ($, message) =>
+					Option.exists(Array.last($.model.behind), Option.contains(message.tile))
+						? $.evolve({behind: Array.dropRight($.model.behind, 1)}).run(Command.asNoop(Router.Back.make({})))
+						: $.run(
+								openItem($.model.route, route => !leavesBehind($.model.wall, route.search.tile, message.tile), {
+									tile: Option.some(message.tile)
+								})
+							),
 				// What is gone leaves nothing to look at.
 				Remove: ($, message) =>
 					$.evolve({asking: false, failure: Option.none()}).run(
@@ -236,9 +258,19 @@ export function wallApp(name: string) {
 				Route: ($, message) =>
 					$.evolve({
 						asking: false,
-						hasListBehind: isTileOpen(message.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
+						behind: Option.match(message.route.search.tile, {
+							onNone: () => [],
+							onSome: tile => {
+								if (Option.exists(Array.last($.model.behind), Option.contains(tile))) {
+									return Array.dropRight($.model.behind, 1)
+								}
+								return leavesBehind($.model.wall, $.model.route.search.tile, tile)
+									? Array.append($.model.behind, $.model.route.search.tile)
+									: $.model.behind
+							}
+						}),
 						route: message.route
-					}).viewTransition(['design-wall']),
+					}),
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({wall: message.result})

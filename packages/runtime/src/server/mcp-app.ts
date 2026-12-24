@@ -156,9 +156,9 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 // The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme and its surface the panel. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
 const MCP_STYLE = `
 html,body{margin:0;background:transparent;height:auto}
-#out{display:block;container:pane/inline-size;color:var(--fg);font:400 13px/20px var(--font);font-variant-numeric:tabular-nums}
+#out{display:block;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
 #out:focus{outline:none}
-#problem{color:var(--error);font:400 12px/16px var(--font);overflow-wrap:anywhere}
+#problem{color:var(--error);font:400 0.75rem/1rem var(--font);overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 

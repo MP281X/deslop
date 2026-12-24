@@ -26,8 +26,9 @@ import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import type {WebHost} from './page.ts'
 import {Screen, Shell} from './shell.ts'
+import {MoveTiles} from './wall-motion.ts'
 
-import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
+import {failureAlert} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {HOURS, Hour, Tile, TilePress, TileRemoval, Wall, planOf, plansOf, tileColor} from '#src/shared/wall.ts'
@@ -122,16 +123,12 @@ function inks(tile: Tile, app: string) {
 	})
 }
 
-// While a tile is open as a sheet, the page under its scrim takes no focus; the tiles it holds do. Its own tile stays marked once it closes, to shrink back above the rest.
+// While a tile is open as a sheet, the page under its scrim takes no focus; the tiles it holds do.
 function coverPage() {
 	const opened = document.querySelector<HTMLElement>('[data-opened]')
 	const covered = Predicate.isNotNull(opened) && getComputedStyle(opened).position === 'fixed'
 	for (const under of document.querySelectorAll('main > header, [data-tile]:not([data-opened] *)')) {
 		under.toggleAttribute('inert', covered)
-	}
-	if (Predicate.isNull(opened)) return
-	for (const tile of document.querySelectorAll<HTMLElement>('[data-tile]')) {
-		tile.toggleAttribute('data-front', tile.dataset['tile'] === opened.dataset['on'])
 	}
 }
 
@@ -140,12 +137,12 @@ function isCovered() {
 	return Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
 }
 
-// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, or to the first where it is gone, unless another opened. Escape closes it and ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
+// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, or to the first where it is gone, unless another opened. Escape goes one step back, from a held tile to those beside it, and ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 	function close(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.defaultPrevented || isCovered()) return
 		event.preventDefault()
-		node.querySelector<HTMLElement>('[data-close]')?.click()
+		node.querySelector<HTMLElement>('[data-back], [data-close]')?.click()
 	}
 	function paste(event: ClipboardEvent) {
 		if (isCovered() || (event.target instanceof Node && node.contains(event.target))) return
@@ -235,11 +232,6 @@ function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
 	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-wall-acts').children(...acts)
 }
 
-// A name for its motion that CSS accepts, whatever its id holds.
-function motionOf(tile: Tile) {
-	return `tile-${String.replaceAll(tile.id, /[^\w-]/gu, '-')}`
-}
-
 // A tile to press, or only to read in a card.
 function face<M>(
 	h: Html.H<M>,
@@ -252,7 +244,7 @@ function face<M>(
 	})
 		.class('ui-wall-tile')
 		.attrs({'aria-label': Tile.spoken(tile), 'data-health': tile.health, 'data-tile': tile.id})
-		.style({...inks(tile, options.app), '--motion': motionOf(tile)})
+		.style(inks(tile, options.app))
 }
 
 // What an opened tile says: its number, why, and the one thing to do about it.
@@ -302,7 +294,7 @@ function openedTile<M>(
 			'data-opened': opened.tile.id,
 			tabindex: '-1'
 		})
-		.style({...inks(opened.tile, options.app), '--motion': motionOf(opened.on)})
+		.style(inks(opened.tile, options.app))
 	const panel = Option.isSome(options.presses) ? section.onMount(HoldOpened({})) : section
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
 	return pipe(
@@ -320,7 +312,11 @@ function openedTile<M>(
 		h.header.children(
 			...Option.toArray(
 				Option.zipWith(options.presses, opened.tile.within, (found, holder) =>
-					found.open(IconButton(h, {label: opened.on.name, symbol: 'chevron.left'}), 'click', holder)
+					found.open(
+						IconButton(h, {label: opened.on.name, symbol: 'chevron.left'}).attr('data-back', ''),
+						'click',
+						holder
+					)
 				)
 			),
 			!isGroup && icon(h, opened.tile),
@@ -389,9 +385,8 @@ export function WallView<M>(
 		onNone: () => tiles,
 		onSome: found => Array.filter(tiles, other => other !== found.on)
 	})
-	return h.div
-		.key('wall')
-		.class('ui-wall')
+	const wall = h.div.key('wall').class('ui-wall')
+	return (Option.isSome(presses) ? wall.onMount(MoveTiles({})) : wall)
 		.attr('data-health', Wall.health(options.wall))
 		.attr('data-open', Option.isSome(opened) ? '' : undefined)
 		.style({...sizes('narrow', plans.narrow), ...sizes('wide', plans.wide)})
@@ -486,9 +481,7 @@ export function WallPage(
 				searchless: true
 			}),
 			...Option.toArray(
-				Option.map(screen.failure, cause =>
-					failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss, title: ACTION_FAILED}))
-				)
+				Option.map(screen.failure, cause => failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss})))
 			),
 			...Option.toArray(accountNotice(h, screen.accountSignOut)),
 			Question(h, screen.question)

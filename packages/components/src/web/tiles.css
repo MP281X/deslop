@@ -83,7 +83,7 @@
 	gap: 8px;
 	padding: 8px 12px;
 	color: var(--fg);
-	font: 500 13px/20px var(--font);
+	font: 500 0.8125rem/1.25rem var(--font);
 	text-align: center;
 	overflow-wrap: anywhere;
 
@@ -115,7 +115,7 @@
 	padding: 0 8px;
 	border-radius: 24px;
 	background: color-mix(in srgb, var(--panel) 92%, transparent);
-	font: 600 12px/20px var(--mono);
+	font: 600 0.75rem/1.25rem var(--mono);
 }
 .ui-tile[data-fresh] .ui-tile-cover > b {
 	background: var(--accent);

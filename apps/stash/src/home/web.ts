@@ -1,6 +1,6 @@
 import {Array, Function, Option, String, pipe} from 'effect'
 
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import type {Press} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
@@ -165,7 +165,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 			Question(h, screen.question),
 			...Option.toArray(
 				Option.map(screen.problemText, cause =>
-					failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED}))
+					failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem}))
 				)
 			),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))

@@ -117,7 +117,7 @@ button.ui-wall-tile:active {
 	letter-spacing: -0.04em;
 }
 .ui-wall-figure > span {
-	font: 600 min(9cqi, 24px) / 1.2 var(--font);
+	font: 600 min(9cqi, 1.5rem) / 1.2 var(--font);
 }
 .ui-wall-tile[data-health='odd'] > .ui-wall-figure > strong {
 	color: var(--wall-odd);
@@ -132,7 +132,7 @@ button.ui-wall-tile:active {
 
 /* Beside a larger trouble, a tile says its number alone. */
 .ui-wall-tile:not([data-lead]) > .ui-wall-figure > strong {
-	font-size: min(calc(100cqi / var(--figures)), 24px);
+	font-size: min(calc(100cqi / var(--figures)), 1.5rem);
 }
 .ui-wall-tile:not([data-lead]) > .ui-wall-figure > span {
 	display: none;
@@ -218,7 +218,7 @@ button.ui-wall-tile:active {
 	> .ui-wall-tile > span:not(.ui-wall-icon) {
 		max-width: 100%;
 		overflow: hidden;
-		font: 500 13px/16px var(--font);
+		font: 500 0.8125rem/1rem var(--font);
 		text-overflow: ellipsis;
 		white-space: nowrap;
 	}
@@ -257,7 +257,6 @@ button.ui-wall-tile:active {
 	border-end-start-radius: 0;
 	border-end-end-radius: 0;
 	container: tile / inline-size;
-	view-transition-name: wall-sheet;
 }
 .ui-wall-opened:focus-visible {
 	outline: none;
@@ -273,7 +272,6 @@ button.ui-wall-tile:active {
 	inset: 0;
 	z-index: 1;
 	background: var(--scrim);
-	view-transition-name: wall-scrim;
 }
 
 .ui-wall-opened > header {
@@ -284,7 +282,7 @@ button.ui-wall-tile:active {
 .ui-wall-opened > header > h2 {
 	flex: 1;
 	margin: 0;
-	font: 600 24px/28px var(--font);
+	font: 600 1.5rem/1.75rem var(--font);
 }
 .ui-wall-opened > header > .ui-wall-icon {
 	width: 44px;
@@ -299,7 +297,7 @@ button.ui-wall-tile:active {
 	font-size: min(calc(90cqi / var(--figures)), 14dvh);
 }
 .ui-wall-opened > .ui-wall-figure > span {
-	font: 600 24px/28px var(--font);
+	font: 600 1.5rem/1.75rem var(--font);
 }
 .ui-wall-opened[data-health='broken'] > .ui-wall-figure > strong {
 	color: var(--wall-broken);
@@ -309,7 +307,7 @@ button.ui-wall-tile:active {
 }
 .ui-wall-cause {
 	margin: 0;
-	font: 500 16px/24px var(--font);
+	font: 500 1rem/1.5rem var(--font);
 	overflow-wrap: anywhere;
 }
 .ui-wall-opened > dl {
@@ -321,7 +319,7 @@ button.ui-wall-tile:active {
 	display: flex;
 	justify-content: space-between;
 	gap: 16px;
-	font: 400 13px/20px var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 .ui-wall-opened dt {
 	flex: none;
@@ -341,7 +339,7 @@ button.ui-wall-tile:active {
 }
 /* Its later numbers, each over its own day. */
 .ui-wall-opened > .ui-wall-day ~ .ui-wall-figure > strong {
-	font-size: 40px;
+	font-size: 2.5rem;
 }
 .ui-wall-opened > .ui-wall-day:has(~ .ui-wall-day),
 .ui-wall-opened > .ui-wall-day ~ .ui-wall-day {
@@ -351,7 +349,7 @@ button.ui-wall-tile:active {
 	flex: none;
 	margin: -8px 0 0 calc(100% * var(--along));
 	color: var(--muted);
-	font: 500 13px/20px var(--font);
+	font: 500 0.8125rem/1.25rem var(--font);
 }
 .ui-wall-label[data-late] {
 	width: calc(100% * var(--along));
@@ -368,7 +366,7 @@ button.ui-wall-tile:active {
 	height: 48px;
 	border: 0;
 	border-radius: 24px;
-	font: 600 16px/24px var(--font);
+	font: 600 1rem/1.5rem var(--font);
 	text-decoration: none;
 	cursor: pointer;
 }
@@ -457,58 +455,9 @@ button.ui-wall-tile:active {
 		display: none;
 	}
 	.ui-wall[data-open] > .ui-wall-tile > .ui-wall-figure > strong {
-		font-size: min(calc(100cqi / var(--figures)), 24px);
+		font-size: min(calc(100cqi / var(--figures)), 1.5rem);
 	}
 	.ui-wall[data-open] > .ui-wall-tile > .ui-wall-figure > span {
 		display: none;
-	}
-}
-
-/* An opened tile grows out of its own and shrinks back to it, while the rest dissolve to their new places; on a phone they stay where they are and the sheet slides over them. */
-@media (width >= 640px) and (min-aspect-ratio: 1/1) {
-	:active-view-transition-type(design-wall) .ui-wall:not([data-open]) > .ui-wall-tile,
-	:active-view-transition-type(design-wall) .ui-wall-opened {
-		view-transition-class: wall;
-		view-transition-name: var(--motion);
-	}
-	/* The tile that grows, or shrinks back as it closes, stays above the rest. */
-	:active-view-transition-type(design-wall) .ui-wall-opened,
-	:active-view-transition-type(design-wall) .ui-wall > .ui-wall-tile[data-front] {
-		view-transition-class: wall wall-front;
-	}
-}
-:active-view-transition-type(design-wall) {
-	&::view-transition-group(.wall) {
-		animation-duration: 420ms;
-		animation-timing-function: linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1);
-	}
-	&::view-transition-group(.wall-front) {
-		z-index: 1;
-	}
-	/* What stands on a tile keeps its size as the tile changes. */
-	&::view-transition-old(.wall),
-	&::view-transition-new(.wall) {
-		height: 100%;
-		border-radius: 24px;
-		overflow: clip;
-		object-fit: none;
-		object-position: 0 0;
-	}
-	&::view-transition-old(*),
-	&::view-transition-new(*) {
-		animation-duration: 240ms;
-	}
-	@media (prefers-reduced-motion: no-preference) {
-		&::view-transition-new(wall-sheet):only-child {
-			animation: 320ms ease-out ui-wall-sheet;
-		}
-		&::view-transition-old(wall-sheet):only-child {
-			animation: 200ms ease-in reverse both ui-wall-sheet;
-		}
-	}
-}
-@keyframes ui-wall-sheet {
-	from {
-		translate: 0 100%;
 	}
 }

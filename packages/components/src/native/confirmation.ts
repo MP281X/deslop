@@ -12,7 +12,7 @@ function systemAlert<M>(
 	options: {
 		readonly actions: readonly Leaf<M>[]
 		readonly key: string
-		readonly message?: string
+		readonly message?: string | undefined
 		readonly title: string
 	}
 ) {

@@ -1,6 +1,6 @@
 import {Array, Function, Option, Schema, Struct, pipe} from 'effect'
 
-import {ACTION_FAILED, DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
+import {DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
@@ -161,7 +161,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
 								Option.map(screen.problemText, cause =>
-									failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
+									failureAlert({cause, dismiss: screen.dismissProblem})
 								)
 							)
 						}) ??

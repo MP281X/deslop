@@ -47,9 +47,29 @@
 	text-decoration: none;
 }
 /* The tapped tile grows above the rest, which dissolve to their new places, so nothing goes blank and no two ever cross. */
-:active-view-transition-type(design-wall) .ui-ride:is([data-open], :hover, :focus) {
-	view-transition-class: wall wall-front;
+:active-view-transition-type(design-rides) .ui-ride:is([data-open], :hover, :focus) {
+	view-transition-class: ride;
 	view-transition-name: var(--motion);
+}
+:active-view-transition-type(design-rides) {
+	&::view-transition-group(.ride) {
+		z-index: 1;
+		animation-duration: 420ms;
+		animation-timing-function: linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1);
+	}
+	/* What stands on a tile keeps its size as the tile changes. */
+	&::view-transition-old(.ride),
+	&::view-transition-new(.ride) {
+		height: 100%;
+		border-radius: 24px;
+		overflow: clip;
+		object-fit: none;
+		object-position: 0 0;
+	}
+	&::view-transition-old(*),
+	&::view-transition-new(*) {
+		animation-duration: 240ms;
+	}
 }
 a.ui-ride {
 	transition: scale 160ms ease-out;
@@ -86,7 +106,7 @@ a.ui-ride:active {
 	color: var(--muted);
 	/* Room for a long name, so the figures of a row stand on one line. */
 	min-height: 40px;
-	font: 600 14px/20px var(--font);
+	font: 600 0.875rem/1.25rem var(--font);
 	overflow-wrap: anywhere;
 }
 .ui-ride :is(strong, span):is([data-tone='warning'] > *) {
@@ -145,7 +165,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 .ui-ride > header > .ui-ride-figure > span {
 	min-height: 0;
 	color: inherit;
-	font: 600 24px/28px var(--font);
+	font: 600 1.5rem/1.75rem var(--font);
 }
 
 /* Where it goes, when and from where, quiet under the time left. Its room comes off the code's. */
@@ -169,11 +189,11 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	margin: 0;
 }
 .ui-ride-post > strong {
-	font: 600 min(16cqi, 88px) / 1 var(--font);
+	font: 600 min(16cqi, 5.5rem) / 1 var(--font);
 	letter-spacing: -0.04em;
 }
 .ui-ride-post > span {
-	font: 600 16px/20px var(--font);
+	font: 600 1rem/1.25rem var(--font);
 }
 .ui-ride-post[data-quiet] {
 	color: var(--muted);
@@ -182,7 +202,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 .ui-ride > footer {
 	align-items: center;
 	min-height: var(--control);
-	font: 600 24px/28px var(--font);
+	font: 600 1.5rem/1.75rem var(--font);
 }
 .ui-ride > footer > span {
 	flex: 1;
@@ -355,5 +375,5 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 .ui-ticket-viewer[data-code] > p {
 	order: 1;
 	margin: 0 0 auto;
-	font: 600 24px/32px var(--font);
+	font: 600 1.5rem/2rem var(--font);
 }

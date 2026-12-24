@@ -184,13 +184,16 @@ export function offScale(property: string, value: string): Option.Option<string>
 		length => `${property}: derive ${length}px in calc() from ${listed(DERIVED)}.`
 	)
 	const plain = pixels(String.replaceAll(value, CALC, ' '))
+	if (Array.contains(['font', 'fontsize', 'lineheight'], key) && Option.isSome(String.match(value, /\dpx\b/u))) {
+		return Option.some(`${property}: write text in rem, 16 px each, so it follows the browser's own text size.`)
+	}
 	if (key === 'fontsize') {
 		if (Option.isSome(String.match(value, /\d(?:em|cqw|vw|vh)\b/u))) {
-			return Option.some(`${property}: use a role's size in px.`)
+			return Option.some(`${property}: use a role's size in rem.`)
 		}
 		return Option.map(
 			firstOff(FONT_SIZES, [...plain, ...derived]),
-			length => `${property} ${length}px is off the type scale. Use a role's size: ${listed(FONT_SIZES)}.`
+			length => `${property} ${length}px is off the type scale. Use a role's size in rem: ${listed(FONT_SIZES)} px.`
 		)
 	}
 	if (key === 'fontweight') {

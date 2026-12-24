@@ -13,7 +13,7 @@
 	border: 0;
 	background: var(--canvas);
 	color: var(--fg);
-	font: 400 13px/20px var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 
 .ui-lightbox[open] {
@@ -40,7 +40,7 @@
 
 .ui-lightbox-place {
 	color: var(--muted);
-	font: 400 12px/16px var(--mono);
+	font: 400 0.75rem/1rem var(--mono);
 }
 
 .ui-lightbox-strip {
@@ -136,7 +136,7 @@
 .ui-lightbox-foot > p {
 	max-width: 48ch;
 	margin: 0;
-	font: 500 16px/24px var(--font);
+	font: 500 1rem/1.5rem var(--font);
 	text-align: center;
 	text-wrap: balance;
 }
@@ -168,7 +168,7 @@
 	border-radius: 24px;
 	background: var(--accent);
 	color: var(--wall-on-action);
-	font: 600 16px/24px var(--font);
+	font: 600 1rem/1.5rem var(--font);
 	text-decoration: none;
 	cursor: pointer;
 }
@@ -182,5 +182,5 @@
 .ui-lightbox-slide > .ui-tile-words {
 	max-width: 32ch;
 	color: var(--fg);
-	font: 600 16px/24px var(--font);
+	font: 600 1rem/1.5rem var(--font);
 }
