@@ -4,8 +4,9 @@
 **/.env.*
 .fallow
 
-# Data of apps run from this checkout
+# Data of apps run from this checkout, and what agents try out in it
 /.deslop
+/.scratch
 
 # tools/build writes these at each app's root from its manifest and src
 apps/*/app.config.ts

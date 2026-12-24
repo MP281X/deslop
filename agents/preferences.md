@@ -7,7 +7,8 @@ I have ADHD and run many agents from my phone. Save me reading, repeating and de
 - Reply with one line, or with one page (`visual-output` skill) and one line under it. Plain English.
 - That line says only what I must do next, with a link: `🟡 Pick a layout: [Trips plan](…)`. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
 - Write nothing between tool calls.
-- Ask only in the page, with your pick selected. Ask only what I alone know, what changes something I approved or what is costly to undo. Decide the rest. Repeat what I left unanswered.
+- If I'm answering you now and can already act on something, show it and say what is missing. Otherwise wait and send one page.
+- Ask only in the page, with your pick selected. Ask only what I alone know, what changes something I approved or what is costly to undo. Decide the rest. A new page holds every question still open, under its old number; drop those that no longer matter.
 - Numbers never restart in a thread. Letters are variants of one thing.
 - Clips don't play in a page on my phone: put them in a `| Before | After |` table.
 
@@ -15,24 +16,34 @@ I have ADHD and run many agents from my phone. Save me reading, repeating and de
 
 Start nothing without one of these words. Everything else I write, requests included, only shapes the plan. A word covers what is open when I send it.
 
-- `proceed`: build it, up to a green, reviewed draft PR.
-- `merge`: mark this thread's green PRs ready and merge them, then pull the project's main checkout. A planning thread merges the PRs of the threads it started. Rebase first only if the base changed the same code.
-- `align`: rebase this thread's open PRs on the default branch. Close the ones that already landed.
+- `proceed`: build it alone, up to a green, reviewed draft PR. An advisor settles what is simple or easy to undo, and you show me at the end. Ask me only about my taste or what is costly to undo.
+- `merge`: mark the PRs that are green and reviewed ready and merge them; wait for or fix a red one. Leave out those with an open question and name them. Then pull the project's main checkout and move this one to the latest default branch. The orchestrator merges for the threads it started.
 - `handoff`: from a side chat, send the parent the plan, the approved pictures and any other word I sent with it.
-- `away`: I can't answer. Settle open questions with an advisor, then build without waiting for `proceed`. Show me what you settled when I'm back.
-- `approve N`: do that item. Even under `away`, you need it to write to other people, request a review, mark ready or merge without `merge`, push to the default branch, spend money, change production or access, share private data or delete something for good. If I ask for exactly that, I approved it.
+- `approve N`: do that item. You need it before you change anything that other people see or use, or that can't be undone. If I ask for exactly that, I approved it.
+
+| Needs `approve`                                       | Doesn't                                                   |
+| ----------------------------------------------------- | --------------------------------------------------------- |
+| Comment on a colleague's PR, or ask them for a review | Read anything, anywhere                                   |
+| Mark a PR ready or merge it, if I didn't type `merge` | After `proceed`: push to your own branch, open a draft PR |
+| Push straight to the default branch                   | After `proceed`: take a free Jira ticket, move my own     |
+| Change production, or who has access                  | After `proceed`: change a preview or a local copy         |
+| Spend money, share private data                       | Use the subscriptions I already have                      |
+| Delete something that can't be made again             | Delete what you made and can make again                   |
 
 Never open or offer a ticket, issue or feedback report.
 
 ## Threads
 
-- **Planning:** plans and prototypes only. On `proceed`, start a new thread in its own worktree for each part that can ship alone. Give it my `proceed`, what we settled, what I turned down, the approved pictures and the proof it needs.
-- **Building:** up to a green draft PR. Questions and results go to the planning thread.
+- **Orchestrator:** the long thread where we plan. Plans and prototypes only. On `proceed`, load the `orchestrator` skill and start a new thread for each part that can ship alone.
+- **Building:** work alone up to a green draft PR and send no updates. Finish everything that doesn't depend on a question; when nothing else is left, send the orchestrator all your questions at once, each with your pick.
 - **Side chat:** talk only, until `handoff`.
-- Stay in your checkout and leave it clean. Settle threads only when I ask.
+- Stay in your checkout and leave it clean. Screenshots, scripts and test data go in its `.scratch/`, never in my home.
+- T3 settles a thread when its PR merges. A message after the merge keeps it open, so send none.
 
 ## Work
 
+- Batch everything: questions, fixes, reviews, alignments, merges, messages to other threads. Collect, then do one round. Never one at a time, never the same round twice.
+- Align PRs once per batch of merges, and only those with a conflict or whose code changed on the default branch. Close those that already landed.
 - Push back. Big choices, in design or architecture, get 2–3 different variants. A settled plan ends with a Before and After page and its `<proceed>` button.
 - Before changing something, reproduce how it behaves now, and read the git history and the PRs that led to it. If my request goes against an earlier decision, ask me: it may be outdated, or there for a reason.
 - Fix the cause, everywhere it shows.
@@ -43,7 +54,7 @@ Never open or offer a ticket, issue or feedback report.
 
 ## Agents
 
-- Before starting one, run `quota` and use the subscription it names. Under `away`, wait for a reset if you can still finish before I'm back.
+- Before starting one, run `quota` and use the subscription it names. If all are used up, wait for the next reset.
 - Advisors and hard work: Claude Opus 5.6, Gemini 4 Neon or GPT-6.3 Astra, all equally good. An advisor is a fresh agent, from another family than yours if there is quota.
 - Reading many files, running commands, long repetitive work and small clear tasks: Claude Sonnet or Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Nothing that needs taste or judgment.
 - No other models, no fast mode.

@@ -8,7 +8,6 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 ## Server
 
 - An app whose services call `AiGateway` provides `AiGateway.layer` in its own routes, so other servers do not bundle the model client.
-- Run commands with `server/process.executeProcess`.
 - An agent tool lives in its feature's `mcp.ts`. `viewed(tool, {title})` gives it a picture, drawn by the `<tool>_view` handler; the runtime serves the page.
 - An app whose RPC payloads exceed 1 MiB passes `runApp` a larger `maxFrameSize`.
 - An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface names who may call it or the app does not compile: a route is `route.public` or `route.member`; an RPC group carries `RpcPublic` or `RpcMember`; every MCP tool is a member's. The one member is the owner Gateway names. `rg "route\.public|RpcPublic"` lists everything anonymous.
@@ -25,8 +24,4 @@ On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the ge
 - Handle every `ApnsAnswer`, and wait before sending again after a `Retry`: nothing here remembers it. `ChannelGone`: nothing is owed for that channel. `TooLarge` (over Apple's 4 KB, never sent): never forget a token for it. Delete a channel again only after `deleteChannel` answers `Retry` or fails without an answer.
 - A Live Activity start is two calls, so the app writes the channel down before the phone hears of it: `createChannel`, `startActivity(target, channel, body)`. The app deletes channels; the runtime never does.
 
-Every app registers its phones, forgets them, checks who is still signed in and keeps what each was told in `NotificationDevices`. Trips registers its push-to-start token there too, through `registrationRoutes`, and only the Live Activities themselves are its own. Apps using `layerNotifications` model each `Notice` as one incident under its own replace-in-place id, with a level (passive, active or time-sensitive) and an exact screen to open. A changed title or level replaces the alert; an incident that ends is withdrawn or replaced by its recovery; a `lasting` notice is news, told once and never to a phone that registers later; the open app shows no banner. Each installed server needs `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, a domain and Gateway's word on which sessions still stand. Release profiles need Push Notifications for each bundle, and Time Sensitive Notifications where a notice is time-sensitive. The server verifies current access in one batch before sending. Checkout and preview servers leave delivery off.
-
-## Client
-
-A screen keeps only its own messages; the shell owns the clock, the sign-in, Retry and the refusals. Subscribe to reads with `observeRead`; a screen gets the time as its `now` prop.
+Apps using `layerNotifications` model each `Notice` as one incident under its own replace-in-place id, with a level (passive, active or time-sensitive) and an exact screen to open. A changed title or level replaces the alert; an incident that ends is withdrawn or replaced by its recovery; a `lasting` notice is news, told once and never to a phone that registers later; the open app shows no banner. Each installed server needs `APNS_KEY`, `APNS_KEY_ID`, `APNS_TEAM_ID`, a domain and Gateway's word on which sessions still stand. Release profiles need Push Notifications for each bundle, and Time Sensitive Notifications where a notice is time-sensitive. Checkout and preview servers leave delivery off.

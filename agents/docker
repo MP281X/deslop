@@ -1,0 +1,14 @@
+#!/bin/sh
+# Docker for agents: what a thread runs or creates carries its worktree, so the project's settle script in T3 deletes it with the thread.
+real=/usr/bin/docker
+case "$1 $2" in
+  "container run" | "container create" | "volume create") sub=$1 && shift ;;
+  "run "* | "create "*) sub= ;;
+  *) exec $real "$@" ;;
+esac
+verb=$1 && shift
+w=$(git rev-parse --show-toplevel 2>/dev/null)
+case "$w" in
+  "$HOME"/.t3/worktrees/*) exec $real $sub "$verb" --label "worktree=$w" "$@" ;;
+  *) exec $real $sub "$verb" "$@" ;;
+esac
