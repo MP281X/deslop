@@ -123,10 +123,6 @@ const LANGUAGES = [
 	{language: 'Spanish', level: 'Basic'}
 ]
 
-// The profile's head, then each section under its heading.
-export type SectionName = typeof SectionName.Type
-export const SectionName = Schema.Literals(['profile', 'experience', 'projects', 'skills', 'education', 'languages'])
-
 // A job's role, note and place, as every view names them under its company.
 const JOBS = Array.map(EXPERIENCE, job => ({
 	...job,
@@ -142,7 +138,7 @@ export const SECTION_TITLES = {
 	languages: 'Languages',
 	projects: 'Projects',
 	skills: 'Skills'
-} as const satisfies Record<Exclude<SectionName, 'profile'>, string>
+} as const
 
 type ReachMark = typeof ReachMark.Type
 // A contact's mark: a shared symbol, or GitHub's own mark where the web draws it.

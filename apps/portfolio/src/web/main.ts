@@ -18,13 +18,7 @@ import {
 
 import type {Renderer} from 'effect/ui'
 
-// The public page is a document of its own: the shared tokens, fonts and symbols under its own sheet, never the house shell's controls.
-import '@deslop/components/web/tokens.css'
-import '@deslop/components/web/fonts.css'
-import '@deslop/components/web/icon.css'
-import '@deslop/components/web/portfolio.css'
-import '@deslop/components/web/portfolio-cv.css'
-import {showPublicWeb} from '@deslop/components/web/portfolio'
+import {showPublicWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {roomPosition} from '#presence/shared.ts'
@@ -163,7 +157,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 	if (PortfolioRoute.isAnyOf(['Cv'])(route)) {
 		return Effect.map(
 			Effect.promise(() => import('#cv/view.ts')),
-			cv => showPublicWeb(elements => cv.CvDocument(elements, {beacon}), {}, root, state)
+			cv => showPublicWeb(elements => cv.CvDocument(elements, {beacon}), root, state)
 		)
 	}
 	return Effect.map(
@@ -172,7 +166,6 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
 				elements => profile.ProfilePage(elements, {motion, pointer: pointerPositions, viewport: readViewport}),
-				{},
 				root,
 				state
 			)

@@ -28,7 +28,9 @@ const WEB = /^(?:effect\/ui\/html|@deslop\/components\/web(?:\/.*)?)$/u
 const CASES = '/^(?:is|isTagged|tag|tags|Literal|Literals|TaggedStruct|TaggedClass|TaggedError)$/'
 const COMPOSE =
 	"Compose a primitive from @deslop/components/web, extending one there when none fits: an app's view builds no element of its own."
-const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(?!.*(?:\/iphone|\.test)\.ts$)/u
+const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(?!.*(?:\/iphone|\/view|\.test)\.ts$)/u
+// A public page with a design of its own, drawn by its own elements and the `view.css` beside it.
+const OWN_VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/view\.ts$/u
 // What the view helper offers besides elements: element ids, a Command's run, a cached node and the props.
 const HELPER = '/^(?:id|isRunning|lazy|props)$/'
 const FAILURE =
@@ -220,6 +222,12 @@ export const componentsFirst = rule([
 			const [, declarator] = ancestors(node)
 			return declarator?.type === 'VariableDeclarator' && viewHelper(declarator.init, context)
 		}
+	},
+	{
+		files: OWN_VIEW,
+		message:
+			'view.ts is a public page with a design of its own and shares only the symbols. Compose the system’s primitives in the feature’s web.ts.',
+		selector: 'ImportDeclaration[source.value=/^@deslop\\/components\\/web\\/(?!page$)/]'
 	}
 ])
 
@@ -374,7 +382,7 @@ function twiceSpread(context: Context, node: Slot) {
 
 // An app's web view looks as the system does, so it neither names classes nor sets styles beyond a primitive's documented variables, as a method or as an attribute.
 export const appStyles = visitRule(context => {
-	const app = APP.test(context.filename)
+	const app = APP.test(context.filename) && !OWN_VIEW.test(context.filename)
 	const screen = SCREEN.test(context.filename)
 	if (!drawsWeb(context) && !screen && !matches(/\/src\/web\//u)(context.filename)) return {}
 	return {

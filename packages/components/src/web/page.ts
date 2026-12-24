@@ -1,7 +1,7 @@
-import {Effect, Layer, Predicate} from 'effect'
+import {Effect, Layer, Option, Predicate} from 'effect'
 
-import type {Component, Router, View} from 'effect/ui'
-import {BrowserHost, BrowserRouter, Html} from 'effect/ui/html'
+import type {Component, Renderer, Router, View} from 'effect/ui'
+import {BrowserHost, BrowserRouter, Html, HtmlHydrate, HtmlServer} from 'effect/ui/html'
 
 import {layerKeyboard} from './keyboard.ts'
 
@@ -19,15 +19,33 @@ export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V ex
 	return Layer.merge(BrowserHost.mount(app(Html.vocabulary), props, root), layerKeyboard(root))
 }
 
-// Shows a page visitors open, such as the public profile: without the palette, which would list the private apps to them.
-export function mountPublicWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
+// A page visitors open, such as the public profile, as the server draws it once, to read and print before any script arrives: its markup, and its state as JSON a script element can hold.
+export function drawPublicWeb<Name extends string, Model, Msg, Events, R, V extends View.Elements>(
 	app: (
 		elements: WebVocabulary
-	) => Component.Members<Name, Props, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
-	props: Component.PropsInput<Props, never, RP>,
-	root: HTMLElement
+	) => Component.Members<Name, object, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>
 ) {
-	return BrowserHost.mount(app(Html.vocabulary), props, root)
+	return Effect.map(HtmlServer.renderToHtml(app(Html.vocabulary), {}, {static: true}), page => ({
+		html: page.html,
+		state: HtmlServer.serializeState(page.state)
+	}))
+}
+
+// Shows a public page in `root`, without the palette, which would list the private apps to its visitors: with the state the server drew it with, takes over what stands there and keeps its scroll, selection and focus; otherwise replaces it.
+export function showPublicWeb<Name extends string, Model, Msg, Events, R, V extends View.Elements>(
+	app: (
+		elements: WebVocabulary
+	) => Component.Members<Name, object, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>,
+	root: HTMLElement,
+	served: Option.Option<Renderer.State>
+) {
+	return Option.match(served, {
+		onNone: () => {
+			root.replaceChildren()
+			return BrowserHost.mount(app(Html.vocabulary), {}, root)
+		},
+		onSome: state => HtmlHydrate.hydrate(app(Html.vocabulary), {}, root, state)
+	})
 }
 
 export function mountPage(
