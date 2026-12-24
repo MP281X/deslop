@@ -76,11 +76,15 @@ export function currentLegIndexOf(rides: RideList, now: DateTime.Utc) {
 	)
 }
 
-// The first leg still to land, or the last once all have. An expired report yields to a current leg without counting as a landing.
+// The first leg still to land, or the last once all have. A diverted one is over at its arrival time, wherever it went. An expired report yields to a current leg without counting as a landing.
 export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 	const index = pipe(
 		journey,
-		Array.findFirstIndex(ride => cancelledOf(ride) || !arrived(ride, now)),
+		Array.findFirstIndex(
+			ride =>
+				cancelledOf(ride) ||
+				!(arrived(ride, now) || (divertedOf(ride) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))))
+		),
 		Option.getOrElse(() => Number.decrement(journey.length))
 	)
 	if (!airborneReportExpired(journey[index] ?? Array.headNonEmpty(journey), now)) return index

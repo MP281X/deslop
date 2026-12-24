@@ -166,7 +166,8 @@ export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	const state = Option.map(ride.live, Struct.get('state'))
 	if (
 		cancelledOf(ride) ||
-		Option.contains(state, 'diverted') ||
+		// A train that drops a stop still runs, and the stop may come back.
+		(ride.mode !== 'train' && Option.contains(state, 'diverted')) ||
 		Option.contains(state, 'landed') ||
 		Option.contains(state, 'arrived')
 	) {

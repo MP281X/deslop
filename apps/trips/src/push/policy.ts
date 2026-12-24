@@ -5,7 +5,7 @@ import {clockIn, spanOf} from '@deslop/components/format'
 import type {AlertCategory} from './contract.ts'
 
 import {feederOf} from '#connections/shared.ts'
-import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import type {Ride, RideList} from '#rides/contract.ts'
 import {
 	afterArrival,
@@ -50,13 +50,17 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext): 
 		})
 	}
 	const fresh = Option.filter(ride.live, () => !stale)
-	const left = Option.exists(ride.live, report => report.state !== 'scheduled')
+	const diverted = divertedOf(ride)
+	// A train that drops a stop says so before it leaves, and can still be boarded.
+	const left = diverted
+		? DateTime.isGreaterThanOrEqualTo(now, departureOf(ride))
+		: Option.exists(ride.live, report => report.state !== 'scheduled')
 	// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
 	const delay = left ? landingDelayOf(ride) : delayOf(ride)
 	const step = left ? DELAY.late : DELAY.step
 	const delayBand = stepOf(delay, step)
 	const told = left
-		? ride.mode === 'train'
+		? ride.mode === 'train' && !diverted
 		: DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(ride.departs, DELAY.from))
 
 	return [
@@ -68,7 +72,7 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext): 
 					title: `${title} is diverted`,
 					value: Option.none()
 				}),
-				() => Option.exists(ride.live, report => report.state === 'diverted')
+				() => diverted
 			),
 			pipe(
 				fresh,

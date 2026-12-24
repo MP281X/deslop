@@ -1,5 +1,4 @@
-import type {DateTime} from 'effect'
-import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
@@ -136,11 +135,13 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const state = legStatus(ride.mode, step.phase, {stale: step.gate.stale || !current})
 	const cancelled = step.phase === 'cancelled'
 	const going = state.state === 'progress'
+	// A train that drops the stop can still be boarded, so its platform stays until it leaves.
+	const boards = going || (step.phase === 'diverted' && DateTime.isLessThan(now, departureOf(ride)))
 	const number = titleOf(ride)
 	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
 	const gate = pipe(
 		ride.mode === 'bus' || current ? step.gate.current : Option.none<string>(),
-		Option.filter(() => going),
+		Option.filter(() => boards),
 		Option.map(value => {
 			const previous = pipe(
 				ride.live,
@@ -152,7 +153,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	)
 	const seen = pipe(
 		lastKnownGate(ride, now, {current}),
-		Option.filter(() => going && Option.isNone(gate)),
+		Option.filter(() => boards && Option.isNone(gate)),
 		Option.map(last => ({at: last.checked, label: postOf(ride), value: last.value}))
 	)
 	const late = lateOf(step, now)

@@ -8,27 +8,37 @@ export type TicketCode = typeof TicketCode.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- the native scanner answers with plain records
 export const TicketCode = Schema.Struct({src: Schema.String, text: Schema.String})
 
+// A service's number alone: BA0553, 0553 and 553 are one flight.
+function bareNumber(text: string, designator: string) {
+	const number = String.toUpperCase(text)
+	const code = String.toUpperCase(designator)
+	return String.replace(String.startsWith(number, code) ? String.slice(number, code.length) : number, /^0+/u, '')
+}
+
 // Whether a page prints the train's number whole, alone or with its category attached as RV3522: 9737 is not in 19737.
 function names(code: TicketCode, ride: Ride) {
-	const number: string = String.toUpperCase(ride.number)
-	const words = pipe(code.text, String.toUpperCase, String.split(/[^\p{L}\p{N}]+/u))
+	const number = bareNumber(ride.number, ride.airlineCode)
 	return (
 		String.isNonEmpty(number) &&
-		(Array.contains(words, number) || Array.contains(words, `${String.toUpperCase(ride.airlineCode)}${number}`))
+		pipe(
+			code.text,
+			String.split(/[^\p{L}\p{N}]+/u),
+			Array.some(word => bareNumber(word, ride.airlineCode) === number)
+		)
 	)
 }
 
 export type ScannedTicket = {readonly codes: readonly TicketCode[]; readonly served: readonly Ride[]}
 
-// The codes one ticket holds for one leg. A page that prints one train's number belongs to that train; the others are for the whole trip.
+// The codes one ticket holds for one leg. A page that prints one train's number belongs to that train; a train with no page of its own shows those that belong to no other.
 function legCodes(ticket: ScannedTicket, ride: Ride) {
 	function only(code: TicketCode, leg: Ride) {
 		return names(code, leg) && !Array.some(ticket.served, other => other.id !== leg.id && names(code, other))
 	}
-	if (ticket.served.length > 1 && Array.some(ticket.codes, code => Array.some(ticket.served, leg => only(code, leg)))) {
-		return Array.filter(ticket.codes, code => only(code, ride))
-	}
-	return ticket.codes
+	const own = ticket.served.length > 1 ? Array.filter(ticket.codes, code => only(code, ride)) : ticket.codes
+	return Array.isReadonlyArrayNonEmpty(own)
+		? own
+		: Array.filter(ticket.codes, code => !Array.some(ticket.served, leg => leg.id !== ride.id && only(code, leg)))
 }
 
 // The codes a leg is boarded with: those of the first of its tickets holding any for it, in the order it prints them.

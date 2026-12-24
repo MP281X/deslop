@@ -9,7 +9,7 @@ import {inZone} from '@deslop/components/format'
 import {comingOf, pastOf} from '#connections/shared.ts'
 import {tripOf} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
-import {itinerary} from '#itinerary/screen.ts'
+import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
 import {alertsOf} from '#push/policy.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
@@ -193,6 +193,34 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk'})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {rides: all}), alert => alert.category === 'connection'))
+})
+
+it('keeps the platform of a train that drops the stop until it leaves, never its arrival, and goes on to the next ride', () => {
+	const dropped = edit(FIRST, {
+		live: tracking({
+			arrivalEstimated: Option.some(at('11:20')),
+			checkedAt: at('08:30'),
+			departureEstimated: Option.some(at('09:20')),
+			departureGate: Option.some('7'),
+			state: 'diverted'
+		}),
+		mode: 'train'
+	})
+	const all = [dropped, SECOND]
+	function shown(time: string) {
+		return Option.map(itinerary(all, at(time)).days[0]?.legs[0]?.gate ?? Option.none(), Struct.get('value'))
+	}
+	assert.deepStrictEqual([shown('08:32'), shown('09:21')], [Option.some('7'), Option.none()])
+	assert.deepStrictEqual(Array.map(alertsOf(dropped, at('08:32'), {rides: all}), Struct.get('title')), [
+		'FR 1234 is diverted',
+		'FR 1234 · Platform 7',
+		'FR 1234 is 20\u00a0min late'
+	])
+	assert.deepStrictEqual(Array.map(alertsOf(dropped, at('09:21'), {rides: all}), Struct.get('category')), ['diverted'])
+	assert.deepStrictEqual(
+		Array.map(['11:19', '11:20'], time => nextRide(itinerary(all, at(time)))),
+		[Option.some(FIRST.id), Option.some(SECOND.id)]
+	)
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
