@@ -9,7 +9,7 @@ import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
 import {FirstValueSink, clientTelemetry} from '#shared/telemetry.ts'
 
-// How long after its code runs a launch shows something, told once: the first commit reaches the main thread, one frame starts after it and the next shows it. A launch in the background shows nothing.
+// How long after its code runs a launch shows something, told once: the first commit reaches the main thread, one frame starts after it and the next shows it.
 const layerFirstFrame = Layer.unwrap(
 	Effect.gen(function* () {
 		const sink = yield* FirstValueSink
@@ -22,7 +22,7 @@ const layerFirstFrame = Layer.unwrap(
 		return Renderer.slowPhases({
 			flush: 0,
 			onSlow: () => {
-				if (MutableRef.getAndSet(told, true) || AppState.currentState === 'background') return
+				if (MutableRef.getAndSet(told, true)) return
 				requestAnimationFrame(() => {
 					requestAnimationFrame(() => {
 						run(shown)
