@@ -261,7 +261,8 @@ private struct LinesPage: View {
   private func stretch(_ ride: LineRide, _ drawn: RideStretch) -> some View {
     Button { ride.open == nil ? actions.open(ride.id) : actions.board() } label: { drawn.contentShape(.rect) }
       .buttonStyle(.plain)
-      .background(Color(light: "#ffffff", dark: "#000000"))
+      // Never onto the strip at the side, where it would lie over the code's button for VoiceOver.
+      .background(Color(light: "#ffffff", dark: "#000000"), ignoresSafeAreaEdges: [])
       .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
       .contextMenu { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
       .accessibilityLabel([ride.label, ride.open == nil || ride.left == nil ? nil : page.notice].compactMap(\.self).joined(separator: ", "))
@@ -287,6 +288,7 @@ private struct BoardButton: View {
       }
       .opacity(open.reading ? 0 : 1)
       .overlay { if open.reading { ProgressView() } }
+      .accessibilityHidden(true)
       .frame(width: BoardButton.size, height: BoardButton.size)
       .contentShape(.circle)
     }
