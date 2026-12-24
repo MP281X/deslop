@@ -224,6 +224,8 @@ private struct ZoomablePicture: View {
 
   var body: some View {
     ZoomScroll(picture: picture, name: name, near: near, zoomed: $zoomed, missing: $missing)
+      // Come back to, it is asked for afresh.
+      .onChange(of: near) { missing = false }
       .overlay {
         if missing { Text("Picture unavailable").foregroundStyle(.white.opacity(0.7)).accessibilityHidden(true) }
       }

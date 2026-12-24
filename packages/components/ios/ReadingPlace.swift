@@ -220,7 +220,7 @@ struct ListPlace: UIViewRepresentable {
     weak var position: ReadingPosition?
     var leads = true
 
-    // The list this lies behind: two may stand side by side on one page, as siblings of both probes.
+    // The list this lies behind, not one beside it, as a sidebar's.
     private var list: UICollectionView? {
       let frame = convert(bounds, to: nil)
       var around = superview

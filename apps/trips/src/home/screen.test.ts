@@ -314,6 +314,7 @@ it('leads with a flight last heard of in the air long ago only when it is all th
 	})
 	assert.deepStrictEqual(leads([lost, LATER], at('21:00')), Option.some(LATER.id))
 	assert.deepStrictEqual(leads([lost], at('21:00')), Option.some(lost.id))
+	assert.deepStrictEqual(itinerary([lost], at('21:00')).next, Option.none())
 })
 
 function facts(code: string, reservation = seated()) {
