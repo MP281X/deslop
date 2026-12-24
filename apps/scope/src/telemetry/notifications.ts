@@ -154,7 +154,7 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 		// Every alert opens the tile of its app.
 		const path = Option.some(Tile.address(appName(route.service)))
 		return Array.getSomes([
-			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
+			// A chain that met the rule is an incident under its own id, from its first failure: active while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 			Option.map(route.chainId, chain => {
 				const id = NoticeId.make(`failing:${routeOf(route)}:${chain}`)
 				if (!route.open) {
@@ -169,7 +169,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 					})
 				}
 				return Notice.make({
-					actions: Option.some('mute'),
 					body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
 					id,
 					path,

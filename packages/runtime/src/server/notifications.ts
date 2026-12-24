@@ -8,19 +8,17 @@ import {
 	Hash,
 	HashSet,
 	Layer,
-	MutableHashMap,
 	MutableRef,
 	Option,
 	Predicate,
-	Queue,
 	Record,
 	Redacted,
 	Result,
 	Schema,
-	Stream,
 	Struct,
 	pipe
 } from 'effect'
+import type {Stream} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -39,22 +37,11 @@ import {ApnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
-import {
-	BUTTON_ACTIONS,
-	NOTIFICATION_ACTIONS_PATH,
-	NOTIFICATIONS_PATH,
-	NoticeActionRequest,
-	NoticeButtons,
-	NoticeLevel,
-	NotificationToken
-} from '#shared/notifications.ts'
-import type {NoticeAction} from '#shared/notifications.ts'
+import {NOTIFICATIONS_PATH, NoticeLevel, NotificationToken} from '#shared/notifications.ts'
 
 // How far each level interrupts, so an update that does not raise it arrives quietly.
 const INTERRUPTS = {active: 1, passive: 0, 'time-sensitive': 2} as const satisfies Record<NoticeLevel, number>
 
-// A muted incident stays on the phone but sends nothing more for this long.
-export const MUTE = Duration.hours(1)
 // A closed receipt still holds back reopening the same incident, and telling a lasting notice again for as long as the app names it.
 const RECEIPT_MEMORY = Duration.days(7)
 
@@ -63,9 +50,7 @@ export type NoticeId = typeof NoticeId.Type
 export const NoticeId = pipe(Schema.NonEmptyString, Schema.brand('NoticeId'))
 
 // One incident's notification: a later notice with the same id replaces the one shown instead of stacking.
-// `subject` names what a button acts on and never leaves the server.
 export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}>('runtime/Notice')({
-	actions: Schema.OptionFromOptionalKey(NoticeButtons).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	body: Schema.String,
 	// The browser session the notice is about is not news to the phone signed in with it.
 	except: Schema.OptionFromOptionalKey(SessionId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -73,8 +58,6 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	// News rather than an incident, such as a new chapter: told once and again whenever it changes, never withdrawn, and not told to a phone that registers later.
 	lasting: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	level: NoticeLevel.pipe(Schema.withConstructorDefault(Effect.succeed('active' as const))),
-	// What an `open` button opens, such as Scope at the crashing app's logs.
-	link: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// The screen a tap opens, as the app's own URL path; the web serves the same path.
 	path: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// How long after this incident last opened it may open again; the app's cooldown otherwise.
@@ -83,7 +66,6 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 	replaces: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// What alone makes it worth telling again, such as a gate, in place of its title and level.
 	revision: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	subject: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	thread: Schema.String,
 	title: Schema.String
 }) {
@@ -92,10 +74,6 @@ export class Notice extends Schema.Class<Notice, {readonly brand: unique symbol}
 		// The last separator is part of every receipt already stored.
 		return Option.getOrElse(notice.revision, () => `${Hash.string(`${notice.title}\u0000${notice.level}\u0000`)}`)
 	}
-
-	static allows(notice: Notice, action: NoticeAction) {
-		return Option.exists(notice.actions, buttons => Array.contains(BUTTON_ACTIONS[buttons], action))
-	}
 }
 
 // Apple's collapse identifier holds at most 64 bytes; a longer id is shortened to a stable hash.
@@ -103,18 +81,16 @@ export function collapseOf(id: NoticeId) {
 	return new TextEncoder().encode(id).length <= 64 ? id : `h:${Hash.string(id)}`
 }
 
-// What the phone shows and reads: the alert, how it interrupts, its stack and buttons, and where a tap goes.
+// What the phone shows and reads: the alert, how it interrupts, its stack, and where a tap goes.
 export function noticePayload(notice: Notice) {
 	return {
 		aps: {
 			alert: {body: notice.body, title: notice.title},
 			'interruption-level': notice.level,
 			...(notice.level === 'passive' ? {} : {sound: 'default'}),
-			'thread-id': notice.thread,
-			...Option.match(notice.actions, {onNone: () => ({}), onSome: buttons => ({category: `deslop.${buttons}`})})
+			'thread-id': notice.thread
 		},
 		id: notice.id,
-		...Option.match(notice.link, {onNone: () => ({}), onSome: link => ({link})}),
 		...Option.match(notice.path, {onNone: () => ({}), onSome: path => ({path})})
 	}
 }
@@ -163,7 +139,7 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 		device: Registered,
 		notices: readonly Notice[],
 		now: DateTime.Utc,
-		options: {readonly cooldown: Duration.Input; readonly muted: (id: NoticeId) => boolean}
+		options: {readonly cooldown: Duration.Input}
 	) {
 		const millis = DateTime.toEpochMillis(now)
 		const cooldown = Duration.fromInputUnsafe(options.cooldown)
@@ -183,8 +159,6 @@ export class Registered extends Schema.Class<Registered, {readonly brand: unique
 			steps: pipe(
 				reaching,
 				Array.flatMap(notice => {
-					// A mute silences the incident, never its recovery.
-					if (!notice.replaces && options.muted(notice.id)) return Array.empty<Step>()
 					const print = Notice.print(notice)
 					const previous = Option.fromUndefinedOr(receipts[notice.id])
 					const open = Option.filter(previous, Struct.get('open'))
@@ -291,7 +265,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 					function* (
 						device: Registered,
 						notices: readonly Notice[],
-						settings: {app: string; cooldown: Duration.Input; muted: (id: NoticeId) => boolean}
+						settings: {app: string; cooldown: Duration.Input}
 					) {
 						const plan = Registered.plan(device, notices, yield* DateTime.now, settings)
 						const receipts = MutableRef.make(Record.fromIterableBy(plan.kept, Struct.get('id')))
@@ -414,11 +388,7 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 })
 
 // One scan per app and one Gateway check for the batch. A failed read leaves all receipts alone.
-export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
-	readonly act?: (request: {
-		readonly action: Exclude<NoticeAction, 'mute'>
-		readonly notice: Notice
-	}) => Effect.Effect<void, E2, R2>
+export function layerNotifications<E, R>(options: {
 	readonly cooldown: Duration.Input
 	readonly every: Duration.Input
 	readonly read: () => Effect.Effect<readonly Notice[], E, R>
@@ -430,25 +400,14 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				const store = yield* NotificationDevices
 				const app = yield* appName
 				const enabled = (yield* Apns).enabled
-				// Until when each incident is muted, as disposable as the hour that lasts.
-				const mutes = MutableHashMap.empty<NoticeId, number>()
-				// A pressed button checks again at once, so its effect reaches the phone without waiting for the next tick.
-				const wake = yield* Queue.sliding<void>(1)
 				const check = Effect.gen(function* () {
 					const devices = yield* store.list
 					if (Array.isReadonlyArrayEmpty(devices)) return false
 					const notices = yield* options.read()
 					const now = yield* DateTime.now
-					function muted(id: NoticeId) {
-						return pipe(
-							mutes,
-							MutableHashMap.get(id),
-							Option.exists(until => until > DateTime.toEpochMillis(now))
-						)
-					}
 					// Gateway is asked only about phones owed something.
 					const candidates = Array.filter(devices, device => {
-						const plan = Registered.plan(device, notices, now, {cooldown: options.cooldown, muted})
+						const plan = Registered.plan(device, notices, now, {cooldown: options.cooldown})
 						return plan.kept.length !== device.receipts.length || Array.isReadonlyArrayNonEmpty(plan.steps)
 					})
 					if (Array.isReadonlyArrayEmpty(candidates)) return false
@@ -457,7 +416,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
 					yield* Effect.forEach(
 						asked.kept,
-						device => store.deliver(device, notices, {app, cooldown: options.cooldown, muted}),
+						device => store.deliver(device, notices, {app, cooldown: options.cooldown}),
 						{concurrency: 4, discard: true}
 					)
 					return true
@@ -465,39 +424,10 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				if (enabled) {
 					yield* everySoOften(
 						'Notifications.check',
-						{
-							every: options.every,
-							failed: 'Notifications could not be checked',
-							when: Stream.merge(options.when ?? Stream.empty, Stream.fromQueue(wake))
-						},
+						{every: options.every, failed: 'Notifications could not be checked', when: options.when},
 						check
 					)
 				}
-				// A button pressed on the phone: the notice must still reach that phone, offer that button and be current.
-				const act = Effect.fnUntraced(function* (request: NoticeActionRequest) {
-					const device = Array.filter(
-						yield* store.list,
-						found => Redacted.value(found.token) === Redacted.value(request.token)
-					)
-					if (Array.isReadonlyArrayEmpty(device)) return 404
-					if (Array.isReadonlyArrayEmpty((yield* store.signedIn(device)).kept)) return 403
-					const notice = Option.getOrUndefined(
-						Array.findFirst(
-							yield* options.read(),
-							found => found.id === request.notice && !found.replaces && Notice.allows(found, request.action)
-						)
-					)
-					if (Predicate.isUndefined(notice)) return 404
-					if (request.action === 'mute') {
-						const until = DateTime.toEpochMillis(DateTime.addDuration(yield* DateTime.now, MUTE))
-						MutableHashMap.set(mutes, notice.id, until)
-						return 204
-					}
-					if (Predicate.isUndefined(options.act)) return 404
-					yield* options.act({action: request.action, notice})
-					Queue.offerUnsafe(wake, undefined)
-					return 204
-				})
 				return [
 					...(yield* registrationRoutes({
 						registered: () => Effect.void,
@@ -509,24 +439,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 								Array.map(notice => Receipt.told(notice, now))
 							)
 						})
-					})),
-					// The phone may press a button while the app is closed and holds no session then: its push token identifies it.
-					route.public(
-						'POST',
-						NOTIFICATION_ACTIONS_PATH,
-						Effect.catch(
-							Effect.gen(function* () {
-								if (!enabled) return HttpServerResponse.empty({status: 404})
-								const request = yield* HttpServerRequest.schemaBodyJson(NoticeActionRequest)
-								return HttpServerResponse.empty({status: yield* act(request)})
-							}),
-							() =>
-								Effect.as(
-									Effect.logWarning('A notification action could not be completed'),
-									HttpServerResponse.empty({status: 400})
-								)
-						)
-					)
+					}))
 				]
 			})
 		),

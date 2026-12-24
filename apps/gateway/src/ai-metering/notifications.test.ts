@@ -49,22 +49,10 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 		]
 	})
 	assert.deepStrictEqual(
-		Array.map(notices, notice => [notice.id, notice.title, notice.actions, notice.except, notice.path]),
+		Array.map(notices, notice => [notice.id, notice.title, notice.except, notice.path]),
 		[
-			[
-				'key:anthropic',
-				'Anthropic key stopped working',
-				Option.none(),
-				Option.none(),
-				Option.some('/?tile=key_anthropic')
-			],
-			[
-				'session:away',
-				'New sign-in on Firefox, Linux',
-				Option.some('session'),
-				Option.some(away),
-				Option.some('/?tile=away')
-			]
+			['key:anthropic', 'Anthropic key stopped working', Option.none(), Option.some('/?tile=key_anthropic')],
+			['session:away', 'New sign-in on Firefox, Linux', Option.some(away), Option.some('/?tile=away')]
 		]
 	)
 })
