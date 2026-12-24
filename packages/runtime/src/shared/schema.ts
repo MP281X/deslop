@@ -61,8 +61,11 @@ export const MANIFEST_PATH = '/manifest.webmanifest'
 
 // `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
 export class Account extends User.extend<Account>('runtime/Account')({
-	// A Gateway from before one person also names people it does not call an admin: their answer must not read. An app from before reads it too.
-	admin: Schema.Literal(true).pipe(Schema.withConstructorDefault(Effect.succeed(true as const))),
+	// On its way out: every app reads an account without it. It is still sent, for the apps from before that, and one that says false, from a Gateway from before one person, must not read.
+	admin: Schema.Literal(true).pipe(
+		Schema.withDecodingDefaultKey(Effect.succeed(true as const)),
+		Schema.withConstructorDefault(Effect.succeed(true as const))
+	),
 	signOut: Schema.Boolean
 }) {}
 
