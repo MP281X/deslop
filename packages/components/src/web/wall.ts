@@ -26,11 +26,11 @@ import {Button, IconButton, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Empty, Question} from './feedback.ts'
 import {Icon} from './icon.ts'
-import {LEAVE, ROW_OPEN, RowLink} from './menu.ts'
+import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
-import {ListPlace} from './place.ts'
 import {Graph, rowParts} from './row.ts'
 import {Screen, Shell} from './shell.ts'
+import {Opened, OpenedHead, Split} from './split.ts'
 import {Mark} from './status.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
@@ -55,13 +55,17 @@ const icons: Record.ReadonlyRecord<string, string> = appMarks
 
 const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
+// An app's own icon by its name in the catalog, as a mark.
+export function appIcon(app: string) {
+	return pipe(icons, Record.get(app), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})}))
+}
+
 // What stands for a tile: its app's icon, a logo, or a symbol.
 export function TileIcon<M>(h: Html.H<M>, tile: Tile) {
 	return Mark(
 		h,
 		Option.match(tile.mark, {
-			onNone: () =>
-				pipe(icons, Record.get(tile.id), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
+			onNone: () => appIcon(tile.id),
 			onSome: TileMark.match({
 				Brand: Struct.pick(['brand']),
 				Logo: Struct.pick(['source']),
@@ -83,9 +87,18 @@ function standing(tile: Tile) {
 	return `${tile.figure} ${tile.words}`
 }
 
+// What its row ends with.
+function endOf(tile: Tile) {
+	return pipe(
+		tile.brief,
+		Option.filter(() => tile.health === 'fine'),
+		Option.getOrElse(() => standing(tile))
+	)
+}
+
 function tileRow<M>(h: Html.H<M>, tile: Tile) {
 	return rowParts(h, {
-		end: tile.health === 'fine' ? Option.getOrElse(tile.brief, () => standing(tile)) : standing(tile),
+		end: endOf(tile),
 		endTone: TONES[tile.health],
 		graph: Array.isReadonlyArrayNonEmpty(tile.hours) && dayGraph(h, tile.hours),
 		lead: TileIcon(h, tile),
@@ -120,7 +133,7 @@ function links<M>(
 			.class('ui-row')
 			.attrs({
 				'aria-current': Option.contains(options.shown, tile) ? 'true' : undefined,
-				'aria-label': Tile.spoken(tile),
+				'aria-label': `${tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name}, ${endOf(tile)}`,
 				'data-dimmed': tile.dimmed ? '' : undefined,
 				'data-row-link': ''
 			})
@@ -128,33 +141,6 @@ function links<M>(
 			.children(...tileRow(h, tile))
 	)
 }
-
-// Over a phone's whole page the opened tile takes the focus, and gives it back to its row once it is gone, unless it went elsewhere. ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
-const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
-	function paste(event: ClipboardEvent) {
-		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		if (event.target instanceof Node && node.contains(event.target)) return
-		node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
-	}
-	return Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				if (getComputedStyle(node).position === 'absolute') node.focus({preventScroll: true})
-				document.addEventListener('paste', paste)
-			}),
-			() => Effect.never,
-			Effect.fnUntraced(function* () {
-				document.removeEventListener('paste', paste)
-				yield* Effect.yieldNow
-				if (document.activeElement?.matches('body, [data-opened]') !== true) return
-				document
-					.querySelector<HTMLElement>(`[data-row-link][href="${CSS.escape(node.dataset['opened'] ?? '')}"]`)
-					?.focus({preventScroll: true})
-			})
-		),
-		Component.noop
-	)
-})
 
 // A press on Paste reads the clipboard, which the browser allows only within the press, and pastes it as ⌘V would. One it keeps from the page pastes nothing.
 const PasteOnPress = Mount.make('DeslopPasteOnPress', {}, (node: HTMLElement) =>
@@ -252,35 +238,37 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 }
 
 function openedHead<M>(h: Html.H<M>, tile: Tile, back: View.Input<M>) {
-	return h.header.children(
+	return OpenedHead(h, {
 		back,
-		TileIcon(h, tile),
-		h.h2.children(tile.name),
-		h.span.attr('data-tone', TONES[tile.health]).children(standing(tile))
-	)
+		end: standing(tile),
+		endTone: TONES[tile.health],
+		lead: TileIcon(h, tile),
+		title: tile.name
+	})
 }
 
 // A tile opened beside the list, or over it on a phone. One that holds others opens into a list of them, and each of those leads back to it.
 function openedTile<M>(
 	h: Html.H<M>,
 	opened: {readonly on: Tile; readonly tile: Tile},
-	options: {readonly app: string; readonly held: readonly Tile[]; readonly name: string; readonly presses: WallPresses}
+	options: {
+		readonly app: string
+		readonly chosen: boolean
+		readonly held: readonly Tile[]
+		readonly name: string
+		readonly presses: WallPresses
+	}
 ) {
 	const back = IconButton(h, {
 		label: Option.isSome(opened.tile.within) ? opened.on.name : options.name,
 		symbol: 'chevron.left'
 	}).attr('data-back', '')
-	const section = h.section
-		.key(`opened:${opened.tile.id}`)
-		.class('ui-opened')
-		.onMount(HoldOpened({}))
-		.attrs({
-			'aria-label': opened.tile.name,
-			'data-opened': Tile.address(opened.tile.id),
-			'data-within': Option.isSome(opened.tile.within) ? '' : undefined,
-			tabindex: '-1'
-		})
-		.style(ink(opened.tile, options.app))
+	const section = Opened(h, {
+		chosen: options.chosen,
+		href: Tile.address(opened.tile.id),
+		label: opened.tile.name,
+		within: Option.isSome(opened.tile.within)
+	}).style(ink(opened.tile, options.app))
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
 	return pipe(
 		opened.tile.action,
@@ -324,33 +312,23 @@ export function WallView<M>(
 	const tiles = rowsOf(options.wall)
 	const chosen = Wall.opened(options.wall, options.opened)
 	const shown = Option.orElse(chosen, () => Option.map(Array.head(tiles), tile => ({on: tile, tile})))
-	const split = h.div
-		.key('wall')
-		.class('ui-split')
-		.attrs({'data-leaves': Option.isSome(chosen) ? '' : undefined, 'data-open': Option.isSome(chosen) ? '' : undefined})
-	return Option.match(chosen, {
-		onNone: () => split,
-		onSome: found => leaveOf(found.tile, options.presses)(split, LEAVE)
-	}).children(
-		h.nav
-			.key('list')
-			.class('ui-split-list ui-rows')
-			.onMount(ListPlace({key: options.app}))
-			.attr('aria-label', options.name)
-			.children(
-				...links(h, tiles, {app: options.app, open: options.presses.open, shown: Option.map(shown, Struct.get('on'))})
-			),
-		...Option.toArray(
+	return Split(h, {
+		key: options.app,
+		label: options.name,
+		leave: Option.map(chosen, found => leaveOf(found.tile, options.presses)),
+		opened: Option.getOrUndefined(
 			Option.map(shown, found =>
 				openedTile(h, found, {
 					app: options.app,
+					chosen: Option.isSome(chosen),
 					held: Wall.held(options.wall, found.tile.id),
 					name: options.name,
 					presses: options.presses
 				})
 			)
-		)
-	)
+		),
+		rows: links(h, tiles, {app: options.app, open: options.presses.open, shown: Option.map(shown, Struct.get('on'))})
+	})
 }
 
 // How many are wrong, or that none is.

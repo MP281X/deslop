@@ -1,4 +1,4 @@
-/* The one line everything is listed in: mark, name, small graph, figure. What does not fit beside a name stands under it, so nothing is cut. */
+/* The one line everything is listed in: mark, name, small graph, figure. A long name takes a second line, so nothing is cut. */
 /* A list's marks, graphs and figures stand in columns, whichever rows have one. */
 .ui-rows {
 	display: grid;

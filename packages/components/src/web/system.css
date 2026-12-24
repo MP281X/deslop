@@ -1,11 +1,12 @@
 /* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS; a public page with a design of its own leaves this sheet out and brings its own. */
 @import './tokens.css';
-@import './fonts.css';
+@import './mono.css';
 @import './icon.css';
 @import './controls.css';
 @import './shell.css';
 @import './table.css';
 @import './row.css';
+@import './split.css';
 @import './detail.css';
 @import './chart.css';
 @import './feedback.css';
@@ -16,7 +17,6 @@
 @import './tiles.css';
 @import './answer.css';
 @import './trip.css';
-@import './wall.css';
 
 html[data-design='house'] {
 	background: var(--panel);

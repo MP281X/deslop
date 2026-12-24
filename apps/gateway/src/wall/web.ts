@@ -6,7 +6,8 @@ import {Tile} from '@deslop/components/wall'
 import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {WallCard} from '@deslop/components/web/wall'
+import {Mark} from '@deslop/components/web/status'
+import {WallCard, appIcon} from '@deslop/components/web/wall'
 
 import type {AppSpend, UseRange} from './contract.ts'
 import {spendText, tokensText} from './shared.ts'
@@ -29,6 +30,7 @@ export function useView(h: WebHost, apps: readonly AppSpend[], range: UseRange) 
 		Array.map(apps, app => ({
 			end: Told(h, {text: spendText(app), tone: Option.none()}),
 			key: app.app,
+			lead: Mark(h, appIcon(app.app)),
 			line: pipe(
 				app.models,
 				Array.map(model => `${model.name} ${spendText(model)}`),

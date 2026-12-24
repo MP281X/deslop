@@ -100,7 +100,7 @@
 }
 
 .ui-mcp {
-	--font: var(--font-sans);
+	--font: 'Geist Variable', system-ui, sans-serif;
 }
 .ui-mcp > .ui-answer-lead {
 	padding-bottom: 12px;
