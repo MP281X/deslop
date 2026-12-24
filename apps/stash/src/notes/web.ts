@@ -57,8 +57,8 @@ export function notesAnswer(
 					onSome: src => Picture(h, src, {size: {height: 36, width: 36}})
 				}),
 				line: lineOf(found.note, mark.label),
-				title: titleOf(found.note),
-				tone: found.note.status === 'failed' ? failedTone : undefined
+				lineTone: found.note.status === 'failed' ? failedTone : undefined,
+				title: titleOf(found.note)
 			}
 		})
 	)

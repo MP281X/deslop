@@ -31,7 +31,16 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 			name: row.name
 		}
 		return Option.match(row.key, {
-			onNone: () => Tile.make({...shared, dimmed: true, facts: [], figure: '0', health: 'fine', words: 'keys saved'}),
+			onNone: () =>
+				Tile.make({
+					...shared,
+					brief: Option.some('Not saved'),
+					dimmed: true,
+					facts: [],
+					figure: '0',
+					health: 'fine',
+					words: 'keys saved'
+				}),
 			onSome: found => {
 				const today = Number.sumAll(pipe(made, Array.filter(isToday), Array.map(Struct.get('calls'))))
 				const kept = {
@@ -60,6 +69,7 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 						})
 					: Tile.make({
 							...kept,
+							brief: Option.some(`${countFormat.format(today)} ${nounOf(today, 'call', 'calls')}`),
 							figure: countFormat.format(today),
 							health: 'fine',
 							words: `${nounOf(today, 'call', 'calls')} today`

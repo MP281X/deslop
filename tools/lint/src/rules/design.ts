@@ -287,7 +287,7 @@ export const mcpViewPrimitives = rule([
 	}
 ])
 
-// Whether a renderMcp draws a page's region: `WallView`, the region itself, as in `renderMcp(ReadingSections)`, or a call of it with the screen model.
+// Whether a renderMcp draws a page's region: `WallCard`, the region itself, as in `renderMcp(ReadingSections)`, or a call of it with the screen model.
 function drawsRegion(node: ESTree.Node, context: Context) {
 	const view = node.type === 'CallExpression' ? node.arguments[0] : undefined
 	const body = view?.type === 'ArrowFunctionExpression' ? view.body : view
@@ -295,7 +295,7 @@ function drawsRegion(node: ESTree.Node, context: Context) {
 	const imported = Predicate.isNotUndefined(region) ? importOf(context, region) : undefined
 	return (
 		matches(PAGE)(imported?.source ?? '') ||
-		(imported?.name === 'WallView' && imported.source === '@deslop/components/web/wall')
+		(imported?.name === 'WallCard' && imported.source === '@deslop/components/web/wall')
 	)
 }
 

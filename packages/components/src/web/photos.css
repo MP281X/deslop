@@ -149,8 +149,7 @@
 :where(.ui-lightbox-bar, .ui-lightbox-foot > div) > .ui-icon-button {
 	width: 48px;
 	height: 48px;
-	border-radius: 24px;
-	background: var(--wall-tile);
+	background: var(--raised);
 	color: var(--fg);
 	pointer-events: auto;
 }
@@ -165,9 +164,8 @@
 	height: 48px;
 	padding: 0 24px;
 	border: 0;
-	border-radius: 24px;
 	background: var(--accent);
-	color: var(--wall-on-action);
+	color: var(--panel);
 	font: 600 1rem/1.5rem var(--font);
 	text-decoration: none;
 	cursor: pointer;

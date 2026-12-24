@@ -1,0 +1,133 @@
+/* The one line everything is listed in: mark, name, small graph, figure. A long name takes a second line, so nothing is cut. */
+/* A list's marks, graphs and figures stand in columns, whichever rows have one. */
+.ui-rows {
+	display: grid;
+	grid-template-columns: [lead] max-content [name] auto [graph] minmax(32px, var(--graph)) [end] fit-content(50%);
+	/* A row that holds more than its least height keeps all of it, however short the page. */
+	grid-auto-rows: max-content;
+	align-content: start;
+	column-gap: 12px;
+	margin: 0;
+	padding: 0;
+	list-style: none;
+	--graph: 56px;
+
+	&:not(:has(.ui-graph)) {
+		grid-template-columns: [lead] max-content [name] auto [graph end] fit-content(50%);
+	}
+}
+
+.ui-row {
+	display: grid;
+	grid-column: 1 / -1;
+	grid-template-columns: subgrid;
+	align-items: center;
+	box-sizing: border-box;
+	min-height: calc(var(--row) + 1px);
+	padding: 8px var(--gutter);
+	border-bottom: 1px solid var(--line);
+	color: var(--fg);
+	font: 500 0.875rem/1.25rem var(--font);
+	text-decoration: none;
+	-webkit-tap-highlight-color: transparent;
+}
+
+/* A logo fills its square. */
+:is(.ui-row, .ui-opened > header) > .ui-mark:not([data-large]) {
+	background: none;
+
+	> img:not([data-pixel]) {
+		width: 100%;
+		height: 100%;
+	}
+}
+
+.ui-row > :first-child {
+	grid-column: lead;
+}
+.ui-row > .ui-row-name {
+	display: grid;
+	grid-column: name;
+	overflow-wrap: anywhere;
+}
+.ui-row-name > span + span {
+	color: var(--muted);
+	font: 400 0.75rem/1rem var(--font);
+	overflow-wrap: anywhere;
+}
+.ui-row-name small {
+	margin-inline-start: 8px;
+	color: var(--faint);
+	font: 400 0.75rem/1rem var(--font);
+}
+
+.ui-row > .ui-row-end {
+	display: flex;
+	grid-column: end;
+	justify-self: end;
+	gap: 8px;
+	text-align: end;
+	color: var(--muted);
+	font-variant-numeric: tabular-nums;
+}
+
+.ui-graph {
+	display: block;
+	overflow: visible;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5px;
+	stroke-linecap: square;
+}
+.ui-graph > path {
+	vector-effect: non-scaling-stroke;
+}
+.ui-graph > [data-tone='error'] {
+	stroke: var(--error);
+}
+.ui-graph > [data-tone='warning'] {
+	stroke: var(--warning);
+}
+.ui-row > .ui-graph {
+	grid-column: graph;
+	width: 100%;
+	height: 16px;
+	color: var(--muted);
+}
+
+/* In a card in a chat: the chat's own type, taller lines and an app's icon on its dark square. */
+.ui-mcp .ui-rows {
+	--graph: 84px;
+}
+.ui-mcp .ui-row {
+	min-height: 44px;
+	padding-inline: 0;
+	border-top: 1px solid var(--line);
+	border-bottom: 0;
+
+	&:not([data-dimmed]) > .ui-row-end:not([data-tone]) {
+		color: var(--fg);
+	}
+}
+/* A line only divides: none stands over the first where nothing does. */
+.ui-mcp .ui-rows:first-child > .ui-row:first-child {
+	border-top: 0;
+}
+.ui-mcp :is(.ui-row, .ui-opened > header) > .ui-mark:not([data-large]) {
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	background: var(--app-icon);
+	color: var(--paper);
+
+	> img[data-pixel] {
+		width: 28px;
+		height: 28px;
+	}
+}
+
+@media (pointer: coarse) {
+	.ui-row {
+		min-height: calc(var(--touch) + 1px);
+	}
+}

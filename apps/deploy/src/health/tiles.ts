@@ -244,6 +244,7 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 	}))
 	const lead = drawn[0]
 	return Tile.make({
+		brief: Option.map(Array.head(drawn), Struct.get('figure')),
 		cause: Option.flatMap(Array.head(strange), Struct.get('cause')),
 		facts: [],
 		figure: lead?.figure ?? '–',
@@ -307,6 +308,7 @@ function workloadTile(
 			),
 			Option.getOrElse(() => ({cause: Option.none<string>(), ...upWords(row.item, day.time)}))
 		),
+		brief: Option.map(usage.memory, bytesLabel),
 		facts: [
 			// What is down uses nothing.
 			...(row.item.running ? loadFacts(usage) : []),
@@ -371,6 +373,7 @@ function helperStand(rows: Array.NonEmptyReadonlyArray<Row>, name: string, day: 
 		items: Array.map(rows, row => row.item.id),
 		tile: Tile.make({
 			...(rows.length > 1 && !isJob ? {figure: countFormat.format(rows.length), words: 'running'} : alone),
+			brief: isJob ? Option.none() : Option.map(usageOf(day, ids).memory, bytesLabel),
 			facts: loadFacts(usageOf(day, ids)),
 			health: 'fine',
 			hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()}),
@@ -455,6 +458,7 @@ export function standsOf(reads: Reads) {
 					{
 						items: Array.flatMap(held, Struct.get('items')),
 						tile: Tile.make({
+							brief: Option.some(countFormat.format(held.length)),
 							facts: [],
 							figure: countFormat.format(held.length),
 							health: 'fine',

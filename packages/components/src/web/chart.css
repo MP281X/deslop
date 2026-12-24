@@ -185,7 +185,7 @@
 
 .ui-waterfall-row[data-state='error'] > :first-child,
 .ui-waterfall-row[data-state='error'] > :last-child {
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	color: var(--error-text);
 }
 
 /* A span that failed or was refused carries the chips' square mark before its name, so the state shows without its bar or its colour, as on a narrow pane. */
@@ -205,7 +205,7 @@
 
 .ui-waterfall-row[data-state='warning'] > :first-child,
 .ui-waterfall-row[data-state='warning'] > :last-child {
-	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+	color: var(--warning-text);
 }
 
 .ui-waterfall-track {

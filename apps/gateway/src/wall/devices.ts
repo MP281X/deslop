@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, String, Tuple, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
 import {agoOf, nounOf} from '@deslop/components/format'
@@ -35,7 +35,11 @@ function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
 	const whole = Math.floor(count)
 	return whole === 0
 		? {figure: 'Now', words: ''}
-		: {figure: `${whole}`, words: `${nounOf(whole, unit, `${unit}s`)} ago`}
+		: {
+				brief: Option.some(`${whole} ${String.takeLeft(unit, 1)} ago`),
+				figure: `${whole}`,
+				words: `${nounOf(whole, unit, `${unit}s`)} ago`
+			}
 }
 
 // A tile for each browser signed in, the newest sign-in first, so using one moves nothing. The one asking signs out from its account instead.

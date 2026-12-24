@@ -25,6 +25,8 @@ import {TestClock} from 'effect/testing'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the address shown is an input of this logic, and nothing is drawn
 import {Router} from 'effect/ui'
 
+import {Tile} from '@deslop/components/wall'
+
 import {Shell, layerShell} from './shell.ts'
 import {SignOutOutcome} from './sign-out.ts'
 import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
@@ -33,7 +35,7 @@ import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
-import {WallRoute, tilePath} from '#shared/wall.ts'
+import {WallRoute} from '#shared/wall.ts'
 
 const OWNER = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})
 
@@ -242,7 +244,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 			Effect.sync(() => Context.get(services, AtomRegistry.AtomRegistry).refresh(tileAtoms(tile))),
 		retry: Effect.sync(shell.retry),
 		show: Effect.fnUntraced(function* (tile: string) {
-			yield* Context.get(router, Router.Router).navigate(tilePath(tile))
+			yield* Context.get(router, Router.Router).navigate(Tile.address(tile))
 			return yield* Queue.take(asked)
 		})
 	}

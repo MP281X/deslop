@@ -50,7 +50,14 @@ export function appTiles(calls: readonly AiHour[]) {
 				times,
 				Option.filter(() => odd),
 				Option.match({
-					onNone: () => Tile.make({...shared, figure: spendText(today), health: odd ? 'odd' : 'fine', words: 'today'}),
+					onNone: () =>
+						Tile.make({
+							...shared,
+							brief: Option.some(spendText(today)),
+							figure: spendText(today),
+							health: odd ? 'odd' : 'fine',
+							words: 'today'
+						}),
 					onSome: found =>
 						Tile.make({
 							...shared,

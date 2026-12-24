@@ -141,7 +141,7 @@
 	box-sizing: border-box;
 	height: var(--bar);
 	padding: 0 8px;
-	border-bottom: 1px solid var(--line);
+	border-bottom: 1px solid var(--frame);
 	background: var(--panel);
 }
 
@@ -238,7 +238,7 @@
 	padding: 0 8px;
 	border: 0;
 	background: none;
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	color: var(--error-text);
 	font: 400 0.75rem/1rem var(--font);
 	cursor: pointer;
 }

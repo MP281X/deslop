@@ -42,12 +42,12 @@ import {renderMcp} from '@deslop/runtime/server/mcp-app'
 
 export const waiting = renderMcp(h => Page(h, {title: 'Sign in'})) // reported
 // file: apps/scope/src/health/mcp.ts
-import {WallView} from '@deslop/components/web/wall'
+import {WallCard} from '@deslop/components/web/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 declare const tool: object
 export const tools = viewed(tool, {title: 'Apps'})
-export const draw = renderMcp(h => WallView(h, {}))
+export const draw = renderMcp(h => WallCard(h, {}))
 // file: apps/scope/src/health/mcp.ts
 import {WallBones} from '@deslop/components/web/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'

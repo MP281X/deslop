@@ -28,7 +28,7 @@ import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
-import {WallRoute, tilePath} from '@deslop/runtime/shared/wall'
+import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Fetched, LoadPictures, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
@@ -323,7 +323,7 @@ export function askedAction(saves: readonly Save[], asked: Asked) {
 function saveOf(input: SaveInput) {
 	return {
 		...input,
-		href: tilePath(input.id),
+		href: Tile.address(input.id),
 		opens: pipe(
 			input.pictures,
 			Array.findFirstIndex(picture => Option.contains(input.picture, picture)),

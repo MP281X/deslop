@@ -3,8 +3,12 @@ import {Array, Equal, Hash, MutableRef, Option, Predicate, Record, Schema, Strin
 import {packageView} from './swift-ui.ts'
 
 import {asciiJson} from '#src/shared/format.ts'
+import {appIcons} from '#src/shared/icons.ts'
+import {brandMarks} from '#src/shared/marks.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
-import {Hour, Tile, TileRemoval} from '#src/shared/wall.ts'
+import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
+
+const icons: Record.ReadonlyRecord<string, string> = appIcons
 
 // The names of the pictures drawn lately, so one shared by thousands of rows is read once.
 const PICTURE_NAMES = MutableRef.make<Readonly<Record<string, string>>>({})
@@ -29,7 +33,16 @@ export function tileData(tile: Tile) {
 		cause: Option.getOrUndefined(tile.cause),
 		held: [],
 		hours: dayOf(tile.hours),
-		icon: {...Option.getOrUndefined(Tile.picture(tile)), symbol: Option.getOrUndefined(Tile.symbol(tile))},
+		// Its picture, and whether its pixels show, as an app's own do; or its symbol.
+		icon: Option.match(tile.mark, {
+			onNone: () =>
+				pipe(icons, Record.get(tile.id), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
+			onSome: TileMark.match({
+				Brand: mark => ({pixel: false, source: brandMarks[mark.brand]}),
+				Logo: mark => ({pixel: false, source: mark.source}),
+				Symbol: Struct.pick(['symbol'])
+			})
+		}),
 		measures: Array.map(tile.measures, measure => ({
 			...Struct.pick(measure, ['figure', 'words']),
 			hours: dayOf(measure.hours)

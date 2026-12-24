@@ -4,9 +4,9 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, countOf, durationOf, spanOf, windowOf} from '@deslop/components/format'
+import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {Runtime} from '@deslop/runtime/shared/activity'
-import {tilePath} from '@deslop/runtime/shared/wall'
 
 import {ReleaseVersion, ServiceName, TraceId, appName} from './contract.ts'
 import {causeOf} from './shared.ts'
@@ -152,7 +152,7 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 	return Array.flatMap(routes, route => {
 		const title = appTitle(appName(route.service))
 		// Every alert opens the tile of its app.
-		const path = Option.some(tilePath(appName(route.service)))
+		const path = Option.some(Tile.address(appName(route.service)))
 		return Array.getSomes([
 			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 			Option.map(route.chainId, chain => {

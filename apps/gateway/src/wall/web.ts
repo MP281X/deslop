@@ -2,21 +2,23 @@ import {Array, Option, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {noneWithin} from '@deslop/components/format'
-import {Tile, Wall} from '@deslop/components/wall'
+import {Tile} from '@deslop/components/wall'
 import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
-import {WallView} from '@deslop/components/web/wall'
+import {Mark} from '@deslop/components/web/status'
+import {WallCard, appIcon} from '@deslop/components/web/wall'
 
 import type {AppSpend, UseRange} from './contract.ts'
 import {spendText, tokensText} from './shared.ts'
 
-// The list_ai_keys card: the screen's own key tiles, without a character of any key.
+// The list_ai_keys card: the screen's own keys, without a character of any key.
 export function keysView(h: WebHost, tiles: readonly Tile[]) {
-	return WallView(h, {
+	return WallCard(h, {
 		app: 'gateway',
-		opened: Option.none(),
-		wall: Wall.make({tiles: Array.map(tiles, tile => Tile.make({...Struct.omit(tile, ['facts']), facts: []}))})
+		count: Array.countBy(tiles, tile => !tile.dimmed),
+		noun: 'keys',
+		tiles: Array.map(tiles, tile => Tile.make({...Struct.omit(tile, ['facts']), facts: []}))
 	})
 }
 
@@ -28,6 +30,7 @@ export function useView(h: WebHost, apps: readonly AppSpend[], range: UseRange) 
 		Array.map(apps, app => ({
 			end: Told(h, {text: spendText(app), tone: Option.none()}),
 			key: app.app,
+			lead: Mark(h, appIcon(app.app)),
 			line: pipe(
 				app.models,
 				Array.map(model => `${model.name} ${spendText(model)}`),

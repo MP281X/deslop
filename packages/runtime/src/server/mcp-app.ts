@@ -155,14 +155,16 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 
 // The view inside T3 Code's frame draws with the web's own tokens and primitives; the host's theme sets the scheme and its surface the panel. A reply is about 728 px wide on a desktop and 360 px on a phone, and every primitive adapts to the frame's width as it does to a column's.
 const MCP_STYLE = `
+@font-face{font-family:'Geist Variable';font-display:swap;font-weight:100 900;src:url(${sansLatin}) format('woff2-variations')}
+@font-face{font-family:'Geist Variable';font-display:swap;font-weight:100 900;src:url(${sansLatinExt}) format('woff2-variations');unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF}
 html,body{margin:0;background:transparent;height:auto}
 #out{display:block;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
 #out:focus{outline:none}
-#problem{color:var(--error);font:400 0.75rem/1rem var(--font);overflow-wrap:anywhere}
+#problem{color:var(--error);font:400 0.75rem/1rem 'Geist Variable',system-ui,sans-serif;overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 
-// The built web styles as every view's page carries them. The sandbox loads fonts only from data: URLs, so Geist for words and Geist Mono for figures travel inside the page and every face it cannot reach is dropped.
+// The built web styles as every view's page carries them. The sandbox loads fonts only from data: URLs, so Geist, which only a card uses, and Geist Mono for codes travel inside the page and every face it cannot reach is dropped.
 export const viewStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -179,8 +181,6 @@ export const viewStyles = Effect.gen(function* () {
 		files,
 		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
 		Effect.map(Array.join('\n')),
-		Effect.map(String.replaceAll(/url\([^)]*geist-latin-wght-normal[^)]*\)/gu, `url(${sansLatin})`)),
-		Effect.map(String.replaceAll(/url\([^)]*geist-latin-ext-wght-normal[^)]*\)/gu, `url(${sansLatinExt})`)),
 		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`)),
 		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`)),
 		Effect.map(String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, ''))

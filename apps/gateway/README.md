@@ -1,6 +1,6 @@
 # Gateway
 
-Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps, by tailnet device or browser session, signs its owner in with GitHub, holds their AI keys and shows it all as one screen of tiles: what each app spends on AI, each key, and each browser signed in.
+Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps, by tailnet device or browser session, signs its owner in with GitHub, holds their AI keys and shows it all on one screen: what each app spends on AI, each key, and each browser signed in.
 
 Two things open the apps, and nothing else does:
 

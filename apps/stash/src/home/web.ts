@@ -66,11 +66,7 @@ function wall(h: WebHost, screen: StashScreen) {
 			badge: Option.getOrUndefined(Option.map(save.state, label => ({label}))),
 			content: Option.getOrUndefined(
 				Option.map(save.trouble, trouble =>
-					TroubleFace(h, trouble, {
-						leads: save === screen.saves[0],
-						lost: lostOf(screen, save),
-						picture: Option.getOrUndefined(pictureOf(screen, save))
-					})
+					TroubleFace(h, trouble, {lost: lostOf(screen, save), picture: Option.getOrUndefined(pictureOf(screen, save))})
 				)
 			),
 			dimmed: screen.isWaiting(save.id),

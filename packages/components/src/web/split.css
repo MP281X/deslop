@@ -1,0 +1,214 @@
+/* A screen as a list beside what is open in it, a hairline between them. Each side scrolls by itself. */
+.ui-split {
+	position: relative;
+	display: grid;
+	grid-template-columns: var(--list) minmax(0, 1fr);
+	height: 100%;
+}
+.ui-shell > .ui-pane > .ui-pane-body:has(> .ui-split) {
+	padding: 0;
+	overflow: hidden;
+	scrollbar-gutter: auto;
+}
+
+.ui-split-list,
+.ui-split > .ui-opened {
+	min-height: 0;
+	padding-bottom: env(safe-area-inset-bottom);
+	overflow-y: auto;
+	overscroll-behavior-y: contain;
+}
+.ui-split-list {
+	border-inline-end: 1px solid var(--frame);
+}
+.ui-split[role='status'] {
+	animation: ui-delay 0s 150ms backwards;
+}
+
+/* The open item's row stands out, and its graph takes the app's colour. */
+.ui-row:is([aria-current='true'], [data-shown]) {
+	background: var(--selected);
+
+	> .ui-row-end:not([data-tone]) {
+		color: var(--fg);
+	}
+	> .ui-graph {
+		color: var(--tile, var(--fg));
+	}
+}
+.ui-row[data-dimmed] {
+	color: var(--faint);
+
+	> :is(.ui-mark, .ui-graph) {
+		opacity: 0.5;
+	}
+	> .ui-row-end:not([data-tone]) {
+		color: inherit;
+	}
+}
+@media (hover: hover) {
+	a.ui-row:hover:not([aria-current='true'], [data-shown]) {
+		background: var(--fill);
+	}
+}
+
+.ui-opened {
+	--gutter: 20px;
+
+	box-sizing: border-box;
+	min-width: 0;
+	padding-inline: var(--gutter);
+
+	> * {
+		max-width: 1200px;
+	}
+	> .ui-facts,
+	> .ui-opened-acts,
+	> .ui-chart {
+		padding-block: 16px;
+	}
+	> .ui-chart + .ui-chart,
+	> .ui-chart + .ui-facts,
+	> .ui-facts + .ui-opened-acts,
+	> .ui-chart + .ui-opened-acts {
+		border-top: 1px solid var(--line);
+	}
+}
+.ui-split > .ui-opened:focus-visible {
+	outline: none;
+}
+
+.ui-opened > header {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 4px 12px;
+	min-height: 64px;
+	box-sizing: border-box;
+	padding-block: 12px;
+	border-bottom: 1px solid var(--line);
+	color: var(--muted);
+	font: 500 0.875rem/1.25rem var(--font);
+
+	> h2 {
+		flex: 1 1 0;
+		min-width: min-content;
+		margin: 0;
+		color: var(--fg);
+		font: 500 1.25rem/1.75rem var(--font);
+	}
+	> [data-back] {
+		margin-inline-start: -8px;
+	}
+}
+
+.ui-opened-cause {
+	margin: 0;
+	padding-block: 16px 0;
+	font: 500 0.875rem/1.25rem var(--font);
+	overflow-wrap: anywhere;
+}
+.ui-opened-acts {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+/* What it holds, as rows from edge to edge. */
+.ui-opened-held {
+	margin-inline: calc(-1 * var(--gutter));
+}
+
+/* One number over a day: its name and figure, its line in the app's colour, and when it was. */
+.ui-chart {
+	> .ui-block-label {
+		color: var(--fg);
+		font: 500 0.875rem/1.25rem var(--font);
+
+		> :last-child:not(:first-child) {
+			color: var(--muted);
+		}
+	}
+	> .ui-graph {
+		width: 100%;
+		height: 96px;
+		color: var(--tile, var(--fg));
+	}
+}
+.ui-chart-foot {
+	position: relative;
+	display: flex;
+	justify-content: space-between;
+	margin-top: 8px;
+	color: var(--muted);
+	font: 400 0.75rem/1rem var(--font);
+
+	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
+	&:has(> [style]) {
+		padding-top: 1rem;
+	}
+	> [style] {
+		position: absolute;
+		top: 0;
+		left: calc(100% * var(--along));
+		translate: calc(-100% * var(--along));
+	}
+}
+
+/* A card opens on its name, at its own edge. */
+.ui-mcp > .ui-opened {
+	--gutter: 0px;
+
+	> header {
+		min-height: 0;
+		padding-top: 0;
+	}
+}
+
+/* Beside the list there is nowhere to go back to, except from what another item holds. */
+@media (width >= 640px) {
+	.ui-split .ui-opened:not([data-within]) > header > [data-back] {
+		display: none;
+	}
+}
+
+/* On a phone the list is the page, and what is opened lies over it, so the list keeps its place. */
+@media (width < 640px) {
+	.ui-split {
+		grid-template-columns: minmax(0, 1fr);
+	}
+	.ui-split-list {
+		border: 0;
+	}
+	.ui-split > .ui-opened {
+		position: absolute;
+		inset: 0;
+		background: var(--panel);
+	}
+	.ui-split:not([data-open]) > .ui-opened,
+	.ui-split[data-open] > .ui-split-list {
+		visibility: hidden;
+	}
+	/* The second click of a double one lands on what the first uncovered. */
+	.ui-split:not([data-open]) > .ui-split-list,
+	.ui-split[data-open] > .ui-opened {
+		animation: ui-held 300ms;
+	}
+	/* The first is only shown open beside the list. */
+	.ui-row[data-shown] {
+		background: none;
+
+		&:not([data-dimmed]) > .ui-row-end:not([data-tone]) {
+			color: var(--muted);
+		}
+		> .ui-graph {
+			color: var(--muted);
+		}
+	}
+}
+
+@keyframes ui-held {
+	from,
+	to {
+		pointer-events: none;
+	}
+}

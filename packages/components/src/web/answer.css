@@ -47,66 +47,13 @@
 	letter-spacing: -0.02em;
 }
 
-/* The things an answer names, a line each. */
-.ui-answer-rows {
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.ui-answer-rows > li {
-	display: flex;
-	align-items: center;
-	gap: 12px;
-	min-height: var(--touch);
-	padding: 8px 0;
-	box-sizing: border-box;
-}
-
-.ui-answer-rows > li + li {
-	border-top: 1px solid var(--line);
-}
-
-.ui-answer-rows > li > .ui-answer-row {
-	display: grid;
-	flex: 1;
-	min-width: 0;
-}
-
-.ui-answer-row > span {
-	overflow: hidden;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--font);
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ui-answer-row > span:first-child {
-	color: var(--fg);
-	font: 500 0.8125rem/1.25rem var(--font);
-}
-
-.ui-answer-rows small {
-	margin-inline-start: 8px;
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--mono);
-}
-
-.ui-answer-rows > li > .ui-answer-end {
-	display: flex;
-	flex: none;
-	gap: 8px;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--mono);
-}
-
 /* A value in its state's ink. */
-.ui-mcp [data-tone='warning'] {
-	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+:is(.ui-mcp, .ui-split) [data-tone='warning'] {
+	color: var(--warning-text);
 }
 
-.ui-mcp [data-tone='error'] {
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+:is(.ui-mcp, .ui-split) [data-tone='error'] {
+	color: var(--error-text);
 }
 
 .ui-answer-lines {
@@ -152,6 +99,9 @@
 	}
 }
 
+.ui-mcp {
+	--font: 'Geist Variable', system-ui, sans-serif;
+}
 .ui-mcp > .ui-answer-lead {
 	padding-bottom: 12px;
 }

@@ -3,8 +3,7 @@ import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} f
 import type {View} from 'effect/ui'
 
 import {DELETE, SIGN_OUT} from './components.ts'
-import {appIcons} from './icons.ts'
-import {Brand, brandMarks} from './marks.ts'
+import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
@@ -12,8 +11,6 @@ import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
-
-const icons: Record.ReadonlyRecord<string, string> = appIcons
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type
@@ -74,6 +71,8 @@ export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: uniq
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	action: Schema.OptionFromOptionalKey(TileAction).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// What its row in a list ends with while it is fine, where that is not its figure and words, such as 110 MB. The iPhone draws none.
+	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
 	cause: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Nothing is set up behind it yet, so its mark is faint.
@@ -99,25 +98,9 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	within: Schema.OptionFromOptionalKey(TileId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	words: Schema.String
 }) {
-	// The picture a tile stands under, and whether its pixels show, as an app's own do; none for a symbol.
-	static picture(tile: Tile) {
-		return Option.match(tile.mark, {
-			onNone: () =>
-				pipe(
-					icons,
-					Record.get(tile.id),
-					Option.map(source => ({pixel: true, source}))
-				),
-			onSome: TileMark.match({
-				Brand: mark => Option.some({pixel: false, source: brandMarks[mark.brand]}),
-				Logo: mark => Option.some({pixel: false, source: mark.source}),
-				Symbol: () => Option.none<{pixel: boolean; source: string}>()
-			})
-		})
-	}
-
-	static symbol(tile: Tile) {
-		return pipe(tile.mark, Option.filter(TileMark.isAnyOf(['Symbol'])), Option.map(Struct.get('symbol')))
+	// Where it opens, which its alerts and the other apps link to.
+	static address(id: string) {
+		return `/?tile=${encodeURIComponent(id)}`
 	}
 
 	// What VoiceOver reads of a tile on the wall.
@@ -190,11 +173,14 @@ export class TilePress extends Schema.Class<TilePress, {readonly brand: unique s
 // What `wallApp` in the runtime gives each surface to draw: the wall as it reads now, the tile opened, and its presses.
 export type WallScreenOptions = {
 	readonly accountSignOut: AccountSignOut
-	// What was pressed in the opened tile, as `pressOf` reads it from the event.
-	readonly act: View.Part<string, [event: string, pressOf: (payload: unknown) => Option.Option<TilePress>]>
+	// What was pressed in a tile, as `pressOf` reads it from the event.
+	readonly act: View.Part<
+		string,
+		[event: string, pressOf: (payload: unknown) => Option.Option<TilePress>, tile: Option.Option<string>]
+	>
 	readonly appName: string
-	// Asks before the opened tile's removal. A native wall asks by itself.
-	readonly ask: Press
+	// Asks before a tile's removal. A native wall asks by itself.
+	readonly ask: View.Part<string, [event: string, tile: string]>
 	readonly authenticate: Press
 	// The tile a native wall opens, or none once it is closed.
 	readonly chosen: Press
