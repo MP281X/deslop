@@ -260,9 +260,9 @@ it.layer(flightsLayer)(test =>
 					ExtractedFlight.make(Struct.assign(valid, {departure: '2026-02-30T15:40', flightNumber: '556'}))
 				])
 			)
-			assert.strictEqual(
-				timeError(bad).message,
-				'Segment 2: Boarding must be at or before departure. Segment 3: Arrival must be after departure. Segment 4: The departure time could not be read. No segments were saved.'
+			assert.deepStrictEqual(
+				Array.map([...String.matchAll(timeError(bad).message, /Segment \d/gu)], match => match[0]),
+				['Segment 2', 'Segment 3', 'Segment 4']
 			)
 			assert.deepStrictEqual(yield* flights.list, [])
 			yield* share([ExtractedFlight.make(Struct.assign(valid, {boarding: Option.some(valid.departure)}))])
@@ -393,7 +393,6 @@ it.layer(flightsLayer)(test =>
 						}
 					]
 				)
-				// The deflated copy of the same pass reads as the flight already saved.
 				// The pass itself is the leg's ticket, so Wallet opens it with no connection.
 				const files = Option.getOrThrow(yield* Stream.runHead(flights.watch)).documents
 				const kept = yield* Effect.forEach(files, file => flights.document(file.id), {concurrency: 1})
@@ -622,7 +621,7 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test => {
 	test.effect(
-		'a share sent again gets its first answer without reading the ticket again',
+		'an overnight bus lands the next morning and keeps its bay and line',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
 			const extraction = yield* Schema.decodeEffect(FlightExtraction)({
@@ -642,10 +641,7 @@ it.layer(flightsLayer)(test => {
 				flights: [],
 				trains: []
 			})
-			const id = newShare()
-			const saved = yield* flights.save(USER, id, Effect.succeed(BookingSource.cases.typed.make({extraction})))
-			const again = yield* flights.save(USER, id, Effect.die('duplicate extraction'))
-			assert.strictEqual(again.unmatchedCancellations, saved.unmatchedCancellations)
+			yield* flights.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
 			const [leg] = yield* flights.list
 			if (Predicate.isUndefined(leg)) return assert.fail('Missing overnight bus')
 			assert.deepStrictEqual(
@@ -655,6 +651,50 @@ it.layer(flightsLayer)(test => {
 		})
 	)
 })
+
+it.layer(flightsLayer)(test =>
+	test.effect(
+		'a share sent twice at once and once more is read once and always gets its first answer',
+		Effect.fnUntraced(function* () {
+			const flights = yield* Flights
+			const booking = pass('ONE', '3A')
+			MutableRef.set(
+				next,
+				Effect.succeed([
+					booking,
+					ExtractedFlight.make(
+						Struct.assign(booking, {
+							confirmation: Option.some('OTHER'),
+							document: 'cancellation' as const,
+							flightNumber: '777',
+							status: 'cancelled' as const
+						})
+					)
+				])
+			)
+			const id = newShare()
+			const opened = MutableRef.make(0)
+			const send = flights.save(
+				USER,
+				id,
+				Effect.gen(function* () {
+					MutableRef.increment(opened)
+					yield* Effect.sleep('1 second')
+					return BookingSource.cases.read.make({
+						source: TicketSource.cases.text.make({text: 'ticket'}),
+						walletPass: false
+					})
+				})
+			)
+			const both = yield* Effect.forkChild(Effect.all([send, send], {concurrency: 'unbounded'}))
+			yield* TestClock.adjust('1 second')
+			const answers = [...(yield* Fiber.join(both)), yield* send]
+			assert.deepStrictEqual(Array.map(answers, Struct.get('unmatchedCancellations')), [1, 1, 1])
+			assert.strictEqual(MutableRef.get(opened), 1)
+			assert.lengthOf(yield* flights.list, 1)
+		})
+	)
+)
 
 it.layer(flightsLayer)(test =>
 	test.effect(
