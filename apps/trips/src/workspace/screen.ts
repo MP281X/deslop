@@ -317,7 +317,7 @@ export const update = {
 			})
 		),
 	OpenedRide: ($, message) => {
-		const next = $.evolve({document: Option.none()})
+		const next = $.evolve({document: Option.none(), failure: Option.none()})
 		// The next ride is home's own.
 		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
 			? backTo(next, home)
