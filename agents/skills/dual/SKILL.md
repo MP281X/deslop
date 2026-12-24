@@ -34,7 +34,7 @@ Project `DOS`, board 1053, through DualOS.
 
 ## Production data
 
-`~/dumps/prod-db` starts this worktree's own copy of production in seconds and prints its address; `preview` runs on one too. Settling the thread deletes both. Keys and sign-ins are taken out, workflows and agents point to no real address, and nothing runs by itself. What past runs recorded is real.
+`~/dumps/prod-db` starts this worktree's own copy of production in seconds and prints its address; `preview` runs on one too. Settling the thread deletes both. Keys and sign-ins are taken out, workflows and agents point to no real address (skills still do), and nothing runs by itself. What past runs recorded is real.
 
 Use it without being told, for every migration, query, list or screen: no row lost, no slow query, nothing that breaks on real names and sizes. Never show customer names in a PR or a page.
 
