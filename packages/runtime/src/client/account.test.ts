@@ -679,6 +679,25 @@ it.effect(
 )
 
 it.effect(
+	'a refusal counts even when the device never says whether it holds a session',
+	Effect.fnUntraced(function* () {
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				hasSession: Option.some(Effect.never),
+				leavesForSignIn: false,
+				read: Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})),
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: Option.none()
+			})
+		)
+		yield* TestClock.adjust('2 seconds')
+		assert.isTrue(AsyncResult.isFailure(app.registry.get(app.lifecycle.account)))
+	})
+)
+
+it.effect(
 	'a changed access drops the view and its copy at once, even for the same person, and stays empty until they are named again',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
