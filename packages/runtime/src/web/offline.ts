@@ -12,10 +12,10 @@ const prefix = 'deslop-static-'
 const version = prefix + '${version}'
 const assets = new Set(${paths})
 const routes = new URL(self.location.href).searchParams.getAll('route')
-const otherReleases = () => caches.keys().then(
-	keys => keys.filter(key => key.startsWith(prefix) && key !== version)
+// Every install writes a cache of its own, named by its release: one that fails takes nothing from a release that works, even the same one.
+const stored = own => caches.keys().then(
+	keys => keys.filter(key => key.startsWith(prefix) && (key.split(':')[0] === version) === own)
 )
-const cached = (release, path) => caches.match(path, {cacheName: release})
 async function install() {
 	const responses = await Promise.all(Array.from(assets, async path => {
 		const response = await fetch(new Request(path, {cache: path.startsWith('/assets/') ? 'force-cache' : 'reload', credentials: 'omit', redirect: 'error'}))
@@ -24,14 +24,13 @@ async function install() {
 		await response.clone().blob()
 		return [path, response]
 	}))
-	// CacheStorage lists caches in the order they were made, so a release that comes back is stored again as the newest.
-	await caches.delete(version)
-	const cache = await caches.open(version)
+	const name = version + ':' + crypto.randomUUID()
+	const cache = await caches.open(name)
 	try {
 		await Promise.all(responses.map(([path, response]) => cache.put(path, response)))
 	} catch (error) {
 		// A cache that is full would count as the release before the next one.
-		await caches.delete(version)
+		await caches.delete(name)
 		throw error
 	}
 	await self.skipWaiting()
@@ -39,19 +38,15 @@ async function install() {
 self.addEventListener('install', event => {
 	event.waitUntil(install())
 })
-// A cache miss is the Cache API's own undefined; older releases are read only if the active one misses.
-async function keptAsset(path) {
-	const active = await cached(version, path)
-	if (active !== undefined) return active
-	for (const release of await otherReleases()) {
-		const found = await cached(release, path)
-		if (found !== undefined) return found
-	}
-	return undefined
+// The first of this release's caches is whole while another install writes the next.
+async function shell() {
+	const [name] = await stored(true)
+	return (await caches.match('/index.html', {cacheName: name})) || Response.error()
 }
-// The release before this one stays, for the pages it still has open.
+// CacheStorage lists caches in the order they were made. This install's stays, and the release before it, for the pages it still has open.
 async function activate() {
-	await Promise.all((await otherReleases()).slice(0, -1).map(name => caches.delete(name)))
+	const replaced = [...(await stored(true)).slice(0, -1), ...(await stored(false)).slice(0, -1)]
+	await Promise.all(replaced.map(name => caches.delete(name)))
 	await self.clients.claim()
 }
 self.addEventListener('activate', event => {
@@ -65,15 +60,12 @@ self.addEventListener('fetch', event => {
 		if (url.pathname !== '/index.html' && !routes.some(path => url.pathname === path ||
 			(path !== '/' && path.endsWith('/') && url.pathname.startsWith(path)))) return
 		// A returned HTTP response is authoritative; only a failed fetch can use the offline shell.
-		event.respondWith(fetch(request).then(undefined, () => cached(version, '/index.html').then(
-			response => response || Response.error()
-		)))
+		event.respondWith(fetch(request).then(undefined, shell))
 		return
 	}
 	if (url.search !== '' || !url.pathname.startsWith('/assets/')) return
-	event.respondWith(keptAsset(url.pathname).then(
-		response => response || fetch(request)
-	))
+	// A file here is named by its content, so any kept release's copy is the right one.
+	event.respondWith(caches.match(url.pathname).then(response => response || fetch(request)))
 })
 `
 }
