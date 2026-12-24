@@ -269,16 +269,18 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						onNone: () => Stream.empty,
 						onSome: session => {
 							// An outage keeps the last board; a refusal leaves none.
-							const held = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
-							// The board on disk; none after a refusal or a write that failed, so whatever comes next is written.
+							const reads = Atom.toStream(boardAtoms(session.account.id))
+							const held = Stream.map(reads, AsyncResult.value)
+							// The board on disk; none after a refusal or a write that failed, so the next one received is written.
 							const written = MutableRef.make(Option.none<Board>())
 							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
-							return held.pipe(
+							return reads.pipe(
 								Stream.mapEffect(
-									Effect.fnUntraced(function* (shown) {
+									Effect.fnUntraced(function* (read) {
+										const shown = AsyncResult.value(read)
 										if (Equal.equals(shown, MutableRef.get(written))) return
 										MutableRef.set(written, Option.none())
-										if (Option.isNone(shown)) return
+										if (Option.isNone(shown) || !AsyncResult.isSuccess(read)) return
 										const registry = yield* AtomRegistry.AtomRegistry
 										const savedAt = yield* DateTime.now
 										const saved = savedTrips(shown.value, savedAt)
