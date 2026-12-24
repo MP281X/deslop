@@ -203,9 +203,12 @@ it('gives no reason for a unit that recovered after it was listed', () => {
 	)
 })
 
-it('reads a quoted process name and keeps a dual-stack wildcard within loopback reach', () => {
-	const socket = Option.getOrThrow(socketLine('tcp LISTEN 0 5 *:31000 *:* users:(("name"quote",pid=111,fd=5))'))
-	assert.deepStrictEqual(Array.map(socket.processes, Struct.get('name')), ['name"quote'])
+it('reads a quoted process name and the socket behind it, and keeps a dual-stack wildcard within loopback reach', () => {
+	const socket = Option.getOrThrow(
+		socketLine('tcp LISTEN 0 5 *:31000 *:* users:(("x" ino:1 sk:1",pid=111,fd=5)) uid:1000 ino:7 sk:2a cgroup:/ <->')
+	)
+	assert.deepStrictEqual(Array.map(socket.processes, Struct.get('name')), ['x" ino:1 sk:1'])
+	assert.strictEqual(socket.cookie, '2a')
 	assert.isTrue(ipv4Reachable(socket.address))
 	assert.isFalse(ipv4Reachable('[::]:31000'))
 	assert.isFalse(ipv4Reachable('[::1]:31000'))

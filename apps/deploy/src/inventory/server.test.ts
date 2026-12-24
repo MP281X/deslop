@@ -97,7 +97,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					code: told.failed ? 1 : 0,
 					stdout: Array.join(told.starts, '\n')
 				})),
-				Match.when(Array.contains('-lntup'), () => ({code: 0, stdout: listening})),
+				Match.when(Array.contains('-lntupe'), () => ({code: 0, stdout: listening})),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
 			)
