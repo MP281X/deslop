@@ -247,7 +247,7 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 			found.up
 		]),
 		Option.some([
-			'4\u00a0%',
+			'4\u00a0%, 1h average',
 			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
 			[{at: 1, label: 'Release'}],
 			Option.some(3),

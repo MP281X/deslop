@@ -18,7 +18,7 @@ import {
 
 import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
-import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf} from '@deslop/components/format'
+import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf, windowOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 import {Chart, HOURS, Hour, Tile, TileId, TileMark, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
@@ -48,7 +48,6 @@ const BUSY = 90
 const LOAD = {down: 2.2, still: 0.05} as const
 
 const HELPERS = TileId.make('helpers')
-const PROCESSOR = Option.some('Processor')
 
 // The release an app runs, and when it was installed.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
@@ -173,6 +172,9 @@ function pastParts(
 	const from = DateTime.subtractDuration(past.time, past.range)
 	const last = Number.decrement(past.readings.length)
 	const slot = Duration.divideUnsafe(past.range, past.readings.length)
+	// A step longer than a reading is the average of it, so its peak says of how long.
+	const whole = pipe(slot, Duration.toHours, Number.round(0), Duration.hours, Duration.max(slot))
+	const each = Duration.isGreaterThan(slot, Duration.minutes(1)) ? `, ${windowOf(whole)} average` : ''
 	// The first step reaches back to where the range begins, and what is newer than the last read stands on the last.
 	function stepAt(at: DateTime.Utc) {
 		return Number.clamp(last - slotAt(slot, past.time) + slotAt(slot, at), {maximum: last, minimum: 0})
@@ -182,7 +184,9 @@ function pastParts(
 		measures: [],
 		timeline: Option.some(
 			Timeline.make({
-				charts: options.charts(past.readings),
+				charts: Array.map(options.charts(past.readings), chart =>
+					Chart.make({...Struct.pick(chart, ['label', 'steps']), peak: `${chart.peak}${each}`})
+				),
 				from,
 				marks: pipe(
 					options.release ?? Option.none(),
@@ -234,7 +238,7 @@ function loadHours(
 	)
 	const from = Option.map(marks.since, at => hourOf(at, day.time))
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
-	return Array.map(used, (cpu, at) => {
+	const hours = Array.map(used, (cpu, at) => {
 		const much = Option.match(cpu, {
 			onNone: Function.constant(0),
 			onSome: value => Number.round((value + LOAD.still) / usual, 2)
@@ -250,6 +254,13 @@ function loadHours(
 			much: troubled ? Number.max(LOAD.down, much) : much
 		})
 	})
+	return {
+		counted: Option.some({
+			label: 'Processor',
+			peak: Option.some(percentOf(Array.reduce(Array.getSomes(used), 0, Number.max)))
+		}),
+		hours
+	}
 }
 
 // A stretch of time as a figure and its word, in its largest whole unit: 3 and "days".
@@ -422,7 +433,7 @@ function workloadTile(
 		],
 		health,
 		...Option.match(reads.past, {
-			onNone: () => ({counted: PROCESSOR, hours: loadHours(day, ids, {health, release: options.release, since})}),
+			onNone: () => loadHours(day, ids, {health, release: options.release, since}),
 			onSome: past =>
 				pastParts(past, {
 					charts: loadCharts(ids),
@@ -502,10 +513,7 @@ function helperStand(
 			url: rows.length > 1 ? Option.none() : siteOf(first),
 			within: Option.some(HELPERS),
 			...Option.match(reads.past, {
-				onNone: () => ({
-					counted: PROCESSOR,
-					hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()})
-				}),
+				onNone: () => loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()}),
 				onSome: past =>
 					pastParts(past, {
 						charts: loadCharts(ids),

@@ -274,7 +274,7 @@
 
 .ui-mark[data-person] {
 	position: relative;
-	font: 500 0.6875rem/1rem var(--font);
+	font: 500 0.6875rem/1 var(--font);
 }
 
 /* A person's picture covers their initial; one still loading or that failed leaves the initial showing. Once it has loaded, the initial and the square's fill step aside, so a transparent picture never shows a letter through it. */

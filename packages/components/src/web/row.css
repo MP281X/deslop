@@ -1,8 +1,11 @@
 /* The one line everything is listed in: mark, name, small graph, figure. A long name takes a second line, so nothing is cut. */
-/* A list's marks, graphs and figures stand in columns, whichever rows have one. */
+/* A list's marks, graphs and figures stand in columns, whichever rows have one, and large text leaves a name room for its words. */
 .ui-rows {
 	display: grid;
-	grid-template-columns: [lead] max-content [name] auto [graph] minmax(32px, var(--graph)) [end] fit-content(50%);
+	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), auto) [graph] minmax(
+			32px,
+			var(--graph)
+		) [end] fit-content(50%);
 	/* A row that holds more than its least height keeps all of it, however short the page. */
 	grid-auto-rows: max-content;
 	align-content: start;
@@ -13,7 +16,7 @@
 	--graph: 56px;
 
 	&:not(:has(.ui-graph)) {
-		grid-template-columns: [lead] max-content [name] auto [graph end] fit-content(50%);
+		grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), auto) [graph end] fit-content(50%);
 	}
 }
 

@@ -137,11 +137,11 @@ function rowsOf(wall: Wall) {
 	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 }
 
-// The colour a tile's line is drawn in while it is open: its app's.
+// The colour a tile's line is drawn in while it is open: its app's, deep enough to read as a thin line on white.
 function ink(tile: Tile, app: string) {
 	return Option.match(tileColor(tile, app), {
 		onNone: () => ({}),
-		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
+		onSome: found => ({'--tile': `light-dark(color-mix(in srgb, ${found.light}, var(--ink) 25%), ${found.dark})`})
 	})
 }
 
@@ -227,6 +227,10 @@ function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
 	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-opened-acts').children(...acts)
 }
 
+function peakText(peak: string) {
+	return `peak ${peak}`
+}
+
 // One of its numbers over time, from one moment to another, what happened in between written under it.
 function chart<M>(
 	h: Html.H<M>,
@@ -276,17 +280,18 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 					marks: timeline.marks,
 					steps: rangeSteps(tile, timeline, found.steps),
 					to: endIn(timeline, timeline.to),
-					trailing: `peak ${found.peak}`
+					trailing: peakText(found.peak)
 				})
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) &&
 			chart(h, {
 				from: '24 h ago',
-				label: Option.getOrElse(tile.counted, Function.constant('Last 24 hours')),
+				label: Option.match(tile.counted, {onNone: Function.constant('Last 24 hours'), onSome: Struct.get('label')}),
 				marks: Array.flatMap(tile.hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
 				steps: daySteps(tile.hours),
-				to: 'Now'
+				to: 'Now',
+				trailing: pipe(tile.counted, Option.flatMap(Struct.get('peak')), Option.map(peakText), Option.getOrUndefined)
 			}),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
 		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
@@ -544,7 +549,12 @@ export function WallPage(
 								...Array.map(WallRange.literals, id =>
 									range
 										.choose(
-											TagLink(h, {current: range.shown === id, href: `/?range=${id}`, label: id}),
+											TagLink(h, {
+												current: range.shown === id,
+												// The tile opened stays open, also in a tab of its own.
+												href: `/?${Option.match(screen.opened, {onNone: Function.constant(''), onSome: tile => `tile=${encodeURIComponent(tile)}&`})}range=${id}`,
+												label: id
+											}),
 											ROW_OPEN,
 											Function.constant(Option.some(id))
 										)

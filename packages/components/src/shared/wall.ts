@@ -96,8 +96,10 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	brief: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
 	cause: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// What its 24 hours count, such as Runs, over their graph on the web.
-	counted: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// What its 24 hours measure, such as Cost, and the most in one of them, over their graph on the web.
+	counted: Schema.OptionFromOptionalKey(
+		Schema.Struct({label: Schema.String, peak: Schema.OptionFromOptionalKey(Schema.String)})
+	).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Nothing is set up behind it yet, so its mark is faint.
 	dimmed: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// What else the opened tile says, each a word and its value.

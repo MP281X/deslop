@@ -61,7 +61,7 @@ export function deviceTiles(sessions: readonly ListedSession[], now: DateTime.Ut
 		const at = Option.getOrElse(session.lastActivityAt, () => session.createdAt)
 		const idle = hoursSince(at, now)
 		return Tile.make({
-			counted: Option.some('Used'),
+			counted: Option.some({label: 'Used', peak: Option.none()}),
 			...(session.current ? {figure: 'Now', words: ''} : sinceOf(at, now)),
 			facts: [
 				{label: 'Signed in', value: agoOf(session.createdAt, now)},
