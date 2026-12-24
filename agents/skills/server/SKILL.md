@@ -15,7 +15,7 @@ How `worker` stays clean and up to date. The nightly run does every section in o
   - keys, sign-ins and branch protections
   - agent history: T3's databases and logs, `~/.claude/projects`, `~/.codex/sessions`, `~/.gemini/antigravity-cli/conversations`, `~/.t3/userdata/providers/antigravity`
   - `~/deslop`, `~/dual` and `~/dual-plugins`, beyond fetching and the pull below
-  - anything that is running, or that an unsettled thread made or used
+  - anything an unsettled thread made or used, and anything running that isn't a leftover due below
 - **Delete only** what this skill names. If you are unsure, leave it. Never `docker volume prune` or `docker system prune`.
 
 ## Update
@@ -39,6 +39,7 @@ sqlite3 -readonly ~/.t3/userdata/statev2.sqlite "SELECT thread_id, min(updated_a
 ```
 
 - **Look inside first:** every file, ignored ones too, and `sudo -n lsof +D <folder>`. Leave it if anything is open, locked, mid-merge or on an open PR. A real key keeps the whole checkout, or just that file in a plain folder. Delete a link, never what it points to.
+- **Previews and containers:** stop them, then delete them. That they still run doesn't protect them.
 - **Branches:** only if every commit is the user's (`dev@mp281x.xyz`, `matteopaludgnach@datapizza.tech`), and never the default one or one checked out somewhere. On the remote: `git push --force-with-lease=refs/heads/BRANCH:SHA REMOTE :refs/heads/BRANCH`.
 - **T3's worktrees:** T3 deletes them, except those with uncommitted edits. After the 7 days, run `git -C <worktree> reset -q --hard` and leave the rest to T3.
 - **Other checkouts:** `git worktree remove --force`, or delete the folder.
