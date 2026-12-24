@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {Model} from 'effect/schema'
@@ -75,14 +75,6 @@ export const StoredAttributes = Schema.fromJsonString(Attributes).pipe(
 )
 
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
-
-export class RetainedOperations extends Model.Class<RetainedOperations>('RetainedOperations')({
-	failures: Schema.Int,
-	resource: Schema.Int,
-	runs: Schema.Int
-}) {
-	static readonly table = 'retained_operations'
-}
 
 // One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
 export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
@@ -316,22 +308,6 @@ export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>(
 	// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
 	waits: Schema.Boolean
 }) {}
-
-// AppFilter tabs count every retained settled trace, independently of the operations' time frame.
-export class RetainedService extends Schema.Class<RetainedService, {readonly brand: unique symbol}>(
-	'scope/RetainedService'
-)({count: Schema.Int, failures: Schema.Int, service: Span.fields.service}) {
-	// Adds up the settled traces and failures of the senders of one app.
-	static readonly Total = Struct.makeReducer<{readonly count: number; readonly failures: number}>({
-		count: Number.ReducerSum,
-		failures: Number.ReducerSum
-	})
-
-	// The retained senders of our apps alone.
-	static ours(services: readonly RetainedService[]) {
-		return Array.filter(services, row => ourService(row.service))
-	}
-}
 
 // What a trace's row shows beyond its numbers: the name and messages of the span where it broke.
 export const traceDetailFields = {

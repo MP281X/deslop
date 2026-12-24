@@ -1,7 +1,7 @@
-import {Array, Option, Order, Record, Struct, pipe} from 'effect'
+import {Array, Number, Option, Order, Record, Struct, pipe} from 'effect'
 import type {Duration} from 'effect'
 
-import {OperationKey, RetainedService, appName} from './contract.ts'
+import {OperationKey} from './contract.ts'
 import type {TraceId} from './contract.ts'
 import type {CountedRuns, Settled, SlotUse, Use} from './runs.ts'
 import {failureMessage, publicText} from './shared.ts'
@@ -33,17 +33,13 @@ function failureOf(row: Parameters<typeof failureMessage>[0] & {readonly broken:
 // What a row says of a run beyond its numbers, by the order it arrived in.
 export type RunDetail = Parameters<typeof failureOf>[0] & {readonly arrival: number; readonly id: TraceId}
 
-// What a tool says of the operations it picked: the slowest run of each and its newest failure in full, under every app Scope keeps: those with failures first and then the busiest, a quiet one with none.
-export function foundOperations(
-	counted: readonly CountedRuns[],
-	details: readonly RunDetail[],
-	services: readonly RetainedService[]
-) {
+// What a tool says of the operations it picked, by app: the slowest run of each and its newest failure in full, the apps with failures first and then the busiest.
+export function foundOperations(counted: readonly CountedRuns[], details: readonly RunDetail[]) {
 	const byArrival = Record.fromIterableBy(details, row => `${row.arrival}`)
 	function detailOf(run: CountedRuns['slowest']) {
 		return Record.get(byArrival, `${run.id}`)
 	}
-	const rows = pipe(
+	return pipe(
 		counted,
 		Array.map(found => {
 			const failed = Option.flatMap(found.newestFailure, detailOf)
@@ -58,17 +54,16 @@ export function foundOperations(
 			}))
 		}),
 		Array.getSomes,
-		Array.groupBy(Struct.get('app'))
-	)
-	return pipe(
-		RetainedService.ours(services),
-		Array.groupBy(row => appName(row.service)),
+		Array.groupBy(Struct.get('app')),
 		Record.values,
-		Array.map(group => ({...RetainedService.Total.combineAll(group), name: appName(group[0].service)})),
+		Array.map(rows => ({name: rows[0].app, operations: Array.map(rows, Struct.get('row'))})),
 		Array.sortBy(
-			Order.mapInput(Order.flip(Order.Number), Struct.get('failures')),
-			Order.mapInput(Order.flip(Order.Number), Struct.get('count'))
-		),
-		Array.map(app => ({name: app.name, operations: Array.map(rows[app.name] ?? [], Struct.get('row'))}))
+			Order.mapInput(Order.flip(Order.Number), app =>
+				Number.sumAll(Array.map(app.operations, row => row.operation.failures))
+			),
+			Order.mapInput(Order.flip(Order.Number), app =>
+				Number.sumAll(Array.map(app.operations, row => row.operation.count))
+			)
+		)
 	)
 }

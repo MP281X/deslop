@@ -28,7 +28,10 @@ const layer = Ingestion.layer.pipe(
 function everyOperation(range: TimeFrame) {
 	return Effect.map(
 		Telemetry.use(reads =>
-			reads.readOperations({release: Option.none(), since: range}, groups => ({items: groups, last: Option.none()}))
+			reads.readOperations({release: Option.none(), since: range, streams: false}, groups => ({
+				items: groups,
+				last: Option.none()
+			}))
 		),
 		Struct.get('apps')
 	)
@@ -210,45 +213,6 @@ it.layer(layer)(test => {
 		})
 	)
 })
-
-it.layer(layer)(test =>
-	test.effect(
-		'moves a retained operation between senders when the root changes, and removes an unrouted correction',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const send = Effect.fnUntraced(function* (service: string, name: string, status: number) {
-				yield* ingestion.ingestTraces(
-					yield* Schema.decodeEffect(TracesRequest)({
-						resourceSpans: [
-							{
-								resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]},
-								scopeSpans: [
-									{
-										spans: [
-											{
-												endTimeUnixNano: '3000000',
-												name,
-												spanId: '1111111111111111',
-												startTimeUnixNano: '1000000',
-												status: {code: status},
-												traceId: '11111111111111111111111111111111'
-											}
-										]
-									}
-								]
-							}
-						]
-					}),
-					'identified'
-				)
-				return Array.map(yield* everyOperation('24h'), Struct.get('name'))
-			})
-			assert.deepStrictEqual(yield* send('deploy-server', 'run', 2), ['deploy'])
-			assert.deepStrictEqual(yield* send('stash-server', 'corrected', 0), ['stash'])
-			assert.deepStrictEqual(yield* send('stash-server', 'GET (no route)', 0), [])
-		})
-	)
-)
 
 const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number) {
 	const start = minute * 60_000

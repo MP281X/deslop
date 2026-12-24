@@ -133,16 +133,24 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 		// The spans of one name that measure work: a stream, a machine's timer and an unrouted request are kinds of their own.
 		const readLatency = SqlSchema.findOne({
 			Request: LatencyQuery,
-			Result: LatencyAnswer,
+			Result: LatencyAnswer.mapFields(fields => ({...fields, outcomes: Schema.fromJsonString(fields.outcomes)})),
 			execute: query => sql`
-				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
-					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}
+				WITH sample AS MATERIALIZED (
+				SELECT sample.duration, sample.status, sample.attributes ->> 'outcome' AS outcome
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
 				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND ${finite(sql, sql`sample.duration`)} AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${Option.match(Option.fromNullOr(query.services), {
 					onNone: () => sql`1=1`,
 					onSome: names => sql`resources.service IN ${sql.in(names)}`
 				})}
+				)
+				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
+					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}, (
+						SELECT json_group_object(outcome, runs) FROM (
+							SELECT outcome, count(*) AS runs FROM sample WHERE outcome IS NOT NULL GROUP BY outcome
+						)
+					) AS outcomes
+				FROM sample
 			`
 		})
 
@@ -184,13 +192,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
 				return operationPage(yield* telemetry.readOperations(input, pickOperations(input)))
 			}, asTelemetryError),
-			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
+			// Aggregate completed action spans; return their count, failures, outcomes and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
 				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
 				const services = yield* servicesOf(input.app)
 				const measured = yield* readLatency({cutoff, name: input.name, services})
 				return LatencyAnswer.make({
-					...Struct.pick(measured, ['count', 'failedSpans']),
+					...Struct.pick(measured, ['count', 'failedSpans', 'outcomes']),
 					...pipe(
 						measured,
 						Struct.pick(['maxMs', 'p50Ms', 'p95Ms']),

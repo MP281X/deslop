@@ -23,18 +23,7 @@ import {AppName} from '@deslop/runtime/shared/activity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
-import {
-	OperationKey,
-	RetainedOperations,
-	RetainedService,
-	SLOTS,
-	ServiceName,
-	Span,
-	Trace,
-	appName,
-	ourService,
-	traceDetailFields
-} from './contract.ts'
+import {OperationKey, SLOTS, ServiceName, Span, appName, ourService, traceDetailFields} from './contract.ts'
 import type {CountedOperation, Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
@@ -56,6 +45,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const traceFrom = sql`FROM traces JOIN resources AS root ON root.id = traces.resource`
 		// Keep unrouted HTTP traces searchable, but scanners are not application operations.
 		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'
+			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
+		// A trace whose first span never came waits without a root.
+		const streamTrace = sql`traces.waits AND traces.root IS NOT NULL
 			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
 		// Nearest-rank latency of a measured span, zero without samples.
 		const percentiles = sql`
@@ -99,6 +91,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				from: Span.fields.start,
 				// Those of one release; none for every sender of ours.
 				senders: Schema.OptionFromNullOr(RowIds),
+				// Subscriptions held open instead of runs.
+				streams: Schema.Boolean,
 				until: Schema.OptionFromNullOr(Span.fields.start)
 			}),
 			Result: RunColumns,
@@ -108,7 +102,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					json_group_array(run.start) AS start, json_group_array(run.duration) AS duration,
 					json_group_array(run.broken IS NOT NULL) AS failed, json_group_array(run.rooted) AS rooted
 				FROM (
-					SELECT traces.* FROM traces WHERE ${operationTrace} AND traces.start >= ${query.from}
+					SELECT traces.* FROM traces WHERE ${query.streams ? streamTrace : operationTrace} AND traces.start >= ${query.from}
 					${Option.match(Option.fromNullOr(query.until), {
 						onNone: () => sql``,
 						onSome: until => sql`AND traces.start < ${until}`
@@ -179,23 +173,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 			`
 		})
-		const listRetainedServices = SqlSchema.findAll({
-			Request: Trace.fields.start,
-			Result: RetainedService,
-			execute: settledBefore => sql`
-				WITH pending AS (
-					SELECT resource, count(*) AS runs, sum(broken IS NOT NULL) AS failures
-					FROM traces INDEXED BY traces_by_start WHERE ${operationTrace} AND NOT rooted AND start >= ${settledBefore}
-					GROUP BY resource
-				)
-				SELECT root.service, sum(kept.runs - coalesce(pending.runs, 0)) AS count,
-					sum(kept.failures - coalesce(pending.failures, 0)) AS failures
-				FROM ${sql(RetainedOperations.table)} AS kept JOIN resources AS root ON root.id = kept.resource
-				LEFT JOIN pending USING (resource)
-				WHERE kept.runs > coalesce(pending.runs, 0)
-				GROUP BY root.service
-			`
-		})
 		// What each operation usually took before the range, by its id.
 		const readUsual = Effect.fnUntraced(function* (
 			picked: readonly OperationKey[],
@@ -213,7 +190,10 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			)
 		})
 		// A range as every release lived it, or these senders alone.
-		const readRange = Effect.fnUntraced(function* (range: TimeFrame, senders: Option.Option<readonly number[]>) {
+		const readRange = Effect.fnUntraced(function* (
+			range: TimeFrame,
+			asked: {readonly senders: Option.Option<readonly number[]>; readonly streams: boolean}
+		) {
 			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 			const now = yield* DateTime.now
 			const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
@@ -229,9 +209,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 					Effect.andThen(
 						Effect.yieldNow,
 						listSlotRuns({
+							...asked,
 							apps,
 							from: DateTime.makeUnsafe(at * slot),
-							senders,
 							// A run a fast clock dated ahead belongs to the last slot.
 							until: at < last ? Option.some(DateTime.makeUnsafe(Number.increment(at) * slot)) : Option.none()
 						})
@@ -256,40 +236,39 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			} satisfies RangeFrame
 		})
 		// A range read a moment ago answers whoever asks next: a second for an hour, twenty for the longer ones. One that could not be read is read again.
-		const ranges = yield* Cache.makeWith((range: TimeFrame) => readRange(range, Option.none()), {
-			capacity: 6,
-			timeToLive: (exit, range) =>
-				Exit.isSuccess(exit)
-					? pipe(TIME_FRAME_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
-					: 0
-		})
+		const ranges = yield* Cache.makeWith(
+			(range: TimeFrame) => readRange(range, {senders: Option.none(), streams: false}),
+			{
+				capacity: 6,
+				timeToLive: (exit, range) =>
+					Exit.isSuccess(exit)
+						? pipe(TIME_FRAME_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
+						: 0
+			}
+		)
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
-			asked: {readonly release: Option.Option<Release>; readonly since: TimeFrame},
+			asked: {readonly release: Option.Option<Release>; readonly since: TimeFrame; readonly streams: boolean},
 			pick: (groups: readonly CountedOperation[]) => {
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>
 			}
 		) {
-			const frame = yield* Option.match(asked.release, {
-				onNone: () => Cache.get(ranges, asked.since),
-				onSome: Effect.fnUntraced(function* (release) {
-					const senders = yield* listReleaseSenders(release === 'current' ? 1 : 2)
-					return yield* readRange(asked.since, Option.some(Array.map(senders, Struct.get('id'))))
-				})
+			const senders = yield* Option.match(asked.release, {
+				onNone: () => Effect.succeedNone,
+				onSome: release =>
+					Effect.map(listReleaseSenders(release === 'current' ? 1 : 2), found =>
+						Option.some(Array.map(found, Struct.get('id')))
+					)
 			})
+			const frame = yield* Option.isNone(senders) && !asked.streams
+				? Cache.get(ranges, asked.since)
+				: readRange(asked.since, {senders, streams: asked.streams})
 			const page = pick(Array.map(frame.counted, Struct.get('operation')))
 			const picked = HashSet.fromIterable(page.items)
 			const shown = Array.filter(frame.counted, counted => HashSet.has(picked, counted.operation))
 			const runs = Array.flatMap(shown, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
-			return {
-				apps: foundOperations(
-					shown,
-					yield* listFailures(Array.map(runs, Struct.get('id'))),
-					yield* listRetainedServices(DateTime.makeUnsafe(frame.settled.settledBefore))
-				),
-				last: page.last
-			}
+			return {apps: foundOperations(shown, yield* listFailures(Array.map(runs, Struct.get('id')))), last: page.last}
 		})
 		const diagnostics = diagnosticReads(sql)
 		return {

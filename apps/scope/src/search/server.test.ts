@@ -39,6 +39,17 @@ function serverExport(service: string, spans: readonly unknown[], release = '1')
 	})
 }
 
+function operationSpan(index: number, name: string, options: {readonly failed: boolean}) {
+	return {
+		endTimeUnixNano: `${index * 10_000_000}`,
+		name,
+		spanId: '1111111111111111',
+		startTimeUnixNano: '0',
+		status: {code: options.failed ? 2 : 1},
+		traceId: String.padStart(index.toString(16), 32, '0')
+	}
+}
+
 it.layer(layer)(test =>
 	test.effect(
 		'measures a root once a corrected child stops making it a stream',
@@ -48,7 +59,7 @@ it.layer(layer)(test =>
 			const id = TraceId.make('fffffffffffffffffffffffffffffff4')
 			const method = {key: 'rpc.method', value: {stringValue: 'notes.watch'}}
 			const root = {
-				attributes: [method],
+				attributes: [method, {key: 'outcome', value: {stringValue: 'AuthError'}}],
 				endTimeUnixNano: '20000000',
 				name: 'notes.watch',
 				spanId: '1111111111111111',
@@ -67,23 +78,21 @@ it.layer(layer)(test =>
 				Schema.decodeEffect(MeasureLatencyParams)({name: 'notes.watch'}),
 				search.measureLatency
 			)
+			const listStreams = Schema.decodeEffect(ListOperationsParams)({streams: true}).pipe(
+				Effect.flatMap(search.listOperations),
+				Effect.map(answer => Array.flatMap(answer.apps, Struct.get('operations'))),
+				Effect.map(Array.map(Struct.get('name')))
+			)
 			assert.strictEqual((yield* measure).count, 0)
+			assert.deepStrictEqual(yield* listStreams, ['notes.watch'])
 			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [child]), 'identified')
-			assert.strictEqual((yield* measure).count, 1)
+			const measured = yield* measure
+			assert.strictEqual(measured.count, 1)
+			assert.deepStrictEqual(measured.outcomes, {AuthError: 1})
+			assert.deepStrictEqual(yield* listStreams, [])
 		})
 	)
 )
-
-function operationSpan(index: number, name: string, options: {readonly failed: boolean}) {
-	return {
-		endTimeUnixNano: `${index * 10_000_000}`,
-		name,
-		spanId: '1111111111111111',
-		startTimeUnixNano: '0',
-		status: {code: options.failed ? 2 : 1},
-		traceId: String.padStart(index.toString(16), 32, '0')
-	}
-}
 
 it.layer(layer)(test =>
 	test.effect(
@@ -145,7 +154,7 @@ it.layer(layer)(test =>
 			)
 			assert.deepStrictEqual(
 				yield* list({operation: 'task'}),
-				OperationsAnswer.make({apps: [{...trips, operations: [tripsTask]}, gatewayTask], nextCursor: Option.none()})
+				OperationsAnswer.make({apps: [gatewayTask, {...trips, operations: [tripsTask]}], nextCursor: Option.none()})
 			)
 			assert.deepStrictEqual(
 				yield* list({limit: 1, operation: 'task'}),

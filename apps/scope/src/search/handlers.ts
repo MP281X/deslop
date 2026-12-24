@@ -91,7 +91,7 @@ export const searchTools = Toolkit.make(
 	resultView(searchLogs, LOGS),
 	Tool.make('measure_latency', {
 		description:
-			'Measure count, failedSpans and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
+			'Measure count, failedSpans, outcomes and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
 		failure: TelemetryError,
 		parameters: MeasureLatencyParams,
 		success: LatencyAnswer

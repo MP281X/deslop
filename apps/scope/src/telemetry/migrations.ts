@@ -216,11 +216,14 @@ export const migrations = {
 		`
 		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
 	}),
-	// Counters go: traces hold the same facts. So do the senders nothing else names.
+	// Counters go: traces hold the same facts. So do the senders nothing else names, and each sender's kept runs, which nothing reads. Subscriptions are found by time.
 	'0019_drop_counters': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`DROP TABLE metric_points`
 		yield* sql`DROP TABLE metrics`
+		for (const change of ['insert', 'delete', 'update']) yield* sql`DROP TRIGGER ${sql(`retained_${change}`)}`
+		yield* sql`DROP TABLE retained_operations`
+		yield* sql`CREATE INDEX traces_by_stream ON traces (start) WHERE waits`
 		yield* sql`DELETE FROM resources
 			WHERE NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
