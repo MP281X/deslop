@@ -3,6 +3,7 @@ import {createZstdDecompress} from 'node:zlib'
 import {NodeStream} from '@effect/platform-node'
 
 import {
+	Array,
 	ByteSize,
 	Duration,
 	Cache,
@@ -39,7 +40,7 @@ export function excerpt(text: string, limit = 2000) {
 	return `${String.slice(text, 0, limit / 2)}\n… ${text.length - limit} characters left out …\n${String.slice(text, -limit / 2)}`
 }
 
-// The first word a command is given that is no flag, when it names what to do, as `show` in `systemctl --user show`: never a path, an address or a number. The words after it are only counted, as they can carry a token.
+// The first word a command is given that is no flag, when it names what to do, as `show` in `systemctl --user show`: never a path, an address or a number. The words after it are only counted, as they can carry a token. A flag before it takes its value with `=`, or the value would read as the word.
 export function verbOf(args: readonly string[]) {
 	return pipe(
 		args,

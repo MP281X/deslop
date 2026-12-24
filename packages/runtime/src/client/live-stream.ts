@@ -110,6 +110,8 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	}
 	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.
 	const misses = MutableRef.make(0)
+	// Whether the server was last found out of reach, with no answer since.
+	const outage = MutableRef.make(false)
 	// The first call made since the last miss, and whether an answer came since.
 	const first = MutableRef.make(Option.none<ReadCall>())
 	const answered = MutableRef.make(false)
@@ -117,7 +119,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 		Effect.sync(() => {
 			MutableRef.set(first, Option.none())
 			MutableRef.set(answered, false)
-			const missed = MutableRef.incrementAndGet(misses)
+			MutableRef.set(outage, Array.every(cause.reasons, isDroppedReason))
 			const refusals = denials(cause)
 			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
@@ -125,7 +127,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 				get.setSelf(AsyncResult.failure(failure))
 				return
 			}
-			if (missed < 2) return
+			if (MutableRef.incrementAndGet(misses) < 2) return
 			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
@@ -155,7 +157,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 					NoteCall,
 					Option.some(call => {
 						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second. Any other failure, as a refusal or an answer it can't read, is recorded, and the server records its own side.
-						for (const span of MutableRef.get(misses) > 0 ? Option.toArray(call.span) : []) {
+						for (const span of MutableRef.get(outage) ? Option.toArray(call.span) : []) {
 							const sampling: {sampled: boolean} = span
 							const end = span.end.bind(span)
 							span.end = (at, exit) => {
@@ -180,6 +182,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 					Effect.sync(() => {
 						MutableRef.set(denied, Option.none())
 						MutableRef.set(misses, 0)
+						MutableRef.set(outage, false)
 					})
 				)
 			)
