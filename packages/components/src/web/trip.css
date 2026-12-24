@@ -108,14 +108,16 @@ a.ui-ride:active {
 /* What moved keeps its line, and a long name is cut to one. */
 .ui-ride-figure > span[data-noted] {
 	max-width: 100%;
-	/* Thirteen letters, as in `arrives 11:40`, always fit. */
-	font-size: min(0.875rem, 12.5cqi);
 
 	> span {
 		display: block;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+	}
+	/* Thirteen letters, as in `arrives 11:40`, always fit. */
+	> span + span {
+		font-size: min(0.875rem, 12.5cqi);
 	}
 }
 .ui-ride :is(strong, span):is([data-tone='warning'] > *) {

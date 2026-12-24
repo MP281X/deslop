@@ -144,7 +144,7 @@
 
 	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
 	&:has(> [style]) {
-		padding-top: 16px;
+		padding-top: 1rem;
 	}
 	> [style] {
 		position: absolute;
@@ -197,7 +197,7 @@
 	.ui-row[data-shown] {
 		background: none;
 
-		> .ui-row-end:not([data-tone]) {
+		&:not([data-dimmed]) > .ui-row-end:not([data-tone]) {
 			color: var(--muted);
 		}
 		> .ui-graph {
