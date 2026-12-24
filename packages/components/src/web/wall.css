@@ -97,6 +97,13 @@ button.ui-wall-tile:active {
 	color: var(--wall-odd);
 }
 
+/* A slow tile is a wide one, so its words stand beside the number. */
+.ui-wall-tile[data-health='odd'] > .ui-wall-figure {
+	display: flex;
+	align-items: baseline;
+	gap: 8px;
+}
+
 /* Beside a larger trouble, a tile says its number alone. */
 .ui-wall-tile:not([data-lead]) > .ui-wall-figure > strong {
 	font-size: min(calc(100cqi / var(--figures)), 24px);
@@ -113,7 +120,7 @@ button.ui-wall-tile:active {
 	align-items: center;
 	justify-content: space-between;
 	width: 82cqi;
-	height: min(24cqb, 32cqi);
+	height: min(20cqb, 32cqi);
 }
 .ui-wall-day > i {
 	width: var(--dot);
