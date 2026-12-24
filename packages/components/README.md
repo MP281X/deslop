@@ -14,7 +14,7 @@ Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@
 - **Wall.** `shared/wall` describes a screen of tiles once (`Tile`: its health, one figure, two or three words, its last 24 hours, facts, further `measures`, a link, one action, which can take a paste, and a removal asked about once; `within` stands it inside another tile, which opens into a grid) and lays it out (`planOf`); `web/wall` draws it as a page, `WallView` alone as a card in T3, and `native/wall` through one Swift view. An app gives the tiles from its server (`WallRpcs`, `@deslop/runtime/shared/wall`) and calls `mountWall` (`signIn: 'manual'` where the app draws its own sign-in) and `registerWall`; it draws, words and catches nothing itself.
 - **One part's state.** `paneRead` (`@deslop/runtime/client/pane`) reads what a part of a page stands at from the reads it needs, and `paneNotice` why it may be out of date. `Shell`, `partView` (`native/states`) and the wall draw both with their reason and Retry, so no app words a failure or a wait.
 - **Answer first.** `web/answer` leads an item or an MCP view with the one thing to know, then a line per part (`AnswerRows`); an MCP view draws nothing around them.
-- **Charts.** `Plot` draws lines on one scale, such as an app's before its machine's, and `Waterfall` a request's steps. Both are drawn once and hold still, as a card in T3 needs.
+- **Charts.** `Plot` draws a line on its scale and `Waterfall` a request's steps. Both are drawn once and hold still, as a card in T3 needs.
 - **Links between apps.** `appHref` (`web/links`) is another app's address, on its subdomain or its port.
 
 Preview the primitives in light and dark with `vp run --filter @deslop/components gallery`, or in a consuming app.

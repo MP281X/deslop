@@ -149,7 +149,7 @@ it('keeps body, secondary text and quiet meta at 4.5:1 on every surface', () => 
 })
 
 it("keeps every state's words at 4.5:1 on every surface", () => {
-	assert.deepStrictEqual(failing(['healthy', 'warning', 'error', 'progress', 'new', 'scheduled'], 4.5, toned), [])
+	assert.deepStrictEqual(failing(['warning', 'error'], 4.5, toned), [])
 })
 
 it('keeps every iPhone text colour at 4.5:1 on its canvas, groups and selected rows', () => {

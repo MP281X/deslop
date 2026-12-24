@@ -59,5 +59,3 @@ export const iphonePalettes = {
 		warning: '#a62a00'
 	}
 } as const satisfies Record<Scheme, Record<string, string>>
-
-// The web's references to the variables `tokens.css` sets, named for their roles, such as `var(--muted)`.

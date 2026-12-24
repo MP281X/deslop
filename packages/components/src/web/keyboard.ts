@@ -124,9 +124,14 @@ function rowsOf(pane: HTMLElement) {
 	return Array.filter(elements(pane, ROW), row => row.checkVisibility())
 }
 
-// The first row drawn, where the keyboard starts on the list.
+// Where the keyboard starts on the list: the open row, else the first.
 function homeRow(pane: HTMLElement) {
-	return Array.head(rowsOf(pane))
+	const rows = rowsOf(pane)
+	return pipe(
+		rows,
+		Array.findFirst(row => row.matches('[aria-current="true"]')),
+		Option.orElse(() => Array.head(rows))
+	)
 }
 
 function focusRow(row: HTMLElement) {
@@ -207,22 +212,22 @@ function settleBack(left: URL, frames: number) {
 	})
 }
 
-// j and k walk the list's rows; from outside them they start at the first.
+// j and k walk the list's rows, also from what stands on one; from outside them they start at the open row.
 function stepRow(step: number) {
 	return pipe(
 		first(document, LIST),
-		Option.map(rowsOf),
-		Option.flatMap(rows =>
-			pipe(
+		Option.flatMap(list => {
+			const rows = rowsOf(list)
+			return pipe(
 				rows,
-				Array.findFirstIndex(row => row === document.activeElement),
+				Array.findFirstIndex(row => row.contains(document.activeElement)),
 				Option.match({
-					onNone: () => Array.head(rows),
+					onNone: () => homeRow(list),
 					onSome: index =>
 						Array.get(rows, Number.clamp(index + step, {maximum: Number.decrement(rows.length), minimum: 0}))
 				})
 			)
-		),
+		}),
 		Option.map(focusRow)
 	)
 }
@@ -713,7 +718,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		ArrowUp: event => stepChosen(event, -1),
 		Enter: event => {
 			event.preventDefault()
-			run(MutableRef.get(active))
+			// With no match the query stays, to be mended.
+			if (Array.isReadonlyArrayNonEmpty(MutableRef.get(shown))) run(MutableRef.get(active))
 		},
 		// A field with text clears first, as a search field does by itself; an empty one closes the bar.
 		Escape: (event, input) => {
@@ -917,7 +923,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 // One installation per page, however many views it mounts.
 const installed = MutableRef.make(false)
 
-// The command bar and the keys every app shares: rows walk with ↑↓ or j and k and open with Enter, Escape and ← go back, and ? lists them.
+// The command bar and the keys every app shares: rows walk with ↑↓ or j and k and open with Enter, Escape goes back, and ? lists them.
 export function layerKeyboard(root: HTMLElement) {
 	const arrived = location.hash === ARRIVE
 	if (arrived) history.replaceState(history.state, '', `${location.pathname}${location.search}`)

@@ -140,7 +140,7 @@ html:active-view-transition-type(design-detail-in):has(.ui-reader) {
 }
 
 .ui-page-status[data-tone='progress'] > .ui-icon {
-	color: var(--progress);
+	color: var(--ink);
 }
 
 /* A slot's pages: alone across both tracks, or a spread on the tracks its `--spread-columns` gives. */

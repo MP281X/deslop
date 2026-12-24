@@ -100,7 +100,7 @@ export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (
 		(options.pending || Predicate.isUndefined(options.dismiss) ? dialog : options.dismiss(dialog, 'cancel'))
-			// Its answer returns focus to what opened it, or to the row in its place when the answer took the opener away.
+			// Its answer returns focus to what opened it, or to the page's first control when the answer took the opener away.
 			.onMount(RestoreSheetFocus({}))
 			.class('ui-dialog')
 			.attr('aria-label', options.label)

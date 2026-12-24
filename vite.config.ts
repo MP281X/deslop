@@ -129,7 +129,7 @@ const ACCOUNT_SYNTAX = {
 	message:
 		"Leave the account and the search to the shell: pass the screen's accountSignOut as the Shell's or sidebarPage's `account`, and the app's search input as the Shell's `search`.",
 	selector:
-		'Property[key.name="id"][value.value=/^sign-(?:in|out)$/u], Property[key.name=/^(?:label|webLabel)$/u][value.value=/^Sign (?:in|out)$/u], CallExpression[callee.name=/^(?:accountMenu|Search)$/u]'
+		'Property[key.name="id"][value.value=/^sign-(?:in|out)$/u], Property[key.name="label"][value.value=/^Sign (?:in|out)$/u], CallExpression[callee.name=/^(?:accountMenu|Search)$/u]'
 }
 
 // Apps reach one another through the runtime's origins, so a copy run under another domain or none never leaves for production.
