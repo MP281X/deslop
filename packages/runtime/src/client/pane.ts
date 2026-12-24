@@ -13,11 +13,11 @@ const CAUSE_LENGTH = 80
 
 export type Read = AsyncResult.AsyncResult<unknown, unknown>
 
-// Why a read failed: Reconnecting… only while a dropped connection opens again by itself, else the first line of the failure's own words, else the app's service to check. No app words it.
+// Why a read failed: the app cannot be reached, else the first line of the failure's own words, else the app's service to check. No app words it.
 function readCause(cause: Cause.Cause<unknown>, app: string) {
 	if (isOutdated(cause)) return updateToRead(app)
 	const error = Cause.squash(cause)
-	if (isDropped(error)) return 'Reconnecting…'
+	if (isDropped(error)) return `${app} can’t be reached.`
 	return pipe(
 		Option.liftPredicate(error, Predicate.hasProperty('message')),
 		Option.map(Struct.get('message')),

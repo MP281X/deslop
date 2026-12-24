@@ -25,8 +25,8 @@ function failed(cause: string) {
 	return PaneRead.Failed({cause, noun: 'apps'})
 }
 
-it('says why a read failed: Reconnecting… only for a dropped connection, else its own first line, else the service to check', () => {
-	assert.deepStrictEqual(readOf(dropped), failed('Reconnecting…'))
+it('says why a read failed: the app cannot be reached, else its own first line, else the service to check', () => {
+	assert.deepStrictEqual(readOf(dropped), failed('Scope can’t be reached.'))
 	assert.deepStrictEqual(readOf(StoreError.make({message: '  Disk is full\n    at write'})), failed('Disk is full'))
 	assert.deepStrictEqual(readOf(StoreError.make({message: ''})), failed('Check the Scope service.'))
 	const long = paneNotice(

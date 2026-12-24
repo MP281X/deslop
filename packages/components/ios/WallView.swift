@@ -88,6 +88,8 @@ struct WallView: ExpoSwiftUI.View {
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
   @State private var unfolded = false
+  // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
+  @State private var tapped = ""
 
   init(props: WallProps) {
     self.props = props
@@ -103,7 +105,7 @@ struct WallView: ExpoSwiftUI.View {
     return [first] + tiles.filter { $0.id != beside }
   }
 
-  // A tile that keeps its size and place keeps its view; any other goes and comes back, so none ever slides over another.
+  // The leading and the tapped tile keep their view, and so does one that keeps its size and place; any other goes and comes back, so none ever slides over another.
   private var moving: AnyTransition {
     if still { return .opacity }
     let coming = AnyTransition.opacity.combined(with: .scale(scale: 0.9)).animation(.spring(duration: 0.4, bounce: 0.1).delay(0.22))
@@ -120,9 +122,10 @@ struct WallView: ExpoSwiftUI.View {
     return WallLayout(plan: plan) {
       ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
         let leads = at == 0 && plan.lead != WallPlan.none.lead
+        let stays = leads || tile.id == tapped
         tileView(tile, leads: leads)
-          .id(leads ? tile.id : "\(tile.id) \(place) \(at)")
-          .zIndex(leads ? 1 : 0)
+          .id(stays ? tile.id : "\(tile.id) \(place) \(at)")
+          .zIndex(tile.id == tapped ? 2 : leads ? 1 : 0)
           .transition(moving)
       }
     }
@@ -158,7 +161,6 @@ struct WallView: ExpoSwiftUI.View {
   var body: some View {
     page.sheet(item: sheet) { tile in
       OpenedTile(tile: tile, props: props, close: nil)
-        .padding(20)
         // Half a screen never reaches the clock's side strip.
         .ignoresSafeArea(.container, edges: .horizontal)
         .presentationDetents([.medium])
@@ -175,17 +177,27 @@ struct WallView: ExpoSwiftUI.View {
     .onChange(of: props.opened) { read() }
   }
 
-  @ViewBuilder
+  // One ground under both, so it grows and changes colour while what stands on it goes and comes.
   private func tileView(_ tile: WallTile, leads: Bool) -> some View {
-    if tile.id == beside {
-      OpenedTile(tile: tile, props: props, close: close)
-        .padding(24)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 32, style: .continuous))
-    } else {
-      Button { props.onChoose(["selection": [tile.id]]) } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
-        .buttonStyle(TilePress())
-        .accessibilityLabel(tile.spoken)
+    let open = tile.id == beside
+    let swap = AnyTransition.asymmetric(
+      insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.12)))
+    return ZStack {
+      if open {
+        OpenedTile(tile: tile, props: props, close: close).transition(swap)
+      } else {
+        Button {
+          tapped = tile.id
+          props.onChoose(["selection": [tile.id]])
+        } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
+          .buttonStyle(TilePress())
+          .accessibilityLabel(tile.spoken)
+          .transition(swap)
+      }
     }
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(tile.health == .broken && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
+    .clipShape(.rect(cornerRadius: open ? 32 : leads ? 26 : 20, style: .continuous))
   }
 
   // Everything the wall is comes in one step, so its tiles and their places move together.
@@ -272,10 +284,8 @@ private struct TileFace: View {
       }
       .foregroundStyle(red ? .white : .primary)
       .frame(width: size.width, height: size.height)
-      .background(red ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
     }
-    .clipShape(.rect(cornerRadius: leads ? 26 : 20, style: .continuous))
-    .contentShape(.rect(cornerRadius: leads ? 26 : 20, style: .continuous))
+    .contentShape(.rect)
   }
 }
 
@@ -361,6 +371,15 @@ private struct OpenedTile: View {
   let close: (() -> Void)?
 
   var body: some View {
+    // The largest text scrolls.
+    ViewThatFits(in: .vertical) {
+      page
+      ScrollView { page }.scrollIndicators(.hidden)
+    }
+    .accessibilityAction(.escape) { close?() }
+  }
+
+  private var page: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         TileIcon(tile: tile, side: 44)
@@ -396,6 +415,6 @@ private struct OpenedTile: View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .accessibilityAction(.escape) { close?() }
+    .padding(close == nil ? 20 : 24)
   }
 }

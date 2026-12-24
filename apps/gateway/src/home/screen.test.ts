@@ -175,11 +175,11 @@ it('draws once every read has answered, and says why one could not refresh', () 
 	}
 	// The reads wait for the account, so its outage is what the page tells of.
 	const away = modelOf({account: AsyncResult.failure(Cause.fail(unavailable)), keys: AsyncResult.initial()})
-	assert.deepStrictEqual(homeOf(away).read, PaneRead.Failed({cause: 'Reconnecting…', noun: 'Gateway'}))
+	assert.deepStrictEqual(homeOf(away).read, PaneRead.Failed({cause: 'Gateway can’t be reached.', noun: 'Gateway'}))
 	const failed = modelOf({usage: AsyncResult.failure(Cause.fail(unavailable))})
-	assert.deepStrictEqual(homeOf(failed), {read: READY, stale: Option.some('Reconnecting…')})
+	assert.deepStrictEqual(homeOf(failed), {read: READY, stale: Option.some('Gateway can’t be reached.')})
 	const stale = AsyncResult.failure(Cause.fail(unavailable), {previousSuccess: Option.some(AsyncResult.success([mac]))})
-	assert.deepStrictEqual(homeOf(modelOf({sessions: stale})).stale, Option.some('Reconnecting…'))
+	assert.deepStrictEqual(homeOf(modelOf({sessions: stale})).stale, Option.some('Gateway can’t be reached.'))
 })
 
 it('puts a failed revoke’s row back and stops offering it, whatever was revoked since', () => {
