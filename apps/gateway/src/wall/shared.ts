@@ -12,8 +12,9 @@ const HOUR = 3_600_000
 // How far back the wall and the tool read: calls older than thirty days are swept.
 export const MONTH_HOURS = 720
 
-// Dollars to the cent, `~` before an estimated or incomplete sum.
+// Dollars to the cent, `~` before an estimated or incomplete sum. Calls whose price is not known, such as those of a model without a rate, are Unknown, never nothing.
 export function spendText(use: AiUse) {
+	if (use.costUncertain && use.costUsd === 0) return 'Unknown'
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
 	return `${use.costUncertain ? '~' : ''}${figureText(usdFigure(Number.round(use.costUsd, 10)))}`
 }

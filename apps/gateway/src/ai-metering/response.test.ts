@@ -111,6 +111,21 @@ it('estimates OpenAI Chat Completions and Responses with cached input counted on
 	}
 })
 
+// What an OpenAI answer of this model costs.
+function costOf(model: string) {
+	return pipe(
+		usageEntry(`{"model":"${model}","usage":{"prompt_tokens":100000,"completion_tokens":1000}}`, EMPTY, 'openai'),
+		Result.getOrThrow,
+		Struct.get('costUsd')
+	)
+}
+
+it('prices a dated OpenAI model as its family, and none it has no rate for', () => {
+	assert.deepStrictEqual(costOf('gpt-4o'), Option.some(0.26))
+	assert.deepStrictEqual(costOf('gpt-4o-2024-08-06'), Option.some(0.26))
+	assert.deepStrictEqual(costOf('gpt-4o-audio-2024-08-06'), Option.none())
+})
+
 it('keeps OpenAI streaming spend incomplete until usage arrives and retains the final estimate', () => {
 	const start = Result.getOrThrow(
 		usageEntry('{"response":{"model":"gpt-6.1-terra","usage":null},"type":"response.created"}', EMPTY, 'openai')

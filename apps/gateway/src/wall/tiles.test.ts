@@ -91,6 +91,18 @@ it('an app shows its amounts by model, ~ where any is estimated', () => {
 	])
 })
 
+// Every amount on each tile.
+function shown(calls: readonly AiHour[]) {
+	return Array.map(appTiles(calls), tile => [tile.figure, ...Array.map(tile.facts, Struct.get('value'))])
+}
+
+it('an app says its spend is unknown where no price is, never that it spent nothing', () => {
+	const unpriced = used(1, 0, {costUncertain: true, model: Option.some(AiModelId.make('gpt-9'))})
+	assert.deepStrictEqual(shown([unpriced]), [['Unknown', 'Unknown', 'Unknown']])
+	assert.deepStrictEqual(shown([unpriced, used(1, 1)]), [['~$1.00', '~$1.00', '$1.00', 'Unknown']])
+	assert.deepStrictEqual(shown([used(1, 0)]), [['$0.00', '$0.00', '$0.00']])
+})
+
 it('a refused key is broken since its first refusal, and one never saved still takes a paste', () => {
 	const tiles = keyTiles(
 		[

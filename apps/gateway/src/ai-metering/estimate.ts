@@ -7,16 +7,32 @@ import type {ProviderUsage} from './contract.ts'
 
 import type {AiProvider} from '#ai-proxy/contract.ts'
 
-// OpenAI's standard USD per million tokens (developers.openai.com/api/docs/pricing), checked 2026-11-15.
+// OpenAI's standard USD per million tokens (developers.openai.com/api/docs/pricing), checked 2026-12-24. The pro models read no cheaper from the cache.
 const OPENAI_RATES: Record<string, {cached: number; input: number; longContext: boolean; output: number}> = {
 	'gpt-4.1': {cached: 0.5, input: 2, longContext: false, output: 8},
 	'gpt-4.1-mini': {cached: 0.1, input: 0.4, longContext: false, output: 1.6},
 	'gpt-4o': {cached: 1.25, input: 2.5, longContext: false, output: 10},
 	'gpt-4o-mini': {cached: 0.075, input: 0.15, longContext: false, output: 0.6},
-	'gpt-5-mini': {cached: 0.025, input: 0.25, longContext: false, output: 2},
-	'gpt-5-nano': {cached: 0.005, input: 0.05, longContext: false, output: 0.4},
+	'gpt-5.1': {cached: 0.125, input: 1.25, longContext: false, output: 10},
+	'gpt-5.2': {cached: 0.175, input: 1.75, longContext: false, output: 14},
+	'gpt-5.2-pro': {cached: 21, input: 21, longContext: false, output: 168},
+	'gpt-5.4': {cached: 0.25, input: 2.5, longContext: true, output: 15},
+	'gpt-5.4-mini': {cached: 0.075, input: 0.75, longContext: false, output: 4.5},
+	'gpt-5.4-nano': {cached: 0.02, input: 0.2, longContext: false, output: 1.25},
+	'gpt-5.4-pro': {cached: 30, input: 30, longContext: true, output: 180},
+	'gpt-5.5': {cached: 0.5, input: 5, longContext: true, output: 30},
+	'gpt-5.5-pro': {cached: 30, input: 30, longContext: true, output: 180},
+	'gpt-5.6-luna': {cached: 0.02, input: 0.2, longContext: true, output: 1.2},
+	'gpt-5.6-sol': {cached: 0.5, input: 5, longContext: true, output: 30},
+	'gpt-5.6-terra': {cached: 0.2, input: 2, longContext: true, output: 12},
+	'gpt-6-astra': {cached: 1, input: 10, longContext: true, output: 50},
+	'gpt-6-luna': {cached: 0.01, input: 0.1, longContext: true, output: 0.5},
+	'gpt-6-sol': {cached: 0.2, input: 2, longContext: true, output: 10},
 	'gpt-6.1-sol': {cached: 0.1, input: 2, longContext: true, output: 10},
-	'gpt-6.1-terra': {cached: 0.05, input: 1, longContext: true, output: 5}
+	'gpt-6.1-terra': {cached: 0.05, input: 1, longContext: true, output: 5},
+	'gpt-6.2-astra': {cached: 0.4, input: 8, longContext: true, output: 40},
+	'gpt-6.2-sol': {cached: 0.1, input: 2, longContext: true, output: 10},
+	'gpt-6.3-astra': {cached: 0.4, input: 8, longContext: true, output: 40}
 }
 
 // Anthropic's usage is final at its `message_stop` or on a whole `message`; the others once an output count or a cost has arrived.
@@ -51,7 +67,10 @@ export function openAiEntry(
 ) {
 	const usage = Option.flatten(decoded.usage)
 	const responseUsage = Option.flatMap(decoded.response, response => Option.flatten(response.usage))
-	const rates = Option.flatMap(current.model, model => Record.get(OPENAI_RATES, model))
+	// An answer names its model by its dated snapshot, which costs what the model does.
+	const rates = Option.flatMap(current.model, model =>
+		Record.get(OPENAI_RATES, String.replace(model, SNAPSHOT_DATE, ''))
+	)
 	if (!(
 		Option.exists(
 			usage,
@@ -64,7 +83,7 @@ export function openAiEntry(
 	}
 	const estimatedCost = Option.map(rates, rate => {
 		const long = rate.longContext && current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 272_000
-		// GPT-6.1 prompts above 272K input tokens double input and cache rates and multiply output by 1.5.
+		// Where long prompts cost more, those above 272K input tokens double input and cache rates and multiply output by 1.5.
 		return (
 			((current.inputTokens * rate.input +
 				current.cacheReadTokens * rate.cached +
