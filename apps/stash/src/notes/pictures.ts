@@ -161,6 +161,11 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			message: 'An unused picture folder stays until the next start'
 		})
 	}
+	const owner = SqlSchema.findOneOption({
+		Request: Folder,
+		Result: Schema.Struct({noteId: NoteId}),
+		execute: folder => sql`SELECT noteId FROM note_pictures WHERE folder = ${folder} LIMIT 1`
+	})
 	// The small copy a tile draws, made once beside its picture and gone with it.
 	const small = Effect.fnUntraced(function* (
 		file: string,
@@ -194,18 +199,23 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 				Effect.catch(error => Effect.andThen(Effect.logWarning('A picture could not be drawn small', error), shown))
 			)
 		}),
+		// The pictures of a read not saved yet. Their folder goes with the scope unless a note's committed row names it by then.
 		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
-			const directory = yield* fs.makeTempDirectory({directory: directories.pictures, prefix: '.read-'})
-			const folder = path.basename(directory)
-			yield* pipe(
+			const folder = yield* Effect.acquireRelease(
+				Effect.map(fs.makeTempDirectory({directory: directories.pictures, prefix: '.read-'}), path.basename),
+				made =>
+					owner(made).pipe(
+						Effect.flatMap(Option.match({onNone: () => discard(made), onSome: () => Effect.void})),
+						Effect.ignore({log: 'Warn', message: 'A picture folder that may be unused stays until the next start'})
+					)
+			)
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The folder is committed as a unit, and goes with its scope on any failed write.
+			yield* Effect.forEach(
 				input,
-				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The staged directory is committed as a unit and discarded on any failed write.
-				Effect.forEach(
-					(image, position) => fs.writeFile(path.join(directory, `${position}`), image.bytes, {mode: 0o600}),
-					{concurrency: 4, discard: true}
-				),
-				Effect.onError(() => discard(folder))
+				(image, position) =>
+					fs.writeFile(path.join(directories.pictures, folder, `${position}`), image.bytes, {mode: 0o600}),
+				{concurrency: 4, discard: true}
 			)
 			return Option.some<Staged>({
 				fingerprint: yield* digest.digestHex(Digest.sha256, Array.headNonEmpty(input).bytes),

@@ -37,7 +37,7 @@ import {
 } from './contract.ts'
 import type {Capture, CaptureLocation, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
-import type {Staged} from './pictures.ts'
+import type {Folder, Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
 import {retirement} from './retirement.ts'
 import type {Runs} from './runs.ts'
@@ -94,8 +94,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		return indexNotes(sql, sql`id = ${id}`)
 	}
 
-	// A note written without its search row, as one seeded straight into the table, is found again from the start.
-	yield* indexNotes(sql, sql`rowid NOT IN (SELECT rowid FROM note_search)`)
+	// A note written without its search row, as one seeded straight into the table, is found again from the start. The index keeps its ids in this small table too; the index itself holds every text.
+	yield* indexNotes(sql, sql`rowid NOT IN (SELECT id FROM note_search_docsize)`)
 
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
@@ -275,7 +275,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		return changed
 	})
 
-	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures go.
+	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures, whose folder this answers, go.
 	const writeRead = Effect.fnUntraced(function* (
 		id: NoteId,
 		input: {
@@ -289,7 +289,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		const note = Option.getOrUndefined(yield* findNote(id))
 		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
 		if (Predicate.isUndefined(note) || note.status === 'failed' || !(yield* current(id, input.version))) {
-			return Option.map(input.pictures, Struct.get('folder'))
+			return Option.none<Folder>()
 		}
 		const readAt = yield* asNotesError(nextReadAt)
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))

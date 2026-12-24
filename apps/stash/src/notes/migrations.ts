@@ -177,5 +177,21 @@ export const migrations = {
 		yield* sql`DROP VIEW saved_notes`
 		yield* sql`DROP INDEX notes_by_deletion`
 		yield* sql`ALTER TABLE notes DROP COLUMN deleteAt`
+	}),
+	// SQLite reads a row from its start, so what lists never ask for stands last. A column added later goes before these the same way.
+	'0030_long_texts_last': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TRIGGER notes_update`
+		yield* sql`ALTER TABLE notes ADD COLUMN lastText TEXT NOT NULL DEFAULT ''`
+		yield* sql`ALTER TABLE notes ADD COLUMN lastLessons TEXT`
+		yield* sql`ALTER TABLE notes ADD COLUMN lastDocument TEXT`
+		yield* sql`UPDATE notes SET lastText = text, lastLessons = lessons, lastDocument = document`
+		yield* sql`ALTER TABLE notes DROP COLUMN text`
+		yield* sql`ALTER TABLE notes DROP COLUMN lessons`
+		yield* sql`ALTER TABLE notes DROP COLUMN document`
+		yield* sql`ALTER TABLE notes RENAME COLUMN lastText TO text`
+		yield* sql`ALTER TABLE notes RENAME COLUMN lastLessons TO lessons`
+		yield* sql`ALTER TABLE notes RENAME COLUMN lastDocument TO document`
+		yield* sql`CREATE TRIGGER notes_update AFTER UPDATE ON notes BEGIN ${changeOf(sql, 'new.id')} END`
 	})
 }

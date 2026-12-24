@@ -13,6 +13,7 @@ import {
 	Redacted,
 	Schema,
 	Stream,
+	flow,
 	pipe
 } from 'effect'
 
@@ -40,7 +41,10 @@ export function timeLimit(duration: Duration.Input, message: string, reason: Not
 	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
 }
 
-function readText(bytes: number) {
+const pictureTooLarge = NotesError.make({message: 'The picture is too large.', reason: Option.none()})
+const sourceTooLarge = NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')})
+
+export function bytesWithin(limit: number, tooLarge: NotesError = pictureTooLarge) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
 		response.stream.pipe(
 			Stream.mapError(cause =>
@@ -50,32 +54,21 @@ function readText(bytes: number) {
 					reason: Option.none()
 				})
 			),
-			Stream.limitBytes(ByteSize.bytes(bytes), () =>
-				Stream.fail(NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')}))
-			),
-			Stream.decodeText,
-			Stream.mkString
+			// Stop buffering as soon as it is more than Stash keeps.
+			Stream.limitBytes(ByteSize.bytes(limit), () => Stream.fail(tooLarge)),
+			Stream.mkUint8Array,
+			Effect.tap(bytes => Effect.annotateCurrentSpan('bytes', bytes.byteLength))
 		)
 }
 
-export function imageBytes(response: HttpClientResponse.HttpClientResponse, remaining: number) {
-	return response.stream.pipe(
-		Stream.mapError(cause =>
-			NotesError.make({
-				cause: Option.some(Redacted.make(cause)),
-				message: 'The picture could not be read.',
-				reason: Option.none()
-			})
-		),
-		// Stop buffering as soon as the document budget is exhausted.
-		Stream.limitBytes(ByteSize.bytes(remaining), () =>
-			Stream.fail(NotesError.make({message: 'The picture is too large.', reason: Option.none()}))
-		),
-		Stream.mkUint8Array
+function textWithin(limit: number) {
+	return flow(
+		bytesWithin(limit, sourceTooLarge),
+		Effect.map(bytes => new TextDecoder().decode(bytes))
 	)
 }
-export const page = readText(6 * 1024 * 1024)
-export const api = readText(4 * 1024 * 1024)
+export const page = textWithin(6 * 1024 * 1024)
+export const api = textWithin(4 * 1024 * 1024)
 
 // Pinning the checked address stops a rebinding host from reaching the tailnet; the proxy resolves outside it.
 const readSource = Effect.fnUntraced(function* <A, E>(
@@ -150,7 +143,12 @@ export function attempt<A, E>(
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>
 ) {
 	return Effect.withSpan(
-		withOutcome(Effect.tap(readSource(target, read), found => Effect.annotateCurrentSpan('status', found.status))),
+		readSource(target, read).pipe(
+			Effect.tap(found => Effect.annotateCurrentSpan('status', found.status)),
+			// The message is Stash's own words; what the site or the network said can hold the address.
+			Effect.tapError(error => Effect.annotateCurrentSpan('failure', error.message)),
+			withOutcome
+		),
 		'Sources.fetch',
 		{attributes: sourceSpanAttributes(target.url)}
 	)
