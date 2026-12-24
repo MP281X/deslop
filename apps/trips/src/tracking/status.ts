@@ -89,11 +89,12 @@ export function designatorOf(flight: Flight) {
 	return `${String.toUpperCase(String.trim(flight.airlineCode))}${flight.number}`
 }
 
-// A report cannot wake tracking; a new route, time or booking can.
+// A report cannot wake tracking; a new operator, route, time or booking can.
 export type TrackingIdentity = ReturnType<typeof trackingIdentity>
 export function trackingIdentity(flight: Flight) {
 	return Tuple.make(
 		flight.id,
+		flight.airline,
 		designatorOf(flight),
 		flight.departs,
 		flight.from.code,

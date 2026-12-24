@@ -8,6 +8,7 @@ import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
+import {Lookups} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {migrations} from './migrations.ts'
 import {designatorOf, flightTracking, isDue, pickFlight, trackingIdentity} from './status.ts'
@@ -70,11 +71,11 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		// Counts a lookup before it is sent, so the allowance holds across restarts; no row once the month's are spent.
 		const spend = SqlSchema.findOneOption({
 			Request: Schema.String,
-			Result: Schema.Struct({calls: Schema.Int}),
+			Result: Lookups,
 			execute: month => sql`
-				INSERT INTO lookups (month, calls) VALUES (${month}, 1)
+				INSERT INTO ${sql(Lookups.table)} (month, calls) VALUES (${month}, 1)
 				ON CONFLICT (month) DO UPDATE SET calls = calls + 1 WHERE calls < ${MONTHLY_LOOKUPS}
-				RETURNING calls
+				RETURNING *
 			`
 		})
 		const providers = {
