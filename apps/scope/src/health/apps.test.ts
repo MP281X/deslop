@@ -7,7 +7,7 @@ import {AppName} from '@deslop/runtime/shared/activity'
 import {appsOf} from './apps.ts'
 
 import {OperationKey, ServiceName, TraceId} from '#telemetry/contract.ts'
-import {RouteIncident} from '#telemetry/notifications.ts'
+import {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
 import type {SlotUse} from '#telemetry/runs.ts'
 
@@ -26,7 +26,7 @@ function use(name: string, at: number, runs: number, times: number) {
 }
 
 // Stash after these runs, those in the day's last two slots being its last hour.
-function stash(uses: readonly SlotUse[], routes: readonly RouteIncident[] = []) {
+function stash(uses: readonly SlotUse[], told: Partial<Parameters<typeof appsOf>[1]> = {}) {
 	const frame = {
 		counted: [],
 		first: 0,
@@ -37,20 +37,33 @@ function stash(uses: readonly SlotUse[], routes: readonly RouteIncident[] = []) 
 		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
 	} satisfies RangeFrame
 	return pipe(
-		appsOf(frame, routes, NOW),
+		appsOf(frame, {incidents: [], routes: [], ...told}, NOW),
 		Array.findFirst(found => found.app === 'stash'),
 		Option.getOrThrow
 	)
 }
 
-const incident = RouteIncident.make({
+// One time `notes.capture` kept failing, from one slot to another.
+function incident(from: number, until: number, more: Partial<Incident> = {}) {
+	return Incident.make({
+		chainEnd: DateTime.makeUnsafe(until * SLOT),
+		chainStart: DateTime.makeUnsafe(from * SLOT),
+		name: 'notes.capture',
+		newest: true,
+		open: false,
+		runtime: 'server',
+		service: ServiceName.make('@deslop/stash-server'),
+		...more
+	})
+}
+
+const route = RouteIncident.make({
 	chainId: Option.none(),
 	chainStart: Option.some(DateTime.makeUnsafe(57.5 * SLOT)),
 	error: Option.some('SQLITE_FULL: database or disk is full'),
 	failingSpan: Option.some('INSERT notes'),
 	hourFailures: 7,
 	hourRuns: 9,
-	incident: true,
 	name: 'notes.capture',
 	open: true,
 	runtime: 'server',
@@ -77,7 +90,7 @@ it('calls an app odd only when most of enough runs this last hour took far over 
 })
 
 it('calls an app broken while a route keeps failing, with its cause and the hours since it began', () => {
-	const broken = stash([use('read', 58, 30, 1)], [incident])
+	const broken = stash([use('read', 58, 30, 1)], {incidents: [incident(57.5, 58, {open: true})], routes: [route]})
 	assert.deepStrictEqual(Struct.pick(broken.tile, ['cause', 'figure', 'health', 'words']), {
 		cause: Option.some('Disk is full'),
 		figure: '7',
@@ -85,12 +98,18 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 		words: 'runs failed'
 	})
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
-	const recovered = RouteIncident.make({...Struct.pick(incident, Struct.keys(RouteIncident.fields)), open: false})
-	assert.strictEqual(stash([use('read', 58, 30, 1)], [recovered]).tile.health, 'fine')
-	// Once over, its hour stays red, also where its failures fell on two slots; those of two routes are not one failure.
-	function failed(name: string, at: number) {
-		return {...use(name, at, 9, 1), failures: 2}
+})
+
+it('keeps the hours of a failure red once it is over, by its alert’s rule and not by how many failed', () => {
+	function redHours(uses: readonly SlotUse[], incidents: readonly Incident[]) {
+		const tile = stash([use('read', 58, 30, 1), ...uses], {incidents}).tile
+		return [tile.health, Array.flatMap(tile.hours, (hour, at) => (hour.health === 'broken' ? [at] : []))]
 	}
-	assert.strictEqual(stash([failed('read', 10), failed('read', 11)]).tile.hours[4]?.health, 'broken')
-	assert.strictEqual(stash([failed('read', 10), failed('sync', 11)]).tile.hours[4]?.health, 'fine')
+	// Across the turn of an hour, with one failure on either side, then a later one within its own.
+	assert.deepStrictEqual(redHours([], [incident(12.4, 12.6, {newest: false}), incident(20.2, 20.4)]), [
+		'fine',
+		[4, 5, 8]
+	])
+	// Many failures in a moment are no incident, so no alert told of them.
+	assert.deepStrictEqual(redHours([{...use('read', 10, 9, 1), failures: 9}], []), ['fine', []])
 })

@@ -6,7 +6,7 @@ import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {appsOf} from './apps.ts'
 
-import {routeIncidents} from '#telemetry/notifications.ts'
+import {readIncidents} from '#telemetry/notifications.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // How every app stands, worked out once for the web, the iPhone and the tool.
@@ -15,8 +15,8 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
 		const apps = Effect.gen(function* () {
-			const routes = yield* Effect.provideService(routeIncidents, SqlClient.SqlClient, sql)
-			return appsOf(yield* telemetry.day, routes, yield* DateTime.now)
+			const found = yield* Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
+			return appsOf(yield* telemetry.day, found, yield* DateTime.now)
 		})
 		return {
 			newest: asTelemetryError(apps),

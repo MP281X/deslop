@@ -11,7 +11,7 @@ import type {Range} from '@deslop/components/range'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
-import {routeIncidents, scopeNotices} from './notifications.ts'
+import {readIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
 import {LogsRequest, TracesRequest} from '#ingestion/contract.ts'
@@ -239,8 +239,8 @@ const slowFailures = Effect.fnUntraced(function* (minute: number, offset: number
 
 // What each route's notices say, by id, level and title.
 const noticesNow = pipe(
-	routeIncidents,
-	Effect.map(scopeNotices),
+	readIncidents,
+	Effect.map(found => scopeNotices(found.routes)),
 	Effect.map(notices => Array.map(notices, notice => [notice.id, notice.level, notice.title, notice.replaces]))
 )
 
@@ -261,7 +261,7 @@ it.layer(layer)(test =>
 				[failing, 'active', 'Stash: Read', false],
 				['slow:@deslop/stash-server:unknown:Read', 'passive', 'Stash is slow', false]
 			])
-			const [route] = yield* routeIncidents
+			const [route] = (yield* readIncidents).routes
 			const [notice] = scopeNotices(Predicate.isUndefined(route) ? [] : [route])
 			// It opens the tile of its app.
 			assert.strictEqual(notice?.body, '9 of 9 runs of Read failed this hour')
@@ -328,6 +328,36 @@ it.layer(layer)(test =>
 				['failing:@deslop/stash-server:unknown:Carried:0', 'active', 'Stash: Carried', false],
 				['failing:@deslop/stash-server:unknown:Ended:0', 'passive', 'Stash recovered', true]
 			])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'lists every incident of the last day, one of a route quiet since included, and leaves out a lone burst',
+		Effect.fnUntraced(function* () {
+			const hour = 60 * 60_000
+			yield* TestClock.setTime(30 * hour)
+			yield* failuresAt(
+				'Often',
+				Array.flatMap([2, 10, 20], at => [at * hour - 60_000, at * hour - 30_000, at * hour + 30_000])
+			)
+			yield* failuresAt('Burst', [20 * hour, 20 * hour + 10_000, 20 * hour + 20_000])
+			const read = yield* readIncidents
+			assert.deepStrictEqual(read.routes, [])
+			assert.deepStrictEqual(
+				Array.map(read.incidents, found => [
+					found.name,
+					DateTime.toEpochMillis(found.chainStart),
+					DateTime.toEpochMillis(found.chainEnd),
+					found.newest,
+					found.open
+				]),
+				[
+					['Often', 20 * hour - 60_000, 20 * hour + 30_000, true, false],
+					['Often', 10 * hour - 60_000, 10 * hour + 30_000, false, false]
+				]
+			)
 		})
 	)
 )
