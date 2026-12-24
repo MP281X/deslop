@@ -98,7 +98,7 @@ it.effect(
 	})
 )
 
-function answering(account: {readonly admin: boolean}) {
+function answering(account: {readonly admin?: boolean}) {
 	return authOver(
 		HttpClient.make(request =>
 			Effect.succeed(
@@ -117,7 +117,9 @@ it.effect(
 	'lets in only whom Gateway names the owner: a member an older Gateway still answers for is nobody',
 	Effect.fnUntraced(function* () {
 		const headers = Headers.fromInput({cookie: `${SESSION_COOKIE}=scratch`})
-		assert.strictEqual((yield* (yield* answering({admin: true})).user(headers)).id, 'github:2')
+		for (const account of [{admin: true}, {}]) {
+			assert.strictEqual((yield* (yield* answering(account)).user(headers)).id, 'github:2')
+		}
 		assert.isTrue(yield* Effect.isFailure((yield* answering({admin: false})).user(headers)))
 	})
 )
