@@ -170,11 +170,20 @@ function slideTo(place: Element) {
 	})
 }
 
+// The slot nearest to rest, and how far from it the strip stands.
+function standing(node: HTMLElement) {
+	const frame = node.getBoundingClientRect()
+	if (frame.width <= 0) return Option.none()
+	const slot = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
+	if (Predicate.isNull(slot)) return Option.none()
+	return Option.some({left: slot.getBoundingClientRect().left - frame.left, slot})
+}
+
 type StripMoves = {
-	// Where the strip last stood.
-	readonly left: MutableRef.MutableRef<number>
 	// The slot the keys last asked for, until a drag, the wheel or the reader itself moves the strip.
 	readonly requested: MutableRef.MutableRef<Option.Option<Element>>
+	// Where the strip last stood.
+	readonly stood: MutableRef.MutableRef<ReturnType<typeof standing>>
 }
 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
@@ -227,7 +236,7 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 		const frame = requestAnimationFrame(() => {
 			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
-				MutableRef.set(moves.left, node.scrollLeft)
+				MutableRef.set(moves.stood, standing(node))
 			}
 		})
 		return () => {
@@ -244,7 +253,7 @@ const Pager = Mount.makeStream(
 	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
 	(node: unknown, initial, changes) => {
 		if (!(node instanceof HTMLElement)) return Stream.empty
-		const moves: StripMoves = {left: MutableRef.make(0), requested: MutableRef.make(Option.none())}
+		const moves: StripMoves = {requested: MutableRef.make(Option.none()), stood: MutableRef.make(Option.none())}
 		return changes.pipe(
 			Stream.mapAccum(Function.constant(-1), (previous, state) => [
 				state.placed,
@@ -258,13 +267,9 @@ const Pager = Mount.makeStream(
 				return Stream.fromEventListener(node, 'scrollend').pipe(
 					Stream.filterMap(
 						Filter.fromPredicateOption(() => {
-							const frame = node.getBoundingClientRect()
-							if (frame.width <= 0) return Option.none()
-							const turned = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
-							if (Predicate.isNull(turned) || Math.abs(turned.getBoundingClientRect().left - frame.left) > 1) {
-								return Option.none()
-							}
-							return pageAt(turned)
+							const stood = Option.getOrUndefined(standing(node))
+							if (Predicate.isUndefined(stood) || Math.abs(stood.left) > 1) return Option.none()
+							return pageAt(stood.slot)
 						})
 					),
 					Stream.filter(page => `${page}` !== state.selection),
@@ -278,15 +283,19 @@ const Pager = Mount.makeStream(
 					node.addEventListener(
 						'scroll',
 						() => {
-							MutableRef.set(moves.left, node.scrollLeft)
+							MutableRef.set(moves.stood, standing(node))
 						},
 						{passive: true}
 					)
-					// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back where it stood before that is drawn, and a slide goes on.
+					// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
 					const grown = new MutationObserver(() => {
-						const left = MutableRef.get(moves.left)
-						if (Math.abs(node.scrollLeft - left) <= 1) return
-						node.scrollTo({behavior: 'instant', left})
+						const stood = Option.getOrUndefined(MutableRef.get(moves.stood))
+						if (Predicate.isUndefined(stood) || !stood.slot.isConnected) return
+						const left = stood.slot.getBoundingClientRect().left - node.getBoundingClientRect().left - stood.left
+						// A slide moves less than this between two frames.
+						if (Math.abs(left) < node.clientWidth / 2) return
+						// Scrolling by a distance would stop at the first page passed.
+						node.scrollTo({behavior: 'instant', left: node.scrollLeft + left})
 						Option.map(MutableRef.get(moves.requested), slideTo)
 					})
 					grown.observe(node, {childList: true})
