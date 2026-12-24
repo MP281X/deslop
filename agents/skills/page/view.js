@@ -120,13 +120,16 @@ function readTracks(first) {
 	first.before(box)
 	for (const track of tracks) {
 		const line = make('div', 'track')
-		for (const part of track.getAttribute('on')?.trim().split(/\s+/u) ?? []) {
-			const [from, to] = part.split('-').map(amount)
+		if (!track.getAttribute('on')?.trim())
+			faults.push('A <track> needs on="0-30 45-100", from left to right in percent')
+		for (const part of track.getAttribute('on')?.match(/\S+/gu) ?? []) {
+			const [from, to = from] = part.split('-').map(amount)
+			if (to <= from) faults.push(`"${part}" must end after it starts`)
 			const piece = make('i')
 			Object.assign(piece.style, {left: `${from}%`, width: `${to - from}%`})
 			line.append(piece)
 		}
-		for (const at of track.getAttribute('bad')?.trim().split(/\s+/u) ?? []) {
+		for (const at of track.getAttribute('bad')?.match(/\S+/gu) ?? []) {
 			const dot = make('b')
 			dot.style.left = `${amount(at)}%`
 			line.append(dot)
@@ -173,11 +176,13 @@ function readScreen(screen) {
 	if (!name) faults.push('A <screen> needs a name: the app and the place in it')
 	screen.replaceWith(make('div', 'screen', make('p', '', name ?? ''), ...screen.childNodes))
 }
-// One path a line, indented by its folder: "+" or "-" in place of its first space says added or removed, and what follows two spaces is a remark.
+// One path a line, indented by its folder: "+" or "-" before it or at the line's start says added or removed, and what follows two spaces is a remark.
 function readTree(tree) {
 	const box = make('div', 'tree')
 	for (const line of tree.textContent.split('\n').filter(text => text.trim())) {
-		const [, sign, indent, path, remark] = /^([+-]?)(\s*)(\S+(?: \S+)*)(?:\s{2,}(.+))?$/u.exec(line.trimEnd())
+		const [, before, sign, after, text] = /^(\s*)([+-]?)(\s*)(.+)$/u.exec(line.replaceAll('\t', '  ').trimEnd())
+		const [path, remark] = text.split(/\s{2,}/u)
+		const indent = before.length + (before ? 0 : sign.length + after.length)
 		const row = make(
 			'div',
 			{'+': 'yes', '-': 'no'}[sign] ?? '',
@@ -185,7 +190,7 @@ function readTree(tree) {
 			make('small', '', remark ?? '')
 		)
 		row.classList.toggle('folder', path.endsWith('/'))
-		row.style.setProperty('--depth', Math.floor((indent.length + sign.length) / 2))
+		row.style.setProperty('--depth', Math.floor(indent / 2))
 		box.append(row)
 	}
 	tree.replaceWith(box)
@@ -197,6 +202,7 @@ function readShot(img) {
 	shot.append(img)
 	const mark = img.getAttribute('mark')?.trim().split(/\s+/u).map(amount)
 	if (!mark) return
+	if (mark.length !== 4) faults.push('mark needs four numbers: left, top, width and height in percent')
 	const ring = make('i', img.hasAttribute('bad') ? 'no' : '')
 	const [left, top, width, height] = mark.map(value => `${value}%`)
 	Object.assign(ring.style, {height, left, top, width})
@@ -212,8 +218,9 @@ function readCard(card, section) {
 	const box = make('div', mine ? 'box mine good' : 'box', ...card.childNodes)
 	box.dataset.card = id
 	// When every part is new the marks say nothing.
-	if (all('.row, .tile, .step', box).every(part => part.matches('.new'))) {
-		for (const part of all('.new', box)) part.classList.remove('new')
+	const parts = all('.row, .tile, .step', box)
+	if (parts.every(part => part.matches('.new'))) {
+		for (const part of parts) part.classList.remove('new')
 	}
 	section.classList.toggle('sides', side)
 	cards.append(make('div', 'card', make('p', mine ? 'mine' : '', ...name), box))

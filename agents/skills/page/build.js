@@ -1,7 +1,7 @@
 // Builds a chat page from plain HTML on stdin and checks it in a browser at every width it is read at.
 //   node build.js <out.html> [--from N] <<'HTML'      prints the height for html_render and the next free number
 //   node build.js <out.html> --ink <<'PASTE'          draws a pasted answer's ink back on that page and prints the pictures
-import {readFileSync, writeFileSync} from 'node:fs'
+import {existsSync, readFileSync, writeFileSync} from 'node:fs'
 import {extname, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
 
@@ -65,11 +65,12 @@ if (option === '--ink') {
 	const body = input
 		// These hold no content, so a missing or self-closing end tag must not swallow what follows.
 		.replaceAll(/<(bar|chart|proceed)\b((?:"[^"]*"|[^>"])*?)\/?>(?:\s*<\/\1>)?/gu, '<$1$2></$1>')
-		.replaceAll(
-			/(<img\b[^>]*\ssrc=")(\/[^"]+)"/gu,
-			(_, before, path) =>
-				`${before}data:image/${TYPES[extname(path).toLowerCase()]};base64,${readFileSync(path, 'base64')}"`
-		)
+		.replaceAll(/(<img\b[^>]*\ssrc=")(\/[^"]+)"/gu, (tag, before, path) => {
+			const type = TYPES[extname(path).toLowerCase()]
+			if (type && existsSync(path)) return `${before}data:image/${type};base64,${readFileSync(path, 'base64')}"`
+			wrong.add(`No picture at ${path}: use an existing ${Object.keys(TYPES).join(', ')}`)
+			return tag
+		})
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${own('page.css')}</style></head><main>${body}</main><footer><button id="copy">Copy</button></footer><script>const FIRST=${first}\n${own('view.js')}</script></html>`
 	writeFileSync(out, html)
 	const looks = []

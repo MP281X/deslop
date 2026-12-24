@@ -15,7 +15,7 @@ PR edits never trigger Verify. After changing base branch, push a commit or reop
 
 ## A new app
 
-1. iPhone apps only: before first upload, group ID registrations, capability changes, app/group creation and access grants for [approval](../agents/preferences.md#permissions). Use T3 browser. Match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In TestFlight tab, add an internal group with access to all builds and existing testers.
+1. iPhone apps only: before first upload, group ID registrations, capability changes, app/group creation and access grants for [approval](../agents/preferences.md#commands). Use T3 browser. Match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In TestFlight tab, add an internal group with access to all builds and existing testers.
 2. First npm publish (packed like Release):
 
 ```bash
@@ -48,7 +48,7 @@ Merging to `main` publishes changed npm packages and skips Apple (daily upload c
 - **npm:** published versions appear via `npm view @deslop/<name> version` (registry may lag several minutes).
 - **Production:** update timer installed the release once `/api/runtime` returns 200 with the new version.
 - **Follow-up:** once authorized, finish Apple Developer IDs/capabilities and App Store Connect TestFlight groups in T3 browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for new/moved MCP servers.
-- **Audit:** list Apple Developer capabilities, profiles, IDs and App Groups unused by any entitlement under `apps/`. Check installed and active TestFlight builds before proposing removal for [approval](../agents/preferences.md#permissions).
+- **Audit:** list Apple Developer capabilities, profiles, IDs and App Groups unused by any entitlement under `apps/`. Check installed and active TestFlight builds before proposing removal for [approval](../agents/preferences.md#commands).
 
 Public TestFlight and App Store releases are separate outward actions.
 

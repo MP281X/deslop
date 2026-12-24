@@ -30,7 +30,7 @@ Start at normal entry, finish the task, leave and return. Test hardest data: hun
 - **Size.** Mid-task resize; iPhone all three Duo poses and mid-gesture fold keeping focus, scroll, selection, pending work.
 - **Regressions.** Compare to approved picture for missing, moved or unasked changes.
 
-**Blind walk:** fresh agent given only goal, approved pictures, platforms and running builds (no diff, PR, click path or claims). Reports completed flows, stumbles, doubts. Fix all and replay.
+**Blind walk:** fresh agent given only goal, approved pictures, platforms and running builds on scratch data (no diff, PR, click path or claims). Reports completed flows, stumbles, doubts. Fix all and replay.
 
 ## Before and After
 

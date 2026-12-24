@@ -28,7 +28,7 @@ Replies longer than one line are one page: sketched in minutes to show direction
 Each `<h2>` opens a numbered block. Follow with one `<p>` stating what this is and where the user sees it, standalone. Then show the thing itself, never a list of coloured words:
 
 - **Screen:** real screenshot `<img src="/abs/path.png" mark="5 80 70 12">` (`mark`: left top width height %). Only if nonexistent, sketch: `<screen name="App, place">` with `<tile label="Arrives">11:40</tile>` and `<row>London <small>Gate 9</small></row>`; `<div class="two">` pairs two.
-- **Files:** `<tree>`, one path per line, 2-space indent per folder, `+`/`-` replacing first space, remark after two spaces.
+- **Files:** `<tree>`, one path per line, 2-space indent per folder, `+`/`-` before the path, remark after two spaces.
 - **Flow:** `<step icon="train">Railway</step>`, arrow-joined. Build lists icons.
 - **Numbers:** `<bar name="Open" old="1.9 s" new="0.6 s">` or `value` alone (same row shares scale). `<chart old="10 14 9" new="6 7 5">` draws lines.
 - **Timeline:** `<track name="Rule" on="0-30 45-100" bad="31 44">`, percent left-to-right, red dot at each `bad`.
@@ -40,6 +40,7 @@ Wrappers:
 - `<choice name="Whole trip" pick>`: side-by-side variants, auto-lettered, pick first. Use `<h2 ask>` when only the user knows (nothing picked).
 - `<h2 approve>Alert 4 people</h2>`: one `approve` item with button; one `<row>` each for exact target, audience, timing, reversibility.
 - `<proceed>`: adds "Copy and proceed" when all points are settled.
+- `<note bad>Not tested on iPhone</note>`: what is left or wrong, under a picture.
 - `new` marks changes, `bad` marks faults (tile/row/step). Green=you, yellow=user, red=wrong.
 
 ## Rules
