@@ -75,22 +75,29 @@ final class ReadingPosition {
     if returning { return start(animated: false) }
     top = read ?? list.flatMap(place(of:))
     waitingTries = 0
-    folded = CACurrentMediaTime()
+    let now = CACurrentMediaTime()
+    folded = now
     // The list's next layout goes back to the place; another text size measures the rows anew but brings none.
     DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-      if self?.top != nil { self?.restore() }
+      if let self, folded == now, top != nil { restore() }
     }
   }
 
-  // Where the list stands now, however it was scrolled there; just after a fold, where the reader left it.
+  // Where the list stands now, however it was scrolled there; just after a fold, where the reader left it. On its way somewhere, such as to the top, it holds none.
   func held() -> Place? {
-    if returning { return nil }
-    return CACurrentMediaTime() - folded < 1 ? read : list.flatMap(place(of:))
+    guard let list, !returning, !list.isScrollAnimating else { return nil }
+    if CACurrentMediaTime() - folded < 1 { return read }
+    let now = place(of: list)
+    // While its line is still on top the same tile is held, or tiles arriving one by one would each push it a place further.
+    guard let now, let row = read?.row, rows?.index(of: row) == now.index else { return now }
+    return (now.index, now.fraction, row)
   }
 
   // Rows came or went, or a line of words above them: the row that was held stays where it was. A fold's own place comes first.
   func keep(_ place: Place?) {
-    guard let place, top == nil, list != nil else { return }
+    guard var place, top == nil, list != nil else { return }
+    // A row that went leaves its place to the one now there.
+    if let row = place.row, rows?.index(of: row) == nil { place.row = rows?.row(at: place.index) }
     top = place
     waitingTries = 0
     restore()
