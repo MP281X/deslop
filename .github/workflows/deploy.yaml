@@ -20,6 +20,17 @@ on:
         type: boolean
         default: false
 
+# A newer push replaces the older run: a pull request's ref is its merge ref, and each release ships everything since the last one.
+# Uploads get their own group, so a merge never cancels the day's, and wait for the one under way instead of cancelling it. So do skipped events, so they never cancel a pull request or a release.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{
+      github.event.pull_request.merged && github.base_ref == 'main' && 'refs/heads/main' ||
+      github.event.action == 'closed' && github.run_id ||
+      (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.servers) && format('upload-{0}', github.ref) ||
+      github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.servers == true) }}
+
 # bash -eo pipefail: a failed command inside a pipeline or an assignment fails its step.
 defaults:
   run:
@@ -33,158 +44,221 @@ env:
   RELEASE_NUMBER: ${{ github.run_number }}
 
 jobs:
-  verify:
-    name: Verify
+  # Pins the content this run is about and names the parts it has to pass. Every later job uses exactly that commit, merged with exactly that main.
+  plan:
+    name: Plan
     if: github.event.action != 'closed' || (github.event.pull_request.merged && github.base_ref == 'main')
     runs-on: ubuntu-26.04
-    timeout-minutes: 40
-    # A newer push replaces the older verification: a pull request's ref is its merge ref, and each release ships everything since the last one.
-    # Only this job cancels: an upload already under way finishes, and the next run skips what it shipped.
-    concurrency:
-      # Give skipped events their own group so they can never cancel a PR or release, and uploads theirs so a merge never cancels the day's.
-      group: >-
-        ${{ github.workflow }}-${{
-          github.event.pull_request.merged && github.base_ref == 'main' && 'refs/heads/main' ||
-          github.event.action == 'closed' && github.run_id ||
-          (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && !inputs.servers) && format('upload-{0}', github.ref) ||
-          github.ref }}
-      cancel-in-progress: true
+    timeout-minutes: 5
     permissions:
-      actions: write
+      actions: read
       contents: read
-      id-token: write
       pull-requests: read
     outputs:
-      builds: ${{ steps.native.outputs.builds || '[]' }}
-      shares: ${{ steps.native.outputs.shares || '[]' }}
-      minutes: ${{ steps.native.outputs.minutes || '35' }}
-      commit: ${{ steps.native.outputs.commit }}
+      commit: ${{ steps.plan.outputs.commit }}
+      main: ${{ steps.plan.outputs.main }}
+      parts: ${{ steps.plan.outputs.parts }}
+      tree: ${{ steps.plan.outputs.tree }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.pull_request.merged && 'main' || '' }}
           fetch-depth: ${{ github.event_name == 'pull_request' && '0' || '1' }}
           filter: blob:none
-      - name: Check stack ancestry and integrate current main
-        id: stack
-        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+          sparse-checkout: .github
+      - name: Name the parts to pass
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.number }}
+          # Empty unless a pull request is open.
+          PR: ${{ github.event.action != 'closed' && github.event.number || '' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
-            --jq '.[] | select(.open) | [.pull_requests[] | select(.state == "open")] | last.head.sha // empty')
-          if [[ -n "$tip" && "$tip" != "$HEAD_SHA" ]]; then
-            git merge-base --is-ancestor "$HEAD_SHA" "$tip" || {
-              echo "::error::Restack the branches above this change so Verify tests the updated tip."
-              exit 1
-            }
-            echo "lower=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # A stack's merge ref includes its immediate base, which may lag main.
-          git -c user.name=Verify -c user.email=verify@localhost merge --no-commit --no-ff origin/main
-          # Compare the integrated index, including both sides of moves. Stack tips always get the full suite.
-          git diff --cached --name-only --no-renames -z origin/main > "$RUNNER_TEMP/changes"
-          declare -A apps=()
-          full=false
-          generate=false
-          while IFS= read -r -d '' path; do
-            case "$path" in
-              tools/create/*/template/*.md) generate=true; continue ;;
-              agents/*|*.md) continue ;;
-              tools/*|packages/*|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|vite.config.ts|tsconfig.json) generate=true ;;
-            esac
-            if [[ "$path" =~ ^(apps/[a-z][a-z0-9-]*)/src/ && -f "${BASH_REMATCH[1]}/package.json" ]]; then
-              apps[${BASH_REMATCH[1]}/]=1
+          tree=$(git rev-parse 'HEAD^{tree}')
+          main=
+          if [[ -z "$PR" ]]; then
+            # Verify leaves this artifact once content passed every part. A fork can name an artifact as it likes, but GitHub records whose branch the run was on.
+            passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-$tree" \
+              --jq '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)] | length')
+            parts='["Check","Test"]'
+            if ((passed > 0)); then parts='[]'; fi
+          else
+            tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
+              --jq '.[] | select(.open) | [.pull_requests[] | select(.state == "open")] | last.head.sha // empty')
+            if [[ -n "$tip" && "$tip" != "$HEAD_SHA" ]]; then
+              git merge-base --is-ancestor "$HEAD_SHA" "$tip" || {
+                echo "::error::Restack the branches above this change so Verify tests the updated tip."
+                exit 1
+              }
+              parts='["Layer"]'
             else
-              full=true
+              # A stack's merge ref includes its immediate base, which may lag main.
+              main=$(git rev-parse origin/main)
+              tree=$(git merge-tree --write-tree --no-messages HEAD "$main") || {
+                echo "::error::This branch conflicts with main."
+                exit 1
+              }
+              git diff --name-only --no-renames -z "$main" "$tree" > "$RUNNER_TEMP/changes"
+              # Markdown and agent files, except what the generators copy. Stack tips always get every part.
+              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/|^(?!tools/create/[^/]+/template/).*\.md$' "$RUNNER_TEMP/changes"; then
+                parts='["Docs"]'
+              elif grep -zqE '^(tools|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
+                parts='["Check","Test","Generate"]'
+              else
+                parts='["Check","Test"]'
+              fi
             fi
-          done < "$RUNNER_TEMP/changes"
-          echo "generate=$generate" >> "$GITHUB_OUTPUT"
-          if [[ -z "$tip" && "$full" == false ]]; then
-            echo "scoped=true" >> "$GITHUB_OUTPUT"
-            echo "apps=${!apps[*]}" >> "$GITHUB_OUTPUT"
           fi
+          {
+            echo "commit=$(git rev-parse HEAD)"
+            echo "main=$main"
+            echo "parts=$parts"
+            echo "tree=$tree"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  parts:
+    name: ${{ matrix.part }}
+    needs: plan
+    if: needs.plan.outputs.parts != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.plan.outputs.parts) }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: ${{ needs.plan.outputs.main && '0' || '1' }}
+          filter: blob:none
+      - name: Integrate main
+        if: needs.plan.outputs.main != ''
+        env:
+          MAIN: ${{ needs.plan.outputs.main }}
+          TREE: ${{ needs.plan.outputs.tree }}
+        run: |
+          git -c user.name=Verify -c user.email=verify@localhost merge --no-commit --no-ff "$MAIN"
+          [[ $(git write-tree) == "$TREE" ]] || { echo "::error::The merge differs from the planned content."; exit 1; }
       - uses: voidzero-dev/setup-vp@v1.23.1
         with:
           node-version: '26'
           run-install: true
-      - name: Check lower layer
-        if: steps.stack.outputs.lower == 'true'
-        run: vp check
-      - name: Check repository, build and test
-        if: steps.stack.outputs.lower != 'true'
+      - name: ${{ matrix.part }}
         env:
-          SCOPED: ${{ steps.stack.outputs.scoped }}
-          APPS: ${{ steps.stack.outputs.apps }}
+          PART: ${{ matrix.part }}
         run: |
-          vp run check
-          if [[ "$SCOPED" != true ]]; then
-            vp run build
-            vp test
-          elif [[ -n "$APPS" ]]; then
-            read -ra apps <<< "$APPS"
-            filters=()
-            for app in "${apps[@]}"; do filters+=(--filter "./$app"); done
-            vp run --fail-if-no-match "${filters[@]}" build
-            # The runtime table suite discovers migrations across all apps.
-            vp test "${apps[@]}" packages/runtime/src/server/tables.test.ts
-          else
-            vp test tools/lint/src/agent-text.test.ts
-          fi
-      # Check the generated projects again after name substitution and workspace installation.
-      - name: Generate, build and type-check apps of each mix of parts and a package
-        if: steps.stack.outputs.generate == 'true'
-        run: |
-          vp create app -- --name smoke-app
-          vp create app -- --name smoke-web --part web
-          vp create app -- --name smoke-tools --part mcp
-          vp create app -- --name smoke-site --part web --part mcp
-          vp create package -- --name smoke-package
-          # CI installs frozen by default; the generated manifests join the lockfile.
-          vp install --no-frozen-lockfile
-          vp run --filter '@deslop/smoke-*' build
-          (cd packages/smoke-package && vp pack src/shared/schema.ts)
-          vp check apps/smoke-app apps/smoke-web apps/smoke-tools apps/smoke-site packages/smoke-package
+          case $PART in
+            Check)
+              vp run check
+              vp run build
+              ;;
+            Test) vp test ;;
+            # The generated projects, again after name substitution and workspace installation.
+            Generate)
+              vp create app -- --name smoke-app
+              vp create app -- --name smoke-web --part web
+              vp create app -- --name smoke-tools --part mcp
+              vp create app -- --name smoke-site --part web --part mcp
+              vp create package -- --name smoke-package
+              # CI installs frozen by default; the generated manifests join the lockfile.
+              vp install --no-frozen-lockfile
+              vp run --filter '@deslop/smoke-*' build
+              (cd packages/smoke-package && vp pack src/shared/schema.ts)
+              vp check apps/smoke-app apps/smoke-web apps/smoke-tools apps/smoke-site packages/smoke-package
+              ;;
+            Docs)
+              vp run check
+              vp test tools/lint/src/agent-text.test.ts
+              ;;
+            # A stack's lower layer; its tip gets every part.
+            Layer) vp check ;;
+            *) exit 1 ;;
+          esac
 
+  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it.
+  verify:
+    name: Verify
+    needs: [plan, parts]
+    if: ${{ (github.event_name == 'pull_request' && github.event.action != 'closed' && always() || !cancelled()) && needs.plan.result != 'skipped' }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    permissions: {}
+    env:
+      TREE: ${{ needs.plan.outputs.tree }}
+    steps:
+      - name: Require every part
+        if: needs.parts.result != 'success' && needs.plan.outputs.parts != '[]'
+        run: exit 1
+      # Only content that passed every part, which is when Test ran, spares main a second pass.
+      - name: Remember this content
+        if: contains(needs.plan.outputs.parts, 'Test')
+        run: echo "$TREE" > "$RUNNER_TEMP/tree"
+      - uses: actions/upload-artifact@v7
+        if: contains(needs.plan.outputs.parts, 'Test')
+        with:
+          name: verified-${{ needs.plan.outputs.tree }}
+          path: ${{ runner.temp }}/tree
+          retention-days: 14
+
+  release:
+    name: Release
+    needs: [plan, parts]
+    if: >-
+      ${{ !cancelled() && (needs.parts.result == 'success' || needs.plan.outputs.parts == '[]') &&
+      (github.event_name != 'pull_request' || github.event.action == 'closed') }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+    outputs:
+      builds: ${{ steps.native.outputs.builds || '[]' }}
+      shares: ${{ steps.native.outputs.shares || '[]' }}
+      minutes: ${{ steps.native.outputs.minutes || '35' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.commit }}
+      - uses: voidzero-dev/setup-vp@v1.23.1
+        with:
+          node-version: '26'
+          run-install: true
+      # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
       - name: Find iPhone builds without a TestFlight receipt
         id: native
         if: env.UPLOAD == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          vp run build
           node tools/build/src/release.ts testflight-missing
-          # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
-          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
-      # npm trusts this workflow's path and its id-token; tools/build/src/release-steps.ts decides what to publish.
+      # npm gets the servers alone. It trusts this workflow's path and its id-token; tools/build/src/release-steps.ts decides what to publish.
       - name: Publish changed packages
         if: env.PUBLISH == 'true'
-        run: node tools/build/src/release.ts publish
-
-      # Keep unexpired builds and receipts. Limit deletions to stay within the job token’s budget.
-      - name: Delete old runs
-        if: env.PUBLISH == 'true'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node tools/build/src/release.ts prune-runs
+        run: |
+          vp run --filter @deslop/lint build
+          vp exec --filter './apps/*' deslop-server
+          node tools/build/src/release.ts publish
 
   testflight:
-    needs: verify
-    if: needs.verify.outputs.builds != '[]'
+    needs: [plan, release]
+    # Said in full: GitHub skips a job by itself when anything before it was skipped, as the parts are for content that already passed.
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.builds != '[]' }}
     # Keep the whole handoff under one lock, including the Linux jobs that publish the receipts.
     concurrency:
       group: testflight
       queue: max
     uses: ./.github/workflows/testflight.yaml
     with:
-      builds: ${{ needs.verify.outputs.builds }}
-      shares: ${{ needs.verify.outputs.shares }}
-      commit: ${{ needs.verify.outputs.commit }}
-      minutes: ${{ needs.verify.outputs.minutes }}
+      builds: ${{ needs.release.outputs.builds }}
+      shares: ${{ needs.release.outputs.shares }}
+      commit: ${{ needs.plan.outputs.commit }}
+      minutes: ${{ needs.release.outputs.minutes }}
     secrets:
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

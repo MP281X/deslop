@@ -34,8 +34,7 @@ import {
 	missingPackage,
 	receiptBlocker,
 	registryState,
-	shareBuilds,
-	staleRuns
+	shareBuilds
 } from './release-steps.ts'
 
 const TLOG: Reply = {code: 1, stderr: 'npm error code TLOG_CREATE_ENTRY_ERROR', stdout: ''}
@@ -178,12 +177,6 @@ it.effect(
 		assert.strictEqual(Array.countBy(exhausted.calls, String.startsWith('npm publish')), 3)
 	})
 )
-
-it('deletes only completed runs without a live artifact, oldest first and within budget', () => {
-	assert.deepStrictEqual(staleRuns([30, 10, 20, 10], [20]), [10, 30])
-	assert.strictEqual(staleRuns(Array.range(1, 400), []).length, 300)
-	assert.deepStrictEqual(Array.head(staleRuns(Array.range(1, 400), [1])), Option.some(2))
-})
 
 it('shares a release round-robin across the Macs, so the busiest archives at most one app more than another', () => {
 	const apps = ['deploy', 'gateway', 'opm', 'portfolio', 'scope', 'stash', 'trips']
