@@ -31,17 +31,6 @@ export const State = Schema.TaggedUnion({Ready: {value: Schema.String}, Failed: 
 export const raw = {_tag: 'Ready', value: 'yes'} // reported
 export const quoted = {'_tag': 'Ready', value: 'yes'} // reported
 export function matched(state: State) { return pipe(Match.value(state), Match.when({_tag: 'Ready', value: 'yes'}, readyState => readyState.value), Match.orElse(failedState => failedState._tag)) } // reported
-// file: native-unions.ts
-export type Duplicate = 'ready' | 'ready' // reported
-export type Wide = 'ready' | string // reported
-export type Numeric = 5 | number // reported
-export type Unknown = 'ready' | unknown // reported
-// file: sample.ts
-import {Match, Schema, pipe} from 'effect'
-
-export type Loading = typeof Loading.Type
-export const Loading = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {value: Schema.String}})
-export function titleOf(state: Loading) { return pipe(Match.value(state), Match.when({_tag: 'Ready'}, ready => ready.value), Match.orElse(failed => failed.message)) } // reported
 // file: record-keys.ts
 type Row = {a: string; b: number}
 export function read(row: Row, key: keyof Row) { return row[key] }

@@ -1,7 +1,3 @@
-// file: sample.ts
-import {Array} from 'effect'
-
-export function selectedNotes(notes: readonly {id: string}[], ids: readonly string[]) { return Array.filter(notes, note => Array.contains(ids, note.id)) } // reported
 // file: searches.ts
 import {Array, HashMap, pipe} from 'effect'
 

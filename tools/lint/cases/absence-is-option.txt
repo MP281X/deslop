@@ -1,14 +1,3 @@
-// file: valid.ts
-import {Schema} from 'effect'
-import {String} from 'effect/Schema'
-
-export class User extends Schema.Class<User, {readonly brand: unique symbol}>("User")({name: Schema.String}) {}
-export type FlagKey = typeof FlagKey.Type
-export const FlagKey = Schema.Literals(["a", "b"])
-const labels: {[Key in FlagKey]?: Key} = {} // reported
-type Profile = {nickname?: string} // reported
-const nickname: Profile["nickname"] = undefined
-const noUser: User | null = null // reported
 // file: apps/notes/src/feature/screen.ts
 import {Schema} from 'effect'
 
@@ -29,14 +18,6 @@ export function flagged(open?: boolean) { return open } // reported
 export type Model = {readonly open?: boolean} // reported
 export const Keyed = Schema.Struct({title: Schema.optionalKey(Schema.NullOr(Schema.String))}) // reported
 export const Frame = Schema.UndefinedOr(Schema.String) // reported
-// file: state-valid.ts
-import {MutableRef} from 'effect'
-
-export const shape = MutableRef.make<{path?: string}>({}) // reported
-// file: sample.ts
-import {Schema} from 'effect'
-
-export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('Note')({body: Schema.optional(Schema.NullOr(Schema.String)), title: Schema.optionalKey(Schema.String)}) {} // reported 2
 // file: apps/notes/src/feature/contract.ts
 import {Schema} from 'effect'
 

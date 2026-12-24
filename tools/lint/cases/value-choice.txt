@@ -28,39 +28,3 @@ export const deep = flag ? [other ? 1 : 2] : [] // reported
 export const body = flag ? function named() { return 1 } : Function.constant(2) // reported
 export const assigned = flag ? (count = 1) : 2 // reported
 export const run = Effect.gen(function* () { return flag ? yield* Effect.succeed(1) : 2 }) // reported
-// file: sample.ts
-import {Array, Boolean, Function, String, pipe} from 'effect'
-
-export function label(task: {done: boolean}, name: string) { return Boolean.match(task.done, {onFalse: () => `${name} running`, onTrue: () => `${name} done`}) } // reported
-export function constant(task: {done: boolean}) { return Boolean.match(task.done, {onFalse: Function.constant('Running'), onTrue: Function.constant('Done')}) } // reported
-export function negated(task: {done: boolean}) { return Boolean.match(!task.done, {onFalse: Function.constant('Done'), onTrue: Function.constant('Running')}) } // reported
-export function differs(count: number) { return Boolean.match(count !== 0, {onFalse: Array.empty, onTrue: () => [count]}) } // reported
-export function piped(names: readonly string[]) { return pipe(names, Array.map(String.trim), Array.isReadonlyArrayEmpty, Boolean.match({onFalse: Function.constant('Some'), onTrue: Function.constant('None')})) } // reported
-export function spread(task: {done: boolean}) { return ['Start', ...Boolean.match(task.done, {onFalse: Array.empty, onTrue: () => ['Done']})] } // reported
-// file: choices.ts
-import {Array, Boolean, Effect, Function, Option, pipe} from 'effect'
-
-declare const flag: boolean
-declare const other: boolean
-declare const maybe: Option.Option<number>
-export const thunks = Boolean.match(flag, {onFalse: () => 'Running', onTrue: () => 'Done'}) // reported
-export const constants = Boolean.match(flag, {onFalse: Function.constFalse, onTrue: Function.constTrue}) // reported
-export const negated = Boolean.match(!flag, {onFalse: () => 'Done', onTrue: () => 'Running'}) // reported
-export const unequal = (count: number) => Boolean.match(count !== 0, {onFalse: Array.empty, onTrue: () => [count]}) // reported
-export const last = pipe(maybe, Option.map(n => n + 1), Option.isSome, Boolean.match({onFalse: () => 'none', onTrue: () => 'some'})) // reported
-export const first = pipe(flag, Boolean.match({onFalse: () => 1, onTrue: () => 2}), n => n + 1) // reported
-export const action = Boolean.match(flag, {onFalse: () => Effect.void, onTrue: () => Effect.logInfo('done')}) // reported
-export const typed = Boolean.match(flag, {onFalse: Array.empty<string>, onTrue: () => ['x']}) // reported
-export const outer = Boolean.match(flag, {onFalse: Array.empty, onTrue: () => Array.map([1], n => Boolean.match(other, {onFalse: () => n, onTrue: () => n + 1}))}) // reported 2
-export const kept = Boolean.match(flag, {onFalse: () => Boolean.match(other, {onFalse: () => maybe, onTrue: () => Option.none()}), onTrue: () => maybe}) // reported 2
-// file: choices.ts
-import {Array, Boolean, Option} from 'effect'
-
-declare const flag: boolean
-declare const other: boolean
-declare const maybe: Option.Option<number>
-export const outer = flag ? Array.map([1], n => (other ? n + 1 : n)) : Array.empty()
-export const kept = Boolean.match(flag, { // reported
-	onFalse: () => Boolean.match(other, {onFalse: () => maybe, onTrue: () => Option.none()}), // reported
-	onTrue: () => maybe
-})

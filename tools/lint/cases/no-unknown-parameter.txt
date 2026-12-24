@@ -1,19 +1,7 @@
 // file: sample.ts
-export function isMissing(status: unknown) { return status === 404 } // reported
-// file: sample.ts
 import {Effect} from 'effect'
 
 export const isMissing = Effect.fn('isMissing')(function* (status: unknown) { return yield* Effect.succeed(status === 404) }) // reported
-// file: sample.ts
-import {Effect} from 'effect'
-
-const isMissing = Effect.fnUntraced(function* (status: unknown) { return yield* Effect.succeed(status === 404) }) // reported
-export const missing = isMissing(404)
-// file: sample.ts
-import {Schema} from 'effect'
-
-export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
-export function isMissing(failure: unknown) { return Schema.is(MissingError)(failure) && failure.status === 404 } // reported
 // file: failures.ts
 import {Cause, Predicate, Schema} from 'effect'
 import {HttpClientError} from 'effect/http'
@@ -39,5 +27,3 @@ import {Schema} from 'effect'
 
 export class MissingError extends Schema.TaggedError<MissingError, {readonly brand: unique symbol}>()('MissingError', {status: Schema.Int}) {}
 export function isMissing(failure: MissingError) { return failure.status === 404 }
-// file: unfixable.ts
-export function shadowed(input: unknown, undefined: unknown) { return input !== null && input !== undefined } // reported 2

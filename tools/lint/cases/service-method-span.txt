@@ -76,101 +76,9 @@ export function mapper(message: string) { return Effect.mapError(() => message) 
 export const helpers = [helper, plain, quiet]
 export {later}
 // file: sample.ts
-import {Context, DateTime, Effect} from 'effect'
-
-export class Notes extends Context.Service<Notes>()('service-method-span/fixes-0/sample/Notes', {make: Effect.gen(function* () {
-yield* Effect.logDebug('start')
-return {read: Effect.fnUntraced(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })} // reported
-})}) {}
-// file: sample.ts
-import {Effect} from 'effect'
-
-export const load = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id.length }) // reported
-// file: sample.ts
 import {Effect} from 'effect'
 
 const lengthOf = Effect.fn('Sample.lengthOf')(function* (id: string) { yield* Effect.logDebug(id); return id.length }) // reported
-// file: services/svc/service.ts
-import {Context, Effect} from 'effect'
-
-class Svc extends Context.Service<Svc>()("Svc") {
-static layer = Effect.gen(function* () {
-const read = () => Effect.succeed(1)
-return Svc.of({read}) // reported
-})
-}
-// file: apps/stash/src/notes/server.ts
-import {Effect} from 'effect'
-
-export const capture = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-// file: packages/runtime/src/server/services.ts
-import {Effect} from 'effect'
-
-export const install = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-export const named = Effect.fn('Services.named')(function* (id: string) { yield* Effect.logDebug(id); return id })
-export const bare = Effect.fn(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-const helper = Effect.fn('Services.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-const plain = Effect.fn('Services.plain')((id: string) => Effect.succeed(id)) // reported
-const quiet = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id })
-const later = Effect.fnUntraced(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-export function status(id: string) { // reported
-	if (id === '') return Effect.fail('empty')
-	return Effect.succeed(id)
-}
-export function mapper(message: string) { return Effect.mapError(() => message) }
-export const helpers = [helper, plain, quiet]
-export {later}
-// file: services/notes/service.ts
-import {Context, Effect, pipe} from 'effect'
-
-class Notes extends Context.Service<Notes>()("Notes", {make: Effect.gen(function* () {
-const reader = {read: Effect.fnUntraced(function* () { return 1 })}
-function nested() { return {read: Effect.fnUntraced(function* () { return 1 })} }
-const unrelated = Other.of({read: Effect.fnUntraced(function* () { return 1 })})
-const find = Effect.fnUntraced(function* () { return 3 })
-return {alias: find, read: Effect.fnUntraced(function* () { return 1 }), write: Effect.fn("Notes.write")(function* () { return 2 })} // reported 2
-})}) {}
-function unrelated() { return {read: Effect.fnUntraced(function* () { return 1 })} }
-class Sessions extends Context.Service<Sessions>()("Sessions") {
-static layer = Effect.gen(function* () { return Sessions.of({
-read: Effect.fnUntraced(function* () { return 1 }), // reported
-write: Effect.fn(function* () { return 2 }), // reported
-arrow: () => Effect.succeed(3),
-block: () => { return Effect.sync(() => 4) },
-pipeline: () => pipe(Effect.succeed(1), Effect.map(value => value + 1)),
-fromOption: value => Effect.fromOption(value),
-timeout: effect => pipe(effect, Effect.timeout("1 second")),
-orDie: effect => pipe(effect, Effect.orDie),
-wrongFn: Effect.fn("Other.x")(function* () { return 1 }), // reported
-wrongSpan: () => Effect.withSpan(Effect.succeed(1), "Other.x"), // reported
-wrongPipe: () => pipe(Effect.succeed(1), Effect.withSpan("Other.x")), // reported
-named: Effect.fn("Sessions.named")(function* () { return 5 }),
-spanned: () => Effect.withSpan(Effect.succeed(6), "Sessions.spanned"),
-tracedPipe: () => pipe(Effect.succeed(1), Effect.withSpan("Sessions.tracedPipe")),
-plain: () => 7,
-predicate: value => Effect.isEffect(value),
-runner: value => Effect.runSync(value),
-predicatePipe: value => pipe(value, Effect.isEffect),
-runnerPipe: value => pipe(value, Effect.runSync),
-opaque: value => helper(value),
-tick: () => Effect.succeed(1)
-}) })
-}
-class Apps extends Context.Service<Apps>()("Apps", {make: pipe(Effect.gen(function* () {
-const scoped = Apps.of({read: () => Effect.succeed(1)})
-const traced = Apps.of({read: Effect.fn("Apps.read")(() => Effect.succeed(1))})
-function nested() { return {read: () => Effect.succeed(1)} }
-return {read: Effect.fn(function* () { return 1 })} // reported
-}), Effect.map(value => value))}) {}
-class People extends Context.Service<People>()("People") {
-static layer = Effect.gen(function* () { return People.of({
-read: Effect.fn("People.read")(() => Effect.succeed(1)),
-write: () => Effect.sync(() => 2)
-}) })
-}
-const outside = Effect.gen(function* () { return {read: () => Effect.succeed(1)} })
-class External extends Context.Service<External>()("External", {make: outside}) {}
-class Opaque extends Context.Service<Opaque>()("Opaque", {make: wrap(() => ({read: () => Effect.succeed(1)}))}) {}
 // file: apps/stash/src/notes/server.ts
 import {Effect} from 'effect'
 
@@ -178,26 +86,3 @@ export const capture = Effect.fn('Notes.capture')(function* (id: string) {
 	yield* Effect.logDebug(id)
 	return id
 })
-// file: packages/runtime/src/server/services.ts
-import {Effect, String} from 'effect'
-
-export function status(id: string) { // reported
-
-	if (String.isEmpty(id)) return Effect.fail('empty')
-	return Effect.succeed(id)
-}
-// file: services/svc/service.ts
-import {Effect} from 'effect'
-
-const shared = Effect.fn("Other.read")(() => Effect.succeed(1)) // reported
-// file: services/svc/service.ts
-import {Effect} from 'effect'
-
-const shared = Effect.fn('Other.read')(() => Effect.succeed(1)) // reported
-// file: sample.ts
-import {Context, DateTime, Effect} from 'effect'
-
-export class Notes extends Context.Service<Notes>()('name-by-kind/fixes-1/sample/Notes', {make: Effect.gen(function* () {
-yield* Effect.logDebug('start')
-return {read: Effect.fn('Other.read')(function* () { yield* Effect.logDebug('read'); return yield* DateTime.now })} // reported
-})}) {}

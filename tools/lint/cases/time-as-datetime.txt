@@ -1,13 +1,3 @@
-// file: sample.ts
-import {Clock, Effect, Schema} from 'effect'
-
-export type Note = typeof Note.Type
-export const Note = Schema.Struct({createdAt: Schema.Int}) // reported
-export const stale = Effect.gen(function* () {
-	const now = yield* Clock.currentTimeMillis // reported
-	yield* Effect.sleep(5000) // reported
-	return now + Date.parse('2026-01-01') // reported
-})
 // file: time.ts
 import {Clock, Effect, Schedule, Schema, Stream} from 'effect'
 

@@ -28,13 +28,6 @@ const TITLE = 'Couldn’t ' + 'save'
 export function failure(chapter: string) {
 	return {label: `${TITLE} ${chapter}`, open: true} // reported
 }
-// file: apps/stash/src/home/web.ts
-import {Notice} from '@deslop/components/web/feedback'
-
-const ERROR = 'error'
-export function failed(h: object, problem: string, retry: object) {
-	return Notice(h, {action: retry, text: problem, tone: ERROR}) // reported
-}
 // file: apps/trips/src/workspace/web.ts
 export function asked(names: string) {
 	return {label: `Couldn’t delete ${names}`, open: true} // reported

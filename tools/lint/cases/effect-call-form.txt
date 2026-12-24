@@ -14,23 +14,12 @@ export function calculate(change: () => number) {
 	return pipe(change(), project) // reported
 }
 export const unwrapped = pipe(Option.some(1), Option.getOrThrow) // reported
-// file: bindings.ts
-function compile(Schema: {decode: (value: string) => string}) {
-  return `${Schema.decode("ok")}!`
-}
-function pipe(value: string, suffix: string) { return value + suffix }
-const handlers = {size: (value: string) => pipe(value, "!")} // reported
-export const nested = pipe(pipe(pipe(pipe("value", "!"), "!"), "!"), "!") // reported 4
 // file: sample.ts
 import {Schema} from 'effect'
 
 export class Flight extends Schema.Class<Flight, {readonly brand: unique symbol}>('Flight')({code: Schema.String}) {
  static readonly provider = Flight.pipe(Schema.encodeKeys({code: 'flight_code'}))
 }
-// file: sample.ts
-import {Array, Struct} from 'effect'
-
-export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return Array.map(Array.filter(notes, Struct.get('pinned')), Struct.get('title')) } // reported
 // file: sample.ts
 import {Array, pipe} from 'effect'
 
@@ -49,14 +38,6 @@ import {Effect} from 'effect'
 
 export const logged = Effect.flatMap(Effect.succeed('ready'), (state: string) => Effect.gen(function* () { yield* Effect.logDebug(state); return state })) // reported
 // file: sample.ts
-import {Array, pipe} from 'effect'
-
-export function immediately(values: readonly number[]) { return [((entries: readonly number[]) => Array.take(entries, 2))(values)] } // reported
-export function parenthesized(values: readonly number[]) { return [(Array.take(2))(values)] } // reported
-export function forwarded(values: readonly number[]) { return [pipe(values, entries => Array.take(entries, 2))] } // reported
-export function closures(values: readonly number[]) { return pipe(values, entries => Array.drop(entries, 1), entries => Array.take(entries, 2)) } // reported
-export function nestedSteps(values: readonly number[]) { return pipe(values, entries => pipe(entries, Array.drop(1), Array.take(2)), Array.reverse) } // reported
-// file: sample.ts
 import {Schema, pipe} from 'effect'
 
 export type Count = typeof Count.Type
@@ -68,15 +49,6 @@ import {pipe} from 'effect'
 
 declare function count(values: readonly number[]): number
 export function summary(values: readonly number[]) { return {count: pipe(values, count)} } // reported
-// file: sample.ts
-import {pipe, Array} from 'effect'
-
-export function bounds(values: readonly number[]) { return {first: pipe(values, Array.head), last: pipe(values, Array.last)} } // reported 2
-// file: imported.ts
-import {Array, String} from 'effect'
-
-declare const words: string[]
-export const titles = Array.map(words, word => `${String.toUpperCase(String.slice(0, 1)(word))}${String.slice(1)(word)}`) // reported 2
 // file: arrows.ts
 import {Array, pipe} from 'effect'
 

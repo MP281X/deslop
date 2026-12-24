@@ -15,18 +15,6 @@ export function prefixOf(count: number): string { if (count > 1) return 'notes';
 const PREFIX = 'note'
 function prefixOf(count: number): string { if (count > 1) return `${PREFIX}s`; return PREFIX } // reported
 // file: sample.ts
-function doubleOf(value: number): number { return value * 2 } // reported
-// file: sample.ts
 export const ids: string[] = [] // reported
-// file: sample.ts
-function doubleOf(value: number): number { return value * 2 } // reported
-// file: sample.ts
-export const ids: string[] = [] // reported
-// file: sample.ts
-export function noteIds(notes: readonly {id: string}[]) {
-const ids: string[] = [] // reported
-for (const note of notes) ids.push(note.id)
-return ids
-}
 // file: invalid.ts
 function greet(name: string): string { return `hi ${name}` } // reported

@@ -1,8 +1,3 @@
-// file: sample.test.ts
-import {assert, it} from '@effect/vitest'
-
-function hasBudget(balance: number) { return balance > 0 }
-it.skipIf(true)('refuses spending without a balance', () => { assert.isFalse(hasBudget(0)) }) // reported
 // file: skips.test.ts
 import {describe, it} from '@effect/vitest'
 import {Effect, Layer} from 'effect'

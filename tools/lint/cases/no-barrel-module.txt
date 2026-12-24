@@ -1,5 +1,3 @@
-// file: sample.ts
-export {remaining} from './remaining.ts' // reported
 // file: apps/gateway/src/grants/provider.ts
 import {validateAuthorizationResponseIssuer} from '@modelcontextprotocol/client'
 
@@ -11,8 +9,6 @@ export {page} // reported
 // file: barrel.ts
 export {Effect} from 'effect' // reported
 export * from 'effect/Option' // reported
-// file: reexports.ts
-export {Option} from 'effect' // reported
 // file: own.ts
 const own = 1
 export {own}

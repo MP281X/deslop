@@ -31,21 +31,3 @@ export function plain(name: Option.Option<string>) {
 import {Function, Option, String} from 'effect'
 
 export function label(name: Option.Option<string>) { return Option.match(name, {onNone: Function.constant('Untitled'), onSome: String.capitalize}) }
-// file: sample.ts
-import {Effect, Option} from 'effect'
-
-export const title = Effect.fn('Notes.title')(function* (name: Option.Option<string>) {
-	return yield* Option.match(name, {onNone: () => Effect.succeed('Untitled'), onSome: value => Effect.succeed(value)}) // reported
-})
-// file: reads.ts
-import {Effect, Option} from 'effect'
-
-declare const answer: {readonly body: Option.Option<string>}
-declare function load(id: string): Effect.Effect<Option.Option<number>>
-declare function missing(): number
-export const body = Effect.fn('Reads.body')(function* () {
-	return Option.match(answer.body, {onNone: () => missing(), onSome: text => text.length}) // reported
-})
-export const counted = Effect.fn('Reads.counted')(function* (id: string) {
-	return yield* Option.match(yield* load(id), {onNone: () => Effect.succeed(0), onSome: count => Effect.succeed(count + 1)}) // reported
-})

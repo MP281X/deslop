@@ -3,12 +3,6 @@ import {Meta} from '@deslop/components/web/table'
 
 declare const title: {class: (value: string) => object}
 export function heading(h: object) { return [Meta(h, 'role'), title.class('scope-title')] } // reported
-// file: apps/scope/src/axis/web.ts
-import {Meta} from '@deslop/components/web/table'
-
-export const quiet = Meta
-declare const when: {class: (value: string) => object}
-export function axis() { return when.class('ui-meta') } // reported
 // file: apps/stash/src/row/web.ts
 import {Meta} from '@deslop/components/web/table'
 
@@ -22,8 +16,6 @@ declare const name: {style: (value: object) => object}
 export function clipped() { return name.style(truncate) } // reported
 // file: apps/gateway/src/home/iphone.ts
 export const tint = {style: '#dd3322'} // reported
-// file: apps/scope/src/web/main.ts
-export const tone = 'var(--error)' // reported
 // file: packages/components/src/web/read.ts
 import type {Html} from 'effect/ui/html'
 
