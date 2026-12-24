@@ -8,7 +8,12 @@ import {watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // The tiles a read will fill, as `Tiles` will draw them.
-export type BonesOptions = {readonly leads: boolean; readonly rows: number; readonly shape: number}
+export type BonesOptions = {
+	readonly leads: boolean
+	readonly narrow?: number | undefined
+	readonly rows: number
+	readonly shape: number
+}
 
 // Tiles standing where a read's will land, so nothing moves when they do. They appear only after 150 ms, so an answer that lands sooner replaces nothing that was drawn; their room is held from the first frame.
 export function bones<M>(h: Html.H<M>, options: BonesOptions) {
@@ -22,7 +27,7 @@ export function bones<M>(h: Html.H<M>, options: BonesOptions) {
 				.key('tiles')
 				.class('ui-tiles')
 				.attrs({'aria-hidden': 'true', 'data-leads': options.leads ? '' : undefined})
-				.style({'--shape': `${options.shape}`})
+				.style({'--narrow-columns': `${options.narrow ?? 3}`, '--shape': `${options.shape}`})
 				.children(
 					h.div
 						.class('ui-tiles-grid')

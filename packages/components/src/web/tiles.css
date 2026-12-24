@@ -1,9 +1,7 @@
-/* Pictures side by side on the page, as many across as fit at 176 px. */
+/* Pictures edge to edge, a hairline between them, as many across as fit at 176 px. */
 .ui-tiles {
 	display: grid;
-	gap: 8px;
-	box-sizing: border-box;
-	padding: 8px;
+	overflow: clip;
 }
 
 /* Only standing in for a tile out of sight. */
@@ -13,15 +11,17 @@
 
 .ui-tiles-grid {
 	display: grid;
-	grid-template-columns: repeat(auto-fill, minmax(min(176px, (100% - 2 * 8px) / 3.01), 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(176px, 100% / 3.01), 1fr));
 	/* Each keeps its own height, which the list measures: one stretched to its line's would count the room left out before it. */
 	align-items: start;
-	gap: 8px;
-}
+	/* The last column's line would divide nothing, so it falls outside. */
+	margin-right: calc(1px * -1);
 
-/* Before the pane is measured, the large one's grid only says how many columns fit. */
-.ui-tiles-grid:first-child:empty {
-	margin-bottom: -8px;
+	> .ui-tile,
+	> .ui-tile-cover {
+		border: solid var(--line);
+		border-width: 0 1px 1px 0;
+	}
 }
 
 /* The first, two columns wide beside three lines of the others, whose height it takes. */
@@ -105,12 +105,11 @@
 .ui-trouble {
 	position: absolute;
 	inset: 0;
-	display: grid;
-	align-content: space-between;
-	justify-items: center;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
 	padding: 12px;
 	font: 500 0.75rem/1rem var(--font);
-	text-align: center;
 
 	> img {
 		width: 48px;
@@ -118,6 +117,7 @@
 		object-fit: cover;
 	}
 	> strong {
+		margin-top: auto;
 		color: var(--error-text);
 		font-weight: 500;
 	}
@@ -127,10 +127,21 @@
 	}
 }
 
+/* Large, it is what the page says first. */
+.ui-tiles[data-leads] > .ui-tiles-grid:first-child > :first-child .ui-trouble {
+	padding: 16px;
+	font-size: 1.25rem;
+	line-height: 1.75rem;
+
+	> .ui-graph {
+		height: 48px;
+	}
+}
+
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
 .ui-tile-cover > b {
 	position: absolute;
-	inset: 8px auto auto 8px;
+	inset: 0 auto auto 0;
 	display: flex;
 	align-items: center;
 	gap: 4px;
@@ -145,7 +156,7 @@
 
 /* The words stand under it. */
 .ui-tile-cover:has(> b) > .ui-tile-words {
-	padding-top: calc(8px + 20px + 4px);
+	padding-top: calc(1.25rem + 4px);
 }
 
 .ui-tile-cover > i {
@@ -164,13 +175,17 @@
 	background: var(--accent);
 }
 
-/* Where the keyboard stands: one line around the picture. */
+/* Where the keyboard stands: a line within the picture's edge, over it, and one of the ground inside that, so it shows on a picture of any colour. */
 .ui-tile > a:focus-visible {
 	outline: none;
 }
-.ui-tile > a:focus-visible > .ui-tile-cover {
-	outline: 2px solid var(--ink);
-	outline-offset: 2px;
+.ui-tile > a:focus-visible > .ui-tile-cover::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	border: 2px solid var(--ink);
+	outline: 2px solid var(--panel);
+	outline-offset: -4px;
 }
 
 @container pane (width < 480px) {

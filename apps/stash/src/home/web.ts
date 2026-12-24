@@ -92,7 +92,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					content: () => wall(h, screen),
 					read: screen.read,
 					title: 'Stash',
-					waiting: {leads: false, rows: 120, shape: TILE_SHAPE}
+					waiting: {leads: false, narrow: 2, rows: 120, shape: TILE_SHAPE}
 				},
 				listKey: 'saves',
 				name: 'Stash',
