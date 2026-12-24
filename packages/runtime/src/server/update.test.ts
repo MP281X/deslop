@@ -57,7 +57,11 @@ it.effect(
 )
 
 // A machine with one app installed: its files, what npm would install and what the service manager started last. `cut` counts down the steps that change something and kills the update after the last one, as SIGKILL would: nothing it does later reaches the machine, its own cleaning up included.
-const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly string[]; readonly latest: string}) {
+const machine = Effect.fnUntraced(function* (options: {
+	readonly latest: string
+	readonly silent: readonly string[]
+	readonly unloadable: readonly string[]
+}) {
 	const disk = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const home = yield* disk.makeTempDirectoryScoped()
@@ -65,6 +69,7 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 	const started = yield* Ref.make(Option.some('0.1.1'))
 	const restarts = yield* Ref.make(0)
 	const latest = yield* Ref.make(options.latest)
+	const silent = yield* Ref.make(options.silent)
 	const cut = yield* Ref.make(Infinity)
 	const step = Effect.fnUntraced(function* <A, E, R>(change: Effect.Effect<A, E, R>) {
 		const left = yield* Ref.getAndUpdate(cut, Number.decrement)
@@ -76,8 +81,15 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 	const install = Effect.fnUntraced(function* (folder: string, version: string) {
 		yield* disk.makeDirectory(path.join(folder, 'dist'), {recursive: true})
 		yield* disk.writeFileString(path.join(folder, 'package.json'), `{"version":"${version}"}`)
-		yield* disk.symlink(version, path.join(folder, 'version'))
+		yield* disk.writeFileString(path.join(folder, `v${version}`), '')
 	})
+	const linked = disk
+		.readDirectory(path.join(root, 'current'))
+		.pipe(
+			Effect.option,
+			Effect.map(Option.flatMap(Array.findFirst(String.startsWith('v')))),
+			Effect.map(Option.map(String.slice(1)))
+		)
 	yield* install(path.join(root, 'releases/0.1.1/node_modules/@deslop/app'), '0.1.1')
 	yield* disk.symlink(path.join(root, 'releases/0.1.1/node_modules/@deslop/app'), path.join(root, 'current'))
 	const network = HttpClient.make(request =>
@@ -91,7 +103,7 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 			const running = yield* Ref.get(started)
 			if (
 				Option.isNone(running) ||
-				Array.contains(options.broken, running.value) ||
+				Array.contains([...options.unloadable, ...(yield* Ref.get(silent))], running.value) ||
 				String.includes(request.url, 'silent')
 			) {
 				return yield* new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})})
@@ -106,9 +118,8 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 			)
 		})
 	)
-	const exited = ChildProcessSpawner.makeHandle({
+	const process = {
 		all: Stream.empty,
-		exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(0)),
 		exitStatus: Effect.die('unused'),
 		getInputFd: () => Sink.drain,
 		getOutputFd: () => Stream.empty,
@@ -119,34 +130,49 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 		stdin: Sink.drain,
 		stdout: Stream.empty,
 		unref: Effect.die('unused')
-	})
+	}
 	const spawner = ChildProcessSpawner.make(command =>
 		step(
 			Effect.gen(function* () {
-				const staging = pipe(
+				const args = Array.filter(
 					Predicate.isTagged(command, 'StandardCommand') ? command.args : [],
-					Array.filter(Predicate.isString),
-					Array.findFirst(String.includes('.staging-'))
+					Predicate.isString
 				)
+				const staging = Array.findFirst(args, String.includes('.staging-'))
 				if (Option.isSome(staging)) {
 					yield* install(path.join(staging.value, 'node_modules/@deslop/app'), yield* Ref.get(latest))
-				} else {
-					yield* Ref.update(restarts, Number.increment)
-					yield* Ref.set(started, yield* Effect.option(disk.readLink(path.join(root, 'current', 'version'))))
 				}
-				return exited
+				if (Array.contains(args, 'restart')) {
+					yield* Ref.update(restarts, Number.increment)
+					yield* Ref.set(started, yield* linked)
+				}
+				const crashes = pipe(args, Array.flatMap(String.split('/')), Array.intersection(options.unloadable))
+				return ChildProcessSpawner.makeHandle({
+					...process,
+					exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(crashes.length))
+				})
 			})
 		)
 	)
 	const run = Effect.fnUntraced(
 		function* (...urls: Addresses) {
+			// The timer runs the updater of the release that is linked, so that one has to load.
+			const updater = yield* linked
+			if (Option.isNone(updater) || Array.contains(options.unloadable, updater.value)) return yield* Effect.die(updater)
 			return yield* updateRelease('app', urls)
 		},
 		Effect.provideService(FileSystem.FileSystem, {
 			...disk,
+			copy: (...args) => step(disk.copy(...args)),
 			makeDirectory: (...args) => step(disk.makeDirectory(...args)),
 			makeTempDirectory: (...args) => step(disk.makeTempDirectory(...args)),
-			remove: (...args) => step(disk.remove(...args)),
+			// Deleting a folder is a step for each thing in it.
+			// A folder is emptied in one step and deleted in the next, so a kill can leave an empty one.
+			remove: (...args) =>
+				step(disk.remove(path.join(args[0], 'node_modules'), {force: true, recursive: true})).pipe(
+					Effect.when(Effect.succeed(args[1]?.recursive === true)),
+					Effect.andThen(step(disk.remove(...args)))
+				),
 			rename: (...args) => step(disk.rename(...args)),
 			symlink: (...args) => step(disk.symlink(...args))
 		}),
@@ -170,6 +196,7 @@ const machine = Effect.fnUntraced(function* (options: {readonly broken: readonly
 		restarts,
 		root,
 		run,
+		silent,
 		started
 	}
 })
@@ -178,7 +205,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'updates to a newer release, keeps the one before it and never installs an older one',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({broken: [], latest: '0.1.2'})
+			const app = yield* machine({latest: '0.1.2', silent: [], unloadable: []})
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
 			assert.deepStrictEqual(yield* app.releases, ['0.1.1', '0.1.2'])
 			yield* Ref.set(app.latest, '0.1.10')
@@ -193,7 +220,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'goes back from a release that does not serve and leaves it alone until a newer one is published',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({broken: ['0.1.2'], latest: '0.1.2'})
+			const app = yield* machine({latest: '0.1.2', silent: ['0.1.2'], unloadable: []})
 			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
 			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.1'))
 			assert.include(yield* app.run(LOOPBACK), '0.1.2 did not serve')
@@ -203,10 +230,53 @@ it.layer(NodeServices.layer)(test => {
 		})
 	)
 
+	test.effect(
+		'a release that served is never left for an older or a failed one, and a fix still reaches it',
+		Effect.fnUntraced(function* () {
+			const app = yield* machine({latest: '0.1.2', silent: ['0.1.2'], unloadable: []})
+			yield* Effect.flip(app.run(LOOPBACK))
+			yield* Ref.set(app.silent, ['0.1.1', '0.1.2'])
+			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
+			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.1'))
+			yield* Ref.set(app.latest, '0.1.3')
+			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.3')
+			yield* Ref.set(app.silent, ['0.1.3'])
+			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
+			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.3'))
+		})
+	)
+
+	test.effect(
+		'an older release installed again by hand is updated to the one it replaced',
+		Effect.fnUntraced(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			const app = yield* machine({latest: '0.1.2', silent: [], unloadable: []})
+			yield* app.run(LOOPBACK)
+			const installed = path.join(app.home, 'global/app')
+			yield* app.install(installed, '0.1.1')
+			yield* fs.remove(path.join(app.root, 'current'))
+			yield* fs.symlink(installed, path.join(app.root, 'current'))
+			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
+			assert.deepStrictEqual(yield* app.releases, ['0.1.1', '0.1.2'])
+		})
+	)
+
 	// Two runs after the kill the machine has settled, wherever it struck: on the new release when that one serves, on the old one when it does not.
 	for (const release of [
-		{broken: [], is: 'that serves', settled: {said: '0.1.2 is current', started: '0.1.2'}},
-		{broken: ['0.1.2'], is: 'that does not serve', settled: {said: '0.1.2 did not serve', started: '0.1.1'}}
+		{is: 'that serves', settled: {said: '0.1.2 is current', started: '0.1.2'}, silent: [], unloadable: []},
+		{
+			is: 'that does not answer',
+			settled: {said: '0.1.2 did not serve', started: '0.1.1'},
+			silent: ['0.1.2'],
+			unloadable: []
+		},
+		{
+			is: 'that cannot load',
+			settled: {said: '0.1.2 did not serve', started: '0.1.1'},
+			silent: [],
+			unloadable: ['0.1.2']
+		}
 	]) {
 		for (const outside of [false, true]) {
 			test.effect(
@@ -216,7 +286,7 @@ it.layer(NodeServices.layer)(test => {
 					const path = yield* Path.Path
 					const seen = yield* Ref.make(0)
 					for (const steps of Array.range(1, 40)) {
-						const app = yield* machine({broken: release.broken, latest: '0.1.2'})
+						const app = yield* machine({latest: '0.1.2', silent: release.silent, unloadable: release.unloadable})
 						if (outside) {
 							const installed = path.join(app.home, 'global/app')
 							yield* app.install(installed, '0.1.1')
@@ -236,7 +306,7 @@ it.layer(NodeServices.layer)(test => {
 						if (!killed) break
 						yield* Ref.set(seen, steps)
 					}
-					assert.isAbove(yield* Ref.get(seen), 8)
+					assert.isAbove(yield* Ref.get(seen), 7)
 				})
 			)
 		}
@@ -245,7 +315,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'asks the next address only when nothing listens at the first',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({broken: [], latest: '0.1.1'})
+			const app = yield* machine({latest: '0.1.1', silent: [], unloadable: []})
 			assert.include(yield* app.run('http://silent:5101/api', LOOPBACK), '0.1.1 is current')
 			// An answer, even a failing one, is the service's own: another instance on loopback never speaks for it.
 			assert.instanceOf(yield* Effect.flip(app.run('http://busy:5101/api', LOOPBACK)), AppError)

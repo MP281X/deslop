@@ -7,7 +7,7 @@ import {Effect} from 'effect'
 
 import {offlineWorker} from './offline.ts'
 
-// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, a small one without a network; the answer is what is kept after each.
+// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, a small one with a connection that breaks half way; the answer is what is kept after each.
 const BROWSER = `(async () => {
 	const stored = new Map()
 	const caches = {
@@ -29,7 +29,9 @@ const BROWSER = `(async () => {
 		}
 		const run = type => new Promise((resolve, reject) => listeners[type]({waitUntil: done => done.then(resolve, reject)}))
 		new Function('self', 'caches', 'fetch', 'Request', workerFor(deploy.toUpperCase()))(
-			self, caches, async () => ({ok: deploy === deploy.toUpperCase()}), class {}
+			self, caches, async () => ({clone: () => ({blob: async () => {
+				if (deploy !== deploy.toUpperCase()) throw new TypeError('The connection was lost')
+			}}), ok: true}), class {}
 		)
 		await run('install').then(() => run('activate'), () => {})
 		kept.push([...stored].map(([name, files]) => name.slice(-1) + files.size).join(' '))
@@ -63,7 +65,7 @@ it.effect(
 )
 
 it.effect(
-	'leaves every kept release alone when the next one cannot be fetched',
+	'leaves every kept release alone when the next one cannot be fetched whole',
 	Effect.fnUntraced(function* () {
 		assert.strictEqual(yield* keptAfter('ABcaC'), '["A2","A2 B2","A2 B2","A2 B2","B2 C2"]')
 	})

@@ -20,6 +20,8 @@ async function install() {
 	const responses = await Promise.all(Array.from(assets, async path => {
 		const response = await fetch(new Request(path, {cache: path.startsWith('/assets/') ? 'force-cache' : 'reload', credentials: 'omit', redirect: 'error'}))
 		if (!response.ok) throw new TypeError(path + ' answered ' + response.status)
+		// The whole of it, so a connection lost half way fails here and not while a cache is written.
+		await response.clone().blob()
 		return [path, response]
 	}))
 	// CacheStorage lists caches in the order they were made, so a release that comes back is stored again as the newest.

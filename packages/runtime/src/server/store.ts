@@ -10,7 +10,7 @@ import {appName, packageRoot} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
-const checkoutRoot = Effect.fnUntraced(function* (
+export const checkoutRoot = Effect.fn('Store.checkoutRoot')(function* (
 	directory: string
 ): Effect.fn.Return<Option.Option<string>, PlatformError.PlatformError, FileSystem.FileSystem | Path.Path> {
 	const path = yield* Path.Path

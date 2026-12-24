@@ -42,7 +42,7 @@ import {
 } from '#server/http.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {executeProcess} from '#server/process.ts'
+import {AppError, executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
@@ -53,7 +53,7 @@ import {
 	serviceStatus,
 	uninstallService
 } from '#server/services.ts'
-import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
+import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
 import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
@@ -294,6 +294,13 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							const fs = yield* FileSystem.FileSystem
 							const path = yield* Path.Path
 							const flags = yield* given
+							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
+							if (Option.isSome(yield* checkoutRoot(packageRoot))) {
+								return yield* AppError.make({
+									exitCode: Option.none(),
+									message: `A checkout cannot be the installed ${name}; install @deslop/${name} from npm`
+								})
+							}
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
 							const urls = yield* runtimeUrls(
