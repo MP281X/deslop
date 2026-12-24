@@ -356,6 +356,11 @@
 	transform: translateX(-50%);
 }
 
+/* A bar that sticks or keeps still through a transition holds its own layers, so the open search rises over the page's scrim with it. */
+:root[data-command-open] .ui-shell > .ui-bar {
+	z-index: 30;
+}
+
 :root[data-command-open] .ui-command > .ui-search {
 	height: 40px;
 	border-color: var(--line);
@@ -604,10 +609,6 @@
 		position: sticky;
 		z-index: 3;
 		top: 0;
-	}
-	/* What sticks holds its own layers, so the open search in it rises over the page's scrim with it. */
-	:root[data-command-open] .ui-shell > .ui-bar {
-		z-index: 30;
 	}
 	/* What stays on top of its rows stays under the bar. */
 	.ui-shell[data-beside]:not([data-open]) .ui-tr[data-head] {
