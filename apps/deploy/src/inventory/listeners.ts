@@ -1,4 +1,4 @@
-import type {FileSystem} from 'effect'
+import type {Duration, FileSystem} from 'effect'
 import {Array, Effect, HashMap, Option, Struct, Tuple, pipe} from 'effect'
 
 import {loopbackSockets, serviceOf} from './parse.ts'
@@ -7,8 +7,8 @@ import type {Command} from './sources.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // The listeners 127.0.0.1 reaches, all of them or a failure.
-export function readSockets(command: Command) {
-	return Effect.flatMap(command('ss', ['-H', '-lntup']), text =>
+export function readSockets(command: Command, timeout: Duration.Input) {
+	return Effect.flatMap(command('ss', ['-H', '-lntup'], timeout), text =>
 		pipe(
 			loopbackSockets(text),
 			Effect.fromOption,
@@ -19,7 +19,7 @@ export function readSockets(command: Command) {
 
 // The ports each service's processes listen on. A process that cannot be read any more names no service.
 export const heldPorts = Effect.fn('Inventory.heldPorts')(function* (command: Command, fs: FileSystem.FileSystem) {
-	const sockets = yield* readSockets(command)
+	const sockets = yield* readSockets(command, '3 seconds')
 	const services = yield* pipe(
 		sockets,
 		Array.flatMap(Struct.get('processes')),

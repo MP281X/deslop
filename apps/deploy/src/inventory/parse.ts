@@ -173,7 +173,7 @@ export function unitFailures(text: string) {
 	)
 }
 
-// A line of `ss`, with every process behind the socket: one may be inherited or reused, so all of them must agree before it is ownership evidence.
+// A line of `ss`, with every process behind the socket: one may be inherited or reused, so all of them must agree before it is ownership evidence. A process may name itself like another's number, which only adds that one.
 export class Listener extends Schema.Class<Listener, {readonly brand: unique symbol}>('deploy/Listener')({
 	address: Schema.String,
 	port: Schema.FiniteFromString,
@@ -194,7 +194,7 @@ export function loopbackSockets(text: string) {
 					Schema.decodeUnknownOption(Listener)({
 						...match.groups,
 						processes: Array.map(
-							Array.fromIterable(String.matchAll(line, /\(".+?",pid=(?<pid>\d+)/gu)),
+							Array.fromIterable(String.matchAll(line, /pid=(?<pid>\d+)/gu)),
 							found => found.groups?.['pid']
 						)
 					})

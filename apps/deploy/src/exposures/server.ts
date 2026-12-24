@@ -269,7 +269,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 			const read = yield* Effect.all(
 				{
-					sockets: readSockets(command),
+					sockets: readSockets(command, '10 seconds'),
 					units: Effect.map(
 						command('systemctl', ['--user', 'show', '--property=Id,MainPID', ...Array.map(apps, unitOf)]),
 						unitProperties

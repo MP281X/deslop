@@ -1,6 +1,6 @@
 import {brandMarks} from '@deslop/components/marks'
 
-// The logo of what a helper runs, which its name or its container's image says among other words.
+// The logo of what a helper runs, which its name or its container's image says among other words: 48x48 PNGs of the SVGL catalog's (https://svgl.app).
 export const BRANDS = [
 	{pattern: /\bt3 ?code\b/iu, source: brandMarks.t3},
 	{

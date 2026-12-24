@@ -13,7 +13,7 @@ export const OUT_OF_MEMORY = 'Killed, out of memory'
 // How a run ends that nothing went wrong in, such as one an update replaced.
 export const STOPPED_CLEAN = 'Stopped'
 
-// A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), which a probe still has to answer, also written as IPv6 (`[::ffff:127.0.0.1]`) or bound to an interface (`127.0.0.1%lo`). An IPv6-only or interface address is out of a loopback proxy's reach.
+// A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), also written as IPv6 (`[::ffff:127.0.0.1]`) or bound to an interface (`127.0.0.1%lo`). An IPv6-only or interface address is out of a loopback proxy's reach.
 export function ipv4Reachable(address: string) {
 	return Option.isSome(String.match(address, /^\[?(?:::ffff:)?(?:127\.0\.0\.1|0\.0\.0\.0|\*)(?:%[^\]:]+)?\]?:/u))
 }

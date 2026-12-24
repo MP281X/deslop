@@ -6,6 +6,7 @@ import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contra
 import {
 	appUnit,
 	loopbackSockets,
+	serviceOf,
 	ownedUnits,
 	packagedUnits,
 	restartTimes,
@@ -203,21 +204,35 @@ it('gives no reason for a unit that recovered after it was listed', () => {
 	)
 })
 
-it('reads what 127.0.0.1 reaches and the processes behind it, or nothing when a line is no socket', () => {
+it('reads what 127.0.0.1 reaches and the processes behind it, a forged name hiding none, or nothing when a line is no socket', () => {
 	const lines = Array.map(
 		['*:1', '[::ffff:127.0.0.1]:2', '127.0.0.1%lo:3', '[::]:4', '[::1]:5'],
-		address => `tcp LISTEN 0 5 ${address} *:* users:(("x" ino:1 sk:1",pid=111,fd=5),("y",pid=112,fd=5))`
+		address => `tcp LISTEN 0 5 ${address} *:* users:(("x",pid=9",pid=111,fd=5),("",pid=112,fd=5))`
 	)
 	const read = loopbackSockets(Array.join([...lines, 'udp UNCONN 0 0 0.0.0.0:6 0.0.0.0:*', ''], '\n'))
 	assert.deepStrictEqual(
 		Array.map(Option.getOrThrow(read), socket => [socket.port, ...socket.processes]),
 		[
-			[1, 111, 112],
-			[2, 111, 112],
-			[3, 111, 112]
+			[1, 9, 111, 112],
+			[2, 9, 111, 112],
+			[3, 9, 111, 112]
 		]
 	)
 	assert.isTrue(Option.isNone(loopbackSockets(`${lines[0]}\ntcp LISTEN`)))
+})
+
+it('names the service a process runs in, the user’s apart from the machine’s of one name', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				'0::/user.slice/user-1000.slice/user@1000.service/app.slice/stash.service\n',
+				'0::/system.slice/stash.service/worker\n',
+				'0::/user.slice/user-1000.slice/session-2.scope\n'
+			],
+			serviceOf
+		),
+		[Option.some('user:stash.service'), Option.some('system:stash.service'), Option.none()]
+	)
 })
 
 it('reads when each unit’s current run began, skipping units that never entered their active state', () => {
