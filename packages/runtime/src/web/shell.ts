@@ -1,26 +1,23 @@
-import {Context, Effect, Function, Layer} from 'effect'
+import {Context, Effect, FiberSet, Function, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
+import {deviceSnapshots} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import {enableOfflineShell, endPageSession, layerPageProtocol, pageSnapshots, readPageAccount} from '#web/client.ts'
 import {layerWebTelemetry} from '#web/telemetry.ts'
 
-// The browser kept this page whole, and who may see it can have changed since: emptied first, or it stays readable until the reload answers.
-function returned(event: PageTransitionEvent) {
-	if (!event.persisted) return
-	document.body.replaceChildren()
-	location.reload()
-}
+const reload = Effect.sync(() => location.reload())
 
 // The page's part of the shell: the telemetry it sends to Scope unless `telemetry` is off, its account and socket, and the sign-in that leaves for Gateway.
 export function layerWebShell(
 	name: string,
 	options: {readonly snapshots: readonly string[]; readonly telemetry?: false}
 ) {
+	const snapshot = pageSnapshots(name)
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const telemetry = yield* options.telemetry === false
@@ -40,13 +37,20 @@ export function layerWebShell(
 				leavesForSignIn: true,
 				read: readPageAccount,
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
-				snapshot: pageSnapshots(name)
+				snapshot
 			})
 
 			return Layer.effectDiscard(
 				Effect.gen(function* () {
 					const account = yield* Shell
 					yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
+					const run = yield* FiberSet.makeRuntime()
+					// The browser kept this page whole, and who may see it can have changed since: emptied first, or it stays readable until the reload answers. The copy goes too, or the reload would open it while nobody can be asked.
+					function returned(event: PageTransitionEvent) {
+						if (!event.persisted) return
+						document.body.replaceChildren()
+						run(Effect.andThen(deviceSnapshots(snapshot).clear, reload))
+					}
 					function visible() {
 						if (document.visibilityState === 'visible') account.recheck()
 					}
