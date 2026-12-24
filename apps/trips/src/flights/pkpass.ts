@@ -75,12 +75,6 @@ class FlightSemantics extends Schema.Class<FlightSemantics, {readonly brand: uni
 	originalArrivalDate: Schema.OptionFromOptionalKey(LocalTime),
 	originalBoardingDate: Schema.OptionFromOptionalKey(LocalTime),
 	originalDepartureDate: Schema.OptionFromOptionalKey(LocalTime),
-	passengerName: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			familyName: Schema.OptionFromOptionalKey(Schema.String),
-			givenName: Schema.OptionFromOptionalKey(Schema.String)
-		})
-	),
 	seats: Schema.OptionFromOptionalKey(
 		Schema.Array(
 			Schema.Struct({
@@ -176,18 +170,6 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 			Option.flatMap(Schema.decodeOption(LocalTime))
 		)
 		const arrival = yield* Option.firstSomeOf([tags.originalArrivalDate, tags.currentArrivalDate, lasted])
-		const name = pipe(
-			tags.passengerName,
-			Option.map(parts => pipe(Array.getSomes([parts.givenName, parts.familyName]), Array.join(' '), String.trim)),
-			Option.filter(String.isNonEmpty),
-			// Airlines often keep the name in capitals.
-			Option.map(full =>
-				full === String.toUpperCase(full)
-					? pipe(String.toLowerCase(full), String.split(' '), Array.map(String.capitalize), Array.join(' '))
-					: full
-			),
-			Option.flatMap(Schema.decodeOption(Name))
-		)
 		const place = Option.flatMap(tags.seats, Array.head)
 		const seat = Option.firstSomeOf([
 			Option.flatMap(place, Struct.get('seatIdentifier')),
@@ -207,19 +189,16 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 			airlineName,
 			arrival,
 			boarding: Option.firstSomeOf([tags.originalBoardingDate, tags.currentBoardingDate]),
+			boardingGroup: tags.boardingGroup,
 			confirmation: tags.confirmationNumber,
 			departure,
 			document: 'boarding-pass',
 			flightNumber,
 			from: tags.departureAirportCode,
+			seat,
 			status: 'confirmed',
-			to: tags.destinationAirportCode,
-			travellers: Option.match(name, {
-				onNone: Array.empty,
-				onSome: traveller => [
-					{boardingGroup: tags.boardingGroup, boardingPass: true, name: traveller, seat, ticket: Option.none()}
-				]
-			})
+			ticket: Option.none(),
+			to: tags.destinationAirportCode
 		})
 	})
 	if (Option.isSome(typed)) {

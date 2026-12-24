@@ -26,10 +26,10 @@ import {FaFlight, FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {Tracking} from './server.ts'
 
-import {Board, FlightId, Flight, Place, Traveller} from '#flights/contract.ts'
+import {Board, FlightId, Flight, Place, Reservation} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
-// One traveller's ticket three hours out.
+// A ticket three hours out.
 function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = '553') {
 	return Flight.make({
 		airline: 'British Airways',
@@ -42,19 +42,8 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = 
 		live: Option.none(),
 		mode: 'flight',
 		number,
-		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
-		travellers: [
-			Traveller.make({
-				boardingGroup: Option.none(),
-				boardingPass: false,
-				coach: Option.none(),
-				confirmation: Option.some(confirmation),
-				name: Option.none(),
-				seat: Option.none(),
-				status: 'confirmed',
-				ticket: Option.none()
-			})
-		]
+		reservation: Reservation.make({boardingPass: false, confirmation: Option.some(confirmation), status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	})
 }
 

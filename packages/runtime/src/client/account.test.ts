@@ -661,19 +661,14 @@ it.effect(
 		yield* app.lifecycle.readmit(0)
 		assert.strictEqual(app.registry.get(app.lifecycle.credentials), 1)
 
-		// Refused for now, an Undo at Gateway still brings it back by itself, so it does not leave to sign in yet.
-		app.lifecycle.requestSignIn()
-		yield* Queue.offerAll(replies, [
-			Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})),
-			Effect.succeed(github)
-		])
+		yield* Queue.offer(replies, Effect.succeed(github))
 		const answers = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
 			Stream.filter(answer => !AsyncResult.isInitial(answer)),
 			Stream.map(AsyncResult.isSuccess),
 			Stream.takeUntil(Function.identity),
 			Stream.runCollect
 		)
-		assert.deepStrictEqual(answers, [false, true])
+		assert.deepStrictEqual(answers, [true])
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
 		assert.isFalse(app.registry.get(app.lifecycle.signInRequested))
 		app.lifecycle.requestSignIn()

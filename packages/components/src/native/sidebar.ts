@@ -12,14 +12,12 @@ import {chosenAct, encodeItems, encodeJson, inksOf} from './rows.ts'
 import {packageView} from './swift-ui.ts'
 import type {SwiftUI} from './swift-ui.ts'
 import type {Theme} from './theme.ts'
-import {encodeUndo, undoEvent, undoPressed} from './undo.ts'
 
 import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, Press, SignedIn, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {pickMenu, rangePick} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
 import type {State} from '#src/shared/tokens.ts'
-import type {UndoOptions} from '#src/shared/undo.ts'
 
 // One item of the sidebar and what it opens.
 export type SidebarItemOptions = {
@@ -54,7 +52,6 @@ type SidebarPageEncoded = {
 	readonly items: string
 	readonly pictures: string
 	readonly selected: string
-	readonly undo: string
 	readonly warning: string
 	readonly writeCount: number
 	readonly writeFeedback: string
@@ -70,7 +67,6 @@ const page = packageView<SidebarPageEncoded>('SidebarPageView', {
 	topLost: (node, payload: unknown, host) => host.fire(node, 'lost', payload),
 	topOpen: (node, payload: unknown, host) => host.fire(node, 'open', payload),
 	topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
-	topUndo: undoPressed,
 	topWants: (node, payload: unknown, host) => host.fire(node, 'wants', payload)
 })
 
@@ -170,7 +166,6 @@ export function sidebarPage<M>(
 		readonly range?: RangeOptions | undefined
 		readonly selected?: string | undefined
 		readonly theme: Theme
-		readonly undo?: UndoOptions | undefined
 		// Hears the names of the pictures on screen the app has not fetched, made with `wantPictures`.
 		readonly wants?: Press | undefined
 		readonly writes?: Writes | undefined
@@ -206,7 +201,6 @@ export function sidebarPage<M>(
 					)
 				)
 				.prop('controls', encodeJson(controlsOf(options)))
-				.prop('undo', encodeUndo(options))
 				.prop('writeCount', options.writes?.count ?? 0)
 				.prop('writeFeedback', options.writes?.feedback ?? 'success')
 				.children(
@@ -223,10 +217,9 @@ export function sidebarPage<M>(
 					Predicate.isNotUndefined(options.over) &&
 						pagePart<M>().key('over').prop('part', 'over').children(options.over)
 				)
-			const undo = Predicate.isUndefined(options.undo) ? view : options.undo.undo(view, undoEvent(options.undo.attempt))
 			const range = Predicate.isUndefined(options.range)
-				? undo
-				: options.range.choose(undo, 'range', chosenPick('range'))
+				? view
+				: options.range.choose(view, 'range', chosenPick('range'))
 			const pick = Predicate.isUndefined(options.pick) ? range : options.pick.choose(range, 'pick', chosenPick('pick'))
 			const acts = Predicate.isUndefined(options.controls) ? pick : options.controls.choose(pick, 'act', chosenAct)
 			const opens = Predicate.isUndefined(options.open) ? acts : options.open(acts, 'open')

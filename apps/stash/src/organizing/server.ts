@@ -39,7 +39,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const listOrganizing = SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct(Struct.pick(Note.fields, ['createdAt', 'id'])),
-			execute: () => sql`SELECT createdAt, id FROM saved_notes WHERE status = 'organizing'`
+			execute: () => sql`SELECT createdAt, id FROM notes WHERE status = 'organizing'`
 		})
 		const claim = runs.claim(asNotesError(listOrganizing()))
 		// A commit signals at once. The periodic scan also claims a note whose signal was lost.
@@ -53,7 +53,7 @@ export const layerOrganizing = Layer.effectDiscard(
 		const listFailed = SqlSchema.findAll({
 			Request: Schema.DateTimeUtcFromMillis,
 			Result: Schema.Unknown,
-			execute: now => sql`SELECT id, requester, version FROM saved_notes JOIN note_changes USING (id)
+			execute: now => sql`SELECT id, requester, version FROM notes JOIN note_changes USING (id)
 				WHERE status = 'failed' AND retryAt <= ${now} ORDER BY retryAt, id`
 		})
 		type Failed = typeof Failed.Type
@@ -74,7 +74,7 @@ export const layerOrganizing = Layer.effectDiscard(
 			Request: NoteId,
 			Result: NoteChangeVersion,
 			execute: id =>
-				sql`SELECT id, version FROM saved_notes JOIN note_changes USING (id) WHERE id = ${id} AND status = 'organizing'`
+				sql`SELECT id, version FROM notes JOIN note_changes USING (id) WHERE id = ${id} AND status = 'organizing'`
 		})
 		const organize = Effect.fnUntraced(function* (id: NoteId) {
 			const request = yield* runs.takeRequest(id)

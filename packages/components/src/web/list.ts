@@ -2,7 +2,6 @@ import './system.css'
 
 import {
 	Array,
-	Duration,
 	Equal,
 	Effect,
 	Function,
@@ -26,13 +25,12 @@ import {VirtualList, VirtualListScrollTarget} from 'effect/ui/kit'
 
 import {Menu} from './controls.ts'
 import {observeByFrame, scrollerOf, watch} from './layout.ts'
-import {DELETE_KEY, PRESSES, menuKeyOf, swallow} from './menu.ts'
+import {DELETE_KEY, menuKeyOf} from './menu.ts'
 import {RowTarget, tableTracks} from './table.ts'
 import type {ColumnOptions, TableRow, Target} from './table.ts'
 
 import {countFormat} from '#src/shared/format.ts'
 import type {MenuItem, ToolbarOptions} from '#src/shared/model.ts'
-import {OPEN_SETTLES} from '#src/shared/undo.ts'
 
 const ROW = '[data-row-link]'
 const ITEM = '[data-key]'
@@ -42,8 +40,6 @@ const HOLD = '500 millis'
 const GONE = ['pointerup', 'pointercancel', 'pointermove'] as const
 // How near the window's edge a menu may stand.
 const EDGE = 8
-// How far apart two presses land and still count as one press made twice.
-const NEAR = 12
 // Rows drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_ROWS = 32
 // The keys a row answers by itself: its menu's letters, but for those that walk or jump in every app, and delete.
@@ -114,14 +110,8 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	const ask = MutableRef.make(Option.none<AskOptions>())
 	// The row focus is on its way to, until it is drawn.
 	const pending = MutableRef.make(Option.none<number>())
-	// Until when Delete leaves the rows alone: the row that takes focus from a deleted one stands a moment first, so a double press takes one.
-	const settles = MutableRef.make(0)
 	// The open row, as last drawn.
 	const opened = MutableRef.make(Option.none<string>())
-	// The last press that acted on a row, and where.
-	const acted = MutableRef.make({at: -Infinity, x: 0, y: 0})
-	// The second of two presses, from its start to its end.
-	const doubled = MutableRef.make(false)
 	// The finger on the list, until it lifts, drifts or scrolls.
 	const resting = MutableRef.make(Option.none<PointerEvent>())
 	// A finger rests on the menu it opened, until it lifts.
@@ -191,13 +181,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 	function menuBeside(event: Event) {
 		return Option.filter(openMenu(), drawn => !(event.target instanceof Node && drawn.contains(event.target)))
 	}
-	// Whether a Delete, on a row or in its menu, follows another too closely to be meant.
-	function deletesTwice(key: string) {
-		if (menuKeyOf(key) !== DELETE_KEY) return false
-		const twice = performance.now() < MutableRef.get(settles)
-		if (!twice) MutableRef.set(settles, performance.now() + Duration.toMillis(OPEN_SETTLES))
-		return twice
-	}
 	// Once the list has drawn what was asked for, the menu does it, or nothing when the row offers none: what a row could not do then is never done later.
 	function answer() {
 		Option.map(MutableRef.get(ask), asked => {
@@ -243,38 +226,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			MutableRef.set(resting, Option.none())
 		}
 	}
-	// A double press acts once: the row that slides under the pointer as its neighbour leaves is not the one it was meant for, and takes no focus either.
-	function onTwice(event: MouseEvent) {
-		const before = MutableRef.get(acted)
-		// Judged as it starts, however long it is held and wherever it is let go.
-		if (event.type === 'mousedown') {
-			MutableRef.set(
-				doubled,
-				event.button === 0 &&
-					Array.some(event.composedPath(), over => over === node) &&
-					event.timeStamp - before.at < Duration.toMillis(OPEN_SETTLES) &&
-					Math.hypot(event.clientX - before.x, event.clientY - before.y) < NEAR
-			)
-		}
-		if (MutableRef.get(doubled)) swallow(event)
-	}
-	// Heard one step after the page's own guards, so a press that only closed a menu is none. What folds, toggles or opens a menu is pressed as often as wanted.
-	function onAct(event: MouseEvent) {
-		if (
-			event.detail === 0 ||
-			!(event.target instanceof Element) ||
-			!Array.some(event.composedPath(), over => over === node)
-		) {
-			return
-		}
-		const pressed = event.target.closest(
-			'button:not([data-row-link], [aria-expanded], [aria-pressed], [popovertarget])'
-		)
-		if (Predicate.isNull(pressed)) return
-		MutableRef.set(acted, {at: event.timeStamp, x: event.clientX, y: event.clientY})
-		// A Delete key right after a pressed Delete would take the row that came in its place.
-		if (pressed.getAttribute('aria-keyshortcuts') === DELETE_KEY) deletesTwice(DELETE_KEY)
-	}
 	// That finger lifting is no press of the row or the menu under it, which would take focus or run an item.
 	function onLift(event: TouchEvent) {
 		if (MutableRef.getAndSet(held, false)) event.preventDefault()
@@ -290,7 +241,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			// A key typed anywhere else is not the menu's.
 			if (document.activeElement !== document.body && !drawn.contains(document.activeElement)) return
 			if (event.key === 'Escape') drawn.hidePopover()
-			else if (deletesTwice(event.key) || Option.isNone(press(event.key)(drawn))) return
+			else if (Option.isNone(press(event.key)(drawn))) return
 			event.preventDefault()
 		})
 	}
@@ -307,9 +258,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			// Focus stands on the row, where the menu gives it back; the menu opens at the point, inside the window.
 			function open(item: HTMLElement, x: number, y: number) {
 				item.querySelector<HTMLElement>(ROW)?.focus({preventScroll: true})
-				// What is pressed in a menu just asked for is meant for its row, however soon after the last.
-				MutableRef.set(acted, {at: -Infinity, x: 0, y: 0})
-				MutableRef.set(settles, 0)
 				askFor(item, drawn => {
 					drawn.showPopover()
 					const box = drawn.getBoundingClientRect()
@@ -323,7 +271,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 				pipe(MutableRef.get(pending), Option.flatMap(rowAt), Option.map(focus))
 				const all = Array.fromIterable(node.querySelectorAll<HTMLElement>(ROW))
 				const current = Array.findFirst(all, link => link.matches('[aria-current="true"]'))
-				// Focus on the open row, or on nothing, such as after a press on Undo, goes along when another opens in its place, so the keys act on the item on show.
+				// Focus on the open row, or on nothing, such as after Safari's click, goes along when another opens in its place, so the keys act on the item on show.
 				Option.map(current, link => {
 					const before = MutableRef.getAndSet(opened, keyOf(link))
 					if (Option.isNone(before) || Equal.equals(before, keyOf(link))) return
@@ -388,7 +336,7 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 							open(item, box.left + 16, box.bottom)
 						} else if (!event.repeat && Array.contains(ROW_KEYS, menuKeyOf(event.key))) {
 							event.preventDefault()
-							if (!deletesTwice(event.key)) askFor(item, press(event.key))
+							askFor(item, press(event.key))
 						} else if (event.key === '?') {
 							// The page's own key shows the sheet, which lists this row's keys.
 							askFor(item, Function.constVoid)
@@ -409,9 +357,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			const observer = observeByFrame(settle)
 			observer.observe(node, {attributeFilter: ['aria-current', 'data-asked'], childList: true, subtree: true})
 			node.addEventListener('focusin', settle)
-			// Before the page's own handlers, which hear a click on its way down.
-			for (const type of PRESSES) addEventListener(type, onTwice, true)
-			document.addEventListener('click', onAct, true)
 			node.addEventListener('contextmenu', onContextMenu)
 			node.addEventListener('touchend', onLift)
 			node.addEventListener('touchcancel', onLift)
@@ -425,8 +370,6 @@ const ListInput = Mount.makeStream('DeslopListInput', {args: {}}, (node: HTMLEle
 			return () => {
 				observer.disconnect()
 				node.removeEventListener('focusin', settle)
-				for (const type of PRESSES) removeEventListener(type, onTwice, true)
-				document.removeEventListener('click', onAct, true)
 				node.removeEventListener('contextmenu', onContextMenu)
 				node.removeEventListener('touchend', onLift)
 				node.removeEventListener('touchcancel', onLift)

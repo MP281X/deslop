@@ -4,7 +4,6 @@ import {appLayout} from '#lint/app-layout.ts'
 import {appStyles} from '#lint/app-styles.ts'
 import {choicesAreSchemas} from '#lint/choices-are-schemas.ts'
 import {componentsFirst} from '#lint/components-first.ts'
-import {confirmQuestion} from '#lint/confirm-question.ts'
 import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
@@ -69,7 +68,6 @@ export const RULES = {
 	'app-styles': appStyles,
 	'choices-are-schemas': choicesAreSchemas,
 	'components-first': componentsFirst,
-	'confirm-question': confirmQuestion,
 	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,

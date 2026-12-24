@@ -13,4 +13,4 @@ If `GITHUB_ADMINS` is ever wrong, the tailnet still lets you in: put the right i
 
 Without `--domain` every caller is the developer, so a local Gateway needs no GitHub app.
 
-Gateway's MCP server lists your AI keys and removes one. Agents reach other MCP servers through T3, not Gateway.
+Gateway's MCP server lists your AI keys. Agents reach other MCP servers through T3, not Gateway.

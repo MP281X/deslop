@@ -360,7 +360,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			clearStartHold: starts.clearStartHold,
 			// Ends an activity, which the worker then retires.
 			finish,
-			// Nothing reads an activity two days after it ended, nor one whose day left; a day that comes back, such as at Undo, starts afresh.
+			// Nothing reads an activity two days after it ended, nor one whose day left.
 			forgetEnded,
 			list: asPushReadError(listActivities()),
 			running(this: void, app: {bundle: PushBundle}) {

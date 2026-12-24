@@ -4,7 +4,7 @@ import {Array, DateTime, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {lineOf, tripOf} from './screen.ts'
 
-import {Flight, FlightId, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {Flight, FlightId, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
 
@@ -17,17 +17,8 @@ const NOW = at('07:00')
 const UDINE = Schema.decodeSync(Place)({city: 'Udine', code: 'UD', name: 'Udine', timeZone: 'UTC'})
 const MILANO = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'UTC'})
 
-function seated(coach: Option.Option<string>, seat: Option.Option<string>, name = Option.none<string>()) {
-	return Traveller.make({
-		boardingGroup: Option.none(),
-		boardingPass: false,
-		coach,
-		confirmation: Option.none(),
-		name,
-		seat,
-		status: 'confirmed',
-		ticket: Option.none()
-	})
+function seated(coach = Option.none<string>(), seat = Option.none<string>()) {
+	return Reservation.make({boardingPass: false, coach, seat, status: 'confirmed'})
 }
 
 function train(
@@ -38,8 +29,8 @@ function train(
 		readonly from?: Place
 		readonly live?: FlightTracking
 		readonly number: string
+		readonly reservation?: Reservation
 		readonly to?: Place
-		readonly travellers?: readonly Traveller[]
 	}
 ) {
 	return Flight.make({
@@ -53,8 +44,8 @@ function train(
 		live: Option.fromUndefinedOr(options.live),
 		mode: 'train',
 		number: options.number,
-		to: options.to ?? MILANO,
-		travellers: options.travellers ?? []
+		reservation: options.reservation ?? seated(),
+		to: options.to ?? MILANO
 	})
 }
 
@@ -70,7 +61,7 @@ const ON_BOARD = train('1', {
 		state: 'departed'
 	}),
 	number: '9713',
-	travellers: [seated(Option.some('8'), Option.some('7B'))]
+	reservation: seated(Option.some('8'), Option.some('7B'))
 })
 
 // Sunday's train back, booked in coach 3, seat 12A, not yet reported.
@@ -79,8 +70,8 @@ const LATER = train('2', {
 	departs: at('17:05', 25),
 	from: MILANO,
 	number: '9541',
-	to: UDINE,
-	travellers: [seated(Option.some('3'), Option.some('12A'))]
+	reservation: seated(Option.some('3'), Option.some('12A')),
+	to: UDINE
 })
 
 it('says lateness in whole minutes, or on time', () => {
@@ -94,12 +85,6 @@ it('says lateness in whole minutes, or on time', () => {
 
 // Today's trip with a change: FR 9737 at 22:10, twelve minutes late and moved from platform 7 to 9, then RV 3522 from Verona.
 const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
-function named(name: string, seat: string) {
-	return Traveller.make({...Struct.omit(seated(Option.some('8'), Option.some(seat)), []), name: Option.some(name)})
-}
-
-const PAIR = [named('Sam Rossi', '7B'), named('Alex Bianchi', '7C')]
-
 function first(live: Partial<typeof FlightTracking.Encoded> = {}) {
 	return train('3', {
 		arrives: at('23:22'),
@@ -115,8 +100,8 @@ function first(live: Partial<typeof FlightTracking.Encoded> = {}) {
 			...live
 		}),
 		number: '9737',
-		to: VERONA,
-		travellers: PAIR
+		reservation: seated(Option.some('8'), Option.some('7B')),
+		to: VERONA
 	})
 }
 
@@ -127,8 +112,8 @@ function second(state: FlightTracking['state'] = 'scheduled') {
 		from: VERONA,
 		live: Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('22:05')), state}),
 		number: '3522',
-		to: UDINE,
-		travellers: PAIR
+		reservation: seated(Option.some('8'), Option.some('7B')),
+		to: UDINE
 	})
 }
 
@@ -136,7 +121,7 @@ function shown(flights: readonly Flight[], now: DateTime.Utc) {
 	return tripOf(Option.getOrThrow(itinerary(flights, now).next), now)
 }
 
-it('leads with the time left, then the late departure, the platform it moved to, both seats and a tight change', () => {
+it('leads with the time left, then the late departure, the platform it moved to, the seat and a tight change', () => {
 	const trip = shown([first(), second(), LATER], at('22:05'))
 	assert.deepStrictEqual([trip.lead.value, trip.lead.note], ['17\u00a0min', 'to Udine, 01:40, 1 change'])
 	assert.deepStrictEqual(
@@ -158,7 +143,7 @@ it('leads with the time left, then the late departure, the platform it moved to,
 			was: Option.some('7')
 		})
 	)
-	assert.deepStrictEqual(Array.map(trip.legs[0].seats, Struct.get('seat')), [Option.some('7B'), Option.some('7C')])
+	assert.deepStrictEqual(trip.legs[0].seat, Option.some('7B'))
 	assert.deepStrictEqual(
 		Option.map(trip.legs[1]?.change ?? Option.none(), Struct.pick(['text', 'tone'])),
 		Option.some({text: '8\u00a0min to change', tone: Option.some('warning' as const)})
@@ -269,19 +254,19 @@ it('never leads with a flight last heard of in the air long ago', () => {
 	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.some(LATER.id))
 })
 
-function facts(code: string, travellers: readonly Traveller[]) {
-	const ride = train('9', {arrives: at('12:00'), departs: at('10:00'), number: '1', travellers})
+function facts(code: string, reservation = seated()) {
+	const ride = train('9', {arrives: at('12:00'), departs: at('10:00'), number: '1', reservation})
 	return shown([Flight.make({...Struct.pick(ride, Struct.keys(Flight.fields)), airlineCode: code})], NOW).legs[0].facts
 }
 
 it('says any seat only on a regional train sold without one', () => {
 	assert.deepStrictEqual(
 		[
-			facts('R', []),
-			facts('RV', []),
-			facts('FR', []),
-			facts('R', [seated(Option.some('2'), Option.none())]),
-			facts('R', [seated(Option.none(), Option.some('4A'))])
+			facts('R'),
+			facts('RV'),
+			facts('FR'),
+			facts('R', seated(Option.some('2'))),
+			facts('R', seated(Option.none(), Option.some('4A')))
 		],
 		['Any seat', 'Any seat', '', '', '']
 	)

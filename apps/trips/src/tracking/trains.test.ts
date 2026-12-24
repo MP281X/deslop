@@ -4,7 +4,7 @@ import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
 import {Italo, TrenitaliaCall, TrenitaliaRun, italoTracking, lookupTrenitalia, trenitaliaTracking} from './trains.ts'
 
-import {Flight, FlightId, Place} from '#flights/contract.ts'
+import {Flight, FlightId, Place, Reservation} from '#flights/contract.ts'
 
 // Rome's midnight on 6 Dec 2026, the day ViaggiaTreno keys FR 9505 by.
 const MIDNIGHT = 1_796_511_600_000
@@ -42,8 +42,8 @@ function train(airline: string, from: string, departs: number, arrives: number) 
 		live: Option.none(),
 		mode: 'train',
 		number: '9505',
-		to: Schema.decodeSync(Place)({city: 'Bologna', code: 'BO', name: 'Bologna Centrale', timeZone: 'Europe/Rome'}),
-		travellers: []
+		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({city: 'Bologna', code: 'BO', name: 'Bologna Centrale', timeZone: 'Europe/Rome'})
 	})
 }
 

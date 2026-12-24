@@ -119,12 +119,10 @@ public struct SidebarPage<Content: View>: View {
   let controls: [SidebarControl]
   let items: SidebarItems
   let selected: String?
-  let undo: UndoOffer?
   let inks: AppInks
   let reading: RailReading?
   let open: (String) -> Void
   let act: (String) -> Void
-  let bringBack: (Int) -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -141,29 +139,27 @@ public struct SidebarPage<Content: View>: View {
   public init(
     account: SidebarAccount?, items: [SidebarItem], selected: String?, inks: AppInks, open: @escaping (String) -> Void,
     signOut: @escaping () -> Void, controls: [SidebarControl] = [], act: @escaping (String) -> Void = { _ in },
-    undo: UndoOffer? = nil, bringBack: @escaping (Int) -> Void = { _ in }, reading: RailReading? = nil,
+    reading: RailReading? = nil,
     @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
-      account: account, controls: controls, items: SidebarItems(items), selected: selected, undo: undo, inks: inks,
-      reading: reading, open: open, act: act, bringBack: bringBack, signOut: signOut, content: content)
+      account: account, controls: controls, items: SidebarItems(items), selected: selected, inks: inks,
+      reading: reading, open: open, act: act, signOut: signOut, content: content)
   }
 
   init(
-    account: SidebarAccount?, controls: [SidebarControl], items: SidebarItems, selected: String?, undo: UndoOffer?, inks: AppInks,
-    reading: RailReading? = nil, open: @escaping (String) -> Void, act: @escaping (String) -> Void, bringBack: @escaping (Int) -> Void,
+    account: SidebarAccount?, controls: [SidebarControl], items: SidebarItems, selected: String?, inks: AppInks,
+    reading: RailReading? = nil, open: @escaping (String) -> Void, act: @escaping (String) -> Void,
     signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
     self.controls = controls
     self.items = items
     self.selected = selected
-    self.undo = undo
     self.inks = inks
     self.reading = reading
     self.open = open
     self.act = act
-    self.bringBack = bringBack
     self.signOut = signOut
     self.content = content
   }
@@ -177,7 +173,6 @@ public struct SidebarPage<Content: View>: View {
         NavigationStack {
           content(pose)
             .environment(\.pagePose, pose)
-            .undoBar(undo, inks: inks, undo: bringBack)
             .navigationBarTitleDisplayMode(.inline)
             // Rows fade out under the bar rather than end at a line.
             .scrollEdgeEffectStyle(.soft, for: .top)
@@ -693,7 +688,7 @@ private struct SidebarRail: View {
     static func == (one: Shown, other: Shown) -> Bool { one.selected == other.selected && one.items == other.items }
   }
 
-  // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen, comes back after Undo or was in view before it moved; one the reader scrolled away from is left there.
+  // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen or was in view before it moved; one the reader scrolled away from is left there.
   private func follow(_ before: Shown) {
     let from = bound ?? scrolled
     var start = from

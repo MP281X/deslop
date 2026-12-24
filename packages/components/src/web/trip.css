@@ -51,7 +51,7 @@
 	display: none;
 }
 
-/* Undo stands at the same foot. */
+/* A failure's toast stands at the same foot. */
 :root:has(.ui-toast) .ui-line > .ui-line-today {
 	bottom: calc(32px + var(--row) + env(safe-area-inset-bottom));
 }
@@ -323,7 +323,7 @@
 	color: var(--muted);
 }
 
-.ui-line-codes {
+.ui-line-code {
 	padding: 0 0 16px 8px;
 }
 
@@ -341,12 +341,6 @@
 }
 
 /* A code always stands on white, whatever the page is. */
-.ui-codes {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px;
-}
-
 .ui-code {
 	display: grid;
 	box-sizing: border-box;
@@ -376,22 +370,6 @@
 
 .ui-code > i {
 	background: color-mix(in srgb, var(--print) 6%, transparent);
-}
-
-.ui-code > b {
-	font: 600 16px/24px var(--font);
-	text-align: center;
-}
-
-/* Several travellers' codes take a line of their own under the ride. */
-.ui-line-codes:has(> [data-several]) {
-	grid-column: 3 / -1;
-	padding-inline-start: 0;
-}
-
-.ui-line-ride:has([data-several]) > .ui-line-rail {
-	grid-row: 1 / 3;
-	grid-column: 2;
 }
 
 .ui-tickets {
@@ -436,18 +414,9 @@
 	color: var(--print);
 }
 
-/* A seat for each of several travellers. */
+/* A value too long for the large figures. */
 .ui-ticket dd[data-long] {
 	font-size: 24px;
-}
-
-.ui-ticket .ui-codes {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-}
-
-.ui-ticket .ui-codes[data-several] {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .ui-ticket .ui-code {
@@ -472,7 +441,7 @@
 	.ui-line > * {
 		grid-area: 1 / 1;
 	}
-	.ui-line-codes {
+	.ui-line-code {
 		display: none;
 	}
 	.ui-line > .ui-tickets {

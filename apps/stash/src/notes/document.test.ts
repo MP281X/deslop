@@ -18,7 +18,6 @@ const READ = {
 		'link:example.com/post'
 	),
 	createdAt: DateTime.makeUnsafe(0),
-	deleteAt: Option.none(),
 	document: Option.some('# Post\n\n> worth a look\n\nThe body.'),
 	identity: Option.some('link:example.com/post'),
 	retries: 0,

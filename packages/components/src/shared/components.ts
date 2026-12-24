@@ -3,7 +3,15 @@ import {Array, Option, Record, Schema, String, pipe} from 'effect'
 import {APP_TITLES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Control} from '#src/shared/model.ts'
-import type {ButtonOptions, FailureAlertOptions, PaneLeaf, Press, SymbolName} from '#src/shared/model.ts'
+import type {
+	ButtonOptions,
+	FailureAlertOptions,
+	PaneLeaf,
+	Press,
+	QuestionOptions,
+	QuestionPresses,
+	SymbolName
+} from '#src/shared/model.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // What a whole-screen message is about, which picks its symbol: a sign-in to make, a refusal, a link that leads nowhere, a failure, or work under way.
@@ -79,6 +87,11 @@ export function deleteItem(id: string, options: {disabled: boolean}) {
 		label: DELETE.label,
 		symbol: Option.some(DELETE.symbol)
 	})
+}
+
+// The question before a delete, worded alike in every app: `Delete “Milano to Udine”?`.
+export function deleteQuestion(name: string, presses: QuestionPresses) {
+	return {...presses, act: DELETE, title: `${DELETE.label} “${name}”?`} satisfies QuestionOptions
 }
 
 // The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron, the sort's chevrons, Share, the keyboard's Dismiss, Confirm's checkmark and Delete's trash. A toolbar draws an action with one of these as its symbol alone, where the system places it; `@deslop/lint`'s `action-symbol` allows a symbol alone only from the same list.

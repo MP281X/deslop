@@ -25,13 +25,12 @@ import type {Component} from 'effect/ui'
 import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
 import {focusTarget} from '@deslop/components/keys'
 import {LOADING, READY} from '@deslop/components/panes'
-import {NO_DELETIONS, deletionsOf, isDeleting, rowsRead, shownRows} from '@deslop/components/undo'
 import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
-import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, WriteFailure, articleOf, queryOf} from '#reads'
+import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, articleOf, queryOf} from '#reads'
 
 import {savedMatches} from './shared.ts'
 
@@ -86,11 +85,9 @@ export const Model = Schema.Struct({
 	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
 	// How many writes on notes were sent, each wait numbered by it.
 	asked: Schema.Int,
+	// The delete waiting for its question to be answered.
+	asking: Schema.Option(Action),
 	capturing: Schema.Option(NoteId),
-	// The note whose page was open when it was deleted, so Undo opens that page again, wherever the person went since.
-	closed: Schema.Option(NoteId),
-	// The notes deleted and not yet settled, and the one Undo offered.
-	deletions: deletionsOf(NoteItem.json),
 	// The shares whose delete is in flight, gone from the list until it fails.
 	discarding: Schema.Array(ShareId),
 	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
@@ -127,6 +124,8 @@ export const Message = UiSchema.TaggedEnum({
 	// A tag a search named or a note carries becomes the search's `#tag`.
 	ApplyTag: {tag: TagName},
 	Article: {id: NoteId, result: Model.fields.article},
+	// Asks before a note or a share is deleted.
+	Ask: {action: Action},
 	Back: {},
 	// The note the open Duo shows by itself is being read, so it becomes the one chosen.
 	Choose: {id: NoteId},
@@ -134,9 +133,9 @@ export const Message = UiSchema.TaggedEnum({
 	CloseSearch: {},
 	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
 	CloseViewer: {},
-	// Deletes at once and offers Undo. `row` says it was asked of the note's row, which names it; the open note's own control stays in place as the next opens under it. `createdAt` is the save the control was drawn for.
-	DeleteNote: {createdAt: Schema.DateTimeUtc, id: NoteId, row: Schema.Boolean},
-	Deleted: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
+	// The question answered with Delete.
+	Confirm: {},
+	DismissQuestion: {},
 	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
@@ -150,10 +149,7 @@ export const Message = UiSchema.TaggedEnum({
 	OpenOriginal: {id: NoteId},
 	// `/` on the web, which shows the search field and moves focus to it.
 	OpenSearch: {},
-	// The note opened in a deleted one's place has been on screen for a moment.
-	OpenSettled: {},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
-	Restored: {attempt: Schema.Int, failure: Schema.Option(WriteFailure)},
 	RetryPictures: {},
 	Route: {route: StashRoute},
 	Run: {action: Action},
@@ -169,9 +165,6 @@ export const Message = UiSchema.TaggedEnum({
 	Symbols: {result: Model.fields.symbols},
 	// Pictures that arrived, or could not be kept or drawn, since the last ones.
 	Thumbnails: {fetched: Schema.Array(Fetched)},
-	// Brings back the note deleted last.
-	Undo: {attempt: Schema.Int},
-	UndoExpired: {attempt: Schema.Int},
 	// A retried note never seen being read stops reading after a while: the server may have answered with the note as it was.
 	Unstick: {id: NoteId},
 	// A picture of the open note tapped, or turned to in the viewer, which shows it over everything.
@@ -187,9 +180,8 @@ export function initialModel(route: StashRoute): Model {
 		account: AsyncResult.initial(),
 		article: AsyncResult.initial(),
 		asked: 0,
+		asking: Option.none(),
 		capturing: Option.none(),
-		closed: Option.none(),
-		deletions: NO_DELETIONS,
 		discarding: [],
 		duplicate: Option.none(),
 		lastOpen: articleOf(route),
@@ -229,6 +221,7 @@ export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>)
 function writtenNote(action: Action) {
 	return Action.match(action, {
 		Capture: input => Option.some(input.id),
+		Delete: input => Option.some(input.id),
 		Discard: () => Option.none<NoteId>(),
 		OpenLink: () => Option.none<NoteId>(),
 		Retry: input => Option.some(input.id)
@@ -258,7 +251,7 @@ function readLanded(waiting: Waiting, notes: readonly NoteItem[]) {
 	)
 }
 
-// A write sent: its note's row waits from now. A second write on a note already waiting is not sent.
+// A write sent: its note's row waits from now. A second write on a note already waiting is not sent, but for the delete of one being read again.
 export function begin(model: Model, action: Action) {
 	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
 	// A new drop leaves the last one's mark on the note it found.
@@ -271,7 +264,7 @@ export function begin(model: Model, action: Action) {
 			return Option.some({...model, discarding: [...model.discarding, action.id]} satisfies Model)
 		},
 		onSome: id =>
-			Array.some(model.waiting, found => found.id === id)
+			Array.some(model.waiting, found => found.id === id && !(found.retry && Action.isAnyOf(['Delete'])(action)))
 				? Option.none<Model>()
 				: Option.some({
 						...model,
@@ -279,7 +272,7 @@ export function begin(model: Model, action: Action) {
 						capturing,
 						duplicate,
 						waiting: [
-							...model.waiting,
+							...Array.filter(model.waiting, found => found.id !== id),
 							Waiting.make({
 								attempt: Number.increment(model.asked),
 								before: Array.findFirst(valueOf(model.notes), note => note.id === id),
@@ -293,7 +286,7 @@ export function begin(model: Model, action: Action) {
 	})
 }
 
-// A write answered: a failure says why and wakes its row at once; a capture has no row to wait in; a retry keeps reading until its read lands, which may already have happened.
+// A write answered: a failure says why and wakes its row at once; a capture has no row to wait in; a deleted note waits until the notes drop it, and a retry keeps reading until its read lands, either of which may already have happened.
 export function settle(
 	model: Model,
 	reply: {readonly action: Action; readonly attempt: number; readonly problem: Option.Option<string>}
@@ -323,9 +316,10 @@ export function settle(
 		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
 		waiting: Array.filterMap(model.waiting, found => {
 			if (!answers(found)) return Result.succeed(found)
-			if ((Option.isSome(problem) && !found.seen) || !found.retry || readLanded(found, valueOf(model.notes))) {
-				return Result.failVoid
-			}
+			const over = found.retry
+				? readLanded(found, valueOf(model.notes))
+				: !Action.isAnyOf(['Delete'])(action) || !Array.some(valueOf(model.notes), note => note.id === found.id)
+			if ((Option.isSome(problem) && !found.seen) || over) return Result.failVoid
 			return Result.succeed(
 				Waiting.make({
 					attempt: found.attempt,
@@ -411,11 +405,14 @@ function tagCounts(notes: readonly NoteItem[]) {
 	return counted
 }
 
-// New notes arrived: a retried note stops waiting once its read landed, and a deleted note stays hidden until the read drops it.
+// New notes arrived: a retried note stops waiting once its read landed, and a deleted one once the read drops it.
 export function landed(model: Model, notes: Model['notes']) {
 	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
+	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
 	const waiting = Array.filterMap(model.waiting, found => {
-		if (!found.retry) return Result.succeed(found)
+		if (!found.retry) {
+			return found.settled && !HashSet.has(ids, found.id) ? Result.failVoid : Result.succeed(found)
+		}
 		const next = Waiting.make({
 			attempt: found.attempt,
 			before: found.before,
@@ -428,23 +425,6 @@ export function landed(model: Model, notes: Model['notes']) {
 	})
 	return {
 		...model,
-		deletions: Option.match(AsyncResult.value(notes), {
-			onNone: () => model.deletions,
-			onSome: read =>
-				rowsRead(
-					model.deletions,
-					// To a delete, a later save of the same link is not its note: that one is gone, so the later save shows once Undo is no longer offered.
-					Array.filter(
-						read,
-						note =>
-							!Array.some(
-								model.deletions.items,
-								item => item.row.id === note.id && DateTime.isLessThan(item.row.createdAt, note.createdAt)
-							)
-					),
-					() => Option.getOrUndefined(AsyncResult.value(model.notes)) !== read
-				)
-		}),
 		notes,
 		tags: Array.union(model.tags, Array.map(tagCounts(listed), Struct.get('tag'))),
 		waiting
@@ -473,30 +453,14 @@ export function unstuck(model: Model, id: NoteId) {
 	return Array.filter(model.waiting, found => !(found.id === id && found.retry && found.settled && !found.seen))
 }
 
-// Every list's notes, web and iPhone alike: without the deleted, and with an undone one back in its place.
-export function shownNotes(model: Model) {
-	return shownRows(model.deletions, valueOf(model.notes))
-}
-
 // The notes a search matches among those listed, newest first: by the ids the server found, or offline by the kept summaries.
 export function searchMatches(model: Model): Model['notes'] {
 	const query = String.trim(model.search.text)
-	if (isSavedRead(model.notes)) return AsyncResult.success(savedMatches(shownNotes(model), query))
+	if (isSavedRead(model.notes)) return AsyncResult.success(savedMatches(valueOf(model.notes), query))
 	return AsyncResult.map(model.search.result, ids => {
 		const found = HashSet.fromIterable(ids)
-		return Array.filter(shownNotes(model), note => HashSet.has(found, note.id))
+		return Array.filter(valueOf(model.notes), note => HashSet.has(found, note.id))
 	})
-}
-
-// What a delete or its Undo leaves once answered: why it failed, and its haptic.
-export function written(model: Model, problem: Option.Option<string>) {
-	return {
-		problem: Option.orElse(problem, () => model.problem),
-		writes: {
-			count: Number.increment(model.writes.count),
-			feedback: Option.isSome(problem) ? ('error' as const) : ('success' as const)
-		}
-	}
 }
 
 // New shares read: a deleted one stays hidden while a read started before its delete still lists it.
@@ -512,7 +476,7 @@ export function shownShares(model: Model) {
 
 // Whether any write is still unanswered, which sign-out waits for.
 export function writing(model: Model) {
-	return Array.some(model.waiting, found => !found.settled) || isDeleting(model.deletions)
+	return Array.some(model.waiting, found => !found.settled)
 }
 
 // Where a link is from, in words, and the symbol that stands for it where it has no picture. The notes view names a save's source with the same words.
@@ -622,8 +586,6 @@ export function noteRow(note: NoteItem, now: DateTime.Utc) {
 		link,
 		mark,
 		picture,
-		// This very save, as Delete names it: saved again, a link keeps its id but not its time.
-		save: `${note.id}:${DateTime.toEpochMillis(note.createdAt)}`,
 		since: savedSince(note.createdAt, now, day),
 		title:
 			photo && note.status !== 'ready'

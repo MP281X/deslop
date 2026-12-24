@@ -139,10 +139,7 @@ const PLACES = {
 	udine: JSON.stringify({city: 'Udine', name: 'Udine', timeZone: 'Europe/Rome'}),
 	verona: JSON.stringify({city: 'Verona', name: 'Verona Porta Nuova', timeZone: 'Europe/Rome'})
 }
-const seated = (coach, ...seats) =>
-	JSON.stringify(
-		seats.map((seat, n) => ({boardingPass: false, coach, name: `Scratch ${n}`, seat, status: 'confirmed'}))
-	)
+const seated = (coach, seat) => JSON.stringify({boardingPass: false, coach, seat, status: 'confirmed'})
 const report = live => JSON.stringify({checkedAt: Date.now(), state: 'scheduled', ...live})
 // Three scratch saves the notes view reads again by id: one ready with tags, one still reading, one failed with a long title.
 const NOTES = [
@@ -200,7 +197,7 @@ const VIEWS = [
 		app: 'trips',
 		args: {},
 		scratch: {
-			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, travellers, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B', '7C'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A', '12B'))}, 'train')`,
+			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, reservation, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A'))}, 'train')`,
 			undo: `DELETE FROM flights WHERE id IN (${SCRATCH_LEGS.map(quoted)})`
 		},
 		tool: 'show_itinerary'
@@ -222,53 +219,7 @@ const VIEWS = [
 		},
 		tool: 'search_notes'
 	},
-	// Titles and counts only: no page or cover reaches the capture.
-	{
-		app: 'opm',
-		result: {
-			series: [
-				{
-					latest: {
-						number: 1172,
-						page: 0,
-						pages: 17,
-						posted: '2026-12-15T12:00:00Z',
-						reading: 'unread',
-						series: 'manga',
-						title: 'Chapter 1172'
-					},
-					name: 'Manga',
-					newer: 2,
-					resume: {
-						number: 1171,
-						page: 6,
-						pages: 19,
-						posted: '2026-12-08T12:00:00Z',
-						reading: 'reading',
-						series: 'manga',
-						title: 'Chapter 1171'
-					},
-					series: 'manga'
-				},
-				{
-					latest: {
-						number: 214,
-						page: 31,
-						pages: 31,
-						posted: '2026-12-02T12:00:00Z',
-						reading: 'read',
-						series: 'webcomic',
-						title: 'Chapter 214'
-					},
-					name: 'Webcomic',
-					newer: 0,
-					series: 'webcomic'
-				}
-			]
-		},
-		tool: 'latest_chapters'
-	},
-	{app: 'portfolio', args: {}, tool: 'show_profile'}
+	{app: 'gateway', args: {}, tool: 'list_ai_keys'}
 ]
 
 const viewName = view => `${view.app}-${view.name ?? view.tool}`

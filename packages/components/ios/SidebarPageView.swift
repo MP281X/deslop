@@ -36,7 +36,6 @@ final class SidebarPageProps: UIBaseViewProps {
   @Field var selected = ""
   @Field var account = ""
   @Field var controls = ""
-  @Field var undo = ""
   @Field var accent = ""
   @Field var error = ""
   @Field var healthy = ""
@@ -48,7 +47,6 @@ final class SidebarPageProps: UIBaseViewProps {
   var onAct = EventDispatcher()
   var onWants = EventDispatcher()
   var onLost = EventDispatcher()
-  var onUndo = EventDispatcher()
   var onSignOut = EventDispatcher()
 
   var inks: AppInks { AppInks(accent: accent, error: error, healthy: healthy, warning: warning) }
@@ -75,8 +73,8 @@ struct SidebarPageView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: account, controls: controls, items: items, selected: props.selected, undo: UndoOffer(props.undo), inks: props.inks,
-      open: open, act: { props.onAct(["act": $0]) }, bringBack: { props.onUndo(["attempt": $0]) }, signOut: { props.onSignOut([:]) }
+      account: account, controls: controls, items: items, selected: props.selected, inks: props.inks,
+      open: open, act: { props.onAct(["act": $0]) }, signOut: { props.onSignOut([:]) }
     ) { pose in
       page(pose).environment(\.pageReturns, returns).environment(\.sharedPlace, shared)
     }

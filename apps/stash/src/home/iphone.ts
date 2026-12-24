@@ -4,7 +4,7 @@ import {ACTION_FAILED, deleteItem, failureAlert} from '@deslop/components/compon
 import {overlay} from '@deslop/components/native'
 import {Beside} from '@deslop/components/native/beside'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert} from '@deslop/components/native/confirmation'
+import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {sidebarPage} from '@deslop/components/native/sidebar'
 import {system} from '@deslop/components/native/swift-ui'
@@ -35,7 +35,9 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 								actions: pipe(
 									screen.article,
 									Option.filter(() => screen.canCapture && (layout.beside || screen.articleOpen)),
-									Option.map(shown => deleteItem(`delete:${shown.note.save}`, {disabled: false})),
+									Option.map(shown =>
+										deleteItem(`delete:${shown.note.id}`, {disabled: Array.contains(screen.waiting, shown.note.id)})
+									),
 									Option.toArray
 								),
 								choose: screen.rowChoice
@@ -53,17 +55,19 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									note: notePage(screen, theme)
 								}),
 							open: screen.pickTag,
-							over:
-								overlay(h, system, {
-									sheet: Option.getOrUndefined(
-										Option.map(screen.actionProblem, cause =>
-											failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
+							over: Option.match(screen.question, {
+								onNone: () =>
+									overlay(h, system, {
+										sheet: Option.getOrUndefined(
+											Option.map(screen.actionProblem, cause =>
+												failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
+											)
 										)
-									)
-								}) ?? accountAlert<never>(system, screen.accountSignOut),
+									}) ?? accountAlert<never>(system, screen.accountSignOut),
+								onSome: question => systemQuestion<never>(system, question)
+							}),
 							selected: chosenTag(screen),
 							theme,
-							undo: Option.getOrUndefined(screen.undo),
 							writes: screen.writes
 						})
 				})

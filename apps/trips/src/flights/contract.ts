@@ -140,13 +140,12 @@ export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand
 	takeoffActual: absent(DateTimeUtcFromFiniteMillis)
 }) {}
 
-// One person on a flight, train or bus under their own reservation, a train's coach apart from its seat, either printed alone; a train saved before coaches were kept holds both in its seat, as "7 9A"; with its code, whether it stands and whether a boarding pass for them was read; a ticket that names nobody, or a flight saved before Trips read names, holds its reservation under no name. The e-ticket number, when a ticket prints it, tells two people of one name apart.
-export class Traveller extends Schema.Class<Traveller, {readonly brand: unique symbol}>('trips/Traveller')({
+// The traveller's place on a flight, train or bus, a train's coach apart from its seat, either printed alone; with its code, whether it stands and whether a boarding pass was read.
+export class Reservation extends Schema.Class<Reservation, {readonly brand: unique symbol}>('trips/Reservation')({
 	boardingGroup: absent(Schema.String),
 	boardingPass: Schema.Boolean,
 	coach: absent(Schema.String),
 	confirmation: absent(Schema.String),
-	name: absent(Schema.String),
 	seat: absent(Schema.String),
 	status: ReservationStatus,
 	ticket: absent(Schema.String)
@@ -156,7 +155,7 @@ export class Traveller extends Schema.Class<Traveller, {readonly brand: unique s
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['flight', 'train', 'bus'])
 
-// One service, a flight, train or bus ride, with everyone on it, as `SavedFlight` keeps it; places, travellers and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+// One service, a flight, train or bus ride, as `SavedFlight` keeps it; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Flight extends Model.Class<Flight>('Flight')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
@@ -168,8 +167,8 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	live: Model.FieldOption(Model.JsonFromString(FlightTracking)),
 	mode: Mode,
 	number: Schema.String,
-	to: Model.JsonFromString(Place),
-	travellers: Model.JsonFromString(Schema.Array(Traveller))
+	reservation: Model.JsonFromString(Reservation),
+	to: Model.JsonFromString(Place)
 }) {}
 
 export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
@@ -288,28 +287,18 @@ export class ExtractedFlight extends Schema.Class<ExtractedFlight, {readonly bra
 	airlineName: Name,
 	arrival: LocalTime,
 	boarding: Schema.OptionFromOptionalKey(LocalTime),
+	boardingGroup: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	confirmation: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	departure: LocalTime,
 	document: Schema.Literals(['reservation', 'boarding-pass', 'cancellation']),
 	flightNumber: tripNumber('Digits only, such as 553'),
 	from: Short.annotate({description: 'IATA airport code'}),
+	seat: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	status: ReservationStatus,
-	to: Short.annotate({description: 'IATA airport code'}),
-	travellers: Schema.Array(
-		Schema.Struct({
-			boardingGroup: nonBlank(Schema.OptionFromOptionalKey(Short)),
-			boardingPass: Schema.Boolean.annotate({
-				description: 'Positive boarding-pass evidence specifically for this passenger and segment'
-			}),
-			name: Name.annotate({description: 'Given names then family name, without titles, such as Matteo Rossi'}),
-			seat: nonBlank(Schema.OptionFromOptionalKey(Short)),
-			ticket: nonBlank(
-				Schema.OptionFromOptionalKey(
-					Short.annotate({description: "The passenger's e-ticket number, such as 125 2345678901"})
-				)
-			)
-		})
-	).annotate({description: 'Every passenger the text names for this flight'})
+	ticket: nonBlank(
+		Schema.OptionFromOptionalKey(Short.annotate({description: 'The e-ticket number, such as 125 2345678901'}))
+	),
+	to: Short.annotate({description: 'IATA airport code'})
 }) {}
 
 export type ExtractedFlights = typeof ExtractedFlights.Type
@@ -326,20 +315,15 @@ export class ExtractedTrain extends Schema.Class<ExtractedTrain, {readonly brand
 )({
 	arrival: LocalTime,
 	category: Schema.Literals(['FR', 'FA', 'FB', 'IC', 'ICN', 'RV', 'R', 'Italo']),
+	coach: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	confirmation: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	departure: LocalTime,
 	from: Station,
 	operator: Schema.Literals(['Trenitalia', 'Italo']),
+	seat: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	status: ReservationStatus,
 	to: Station,
-	trainNumber: tripNumber('Digits only, such as 9611'),
-	travellers: Schema.Array(
-		Schema.Struct({
-			coach: nonBlank(Schema.OptionFromOptionalKey(Short)),
-			name: Name.annotate({description: 'Given names then family name, without titles'}),
-			seat: nonBlank(Schema.OptionFromOptionalKey(Short))
-		})
-	)
+	trainNumber: tripNumber('Digits only, such as 9611')
 }) {}
 
 class BusStation extends Schema.Class<BusStation, {readonly brand: unique symbol}>('trips/BusStation')({
@@ -355,14 +339,9 @@ export class ExtractedBus extends Schema.Class<ExtractedBus, {readonly brand: un
 	departure: LocalTime,
 	from: BusStation,
 	line: nonBlank(Schema.OptionFromOptionalKey(Short)),
+	seat: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	status: ReservationStatus,
-	to: BusStation,
-	travellers: Schema.Array(
-		Schema.Struct({
-			name: nonBlank(Schema.OptionFromOptionalKey(Name)),
-			seat: nonBlank(Schema.OptionFromOptionalKey(Short))
-		})
-	)
+	to: BusStation
 }) {}
 
 export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly brand: unique symbol}>(
@@ -396,7 +375,5 @@ export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
 	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean}),
-	// Brings a deleted train back, whole as it was; false once it is gone for good.
-	Rpc.make('flights.restore', {error: FlightsError, payload: {id: FlightId}, success: Schema.Boolean})
+	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}})
 ).middleware(RpcMember)

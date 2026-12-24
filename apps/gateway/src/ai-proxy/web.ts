@@ -1,5 +1,6 @@
 import {Array, Option, Predicate, String, pipe} from 'effect'
 
+import {DELETE} from '@deslop/components/components'
 import {couldNotLoad} from '@deslop/components/format'
 import {AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, Field, Form, Input} from '@deslop/components/web/controls'
@@ -45,7 +46,7 @@ export function replaceDialog(h: WebHost, screen: GatewayScreen) {
 				const saved = Array.findFirst(keys.rows, row => row.provider === provider && isSaved(row))
 				const revoke = keys
 					.revoke(Button(h, {disabled: !keys.revocable, variant: 'danger'}), 'click')
-					.children('Revoke')
+					.children(DELETE.label)
 				return {
 					actions: [
 						...Option.toArray(Option.map(saved, () => revoke)),

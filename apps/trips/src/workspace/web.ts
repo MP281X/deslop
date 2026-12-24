@@ -3,7 +3,7 @@ import {Option, String, pipe} from 'effect'
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {UndoToast} from '@deslop/components/web/feedback'
+import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 
@@ -34,13 +34,12 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				retry: screen.reload
 			}),
 			openedTicket(h, screen),
-			...Option.toArray(
-				pipe(
-					// Undo first, since only it runs out; a failure waits its few seconds.
-					Option.map(screen.undo, offer => UndoToast(h, offer)),
-					Option.orElse(() => Option.map(failed, alert => failureToast(h, alert))),
-					Option.orElse(() => accountNotice(h, screen.accountSignOut))
-				)
+			Question(h, screen.question),
+			...pipe(
+				failed,
+				Option.map(alert => failureToast(h, alert)),
+				Option.orElse(() => accountNotice(h, screen.accountSignOut)),
+				Option.toArray
 			)
 		)
 	})

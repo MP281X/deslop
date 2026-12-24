@@ -7,7 +7,7 @@ import {activeWindow} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {flightIndex} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -36,26 +36,12 @@ function flight(booked: Booked, extra: Partial<Flight> = {}) {
 			boardingAt: Option.none(),
 			live: Option.none(),
 			mode: 'flight',
-			travellers: [],
+			reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
 			...booked,
 			...extra
 		}),
 		Struct.keys(Flight.fields)
 	)
-}
-
-// One traveller still booked under the day's reservation.
-function traveller(name: string, seat: string) {
-	return Traveller.make({
-		boardingGroup: Option.none(),
-		boardingPass: true,
-		coach: Option.none(),
-		confirmation: Option.some('RYR123'),
-		name: Option.some(name),
-		seat: Option.some(seat),
-		status: 'confirmed' as const,
-		ticket: Option.none()
-	})
 }
 
 function live(fields: Partial<typeof FlightTracking.Encoded>) {
@@ -73,7 +59,12 @@ const FIRST = flight(
 	},
 	{
 		boardingAt: Option.some(at('09:00')),
-		travellers: [traveller('Matteo Rossi', '14C'), traveller('Anna Bianchi', '14D')]
+		reservation: Reservation.make({
+			boardingPass: true,
+			confirmation: Option.some('RYR123'),
+			seat: Option.some('14C'),
+			status: 'confirmed'
+		})
 	}
 )
 const SECOND = flight({
@@ -110,10 +101,10 @@ it('groups flights that leave from where the one before lands into one day', () 
 		),
 		[['1234', '206'], ['206']]
 	)
-	// Once every booking on the first flight is cancelled, the second is reached from home and starts a day of its own.
+	// Once the first flight is cancelled, the second is reached from home and starts a day of its own.
 	const cancelled = Flight.make({
 		...FIRST,
-		travellers: Array.map(FIRST.travellers, held => Traveller.make(Struct.assign(held, {status: 'cancelled' as const})))
+		reservation: Reservation.make(Struct.assign(FIRST.reservation, {status: 'cancelled' as const}))
 	})
 	assert.deepStrictEqual(
 		Array.map(flightIndex([cancelled, Flight.make(SECOND)]).journeys, journey =>
@@ -247,7 +238,7 @@ it('tells each leg what the phone shows on its own clock: the boarding, the move
 				'11:20',
 				Option.some('10:30'),
 				Option.some('10:50'),
-				Option.some('14C 14D'),
+				Option.some('14C'),
 				Option.some('50\u00a0min late, leaves 11:20'),
 				Option.some('50\u00a0min late')
 			],

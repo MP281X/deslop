@@ -24,7 +24,7 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 		const due = SqlSchema.findAll({
 			Request: Schema.Struct({day: Schema.DateTimeUtcFromMillis, month: Schema.DateTimeUtcFromMillis}),
 			Result: Schema.Struct({site: Schema.String}),
-			execute: past => sql`SELECT DISTINCT site FROM saved_notes WHERE site IS NOT NULL AND site NOT IN (
+			execute: past => sql`SELECT DISTINCT site FROM notes WHERE site IS NOT NULL AND site NOT IN (
 				SELECT site FROM ${sql(SiteIcon.table)} WHERE checkedAt > CASE WHEN hash IS NULL THEN ${past.day} ELSE ${past.month} END
 			)`
 		})

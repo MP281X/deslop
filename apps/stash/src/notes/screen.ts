@@ -1,9 +1,12 @@
-import {Array, DateTime, Function, Number, Option, Predicate, Schema, String, Struct} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Function, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import type {View} from 'effect/ui'
 
+import {deleteQuestion} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
+import type {QuestionPresses} from '@deslop/components/model'
 import type {State} from '@deslop/components/tokens'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 
@@ -15,7 +18,7 @@ import type {NoteItem} from './contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED, inlineRuns, markdownBlocks, runGroups} from './shared.ts'
 import type {MarkdownRun, PictureOwner} from './shared.ts'
 
-import {Message, localToday, noteRow} from '#home/screen.ts'
+import {Message, localToday, noteRow, shareRow, valueOf} from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
@@ -96,9 +99,7 @@ export function admittedToStash(account: Model['account']) {
 
 export type RowChoice = typeof RowChoice.Type
 export const RowChoice = Schema.Union([
-	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'open', 'retry']), ':', NoteId]),
-	// `delete` is the open note's own control, `remove` a row's; each names the save it was drawn for by its time.
-	Schema.TemplateLiteralParser([Schema.Literals(['delete', 'remove']), ':', NoteId, ':', Schema.Int]),
+	Schema.TemplateLiteralParser([Schema.Literals(['choose', 'delete', 'open', 'retry']), ':', NoteId]),
 	Schema.TemplateLiteralParser(['discard:', ShareId])
 ])
 
@@ -112,13 +113,10 @@ export function tagMessage(id: string) {
 }
 
 export function rowMessage(choice: RowChoice) {
-	if (choice.length === 2) return Message.Run({action: Action.cases.Discard.make({id: choice[1]})})
-	if (choice.length === 5) {
-		const [kind, , id, , savedAt] = choice
-		return Message.DeleteNote({createdAt: DateTime.makeUnsafe(savedAt), id, row: kind === 'remove'})
-	}
+	if (choice.length === 2) return Message.Ask({action: Action.cases.Discard.make({id: choice[1]})})
 	const [kind, , id] = choice
 	if (kind === 'choose') return Message.Choose({id})
+	if (kind === 'delete') return Message.Ask({action: Action.cases.Delete.make({id})})
 	if (kind === 'open') return Message.OpenOriginal({id})
 	return Message.Run({action: Action.cases.Retry.make({id})})
 }
@@ -182,6 +180,30 @@ export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 			: made
 	rows.set(note, {now, row, today})
 	return row
+}
+
+// What is asked before a note or a share is deleted, while it is still there to delete.
+export function questionOf(model: Model, now: DateTime.Utc, presses: QuestionPresses) {
+	return pipe(
+		model.asking,
+		Option.flatMap(action => {
+			if (Action.isAnyOf(['Delete'])(action)) {
+				return pipe(
+					valueOf(model.notes),
+					Array.findFirst(note => note.id === action.id),
+					Option.map(note => libraryRow(note, now).title)
+				)
+			}
+			return Action.isAnyOf(['Discard'])(action)
+				? pipe(
+						model.refused,
+						Array.findFirst(share => share.id === action.id),
+						Option.map(share => shareRow(share).title)
+					)
+				: Option.none()
+		}),
+		Option.map(title => deleteQuestion(title, presses))
+	)
 }
 
 // A note that needs a look, by its ink: one Stash reads again by itself, or one that waits for the reader.

@@ -5,7 +5,7 @@ import {Array, Function, Number, Option, String, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Answer, AnswerLead, AnswerRows, AnswerTiles} from './answer.ts'
+import {Answer, AnswerLead, AnswerRows} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {Bars, Plot, Spark, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
@@ -19,7 +19,7 @@ import type {AccountOptions} from './shell.ts'
 import {Avatar, Mark, quantity} from './status.ts'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
-import {CodeRow, CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
+import {CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
 import type {RideOptions} from './trip.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
@@ -62,7 +62,7 @@ const RIDE: RideOptions = {
 	cells: [
 		{label: 'Platform', value: '9'},
 		{label: 'Coach', value: '4'},
-		{label: 'Seat', value: '61, 62'}
+		{label: 'Seat', value: '61'}
 	],
 	coach: Option.some('4'),
 	departs: {tone: Option.some('warning'), value: '07:14'},
@@ -71,7 +71,7 @@ const RIDE: RideOptions = {
 	failed: Option.none(),
 	number: 'IC 712',
 	post: Option.some({label: 'Platform', seenAt: Option.none(), tone: Option.some('warning'), value: '9'}),
-	seat: Option.some('61, 62'),
+	seat: Option.some('61'),
 	symbol: 'tram.fill'
 }
 
@@ -286,15 +286,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 			h,
 			'Trip',
 			Line(h, {
-				tickets: [
-					Ticket(h, {
-						codes: CodeRow(h, {count: 2}).children(
-							CodeTile(h, {label: 'Code, 61 Ada', mark: '61', src: Option.none()}).key('ada'),
-							CodeTile(h, {label: 'Code, 62 Noor', mark: '62', src: Option.none()}).key('noor')
-						),
-						ride: RIDE
-					})
-				],
+				tickets: [Ticket(h, {code: CodeTile(h, {label: 'Code', src: Option.none()}), ride: RIDE})],
 				trips: [
 					LineTrip(h, {key: 'next', leads: true, past: false, shown: true, today: true}).children(
 						LineLead(h, {href: Option.none(), label: 'Leaves in', tone: Option.none(), value: '24 min'}),
@@ -449,11 +441,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				line: 'example.com',
 				title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
 			}
-		]).key('rows'),
-		AnswerTiles(
-			h,
-			Array.map(['211', '154', '210', '153'], label => ({alt: `Chapter ${label}`, key: label, label, src: COVER}))
-		).key('tiles')
+		]).key('rows')
 	]
 	const page = Answer(h).children(
 		AnswerLead(h, {

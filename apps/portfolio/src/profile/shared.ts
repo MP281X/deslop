@@ -135,7 +135,7 @@ const JOBS = Array.map(EXPERIENCE, job => ({
 
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
 
-// Each section's heading, the same words on the web and the MCP view.
+// Each section's heading.
 export const SECTION_TITLES = {
 	education: 'Education',
 	experience: 'Experience',

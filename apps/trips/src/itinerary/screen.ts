@@ -77,7 +77,7 @@ function legDocuments(
 	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
 	if (Array.isReadonlyArrayEmpty(tickets)) return []
 	const kept = HashSet.fromIterable(saved)
-	const pass = flight.mode === 'flight' && Array.some(flight.travellers, Struct.get('boardingPass'))
+	const pass = flight.mode === 'flight' && flight.reservation.boardingPass
 	const prefix = options.named ? `${titleOf(flight)} · ` : ''
 	return Array.map(tickets, (doc, index) => {
 		const meta = DOCUMENT_KINDS[doc.mime]

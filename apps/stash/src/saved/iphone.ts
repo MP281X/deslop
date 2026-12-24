@@ -1,5 +1,6 @@
 import {Array, Function, Option, pipe} from 'effect'
 
+import {DELETE} from '@deslop/components/components'
 import {rowList} from '@deslop/components/native/rows'
 import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
 import type {Theme} from '@deslop/components/native/theme'
@@ -54,10 +55,10 @@ export function notesList(screen: StashScreen, options: {readonly beside: boolea
 							id =>
 								({
 									id,
-									label: 'Discard',
+									label: DELETE.label,
 									leads: false,
 									place: 'button',
-									spoken: `Discard ${share.title}`,
+									spoken: `${DELETE.label} ${share.title}`,
 									symbol: 'trash'
 								}) as const
 						)

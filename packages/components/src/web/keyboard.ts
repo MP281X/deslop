@@ -23,7 +23,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame, scrollerOf} from './layout.ts'
 import {addressKey, appHref} from './links.ts'
-import {DELETE_KEY, DESTRUCTIVE, PRESSES, UNDO_KEYS, swallow} from './menu.ts'
+import {DELETE_KEY, DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
 import {ARRIVAL_FRAMES} from './place.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
@@ -38,7 +38,6 @@ const LIST = '[data-pane="list"]'
 const FIELD = '[data-command] input'
 // The line the ? sheet follows with the keys a row has of its own.
 const OPEN_LABEL = 'Open the row'
-const UNDO_LABEL = 'Undo the last delete'
 // How long a list may take to be whole again after a search, about a second.
 const RETURN_FRAMES = 60
 // What a person does that takes the page over from a scroll or a focus still on its way.
@@ -320,8 +319,6 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
 	{keys: ['↵'], label: OPEN_LABEL},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
-	// Listed where something can be deleted.
-	{keys: ['⌘', 'Z'], label: UNDO_LABEL},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
 
@@ -536,11 +533,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		sheetList.replaceChildren(
 			...pipe(
 				SHORTCUTS,
-				Array.filter(
-					shortcut =>
-						shortcut.label !== UNDO_LABEL ||
-						Option.isSome(first(document, `${DESTRUCTIVE}, [aria-keyshortcuts="${UNDO_KEYS}"]`))
-				),
 				Array.flatMap(shortcut => (shortcut.label === OPEN_LABEL ? [shortcut, ...rowKeys] : [shortcut])),
 				Array.flatMap(shortcut => {
 					const keys = document.createElement('dt')

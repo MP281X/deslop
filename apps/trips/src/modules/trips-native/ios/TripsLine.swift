@@ -43,13 +43,6 @@ struct Stop: Decodable, Equatable, Identifiable {
     var label: String
   }
 
-  struct Code: Decodable, Equatable {
-    var seat: String?
-    var src: String
-
-    var spoken: String { ["Code", seat].compactMap(\.self).joined(separator: ", ") }
-  }
-
   struct Ride: Decodable, Equatable, Identifiable {
     var actions: [Act]
     var arrives: Clock
@@ -57,7 +50,8 @@ struct Stop: Decodable, Equatable, Identifiable {
     var cells: [Cell]
     var change: Change?
     var coach: String?
-    var codes: [Code]
+    // The picture of the code it is boarded with, in base64.
+    var code: String?
     var departs: Clock
     var duration: String
     var facts: String
@@ -108,7 +102,7 @@ struct Stop: Decodable, Equatable, Identifiable {
 // What a ride or a row asks of the page.
 struct LineActions {
   var act: (String) -> Void
-  var code: (Stop.Ride, Int) -> Void
+  var code: (Stop.Ride) -> Void
   // Opens the trip where it stands, or folds it again.
   var open: (Stop) -> Void
   var fold: (Stop) -> Void
@@ -275,7 +269,7 @@ struct LeadView: View {
   }
 }
 
-// One ride between its two stops: where to board, what runs, where to sit, and its codes where no ticket stands beside the line.
+// One ride between its two stops: where to board, what runs, where to sit, and its code where no ticket stands beside the line.
 private struct RideView: View {
   let ride: Stop.Ride
   // The ride its trip is at.
@@ -291,7 +285,7 @@ private struct RideView: View {
   @ScaledMetric(relativeTo: .title3) private var ring: CGFloat = 18
 
   private var rail: Rail.Part { .ride(now && shown && ride.failed == nil ? inks.accent : Color(uiColor: ride.past ? .systemGray2 : .label).mix(with: Color(uiColor: .systemBackground), by: 0.15)) }
-  private var beneath: Bool { ride.codes.count > 1 || typeSize.isAccessibilitySize }
+  private var beneath: Bool { typeSize.isAccessibilitySize }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -313,9 +307,9 @@ private struct RideView: View {
         VStack(alignment: .leading, spacing: 10) {
           HStack(alignment: .top, spacing: 8) {
             about.frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
-            if !ticketed, !beneath { codes }
+            if !ticketed, !beneath { code }
           }
-          if !ticketed, beneath { codes }
+          if !ticketed, beneath { code }
         }
         .padding(.bottom, 14)
       }
@@ -397,18 +391,14 @@ private struct RideView: View {
 
   // The ride it is at has the larger code.
   @ViewBuilder
-  private var codes: some View {
+  private var code: some View {
     let size: CGFloat = now ? 88 : 68
     if ride.reading {
       RideCode(code: nil, id: "", zoom: zoom).frame(width: size)
     } else if let opens = ride.opens {
       Button(opens.label) { actions.act(opens.id) }.buttonStyle(.bordered).tint(.primary)
-    } else if ride.codes.count == 1 {
-      CodeButton(ride: ride, index: 0, zoom: zoom, actions: actions).frame(width: size)
-    } else if !ride.codes.isEmpty {
-      LazyVGrid(columns: [GridItem(.adaptive(minimum: size, maximum: size), spacing: 8)], alignment: .leading, spacing: 8) {
-        ForEach(ride.codes.indices, id: \.self) { CodeButton(ride: ride, index: $0, zoom: zoom, actions: actions) }
-      }
+    } else if let code = ride.code {
+      CodeButton(ride: ride, code: code, zoom: zoom, actions: actions).frame(width: size)
     }
   }
 }
@@ -469,38 +459,29 @@ enum CodePictures {
 
 struct CodeButton: View {
   let ride: Stop.Ride
-  let index: Int
+  let code: String
   let zoom: Namespace.ID
   let actions: LineActions
 
   var body: some View {
-    Button { actions.code(ride, index) } label: {
-      RideCode(code: ride.codes[index], seated: ride.codes.count > 1, id: "\(ride.id):\(index)", zoom: zoom)
-    }
-    .buttonStyle(.plain)
-    .accessibilityLabel(ride.codes[index].spoken)
+    Button { actions.code(ride) } label: { RideCode(code: code, id: ride.id, zoom: zoom) }
+      .buttonStyle(.plain)
+      .accessibilityLabel(["Code", ride.seat].compactMap(\.self).joined(separator: ", "))
   }
 }
 
 // A code on its own white, so a scanner reads it in the dark as in the light.
 struct RideCode: View {
-  let code: Stop.Code?
-  // Beside others it says its seat.
-  var seated = false
+  let code: String?
   let id: String
   let zoom: Namespace.ID
 
   var body: some View {
-    VStack(spacing: 2) {
-      Color.white.aspectRatio(1, contentMode: .fit).overlay {
-        if let image = code.flatMap({ CodePictures.picture($0.src) }) {
-          Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-        } else {
-          ProgressView().tint(.gray)
-        }
-      }
-      if seated, let seat = code?.seat {
-        Text(seat).font(.subheadline.bold()).foregroundStyle(.black).lineLimit(1).minimumScaleFactor(0.6)
+    Color.white.aspectRatio(1, contentMode: .fit).overlay {
+      if let image = code.flatMap(CodePictures.picture) {
+        Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
+      } else {
+        ProgressView().tint(.gray)
       }
     }
     .padding(5)
@@ -509,7 +490,7 @@ struct RideCode: View {
   }
 }
 
-// A ride's ticket beside the line on an open iPhone: where to board and sit, its codes, and what they are for.
+// A ride's ticket beside the line on an open iPhone: where to board and sit, its code, and what it is for.
 struct TicketCard: View {
   let ride: Stop.Ride
   let zoom: Namespace.ID
@@ -529,7 +510,7 @@ struct TicketCard: View {
       }
       .monospacedDigit()
       .accessibilityElement(children: .combine)
-      codes
+      code
       HStack(alignment: .firstTextBaseline) {
         Text(ride.number)
         Spacer(minLength: 8)
@@ -547,17 +528,13 @@ struct TicketCard: View {
   }
 
   @ViewBuilder
-  private var codes: some View {
+  private var code: some View {
     if ride.reading {
       RideCode(code: nil, id: "", zoom: zoom).padding(.horizontal, 12)
     } else if let opens = ride.opens {
       Button(opens.label) { actions.act(opens.id) }.buttonStyle(.bordered).controlSize(.large).tint(.black)
-    } else if ride.codes.count == 1 {
-      CodeButton(ride: ride, index: 0, zoom: zoom, actions: actions).padding(.horizontal, 12)
-    } else if !ride.codes.isEmpty {
-      LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-        ForEach(ride.codes.indices, id: \.self) { CodeButton(ride: ride, index: $0, zoom: zoom, actions: actions) }
-      }
+    } else if let code = ride.code {
+      CodeButton(ride: ride, code: code, zoom: zoom, actions: actions).padding(.horizontal, 12)
     }
   }
 }

@@ -9,7 +9,6 @@ import {
 	Function,
 	Layer,
 	Option,
-	Semaphore,
 	Stream,
 	Struct,
 	pipe
@@ -101,7 +100,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 	make: Effect.gen(function* () {
 		const shell = yield* Shell
 		const device = yield* Handset
-		const exclusive = yield* Semaphore.make(1)
 
 		class Client extends AtomRpc.Service<Client>()('Trips/Rpc', {
 			group: RpcContracts.middleware(RpcStream),
@@ -276,7 +274,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			account: shell.account,
 			boardAtoms,
 			document,
-			exclusive,
 			owner: ownerAtom,
 			reachable: shell.reachable,
 			refresh(registry: AtomRegistry.AtomRegistry) {
@@ -368,16 +365,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			}),
 			rendered,
-			reopen,
-			restore: Effect.fn('TripsReads.restore')(function* (id: FlightId) {
-				const context = yield* shell.writeContext(Client.runtime)
-				return yield* pipe(
-					Client,
-					Effect.flatMap(call => call('flights.restore', {id})),
-					Effect.provideContext(context),
-					writeOutcome
-				)
-			})
+			reopen
 		}
 	})
 }) {

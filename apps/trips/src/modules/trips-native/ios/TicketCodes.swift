@@ -3,7 +3,7 @@ import PDFKit
 import UIKit
 import Vision
 
-// The codes on a ticket, each cut out as printed with the text of its page, which tells whose it is.
+// The codes on a ticket, each cut out as printed with the text of its page, which tells whose train it is.
 struct TicketCodes {
   struct Found {
     let png: Data
@@ -32,7 +32,7 @@ struct TicketCodes {
     guard let source = CIImage(image: image)?.oriented(CGImagePropertyOrientation(image.imageOrientation)) else { return [] }
     let context = CIContext()
     let codes = detector.features(in: source).compactMap { $0 as? CIQRCodeFeature }
-    // A photo or a scan prints its names only as a picture, read here so each code still finds its traveller.
+    // A scan prints its words only as a picture, read here so each code still finds its train.
     let text = codes.isEmpty || !text.isEmpty ? text : words(on: source)
     return codes
       // Core Image counts up from the foot of the page. Two codes on one line can sit a little apart.

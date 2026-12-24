@@ -49,5 +49,33 @@ export const migrations = {
 				result TEXT NOT NULL
 			) STRICT, WITHOUT ROWID
 		`
+	}),
+	// A deleted service is gone at once, with its links and the files only it had: nothing waits for an Undo.
+	'0018_no_waiting_deletions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DELETE FROM flight_documents WHERE flightId IN (SELECT id FROM flights WHERE deleteAt IS NOT NULL)`
+		yield* sql`DELETE FROM documents WHERE id NOT IN (SELECT documentId FROM flight_documents)`
+		yield* sql`DELETE FROM flights WHERE deleteAt IS NOT NULL`
+		yield* sql`DROP INDEX flights_by_deletion`
+		yield* sql`ALTER TABLE flights DROP COLUMN deleteAt`
+	}),
+	// One person travels, so a service holds one reservation and no names; a train saved before coaches were kept, as "7 9A" in its seat, gets the two apart.
+	'0019_one_reservation': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			ALTER TABLE flights ADD COLUMN reservation TEXT NOT NULL DEFAULT '{"boardingPass":false,"status":"confirmed"}'
+		`
+		yield* sql`
+			UPDATE flights SET reservation = json_remove(travellers -> '$[0]', '$.name') WHERE json_array_length(travellers) > 0
+		`
+		yield* sql`
+			UPDATE flights SET reservation = json_set(
+				reservation,
+				'$.coach', substr(reservation ->> '$.seat', 1, instr(reservation ->> '$.seat', ' ') - 1),
+				'$.seat', substr(reservation ->> '$.seat', instr(reservation ->> '$.seat', ' ') + 1)
+			)
+			WHERE mode = 'train' AND reservation ->> '$.coach' IS NULL AND instr(reservation ->> '$.seat', ' ') > 0
+		`
+		yield* sql`ALTER TABLE flights DROP COLUMN travellers`
 	})
 }

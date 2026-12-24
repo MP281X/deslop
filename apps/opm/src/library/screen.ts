@@ -37,8 +37,7 @@ import {
 	Position,
 	ChapterIdentity,
 	SERIES_NAMES,
-	chapterTitle,
-	type SeriesLatest
+	chapterTitle
 } from '#chapters/contract.ts'
 import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
 import type {Place, Places, Progress} from '#chapters/shared.ts'
@@ -156,25 +155,6 @@ function rowOf(
 }
 
 export type ChapterRow = ReturnType<typeof rowOf>
-
-// The chapters latest_chapters answers with, newest first: each series' newest one and where to pick up. The answer the model reads carries no cover links, so each takes its cover from the catalogue.
-export function latestCovers(shelves: readonly SeriesLatest[], entries: readonly ChapterEntry[]) {
-	return pipe(
-		shelves,
-		Array.flatMap(shelf => Array.getSomes([shelf.latest, shelf.resume])),
-		Array.sortWith(row => Option.getOrElse(row.posted, Function.constant('')), Order.flip(Order.String)),
-		Array.map(row => ({
-			cover: pipe(
-				entries,
-				Array.findFirst(entry => entry.number === row.number && entry.series === row.series),
-				Option.flatMap(Struct.get('cover'))
-			),
-			id: ChapterIdentity.format(row),
-			number: `${row.number}`,
-			title: chapterTitle(row.number)
-		}))
-	)
-}
 
 // The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name; every chapter for an empty search.
 export function matchingChapters(rows: readonly ChapterRow[], query: string) {

@@ -75,8 +75,7 @@ export const sessionsHandlers = SessionsRpcs.toLayer(
 			return ListedSession.make(Struct.assign(row, {host}))
 		})
 		return {
-			'sessions.end': sessions.revoke,
-			'sessions.restore': sessions.restore,
+			'sessions.end': request => sessions.remove(request.id),
 			'sessions.watch': (_, options) =>
 				sessions.watch(Option.map(identifyRequestOf(options.headers, 'verify').session, Redacted.value)).pipe(
 					Stream.mapEffect(rows => Effect.all(Array.map(rows, withHost), {concurrency: 4})),

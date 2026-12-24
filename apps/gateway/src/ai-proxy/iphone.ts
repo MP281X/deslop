@@ -2,6 +2,7 @@ import {Array, String, Option} from 'effect'
 
 import {Control, SheetKind} from '@deslop/components/model'
 import type {SheetOptions} from '@deslop/components/model'
+import {systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {Modifier} from '@deslop/components/native/modifiers'
 import {fact, section, stateMark} from '@deslop/components/native/pane'
@@ -22,6 +23,12 @@ export function replaceSheet(h: PhoneHost, screen: GatewayScreen, theme: Theme, 
 	// A provider with no key yet is added, not replaced, as on the web.
 	const saved = Array.findFirst(keys.rows, item => item.provider === provider && isSaved(item))
 	const words = replaceWords(provider, {saved: Option.isSome(saved)})
+	const revoke = keys
+		.revoke(system.Button<never>(), 'buttonPress')
+		.prop('label', words.revoke)
+		.prop('systemImage', 'trash')
+		.prop('buttonRole', 'destructive')
+		.prop('modifiers', [Modifier.cases.disabled.make({disabled: !keys.revocable})])
 	return {
 		body: system.Group<never>().children(
 			formField(h, system, {
@@ -38,19 +45,17 @@ export function replaceSheet(h: PhoneHost, screen: GatewayScreen, theme: Theme, 
 				...Option.getOrUndefined(Option.map(saved, item => ({title: keyLine(item).line}))),
 				value: keys.draft
 			}),
-			// In the sheet itself, so its bar holds one button, which stays in reach over the keyboard.
+			// In the sheet itself, so its bar holds one button, which stays in reach over the keyboard, and its question stands over the sheet.
 			Option.getOrUndefined(
 				Option.map(saved, () =>
 					section<never>(
 						system,
 						'revoke',
 						'',
-						keys
-							.revoke(system.Button<never>(), 'buttonPress')
-							.prop('label', words.revoke)
-							.prop('systemImage', 'trash')
-							.prop('buttonRole', 'destructive')
-							.prop('modifiers', [Modifier.cases.disabled.make({disabled: !keys.revocable})])
+						Option.match(screen.question, {
+							onNone: () => revoke,
+							onSome: question => systemQuestion<never>(system, question, revoke)
+						})
 					)
 				)
 			),
