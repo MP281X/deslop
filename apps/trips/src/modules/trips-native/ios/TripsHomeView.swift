@@ -204,7 +204,7 @@ private struct LinesPage: View {
       }
       .overlay(alignment: .bottomTrailing) {
         if !beside, let open = page.opened?.open, open.reading || open.opens != nil || !open.codes.isEmpty {
-          BoardButton(open: open, zoom: zoom, board: actions.board).offset(pose.thumb).padding(.bottom, 12)
+          BoardButton(open: open, zoom: zoom, board: actions.board).offset(thumb(bounds)).padding(.bottom, 12)
         }
       }
     }
@@ -238,6 +238,17 @@ private struct LinesPage: View {
     }
   }
 
+  // From the page's foot at its trailing side to the button's place under the thumb: onto the strip where there is one, on either side, else clear of the edge.
+  private func thumb(_ bounds: GeometryProxy) -> CGSize {
+    let insets = bounds.safeAreaInsets
+    let strip = max(insets.leading, insets.trailing)
+    if strip < 40 || (pose.open && !pose.wide) { return CGSize(width: -16, height: 0) }
+    let center = strip - 36
+    return CGSize(
+      width: insets.leading > insets.trailing ? BoardButton.size / 2 - 36 - bounds.size.width : BoardButton.size / 2 + insets.trailing - center,
+      height: insets.bottom / 2)
+  }
+
   // What was shared, and what is wrong with the whole board where no time left says it.
   @ViewBuilder
   private var told: some View {
@@ -262,6 +273,8 @@ private struct LinesPage: View {
 
 // What the open ride is boarded with, under the thumb wherever the page stands.
 private struct BoardButton: View {
+  static let size: CGFloat = 64
+
   let open: LineRide.Open
   let zoom: Namespace.ID
   let board: () -> Void
@@ -274,7 +287,7 @@ private struct BoardButton: View {
       }
       .opacity(open.reading ? 0 : 1)
       .overlay { if open.reading { ProgressView() } }
-      .frame(width: PagePose.thumbed, height: PagePose.thumbed)
+      .frame(width: BoardButton.size, height: BoardButton.size)
       .contentShape(.circle)
     }
     .buttonStyle(.plain)
