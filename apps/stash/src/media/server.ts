@@ -43,7 +43,7 @@ import type {IconFormat, Plate} from '#sources/icons.ts'
 
 // An icon's side in pixels, sharp at the 11 points a row draws it on any screen, and the largest one opened.
 const ICON_SIDE = 48
-// How a picture is kept small beside its original.
+// How a picture is drawn small.
 const SMALL = ['-quality', '75', '-c:v', 'libwebp']
 const PLATES = {dark: '0x1c1c1e', light: '0xf2f2f2'} as const satisfies Record<Plate, string>
 
@@ -205,10 +205,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 		}, Effect.withSpan('Media.decodeStills'))
 
-		// A wall asks for many at once, and each runs ffmpeg.
+		// A wall asks for many at once, and each runs ffmpeg. What the AI is shown waits in a line of its own, so no tile waits for a read.
 		const drawing = yield* Semaphore.make(4)
+		const viewing = yield* Semaphore.make(2)
 		const shrink = Effect.fnUntraced(
-			function* (picture: Image, drawn: {readonly graph: string; readonly output: readonly string[]}) {
+			function* (picture: Image, graph: string) {
 				const input = path.join(yield* workspace, 'picture')
 				yield* fs.writeFile(input, picture.bytes)
 				const result = yield* run(
@@ -217,15 +218,18 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						'-v',
 						'error',
 						...LOCAL_ONLY,
+						// Over any camera's photo, and little enough to decode a few at once.
+						'-max_pixels',
+						`${8192 * 8192}`,
 						'-i',
 						input,
 						'-vf',
-						drawn.graph,
+						graph,
 						'-frames:v',
 						'1',
 						'-f',
 						'image2pipe',
-						...drawn.output,
+						...SMALL,
 						'pipe:1'
 					],
 					{output: ByteSize.mebibytes(4), stdin: Option.none()}
@@ -244,8 +248,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				orElse: () =>
 					Effect.fail(MediaError.make({message: 'Shrinking the picture took too long.', reason: Option.none()}))
 			}),
-			withProcesses,
-			Semaphore.withPermit(drawing)
+			withProcesses
 		)
 
 		return {
@@ -416,22 +419,20 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			probe,
 			run,
 			// A picture small enough to send inside a page that loads nothing itself: 72 × 72 for a 36 × 36 mark on a dense screen, cropped near its top, where a post's face or headline sits.
-			thumbnail: Effect.fn('Media.thumbnail')((picture: Image) =>
-				shrink(picture, {
-					graph: 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
-					output: SMALL
-				})
+			thumbnail: Effect.fn('Media.thumbnail')(
+				(picture: Image) =>
+					shrink(picture, 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5'),
+				Semaphore.withPermit(drawing)
 			),
 			// A picture as a wall's tile draws it on a dense screen, whole, its shorter side at most 640.
-			tile: Effect.fn('Media.tile')((picture: Image) =>
-				shrink(picture, {graph: "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'", output: SMALL})
+			tile: Effect.fn('Media.tile')(
+				(picture: Image) => shrink(picture, "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'"),
+				Semaphore.withPermit(drawing)
 			),
 			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at.
-			view: Effect.fn('Media.view')((picture: Image) =>
-				shrink(picture, {
-					graph: "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease",
-					output: SMALL
-				})
+			view: Effect.fn('Media.view')(
+				(picture: Image) => shrink(picture, "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease"),
+				Semaphore.withPermit(viewing)
 			),
 			withProcesses,
 			workspace

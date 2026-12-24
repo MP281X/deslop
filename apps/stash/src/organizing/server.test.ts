@@ -67,6 +67,7 @@ const start = Effect.fnUntraced(function* (
 		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => Linked[]
 		readonly frames?: Media['Service']['frames']
 		readonly transcriptFailure?: MediaError
+		readonly view?: Media['Service']['view']
 	} = {}
 ) {
 	const reads = yield* Ref.make(Array.empty<string>())
@@ -122,7 +123,7 @@ const start = Effect.fnUntraced(function* (
 				}),
 				Layer.mock(Media, {
 					frames: options.frames ?? (() => Effect.succeed([])),
-					view: image => Effect.succeed(new Uint8Array(image.bytes))
+					view: options.view ?? (image => Effect.succeed(new Uint8Array(image.bytes)))
 				}),
 				Layer.mock(Transcripts, {
 					read: () =>
@@ -214,6 +215,25 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual([failed.status, failed.issue], ['failed', Option.some(GONE.message)])
 			yield* server.notes.retry(FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
+		})
+	)
+
+	test.effect(
+		'never files a shared photo the AI could not be shown, and asks again',
+		Effect.fnUntraced(function* () {
+			const shrinking = yield* Ref.make(false)
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				view: Effect.fnUntraced(function* (image) {
+					if (yield* Ref.get(shrinking)) return new Uint8Array(image.bytes)
+					return yield* MediaError.make({message: 'Shrinking the picture took too long.', reason: Option.none()})
+				})
+			})
+			yield* server.notes.captureFile({body: Stream.make(new Uint8Array([7])), id: FIRST, type: 'image/jpeg'})
+			const failed = yield* server.settled()
+			assert.deepStrictEqual([failed.status, Option.isSome(failed.retryAt)], ['failed', true])
+			yield* Ref.set(shrinking, true)
+			yield* TestClock.adjust('11 minutes')
+			assert.strictEqual((yield* server.settled(1)).status, 'ready')
 		})
 	)
 

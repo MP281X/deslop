@@ -83,6 +83,10 @@ type Following = {
 	readonly spent: Spent
 }
 
+function unreadablePhoto(cause = Option.none<unknown>()) {
+	return NotesError.make({cause, message: 'The saved photo could not be read.', reason: Option.some('UnreadablePhoto')})
+}
+
 function* makeReader() {
 	const digest = yield* Digest.Digest
 	const linksInFlight = yield* Semaphore.make(2)
@@ -280,11 +284,7 @@ function* makeReader() {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
 			const photo = yield* Effect.mapError(fs.readFile(path.join(notes.directories.images, note.id)), cause =>
-				NotesError.make({
-					cause: Option.some(cause),
-					message: 'The saved photo could not be read.',
-					reason: Option.some('UnreadablePhoto')
-				})
+				unreadablePhoto(Option.some(cause))
 			)
 			return {
 				author: Option.none<string>(),
@@ -397,6 +397,8 @@ function* makeReader() {
 				})
 			)
 			const pictures = yield* viewsOf(document)
+			// A shared photo is all its note holds, so it is never filed unseen.
+			if (Option.isSome(note.file) && Array.isReadonlyArrayEmpty(pictures)) return yield* unreadablePhoto()
 			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
 				concurrency: 1
 			})
