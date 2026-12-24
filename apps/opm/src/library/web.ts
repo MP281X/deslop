@@ -7,7 +7,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Tiles} from '@deslop/components/web/tiles'
 
-import type {OpmScreen} from '#app'
+import type {OpmScreen} from '#app.ts'
 
 import {CHAPTERS, COVER_SHAPE, NO_CHAPTERS, chapterPath, gridOf} from './screen.ts'
 import type {ChapterRow, SectionId} from './screen.ts'

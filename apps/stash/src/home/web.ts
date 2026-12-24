@@ -15,7 +15,7 @@ import {Mark} from '@deslop/components/web/status'
 import {Tiles} from '@deslop/components/web/tiles'
 import {TroubleFace} from '@deslop/components/web/wall'
 
-import type {StashScreen} from '#app'
+import type {StashScreen} from '#app.ts'
 
 import {SAVE_WORDS, SECTIONS, TILE_SHAPE} from './screen.ts'
 import type {Save} from './screen.ts'

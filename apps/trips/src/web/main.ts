@@ -5,8 +5,8 @@ import {Router} from 'effect/ui'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {TripsApp} from '#app'
-import {layerTrips} from '#reads'
+import {TripsApp} from '#app.ts'
+import {layerTrips} from '#reads.ts'
 
 import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'

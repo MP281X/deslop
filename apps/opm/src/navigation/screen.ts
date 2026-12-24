@@ -16,7 +16,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {OpmReads, watchManifest} from '#reads'
+import {OpmReads, watchManifest} from '#reads.ts'
 
 import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, liveness, nextTargetOf, openedOf} from '#chapters/screen.ts'

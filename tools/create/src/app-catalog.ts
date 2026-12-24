@@ -7,14 +7,7 @@ export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum:
 
 export type AppManifest = typeof AppManifest.Type
 export const AppManifest = Schema.fromJsonString(
-	Schema.Struct({
-		config: Schema.Struct({
-			iphone: Schema.OptionFromOptionalKey(Schema.Struct({signIn: Schema.OptionFromOptionalKey(Schema.Boolean)})),
-			port: Port,
-			title: Schema.String
-		}),
-		name: Schema.String
-	})
+	Schema.Struct({config: Schema.Struct({port: Port, title: Schema.String}), name: Schema.String})
 )
 
 // An app folder without a manifest holds nothing but leftovers; a manifest that does not decode, or names another app, fails.
@@ -37,10 +30,11 @@ const appManifest = Effect.fnUntraced(function* (apps: string, app: string) {
 	if (manifest.name !== `@deslop/${app}`) {
 		return yield* Effect.fail(`${file}: name it @deslop/${app}, after its folder.`)
 	}
+	const iphone = yield* fs.exists(path.join(apps, app, 'src/iphone'))
 	return Option.some({
 		app,
+		iphone,
 		port: manifest.config.port,
-		signIn: pipe(manifest.config.iphone, Option.flatMap(Struct.get('signIn')), Option.contains(true)),
 		title: manifest.config.title,
 		web: yield* fs.exists(path.join(apps, app, 'src/web'))
 	})
@@ -78,8 +72,8 @@ export const APP_NAMES = ${tuple(Array.map(entries, Struct.get('app')))}
 // The apps with a web page: a \`src/web\` folder.
 export const WEB_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('web')), Array.map(Struct.get('app'))))}
 
-// The apps whose iPhone app signs in through Gateway: \`config.iphone.signIn\` in their manifest.
-export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('signIn')), Array.map(Struct.get('app'))))}
+// The apps with an iPhone app, which signs in through Gateway: a \`src/iphone\` folder.
+export const SIGN_IN_APPS = ${tuple(pipe(entries, Array.filter(Struct.get('iphone')), Array.map(Struct.get('app'))))}
 
 // Each app's name as a person reads it: \`config.title\` in its manifest.
 export const APP_TITLES = {${pipe(

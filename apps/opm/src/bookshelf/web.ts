@@ -10,7 +10,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
 
-import type {OpmScreen} from '#app'
+import type {OpmScreen} from '#app.ts'
 
 import {CHAPTERS, COVER_SHAPE, FILTERS, SEARCH_CHAPTERS, sectionPath} from '#library/screen.ts'
 import {chapterList} from '#library/web.ts'

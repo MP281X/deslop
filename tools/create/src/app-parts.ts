@@ -57,8 +57,7 @@ export const Manifest = Schema.fromJsonString(
 		Schema.Struct({
 			config: Schema.Record(Schema.String, Schema.Unknown),
 			devDependencies: Schema.Record(Schema.String, Schema.String),
-			scripts: Schema.Record(Schema.String, Schema.String),
-			sideEffects: Schema.Array(Schema.String)
+			scripts: Schema.Record(Schema.String, Schema.String)
 		}),
 		[Schema.Record(Schema.String, Schema.Unknown)]
 	)
@@ -74,11 +73,6 @@ export const partManifest = Effect.fn('AppParts.partManifest')(function* (conten
 		devDependencies: iphone
 			? manifest.devDependencies
 			: Record.filter(manifest.devDependencies, (_, name) => Option.isNone(String.match(name, IPHONE_PACKAGE))),
-		scripts: iphone ? manifest.scripts : Record.map(manifest.scripts, String.replace(' && deslop-iphone', '')),
-		sideEffects: Array.filter(manifest.sideEffects, entry =>
-			String.startsWith(entry, './src/')
-				? hasFile(String.replace(entry, './', ''), parts)
-				: entry === './dist/server.js' || Array.contains(parts, 'web')
-		)
+		scripts: iphone ? manifest.scripts : Record.map(manifest.scripts, String.replace(' && deslop-iphone', ''))
 	})
 })

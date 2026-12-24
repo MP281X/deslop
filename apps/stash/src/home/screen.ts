@@ -30,8 +30,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {WallRoute, tilePath} from '@deslop/runtime/shared/wall'
 
-import {Action, Fetched, LoadPictures, Refused} from '#reads'
-import type {Run} from '#reads'
+import {Action, Fetched, LoadPictures, Refused} from '#reads.ts'
+import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem, captureTarget} from '#notes/shared.ts'

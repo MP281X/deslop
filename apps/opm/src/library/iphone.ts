@@ -8,7 +8,7 @@ import type {Theme} from '@deslop/components/native/theme'
 import {LOADING, READY} from '@deslop/components/panes'
 import {APP_TINTS} from '@deslop/components/tokens'
 
-import type {OpmScreen} from '#app'
+import type {OpmScreen} from '#app.ts'
 
 import {CHAPTERS, COVER_SHAPE, FILTERS, NO_CHAPTERS, gridOf, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'

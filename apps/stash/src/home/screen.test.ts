@@ -7,7 +7,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {TileId} from '@deslop/components/wall'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Refused, ShareId} from '#reads'
+import {Action, Refused, ShareId} from '#reads.ts'
 
 import {
 	Asked,

@@ -1,39 +1,11 @@
 {
 	"name": "@deslop/gateway",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/gateway"
-	},
-	"bin": {
-		"gateway": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#ai-metering/*": "./src/ai-metering/*",
-		"#ai-proxy/*": "./src/ai-proxy/*",
-		"#github/*": "./src/github/*",
-		"#identity/*": "./src/identity/*",
-		"#sessions/*": "./src/sessions/*",
-		"#sign-ins/*": "./src/sign-ins/*",
-		"#tailnet/*": "./src/tailnet/*",
-		"#wall/*": "./src/wall/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -56,8 +28,6 @@
 	"config": {
 		"heap": 1024,
 		"iphone": {
-			"signIn": true,
-			"icon": "./src/iphone/app.icon",
 			"ios": {
 				"entitlements": {
 					"aps-environment": "production",
@@ -78,8 +48,5 @@
 				"account"
 			]
 		}
-	},
-	"engines": {
-		"node": ">=26"
 	}
 }

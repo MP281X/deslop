@@ -1,33 +1,10 @@
 {
 	"name": "@deslop/portfolio",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/portfolio"
-	},
-	"bin": {
-		"portfolio": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"imports": {
-		"#commits/*": "./src/commits/*",
-		"#cv/*": "./src/cv/*",
-		"#presence/*": "./src/presence/*",
-		"#profile/*": "./src/profile/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server",
@@ -45,8 +22,5 @@
 		"web": {
 			"color": "#0d0c0c"
 		}
-	},
-	"engines": {
-		"node": ">=26"
 	}
 }

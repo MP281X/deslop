@@ -6,7 +6,7 @@ export const APP_NAMES = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-os
 // The apps with a web page: a `src/web` folder.
 export const WEB_APPS = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash', 'trips'] as const
 
-// The apps whose iPhone app signs in through Gateway: `config.iphone.signIn` in their manifest.
+// The apps with an iPhone app, which signs in through Gateway: a `src/iphone` folder.
 export const SIGN_IN_APPS = ['deploy', 'gateway', 'opm', 'scope', 'stash', 'trips'] as const
 
 // Each app's name as a person reads it: `config.title` in its manifest.

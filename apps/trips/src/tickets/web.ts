@@ -5,7 +5,7 @@ import {PreviewFrame, PreviewImage} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
 import {TicketViewer} from '@deslop/components/web/trip'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import {OPENING_TICKET, Preview} from './view.ts'
 

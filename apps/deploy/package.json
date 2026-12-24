@@ -1,18 +1,6 @@
 {
 	"name": "@deslop/deploy",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/deploy"
-	},
-	"bin": {
-		"deploy": "dist/server.js"
-	},
-	"files": [
-		"dist",
-		"bin"
-	],
 	"os": [
 		"linux"
 	],
@@ -20,27 +8,10 @@
 		"x64"
 	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#exposures/*": "./src/exposures/*",
-		"#health/*": "./src/health/*",
-		"#inventory/*": "./src/inventory/*",
-		"#machine/*": "./src/machine/*",
-		"#metrics/*": "./src/metrics/*",
-		"#processes/*": "./src/processes/*",
-		"#proxies/*": "./src/proxies/*",
-		"#push/*": "./src/push/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -63,9 +34,7 @@
 	"config": {
 		"iphone": {
 			"inlineModule": true,
-			"signIn": true,
 			"ios": {
-				"icon": "./src/iphone/app.icon",
 				"entitlements": {
 					"aps-environment": "production",
 					"com.apple.developer.usernotifications.time-sensitive": true
@@ -89,9 +58,6 @@
 				"account"
 			]
 		}
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {

@@ -6,8 +6,8 @@ import {Directory, File, Paths} from 'expo-file-system'
 import {registerPhone} from '@deslop/components/native/app'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
-import {OpmApp} from '#app'
-import {layerOpm} from '#reads'
+import {OpmApp} from '#app.ts'
+import {layerOpm} from '#reads.ts'
 
 import {OpmDirectory} from '#bookshelf/iphone.ts'
 import {completedFiles} from '#downloads/iphone.ts'

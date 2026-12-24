@@ -12,8 +12,8 @@ import {WallRoute} from '@deslop/runtime/shared/wall'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
-import {StashApp} from '#app'
-import {Device, layerStash} from '#reads'
+import {StashApp} from '#app.ts'
+import {Device, layerStash} from '#reads.ts'
 
 import {Stash} from '#home/web.ts'
 import {NotesError, NoteId, PHOTO_TOO_LARGE} from '#notes/contract.ts'

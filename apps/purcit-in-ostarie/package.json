@@ -1,27 +1,10 @@
 {
 	"name": "@deslop/purcit-in-ostarie",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/purcit-in-ostarie"
-	},
-	"bin": {
-		"purcit-in-ostarie": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/server.ts",
-		"./dist/server.js"
-	],
+	"sideEffects": false,
 	"imports": {
-		"#festival/*": "./src/festival/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server",
@@ -36,8 +19,5 @@
 	"config": {
 		"port": 5110,
 		"title": "El Purcît in Ostarie"
-	},
-	"engines": {
-		"node": ">=26"
 	}
 }

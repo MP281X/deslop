@@ -1,51 +1,11 @@
 {
 	"name": "@deslop/trips",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/trips"
-	},
-	"bin": {
-		"trips": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#activities/*": "./src/activities/*",
-		"#app": "./src/app.ts",
-		"#board/*": "./src/board/*",
-		"#capture/*": "./src/capture/*",
-		"#code/*": "./src/code/*",
-		"#connections/*": "./src/connections/*",
-		"#contracts": "./src/contracts.ts",
-		"#day/*": "./src/day/*",
-		"#facts/*": "./src/facts/*",
-		"#home/*": "./src/home/*",
-		"#itinerary/*": "./src/itinerary/*",
-		"#journey/*": "./src/journey/*",
-		"#pass/*": "./src/pass/*",
-		"#push/*": "./src/push/*",
-		"#reads": "./src/reads.ts",
-		"#rides/*": "./src/rides/*",
-		"#rounds/*": "./src/rounds/*",
-		"#tickets/*": "./src/tickets/*",
-		"#tracking/*": "./src/tracking/*",
-		"#workspace/*": "./src/workspace/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -69,10 +29,8 @@
 	},
 	"config": {
 		"iphone": {
-			"signIn": true,
 			"ios": {
 				"appleTeamId": "99K7MQUK7F",
-				"icon": "./src/iphone/app.icon",
 				"infoPlist": {
 					"NSSupportsLiveActivities": true,
 					"NSSupportsLiveActivitiesFrequentUpdates": true
@@ -98,9 +56,6 @@
 		},
 		"port": 5109,
 		"title": "Trips"
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {

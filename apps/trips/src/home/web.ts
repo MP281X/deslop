@@ -8,7 +8,7 @@ import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from '@deslop/components/web/trip'
 
-import type {TripsScreen} from '#app'
+import type {TripsScreen} from '#app.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding} from './screen.ts'
 import type {RideCard, Trip} from './screen.ts'

@@ -1,32 +1,11 @@
 {
 	"name": "@deslop/template-app",
 	"version": "0.1.0",
-	"repository": {
-		"type": "git",
-		"url": "git+https://github.com/MP281X/deslop.git",
-		"directory": "apps/template-app"
-	},
-	"bin": {
-		"template-app": "dist/server.js"
-	},
-	"files": [
-		"dist"
-	],
 	"type": "module",
-	"sideEffects": [
-		"./src/iphone/main.ts",
-		"./src/server.ts",
-		"./src/web/main.ts",
-		"./dist/server.js",
-		"./dist/client/**/*.js",
-		"./dist/**/*.css"
-	],
+	"sideEffects": false,
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#items/*": "./src/items/*"
-	},
-	"publishConfig": {
-		"access": "public"
+		"#*": "./src/*"
 	},
 	"scripts": {
 		"build": "deslop-server && deslop-iphone",
@@ -45,17 +24,9 @@
 		"react-native": "catalog:"
 	},
 	"config": {
-		"iphone": {
-			"signIn": true,
-			"ios": {
-				"icon": "./src/iphone/app.icon"
-			}
-		},
+		"iphone": {},
 		"port": 5100,
 		"title": "template-app"
-	},
-	"engines": {
-		"node": ">=26"
 	},
 	"expo": {
 		"autolinking": {
