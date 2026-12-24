@@ -141,7 +141,7 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 							}
 						],
 						instructions: `A saved post names links. Choose the ones whose pages hold what the post is about or builds on: the article, repository, documentation, paper, tool or post it points at, and links inside replies that add evidence or an answer. Never choose site navigation, sign-in, legal, profile, share, tracking, shop or social links, nor a link to the post's own site home. Answer the numbers of the links to read, most useful first, at most as many as the budget allows; none when nothing is worth reading.`,
-						maxTokens: 2000,
+						maxTokens: 8000,
 						schema: Chosen
 					})).links,
 					Array.dedupe,

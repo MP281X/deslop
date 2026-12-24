@@ -243,10 +243,10 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'asks a lost AI answer again by itself, and none it already has',
+		'asks a failed AI step again by itself, and none it already has the answer of',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI answer was lost.'})))
+			yield* Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI step failed.'})))
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			assert.strictEqual((yield* server.settled()).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
