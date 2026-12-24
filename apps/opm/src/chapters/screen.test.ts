@@ -27,8 +27,7 @@ import {
 	manifested,
 	opened,
 	readerFor,
-	refreshArt,
-	revisedArt
+	repaired
 } from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
 import {PlannedTurn, placesOf} from './shared.ts'
@@ -294,7 +293,7 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
 })
 
-it('replaces revised native art without moving the open chapter or keeping its loaded flags', () => {
+it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const next = manga(254, ['254/1', '254/2'])
 	const strip = manifested(
@@ -304,10 +303,16 @@ it('replaces revised native art without moving the open chapter or keeping its l
 	)
 	const onNext = imageOf(moved(moved(moved(strip, 1), 1), 1), {aspect: 0.7, index: 3, src: '254/2'})
 	const manifest = answer(ReadingChapter.make(Struct.assign(first, {pages: ['253/new-1'] as const})))
-	assert.isTrue(revisedArt(onNext.manifest, manifest))
-	const refreshed = refreshArt(manifested(onNext, keyOf(first), manifest))
-	assert.deepStrictEqual(artIn(refreshed), ['253/new-1', '254/1', '254/2'])
-	assert.strictEqual(pageOf(refreshed), 2)
+	assert.strictEqual(repaired(onNext, answer(next)), onNext)
+	const refreshed = repaired(manifested(onNext, keyOf(first), manifest), manifest)
+	assert.deepStrictEqual(artIn(refreshed), ['254/1', '254/2'])
+	assert.strictEqual(pageOf(refreshed), 1)
+	const shorter = repaired(onNext, answer(manga(254, ['254/new-1'])))
+	assert.deepStrictEqual(artIn(shorter), ['254/new-1'])
+	assert.strictEqual(pageOf(shorter), 0)
+	const ahead = repaired(strip, answer(manga(254, ['254/new-1'])))
+	assert.deepStrictEqual(artIn(ahead), ['253/1', '253/2', '254/new-1'])
+	assert.strictEqual(pageOf(ahead), 0)
 	assert.isFalse(visibleSaves(refreshed).ready)
 })
 
@@ -478,9 +483,6 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	assert.strictEqual(settleTurn(folded, back), folded)
 	assert.strictEqual(settleTurn(folded, {...back, placed: 1, renderer: 2}), folded)
 	assert.strictEqual(pageOf(settleTurn(folded, {...back, placed: 1})), 1)
-	const repaired = refreshArt(crossed, answer(manga(254, ['new'])))
-	assert.strictEqual(pageOf(repaired), 2)
-	assert.deepStrictEqual(artIn(repaired), ['a', 'b', 'new'])
 })
 
 it('finishes a chapter of one page by turning on from it', () => {
@@ -587,8 +589,6 @@ it('opens the chapter being read again when the reader starts over, not the one 
 	const listed = catalogued<ChaptersModel>(empty(), AsyncResult.success(Array.map([next, read], entry)))
 
 	const turned = moved(manifested(manifested(listed, TARGET_ID, answer(read)), keyOf(next), answer(next)), 1)
-	const missing = AsyncResult.success(Manifest.cases.Missing.make({key: TARGET_ID}))
-	assert.deepStrictEqual(artIn(refreshArt({...turned, manifest: missing})), ['253/1', '254/1', '254/2'])
 	const again = forgetChapters(turned)
 	assert.deepStrictEqual(artIn(again), [])
 	assert.deepStrictEqual(artIn(manifested(again, keyOf(next), answer(next))), ['254/1', '254/2'])

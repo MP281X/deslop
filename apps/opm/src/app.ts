@@ -23,8 +23,7 @@ import {
 	manifested,
 	opened,
 	readerFor,
-	refreshArt,
-	revisedArt
+	repaired
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
 import {DropPage, nativeFile, newRenderer} from '#downloads/screen.ts'
@@ -182,13 +181,8 @@ const Screen = Component.define({
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
 			if (denied(next.result)) return $.set(newRenderer(forgetChapters(model)))
-			if (model === $.model && AsyncResult.isSuccess(next.result)) {
-				const refreshed = refreshArt(model, next.result)
-				if (refreshed !== model) return $.set(newRenderer(refreshed))
-			}
-			if (Option.isSome($.model.reader) && revisedArt($.model.manifest, model.manifest)) {
-				return $.set(newRenderer(refreshArt(model)))
-			}
+			const fresh = repaired(model, next.result)
+			if (fresh !== model) return $.set(newRenderer(fresh))
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
 			const before = Option.match($.model.reader, {onNone: Array.empty, onSome: reader => reader.strip})
 			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before.length)) {

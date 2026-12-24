@@ -195,16 +195,14 @@ export function followed(model: ChaptersModel, route: OpmRoute) {
 }
 
 // The chapter being read, opened again on its own, where the address already stands.
-function restarted(reader: ReadingState) {
-	return ReadingState.make({following: reader.following, opened: readingOf(reader)})
-}
-
 export function forgetChapters<Model extends ChaptersModel>(model: Model): Model {
 	return {
 		...model,
 		failed: HashSet.empty(),
 		loaded: HashSet.empty(),
-		reader: Option.map(model.reader, restarted),
+		reader: Option.map(model.reader, reader =>
+			ReadingState.make({following: reader.following, opened: readingOf(reader)})
+		),
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	}
@@ -226,68 +224,32 @@ export function catalogued<Model extends ChaptersModel>(model: Model, catalogue:
 	return opened({...model, catalogue, failed, library: indexLibrary(entries)})
 }
 
-export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersModel['manifest']) {
-	return Option.exists(
-		AsyncResult.value(before),
-		old =>
-			Manifest.isAnyOf(['Selected'])(old) &&
-			Option.exists(
-				AsyncResult.value(after),
-				next =>
-					Equal.equals(old.key, next.key) &&
-					(!Manifest.isAnyOf(['Selected'])(next) ||
-						!Equal.equals(old.revision, next.revision) ||
-						!Equal.equals(old.chapter.pages, next.chapter.pages))
-			)
-	)
-}
-
-export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest) {
-	const revision = Option.getOrUndefined(AsyncResult.value(result))
+// A chapter whose pages were repaired starts the strip again at the chapter being read, on the page it was on.
+export function repaired<Model extends ChaptersModel>(model: Model, result: ChaptersModel['manifest']): Model {
 	const reader = Option.getOrUndefined(model.reader)
-	if (Predicate.isUndefined(revision) || Predicate.isUndefined(reader)) return model
-	const page = Option.getOrUndefined(reader.page)
-	if (Predicate.isUndefined(page)) return model
-	const index = Option.getOrUndefined(
-		Array.findFirstIndex(reader.strip, chapter => Equal.equals(keyOf(chapter), revision.key))
-	)
-	if (Predicate.isUndefined(index)) return model
-	const previous = reader.strip[index]
-	if (Predicate.isUndefined(previous)) return model
-	const reset = {
-		...model,
-		failed: HashSet.empty(),
-		loaded: HashSet.empty(),
-		shapes: HashMap.empty(),
-		widePages: HashSet.empty()
-	}
-	if (!Manifest.isAnyOf(['Selected'])(revision)) {
-		// A chapter already read past keeps the pages it has; only the one being read starts over.
-		return Equal.equals(revision.key, readingOf(reader)) && index === 0
-			? {...reset, reader: Option.some(restarted(reader))}
-			: model
-	}
-	const chapter = revision.chapter
-	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model
+	const revision = Option.getOrUndefined(AsyncResult.value(result))
+	if (Predicate.isUndefined(reader) || Predicate.isUndefined(revision)) return model
+	if (!Manifest.isAnyOf(['Selected'])(revision)) return model
+	const revised = Array.map(reader.strip, old => (Equal.equals(keyOf(old), revision.key) ? revision.chapter : old))
+	if (Array.every(revised, (now, at) => Equal.equals(now.pages, reader.strip[at]?.pages))) return model
+	const reading = readingOf(reader)
+	const [read, strip] = Array.span(revised, item => !Equal.equals(keyOf(item), reading))
 	const start = pipe(
 		reader.strip,
-		Array.take(index),
+		Array.take(read.length),
 		Array.map(item => item.pages.length),
 		Number.sumAll
 	)
-
-	const shifted =
-		page - start >= previous.pages.length
-			? page + chapter.pages.length - previous.pages.length
-			: Number.min(page, Number.decrement(start + chapter.pages.length))
+	const last = Number.decrement(strip[0]?.pages.length ?? 1)
 	return {
-		...reset,
+		...forgetChapters(model),
 		reader: Option.some(
 			ReadingState.make(
 				Struct.assign(reader, {
-					page: Option.some(shifted),
+					opened: reading,
+					page: Option.map(reader.page, page => Number.min(page - start, last)),
 					pending: Array.filter(reader.pending, turn => !Equal.equals(turn.key, revision.key)),
-					strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
+					strip
 				})
 			)
 		)
