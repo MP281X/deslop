@@ -12,7 +12,7 @@ import type {socketLine, unitProperties} from '#inventory/parse.ts'
 import {ipv4Reachable} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 
-// One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps these looks out of Scope.
+// One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps looks that go well out of Scope.
 export function siteOf(row: Exposure) {
 	return `${row.hostname} {
 	encode

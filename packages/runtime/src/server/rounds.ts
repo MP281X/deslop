@@ -8,16 +8,23 @@ import {
 	MutableList,
 	MutableRef,
 	Option,
+	Predicate,
 	Queue,
 	Stream,
+	Struct,
 	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
 
+import {IDENTIFY_PATH} from '#shared/auth.ts'
+import {MCP_PATH, RUNTIME_PATH} from '#shared/schema.ts'
 import {detached, layerSpans, outcomeOf, withOutcome} from '#shared/spans.ts'
 
 // A round this long is recorded for that alone.
 const SLOW = Duration.seconds(1)
+
+// The requests programs send each other by themselves: which release answers, who a caller is, and an agent connecting.
+const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `POST ${MCP_PATH}`]
 
 // Marks the span a round starts with.
 const Leads = Context.Reference('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
@@ -28,6 +35,8 @@ const HELD = 1000
 // A trace held back until its first span ends.
 type Held = {
 	ended: boolean
+	// One of the requests programs send each other by themselves.
+	readonly handshake: boolean
 	readonly held: MutableList.MutableList<() => void>
 	// Open until it ends, and `worth` whether something in it already says to keep it.
 	readonly kept: MutableRef.MutableRef<Option.Option<boolean>>
@@ -53,7 +62,7 @@ function decide(trace: Held, options: {readonly kept: boolean}) {
 	if (options.kept) Array.forEach(held, release => release())
 }
 
-// Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same. With `everything`, an app holds whatever it does by the same rule, requests too.
+// Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same. A handshake is held alike, and sent too when it was refused or an agent used something through it. With `everything`, an app holds whatever it does by the same rule, requests too.
 export function layerRounds(app: {readonly everything: boolean}) {
 	return layerSpans(make => options => {
 		const inside = pipe(
@@ -61,7 +70,13 @@ export function layerRounds(app: {readonly everything: boolean}) {
 			Option.flatMap(parent => Context.get(parent.annotations, Holding)),
 			Option.filter(trace => !trace.ended)
 		)
-		const leads = Context.get(options.annotations, Leads) || (app.everything && Option.isNone(inside))
+		// One that a caller lets go stands on its own here, so what went wrong on this side is still sent.
+		const handshake =
+			!app.everything &&
+			Option.isNone(inside) &&
+			Array.contains(HANDSHAKES, options.name) &&
+			!Option.exists(options.parent, Struct.get('sampled'))
+		const leads = Context.get(options.annotations, Leads) || handshake || (app.everything && Option.isNone(inside))
 		if (!leads && Option.isNone(inside)) return make(options)
 		const trace = pipe(
 			inside,
@@ -70,6 +85,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 				// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
 				(): Held => ({
 					ended: false,
+					handshake,
 					held: MutableList.make(),
 					kept: MutableRef.make(Option.none()),
 					lead: Option.none(),
@@ -82,7 +98,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 		if (leads) trace.lead = Option.some(span)
 		// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
 		const sampling: {sampled: boolean} = span
-		sampling.sampled = options.kind === 'server'
+		sampling.sampled = options.kind === 'server' || Option.contains(MutableRef.get(trace.kept), true)
 		const end = span.end.bind(span)
 		const event = span.event.bind(span)
 		// A step that failed and was passed over leaves only its warning.
@@ -92,6 +108,14 @@ export function layerRounds(app: {readonly everything: boolean}) {
 		}
 		span.end = (endTime, exit) => {
 			if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
+			// A handshake refused ends without failing, and says only so. A stream says it whenever its client leaves.
+			const status = span.attributes.get('http.response.status_code')
+			if (
+				trace.handshake &&
+				((span.attributes.has('rpc.status_code') && !isStream(trace)) || (Predicate.isNumber(status) && status >= 400))
+			) {
+				trace.worth = true
+			}
 			if (leads) {
 				trace.ended = true
 				const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
@@ -104,7 +128,8 @@ export function layerRounds(app: {readonly everything: boolean}) {
 				sampling.sampled = true
 				end(endTime, exit)
 			}
-			// What outlives it goes the way it went.
+			// What begins under it later, or outlives it, goes the way it went.
+			sampling.sampled = false
 			Option.match(MutableRef.get(trace.kept), {
 				onNone: () => {
 					MutableList.append(trace.held, release)
@@ -124,6 +149,16 @@ export function layerRounds(app: {readonly everything: boolean}) {
 		return span
 	})
 }
+
+// Keeps the handshake under way, whatever comes of it: an agent uses something through it, which makes it a request.
+export const keepHandshake = Effect.map(Effect.option(Effect.currentSpan), current =>
+	pipe(
+		current,
+		Option.flatMap(span => Context.get(span.annotations, Holding)),
+		Option.filter(Struct.get('handshake')),
+		Option.map(trace => decide(trace, {kept: true}))
+	)
+)
 
 // One round as a trace of its own, kept by the rule above: `changed` says whether what it answered is news. For a round that something else sets off; `everySoOften` runs one on a timer.
 export function round<A, E, R>(
