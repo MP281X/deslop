@@ -330,7 +330,10 @@ function* makeReader() {
 
 	return {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
-		readUrl: Effect.fn('Notes.readUrl')((link: string) => Cache.get(answers, link)),
+		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
+			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, link)})
+			return yield* Cache.get(answers, link)
+		}),
 		// Reads a note whole and files it, unless it changed since that version; nothing of the note changes until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, version: number) {
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
