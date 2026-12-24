@@ -4,7 +4,18 @@ import SwiftUI
 
 // One tile of a wall, as `native/wall.ts` sends it.
 struct WallTile: Decodable, Equatable, Identifiable {
-  enum Health: String, Decodable { case broken, fine, odd }
+  enum Health: String, Decodable {
+    case broken, fine, odd
+
+    // Nothing of its own while all is fine.
+    var tone: Color? {
+      switch self {
+      case .broken: Color(light: "#e5252a", dark: "#ff453a")
+      case .odd: Color(light: "#b45f00", dark: "#ffb52e")
+      case .fine: nil
+      }
+    }
+  }
 
   struct Hour: Decodable, Equatable {
     let health: Health
@@ -37,13 +48,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let spoken: String
   let words: String
 
-  var tone: Color {
-    switch health {
-    case .broken: Color(light: "#e5252a", dark: "#ff453a")
-    case .odd: Color(light: "#b45f00", dark: "#ffb52e")
-    case .fine: .primary
-    }
-  }
+  var tone: Color { health.tone ?? .primary }
 }
 
 // Where the tiles lie, worked out by the shared description: how many columns, the piece the first one takes and how many columns the last one runs over.
@@ -79,10 +84,10 @@ struct WallView: ExpoSwiftUI.View {
   @ObservedObject var props: WallProps
   @Environment(\.pagePose) private var pose
   @Environment(\.accessibilityReduceMotion) private var still
-  @Namespace private var space
   @State private var tiles: [WallTile] = []
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
+  @State private var unfolded = false
 
   init(props: WallProps) {
     self.props = props
@@ -105,8 +110,9 @@ struct WallView: ExpoSwiftUI.View {
     return .asymmetric(insertion: coming, removal: .opacity.animation(.easeOut(duration: 0.12)))
   }
 
+  // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<WallTile?> {
-    Binding(get: { wide ? nil : tiles.first { $0.id == opened } }, set: { if $0 == nil { close() } })
+    Binding(get: { wide ? nil : tiles.first { $0.id == opened } }, set: { if $0 == nil, !unfolded { close() } })
   }
 
   private var tileList: some View {
@@ -121,7 +127,7 @@ struct WallView: ExpoSwiftUI.View {
       }
     }
     .padding(.horizontal, 10)
-    .padding(.vertical, 8)
+    .padding(.vertical, 12)
   }
 
   // What the hand feels as the wall turns to trouble or comes back from it.
@@ -144,6 +150,8 @@ struct WallView: ExpoSwiftUI.View {
       }
       tileList
     }
+    // The camera and the clock stand beside the wall, so it takes the whole height.
+    .ignoresSafeArea(edges: .vertical)
     .background(Color(uiColor: .systemGroupedBackground))
   }
 
@@ -151,12 +159,16 @@ struct WallView: ExpoSwiftUI.View {
     page.sheet(item: sheet) { tile in
       OpenedTile(tile: tile, props: props, close: nil)
         .padding(20)
-        .presentationDetents([.medium, .large])
+        // Half a screen never reaches the clock's side strip.
+        .ignoresSafeArea(.container, edges: .horizontal)
+        .presentationDetents([.medium])
+        // Solid, or red would stand on the red tile behind the glass.
+        .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
         .presentationDragIndicator(.visible)
-        .navigationTransition(.zoom(sourceID: tile.id, in: space))
     }
     .sensoryFeedback(.impact, trigger: opened) { _, now in !now.isEmpty }
     .sensoryFeedback(trigger: tiles.first?.health, feel)
+    .onChange(of: wide, initial: true) { unfolded = wide }
     .onChange(of: props.tiles, initial: true) { read() }
     .onChange(of: props.narrow) { read() }
     .onChange(of: props.wide) { read() }
@@ -173,7 +185,6 @@ struct WallView: ExpoSwiftUI.View {
       Button { props.onChoose(["selection": [tile.id]]) } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
         .buttonStyle(TilePress())
         .accessibilityLabel(tile.spoken)
-        .matchedTransitionSource(id: tile.id, in: space) { $0.clipShape(.rect(cornerRadius: 26, style: .continuous)) }
     }
   }
 
@@ -244,18 +255,18 @@ private struct TileFace: View {
     GeometryReader { room in
       let size = room.size
       let red = tile.health == .broken
-      let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (leads ? 0.26 : 0.4), 88)
+      let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (leads ? 0.24 : tile.health == .fine ? 0.4 : 0.32), 88)
       VStack(spacing: 0) {
         Spacer(minLength: 0)
         TileIcon(tile: tile, side: side)
         Spacer(minLength: 0)
         if tile.health != .fine {
-          TileFigure(tile: tile, height: leads ? size.height * 0.34 : 24, words: leads)
+          TileFigure(tile: tile, height: leads ? size.height * 0.3 : 24, words: leads)
             .foregroundStyle(red ? .white : tile.tone)
           Spacer(minLength: 0)
         }
-        TileDay(tile: tile, bins: size.width < 140 ? 12 : 24, usual: red ? .white.opacity(0.75) : nil, trouble: red ? .white : tile.tone)
-          .frame(width: size.width * 0.82, height: min(size.height * 0.24, size.width * 0.32))
+        TileDay(tile: tile, bins: size.width < 140 ? 12 : 24, onRed: red)
+          .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
         Spacer(minLength: 0)
       }
       .foregroundStyle(red ? .white : .primary)
@@ -285,14 +296,18 @@ private struct TileIcon: View {
   }
 }
 
-// The one number, as large as its tile allows, and its words.
+// The one number, as large as its tile allows, and its words: under it where the whole tile is red, else beside it.
 private struct TileFigure: View {
   let tile: WallTile
   let height: CGFloat
   let words: Bool
 
+  private var layout: AnyLayout {
+    tile.health == .broken ? AnyLayout(VStackLayout(spacing: 4)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))
+  }
+
   var body: some View {
-    VStack(spacing: 4) {
+    layout {
       Text(tile.figure).font(.system(size: height, weight: .semibold)).monospacedDigit().tracking(-height * 0.04)
         .contentTransition(.numericText())
       if words {
@@ -309,8 +324,12 @@ private struct TileFigure: View {
 private struct TileDay: View {
   let tile: WallTile
   let bins: Int
-  let usual: Color?
-  let trouble: Color
+  let onRed: Bool
+
+  private func fill(_ hour: WallTile.Hour) -> Color {
+    if onRed { return hour.health == .fine ? .white.opacity(0.75) : .white }
+    return hour.health.tone ?? tile.color.flatMap(Color.init(token:)) ?? .primary
+  }
 
   var body: some View {
     let step = max(1, tile.hours.count / bins)
@@ -323,7 +342,7 @@ private struct TileDay: View {
       HStack(spacing: pitch - dot) {
         ForEach(Array(shown.enumerated()), id: \.offset) { _, hour in
           Capsule()
-            .fill(hour.health == .fine ? usual ?? tile.color.flatMap(Color.init(token:)) ?? .primary : trouble)
+            .fill(fill(hour))
             .opacity(hour.none ? 0.3 : hour.health == .fine ? 0.6 + 0.4 * min(1, hour.reach * 3) : 1)
             .frame(width: dot, height: dot + max(0, room.size.height - dot) * hour.reach)
         }
@@ -364,7 +383,7 @@ private struct OpenedTile: View {
           }
         }
       }
-      TileDay(tile: tile, bins: 24, usual: nil, trouble: tile.tone).frame(minHeight: 48, maxHeight: 220)
+      TileDay(tile: tile, bins: 24, onRed: false).frame(minHeight: 48)
       if let action = tile.action {
         Button { props.onAct(["act": action.id]) } label: {
           Text(action.label).font(.headline).foregroundStyle(Color(token: props.ink) ?? .white)
