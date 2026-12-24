@@ -312,17 +312,19 @@
 	width: var(--control);
 	min-width: 0;
 	padding: 0;
+	background: none;
 	color: var(--fg);
 	cursor: pointer;
-
-	&:not(:hover) {
-		background: none;
-	}
 
 	> :is(input, .ui-icon-button, .ui-kbd) {
 		position: absolute;
 		width: 1px;
 		opacity: 0;
+	}
+}
+@media (hover: hover) {
+	.ui-bar .ui-command > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+		background: var(--press);
 	}
 }
 @media (hover: none) {
@@ -348,6 +350,7 @@
 }
 
 :root[data-command-open] .ui-command {
+	pointer-events: auto;
 	position: fixed;
 	top: calc(env(safe-area-inset-top) + 4px);
 	left: 50%;
@@ -356,9 +359,10 @@
 	transform: translateX(-50%);
 }
 
-/* A bar that sticks or keeps still through a transition holds its own layers, so the open search rises over the page's scrim with it. */
+/* A bar that sticks or keeps still through a transition holds its own layers, so the open search rises over the page's scrim with it, and a press beside the search still closes it. */
 :root[data-command-open] .ui-shell > .ui-bar {
 	z-index: 30;
+	pointer-events: none;
 }
 
 :root[data-command-open] .ui-command > .ui-search {
