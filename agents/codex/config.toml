@@ -18,6 +18,7 @@ enabled = false
 
 [features]
 goals = false
+omit_skill_descriptions = false
 browser_use = false
 in_app_browser = false
 computer_use = false
