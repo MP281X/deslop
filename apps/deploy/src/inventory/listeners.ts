@@ -154,8 +154,18 @@ export function makeListeners(
 						return Option.some(executableName(origin.executable))
 					})
 				)
+				// A program can inherit its socket from the one before it, so who holds it counts too.
 				const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
-					? probe(socket.port, socket.cookie)
+					? probe(
+							socket.port,
+							pipe(
+								origins,
+								Array.map(holder => Option.map(holder.identity, Struct.get('stamp'))),
+								Array.getSomes,
+								Array.prepend(socket.cookie),
+								Array.join(' ')
+							)
+						)
 					: Effect.succeedNone
 				return {
 					identities: Array.map(origins, Struct.get('identity')),

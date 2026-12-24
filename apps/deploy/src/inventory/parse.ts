@@ -191,7 +191,7 @@ export function socketLine(line: string) {
 		address,
 		// The kernel's own name for this one socket, which even another user's has.
 		cookie: pipe(
-			String.match(line, / sk:(?<cookie>\w+)/u),
+			String.match(line, / ino:\d+ sk:(?<cookie>\w+)/u),
 			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['cookie'])),
 			Option.getOrElse(Function.constant(''))
 		),
