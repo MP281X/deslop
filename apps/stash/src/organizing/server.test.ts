@@ -7,7 +7,9 @@ import {
 	Context,
 	DateTime,
 	Deferred,
+	Duration,
 	Effect,
+	Fiber,
 	FiberMap,
 	FileSystem,
 	Function,
@@ -30,7 +32,7 @@ import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
-import {MediaError} from '#media/contract.ts'
+import {MediaError, Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
@@ -63,6 +65,7 @@ const start = Effect.fnUntraced(function* (
 	options: {
 		readonly body?: string
 		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => readonly Linked[]
+		readonly frames?: Media['Service']['frames']
 		readonly transcriptFailure?: MediaError
 	} = {}
 ) {
@@ -117,7 +120,7 @@ const start = Effect.fnUntraced(function* (
 						}
 					})
 				}),
-				Layer.mock(Media, {frames: () => Effect.succeed([])}),
+				Layer.mock(Media, {frames: options.frames ?? (() => Effect.succeed([]))}),
 				Layer.mock(Transcripts, {
 					read: () =>
 						Predicate.isNotUndefined(options.transcriptFailure)
@@ -166,6 +169,28 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
 			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
+		})
+	)
+
+	test.effect(
+		'answers an agent with a video’s words after 40 seconds and says its stills are missing, while a saved note waits for them',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				frames: () =>
+					Effect.delay(Effect.succeed([Still.make({bytes: new Uint8Array([7]), seconds: Duration.zero})]), '90 seconds')
+			})
+			const reading = yield* Effect.forkChild(server.reader.readUrl(VIDEO), {startImmediately: true})
+			yield* TestClock.adjust('39 seconds')
+			assert.isUndefined(reading.pollUnsafe())
+			yield* TestClock.adjust('1 second')
+			const read = yield* Fiber.join(reading)
+			assert.match(read.markdown, /^_The stills of this video are missing/u)
+			assert.include(read.markdown, 'Spoken words.')
+
+			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
+			yield* TestClock.adjust('90 seconds')
+			const document = Option.getOrElse((yield* server.settled()).document, Function.constant(''))
+			assert.include(document, '![Still at 00:00](picture:')
 		})
 	)
 

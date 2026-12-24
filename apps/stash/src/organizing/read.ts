@@ -17,6 +17,7 @@ import {
 	Semaphore,
 	String,
 	Struct,
+	flow,
 	pipe
 } from 'effect'
 
@@ -25,6 +26,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {pictureReader} from './pictures.ts'
 
+import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
@@ -50,6 +52,9 @@ type Step = <A, I>(
 	success: Schema.Codec<A, I>,
 	effect: Effect.Effect<NoInfer<A>, NotesError>
 ) => Effect.Effect<A, NotesError>
+
+// How a link's video is watched: the step its words are heard by, and where its stills come from.
+type Watching = {readonly step: Step; readonly stills: Media['Service']['frames']}
 
 class Heard extends Schema.Class<Heard, {readonly brand: unique symbol}>('stash/Heard')({
 	info: Schema.String,
@@ -107,7 +112,7 @@ function* makeReader() {
 	})
 
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
-	const watch = Effect.fnUntraced(function* (url: string, video: string, step: Step) {
+	const watch = Effect.fnUntraced(function* (url: string, video: string, watching: Watching) {
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts.read(url, Option.some(video)).pipe(
@@ -130,9 +135,9 @@ function* makeReader() {
 						onSuccess: found =>
 							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 					}),
-					effect => step('watch', [url, video], Heard, effect)
+					effect => watching.step('watch', [url, video], Heard, effect)
 				),
-				media.frames(video).pipe(
+				watching.stills(video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -146,13 +151,13 @@ function* makeReader() {
 	const readLink = Effect.fnUntraced(function* (
 		link: string,
 		captured: string,
-		options: {readonly watching: Option.Option<Step>}
+		options: {readonly watching: Option.Option<Watching>}
 	) {
 		const parsed = yield* webUrl(link)
 		const extraction = yield* Effect.result(sources.extract(link, captured))
 		const watched = yield* Option.match(options.watching, {
 			onNone: () => Effect.succeedNone,
-			onSome: step => {
+			onSome: watching => {
 				const url = Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url})
 				return pipe(
 					extraction,
@@ -163,7 +168,7 @@ function* makeReader() {
 								Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 							)
 					}),
-					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, step))})
+					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, watching))})
 				)
 			}
 		})
@@ -264,7 +269,7 @@ function* makeReader() {
 		const main = yield* readLink(
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			{watching: Option.some(step)}
+			{watching: Option.some({step, stills: media.frames})}
 		)
 		const start = section(
 			// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
@@ -292,10 +297,28 @@ function* makeReader() {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
 		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
 			const url = yield* webUrl(link)
+			const found = yield* readLink(url.href, url.href, {
+				watching: Option.some({
+					step: (_name, _asked, _success, effect) => effect,
+					// Whoever asks waits for the answer, and the words are worth more than the stills.
+					stills: flow(
+						media.frames,
+						Effect.timeoutOrElse({
+							duration: '40 seconds',
+							orElse: () =>
+								Effect.fail(
+									MediaError.make({message: 'The stills took too long for an answer.', reason: Option.none()})
+								)
+						})
+					)
+				})
+			})
+			// Said first, so a long answer's first piece says it.
+			const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
 			return yield* fetchPictures(
 				section(
-					{markdown: '', sources: []},
-					yield* readLink(url.href, url.href, {watching: Option.some((_name, _asked, _success, effect) => effect)}),
+					{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
+					found,
 					{top: true}
 				)
 			)
