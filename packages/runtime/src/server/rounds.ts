@@ -5,17 +5,16 @@ import {
 	Effect,
 	Exit,
 	Function,
-	Layer,
 	MutableList,
 	MutableRef,
 	Option,
 	Queue,
 	Stream,
-	Tracer,
 	pipe
 } from 'effect'
+import type {Tracer} from 'effect'
 
-import {detached, outcomeOf, withOutcome} from '#shared/spans.ts'
+import {detached, layerSpans, outcomeOf, withOutcome} from '#shared/spans.ts'
 
 // A round this long is recorded for that alone.
 const SLOW = Duration.seconds(1)
@@ -56,85 +55,74 @@ function decide(trace: Held, options: {readonly kept: boolean}) {
 
 // Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same. With `everything`, an app holds whatever it does by the same rule, requests too.
 export function layerRounds(app: {readonly everything: boolean}) {
-	return Layer.effect(
-		Tracer.Tracer,
-		Effect.map(Effect.tracer, inner =>
-			Tracer.make({
-				context: inner.context,
-				span: options => {
-					const inside = pipe(
-						options.parent,
-						Option.flatMap(parent => Context.get(parent.annotations, Holding)),
-						Option.filter(trace => !trace.ended)
-					)
-					const leads = Context.get(options.annotations, Leads) || (app.everything && Option.isNone(inside))
-					if (!leads && Option.isNone(inside)) return inner.span(options)
-					const trace = pipe(
-						inside,
-						Option.filter(() => !leads),
-						Option.getOrElse(
-							// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
-							(): Held => ({
-								ended: false,
-								held: MutableList.make(),
-								kept: MutableRef.make(Option.none()),
-								lead: Option.none(),
-								told: false,
-								worth: false
-							})
-						)
-					)
-					const span = inner.span({
-						...options,
-						annotations: Context.add(options.annotations, Holding, Option.some(trace))
-					})
-					if (leads) trace.lead = Option.some(span)
-					// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
-					const sampling: {sampled: boolean} = span
-					sampling.sampled = options.kind === 'server'
-					const end = span.end.bind(span)
-					const event = span.event.bind(span)
-					// A step that failed and was passed over leaves only its warning.
-					span.event = (name, startTime, attributes) => {
-						if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) trace.worth = true
-						event(name, startTime, attributes)
-					}
-					span.end = (endTime, exit) => {
-						if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
-						if (leads) {
-							trace.ended = true
-							const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
-							const changed = span.attributes.get('changed') === true
-							if (Option.isNone(MutableRef.get(trace.kept))) {
-								decide(trace, {kept: trace.worth || trace.told || slow || changed})
-							}
-						}
-						function release() {
-							sampling.sampled = true
-							end(endTime, exit)
-						}
-						// What outlives it goes the way it went.
-						Option.match(MutableRef.get(trace.kept), {
-							onNone: () => {
-								MutableList.append(trace.held, release)
-								if (trace.held.length < HELD) return
-								if (!isStream(trace)) return decide(trace, {kept: true})
-								const held = MutableList.takeAll(trace.held)
-								if (!trace.worth) return
-								Array.forEach(held, step => step())
-								trace.told = true
-								trace.worth = false
-							},
-							onSome: kept => {
-								if (kept) release()
-							}
-						})
-					}
-					return span
+	return layerSpans(make => options => {
+		const inside = pipe(
+			options.parent,
+			Option.flatMap(parent => Context.get(parent.annotations, Holding)),
+			Option.filter(trace => !trace.ended)
+		)
+		const leads = Context.get(options.annotations, Leads) || (app.everything && Option.isNone(inside))
+		if (!leads && Option.isNone(inside)) return make(options)
+		const trace = pipe(
+			inside,
+			Option.filter(() => !leads),
+			Option.getOrElse(
+				// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- What it holds changes until it ends.
+				(): Held => ({
+					ended: false,
+					held: MutableList.make(),
+					kept: MutableRef.make(Option.none()),
+					lead: Option.none(),
+					told: false,
+					worth: false
+				})
+			)
+		)
+		const span = make({...options, annotations: Context.add(options.annotations, Holding, Option.some(trace))})
+		if (leads) trace.lead = Option.some(span)
+		// Unsampled until it is kept, so an app this one calls records no answer to what is let go. A request's own span calls nobody, and says its route and status only while sampled.
+		const sampling: {sampled: boolean} = span
+		sampling.sampled = options.kind === 'server'
+		const end = span.end.bind(span)
+		const event = span.event.bind(span)
+		// A step that failed and was passed over leaves only its warning.
+		span.event = (name, startTime, attributes) => {
+			if (Array.contains(['WARN', 'ERROR', 'FATAL'], attributes?.['effect.logLevel'])) trace.worth = true
+			event(name, startTime, attributes)
+		}
+		span.end = (endTime, exit) => {
+			if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
+			if (leads) {
+				trace.ended = true
+				const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
+				const changed = span.attributes.get('changed') === true
+				if (Option.isNone(MutableRef.get(trace.kept))) {
+					decide(trace, {kept: trace.worth || trace.told || slow || changed})
+				}
+			}
+			function release() {
+				sampling.sampled = true
+				end(endTime, exit)
+			}
+			// What outlives it goes the way it went.
+			Option.match(MutableRef.get(trace.kept), {
+				onNone: () => {
+					MutableList.append(trace.held, release)
+					if (trace.held.length < HELD) return
+					if (!isStream(trace)) return decide(trace, {kept: true})
+					const held = MutableList.takeAll(trace.held)
+					if (!trace.worth) return
+					Array.forEach(held, step => step())
+					trace.told = true
+					trace.worth = false
+				},
+				onSome: kept => {
+					if (kept) release()
 				}
 			})
-		)
-	)
+		}
+		return span
+	})
 }
 
 // One round as a trace of its own, kept by the rule above: `changed` says whether what it answered is news. For a round that something else sets off; `everySoOften` runs one on a timer.
