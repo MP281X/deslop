@@ -435,6 +435,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 	}
 ) {
 	const leads = options.leads === true
+	const count = options.rows.length
 	return TileColumns(h, {
 		key: options.key,
 		props: {},
@@ -451,7 +452,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 				.class('ui-tiles')
 				.attrs({
 					'aria-label': options.label,
-					'data-count': `${options.rows.length}`,
+					'data-count': `${count}`,
 					'data-leads': leads ? '' : undefined,
 					role: 'list'
 				})
@@ -463,15 +464,21 @@ export function Tiles<M, A extends {readonly id: string}>(
 							.class('ui-tiles-grid')
 							.attr('data-tiles', '')
 							.children(
-								Array.map(head, (row, index) => drawTile(h, options.tile(row), {id: row.id, index}).key(row.id))
+								Array.map(head, (row, index) =>
+									drawTile(h, options.tile(row), {id: row.id, index})
+										.attrs({'aria-posinset': `${Number.increment(index)}`, 'aria-setsize': `${count}`})
+										.key(row.id)
+								)
 							),
 					VirtualList(h, {
 						key: 'rest',
 						props: {
+							firstPosition: Number.increment(head.length),
 							initialCount: typeof document === 'undefined' ? rest.length : FIRST_TILES,
 							itemSize: 208,
 							keys: Array.map(rest, Struct.get('id')),
-							scrollContainer: 'nearest'
+							scrollContainer: 'nearest',
+							setSize: count
 						},
 						view: list =>
 							list.list(h.div.class('ui-tiles-grid').attr('data-tiles', '')).children(

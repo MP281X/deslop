@@ -186,6 +186,8 @@ public struct ItemMarkView: View {
 struct MarkPicture<Rest: View>: View {
   let mark: ItemMark
   let fill: Bool
+  // How strong the picture is; what stands in for it stays readable.
+  var strength: Double = 1
   @ViewBuilder let rest: Rest
   @Environment(\.itemPictures) private var pictures
   @Environment(\.itemLost) private var lost
@@ -212,7 +214,7 @@ struct MarkPicture<Rest: View>: View {
       .overlay {
         if let known {
           // A picture that fills reaches past its frame; only its frame takes a tap or is read out.
-          Image(uiImage: known).resizable().aspectRatio(contentMode: fill ? .fill : .fit)
+          Image(uiImage: known).resizable().aspectRatio(contentMode: fill ? .fill : .fit).opacity(strength)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {

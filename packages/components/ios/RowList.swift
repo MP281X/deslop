@@ -902,16 +902,17 @@ private struct PictureFace: View {
   // What stands on a picture brings its own ground, as the picture may be of any colour.
   private static let ground = Color(uiColor: .systemBackground).opacity(0.8)
 
+  private var faded: Bool { content.dimmed == true || content.pending == true }
+
   var body: some View {
     picture
-      .opacity(content.dimmed == true || content.pending == true ? 0.3 : 1)
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color(uiColor: .secondarySystemGroupedBackground))
       .overlay(alignment: .topLeading) {
         if let value = content.value {
           HStack(spacing: 4) {
             if let symbol = content.lineMark?.symbol { Image(systemName: symbol).imageScale(.small) }
-            Text(value).monospacedDigit()
+            Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
           }
           .font(.caption.weight(.semibold))
           .padding(.horizontal, 7).padding(.vertical, 2)
@@ -925,7 +926,8 @@ private struct PictureFace: View {
             Capsule().fill(tint).frame(width: room.size.width * min(max(progress, 0), 1))
           }
           .frame(height: 7)
-          .background(Self.ground, in: .capsule)
+          // A grey, which shows how far there is to go on a white page and on a black one.
+          .background(Color(uiColor: .systemGray4), in: .capsule)
           .clipShape(.capsule)
           .padding(14)
         }
@@ -937,7 +939,7 @@ private struct PictureFace: View {
   private var picture: some View {
     if let mark = content.mark {
       Group {
-        if mark.kind == .picture, mark.source != nil { MarkPicture(mark: mark, fill: true) { words } } else { words }
+        if mark.kind == .picture, mark.source != nil { MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { words } } else { words }
       }
       .modifier(Wanted(mark: mark))
     } else {
@@ -956,7 +958,7 @@ private struct PictureFace: View {
       }
       Text(content.title).font(.footnote.weight(.medium)).lineLimit(3)
     }
-    .foregroundStyle(.secondary)
+    .foregroundStyle(faded ? .secondary : .primary)
     .multilineTextAlignment(.center)
     .padding(10)
     .frame(maxWidth: .infinity, maxHeight: .infinity)

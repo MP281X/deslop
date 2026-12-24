@@ -5,7 +5,7 @@
 	box-sizing: border-box;
 	padding: 8px;
 }
-.ui-shell:has(.ui-tiles) {
+.ui-shell[data-tiles] {
 	background: var(--wall-ground);
 }
 
@@ -82,7 +82,7 @@
 	justify-items: center;
 	gap: 8px;
 	padding: 8px 12px;
-	color: var(--muted);
+	color: var(--fg);
 	font: 500 13px/20px var(--font);
 	text-align: center;
 	overflow-wrap: anywhere;
@@ -95,8 +95,11 @@
 	}
 }
 
-.ui-tile[data-dimmed] :is(img, .ui-tile-words) {
+.ui-tile[data-dimmed] img {
 	opacity: 0.3;
+}
+.ui-tile[data-dimmed] .ui-tile-words {
+	color: var(--muted);
 }
 
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
@@ -117,7 +120,8 @@
 	inset: auto 12px 12px;
 	height: 8px;
 	border-radius: 24px;
-	background: color-mix(in srgb, var(--panel) 80%, transparent);
+	/* A grey, which shows how far there is to go on a white page and on a black one. */
+	background: color-mix(in srgb, var(--ink) 20%, var(--panel));
 	overflow: hidden;
 }
 .ui-tile-cover > i::before {

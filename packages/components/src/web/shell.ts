@@ -373,6 +373,8 @@ export function Shell<M>(
 			'data-list-alone': present({on: options.listAlone === true}),
 			'data-list-end': present({on: options.listAtEnd === true && !failed}),
 			'data-open': Option.isSome(back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			// The ground tiles stand on, also while a search finds none.
+			'data-tiles': present({on: Predicate.isNotUndefined(options.list.bones?.tiles)}),
 			hidden: present({on: options.hidden === true})
 		})
 		.children(
