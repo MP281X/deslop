@@ -130,14 +130,9 @@ export class ReadingChapter extends Schema.Class<ReadingChapter, {readonly brand
 
 export type ChapterList = readonly ReadingChapter[]
 
-// What changed in the catalogue, and the revision that names the list it leads to.
+// The chapters newest first, left out for a reader that holds them already, and the revision that names the list.
 export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand: unique symbol}>('opm/CatalogueEvent')(
-	{
-		removed: Schema.Array(ChapterKey),
-		reset: Schema.Boolean,
-		revision: Schema.String,
-		upserted: Schema.Array(ChapterEntry)
-	}
+	{entries: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)), revision: Schema.String}
 ) {}
 
 // A chapter's committed position among the points, none while it is unread.
@@ -253,15 +248,8 @@ export class CubariSeries extends Schema.Class<CubariSeries, {readonly brand: un
 }) {}
 
 export class Post extends Schema.Class<Post, {readonly brand: unique symbol}>('opm/Post')({
-	links: Schema.NonEmptyArray(Schema.String),
+	link: Schema.String,
 	number: ChapterNumber,
 	postedAt: DateTimeUtcFromFiniteMillis,
 	series: Series
-}) {}
-
-// A reader link that answered 404 or 410 for its chapter, and when; skipped for a while as long as the discovery posts still reference it.
-export class DeadLink extends Schema.Class<DeadLink, {readonly brand: unique symbol}>('opm/DeadLink')({
-	at: Schema.DateTimeUtc,
-	key: ChapterKey,
-	link: Schema.String
 }) {}

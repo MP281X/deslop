@@ -601,7 +601,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			none.className = 'ui-menu-note'
 			none.textContent = 'No matches'
 			matchList.replaceChildren(none)
-			Option.map(field, input => input.removeAttribute('aria-activedescendant'))
+			choose(-1)
 			return
 		}
 		matchList.replaceChildren(
@@ -1030,7 +1030,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		// A chord types nothing, so it works from a field as well, before the browser takes Ctrl+K for its own search.
 		if (paletteKeys(event)) {
 			event.preventDefault()
-			;(document.documentElement.hasAttribute('data-command-open') ? leave : open)()
+			open()
 			return
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return

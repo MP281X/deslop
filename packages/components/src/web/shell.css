@@ -195,6 +195,9 @@
 	display: flex;
 	flex: 0 1 auto;
 	min-width: 0;
+	/* As tall as a finger's target, which the scroller would cut to the 28 px drawn. */
+	margin-block: calc((28px - 44px) / 2);
+	padding-block: calc((44px - 28px) / 2);
 	overflow-x: auto;
 	scrollbar-width: none;
 	overscroll-behavior-x: contain;

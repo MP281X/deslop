@@ -19,43 +19,14 @@ import {
 	pipe
 } from 'effect'
 
+import {Directory, File} from 'expo-file-system'
 import {fetch} from 'expo/fetch'
 
-import {SnapshotError} from '#client/snapshot.ts'
+import {SnapshotError} from '@deslop/runtime/client/snapshot'
 
-export type Writer = {readonly close: () => void; readonly writeBytes: (bytes: Uint8Array) => PromiseLike<void>}
-// Expo's File, as its own declarations type it.
-export declare type StoredFile<F, D> = {
-	readonly base64: () => PromiseLike<string>
-	readonly copySync: (destination: F) => void
-	readonly create: (options?: {intermediates: boolean}) => void
-	readonly delete: () => void
-	readonly digest: (algorithm: 'MD5') => PromiseLike<string>
-	readonly exists: boolean
-	readonly lastModified: number | null
-	readonly name: string
-	readonly open: () => Writer
-	readonly parentDirectory: D
-	readonly size: number
-	readonly textSync: () => string
-	readonly uri: string
-	readonly writeSync: (text: string) => void
-}
-export type DirectoryTree<F, D> = {
-	readonly create: (options: {idempotent?: true; intermediates: true}) => void
-	readonly delete: () => void
-	readonly exists: boolean
-	readonly list: () => (F | D)[]
-	readonly name: string
-	readonly parentDirectory: D
-}
-export type FileHost<F, D> = {
-	readonly Directory: new (root: D, ...parts: string[]) => D
-	readonly File: new (...parts: (D | string)[]) => F
-	readonly folder: string
-	readonly root: D
-}
-export type Limits = {readonly bytes: number; readonly fileBytes: number; readonly files: number}
+// What the pages kept on this iPhone may take: so much together, so much each, and so many.
+const LIMITS = {bytes: 512 * 1024 * 1024, fileBytes: 32 * 1024 * 1024, files: 512}
+
 export type Revision = {readonly accepts: (slot: number, src: string) => boolean; readonly stamp: string}
 export type FileRequest = {
 	readonly group: string
@@ -63,7 +34,7 @@ export type FileRequest = {
 	readonly slot: number
 	readonly src: string
 }
-type OpenFile<F> = {readonly current: () => boolean; readonly source: F; readonly stored: F}
+type OpenFile = {readonly current: () => boolean; readonly source: File; readonly stored: File}
 
 export class CompletedFileError extends Schema.TaggedError<CompletedFileError, {readonly brand: unique symbol}>()(
 	'CompletedFileError',
@@ -74,9 +45,29 @@ function erase(path: {delete: () => void; exists: boolean}) {
 	if (path.exists) path.delete()
 }
 
-function list<F, D>(dir: DirectoryTree<F, D>) {
+function list(dir: Directory) {
 	if (!dir.exists) return []
 	return dir.list()
+}
+
+function write(file: File, text: string) {
+	if (!file.exists) file.create({intermediates: true})
+	file.writeSync(text)
+}
+
+function folders(prefix: string) {
+	return (dir: Directory) =>
+		Array.filter(
+			list(dir),
+			(entry): entry is Directory => entry instanceof Directory && String.startsWith(entry.name, prefix)
+		)
+}
+
+function savedFiles(prefix: string) {
+	return (dir: Directory) =>
+		Array.flatMap(folders(prefix)(dir), entry =>
+			Array.filter(list(entry), (file): file is File => file instanceof File)
+		)
 }
 
 function fileError(cause: unknown) {
@@ -91,12 +82,7 @@ function networkError(cause: unknown) {
 	return CompletedFileError.make({cause, network: true})
 }
 
-const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
-	request: FileRequest,
-	directory: D,
-	File: FileHost<F, D>['File'],
-	limit: number
-) {
+const download = Effect.fnUntraced(function* (request: FileRequest, directory: Directory) {
 	const response = yield* Effect.tryPromise({
 		catch: networkError,
 		try: signal =>
@@ -114,7 +100,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 		// Once the file opens the stream owns cancellation.
 		Effect.onError(
 			response.status !== 200 ||
-				(Predicate.isNotNull(length) && !Option.exists(expected, size => size > 0 && size <= limit))
+				(Predicate.isNotNull(length) && !Option.exists(expected, size => size > 0 && size <= LIMITS.fileBytes))
 				? Effect.fail(fileError('The server did not send a whole file.'))
 				: fileDisk(() => {
 						const file = new File(
@@ -130,7 +116,7 @@ const download = Effect.fnUntraced(function* <F extends StoredFile<F, D>, D>(
 			Stream.fromReadableStream({evaluate: Function.constant(body), onError: networkError}).pipe(
 				Stream.runFoldEffect(Function.constant(0), (size, bytes) => {
 					const total = size + bytes.byteLength
-					if (total > limit) return Effect.fail(fileError('The file is too large.'))
+					if (total > LIMITS.fileBytes) return Effect.fail(fileError('The file is too large.'))
 					return Effect.as(Effect.tryPromise({catch: fileError, try: () => opened.writer.writeBytes(bytes)}), total)
 				}),
 				Effect.map(size => ({file: opened.file, size}))
@@ -148,8 +134,8 @@ function access<A>(use: () => A) {
 }
 
 // What retention knows about one published file, so a new page never rescans the folder.
-type Indexed<D> = {
-	readonly dir: D
+type Indexed = {
+	readonly dir: Directory
 	readonly group: string
 	readonly modified: number
 	readonly size: number
@@ -157,30 +143,23 @@ type Indexed<D> = {
 }
 
 // The files belong to the snapshot epoch they were saved under: a new epoch drops them, and `clear` drops them on revocation.
-export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTree<F, D>>(
-	host: FileHost<F, D> & {readonly epoch: F},
-	limits: Limits
-) {
-	const files = new host.Directory(host.root, host.folder)
-	const stages = new host.Directory(host.root, 'stages')
-	const binding = new host.File(host.root, 'epoch')
-	function write(file: F, text: string) {
-		if (!file.exists) file.create({intermediates: true})
-		file.writeSync(text)
-	}
+export function completedFiles(root: Directory, epochFile: File) {
+	const files = new Directory(root, 'pages')
+	const stages = new Directory(root, 'stages')
+	const binding = new File(root, 'epoch')
 	function epoch() {
-		if (host.epoch.exists) return host.epoch.textSync()
+		if (epochFile.exists) return epochFile.textSync()
 		return undefined
 	}
-	const active = MutableHashMap.empty<string, OpenFile<F>>()
+	const active = MutableHashMap.empty<string, OpenFile>()
 	const groups = MutableHashMap.empty<string, Revision>()
 	// Page lists whose folder was checked against their stamp on disk, which happens on first open rather than at launch.
 	const checked = MutableHashSet.empty<string>()
 	// Built on the first published page rather than at launch.
-	const index = MutableRef.make(Option.none<MutableHashMap.MutableHashMap<string, Indexed<D>>>())
+	const index = MutableRef.make(Option.none<MutableHashMap.MutableHashMap<string, Indexed>>())
 	const bound = MutableRef.make(Option.none<string>())
 
-	function unindex(drop: (entry: Indexed<D>) => boolean) {
+	function unindex(drop: (entry: Indexed) => boolean) {
 		const saved = Option.getOrUndefined(MutableRef.get(index))
 		if (Predicate.isUndefined(saved)) return
 		pipe(
@@ -193,7 +172,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 	}
 	function eraseGroup(name: string) {
 		unindex(entry => entry.group === name)
-		erase(new host.Directory(files, name))
+		erase(new Directory(files, name))
 	}
 	function eraseAll() {
 		erase(files)
@@ -215,8 +194,8 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 
 	// A published file's entry: its own folder, inside its page list's folder.
 	function indexed(now: number) {
-		return (file: F) => {
-			const entry: Indexed<D> = {
+		return (file: File) => {
+			const entry: Indexed = {
 				dir: file.parentDirectory,
 				group: file.parentDirectory.parentDirectory.name,
 				modified: file.lastModified ?? now,
@@ -226,27 +205,14 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			return Tuple.make(file.uri, entry)
 		}
 	}
-	function folders(prefix: string) {
-		return (dir: D) =>
-			Array.filter(
-				list(dir),
-				(entry): entry is D => entry instanceof host.Directory && String.startsWith(entry.name, prefix)
-			)
-	}
-	function savedFiles(prefix: string) {
-		return (dir: D) =>
-			Array.flatMap(folders(prefix)(dir), entry =>
-				Array.filter(list(entry), (file): file is F => file instanceof host.File)
-			)
-	}
 
-	const existing = Effect.fnUntraced(function* (dir: D, prefix: string) {
+	const existing = Effect.fnUntraced(function* (dir: Directory, prefix: string) {
 		const file = yield* fileDisk(() => savedFiles(prefix)(dir)[0])
-		if (Predicate.isUndefined(file)) return Option.none<F>()
+		if (Predicate.isUndefined(file)) return Option.none<File>()
 		const digest = yield* Effect.option(Effect.tryPromise({catch: fileError, try: () => file.digest('MD5')}))
 		if (
 			file.size > 0 &&
-			file.size <= limits.fileBytes &&
+			file.size <= LIMITS.fileBytes &&
 			Option.exists(digest, hash => file.parentDirectory.name === `${prefix}${hash}`)
 		) {
 			return Option.some(file)
@@ -255,7 +221,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			unindex(entry => entry.uri === file.uri)
 			erase(file.parentDirectory)
 		})
-		return Option.none<F>()
+		return Option.none<File>()
 	})
 
 	const decoded = Effect.fnUntraced(function* (uri: string, options: {readonly success: boolean}) {
@@ -298,7 +264,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 				Array.sortWith(Struct.get('modified'), Order.flip(Order.Number)),
 				Array.reduce({bytes: 0, files: 0}, (kept, entry) => {
 					const next = {bytes: kept.bytes + entry.size, files: Number.increment(kept.files)}
-					if ((next.bytes > limits.bytes || next.files > limits.files) && !HashSet.has(pinned, entry.uri)) {
+					if ((next.bytes > LIMITS.bytes || next.files > LIMITS.files) && !HashSet.has(pinned, entry.uri)) {
 						MutableHashMap.remove(saved, entry.uri)
 						erase(entry.dir)
 						return kept
@@ -325,7 +291,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 			}),
 			{log: 'Warn'}
 		),
-		read: (uri: string) => new host.File(uri).base64(),
+		read: (uri: string) => new File(uri).base64(),
 		// Page lists only change memory here, so restoring the saved ones costs nothing before the first screen.
 		revise: (key: string, revised: Option.Option<Revision>) =>
 			Option.match(revised, {
@@ -346,7 +312,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 					})
 			}),
 		stage: (id: number) => {
-			const dir = new host.Directory(stages, `${id}`)
+			const dir = new Directory(stages, `${id}`)
 			const mounted = MutableRef.make(true)
 			const opened = MutableRef.make(Option.none<string>())
 			return {
@@ -364,14 +330,14 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 						return yield* fileError('The file group changed.')
 					}
 					const name = encodeURIComponent(request.group)
-					const collection = new host.Directory(files, name)
+					const collection = new Directory(files, name)
 					const prefix = `p-${request.slot}-`
 					if (Predicate.isNotUndefined(stamp) && Predicate.isNotUndefined(group)) {
 						// The first open of a page list drops pages saved for another revision of it.
 						yield* fileDisk(() => {
 							bind(stamp)
 							if (MutableHashSet.has(checked, request.group)) return
-							const marker = new host.File(collection, 'manifest')
+							const marker = new File(collection, 'manifest')
 							if (!marker.exists || marker.textSync() !== group.stamp) {
 								eraseGroup(name)
 								write(marker, group.stamp)
@@ -387,7 +353,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 						}
 					}
 					yield* fileDisk(() => dir.create({intermediates: true}))
-					const source = yield* download(request, dir, host.File, limits.fileBytes)
+					const source = yield* download(request, dir)
 					const digest = yield* Predicate.isUndefined(stamp) || Predicate.isUndefined(group)
 						? Effect.succeed(Option.none<string>())
 						: Effect.option(Effect.tryPromise({catch: fileError, try: () => source.digest('MD5')}))
@@ -396,7 +362,7 @@ export function completedFiles<F extends StoredFile<F, D>, D extends DirectoryTr
 						MutableHashMap.set(active, source.uri, {
 							current,
 							source,
-							stored: new host.File(collection, `${prefix}${digest.value}`, source.name)
+							stored: new File(collection, `${prefix}${digest.value}`, source.name)
 						})
 					}
 					MutableRef.set(opened, Option.some(source.uri))

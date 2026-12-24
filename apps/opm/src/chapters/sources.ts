@@ -25,7 +25,7 @@ import {Base64Url} from 'effect/encoding'
 import {NetAddress} from 'effect/net'
 
 import {ChapterNumberFromString, Chapter, ChapterNumber, Post, keyOf} from './contract.ts'
-import type {ChapterIdentity, ChapterState, CubariSeries, DeadLink, Series, ChapterKey} from './contract.ts'
+import type {ChapterIdentity, ChapterState, CubariSeries, Series, ChapterKey} from './contract.ts'
 
 const MANGA_RELEASE =
 	/<a\b(?=[^>]*\sdata-chapter-group=["']chapters["'])(?=[^>]*\shref=["'](?<link>(?:https:\/\/mangaberri\.com)?\/read\/one-punch-man\/\d+)["'])[^>]*>\s*<strong>\s*Chapter\s+(?<number>\d+(?:\.\d+)?)\s*<\/strong>\s*<span>[^<]*?·\s*(?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
@@ -59,7 +59,7 @@ export const ARCHIVE_POSTS = Array.map(
 	] as const,
 	release =>
 		Post.make({
-			links: [`https://cubari.moe/read/imgchest/${release.slug}/1/1/`],
+			link: `https://cubari.moe/read/imgchest/${release.slug}/1/1/`,
 			number: ChapterNumber.make(release.number),
 			postedAt: DateTime.makeUnsafe(release.postedAt),
 			series: release.series
@@ -71,14 +71,12 @@ export const JsonString = Schema.fromJsonString(Schema.String)
 export type JsonPages = typeof JsonPages.Type
 export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-type Candidate = {links: Post['links']; post: Post}
-
 // MutableHashMap preserves discovery order even for separate posts with equal chapter identities.
-function groupCandidates(candidates: readonly Candidate[]) {
-	const groups = MutableHashMap.empty<ChapterKey, MutableList.MutableList<Candidate>>()
+function groupCandidates(candidates: readonly Post[]) {
+	const groups = MutableHashMap.empty<ChapterKey, MutableList.MutableList<Post>>()
 	for (const candidate of candidates) {
-		MutableHashMap.modifyAt(groups, keyOf(candidate.post), existing => {
-			const group = Option.getOrElse(existing, () => MutableList.make<Candidate>())
+		MutableHashMap.modifyAt(groups, keyOf(candidate), existing => {
+			const group = Option.getOrElse(existing, () => MutableList.make<Post>())
 			MutableList.append(group, candidate)
 			return Option.some(group)
 		})
@@ -90,34 +88,21 @@ function groupCandidates(candidates: readonly Candidate[]) {
 export function revisionCandidates(
 	posts: readonly Post[],
 	current: readonly ChapterState[],
-	deadLinks: readonly DeadLink[],
 	repairing: HashSet.HashSet<ChapterKey> = HashSet.empty()
 ) {
 	const known = HashMap.fromIterable(Array.map(current, chapter => Tuple.make(keyOf(chapter), chapter)))
-	const dead = HashSet.fromIterable(Array.map(deadLinks, item => Tuple.make(item.key, item.link)))
-	const sameSourceLast = Order.mapInput(Boolean.Order, (candidate: Candidate) =>
+	const sameSourceLast = Order.mapInput(Boolean.Order, (candidate: Post) =>
 		pipe(
 			known,
-			HashMap.get(keyOf(candidate.post)),
-			Option.exists(saved => saved.source === candidate.links[0])
+			HashMap.get(keyOf(candidate)),
+			Option.exists(saved => saved.source === candidate.link)
 		)
 	)
-	const byPosted = Order.mapInput(DateTime.Order, (candidate: Candidate) => candidate.post.postedAt)
-	const primaryFirst = Order.mapInput(Boolean.Order, (candidate: Candidate) => CUBARI.test(candidate.links[0]))
+	const byPosted = Order.mapInput(DateTime.Order, (candidate: Post) => candidate.postedAt)
+	const primaryFirst = Order.mapInput(Boolean.Order, (candidate: Post) => CUBARI.test(candidate.link))
 	return pipe(
 		posts,
-		Array.filterMap(post => {
-			const key = keyOf(post)
-			const saved = Option.getOrUndefined(HashMap.get(known, key))
-			return pipe(
-				post.links,
-				Array.filter(
-					link =>
-						!HashSet.has(dead, [key, link] as const) && (Predicate.isUndefined(saved) || HashSet.has(repairing, key))
-				),
-				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: links => Result.succeed({links, post})})
-			)
-		}),
+		Array.filter(post => !HashMap.has(known, keyOf(post)) || HashSet.has(repairing, keyOf(post))),
 		groupCandidates,
 		Array.map(group =>
 			Tuple.make(
@@ -305,7 +290,7 @@ export function postsFromReader(kind: Series) {
 						number: Schema.decodeUnknownOption(ChapterNumberFromString)(match.groups?.['number']),
 						postedAt: DateTime.make(manga ? `${date} UTC` : date)
 					}),
-					found => Post.make({...found, links: [new URL(link, READERS[kind]).href], series: kind})
+					found => Post.make({...found, link: new URL(link, READERS[kind]).href, series: kind})
 				)
 			}),
 			Array.getSomes

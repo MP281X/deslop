@@ -10,7 +10,6 @@ import {
 	HashSet,
 	Number,
 	Option,
-	Order,
 	Schema,
 	Tuple,
 	pipe
@@ -18,20 +17,9 @@ import {
 
 import {STATUS, countFormat} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
-import {listReducer} from '@deslop/runtime/shared/list'
 
-import {
-	ChapterEntry,
-	ChapterKey,
-	Manifest,
-	NEVER,
-	ProgressPoint,
-	ReadingSave,
-	byChapterNumber,
-	keyOf,
-	readingAt
-} from './contract.ts'
-import type {CatalogueEvent, ChapterList, ChapterNumber, ReadingChapter} from './contract.ts'
+import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, ReadingSave, keyOf, readingAt} from './contract.ts'
+import type {ChapterList, ChapterNumber, ReadingChapter} from './contract.ts'
 
 // Where reading a chapter stands, in the word and state each surface marks it with: the shelf on the web and the iPhone.
 export const CHAPTER_STATES = {
@@ -129,24 +117,11 @@ export function readTime(places: Places, key: ChapterKey) {
 	return pipe(places, HashMap.get(key), Option.match({onNone: Function.constant(NEVER), onSome: Struct.get('readAt')}))
 }
 
-// Folds a change into the chapters, newest first, on the server and on every reader of its list.
-export const reduceChapters = listReducer<ChapterEntry, ChapterKey>(
-	Order.flip(byChapterNumber),
-	keyOf,
-	Order.Struct({series: Order.String})
-)
-
 // The chapters a reader holds, and the revision the server names that list by.
 export class Catalogue extends Schema.Class<Catalogue, {readonly brand: unique symbol}>('opm/Catalogue')({
 	entries: Schema.Array(ChapterEntry),
 	revision: Schema.String
 }) {}
-
-// An event that leads to the revision already held keeps the list itself, so nothing drawn from it is drawn again.
-export function catalogueWith(previous: Catalogue, event: CatalogueEvent) {
-	if (!event.reset && event.revision === previous.revision) return previous
-	return Catalogue.make({entries: reduceChapters(previous.entries, event), revision: event.revision})
-}
 
 export class SavedChapters extends Schema.Class<SavedChapters, {readonly brand: unique symbol}>('opm/SavedChapters')({
 	catalogue: Schema.OptionFromOptionalKey(Catalogue),

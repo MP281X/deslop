@@ -31,7 +31,7 @@ import {RpcContracts} from '#contracts'
 
 import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
-import {Catalogue, Places, PlannedTurn, catalogueWith, placesOf, savedManifest} from '#chapters/shared.ts'
+import {Catalogue, Places, PlannedTurn, placesOf, savedManifest} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {unsentWrites} from '#progress/screen.ts'
 import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
@@ -112,7 +112,12 @@ const makeReads = Effect.fnUntraced(function* () {
 				const held = snapshot.held().catalogue
 				const start = Option.getOrElse(held, Function.constant(NO_CATALOGUE))
 				return call('chapters.events', {held: Option.map(held, Struct.get('revision'))}).pipe(
-					Stream.scan(Function.constant(start), catalogueWith),
+					Stream.scan(Function.constant(start), (previous, event) =>
+						Option.match(event.entries, {
+							onNone: Function.constant(previous),
+							onSome: entries => Catalogue.make({entries, revision: event.revision})
+						})
+					),
 					Stream.drop(1)
 				)
 			},
