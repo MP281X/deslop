@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
 
-import {Position, ProgressPoint, ReadingSave, readingAt} from '#chapters/contract.ts'
+import {NEVER, Position, ProgressPoint, ReadingSave, readingAt} from '#chapters/contract.ts'
 import type {ChapterKey} from '#chapters/contract.ts'
 import {readTime} from '#chapters/shared.ts'
 import type {Places, PlannedTurn} from '#chapters/shared.ts'
@@ -8,11 +8,11 @@ import type {Places, PlannedTurn} from '#chapters/shared.ts'
 // The place reached in each chapter that the server has not shown yet.
 export type Unsent = HashMap.HashMap<ChapterKey, ReadingSave>
 
-// When a page turned now is read: after every place shown, even where this device's clock says otherwise, so its chapter is always the one read last.
+// When a page turned now is read: after every place shown, even where this device's clock says otherwise, so its chapter is always the one read last. Places are told apart by their times, so a clock behind them still adds its own milliseconds: two readers going on from one place then seldom share a time.
 export function turnedAt(shown: Places, now: DateTime.Utc) {
-	return Array.reduce(Array.fromIterable(HashMap.values(shown)), now, (at, point) =>
-		DateTime.max(at, DateTime.add(point.readAt, {milliseconds: 1}))
-	)
+	const latest = HashMap.reduce(shown, NEVER, (at, point) => DateTime.max(at, point.readAt))
+	if (DateTime.isGreaterThan(now, latest)) return now
+	return DateTime.add(latest, {milliseconds: Number.increment(DateTime.getPartUtc(now, 'millisecond'))})
 }
 
 // Turning back keeps a chapter finished. A page read on from a place not shown by the server yet counts over that one and all it was read over.

@@ -106,7 +106,7 @@ it('keeps one place for each chapter, still finished after turning back, and lea
 	assert.isTrue(HashMap.isEmpty(read(HashMap.empty(), finished, [5], {finish: true})))
 	assert.deepStrictEqual(
 		DateTime.toEpochMillis(turnedAt(placesOf([point(at(1, {done: false}), 5000)]), DateTime.makeUnsafe(1))),
-		5001
+		5002
 	)
 })
 
@@ -186,6 +186,20 @@ it.layer(layer)(test => {
 			yield* device.send
 			assert.deepStrictEqual(yield* server.reading, at(0, {done: false}))
 			assert.isTrue(HashMap.isEmpty(yield* device.unsent))
+		})
+	)
+
+	test.effect(
+		'leaves a chapter another reader finished alone when both clocks were behind the place they read on from',
+		Effect.fnUntraced(function* () {
+			const noon = placesOf([point(at(2, {done: false}), 50_000)])
+			const server = yield* serverAt(HashMap.get(noon, key))
+			const offline = read(HashMap.empty(), noon, [3], {now: 24_310})
+			yield* (yield* deviceWith(read(HashMap.empty(), noon, [5], {now: 38_920}), server.write)).send
+			const queued = read(offline, noon, [4], {now: 27_640})
+			const device = yield* deviceWith(stillUnsent(queued, Option.some(yield* server.places)), server.write)
+			assert.isTrue(yield* device.send)
+			assert.deepStrictEqual(yield* server.reading, at(5, {done: true}))
 		})
 	)
 
