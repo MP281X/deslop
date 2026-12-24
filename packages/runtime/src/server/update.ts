@@ -259,12 +259,10 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	const serving = yield* Effect.exit(
 		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, urls, running)
 	)
-	// The list `npm install` reads, asked for as npm does so both get one cached copy: npm's `latest` can name a release that list lacks, or stay behind it.
+	// The list `npm install` reads. The registry caches each `accept` apart, so this sends npm's own and gets the same copy: `latest` or the short list can name a release that copy lacks.
 	const latest = pipe(
 		yield* fetchDecoded(
-			HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {
-				headers: {accept: 'application/vnd.npm.install-v1+json'}
-			}),
+			HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {acceptJson: true}),
 			response =>
 				Effect.flatMap(
 					HttpClientResponse.filterStatusOk(response),

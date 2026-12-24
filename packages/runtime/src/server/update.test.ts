@@ -6,6 +6,7 @@ import {
 	ConfigProvider,
 	Effect,
 	FileSystem,
+	Function,
 	Number,
 	Option,
 	Order,
@@ -58,7 +59,7 @@ it.effect(
 
 // A machine with one app installed: its files, what npm would install and what the service manager started last. `cut` counts down the steps that change something and kills the update after the last one, as SIGKILL would: nothing it does later reaches the machine, its own cleaning up included.
 const machine = Effect.fnUntraced(function* (options: {
-	readonly latest: string
+	readonly published: readonly string[]
 	readonly silent: readonly string[]
 	readonly unloadable: readonly string[]
 }) {
@@ -68,7 +69,7 @@ const machine = Effect.fnUntraced(function* (options: {
 	const root = path.join(home, '.deslop', 'app')
 	const started = yield* Ref.make(Option.some('0.1.1'))
 	const restarts = yield* Ref.make(0)
-	const latest = yield* Ref.make(options.latest)
+	const published = yield* Ref.make(options.published)
 	const silent = yield* Ref.make(options.silent)
 	const cut = yield* Ref.make(Infinity)
 	const step = Effect.fnUntraced(function* <A, E, R>(change: Effect.Effect<A, E, R>) {
@@ -95,10 +96,14 @@ const machine = Effect.fnUntraced(function* (options: {
 	const network = HttpClient.make(request =>
 		Effect.gen(function* () {
 			if (String.includes(request.url, 'registry.npmjs.org')) {
+				// Only the list `npm install` itself asks for.
+				assert.strictEqual(request.headers['accept'], 'application/json')
 				return HttpClientResponse.fromWeb(
 					request,
 					HttpServerResponse.toWeb(
-						HttpServerResponse.jsonUnsafe({versions: {[yield* Ref.get(latest)]: {}, '0.0.0-stage': {}, '0.1.1': {}}})
+						HttpServerResponse.jsonUnsafe({
+							versions: Array.groupBy(['0.0.0-stage', ...(yield* Ref.get(published))], Function.identity)
+						})
 					)
 				)
 			}
@@ -141,8 +146,13 @@ const machine = Effect.fnUntraced(function* (options: {
 					Predicate.isString
 				)
 				const staging = Array.findFirst(args, String.includes('.staging-'))
-				if (Option.isSome(staging)) {
-					yield* install(path.join(staging.value, 'node_modules/@deslop/app'), yield* Ref.get(latest))
+				const asked = pipe(
+					args,
+					Array.findFirst(String.startsWith('@deslop/app@')),
+					Option.map(String.replace('@deslop/app@', ''))
+				)
+				if (Option.isSome(staging) && Option.isSome(asked)) {
+					yield* install(path.join(staging.value, 'node_modules/@deslop/app'), asked.value)
 				}
 				if (Array.contains(args, 'restart')) {
 					yield* Ref.update(restarts, Number.increment)
@@ -190,13 +200,13 @@ const machine = Effect.fnUntraced(function* (options: {
 		cut,
 		home,
 		install,
-		latest,
 		place: (version: string, from: string) =>
 			Effect.provideService(
 				installRelease('app', version, from),
 				ConfigProvider.ConfigProvider,
 				ConfigProvider.fromUnknown({HOME: home})
 			),
+		published,
 		releases: disk.readDirectory(path.join(root, 'releases')),
 		restarts,
 		root,
@@ -210,13 +220,13 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'updates to a newer release, keeps the one before it and never installs an older one',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({latest: '0.1.2', silent: [], unloadable: []})
+			const app = yield* machine({published: ['0.1.2'], silent: [], unloadable: []})
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
 			assert.deepStrictEqual(yield* app.releases, ['0.1.1', '0.1.2'])
-			yield* Ref.set(app.latest, '0.1.10')
+			yield* Ref.set(app.published, ['0.1.9', '0.1.10', '0.1.3'])
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.2 to 0.1.10')
 			assert.deepStrictEqual(Array.sort(yield* app.releases, Order.String), ['0.1.10', '0.1.2'])
-			yield* Ref.set(app.latest, '0.1.9')
+			yield* Ref.set(app.published, ['0.1.9'])
 			assert.include(yield* app.run(LOOPBACK), '0.1.10 is current')
 			assert.strictEqual(yield* Ref.get(app.restarts), 2)
 		})
@@ -225,12 +235,12 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'goes back from a release that does not serve and leaves it alone until a newer one is published',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({latest: '0.1.2', silent: ['0.1.2'], unloadable: []})
+			const app = yield* machine({published: ['0.1.2'], silent: ['0.1.2'], unloadable: []})
 			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
 			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.1'))
 			assert.include(yield* app.run(LOOPBACK), '0.1.2 did not serve')
 			assert.strictEqual(yield* Ref.get(app.restarts), 2)
-			yield* Ref.set(app.latest, '0.1.3')
+			yield* Ref.set(app.published, ['0.1.3'])
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.3')
 		})
 	)
@@ -238,12 +248,12 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'a release that served is never left for an older or a failed one, and a fix still reaches it',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({latest: '0.1.2', silent: ['0.1.2'], unloadable: []})
+			const app = yield* machine({published: ['0.1.2'], silent: ['0.1.2'], unloadable: []})
 			yield* Effect.flip(app.run(LOOPBACK))
 			yield* Ref.set(app.silent, ['0.1.1', '0.1.2'])
 			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
 			assert.deepStrictEqual(yield* Ref.get(app.started), Option.some('0.1.1'))
-			yield* Ref.set(app.latest, '0.1.3')
+			yield* Ref.set(app.published, ['0.1.3'])
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.3')
 			yield* Ref.set(app.silent, ['0.1.3'])
 			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
@@ -254,7 +264,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'a machine that is down does not cost a good release its place',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({latest: '0.1.2', silent: ['0.1.1', '0.1.2'], unloadable: []})
+			const app = yield* machine({published: ['0.1.2'], silent: ['0.1.1', '0.1.2'], unloadable: []})
 			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
 			yield* Ref.set(app.silent, [])
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
@@ -266,7 +276,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const path = yield* Path.Path
-			const app = yield* machine({latest: '0.1.2', silent: [], unloadable: []})
+			const app = yield* machine({published: ['0.1.2'], silent: [], unloadable: []})
 			yield* app.run(LOOPBACK)
 			const original = path.join(app.home, 'global/app')
 			yield* app.install(original, '0.1.1')
@@ -304,7 +314,7 @@ it.layer(NodeServices.layer)(test => {
 			Effect.fnUntraced(function* () {
 				const seen = yield* Ref.make(0)
 				for (const steps of Array.range(1, 40)) {
-					const app = yield* machine({latest: '0.1.2', silent: release.silent, unloadable: release.unloadable})
+					const app = yield* machine({published: ['0.1.2'], silent: release.silent, unloadable: release.unloadable})
 					yield* Ref.set(app.cut, steps)
 					yield* Effect.exit(app.run(LOOPBACK))
 					const killed = (yield* Ref.get(app.cut)) <= 0
@@ -325,7 +335,7 @@ it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'asks the next address only when nothing listens at the first',
 		Effect.fnUntraced(function* () {
-			const app = yield* machine({latest: '0.1.1', silent: [], unloadable: []})
+			const app = yield* machine({published: ['0.1.1'], silent: [], unloadable: []})
 			assert.include(yield* app.run('http://silent:5101/api', LOOPBACK), '0.1.1 is current')
 			// An answer, even a failing one, is the service's own: another instance on loopback never speaks for it.
 			assert.instanceOf(yield* Effect.flip(app.run('http://busy:5101/api', LOOPBACK)), AppError)
