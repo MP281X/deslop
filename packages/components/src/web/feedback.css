@@ -1,4 +1,4 @@
-/* Feedback: empty, failed and waiting states centred in their place, a notice on the line it concerns, a dialog for a question and a toast for what just happened. */
+/* Feedback: empty, failed and waiting states centred in their place, a dialog for a question and a toast for what just happened. */
 .ui-empty {
 	display: flex;
 	flex: 1;
@@ -107,30 +107,6 @@
 	height: var(--touch);
 	margin-block-start: 32px;
 	font-size: 0.8125rem;
-}
-
-/* A notice: a quiet line about the data under it, such as why it is a saved copy. */
-.ui-notice {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	min-height: var(--control);
-	padding: 4px 4px 4px 12px;
-	background: var(--fill);
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-notice > p {
-	flex: 1;
-	min-width: 0;
-	margin: 0;
-	overflow-wrap: anywhere;
-}
-
-.ui-notice > .ui-icon {
-	color: var(--error);
 }
 
 /* Loading: bones in the rows' own places, shown only after 150 ms, so the layout never jumps. */

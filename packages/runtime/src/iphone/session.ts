@@ -1,27 +1,12 @@
 import type {Context, Record} from 'effect'
-import {
-	Number,
-	Array,
-	Effect,
-	Equal,
-	Function,
-	Layer,
-	MutableHashSet,
-	MutableRef,
-	Option,
-	Predicate,
-	Result,
-	Schema,
-	String
-} from 'effect'
+import {Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
-import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
-import {AuthError, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
-import {fetchDecoded} from '#shared/fetch.ts'
+import {endSession} from '#client/sign-out.ts'
+import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
 export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
@@ -107,58 +92,25 @@ export function nativeSession(store: NativeSessionStore) {
 	}
 }
 
-function sessionCookie(value: Option.Option<string>) {
-	return Option.match(value, {
-		onNone: () => Headers.empty,
-		onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
-	})
-}
-
-export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
+export function iphoneSession(
 	origins: IPhoneOrigins,
 	store: IPhoneSessionStore,
 	openAuthSession: OpenAuthSession,
 	WebSocket: IPhoneWebSocket
 ) {
-	const sockets = MutableHashSet.empty<Socket.WebSocketLike>()
-	const sealed = MutableRef.make(false)
-	const revision = MutableRef.make(0)
-
-	function closeSocket(socket: Socket.WebSocketLike, code: number) {
-		return Effect.ignoreCause(
-			Effect.sync(() => {
-				if (!MutableHashSet.has(sockets, socket)) return
-				MutableHashSet.remove(sockets, socket)
-				socket.close(code)
-			}),
-			{log: 'Warn', message: 'Could not close the iPhone RPC socket'}
-		)
-	}
-
 	const storedSession = Effect.map(store.read, Option.flatMap(Schema.decodeUnknownOption(Session)))
-	// Only overlapping Keychain reads share a result. A credential change detaches even an unfinished read.
-	const [readSession, invalidate] = yield* Effect.cachedInvalidateWithTTL(storedSession, 0)
-	const activeSession = Effect.gen(function* () {
-		if (MutableRef.get(sealed)) return Option.none<string>()
-		const before = MutableRef.get(revision)
-		const value = yield* readSession
-		if (before !== MutableRef.get(revision)) return Option.none<string>()
-		return value
-	})
-	const hasSession = Effect.map(activeSession, Option.isSome)
+	const hasSession = Effect.map(storedSession, Option.isSome)
 
 	// Local HTTP previews send no credentials, so they must not depend on access to the release Keychain.
 	const sessionHeaders = String.startsWith(origins.appOrigin, 'https://')
-		? Effect.map(activeSession, sessionCookie)
+		? Effect.map(
+				storedSession,
+				Option.match({
+					onNone: () => Headers.empty,
+					onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
+				})
+			)
 		: Effect.succeed(Headers.empty)
-
-	const closeSockets = Effect.suspend(() =>
-		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- closeSocket logs and ignores the close failure on each socket before returning.
-		Effect.forEach(Array.fromIterable(sockets), socket => closeSocket(socket, 1001), {
-			concurrency: 'unbounded',
-			discard: true
-		})
-	)
 
 	const socketUrl = `${String.replace(origins.appOrigin, /^http/u, 'ws')}${RPC_PATH}`
 	const layerIPhoneSocket = Layer.effect(
@@ -168,13 +120,9 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 				Effect.mapBoth(sessionHeaders, {
 					onFailure: (cause: unknown) =>
 						Socket.SocketError.make({reason: Socket.SocketOpenError.make({cause, kind: 'Unknown'})}),
-					onSuccess: headers => {
-						const socket = Equal.byReferenceUnsafe(new WebSocket(socketUrl, [], {headers}))
-						MutableHashSet.add(sockets, socket)
-						return socket
-					}
+					onSuccess: headers => new WebSocket(socketUrl, [], {headers})
 				}),
-				socket => closeSocket(socket, 1000)
+				socket => Effect.sync(() => socket.close(1000))
 			)
 		)
 	)
@@ -199,20 +147,7 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')
-			return Option.some(
-				Effect.uninterruptible(
-					Effect.gen(function* () {
-						const wasSealed = MutableRef.getAndSet(sealed, true)
-						const attempt = MutableRef.incrementAndGet(revision)
-						yield* invalidate
-						yield* closeSockets
-						const saved = yield* Effect.result(store.write(secret))
-						// A failed replacement leaves the old credential intact. Never undo a later sign-out.
-						if (MutableRef.get(revision) === attempt) MutableRef.set(sealed, Result.isFailure(saved) && wasSealed)
-						if (Result.isFailure(saved)) return yield* saved.failure
-					})
-				)
-			)
+			return Option.some(store.write(secret))
 		}),
 		hasSession,
 		layerIPhoneSocket,
@@ -224,51 +159,27 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 			)
 		}),
 		sessionHeaders,
-		signOut: (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) =>
-			Effect.uninterruptible(
-				Effect.gen(function* () {
-					MutableRef.set(sealed, true)
-					MutableRef.incrementAndGet(revision)
-					yield* invalidate
-					yield* closeSockets
-					const credential = yield* Effect.result(storedSession)
-					const local = yield* store.clear.pipe(
-						Effect.tapError(cause => Effect.logWarning('Could not clear the session', cause)),
-						Effect.match({
-							onFailure: Function.constant('sealed' as const),
-							onSuccess: Function.constant('ended' as const)
-						})
+		// The key leaves this iPhone first, so it opens nothing from here on even when Gateway cannot be told.
+		signOut: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
+			const headers = yield* Effect.result(sessionHeaders)
+			const unheard = (yield* Effect.isSuccess(
+				Effect.tapError(store.clear, error => Effect.logWarning('Could not clear the session', error))
+			))
+				? 'Signed out on this iPhone, but Gateway did not hear it. Sign this iPhone out in Gateway too.'
+				: 'Could not sign out: this iPhone kept its session and Gateway did not hear it.'
+			yield* Effect.fromResult(headers).pipe(
+				Effect.mapError(cause => AuthError.make({cause: Option.some(cause), message: unheard, reason: 'Unavailable'})),
+				Effect.flatMap(found =>
+					endSession(
+						HttpClientRequest.post(`${origins.gatewayOrigin}/sign-out`, {
+							headers: Headers.set(found, 'origin', origins.gatewayOrigin)
+						}),
+						unheard
 					)
-					if (Result.isFailure(credential)) {
-						return SignOutOutcome.make({local, remote: 'unconfirmed'})
-					}
-					if (Option.isNone(credential.success)) {
-						return SignOutOutcome.make({local, remote: 'not_needed'})
-					}
-					if (!String.startsWith(origins.gatewayOrigin, 'https://')) {
-						return SignOutOutcome.make({local, remote: 'unconfirmed'})
-					}
-
-					if (
-						yield* askAgainUnanswered(
-							fetchDecoded(
-								HttpClientRequest.post(`${origins.gatewayOrigin}/sign-out`, {
-									headers: Headers.set(sessionCookie(credential.success), 'origin', origins.gatewayOrigin)
-								}),
-								response => Effect.succeed(isSignOutConfirmed(response.status)),
-								'10 seconds'
-							)
-						).pipe(
-							Effect.provideService(FetchHttpClient.Fetch, fetch),
-							Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'}),
-							Effect.interruptible,
-							Effect.catch(error => Effect.as(Effect.logWarning('Gateway did not confirm sign-out', error), false))
-						)
-					) {
-						return SignOutOutcome.make({local, remote: 'confirmed'})
-					}
-					return SignOutOutcome.make({local, remote: 'unconfirmed'})
-				})
+				),
+				Effect.provideService(FetchHttpClient.Fetch, fetch),
+				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'manual'})
 			)
+		}, Effect.uninterruptible)
 	}
-})
+}

@@ -65,7 +65,6 @@ export type Components<H, C, S> = {
 	button: (host: H, options: ButtonOptions) => PaneLeaf<C>
 	layout: (host: H, options: {content: C}) => S
 	message: (host: H, options: MessageOptions, actions: readonly C[]) => PaneLeaf<C>
-	notice: (host: H, text: string) => PaneLeaf<C>
 	signIn: (host: H, options: SignInOptions) => PaneLeaf<C>
 }
 

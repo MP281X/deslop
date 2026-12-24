@@ -5,8 +5,6 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
 import type {AccountHost} from '#client/account.ts'
-import {LocalSignOut} from '#client/sign-out.ts'
-import type {SignOutOutcome} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import {AuthError} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
@@ -25,19 +23,13 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		),
 		Atom.keepAlive
 	)
-	const signingOutAtom = Atom.keepAlive(Atom.make(false))
-	const outcomeAtom = Atom.keepAlive(Atom.make(Option.none<SignOutOutcome>()))
-	// A browser may still carry an HttpOnly cookie. Do not send private calls while its removal is uncertain.
-	const sealedAtom = Atom.keepAlive(Atom.make(false))
 	const verifyingAtom = Atom.keepAlive(Atom.make(false))
 	const changingAtom = Atom.keepAlive(Atom.make(false))
 	// Whether the latest attempt to reach the origin got an answer, of whatever kind: only a request that never connected or never heard back is out of reach.
 	const reachableAtom = Atom.keepAlive(Atom.make(true))
-	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
+	const blockedAtom = Atom.readable(get => get(changingAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
 	const snapshots = deviceSnapshots(host.snapshot)
-	const localSignOut = snapshots.signOut(LocalSignOut)
-	const locallySignedOut = MutableRef.make(Option.none<boolean>())
 	const confirmed = MutableRef.make(Option.none<Account>())
 	const copiedFrom = MutableRef.make(Option.none<Account['id']>())
 	const copyAllowed = MutableRef.make(true)
@@ -73,11 +65,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		})
 	}
 
-	const forgetSignOut = Effect.tap(localSignOut.remove, () =>
-		Effect.sync(() => MutableRef.set(locallySignedOut, Option.some(false)))
-	)
-	const clearSignOut = Effect.ignore(forgetSignOut, {log: 'Warn', message: 'Could not clear the local sign-out'})
-
 	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
 
 	// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.
@@ -97,7 +84,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		changingAtom,
 		checking,
 		clearCopy,
-		clearSignOut,
 		commit,
 		commits,
 		confirmed,
@@ -105,21 +91,10 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		copyAllowed,
 		credentialsAtom,
 		currentAtom,
-		forgetSignOut,
 		isCurrent: (expected: number) => registry.get(credentialsAtom) === expected && !registry.get(changingAtom),
 		keptAccount,
-		localSignOut,
-		locallySignedOut,
 		measured,
-		outcomeAtom,
 		reachableAtom,
-		rememberSignOut: (outcome: SignOutOutcome, options: {readonly sealed: boolean}) =>
-			Effect.match(localSignOut.write(LocalSignOut.make({outcome, sealed: options.sealed})), {
-				onFailure: () => Option.some('Could not remember sign-out on this device.'),
-				onSuccess: Option.none
-			}),
-		sealedAtom,
-		signingOutAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const cache = snapshots.snapshot(schema)

@@ -24,7 +24,7 @@ struct Snapshot {
 
   init(_ app: String, _ entry: String) throws {
     guard !app.isEmpty, app.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" }),
-          ["copy", "epoch", "signOut"].contains(entry) else { throw CocoaError(.fileReadInvalidFileName) }
+          ["copy", "epoch"].contains(entry) else { throw CocoaError(.fileReadInvalidFileName) }
     file = URL.documentsDirectory.appending(path: "\(app).snapshot.\(entry)")
   }
 

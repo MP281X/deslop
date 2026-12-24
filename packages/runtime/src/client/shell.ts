@@ -25,7 +25,6 @@ import {refreshFailed} from '#client/atom.ts'
 import {isDeniedCause, isDropped, isOutdated, isReadmittedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
-import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
 import {AuthError} from '#shared/auth.ts'
 
@@ -128,7 +127,8 @@ function makeShell(
 		) {
 			const generationAtoms = Atom.family((generation: number) =>
 				client.runtime.atom(get => {
-					if (generation !== get(lifecycle.credentials)) return Stream.never
+					// Nothing is asked while the account changes: refused then, it would read as a server out of reach.
+					if (generation !== get(lifecycle.credentials) || get(lifecycle.blocked)) return Stream.never
 					return pipe(
 						client.useSync(call => keepValueThroughOutages(get, open(call, get, generation))),
 						Stream.unwrap,
@@ -164,11 +164,7 @@ export class Authenticate extends Command.Service<Authenticate>()('Shell/Authent
 }) {}
 
 // Ends this host’s session; only a confirmed end succeeds.
-export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {
-	args: {},
-	error: AuthError,
-	success: Schema.Boolean
-}) {}
+export class SignOut extends Command.Service<SignOut>()('Shell/SignOut', {args: {}, error: AuthError}) {}
 
 export class OpenUrl extends Command.Service<OpenUrl>()('Shell/OpenUrl', {args: {url: Schema.String}}) {}
 
@@ -182,18 +178,7 @@ export function layerShell(protocol: ReturnType<typeof layerSocketProtocol>, hos
 	return Layer.mergeAll(
 		Refresh.layer,
 		Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
-		SignOut.toLayer(
-			Effect.map(
-				Shell,
-				shell => () =>
-					Effect.flatMap(shell.signOut, outcome =>
-						Option.match(SignOutOutcome.problem(outcome), {
-							onNone: () => Effect.succeed(true),
-							onSome: problem => AuthError.make({message: problem, reason: 'Unavailable'})
-						})
-					)
-			)
-		)
+		SignOut.toLayer(Effect.map(Shell, shell => () => shell.signOut))
 	).pipe(
 		Layer.provideMerge(
 			Layer.effect(

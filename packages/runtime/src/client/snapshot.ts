@@ -36,7 +36,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
+export const SnapshotEntry = Schema.Literals(['copy', 'epoch'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
@@ -70,7 +70,6 @@ class Binding extends Schema.Class<Binding, {readonly brand: unique symbol}>('ru
 // The key on disk is a local revocation marker, not a credential and not evidence of admission.
 export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
-	const signedOut = storage.read('signOut')
 
 	const clear = Effect.map(
 		Effect.all([storage.remove('epoch'), storage.remove('copy'), host.clearFiles ?? Effect.void], {
@@ -81,54 +80,27 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	)
 	return {
 		clear,
-		signOut: <A>(schema: Schema.Codec<A, unknown>) => {
-			const Text = Schema.fromJsonString(
-				Schema.Struct({app: Schema.String, origin: Schema.String, value: schema, version: Schema.Literal(1)})
-			)
-			return {
-				read: Effect.map(signedOut, found =>
-					pipe(
-						found,
-						Option.flatMap(Schema.decodeOption(Text)),
-						Option.filter(entry => entry.app === host.app && entry.origin === host.origin),
-						Option.map(Struct.get('value'))
-					)
-				),
-				remove: storage.remove('signOut'),
-				write: (value: A) =>
-					Effect.flatMap(Schema.encodeEffect(Text)({app: host.app, origin: host.origin, value, version: 1}), text =>
-						storage.write('signOut', text)
-					)
-			}
-		},
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
 			return {
 				load: Effect.gen(function* () {
-					const [marker, first, text] = yield* Effect.all([signedOut, storage.read('epoch'), storage.read('copy')], {
+					const [first, text] = yield* Effect.all([storage.read('epoch'), storage.read('copy')], {
 						concurrency: 'unbounded'
 					})
-					if (
-						Option.isSome(marker) ||
-						Option.isNone(first) ||
-						Option.isNone(text) ||
-						String.length(text.value) > LIMIT
-					) {
+					if (Option.isNone(first) || Option.isNone(text) || String.length(text.value) > LIMIT) {
 						return Option.none()
 					}
 					const found = Option.getOrUndefined(Schema.decodeOption(Text)(text.value))
 					if (Predicate.isUndefined(found)) return Option.none()
 					const matches = Binding.belongsTo(found.key, host, first.value)
 					const session = yield* matches && found.key.signOut ? host.hasSession : Effect.succeed(true)
-					const [epoch, last] = yield* Effect.all([storage.read('epoch'), signedOut], {concurrency: 'unbounded'})
-					if (!Option.contains(epoch, first.value) || Option.isSome(last)) return Option.none()
+					if (!Option.contains(yield* storage.read('epoch'), first.value)) return Option.none()
 					if (matches && session) return Option.some(found)
 					yield* clear
 					return Option.none()
 				}).pipe(Effect.option, Effect.map(Option.flatten)),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
-					if (Option.isSome(yield* signedOut)) return false
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
 					const key = Binding.make({
