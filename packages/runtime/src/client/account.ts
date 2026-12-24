@@ -150,6 +150,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const signInRequestedAtom = Atom.make(false)
 
+	// Only the wait for an answer can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
 		if (yield* Effect.isFailure(restoreSignOut(expected))) {
 			if (!state.isCurrent(expected)) return false
@@ -167,7 +168,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			return true
 		}
 		const start = yield* Clock.currentTimeNanos
-		const answer = yield* Effect.result(host.read)
+		const answer = yield* Effect.result(Effect.interruptible(host.read))
 		const end = yield* Clock.currentTimeNanos
 		if (state.isCurrent(expected)) {
 			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
@@ -178,20 +179,18 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			? state.refusedSession
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
-			Effect.uninterruptible(
-				settle(
-					expected,
-					answer,
-					{saved},
-					{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
-				)
+			settle(
+				expected,
+				answer,
+				{saved},
+				{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
 			)
 		)
 		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false
 		if (isDenied(answer.failure)) return false
 		// A page that shows nothing until its caller is named again keeps asking, copy or not.
 		return Option.isSome(state.snapshots) || registry.get(state.verifyingAtom)
-	})
+	}, Effect.uninterruptible)
 
 	const checkAtom = Atom.keepAlive(
 		Atom.make(

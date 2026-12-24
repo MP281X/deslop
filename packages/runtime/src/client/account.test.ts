@@ -23,6 +23,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -627,6 +628,47 @@ it.effect(
 			yield* copy.save(generation, `read after ${first}`)
 			assert.isTrue(Option.isSome(yield* kept), first)
 		}
+	})
+)
+
+it.effect(
+	'a refusal that waits for a save to finish is not lost to a newer check that gets no answer',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				hasSession: Option.none(),
+				leavesForSignIn: false,
+				read: Effect.flatten(Queue.take(answers)),
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: Option.some(fixture.host)
+			})
+		)
+		yield* Queue.offer(answers, Effect.succeed(github))
+		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+		const generation = app.registry.get(app.lifecycle.credentials)
+		yield* app.lifecycle.snapshot(Schema.String).save(generation, 'private')
+
+		const release = yield* Deferred.make<void>()
+		const writing = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(release)), {
+			startImmediately: true
+		})
+		app.lifecycle.check()
+		yield* Queue.offer(
+			answers,
+			Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+		)
+		yield* TestClock.adjust('1 second')
+		app.lifecycle.check()
+		yield* TestClock.adjust('1 second')
+		yield* Deferred.succeed(release, undefined)
+		yield* Fiber.join(writing)
+		yield* TestClock.adjust('1 second')
+		assert.notStrictEqual(app.registry.get(app.lifecycle.credentials), generation)
+		assert.isTrue(Option.isNone(MutableHashMap.get(fixture.entries, 'copy')))
 	})
 )
 
