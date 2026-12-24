@@ -47,7 +47,7 @@ export const routeIncidents = Effect.gen(function* () {
 	return yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RouteIncident,
-		execute: () => sql`WITH runs AS (
+		execute: () => sql`WITH runs AS MATERIALIZED (
 				SELECT r.service, r.runtime, t.name, t.start, t.traceId, t.broken,
 					(t.broken IS NOT NULL AND coalesce(f.identified, 0)) AS failed,
 					s.duration >= ${Duration.toMillis(RULES.slow)} AS slow, f.name AS failingSpan, coalesce(f.error, f.exception) AS error
@@ -69,7 +69,7 @@ export const routeIncidents = Effect.gen(function* () {
 				FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
 				JOIN spans s ON s.trace = t.id AND s.span = t.root
 				JOIN spans f ON f.trace = t.id AND f.span = t.broken
-				WHERE NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified
+				WHERE t.broken IS NOT NULL AND NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified
 				AND t.start >= ${end - Duration.toMillis(CHAIN_LOOKBACK)} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
 			), chained AS (
 				SELECT *, sum(gap IS NULL OR gap >= ${quiet}) OVER (
