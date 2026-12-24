@@ -21,7 +21,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 	return Option.getOrElse(shellProblem(h, ui, screen), () =>
 		Screen(h).children(
 			Shell(h, {
-				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				account: screen.accountSignOut,
 				app: 'opm',
 				// Keep the chapters mounted so Back restores their scroll position.
 				hidden: Predicate.isNotUndefined(screen.reader),

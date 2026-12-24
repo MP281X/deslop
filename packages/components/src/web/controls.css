@@ -344,7 +344,9 @@
 	position-try-fallbacks:
 		flip-block,
 		flip-inline,
-		flip-block flip-inline;
+		flip-block flip-inline,
+		block-end,
+		block-start;
 }
 
 /* The command bar's No matches, and what a menu says over its items. */

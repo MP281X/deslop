@@ -4,6 +4,8 @@ import {Component, Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 export const ROW_OPEN = 'design-open'
+// What Escape tells a page marked `data-leaves`, which holds one opened in place: go back to where it opens by itself.
+export const LEAVE = 'design-leave'
 // A control that destroys or declines, a danger button, icon button or menu item: focus never lands on one after an action, so a following Enter can't delete or deny.
 export const DESTRUCTIVE = ':is([data-variant="danger"], [data-danger])'
 

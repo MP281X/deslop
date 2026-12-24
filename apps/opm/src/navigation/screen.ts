@@ -18,7 +18,7 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads.ts'
 
 import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf, openedOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, isUnknown, nextTargetOf, openedOf} from '#chapters/screen.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
@@ -141,14 +141,7 @@ export function chapterSubscriptions(model: Model) {
 		// A web page that failed asks again by itself, as the iPhone's downloads do.
 		...Array.map(undrawnPages(model), page =>
 			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
-		),
-		Predicate.isNotUndefined(target) &&
-			// A manifest still on its way is not an unknown chapter.
-			!AsyncResult.isInitial(model.manifest) &&
-			Option.exists(model.reader, reader => Option.isNone(reader.page) && !reader.expired) &&
-			Subscription.make('unknown-chapter', ChapterIdentity.format(target), () =>
-				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
-			)
+		)
 	]
 }
 
@@ -246,7 +239,7 @@ export function chapterParts(p: Parts, model: Model) {
 		reads,
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
-		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
+		routeMissing: (OpmRoute.isAnyOf(['NotFound'])(model.route) || isUnknown(model)) && !failed,
 		// What a list row answers to: its cover failing, and a press that opens it.
 		row: rowPartsOf(p, model.library),
 		// Each edit of the search.

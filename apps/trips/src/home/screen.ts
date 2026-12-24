@@ -247,6 +247,8 @@ function leading(
 	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean; readonly today: boolean}
 ) {
 	const none = Option.none<string>()
+	const late = Option.orElse(card.departs.tone, () => card.arrives.tone)
+	const arrival = Option.toArray(Option.map(card.arrives.was, was => `arrives ${leg.arrives}, not ${was}`))
 	if (options.past) {
 		return {figure: leg.departs, line: none, tone: Option.none<Tone>(), words: `Went to ${options.name}`}
 	}
@@ -269,22 +271,31 @@ function leading(
 	if (Duration.isGreaterThan(left, COUNTED)) {
 		return {
 			figure: leg.departs,
-			line: Option.liftPredicate(`From ${leg.from}`, () => options.today),
-			tone: card.departs.tone,
+			line: pipe(
+				[...(options.today ? [`From ${leg.from}`] : []), ...arrival],
+				Array.join(', '),
+				String.capitalize,
+				Option.liftPredicate(String.isNonEmpty)
+			),
+			tone: late,
 			words: `To ${options.name}`
 		}
 	}
 	return {
 		...counted(spanOf(left), 'to leave'),
-		line: Option.some(`To ${leg.toCity}, ${leg.departs} from ${leg.from}`),
-		tone: card.departs.tone
+		line: Option.some(Array.join([`To ${leg.toCity}, ${leg.departs} from ${leg.from}`, ...arrival], ', ')),
+		tone: late
 	}
 }
 
 // What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it.
 function closed(leg: Leg, card: LegCard, options: {readonly change: Option.Option<Change>; readonly day: string}) {
 	const place = {figure: options.day, words: leg.toCity}
-	const moved = Option.orElse(card.departs.tone, () => Option.flatMap(card.post, Struct.get('tone')))
+	const moved = Option.firstSomeOf([
+		card.departs.tone,
+		card.arrives.tone,
+		Option.flatMap(card.post, Struct.get('tone'))
+	])
 	const change = Option.getOrUndefined(options.change)
 	if (Predicate.isUndefined(change)) return {...place, tone: moved}
 	if (change.state === 'broken') return {...place, tone: Option.some(ERROR), words: 'At risk'}

@@ -14,7 +14,16 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
-import {Catalogue, SavedChapters, placesOf, savedPage, turnPage, turnsOf, withoutCovers} from './shared.ts'
+import {
+	Catalogue,
+	SavedChapters,
+	placesOf,
+	savedManifest,
+	savedPage,
+	turnPage,
+	turnsOf,
+	withoutCovers
+} from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
 import {pageImage} from '#downloads/screen.ts'
@@ -62,6 +71,10 @@ it.effect(
 				ProgressPoint.make({key, readAt: DateTime.makeUnsafe(1), reading: Position.make({done: true, page: 1})})
 			])
 		})
+		// A chapter that was missing is asked about again.
+		const missing = SavedChapters.make(Struct.assign(copy, {manifests: [Manifest.cases.Missing.make({key})]}))
+		assert.deepStrictEqual(savedManifest(missing, key), Option.none())
+		assert.deepStrictEqual(savedManifest(copy, key), Array.head(copy.manifests))
 		const Json = Schema.fromJsonString(SavedChapters)
 		assert.deepStrictEqual(yield* Effect.flatMap(Schema.encodeEffect(Json)(copy), Schema.decodeEffect(Json)), copy)
 	})

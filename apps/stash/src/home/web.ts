@@ -90,7 +90,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.getOrElse(shellProblem(h, components, screen), () =>
 		Screen(h).children(
 			Shell(h, {
-				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				account: screen.accountSignOut,
 				app: 'stash',
 				list: {
 					content: () => wall(h, screen),

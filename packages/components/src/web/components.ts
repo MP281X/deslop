@@ -51,6 +51,8 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 					Button(h, {disabled: options.disabled, variant: options.destructive === true ? 'danger' : undefined}),
 					'click'
 				)
+				// What Escape presses on a page of its own.
+				.attr('data-back', options.symbol === 'chevron.left' ? '' : undefined)
 				.children(Icon(h, options.symbol), options.label),
 		layout: (h, options) => Page(h, {content: options.content, status: ReadStatus(h, {}), title: document.title}),
 		message: (h, options, actions) =>
