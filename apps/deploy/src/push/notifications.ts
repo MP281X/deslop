@@ -1,8 +1,8 @@
-import {DateTime, Effect, Layer} from 'effect'
+import {Array, DateTime, Effect, Layer, Option} from 'effect'
 
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 
-import {crashesOf, deployNotices} from './policy.ts'
+import {crashLoop, crashesOf, deployNotices} from './policy.ts'
 
 import {MachineHealth} from '#health/server.ts'
 import {Inventory} from '#inventory/server.ts'
@@ -19,11 +19,14 @@ export const deployNotifications = Layer.unwrap(
 			read: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
 				const pressure = yield* health.pressure
-				const snapshot = yield* inventory.serviceSnapshot
 				const starts = yield* inventory.starts(now)
-				// Looked at even while no screen is open, so a tile knows since when an app has been down.
-				yield* health.check(snapshot.items, starts, now)
-				return deployNotices({...pressure, crashes: crashesOf(starts, snapshot.items, now)})
+				// Only a loop needs the services: to name its app, and to know since when it has been down even while no screen is open.
+
+				const items = Array.some(starts, app => Option.isSome(crashLoop(app.at, now)))
+					? (yield* inventory.serviceSnapshot).items
+					: []
+				yield* health.check(items, starts, now)
+				return deployNotices({...pressure, crashes: crashesOf(starts, items, now)})
 			})
 		})
 	})
