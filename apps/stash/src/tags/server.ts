@@ -196,7 +196,8 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 					instructions: `You keep one page of rules a developer applies, for one tag, distilled from his saved posts. You get the page as it stands, with the notes each rule cites, and the lessons of posts saved since, each with its note id.
 
 Answer the whole page again: merge a lesson into the rule it repeats or refines and cite its note too; add a rule for a new lesson; reword a rule only when a lesson changes what it says; drop nothing that still holds. Group rules under short headings of 1 to 4 words. Each rule is one imperative line of at most 25 words with its deciding number or condition, citing every note it comes from by id. Order the most useful first. Keep rules that only one post supports. Never invent a rule no note supports.`,
-					maxTokens: 32_000,
+					// The whole page again, and as much thinking: a page of 124 rules took from 26,000 to over 32,000.
+					maxTokens: 64_000,
 					schema: Written
 				})
 				return cited(

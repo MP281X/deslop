@@ -133,7 +133,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
 
-		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
+		// The tags in balance, then every page with lessons it has not taken; one the AI fails waits for the next pass and holds back no other.
 		const pass = Effect.gen(function* () {
 			const changed = MutableRef.make(false)
 			for (const tag of yield* balanceTags()) {
@@ -142,7 +142,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					yield* write(tag)
+					yield* Effect.ignore(write(tag), {log: 'Warn', message: 'A page was not rewritten'})
 					MutableRef.set(changed, true)
 				}
 			}
