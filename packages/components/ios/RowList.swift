@@ -57,7 +57,7 @@ struct RowContent: Decodable, Equatable {
   // What VoiceOver reads in place of the row's words.
   var label: String?
   var acts: [Act]?
-  // New to the person: a dot in the app's tint before the title, whose room is kept even when false, so titles start on one edge.
+  // New to the person: a dot in the app's tint before the title, whose room is kept even when false, so titles start on one edge. On a tile, its value in that tint.
   var fresh: Bool?
   var dimmed: Bool?
   // A write on the row is in flight.
@@ -901,7 +901,7 @@ private struct PictureFace: View {
   let tint: Color
 
   // What stands on a picture brings its own ground, as the picture may be of any colour.
-  private static let ground = Color(uiColor: .systemBackground).opacity(0.8)
+  private static let ground = Color(uiColor: .systemBackground).opacity(0.92)
 
   private var faded: Bool { content.dimmed == true || content.pending == true }
 
@@ -912,12 +912,13 @@ private struct PictureFace: View {
       .overlay(alignment: .topLeading) {
         if let value = content.value {
           HStack(spacing: 4) {
-            if let symbol = content.lineMark?.symbol { Image(systemName: symbol).imageScale(.small) }
+            if let symbol = content.lineMark?.symbol { Image(systemName: symbol) }
             Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
           }
           .font(.caption.weight(.semibold))
           .padding(.horizontal, 7).padding(.vertical, 2)
-          .background(Self.ground, in: .capsule)
+          .foregroundStyle(content.fresh == true ? Color(uiColor: .systemBackground) : .primary)
+          .background(content.fresh == true ? tint : Self.ground, in: .capsule)
           .padding(8)
         }
       }
