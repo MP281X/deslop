@@ -1,5 +1,5 @@
 import type {Schema} from 'effect'
-import {Array, Context, Effect, Layer, Option, Order, Queue, Stream, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Queue, Stream, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -9,11 +9,9 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
-import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series} from './contract.ts'
+import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
-
-import {numbersOf, missingRanges, rangeLabel} from '#chapters/sources.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -35,7 +33,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		const repairs = yield* Queue.sliding<void>(1)
 		const catalogueReads = yield* makeCatalogue
 
-		const listStates = Effect.flatMap(sql`SELECT series, number, source FROM chapters`, readable(ChapterState))
 		const reportedPage = SqlSchema.findOneOption({
 			Request: ChapterRepair,
 			Result: ChapterIdentity,
@@ -56,14 +53,17 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				WHERE series = ${row.series} AND number = ${row.number}
 			`
 		})
-		const states = Effect.mapError(listStates, asStorageChaptersError)
+		const saved = sql`SELECT series, number FROM chapters`.pipe(
+			Effect.flatMap(readable(ChapterIdentity)),
+			Effect.mapError(asStorageChaptersError)
+		)
 
 		const sync = Effect.gen(function* () {
-			const round = yield* discovery.round(states)
-			const inserts = [...round.fresh, ...round.backfilled]
-			const changed = Array.isReadonlyArrayNonEmpty(inserts) || Array.isReadonlyArrayNonEmpty(round.revisions)
+			const current = yield* saved
+			const round = yield* discovery.round(current)
+			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
-				for (const chapter of inserts) yield* insertChapter(chapter)
+				for (const chapter of round.fresh) yield* insertChapter(chapter)
 				for (const chapter of round.revisions) {
 					yield* revise({
 						number: chapter.number,
@@ -74,48 +74,31 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 					})
 				}
 			})
-			const saved = yield* Effect.withSpan(
+			yield* Effect.withSpan(
 				Effect.gen(function* () {
 					if (changed) {
 						yield* pipe(
 							changes,
 							sql.withTransaction,
-							Reactivity.mutation(['chapters', ...Array.map([...inserts, ...round.revisions], ChapterIdentity.format)]),
+							Reactivity.mutation([
+								'chapters',
+								...Array.map([...round.fresh, ...round.revisions], ChapterIdentity.format)
+							]),
 							Effect.mapError(asStorageChaptersError)
 						)
 					}
-					if (Array.isReadonlyArrayNonEmpty(round.backfilled)) {
-						yield* Effect.logInfo(`Backfilled ${round.backfilled.length} chapters from the community indexes`)
-					}
-					const catalogue = yield* changed ? states : Effect.succeed(round.current)
 					yield* Effect.annotateCurrentSpan({
-						backfilled: round.backfilled.length,
 						committed: changed,
 						fresh: round.fresh.length,
 						revised: round.revisions.length,
-						rows: catalogue.length
+						rows: current.length + round.fresh.length
 					})
-					for (const series of Series.literals) {
-						const numbers = numbersOf(catalogue, series)
-						if (Array.isReadonlyArrayNonEmpty(numbers)) {
-							yield* Effect.annotateCurrentSpan({
-								[`${series}.first`]: Array.min(numbers, Order.Number),
-								[`${series}.last`]: Array.max(numbers, Order.Number)
-							})
-						}
-					}
-					return catalogue
 				}),
 				'Chapters.catalogue'
 			)
-			const unreadable = [
-				...Array.flatMap(Series.literals, kind => Array.map(missingRanges(saved, kind), rangeLabel(kind))),
-				...round.unreadable
-			]
-			if (Array.isReadonlyArrayNonEmpty(unreadable)) {
-				yield* Effect.logWarning('No readable source for chapters', unreadable)
+			if (Array.isReadonlyArrayNonEmpty(round.unreadable)) {
+				yield* Effect.logWarning('No readable source for chapters', round.unreadable)
 			}
-			// The archive and the indexes were still read; the round reports the outage.
 			if (round.readerOutage) {
 				return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
 			}
