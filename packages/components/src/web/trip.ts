@@ -148,12 +148,18 @@ export function RideTile<M>(
 		readonly label: string
 		readonly past: boolean
 		readonly symbol: SymbolName
+		readonly terms: string
 	}
 ) {
 	return RowLink(h, Option.some(options.href))
 		.key(options.id)
 		.class('ui-ride')
-		.attrs({'aria-label': options.label, 'data-past': options.past ? '' : undefined, 'data-row-link': ''})
+		.attrs({
+			'aria-label': options.label,
+			'data-past': options.past ? '' : undefined,
+			'data-row-link': '',
+			'data-terms': options.terms
+		})
 		.style({'--motion': `ride-${options.id}`})
 		.children(Icon(h, options.symbol), figure(h, options))
 }
@@ -179,12 +185,21 @@ export function OpenRide<M>(
 			readonly value: string
 		}>
 		readonly seat: Option.Option<string>
+		readonly terms: string
 	}
 ) {
 	return h.article
 		.key(`open:${options.id}`)
 		.class('ui-ride')
-		.attrs({'aria-label': options.label, 'data-open': '', 'data-past': options.past ? '' : undefined, tabindex: '-1'})
+		.attrs({
+			'aria-current': 'true',
+			'aria-label': options.label,
+			'data-open': '',
+			'data-past': options.past ? '' : undefined,
+			'data-row-link': '',
+			'data-terms': options.terms,
+			tabindex: '-1'
+		})
 		.style({'--motion': `ride-${options.id}`})
 		.children(
 			h.header.children(

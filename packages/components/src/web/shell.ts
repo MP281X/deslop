@@ -9,8 +9,6 @@ import {Button, Kbd, Search, SearchInput} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {OfferJumps} from './keyboard.ts'
-import type {JumpOptions} from './keyboard.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {KeepPage, KeepPlace, ListPlace, TABLE_BONES, loadingPane} from './place.ts'
 import type {BonesOptions} from './place.ts'
@@ -22,7 +20,6 @@ import type {Press, SignedIn} from '#src/shared/model.ts'
 import {LOADING, PaneRead, paneProblem} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
-const NO_JUMPS: readonly JumpOptions[] = []
 // What a failed refresh's warning opens.
 const NOTICE = 'ui-notice'
 
@@ -150,7 +147,6 @@ function appBar<M>(
 		readonly back: Option.Option<BackOptions>
 		readonly controls: readonly View.Input<M>[]
 		readonly filters: View.Input<M>
-		readonly jumps?: readonly JumpOptions[] | undefined
 		readonly name: string
 		readonly notice: Option.Option<string>
 		readonly retry: Press
@@ -225,7 +221,6 @@ function appBar<M>(
 							.key('command')
 							.class('ui-command')
 							.attr('data-command', '')
-							.onMount(OfferJumps({jumps: options.jumps ?? NO_JUMPS}))
 							.children(
 								Search(
 									h,
@@ -328,8 +323,6 @@ export function Shell<M>(
 		readonly detailKey?: Option.Option<string> | undefined
 		// Kept mounted while something covers it, such as the list under a reader, so Back restores its scroll.
 		readonly hidden?: boolean | undefined
-		// What a search finds beyond what the page draws, such as the routes of every app in Scope.
-		readonly jumps?: readonly JumpOptions[] | undefined
 		readonly list: PaneOptions<M>
 		// The list stands at the page's end, beside what it is about, such as Gateway's people beside what they spent. Folded it still comes after the page, so it marks no current row, which would scroll the page to it.
 		readonly listAtEnd?: boolean | undefined
@@ -381,7 +374,6 @@ export function Shell<M>(
 				back,
 				controls: [options.detail?.controls, options.list.controls],
 				filters: options.list.filters,
-				jumps: options.jumps,
 				name: options.name,
 				// The page already says it in full.
 				notice: failed ? Option.none() : Option.fromUndefinedOr(options.notice),
