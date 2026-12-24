@@ -25,7 +25,7 @@ export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: 
 	)
 }) {}
 
-// A photo over the upload limit, said once for the drop and the server alike.
+// A photo over the upload limit, said once for the refusal and the tile that shows it.
 // oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A saved note's issue holds this exact text, and the screen matches it to show the reason.
 export const PHOTO_TOO_LARGE = 'The photo is larger than 20 MB.'
 
