@@ -134,6 +134,9 @@ const CHECK_CUTS = {
 	sixHours: Duration.hours(6)
 }
 
+// The operators cost nothing to ask, so a train has one pace while it is followed.
+export const TRAIN_PACE = Duration.minutes(2)
+
 const AFTER_DEPARTURE = Duration.minutes(30)
 
 const BEFORE_LANDING = Duration.minutes(45)
@@ -172,6 +175,7 @@ export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	if (DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, TRACKED)) || trackingEnded(ride, now)) {
 		return Option.none<Duration.Duration>()
 	}
+	if (ride.mode === 'train') return Option.some(TRAIN_PACE)
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
 	if (
 		Option.contains(state, 'airborne') ||

@@ -197,6 +197,20 @@ function previousPlatform(train: Ride, current: Option.Option<string>, planned: 
 	)
 }
 
+// Only the operator's own word cancels a train: the whole run, or its stop at the boarding station. One that drops the booked destination still runs, but not to there.
+function trenitaliaState(
+	run: TrenitaliaRun,
+	leg: {readonly after: readonly TrenitaliaCall[]; readonly board: TrenitaliaCall; readonly off: TrenitaliaCall}
+) {
+	if (TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)) return 'cancelled'
+	if (TrenitaliaCall.cancelled(leg.off)) return 'diverted'
+	return stateOf(leg.off.arrived, {
+		left:
+			Option.isSome(leg.board.departed) ||
+			Array.some(leg.after, call => Option.isSome(call.arrived) || Option.isSome(call.departed))
+	})
+}
+
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
 export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string, now: DateTime.Utc) {
 	const late = Option.getOrElse(run.late, Function.constant(Duration.zero))
@@ -232,15 +246,7 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string,
 				departureGate,
 				previousGate: previousPlatform(train, departureGate, leg.board.plannedPlatform),
 				providerId: Option.some(ProviderFlightId.make(key)),
-				// Only the operator's own word cancels a train: the whole run, or its stop at the boarding station.
-				state:
-					TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)
-						? 'cancelled'
-						: stateOf(leg.off.arrived, {
-								left:
-									Option.isSome(departed) ||
-									Array.some(leg.after, call => Option.isSome(call.arrived) || Option.isSome(call.departed))
-							})
+				state: trenitaliaState(run, leg)
 			})
 		})
 	)

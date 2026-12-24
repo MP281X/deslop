@@ -8,11 +8,14 @@ export type TicketCode = typeof TicketCode.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- the native scanner answers with plain records
 export const TicketCode = Schema.Struct({src: Schema.String, text: Schema.String})
 
-// Whether a page prints the train's number whole: 9737 is not in 19737.
+// Whether a page prints the train's number whole, alone or with its category attached as RV3522: 9737 is not in 19737.
 function names(code: TicketCode, ride: Ride) {
 	const number: string = String.toUpperCase(ride.number)
 	const words = pipe(code.text, String.toUpperCase, String.split(/[^\p{L}\p{N}]+/u))
-	return String.isNonEmpty(number) && Array.contains(words, number)
+	return (
+		String.isNonEmpty(number) &&
+		(Array.contains(words, number) || Array.contains(words, `${String.toUpperCase(ride.airlineCode)}${number}`))
+	)
 }
 
 export type ScannedTicket = {readonly codes: readonly TicketCode[]; readonly served: readonly Ride[]}

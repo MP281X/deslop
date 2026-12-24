@@ -6,7 +6,7 @@ import {followed} from './trains.ts'
 
 import {RideTracking} from '#rides/contract.ts'
 import type {Ride, PlaceCode} from '#rides/contract.ts'
-import {checkEvery, isBooked} from '#rides/shared.ts'
+import {TRAIN_PACE, checkEvery, isBooked} from '#rides/shared.ts'
 
 const PHASE_ORDER = {
 	airborne: 2,
@@ -156,9 +156,9 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 	})
 }
 
-// How often a ride is asked about now. The operators cost nothing, so a train has one pace on its travel day.
+// How often a ride is asked about now.
 function paceOf(ride: Ride, now: DateTime.Utc) {
-	if (ride.mode === 'train') return Option.liftPredicate(Duration.minutes(2), () => followed(ride, now))
+	if (ride.mode === 'train') return Option.liftPredicate(TRAIN_PACE, () => followed(ride, now))
 	return checkEvery(ride, now)
 }
 
