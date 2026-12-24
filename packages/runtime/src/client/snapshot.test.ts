@@ -18,7 +18,7 @@ import {
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
-import {AsyncResult, Atom} from 'effect/reactivity'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcSerialization} from 'effect/rpc'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the address shown is an input of this logic, and nothing is drawn
 import {Router} from 'effect/ui'
@@ -183,8 +183,9 @@ it.effect(
 	})
 )
 
-// A phone signed in, showing one tile per address: what it asked for, and where it goes next.
+// A phone signed in, showing one tile per address: what it asked for, and where it goes next. A tile answers `figure`, whatever that is by then.
 const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
+	const figure = yield* Ref.make('a figure')
 	const services = yield* Layer.build(
 		Layer.provide(
 			layerShell(
@@ -222,7 +223,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 			Effect.gen(function* () {
 				yield* Queue.offer(asked, tile)
 				if (String.startsWith(tile, 'broken')) return yield* Effect.fail(tile)
-				return tile === 'other' ? 'another figure' : 'a figure'
+				return yield* Ref.get(figure)
 			})
 		)
 	)
@@ -234,6 +235,9 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 	)
 	return {
 		asked,
+		figure,
+		refresh: (tile: string) =>
+			Effect.sync(() => Context.get(services, AtomRegistry.AtomRegistry).refresh(tileAtoms(tile))),
 		retry: Effect.sync(shell.retry),
 		show: Effect.fnUntraced(function* (tile: string) {
 			yield* Context.get(router, Router.Router).navigate(tilePath(tile))
@@ -243,7 +247,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 })
 
 it.effect(
-	'a copy the phone could not write is written with the next live answer, even an equal one',
+	'a copy the phone could not write is written with the next live answer, even one equal to it or to the copy before it',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const writes = yield* Queue.unbounded<string>()
@@ -260,10 +264,20 @@ it.effect(
 		})
 		yield* app.show('one')
 		assert.strictEqual(yield* Queue.take(writes), 'locked')
+		yield* app.refresh('one')
+		assert.include(yield* Queue.take(writes), '"a figure"')
+		// A newer figure is refused by the disk, then the first one is back.
+		yield* Ref.set(locked, true)
+		yield* Ref.set(app.figure, 'another figure')
+		yield* app.refresh('one')
+		assert.strictEqual(yield* Queue.take(writes), 'locked')
+		yield* Ref.set(app.figure, 'a figure')
 		yield* app.show('two')
 		assert.include(yield* Queue.take(writes), '"a figure"')
 		// Once on disk, an equal answer writes nothing more.
-		yield* Effect.forEach(['three', 'other'], app.show, {concurrency: 1, discard: true})
+		yield* app.show('three')
+		yield* Ref.set(app.figure, 'another figure')
+		yield* app.show('four')
 		assert.include(yield* Queue.take(writes), '"another figure"')
 	})
 )

@@ -286,12 +286,13 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						Option.map(Option.fromUndefinedOr(get.once(availableAtom)), Struct.get('value'))
 					)
 					if (MutableRef.get(denied)) return {atoms, denied: true, generation, value: Option.none()} as const
-					return {
+					// Never equal to the view before it: the same answer again is still news after a write that failed.
+					return Equal.byReference({
 						atoms,
 						denied: false,
 						generation,
 						value: Option.filter(value, () => MutableRef.get(liveValue) && generation !== get(refusedAtom))
-					} as const
+					} as const)
 				},
 				Atom.readable,
 				Atom.toStream,
@@ -299,7 +300,6 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 				views => Stream.unwrap(Effect.map(tracker, track => Stream.tap(views, track)))
 			)
 		),
-		Stream.changes,
 		Stream.runForEach(
 			Effect.fnUntraced(function* (view) {
 				const current = Option.getOrUndefined(view)
@@ -338,9 +338,13 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						})
 					)
 				}
-				if (yield* snapshot.save(current.generation, value)) {
-					MutableRef.set(written, Option.some({generation: current.generation, value}))
-				}
+				// After a write that failed the disk may hold any copy or none, so whatever comes next is written.
+				MutableRef.set(
+					written,
+					(yield* snapshot.save(current.generation, value))
+						? Option.some({generation: current.generation, value})
+						: Option.none()
+				)
 			})
 		),
 		Effect.forkScoped
