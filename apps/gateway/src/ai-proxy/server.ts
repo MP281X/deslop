@@ -151,7 +151,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 				{log: 'Warn', message: 'AI key status could not be saved'}
 			)
 		})
-		// Once a provider took the call it counts, also when its answer never arrives whole or nobody waits for it; one nobody is billed for does not.
+		// Once Anthropic took a call it counts, also when its answer never arrives whole or nobody waits for it; OpenCode's counts once its answer says who pays.
 		const count = Effect.fnUntraced(function* <E>(
 			key: AiKeyIdentity,
 			app: Option.Option<AiApp>,
@@ -182,6 +182,10 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Array.findFirst(CALLS, known => Option.isSome(String.match(rest, known.path)))
 					)
 					if (request.method !== 'POST' || Predicate.isUndefined(call)) return failure('Unknown AI call', 404)
+					// What another site's page could send without asking first is refused, as every app sends JSON.
+					if (!String.startsWith(request.headers['content-type'] ?? '', 'application/json')) {
+						return failure('Send the body as JSON', 415)
+					}
 					const body = new Uint8Array(yield* request.arrayBuffer)
 					// Read once the whole upload is in, so a key deleted meanwhile never starts a call.
 					const key = Option.getOrUndefined(yield* asAuthError(findKey({owner: person.id, provider: call.provider})))
