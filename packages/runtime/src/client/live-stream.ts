@@ -3,6 +3,7 @@ import {
 	Cause,
 	Clock,
 	Effect,
+	Exit,
 	Function,
 	MutableRef,
 	Option,
@@ -12,6 +13,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -24,7 +26,8 @@ import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
-import {ReadMethod} from '#shared/rpc.ts'
+import {NoteCall} from '#shared/rpc.ts'
+import type {ReadCall} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 // How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
@@ -38,6 +41,17 @@ function denials<E>(cause: Cause.Cause<E>) {
 	const reasons = Array.filter(cause.reasons, isDeniedReason)
 	if (Array.isArrayEmpty(reasons)) return Option.none()
 	return Option.some(Cause.fromReasons(reasons))
+}
+
+// Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
+export function isDropped(error: unknown) {
+	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
+	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+function isDroppedReason(reason: Cause.Reason<unknown>) {
+	return Cause.isFailReason(reason) && isDropped(reason.error)
 }
 
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
@@ -96,8 +110,16 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	}
 	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.
 	const misses = MutableRef.make(0)
+	// Whether the server was last found out of reach, with no answer since.
+	const outage = MutableRef.make(false)
+	// The first call made since the last miss, and whether an answer came since.
+	const first = MutableRef.make(Option.none<ReadCall>())
+	const answered = MutableRef.make(false)
 	const observed = Stream.tapCause(source, cause =>
 		Effect.sync(() => {
+			MutableRef.set(first, Option.none())
+			MutableRef.set(answered, false)
+			MutableRef.set(outage, Array.every(cause.reasons, isDroppedReason))
 			const refusals = denials(cause)
 			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
@@ -116,19 +138,43 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			const parent = yield* Effect.option(Effect.currentParentSpan)
 			const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
 			const useful = MutableRef.make(false)
-			const method = MutableRef.make(Option.none<string>())
 			return observed.pipe(
 				Stream.tap(
 					Effect.fnUntraced(function* () {
+						MutableRef.set(answered, true)
 						if (sampled && !MutableRef.getAndSet(useful, true)) {
-							yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
+							const call = MutableRef.get(first)
+							yield* sink({
+								call: Option.flatMap(call, Struct.get('span')),
+								end: yield* Clock.currentTimeNanos,
+								method: Option.map(call, Struct.get('method')),
+								start
+							})
 						}
 					})
 				),
 				Stream.provideService(
-					ReadMethod,
-					Option.some(tag => {
-						if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
+					NoteCall,
+					Option.some(call => {
+						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second. Any other failure, as a refusal or an answer it can't read, is recorded, and the server records its own side.
+						for (const span of MutableRef.get(outage) ? Option.toArray(call.span) : []) {
+							const sampling: {sampled: boolean} = span
+							const end = span.end.bind(span)
+							span.end = (at, exit) => {
+								if (
+									Exit.isFailure(exit) &&
+									!MutableRef.get(answered) &&
+									Array.every(exit.cause.reasons, isDroppedReason)
+								) {
+									sampling.sampled = false
+								}
+								end(at, exit)
+							}
+						}
+						MutableRef.update(
+							first,
+							Option.orElse(() => Option.some(call))
+						)
 					})
 				),
 				recover,
@@ -136,6 +182,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 					Effect.sync(() => {
 						MutableRef.set(denied, Option.none())
 						MutableRef.set(misses, 0)
+						MutableRef.set(outage, false)
 					})
 				)
 			)
@@ -146,13 +193,6 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			Stream.suspend(() => Option.match(MutableRef.get(denied), {onNone: () => Stream.empty, onSome: Stream.failCause}))
 		)
 	)
-}
-
-// Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
-// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
-export function isDropped(error: unknown) {
-	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
-	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
 // Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Any other fault, in a handler or on the way, may pass, so it keeps its Retry.

@@ -1,6 +1,21 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Result, Schedule, Schema, Stream, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Effect,
+	MutableRef,
+	Number,
+	Option,
+	Ref,
+	Result,
+	Schedule,
+	Schema,
+	Stream,
+	Struct,
+	pipe
+} from 'effect'
+import type {Tracer} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -16,7 +31,7 @@ import {
 } from './live-stream.ts'
 
 import {AuthError, AuthReason} from '#shared/auth.ts'
-import {ReadMethod} from '#shared/rpc.ts'
+import {NoteCall} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
@@ -83,7 +98,7 @@ it.effect(
 		const samples = yield* Ref.make<readonly FirstValue[]>([])
 		const answer = Stream.unwrap(
 			Effect.gen(function* () {
-				Option.map(yield* ReadMethod, set => set('items.watch'))
+				Option.map(yield* NoteCall, note => note({method: 'items.watch', span: Option.none()}))
 				yield* Effect.sleep('100 millis')
 				return Stream.make('first', 'update')
 			})
@@ -96,7 +111,7 @@ it.effect(
 
 				yield* TestClock.adjust('100 millis')
 				assert.deepStrictEqual(yield* Ref.get(samples), [
-					{end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n}
+					{call: Option.none(), end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n}
 				])
 
 				yield* TestClock.adjust('1100 millis')
@@ -106,13 +121,53 @@ it.effect(
 				yield* openRead([answer])
 				yield* TestClock.adjust('100 millis')
 				assert.deepStrictEqual(yield* Ref.get(samples), [
-					{end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n},
-					{end: 2_300_000_000n, method: Option.some('items.watch'), start: 2_200_000_000n}
+					{call: Option.none(), end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n},
+					{call: Option.none(), end: 2_300_000_000n, method: Option.some('items.watch'), start: 2_200_000_000n}
 				])
 			}),
 			FirstValueSink,
 			sample => Ref.update(samples, Array.append(sample))
 		)
+	})
+)
+
+it.effect(
+	'links a read to the call it waited for and records an outage once, with every other failure between',
+	Effect.fnUntraced(function* () {
+		const samples = yield* Ref.make<readonly FirstValue[]>([])
+		const spans = MutableRef.make<readonly Tracer.Span[]>([])
+		// A call as the RPC client makes it: its span ends with the stream's scope.
+		function call(name: string, answer: Read) {
+			return Stream.unwrap(
+				Effect.gen(function* () {
+					const span = yield* Effect.makeSpanScoped(name)
+					MutableRef.update(spans, Array.append(span))
+					Option.map(yield* NoteCall, note => note({method: name, span: Option.some(span)}))
+					return answer
+				})
+			)
+		}
+		yield* Effect.provideService(
+			openRead([
+				call('first', dropped),
+				call('second', dropped),
+				call('third', dropped),
+				call('fourth', Stream.concat(Stream.make('fresh'), dropped)),
+				call('fifth', dropped),
+				call('sixth', Stream.fail(AuthError.make({message: 'Broken', reason: AuthReason.cases.Failed.make({})}))),
+				call('seventh', dropped),
+				call('eighth', dropped),
+				call('ninth', Stream.fail(denied))
+			]),
+			FirstValueSink,
+			sample => Ref.update(samples, Array.append(sample))
+		)
+		yield* TestClock.adjust('10 seconds')
+		const kept = Array.filter(MutableRef.get(spans), Struct.get('sampled'))
+		assert.deepStrictEqual(Array.map(kept, Struct.get('name')), ['first', 'fourth', 'sixth', 'seventh', 'ninth'])
+		const reads = yield* Ref.get(samples)
+		assert.deepStrictEqual(Array.map(reads, Struct.get('method')), [Option.some('fourth')])
+		assert.isTrue(Option.isSome(reads[0]?.call ?? Option.none()))
 	})
 )
 

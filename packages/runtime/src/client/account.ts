@@ -180,7 +180,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			? state.refusedSession
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
-			Effect.uninterruptible(settle(expected, answer, {saved}, {end, method: Option.some('account.read'), start}))
+			Effect.uninterruptible(
+				settle(expected, answer, {saved}, {call: Option.none(), end, method: Option.some('account.read'), start})
+			)
 		)
 		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false
 		if (isDenied(answer.failure)) return false

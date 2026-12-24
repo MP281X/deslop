@@ -274,7 +274,8 @@ export function refusedText(error: AuthError) {
 }
 
 // The one gate every member surface shares: Gateway names the caller before the handler runs, and a refusal or an outage answers instead.
-export const gate = Effect.fn('Auth.gate')(function* <E, R>(
+// oxlint-disable-next-line @deslop/lint/service-method-span -- Auth.user times the check; a span here would take what a handler says of its request.
+export const gate = Effect.fnUntraced(function* <E, R>(
 	auth: Auth['Service'],
 	headers: Headers.Headers,
 	refused: Refusal,

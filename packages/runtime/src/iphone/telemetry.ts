@@ -26,7 +26,7 @@ import {Renderer, Router} from 'effect/ui'
 import {activation} from '#iphone/notifications.ts'
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RUNTIME_PATH} from '#shared/schema.ts'
-import {FirstValueSink, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
+import {FirstValueSink, callLinks, makeClientTelemetry, readRuntimeConfig} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 export type IPhoneDevice = {
@@ -42,6 +42,7 @@ export type IPhoneDevice = {
 }
 
 type Mark = {
+	readonly call: FirstValue['call']
 	readonly end: bigint
 	readonly method: Option.Option<string>
 	readonly name: string
@@ -84,11 +85,16 @@ function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: b
 		'window.height': report.window.height,
 		'window.width': report.window.width
 	}
-	function begin(start: bigint, name: string, parent: Option.Option<Tracer.AnySpan>) {
+	function begin(
+		start: bigint,
+		name: string,
+		parent: Option.Option<Tracer.AnySpan>,
+		call: FirstValue['call'] = Option.none()
+	) {
 		const span = tracer.span({
 			annotations: Context.empty(),
 			kind: 'internal',
-			links: [],
+			links: callLinks(call),
 			name: `${name} ${app}/${report.screen}`,
 			parent,
 			root: Option.isNone(parent),
@@ -100,7 +106,7 @@ function emit(tracer: Tracer.Tracer, app: string, device: {readonly simulator: b
 	}
 	const root = Option.map(report.span, bounds => ({bounds, span: begin(bounds.start, 'Screen', Option.none())}))
 	for (const mark of report.marks) {
-		const span = begin(mark.start, mark.name, Option.map(root, Struct.get('span')))
+		const span = begin(mark.start, mark.name, Option.map(root, Struct.get('span')), mark.call)
 		Option.map(mark.method, method => span.attribute('rpc.method', method))
 		span.end(mark.end, Exit.void)
 	}
@@ -154,9 +160,15 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	}
 
 	// A mark inside an open visit joins its trace; outside one, it reports alone when it is at least `floor` long.
-	function mark(name: string, start: bigint, end: bigint, floor: bigint, method = Option.none<string>()) {
+	function mark(name: string, start: bigint, end: bigint, floor: bigint, read = Option.none<FirstValue>()) {
 		const current = MutableRef.get(visit)
-		const made = {end, method, name, start}
+		const made = {
+			call: Option.flatMap(read, Struct.get('call')),
+			end,
+			method: Option.flatMap(read, Struct.get('method')),
+			name,
+			start
+		}
 		if (current.open) {
 			if (current.marks.length < 200) MutableRef.set(visit, {...current, marks: Array.append(current.marks, made)})
 			return
@@ -253,7 +265,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 				MutableRef.set(visit, {...current, read: Option.some(value.end)})
 			}
 			if (Option.contains(value.method, 'snapshot.load')) mark('Saved view', value.start, value.end, 0n)
-			else mark('Read', value.start, value.end, 0n, value.method)
+			else mark('Read', value.start, value.end, 0n, Option.some(value))
 		},
 		resume: activation.pipe(
 			Stream.drop(1),

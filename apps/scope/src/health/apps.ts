@@ -19,9 +19,6 @@ import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
 const SLOWER = {most: 3, ratio: 2, runs: 20, share: 0.3} as const
 
-// Requests a client holds open on purpose: how long they last is a wait, not work.
-const HELD_OPEN: readonly string[] = ['GET /api/identify/changes', 'POST /mcp']
-
 export type AppHealth = {
 	readonly app: AppChoice
 	// Where to look at what broke it.
@@ -185,7 +182,7 @@ export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now:
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
 		function ofApp(use: Use) {
-			return use.key.app === app && !Array.contains(HELD_OPEN, use.key.name)
+			return use.key.app === app
 		}
 		return appOf(name, {
 			failing: failing[app] ?? [],
@@ -194,7 +191,7 @@ export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now:
 			now,
 			runs: pipe(
 				frame.counted,
-				Array.filter(found => found.operation.app === app && !Array.contains(HELD_OPEN, found.operation.name)),
+				Array.filter(found => found.operation.app === app),
 				Array.map(found => found.operation.count),
 				Number.sumAll
 			),

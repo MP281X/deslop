@@ -10,7 +10,9 @@ import {
 	Option,
 	Predicate,
 	Schema,
-	Tracer
+	Struct,
+	Tracer,
+	pipe
 } from 'effect'
 
 import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
@@ -21,13 +23,29 @@ import {RuntimeConfig} from '#shared/schema.ts'
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
-export type FirstValue = {readonly end: bigint; readonly method: Option.Option<string>; readonly start: bigint}
+// How long a read waited for its first value, and the call that brought it.
+export type FirstValue = {
+	readonly call: Option.Option<Tracer.AnySpan>
+	readonly end: bigint
+	readonly method: Option.Option<string>
+	readonly start: bigint
+}
+
+// Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
+export function callLinks(call: FirstValue['call']) {
+	return pipe(
+		call,
+		Option.filter(Struct.get('sampled')),
+		Option.map(span => ({attributes: {}, span})),
+		Option.toArray
+	)
+}
 
 export function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 	const span = tracer.span({
 		annotations: Context.empty(),
 		kind: 'client',
-		links: [],
+		links: callLinks(value.call),
 		name: 'Read.firstValue',
 		parent: Option.none(),
 		root: true,
