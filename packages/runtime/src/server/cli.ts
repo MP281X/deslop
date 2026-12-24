@@ -46,7 +46,13 @@ import {executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
 import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
-import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
+import {
+	installService,
+	installUpdateService,
+	refreshService,
+	serviceStatus,
+	uninstallService
+} from '#server/services.ts'
 import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
 import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
@@ -317,7 +323,11 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 								flags['PORT'] ?? `${metadata.config.port}`,
 								Option.fromUndefinedOr(flags['DOMAIN'])
 							)
-							return yield* Effect.flatMap(withLifecycleLock(name)(updateRelease(name, urls)), output)
+							return yield* updateRelease(name, urls).pipe(
+								Effect.tap(refreshService(name)),
+								withLifecycleLock(name),
+								Effect.flatMap(output)
+							)
 						})
 					)
 				])

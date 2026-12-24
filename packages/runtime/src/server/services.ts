@@ -18,6 +18,11 @@ const unitDirectory = Effect.gen(function* () {
 	return (yield* Path.Path).join(yield* Config.String('HOME'), '.config', 'systemd', 'user')
 })
 
+// Whatever ends a server but `systemctl stop`, it comes back.
+function unitText(name: string, home: string, execStart: string) {
+	return `[Unit]\nDescription=Deslop ${name}\nAfter=network-online.target\n\n[Service]\nType=simple\nSlice=${SLICE}\nEnvironment=NODE_ENV=production\nEnvironment=${systemdArgument(`PATH=${home}/.vite-plus/bin:/usr/local/bin:/usr/bin:/bin`)}\nEnvironmentFile=-${String.replaceAll(`${home}/.deslop/${name}.env`, '%', '%%')}\n${execStart}\nRestart=always\nRestartSec=3\nUMask=0077\n\n[Install]\nWantedBy=default.target\n`
+}
+
 // `restart: false` leaves a running process alone, for one that reloads its own configuration.
 export const installService = Effect.fn('Services.installService')(function* (
 	name: string,
@@ -37,13 +42,29 @@ export const installService = Effect.fn('Services.installService')(function* (
 	)
 	yield* fs.writeFileString(
 		path.join(directory, unit),
-		`[Unit]\nDescription=Deslop ${name}\nAfter=network-online.target\n\n[Service]\nType=simple\nSlice=${SLICE}\nEnvironment=NODE_ENV=production\nEnvironment=${systemdArgument(`PATH=${home}/.vite-plus/bin:/usr/local/bin:/usr/bin:/bin`)}\nEnvironmentFile=-${String.replaceAll(`${home}/.deslop/${name}.env`, '%', '%%')}\nExecStart=${pipe(command, Array.map(systemdArgument), Array.join(' '))}\nRestart=on-failure\nRestartSec=3\nUMask=0077\n\n[Install]\nWantedBy=default.target\n`,
+		unitText(name, home, `ExecStart=${pipe(command, Array.map(systemdArgument), Array.join(' '))}`),
 		{mode: 0o600}
 	)
 	yield* systemctl('daemon-reload')
 	yield* systemctl('enable', unit)
 	yield* systemctl(options.restart === false ? 'start' : 'restart', unit)
 	return `${unit} installed\n`
+})
+
+// A release may change what the unit says around the command this machine installed it with, so an update writes it again. systemd applies it to the server that already runs.
+export const refreshService = Effect.fn('Services.refreshService')(function* (name: string) {
+	const fs = yield* FileSystem.FileSystem
+	const file = (yield* Path.Path).join(yield* unitDirectory, `deslop-${name}.service`)
+	const written = yield* fs.readFileString(file)
+	const execStart = yield* pipe(
+		String.split(written, '\n'),
+		Array.findFirst(String.startsWith('ExecStart=')),
+		Effect.fromOption
+	)
+	const unit = unitText(name, yield* Config.String('HOME'), execStart)
+	if (unit === written) return
+	yield* fs.writeFileString(file, unit, {mode: 0o600})
+	yield* systemctl('daemon-reload')
 })
 
 // A separate oneshot, so updating survives the restart of the app it updates.
