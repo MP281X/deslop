@@ -6,7 +6,6 @@ import {
 	Duration,
 	Effect,
 	Exit,
-	HashSet,
 	Layer,
 	Number,
 	Option,
@@ -25,13 +24,14 @@ import {AppName} from '@deslop/runtime/shared/activity'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OperationKey, SLOTS, ServiceName, Span, appName, ourService, traceDetailFields} from './contract.ts'
-import type {CountedOperation, Release} from './contract.ts'
+import type {Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
 import {finite} from './numbers.ts'
 import {foundOperations, usualOf} from './range.ts'
 import type {RangeFrame} from './range.ts'
 import {RunColumns, countedRuns, slotUses, talliesOf, usesOf} from './runs.ts'
+import type {CountedRuns} from './runs.ts'
 import {effectiveRuntime} from './senders.ts'
 import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
 
@@ -252,10 +252,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
 			asked: {readonly release: Option.Option<Release>; readonly since: Range; readonly streams: boolean},
-			pick: (groups: readonly CountedOperation[]) => {
-				items: readonly CountedOperation[]
-				last: Option.Option<CountedOperation>
-			}
+			pick: (counted: readonly CountedRuns[]) => {items: readonly CountedRuns[]; nextOffset: Option.Option<number>}
 		) {
 			const senders = yield* Option.match(asked.release, {
 				onNone: () => Effect.succeedNone,
@@ -264,16 +261,15 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 						Option.some(Array.map(found, Struct.get('id')))
 					)
 			})
-			const frame = yield* Option.isNone(senders) && !asked.streams
-				? Cache.get(ranges, asked.since)
-				: readRange(asked.since, {senders, streams: asked.streams})
-			const page = pick(Array.map(frame.counted, Struct.get('operation')))
-			const picked = HashSet.fromIterable(page.items)
-			const shown = Array.filter(frame.counted, counted => HashSet.has(picked, counted.operation))
-			const runs = Array.flatMap(shown, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
+			const page = pick(
+				(yield* Option.isNone(senders) && !asked.streams
+					? Cache.get(ranges, asked.since)
+					: readRange(asked.since, {senders, streams: asked.streams})).counted
+			)
+			const runs = Array.flatMap(page.items, counted => [counted.slowest, ...Option.toArray(counted.newestFailure)])
 			return {
-				last: page.last,
-				operations: foundOperations(shown, yield* listFailures(Array.map(runs, Struct.get('id'))))
+				nextOffset: page.nextOffset,
+				operations: foundOperations(page.items, yield* listFailures(Array.map(runs, Struct.get('id'))))
 			}
 		})
 		const diagnostics = diagnosticReads(sql)

@@ -3,7 +3,6 @@ import {Array, Duration, MutableHashMap, Number, Option, Order, Schema, Struct, 
 import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
 import {CountedOperation, OperationKey} from './contract.ts'
-import {classifyOperationState} from './shared.ts'
 
 export const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
 
@@ -64,10 +63,6 @@ export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Se
 			const seen = {
 				count: 0,
 				failures: 0,
-				// Places in the sequence of runs, counted from one; none yet is zero.
-				firstFailure: 0,
-				lastFailure: 0,
-				lastPass: 0,
 				newestFailure: Option.none<Run>(),
 				oldest: Option.none<Run>(),
 				slowest: Option.none<Run>(),
@@ -79,13 +74,8 @@ export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Se
 				seen.totalMs += run.duration
 				if (Option.isNone(seen.oldest)) seen.oldest = Option.some(run)
 				if (!Option.exists(seen.slowest, found => found.duration >= run.duration)) seen.slowest = Option.some(run)
-				if (!run.failed) {
-					seen.lastPass = seen.count
-					return
-				}
+				if (!run.failed) return
 				seen.failures += 1
-				if (seen.firstFailure === 0) seen.firstFailure = seen.count
-				seen.lastFailure = seen.count
 				if (
 					!Option.exists(
 						seen.newestFailure,
@@ -149,25 +139,14 @@ export function countedRuns(
 	tally: ReturnType<typeof talliesOf>[number]['tally'],
 	usualMs: Option.Option<Duration.Duration>
 ) {
-	const p50Ms = Duration.millis(rankOf(tally.durations, 50))
 	return {
 		newestFailure: tally.newestFailure,
 		operation: CountedOperation.make({
 			...Struct.pick(key, ['app', 'name', 'runtime']),
 			count: tally.count,
 			failures: tally.failures,
-			p50Ms,
+			p50Ms: Duration.millis(rankOf(tally.durations, 50)),
 			p95Ms: Duration.millis(rankOf(tally.durations, 95)),
-			state: classifyOperationState({
-				count: tally.count,
-				failures: tally.failures,
-				interleavedPasses:
-					tally.failures === 0 ? 0 : Number.increment(tally.lastFailure - tally.firstFailure) - tally.failures,
-				p50Ms,
-				trailingFailures: tally.count - tally.lastPass,
-				trailingPasses: tally.count - tally.lastFailure,
-				usualMs
-			}),
 			totalMs: Duration.millis(tally.totalMs),
 			usualMs
 		}),

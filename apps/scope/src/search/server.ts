@@ -20,25 +20,15 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {AppName} from '@deslop/runtime/shared/activity'
 
-import {
-	FoundTrace,
-	LatencyAnswer,
-	LatencyQuery,
-	LogQuery,
-	LogRow,
-	LogsAnswer,
-	TraceCursor,
-	TraceQuery,
-	TracesAnswer
-} from './contract.ts'
+import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, LogsAnswer, TraceQuery, TracesAnswer} from './contract.ts'
 import type {FindTracesParams, ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {attributesFlat, pageOf, phrase, pickRoutes, routePage, traceRow} from './results.ts'
+import {logRow, pageOf, phrase, pickRoutes, routePage, traceRow} from './results.ts'
 
-import {LOG_LEVELS, Log, LogCursor, Span, appName, sideOf} from '#telemetry/contract.ts'
+import {LOG_LEVELS, Log, Span, appName} from '#telemetry/contract.ts'
 import type {ServiceName} from '#telemetry/contract.ts'
 import {finite} from '#telemetry/numbers.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
-import {diagnosticText, logLevelOf} from '#telemetry/shared.ts'
+import {diagnosticText} from '#telemetry/shared.ts'
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
 	make: Effect.gen(function* () {
@@ -55,19 +45,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				OR EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
 			`
 		})
-		// One page of traces, newest or slowest first, after the cursor's row; one more than asked tells whether a next page exists. Its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
+		// One page of traces, newest or slowest first; one more than asked tells whether a next page exists. Its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
 		const pageTraces = SqlSchema.findAll({
 			Request: TraceQuery,
 			Result: FoundTrace,
-			execute: query => {
-				const after = Option.match(Option.fromNullOr(query.cursor), {
-					onNone: () => sql`1=1`,
-					onSome: cursor =>
-						query.slowest
-							? sql`(traces.duration, traces.traceId) < (${cursor.duration}, unhex(${cursor.id}))`
-							: sql`(traces.start, traces.traceId) < (${cursor.start}, unhex(${cursor.id}))`
-				})
-				return sql`
+			execute: query => sql`
 					SELECT
 						lower(hex(traces.traceId)) AS id, traces.start, traces.duration, root.service, root.runtime, traces.name,
 						broken.name AS broken, broken.error, broken.exception, traces.spans
@@ -98,21 +80,15 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							),
 							Option.liftPredicate(sql`traces.broken IS NOT NULL`, () => query.errors)
 						])
-					])} AND ${after}
+					])}
 					ORDER BY ${query.slowest ? sql`traces.duration DESC` : sql`traces.start DESC`}, traces.traceId DESC
-					LIMIT ${Number.increment(query.limit)}
+					LIMIT ${Number.increment(query.limit)} OFFSET ${query.offset}
 				`
-			}
 		})
 		const pageLogs = SqlSchema.findAll({
 			Request: LogQuery,
 			Result: Log,
-			execute: query => {
-				const after = Option.match(Option.fromNullOr(query.cursor), {
-					onNone: () => sql`1=1`,
-					onSome: cursor => sql`(logs.time < ${cursor.time} OR (logs.time = ${cursor.time} AND logs.id > ${cursor.id}))`
-				})
-				return sql`
+			execute: query => sql`
 					SELECT ${telemetry.fragments.logColumns} ${telemetry.fragments.logFrom}
 					WHERE ${sql.and([
 						sql`logs.time >= ${query.cutoff}`,
@@ -126,11 +102,10 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							),
 							Option.map(Option.fromNullOr(query.minimum), minimum => sql`logs.severity >= ${minimum}`)
 						])
-					])} AND ${after}
+					])}
 					ORDER BY logs.time DESC, logs.id
-					LIMIT ${Number.increment(query.limit)}
+					LIMIT ${Number.increment(query.limit)} OFFSET ${query.offset}
 				`
-			}
 		})
 		// The spans of one name that measure work: a stream, a machine's timer and an unrouted request are kinds of their own.
 		const readLatency = SqlSchema.findOne({
@@ -174,22 +149,19 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageTraces({
-						cursor: input.cursor,
 						cutoff,
 						errors: input.errors,
 						limit: input.limit,
+						offset: input.offset,
 						route: input.route,
 						services,
 						slowest: input.sort === 'slowest',
 						span: input.span,
 						text: Option.map(input.text, String.toLowerCase)
 					}),
-					input.limit
+					input
 				)
-				return TracesAnswer.make({
-					nextCursor: Option.map(page.last, TraceCursor.after),
-					traces: Array.map(page.items, traceRow)
-				})
+				return TracesAnswer.make({nextOffset: page.nextOffset, traces: Array.map(page.items, traceRow)})
 			}, asTelemetryError),
 			listRoutes: Effect.fn('Search.listRoutes')(function* (input: ListRoutesParams) {
 				return routePage(yield* telemetry.readOperations(input, pickRoutes(input)))
@@ -218,32 +190,19 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageLogs({
-						cursor: input.cursor,
 						cutoff,
 						limit: input.limit,
 						minimum: Option.map(input.level, level => LOG_LEVELS[level]),
+						offset: input.offset,
 						services,
 						text: Option.map(input.text, String.toLowerCase),
 						traceId: input.trace
 					}),
-					input.limit
+					input
 				)
 				return LogsAnswer.make({
-					logs: Array.map(page.items, log => {
-						const message = diagnosticText(log.message)
-						return LogRow.make({
-							app: appName(log.service),
-							at: log.time,
-							attrs: attributesFlat(log.attributes, ''),
-							id: log.id,
-							level: logLevelOf(log.severity),
-							message,
-							side: sideOf(log.service, log.runtime),
-							span: log.spanId,
-							trace: log.traceId
-						})
-					}),
-					nextCursor: Option.map(page.last, LogCursor.after)
+					logs: Array.map(page.items, log => logRow(log, input.textLimit)),
+					nextOffset: page.nextOffset
 				})
 			}, asTelemetryError)
 		}

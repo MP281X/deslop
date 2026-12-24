@@ -1,4 +1,4 @@
-import {Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effect'
+import {Effect} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -8,32 +8,17 @@ import {
 	FindTracesParams,
 	LatencyAnswer,
 	ListRoutesParams,
-	LogRow,
 	LogsAnswer,
 	MeasureLatencyParams,
 	RoutesAnswer,
 	SearchLogsParams,
 	TracesAnswer
 } from './contract.ts'
-import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
-
-import {LogCursor} from '#telemetry/contract.ts'
-
-// search_logs' bounds on one row's text and attributes, resumed with the same filters.
-class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
-	attribute: Schema.OptionFromOptionalKey(Schema.String),
-	attributeCursor: Schema.OptionFromOptionalKey(Schema.String),
-	textLimit: pipe(
-		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(2000))
-	),
-	textOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
-}) {}
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
+		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextOffset and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	success: TracesAnswer
@@ -43,7 +28,7 @@ const searchTraces = Tool.make('search_traces', {
 
 const listOperations = Tool.make('list_operations', {
 	description:
-		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue with nextCursor; the list is live, so a route that grew between two pages can be missed.',
+		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, the newest failure and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue with nextOffset; the list is live, so a route that grew between two pages can be missed.',
 	failure: TelemetryError,
 	parameters: ListRoutesParams,
 	success: RoutesAnswer
@@ -53,19 +38,10 @@ const listOperations = Tool.make('list_operations', {
 
 const searchLogs = Tool.make('search_logs', {
 	description:
-		'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextCursor; textOffset and attributeCursor resume bounded messages and attributes with the same filters.',
+		'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextOffset and the same filters.',
 	failure: TelemetryError,
-	parameters: SearchLogsInput,
-	success: Schema.Struct({
-		...LogsAnswer.fields,
-		logs: Schema.Array(
-			LogRow.mapFields(fields => ({
-				...fields,
-				nextAttribute: Schema.OptionFromOptionalKey(Schema.String),
-				nextTextOffset: Schema.OptionFromOptionalKey(Schema.Natural)
-			}))
-		)
-	})
+	parameters: SearchLogsParams,
+	success: LogsAnswer
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -85,55 +61,13 @@ export const searchTools = Toolkit.make(
 		.annotate(Tool.Strict, true)
 )
 
-const searchLogPage = Effect.fnUntraced(function* (search: typeof Search.Service, input: SearchLogsInput) {
-	const answer = yield* search.searchLogs(
-		SearchLogsParams.make(Struct.pick(input, ['app', 'cursor', 'level', 'limit', 'since', 'text', 'trace']))
-	)
-	const logs = withinBudget(
-		Array.map(answer.logs, log => {
-			const message = {
-				nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, next => next < log.message.length),
-				text: sliceWhole(log.message, input.textOffset, input.textLimit)
-			}
-			const attrs = attributeWindow(
-				Option.getOrElse(log.attrs, () => ({})),
-				input
-			)
-			return {
-				...Struct.omit(log, ['attrs', 'message']),
-				...Struct.omit(attrs, ['attributes']),
-				...Struct.omit(message, ['text']),
-				attrs: Option.some(attrs.attributes),
-				message: message.text,
-				nextTextOffset: Option.orElse(message.nextTextOffset, () => attrs.nextTextOffset)
-			}
-		}),
-		log =>
-			log.message.length +
-			log.attrs.pipe(
-				Option.getOrElse(() => ({})),
-				Record.values,
-				Array.map(value => `${value}`.length),
-				Number.sumAll
-			)
-	)
-	// A page cut short by the budget continues after its last row, as a full one does.
-	return {
-		logs,
-		nextCursor:
-			logs.length < answer.logs.length
-				? Option.map(Array.last(logs), log => LogCursor.make({id: log.id, time: log.at}))
-				: answer.nextCursor
-	}
-})
-
 export const searchToolHandlers = searchTools.toLayer(
 	Effect.gen(function* () {
 		const search = yield* Search
 		return searchTools.of({
 			list_operations: search.listRoutes,
 			measure_latency: search.measureLatency,
-			search_logs: input => searchLogPage(search, input),
+			search_logs: search.searchLogs,
 			search_traces: search.findTraces
 		})
 	})

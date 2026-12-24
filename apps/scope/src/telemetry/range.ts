@@ -1,4 +1,4 @@
-import {Array, Option, Record, pipe} from 'effect'
+import {Array, DateTime, Option, Record, pipe} from 'effect'
 import type {Duration} from 'effect'
 
 import {OperationKey} from './contract.ts'
@@ -45,7 +45,11 @@ export function foundOperations(counted: readonly CountedRuns[], details: readon
 			const failed = Option.flatMap(found.newestFailure, detailOf)
 			const failure = Option.flatMap(failed, failureOf)
 			return Option.map(detailOf(found.slowest), slowest => ({
-				failure: Option.zipWith(failure, failed, (told, row) => ({...told, trace: row.id})),
+				failure: Option.map(Option.all({at: found.newestFailure, failed, failure}), newest => ({
+					...newest.failure,
+					at: DateTime.makeUnsafe(newest.at.start),
+					trace: newest.failed.id
+				})),
 				operation: found.operation,
 				slowest: slowest.id
 			}))

@@ -9,8 +9,6 @@ import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {
 	DiagnosticLog,
 	Log,
-	LogCursor,
-	LogPage,
 	MISSING,
 	SpanId,
 	SpanLink,
@@ -213,32 +211,16 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			`
 	})
 
-	// Detail pages don't read attribute JSON from any log. search_logs separately exposes log attributes.
+	// The first logs of one span, without their attribute JSON, which search_logs shows.
 	const readLogRows = SqlSchema.findAll({
-		Request: Schema.Struct({
-			after: Schema.OptionFromNullOr(LogCursor),
-			ids: TraceIds,
-			limit: Schema.Int,
-			span: Schema.OptionFromNullOr(SpanLocator)
-		}),
+		Request: Schema.Struct({limit: Schema.Int, ...SpanLocator.fields}),
 		Result: DiagnosticLog,
-		execute: query => {
-			const scope = Option.match(Option.fromNullOr(query.span), {
-				onNone: () => sql`logs.trace IN (SELECT id FROM traces WHERE traceId IN ${traceIds(query.ids)})`,
-				onSome: locator => sql`
-						logs.trace = (SELECT id FROM traces WHERE traceId = unhex(${locator.traceId}))
-						AND logs.span = unhex(${locator.spanId})`
-			})
-			return sql`
-					SELECT ${logFacts} FROM logs JOIN traces ON traces.id = logs.trace
-					WHERE ${scope}
-					${Option.match(Option.fromNullOr(query.after), {
-						onNone: () => sql``,
-						onSome: after => sql`AND (logs.time, logs.id) > (${after.time}, ${after.id})`
-					})}
-					ORDER BY logs.time, logs.id LIMIT ${Number.increment(query.limit)}
-				`
-		}
+		execute: query => sql`
+				SELECT ${logFacts} FROM logs JOIN traces ON traces.id = logs.trace
+				WHERE logs.trace = (SELECT id FROM traces WHERE traceId = unhex(${query.traceId}))
+				AND logs.span = unhex(${query.spanId})
+				ORDER BY logs.time, logs.id LIMIT ${Number.increment(query.limit)}
+			`
 	})
 
 	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
@@ -265,28 +247,14 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			name: row.name
 		}))
 	})
-	const logsOf = Effect.fnUntraced(function* (
-		ids: readonly TraceId[],
-		span: Option.Option<SpanLocator>,
-		after: Option.Option<LogCursor>,
-		limit: number
-	) {
-		const logs = yield* readLogRows({after, ids, limit, span})
-		const page = Array.take(logs, limit)
-		return LogPage.make({
-			logs: page,
-			next: pipe(
-				Array.last(page),
-				Option.filter(() => logs.length > limit),
-				Option.map(LogCursor.after)
-			)
-		})
-	})
-
 	return {
 		fragments: {logColumns, logFrom},
 		readAttributes: attributesOf,
-		readLogs: logsOf,
+		readLogs: (span: SpanLocator, limit: number) =>
+			Effect.map(readLogRows({limit, spanId: span.spanId, traceId: span.traceId}), rows => ({
+				logs: Array.take(rows, limit),
+				more: rows.length > limit
+			})),
 		readTimeline: Effect.fnUntraced(function* (id: TraceId, spanId: Option.Option<SpanId> = Option.none()) {
 			const ids = yield* linkedIds(id)
 			const tree = yield* timelineOf(id, ids, spanId)

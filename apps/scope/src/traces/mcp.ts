@@ -150,9 +150,6 @@ export function verdictOf(
 export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
-		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
-			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit)
-		}
 		const failureAttributes = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 			return yield* Effect.map(
 				telemetry.readAttributes(ids, span),
@@ -163,7 +160,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			const read = yield* telemetry.readTimeline(id)
 			const logs = yield* Option.match(read.tree.failure, {
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
-				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
+				onSome: span => Effect.map(telemetry.readLogs(span, FAILURE_LOGS), Struct.get('logs'))
 			})
 			// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
 			const [attributeRows, attributeErrors] = yield* pipe(
@@ -188,7 +185,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			if (Option.isNone(kept)) {
 				return yield* TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
 			}
-			const page = yield* logsOf(read.ids, span, SPAN_LOGS)
+			const page = yield* telemetry.readLogs(span, SPAN_LOGS)
 			const broken = brokenSetOf(read.tree)
 			// A subscription whose connection dropped passed, and still says so.
 			const said =
@@ -205,7 +202,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 						)
 					: Option.none(),
 				logs: Array.map(page.logs, compactLog),
-				more: Option.isSome(page.next),
+				more: page.more,
 				ms: Duration.toMillis(found.value.durationMs),
 				name: diagnosticText(found.value.name),
 				offsetMs: Duration.toMillis(Duration.subtract(found.value.offsetMs, groupedSteps(read.tree).from)),

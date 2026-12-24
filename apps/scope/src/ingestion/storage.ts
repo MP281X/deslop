@@ -24,7 +24,6 @@ import {
 	Trace
 } from '#telemetry/contract.ts'
 import {appOf, arrivingSender, effectiveRuntime} from '#telemetry/senders.ts'
-import {RECOVERY_PASSES} from '#telemetry/shared.ts'
 
 // What an MCP client asks before it uses a tool. A method not listed here counts as a request.
 const MCP_LISTINGS = [
@@ -38,6 +37,9 @@ const MCP_LISTINGS = [
 	'server/discover',
 	'tools/list'
 ]
+
+// How many passes in a row say that a route which failed now and then is well again.
+const RECOVERY_PASSES = 3
 
 // How many spans one batch deletes, so it gives the database back within a few milliseconds.
 export const REMOVED_SPANS = 512
