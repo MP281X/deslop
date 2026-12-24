@@ -30,7 +30,7 @@ import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {RpcContracts} from '#contracts'
 
 import {ChapterEntry, ChapterIdentity, ChaptersError, Manifest, keyOf} from '#chapters/contract.ts'
-import type {ChapterKey, ReadingSave} from '#chapters/contract.ts'
+import type {ChapterKey} from '#chapters/contract.ts'
 import {Catalogue, Places, PlannedTurn, catalogueWith, placesOf, savedManifest} from '#chapters/shared.ts'
 import {NOTHING_SAVED, chapterSnapshot} from '#offline/screen.ts'
 import {unsentWrites} from '#progress/screen.ts'
@@ -162,14 +162,6 @@ const makeReads = Effect.fnUntraced(function* () {
 			AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
 		recheck: snapshot.shell.recheck
 	}
-	function write(update: ReadingSave, active: () => boolean) {
-		return snapshot.shell.ask(Client, call =>
-			active()
-				? call('chapters.write', update)
-				: AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
-		)
-	}
-
 	// Every page is kept first and sent after, so being out of reach loses none.
 	const save = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedTurn[]}) {
 		if (request.generation !== owner.get(snapshot.shell.credentials) || owner.get(snapshot.shell.blocked)) return
@@ -182,7 +174,13 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 		yield* Queue.offer(rounds, undefined)
 	})
-	const send = unsentWrites(owner, access, unsentAtom, write)
+	const send = unsentWrites(owner, access, unsentAtom, (update, active) =>
+		snapshot.shell.ask(Client, call =>
+			active()
+				? call('chapters.write', update)
+				: AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
+		)
+	)
 	const reached = Atom.toStream(Atom.readable(get => get(snapshot.shell.reachable) && Option.isSome(get(signedInAtom))))
 	yield* Stream.merge(Stream.fromQueue(rounds), Stream.changes(reached)).pipe(
 		// A new round waits for the write on its way, never for the pause before a retry.
