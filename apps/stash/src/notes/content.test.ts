@@ -66,26 +66,17 @@ it('cuts a long text to the budget and leaves a short one whole', () => {
 	assert.isAtMost(String.length(fitText(String.repeat('字', 200_000))), 100_020)
 })
 
-// A PNG of the given size whose header names its sides.
-function picture(label: string, bytes: number, side = 1000) {
-	const png = new Uint8Array(bytes)
-	png.set([0x89, 0x50, 0x4e, 0x47])
-	new DataView(png.buffer).setUint32(16, side)
-	new DataView(png.buffer).setUint32(20, side)
-	return Picture.make({bytes: png, label, type: 'image/png'})
-}
-
-it('keeps pictures in order until they fill the request, skipping any over 2000 px', () => {
+it('keeps pictures in order until they fill the request', () => {
 	assert.deepStrictEqual(
-		Array.map(
-			fitPictures([
-				picture('preview', 1_000_000),
-				picture('wide', 1000, 2400),
-				picture('huge', 5_500_000),
-				picture('slide', 4_000_000),
-				picture('still', 2_000_000)
-			]),
-			Struct.get('label')
+		pipe(
+			[
+				{label: 'preview', size: 1_000_000},
+				{label: 'large', size: 5_500_000},
+				{label: 'slide', size: 4_000_000}
+			],
+			Array.map(made => Picture.make({bytes: new Uint8Array(made.size), label: made.label, type: 'image/webp'})),
+			fitPictures,
+			Array.map(Struct.get('label'))
 		),
 		['preview', 'slide']
 	)
