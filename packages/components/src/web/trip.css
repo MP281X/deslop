@@ -117,9 +117,6 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 .ui-ride[data-open]:last-child {
 	--room: calc(100cqh - 24px);
 }
-.ui-ride[data-open]:focus-visible {
-	outline: none;
-}
 
 .ui-ride > header {
 	display: grid;

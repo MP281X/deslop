@@ -2,7 +2,6 @@ import {
 	Array,
 	Effect,
 	Function,
-	HashSet,
 	Layer,
 	MutableRef,
 	Number,
@@ -11,14 +10,12 @@ import {
 	Predicate,
 	Record,
 	Schema,
-	Stream,
 	String,
 	Struct,
 	Tuple,
 	pipe
 } from 'effect'
 
-import {Component, Mount} from 'effect/ui'
 import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame, scrollerOf} from './layout.ts'
@@ -44,9 +41,9 @@ const RETURN_FRAMES = 60
 const ACTS = ['keydown', 'pointerdown', 'touchmove', 'wheel'] as const
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
-// The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, the other apps, then what other pages hold, also once a query names it.
+// The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, then the other apps.
 export type Group = typeof Group.Type
-export const Group = Schema.Literals(['Matches', 'On this page', 'Actions', 'Apps', 'Routes'])
+export const Group = Schema.Literals(['Matches', 'On this page', 'Actions', 'Apps'])
 
 // What the command bar offers: a row of the current list, an action on this page or on one of its rows, or another app.
 export type Entry = {
@@ -59,28 +56,9 @@ export type Entry = {
 	readonly label: string
 	readonly mark: Option.Option<Node>
 	readonly run: () => void
-	// What a query also finds it by, such as a ride's booking code or the app a route is of.
+	// What a query also finds it by, such as a ride's booking code.
 	readonly terms: string
 }
-
-export type JumpOptions = typeof JumpOptions.Type
-// Something on another page of the app that a search finds from any of them, such as a route of another app in Scope: where it is, its name, and the app it is of.
-// oxlint-disable-next-line @deslop/lint/schema-class -- a mount's plain argument, compared by its fields
-export const JumpOptions = Schema.Struct({app: Schema.String, href: Schema.String, label: Schema.String})
-
-const jumps = MutableRef.make<readonly JumpOptions[]>([])
-
-// On the command field: what a search finds beyond what the page draws.
-export const OfferJumps = Mount.make(
-	'DeslopOfferJumps',
-	{args: {jumps: Schema.Array(JumpOptions)}},
-	(_node: unknown, _args, changes) =>
-		pipe(
-			changes,
-			Stream.runForEach(args => Effect.sync(() => MutableRef.set(jumps, args.jumps))),
-			Effect.as(Component.noop)
-		)
-)
 
 // ⌘K, or Ctrl+K off Apple, where ⌘ is Ctrl.
 function paletteKeys(event: KeyboardEvent) {
@@ -337,7 +315,7 @@ export function matching(all: readonly Entry[], text: string, options: {readonly
 	if (String.isEmpty(query)) {
 		return pipe(
 			all,
-			Array.filter(entry => entry.group !== 'On this page' && entry.group !== 'Routes'),
+			Array.filter(entry => entry.group !== 'On this page'),
 			Array.take(SHOWN)
 		)
 	}
@@ -423,24 +401,6 @@ function onHold(event: MouseEvent) {
 	}
 }
 
-// An app's mark for its entry; a new app has none until its artwork is drawn.
-function appImage(app: string) {
-	return pipe(
-		appMarks,
-		Record.get<string>(app),
-		Option.map(source => {
-			const image = document.createElement('img')
-			image.className = 'ui-mark'
-			image.alt = ''
-			image.width = 16
-			image.height = 16
-			image.src = source
-			image.setAttribute('data-pixel', '')
-			return image
-		})
-	)
-}
-
 // The bar's field grows into the command bar in place: one field over the entries it matches, arrows choose, Enter runs, Escape clears and closes. Typing also reaches the app's own search, so its list narrows behind.
 function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	// The panel under the field, its list and its hint line, and the scrim behind them.
@@ -455,7 +415,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const foot = document.createElement('div')
 	foot.className = 'ui-command-foot'
 	foot.setAttribute('aria-hidden', 'true')
-	foot.textContent = '↑↓ move · ↵ open · esc close · ? shortcuts'
 	panel.append(matchList, foot)
 	const scrim = document.createElement('div')
 	scrim.className = 'ui-command-scrim'
@@ -603,6 +562,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
 		MutableRef.set(shown, matches)
+		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
 		if (Array.isReadonlyArrayEmpty(matches)) {
 			const none = document.createElement('div')
@@ -688,53 +648,39 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	// What the page draws now: the list's rows, the bar's actions, the rows' own and the other apps.
 	function collect() {
 		const list = first(document, LIST)
-		const elsewhere = Array.map(MutableRef.get(jumps), jump => ({
-			jump,
-			key: addressKey(new URL(jump.href, document.URL))
-		}))
-		const known = HashSet.fromIterable(Array.map(elsewhere, Struct.get('key')))
 		// A row as an entry: its link's label, else its name cell, else what it says.
-		const rows = pipe(
-			elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`),
-			Array.filter(
-				link =>
-					HashSet.size(known) === 0 ||
-					!(link instanceof HTMLAnchorElement) ||
-					!HashSet.has(known, addressKey(new URL(link.href)))
-			),
-			Array.map(link => {
-				const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
-				return {
-					control: Option.some<Element>(link),
-					group: Predicate.isNull(link.closest(LIST)) ? 'On this page' : 'Matches',
-					keys: [],
-					kind: 'Row',
-					label: pipe(
-						Option.some(nameOf(link)),
-						Option.filter(String.isNonEmpty),
-						Option.orElse(() =>
-							pipe(
-								item,
-								Option.flatMap(found => first(found, '[data-name]')),
-								Option.orElse(() => item),
-								Option.map(nameOf)
-							)
-						),
-						Option.getOrElse(Function.constant(''))
+		const rows = Array.map(elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`), link => {
+			const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
+			return {
+				control: Option.some<Element>(link),
+				group: Predicate.isNull(link.closest(LIST)) ? 'On this page' : 'Matches',
+				keys: [],
+				kind: 'Row',
+				label: pipe(
+					Option.some(nameOf(link)),
+					Option.filter(String.isNonEmpty),
+					Option.orElse(() =>
+						pipe(
+							item,
+							Option.flatMap(found => first(found, '[data-name]')),
+							Option.orElse(() => item),
+							Option.map(nameOf)
+						)
 					),
-					mark: Option.flatMap(item, markOf),
-					run: () => {
-						link.focus()
-						// One the page draws only once it is open, such as a route on a folded front page, takes focus there.
-						if (!link.checkVisibility() && link instanceof HTMLAnchorElement) {
-							settleRow(new URL(link.href), ARRIVAL_FRAMES)
-						}
-						link.click()
-					},
-					terms: link.getAttribute('data-terms') ?? ''
-				} satisfies Entry
-			})
-		)
+					Option.getOrElse(Function.constant(''))
+				),
+				mark: Option.flatMap(item, markOf),
+				run: () => {
+					link.focus()
+					// One the page draws only once it is open, such as a route on a folded front page, takes focus there.
+					if (!link.checkVisibility() && link instanceof HTMLAnchorElement) {
+						settleRow(new URL(link.href), ARRIVAL_FRAMES)
+					}
+					link.click()
+				},
+				terms: link.getAttribute('data-terms') ?? ''
+			} satisfies Entry
+		})
 		const actions = pipe(
 			elements(document, '.ui-shell > .ui-bar > .ui-bar-end'),
 			// A page under a reader keeps its actions to itself, so none acts on what is out of sight.
@@ -803,38 +749,26 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 						keys: [],
 						kind: 'App',
 						label: APP_TITLES[app],
-						mark: appImage(app),
+						// A new app has none until its artwork is drawn.
+						mark: pipe(
+							appMarks,
+							Record.get<string>(app),
+							Option.map(source => {
+								const image = document.createElement('img')
+								image.className = 'ui-mark'
+								image.alt = ''
+								image.width = 16
+								image.height = 16
+								image.src = source
+								image.setAttribute('data-pixel', '')
+								return image
+							})
+						),
 						run: () => location.assign(appHref(app, `/${ARRIVE}`)),
 						terms: ''
 					}) satisfies Entry
 			)
 		)
-		// What other pages hold, each named with its app; one this page draws too is named here alone.
-		const routes = Array.map(elsewhere, found => {
-			const app = pipe(
-				APP_TITLES,
-				Record.get<string>(found.jump.app),
-				Option.getOrElse(() => found.jump.app)
-			)
-			return {
-				control: Option.none(),
-				group: 'Routes',
-				keys: [],
-				kind: app,
-				label: found.jump.label,
-				mark: appImage(found.jump.app),
-				run: () => {
-					// The page's router follows a link pressed anywhere in it.
-					const link = document.createElement('a')
-					link.href = found.jump.href
-					document.body.append(link)
-					settleRow(new URL(link.href), ARRIVAL_FRAMES)
-					link.click()
-					link.remove()
-				},
-				terms: app
-			} satisfies Entry
-		})
 		// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two notes of one title, and their own writes stay two.
 		MutableRef.set(
 			all,
@@ -844,7 +778,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					(one, other) => Option.isNone(one.control) && one.kind === other.kind && one.label === other.label
 				),
 				Array.prependAll(rows),
-				Array.appendAll(routes),
 				Array.filter(entry => String.isNonEmpty(entry.label))
 			)
 		)
@@ -889,9 +822,19 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	// What each key does in the open bar's field.
 	const fieldKeys: Readonly<Record<string, (event: KeyboardEvent, input: HTMLInputElement) => void>> = {
-		'?': event => {
+		// As the line under an empty field says; closed again, the sheet leaves the search where it came from.
+		'?': (event, input) => {
+			if (String.isNonEmpty(input.value) || event.ctrlKey || event.metaKey) return
 			event.preventDefault()
+			const from = MutableRef.get(origin)
 			showShortcuts()
+			sheet.addEventListener(
+				'close',
+				() => {
+					MutableRef.set(origin, from)
+				},
+				{once: true}
+			)
 		},
 		ArrowDown: event => stepChosen(event, 1),
 		ArrowUp: event => stepChosen(event, -1),
