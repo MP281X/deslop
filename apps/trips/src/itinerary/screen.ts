@@ -1,4 +1,4 @@
-import {Array, DateTime, HashMap, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, DateTime, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -6,9 +6,9 @@ import type {SymbolName} from '@deslop/components/model'
 import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
-import {comingOf, flightIndex, journeyOf, pastOf} from '#connections/shared.ts'
+import {journeyOf, journeysOf, pastOf} from '#connections/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList} from '#flights/contract.ts'
-import {airborneReportExpired, byDeparture, titleOf} from '#flights/shared.ts'
+import {afterArrival, airborneReportExpired, byDeparture, titleOf} from '#flights/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
@@ -88,25 +88,17 @@ export function itinerary(
 	now: DateTime.Utc,
 	options: UpdateOptions & {readonly target?: Option.Option<FlightId>} = {}
 ) {
-	const comingJourneys = pipe(
-		comingOf(flights, now),
-		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
-		Array.dedupe
+	const upcoming = pipe(
+		journeysOf(flights),
+		Array.filter(day => Array.some(day, flight => !afterArrival(flight, now))),
+		Array.map(day => daySection(day, now, {...options, coming: true}))
 	)
-	const active = HashSet.fromIterable(Array.flatMap(comingJourneys, day => Array.map(day, Struct.get('id'))))
-	const pastJourneys = pipe(
-		pastOf(flights, now),
-		Array.filter(flight => !HashSet.has(active, flight.id)),
-		Array.map(flight => Option.getOrElse(journeyOf(flights, flight), () => [flight] as const)),
-		Array.dedupe
-	)
-	const upcoming = Array.map(comingJourneys, day => daySection(day, now, {...options, coming: true}))
-	const past = Array.map(Array.reverse(pastJourneys), day => daySection(day, now, {...options, coming: false}))
+	const past = Array.map(pastOf(flights, now), day => daySection(day, now, {...options, coming: false}))
 	const current = Array.filter(upcoming, day => !day.lost)
 	const listed = Array.sort([...past, ...upcoming], BY_DAY)
 	const selected = pipe(
 		options.target ?? Option.none<FlightId>(),
-		Option.flatMap(id => HashMap.get(flightIndex(flights).members, id)),
+		Option.flatMap(id => journeyOf(flights, id)),
 		Option.map(journey =>
 			pipe(
 				listed,

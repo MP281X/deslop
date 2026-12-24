@@ -126,7 +126,6 @@ export const TrackingState = Schema.Literals([
 export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand: unique symbol}>(
 	'trips/FlightTracking'
 )({
-	aircraft: absent(Schema.String),
 	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
 	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
 	checkedAt: DateTimeUtcFromFiniteMillis,
@@ -136,8 +135,7 @@ export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand
 	departureTerminal: absent(Schema.String),
 	previousGate: absent(Schema.String),
 	providerId: absent(ProviderFlightId),
-	state: TrackingState,
-	takeoffActual: absent(DateTimeUtcFromFiniteMillis)
+	state: TrackingState
 }) {}
 
 // The traveller's place on a flight, train or bus, a train's coach apart from its seat, either printed alone; with its code, whether it stands and whether a boarding pass was read.
@@ -198,9 +196,6 @@ export const FlightPhase = Schema.Literals([
 	'cancelled',
 	'diverted'
 ])
-
-export type Segment = typeof Segment.Type
-export const Segment = Schema.Literals([0, 1, 2, 3])
 
 export type FlightList = readonly Flight[]
 

@@ -21,7 +21,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
-import {flightIndex} from '#connections/shared.ts'
+import {journeysOf} from '#connections/shared.ts'
 import {latestBoard} from '#flights/board.ts'
 import {Flights} from '#flights/server.ts'
 import {alertsOf} from '#push/policy.ts'
@@ -43,7 +43,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				if (Predicate.isUndefined(latest)) return false
 
 				const now = yield* DateTime.now
-				const journeys = flightIndex(latest.flights).journeys
+				const journeys = journeysOf(latest.flights)
 				const before = yield* activities.list
 				const starters = yield* activities.signedIn
 				const state = {activities: before, starters}

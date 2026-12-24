@@ -297,5 +297,4 @@ it('ignores a newer check of a pre-takeoff snapshot, but accepts a real landing'
 		Option.some(unchanged)
 	)
 	assert.strictEqual(landed.state, 'landed')
-	assert.deepStrictEqual(landed.takeoffActual, Option.some(tookOff))
 })

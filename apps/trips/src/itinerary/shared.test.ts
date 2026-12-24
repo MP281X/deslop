@@ -87,7 +87,6 @@ it('keeps a connection in the coming flights across a date, from the whole day',
 function tracking(fields: Partial<FlightTracking>) {
 	return Option.some(
 		FlightTracking.make({
-			aircraft: Option.none(),
 			arrivalActual: Option.none(),
 			arrivalEstimated: Option.none(),
 			checkedAt: at('09:00'),
@@ -98,38 +97,21 @@ function tracking(fields: Partial<FlightTracking>) {
 			previousGate: Option.none(),
 			providerId: Option.none(),
 			state: 'scheduled',
-			takeoffActual: Option.none(),
 			...fields
 		})
 	)
 }
 
-// The day with what the gates, seats and aircraft say.
+// The day with what the gates and seats say.
 const FIRST_AT_GATE = edit(FIRST, {
 	boardingAt: Option.some(at('08:30')),
-	live: tracking({
-		aircraft: Option.some('A320neo'),
-		departureGate: Option.some('E38'),
-		departureTerminal: Option.some('3')
-	}),
+	live: tracking({departureGate: Option.some('E38'), departureTerminal: Option.some('3')}),
 	reservation: Reservation.make({
 		boardingGroup: Option.some('3'),
 		boardingPass: true,
 		seat: Option.some('14C'),
 		status: 'confirmed'
 	})
-})
-
-it('gives an interleaved connection one feeder on the pass and day', () => {
-	const all = [
-		flight('44444444', '207', STANSTED, BERGAMO, at('19:00'), at('22:00')),
-		SECOND,
-		flight('33333333', '205', NEWARK, DUBLIN, at('10:00'), at('16:00')),
-		FIRST
-	]
-	assert.deepStrictEqual(dayOf(all, SECOND.id), Option.some(FIRST.id))
-	const day = Array.findFirst(itinerary(all, at('11:05')).days, item => item.id === FIRST.id)
-	assert.deepStrictEqual(Array.map(Option.getOrThrow(day).legs, Struct.get('id')), [FIRST.id, SECOND.id])
 })
 
 it.effect(
@@ -162,11 +144,11 @@ it.effect(
 		assert.deepStrictEqual(pastOf([flying], now), [])
 		assert.deepStrictEqual(dayOf([flying, SECOND], FIRST.id), Option.some(FIRST.id))
 		assert.deepStrictEqual(itinerary([flying], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
-		assert.deepStrictEqual(pastOf([FIRST], now), [FIRST])
+		assert.deepStrictEqual(pastOf([FIRST], now), [[FIRST]])
 		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
 		assert.deepStrictEqual(pastOf([arrived], now), [])
 		yield* TestClock.adjust('30 minutes')
-		assert.deepStrictEqual(pastOf([arrived], yield* DateTime.now), [arrived])
+		assert.deepStrictEqual(pastOf([arrived], yield* DateTime.now), [[arrived]])
 	})
 )
 

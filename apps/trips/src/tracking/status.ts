@@ -183,7 +183,6 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		return prior
 	}
 	return FlightTracking.make({
-		aircraft: answer.aircraft,
 		arrivalActual: Option.orElse(answer.actualIn, () => answer.actualOn),
 		arrivalEstimated: answer.estimatedIn,
 		checkedAt,
@@ -205,8 +204,7 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 			)
 		),
 		providerId: Option.some(answer.id),
-		state,
-		takeoffActual: Option.orElse(answer.actualOff, () => Option.flatMap(same, Struct.get('takeoffActual')))
+		state
 	})
 }
 
