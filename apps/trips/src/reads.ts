@@ -10,7 +10,6 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Handset, TripsReads} from './board/screen.ts'
 
 import {DocumentId, RideId, RidesError} from '#rides/contract.ts'
-import {SettledShares, ShareId} from '#rides/screen.ts'
 
 export const RidesReadFailure = Schema.Union([
 	AuthError,
@@ -50,35 +49,6 @@ export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id
 	)
 }
 
-// What is asked of a booking the iPhone queued from another app: send it again now, or let it go.
-export type ShareAction = typeof ShareAction.Type
-export const ShareAction = Schema.TaggedUnion({Drop: {id: ShareId}, Retry: {id: ShareId}})
-
-// Acts on a queued share, then answers what the queue holds after it.
-export class ActOnShare extends Command.Service<ActOnShare>()('Trips/ActOnShare', {
-	args: {action: ShareAction},
-	error: RidesError,
-	success: SettledShares
-}) {
-	static readonly layer = this.toLayer(
-		Effect.map(
-			Handset,
-			device => (request: {readonly action: ShareAction}) =>
-				Option.match(device.shares, {
-					onNone: () => Effect.succeed(SettledShares.make({accepted: 0, queued: []})),
-					onSome: queue =>
-						Effect.andThen(
-							ShareAction.match(request.action, {
-								Drop: found => queue.drop(found.id),
-								Retry: found => queue.retry(found.id)
-							}),
-							queue.settle
-						)
-				})
-		)
-	)
-}
-
 // Reloads the board once the person is back.
 export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}) {
 	static readonly layer = this.toLayer(
@@ -105,6 +75,6 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 }
 
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer),
+	Layer.mergeAll(Delete.layer, Reload.layer, OpenDocument.layer),
 	TripsReads.layer
 )

@@ -100,7 +100,7 @@ struct ShareQueue: Sendable {
 }
 
 // The server's answer to a body, recorded beside it by whichever process heard it. Only what the server said for a
-// person is kept: its JSON or plain-text refusal, else why no answer arrived. Trips turns it into the cause it shows.
+// person is kept: its JSON or plain-text refusal, else why no answer arrived.
 struct ShareAnswer: Codable {
   let message: String
   // 0 when no answer from the configured server arrived.
@@ -137,19 +137,25 @@ struct ShareAnswer: Codable {
 
   var accepted: Bool { (200..<300).contains(status) }
 
-  // Tells of a booking that did not land. One that landed says nothing.
+  // What to say of a booking that did not land, in the alert and in Trips alike; one that landed says nothing.
+  var told: (title: String, cause: String)? {
+    if accepted { return nil }
+    // Never a page a proxy or a sign-in put in the server's place.
+    let said = message.isEmpty || message.contains("<") ? nil : message
+    if !passing { return ("Booking not added", said ?? "Trips could not read it.") }
+    if status == 401 { return ("Booking not added yet", "Sign in to Trips first.") }
+    // Without an answer the words are the phone's, not the server's.
+    return ("Booking not added yet", (status == 0 ? nil : said) ?? "Trips could not be reached.")
+  }
+
   func tell(of body: URL) {
     let id = ShareUploads.id(body)
-    let waits: @Sendable () -> Bool = { FileManager.default.fileExists(atPath: body.path) }
-    if accepted {
-      ShareFailure.settled(id)
-    } else if passing {
-      ShareFailure.tell(id, title: "Booking not added yet", cause: "Trips could not be reached. It is sent again when you open Trips.", waits: waits)
-    } else {
-      ShareFailure.tell(id, title: "Booking not added", cause: message.isEmpty || message.contains("<") ? "Trips could not read it." : message, waits: waits)
+    guard let told else { return ShareFailure.settled(id) }
+    ShareFailure.tell(id, title: told.title, cause: passing ? "\(told.cause) It is sent again when you open Trips." : told.cause) {
+      FileManager.default.fileExists(atPath: body.path)
     }
   }
 
-  // Whether asking again may help: no answer, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
-  var passing: Bool { status == 0 || status >= 500 || [401, 403, 408, 429].contains(status) }
+  // Whether asking again may help: no answer of the server's, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
+  var passing: Bool { !accepted && !(400..<500).contains(status) || [401, 403, 408, 429].contains(status) }
 }

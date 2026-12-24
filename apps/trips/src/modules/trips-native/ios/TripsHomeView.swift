@@ -10,13 +10,6 @@ struct TripsPage: Decodable, Equatable {
     var title: String
   }
 
-  struct Share: Decodable, Equatable, Identifiable {
-    var cause: String
-    var id: String
-    var retry: Bool
-    var title: String
-  }
-
   struct Ticket: Decodable, Equatable {
     var error: String?
     var id: String
@@ -36,8 +29,6 @@ struct TripsPage: Decodable, Equatable {
   // Whether there are trips travelled, and whether they are the ones on show.
   var past: Past
   var problem: Problem?
-  var reading: String?
-  var shares: [Share]
   var ticket: Ticket?
 
   var opened: LineRide? { lines.lazy.flatMap(\.rides).first { $0.open != nil } }
@@ -57,7 +48,6 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   var onOpenRide = EventDispatcher()
   var onCloseTicket = EventDispatcher()
   var onReload = EventDispatcher()
-  var onSettleShare = EventDispatcher()
   var onSignOut = EventDispatcher()
 }
 
@@ -67,6 +57,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
   @State private var page: TripsPage?
   // Its codes stand over the whole screen.
   @State private var scanning = false
+  @State private var bookings = SharedBookings()
+  @State private var returns = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var zoom
 
@@ -88,6 +80,13 @@ struct TripsHomeView: ExpoSwiftUI.View {
       withTransaction(.change(still: page == nil || reduceMotion)) { page = next }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
+    .sensoryFeedback(.success, trigger: bookings.landed)
+    .sensoryFeedback(.error, trigger: bookings.failed)
+    // On opening signed in and on each return.
+    .task(id: page?.account.name == nil ? nil : returns) {
+      if page?.account.name != nil { await bookings.watch() }
+    }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
@@ -104,13 +103,13 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private func content(_ pose: PagePose) -> some View {
     Group {
       if let page, !page.lines.isEmpty {
-        LinesPage(page: page, pose: pose, inks: inks, zoom: zoom, actions: actions, settle: settle, reload: reload)
+        LinesPage(page: page, pose: pose, inks: inks, zoom: zoom, bookings: bookings, actions: actions, reload: reload)
           // The two pages keep their own places.
           .id(page.past.shown)
           .transition(.opacity)
       } else if let page, let problem = page.problem {
         // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
-        ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16).frame(maxWidth: .infinity) }
+        ScrollView { ToldCards(page: page, inks: inks, bookings: bookings).padding(.horizontal, 16).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
@@ -150,8 +149,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
       })
   }
 
-  private func settle(_ share: TripsPage.Share, retry: Bool) { props.onSettleShare(["id": share.id, "retry": retry]) }
-
   // The board streams its own changes, so a pull only asks again and lets the spinner be seen to land.
   private func reload() async {
     props.onReload([:])
@@ -161,7 +158,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
 extension Transaction {
   // How the page goes from one ride to another: at once for whoever asked for less motion.
-  fileprivate static func change(still: Bool) -> Transaction {
+  static func change(still: Bool) -> Transaction {
     var change = Transaction(animation: still ? nil : .smooth(duration: 0.35))
     change.disablesAnimations = still
     return change
@@ -182,8 +179,8 @@ private struct LinesPage: View {
   let pose: PagePose
   let inks: AppInks
   let zoom: Namespace.ID
+  let bookings: SharedBookings
   let actions: RideActions
-  let settle: (TripsPage.Share, Bool) -> Void
   let reload: () async -> Void
   // Where it stands: the ride at the top, which a fold keeps there.
   @State private var place = ScrollPosition(idType: String.self)
@@ -244,7 +241,7 @@ private struct LinesPage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id {
-          ToldCards(page: page, inks: inks, settle: settle).padding([.horizontal, .bottom], 16)
+          ToldCards(page: page, inks: inks, bookings: bookings).padding([.horizontal, .bottom], 16)
         }
         stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
       }
@@ -374,19 +371,20 @@ private struct LineBones: View {
 private struct ToldCards: View {
   let page: TripsPage
   let inks: AppInks
-  let settle: (TripsPage.Share, Bool) -> Void
+  let bookings: SharedBookings
 
   var body: some View {
-    if page.reading != nil || !page.shares.isEmpty {
+    let look = bookings.look
+    if look.sending > 0 || !look.shares.isEmpty {
       VStack(alignment: .leading, spacing: 12) {
-        if let reading = page.reading {
+        if look.sending > 0 {
           HStack(spacing: 10) {
             ProgressView()
-            Text(reading).font(.subheadline.weight(.medium)).contentTransition(.numericText())
+            Text(look.sending == 1 ? "Adding booking…" : "Adding \(look.sending) bookings…").font(.subheadline.weight(.medium)).contentTransition(.numericText())
           }
           .accessibilityElement(children: .combine)
         }
-        ForEach(page.shares) { share in
+        ForEach(look.shares) { share in
           HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill").symbolRenderingMode(.hierarchical)
               .foregroundStyle(inks.style(share.retry ? "error" : "warning"))
@@ -396,9 +394,9 @@ private struct ToldCards: View {
               Text(share.cause).font(.subheadline).foregroundStyle(.secondary)
               HStack {
                 if share.retry {
-                  Button("Send Again") { settle(share, true) }.buttonStyle(.borderedProminent).foregroundStyle(.background)
+                  Button("Send Again") { Task { await bookings.settle(share, retry: true) } }.buttonStyle(.borderedProminent).foregroundStyle(.background)
                 }
-                Button(share.retry ? "Discard" : "Dismiss") { settle(share, false) }.buttonStyle(.bordered)
+                Button(share.retry ? "Discard" : "Dismiss") { Task { await bookings.settle(share, retry: false) } }.buttonStyle(.bordered)
               }
               .padding(.top, 8)
             }
@@ -421,7 +419,6 @@ private struct BrightCodes: View {
   let number: String
   let place: String?
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var phase
   @State private var previous: CGFloat?
 
   var body: some View {
@@ -453,7 +450,9 @@ private struct BrightCodes: View {
     }
     .environment(\.colorScheme, .light)
     .tint(.black)
-    .onChange(of: phase, initial: true) { _, value in brighten(value == .active) }
+    .onAppear { brighten(true) }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in brighten(true) }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in brighten(false) }
     .onDisappear { brighten(false) }
   }
 

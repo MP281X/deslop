@@ -22,8 +22,6 @@ import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushBundle} from '#push/contract.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
-import {NativeShares, settledShares} from '#rides/screen.ts'
-import type {ShareId} from '#rides/screen.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {TicketCode} from '#tickets/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
@@ -126,15 +124,6 @@ const layerActions = Layer.succeed(Handset, {
 	})),
 	// Looked for again on every return: a launch behind the locked screen may not read the folder yet.
 	savedDocuments: Stream.merge(tickets.saved, Stream.drain(Stream.mapEffect(turned('active'), () => tickets.scan))),
-	// The share sheet queues each booking in the app group; the app reads the queue and sends again what failed.
-	shares: Option.some({
-		drop: (id: ShareId) => nativeCall(() => trips.dropShare(id), 'The shared booking could not be removed.'),
-		retry: (id: ShareId) => nativeCall(() => trips.retryShare(id), 'The shared booking could not be sent again.'),
-		settle: nativeCall(() => trips.settleShares(), 'The shared bookings could not be read.').pipe(
-			Effect.flatMap(decodeReply(NativeShares, 'The shared bookings could not be read.')),
-			Effect.map(settledShares)
-		)
-	}),
 	ticketCodes: Effect.fnUntraced(function* (ticket: {uri: string}) {
 		return yield* pipe(
 			nativeCall(() => scanner.codes(ticket.uri), 'Couldn’t read the ticket’s codes.'),

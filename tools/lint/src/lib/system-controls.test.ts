@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, String} from 'effect'
 
-import {LOOSE_STYLE_MESSAGE, SYMBOL_ONLY_MESSAGE, swiftSymbolOnly} from '#lib/system-controls.ts'
+import {LOOSE_STYLE_MESSAGE, SYMBOL_ONLY_MESSAGE, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 function linesOf(text: string, message: string) {
 	return Array.flatMap(swiftSymbolOnly('View.swift', text), finding =>
@@ -44,4 +44,9 @@ it('accepts a Swift control with its word, or a standard system control drawn as
 		'Label("Seat", systemImage: "chair").labelStyle(.iconOnly)'
 	]
 	assert.deepStrictEqual(swiftSymbolOnly('View.swift', Array.join(accepted, '\n')), [])
+})
+
+it('refuses a Swift view that waits for the scene phase', () => {
+	assert.lengthOf(swiftScenePhase('View.swift', '\n  @Environment(\\.scenePhase) private var phase\n'), 1)
+	assert.deepStrictEqual(swiftScenePhase('View.swift', '// The phase of the scene'), [])
 })

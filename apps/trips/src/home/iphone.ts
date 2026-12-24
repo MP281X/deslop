@@ -9,11 +9,9 @@ import type {TripsScreen} from '#app.ts'
 
 import {Ink, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
 
-import {sendingLabel} from '#capture/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
-import {ShareId} from '#rides/screen.ts'
 
 // Words, in the ink of what needs a look.
 const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
@@ -79,10 +77,6 @@ export const Page = Schema.fromJsonString(
 		problem: Schema.OptionFromOptionalKey(
 			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, title: Schema.String})
 		),
-		reading: Told,
-		shares: Schema.Array(
-			Schema.Struct({cause: Schema.String, id: ShareId, retry: Schema.Boolean, title: Schema.String})
-		),
 		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told}))
 	})
 )
@@ -99,7 +93,7 @@ type TripsHomeEncoded = {
 // The whole of Trips on the iPhone, drawn by its own Swift view from Apple's scrolling, menus, gestures and transitions: every travel day as a line that bends at each change, and the account in the Duo's sidebar.
 const tripsHome = packageView<TripsHomeEncoded>(
 	'TripsHomeView',
-	['act', 'closeTicket', 'look', 'openRide', 'reload', 'settleShare', 'signOut'],
+	['act', 'closeTicket', 'look', 'openRide', 'reload', 'signOut'],
 	'TripsTicket'
 )
 
@@ -155,11 +149,6 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			Ready: () =>
 				Option.liftPredicate({...noLines(screen.past), retry: false}, () => Array.isReadonlyArrayEmpty(screen.lines))
 		}),
-		reading: Option.liftPredicate(sendingLabel(screen.shares.sending), () => screen.shares.sending > 0),
-		shares: Array.map(screen.shares.answered, share => ({
-			...Struct.pick(share, ['cause', 'id', 'title']),
-			retry: share.state === 'failed'
-		})),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
 			const shown = {error: Option.none<string>(), id: doc.id, label: 'Ticket', uri: Option.none<string>()}
@@ -187,9 +176,5 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: RideId}))(payload), Struct.get('id'))
 	)
 	const looking = screen.past.look(opening, 'look')
-	const settling = screen.settleShare(
-		screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'),
-		'settleShare'
-	)
-	return screen.accountSignOut.press(settling, 'signOut')
+	return screen.accountSignOut.press(screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'), 'signOut')
 }

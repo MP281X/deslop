@@ -156,7 +156,7 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 					return RideExtraction.make(answer.value)
 				},
 				Effect.timeout('75 seconds'),
-				// A timeout may already have incurred a charge. Keep the booking queued for an explicit resend.
+				// A timeout may already have incurred a charge, so the phone sends the booking again and not the server.
 				Effect.mapError(cause => (Schema.is(RidesError)(cause) ? cause : extractionFailure(cause)))
 			)
 		}

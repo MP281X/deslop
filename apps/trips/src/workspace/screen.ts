@@ -9,21 +9,12 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {
-	ActOnShare,
-	Delete,
-	RidesReadFailure,
-	OpenDocument,
-	Reload,
-	ShareAction,
-	WriteCause,
-	writeProblem
-} from '#reads.ts'
+import {Delete, RidesReadFailure, OpenDocument, Reload, WriteCause, writeProblem} from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
-import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
+import {shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
 
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
@@ -40,7 +31,7 @@ export class Failure extends Schema.Class<Failure, {readonly brand: unique symbo
 	title: Schema.OptionFromOptionalKey(Schema.String)
 }) {}
 
-// How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
+// How many writes have finished, a delete that went or failed, and how the last one ended: the iPhone plays one haptic for each.
 export class Writes extends Schema.Class<Writes, {readonly brand: unique symbol}>('trips/Writes')({
 	count: Schema.Finite,
 	feedback: Schema.Literals(['error', 'success'])
@@ -80,8 +71,6 @@ export const Model = Schema.Struct({
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
-	// The bookings shared from other apps that the server has not taken yet.
-	shares: Schema.Array(QueuedShare),
 	// A foreground wake; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
@@ -102,7 +91,6 @@ export const Message = UiSchema.TaggedEnum({
 	DeleteLeg: {id: RideId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), name: Schema.String},
 	DismissQuestion: {},
-	DropShare: {id: ShareId},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
 	Looked: {past: Schema.Boolean},
@@ -112,12 +100,10 @@ export const Message = UiSchema.TaggedEnum({
 	Reachable: {reachable: Schema.Boolean},
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
-	RetryShare: {id: ShareId},
 	Route: {index: Schema.Finite, route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	// Opens a ticket over the trip, as it was sent.
-	Select: {id: DocumentId},
-	Shares: {settled: SettledShares}
+	Select: {id: DocumentId}
 })
 
 export function ownerOf(account: Model['account']) {
@@ -224,14 +210,6 @@ export function askedOf(model: Model) {
 	)
 }
 
-// Sends a queued share again or lets it go, then shows the queue as it is after.
-function actOnShare(action: ShareAction) {
-	return Command.match(ActOnShare.make({action}), {
-		onFailure: error => Message.Reported({error: Cause.fail(error)}),
-		onSuccess: settled => Message.Shares({settled})
-	})
-}
-
 export const update = {
 	Account: ($, message) => {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
@@ -294,7 +272,6 @@ export const update = {
 				})
 		}),
 	DismissQuestion: $ => $.evolve({asking: Option.none()}),
-	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
 	Looked: ($, message) =>
@@ -344,12 +321,6 @@ export const update = {
 			}
 		})
 	},
-	RetryShare: ($, message) =>
-		$.evolve({
-			shares: Array.map($.model.shares, share =>
-				share.id === message.id ? QueuedShare.make(Struct.assign(share, {cause: '', state: 'sending' as const})) : share
-			)
-		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) => {
 		const next = $.evolve({
 			behind:
@@ -371,21 +342,5 @@ export const update = {
 		).viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
-	Select: ($, message) => showTicket($, Option.some(message.id)),
-	// A share the server took is a finished write, and so is one that newly failed.
-	Shares: ($, message) => {
-		const failed = Array.filter(
-			message.settled.queued,
-			share =>
-				share.state !== 'sending' &&
-				!Array.some($.model.shares, before => before.id === share.id && before.state === share.state)
-		)
-		if (message.settled.accepted > 0) {
-			return $.evolve({shares: message.settled.queued, writes: Writes.after($.model.writes, 'success')})
-		}
-		if (Array.isReadonlyArrayNonEmpty(failed)) {
-			return $.evolve({shares: message.settled.queued, writes: Writes.after($.model.writes, 'error')})
-		}
-		return $.evolve({shares: message.settled.queued})
-	}
+	Select: ($, message) => showTicket($, Option.some(message.id))
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

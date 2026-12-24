@@ -20,7 +20,7 @@ extension EnvironmentValues {
 public struct SidebarAccount: Decodable, Hashable {
   let avatar: String?
   let initial: String?
-  let name: String?
+  public let name: String?
   let signingOut: Bool
   let signsOut: Bool
 }
