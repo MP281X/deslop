@@ -137,14 +137,9 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			const metadata = yield* packageMetadata
 			const domain = (yield* Origins).domain
 			if (Option.isNone(domain)) return Layer.empty
-			const exported = layerOtlp(
-				`${metadata.name}-server`,
-				domain.value.traces.origin,
-				'server',
-				metadata.version,
-				Option.none(),
-				{tracesOnly: options.receiver}
-			)
+			const exported = layerOtlp(`${metadata.name}-server`, domain.value.traces.origin, 'server', metadata.version, {
+				tracesOnly: options.receiver
+			})
 			return pipe(
 				layerAnswers,
 				Layer.provideMerge(layerRounds({everything: options.receiver})),

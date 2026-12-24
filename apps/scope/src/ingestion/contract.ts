@@ -1,12 +1,9 @@
-import {Effect, Option, Schema, Struct, pipe} from 'effect'
+import {Effect, Option, Schema, pipe} from 'effect'
 
-import {AppName} from '@deslop/runtime/shared/activity'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
-
-import {ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
+import {SpanId, TraceId} from '#telemetry/contract.ts'
 
 // Nanoseconds since 1970, as Effect's exporter writes them.
-export const Nano = pipe(
+const Nano = pipe(
 	Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)),
 	Schema.decodeTo(Schema.BigIntFromString),
 	Schema.decodeTo(Schema.DurationFromNanos)
@@ -86,47 +83,3 @@ export const LogsRequest = Schema.Struct({
 // Who wrote an export: a caller Gateway identified by tailnet device or sign-in, or an anonymous OTLP exporter.
 export type Origin = typeof Origin.Type
 export const Origin = Schema.Literals(['identified', 'anonymous'])
-
-// Each service's latest run, the one with the newest stored span start or log time: how much it sent, when it last did, and what it said it was.
-export class ServiceRun extends Schema.Class<ServiceRun, {readonly brand: unique symbol}>('scope/ServiceRun')({
-	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
-	entries: Schema.Int,
-	lastEvent: DateTimeUtcFromFiniteMillis
-}) {}
-
-// An export Ingestion refused: where it went, what it carried and the status it got.
-export class RejectedExport extends Schema.Class<RejectedExport, {readonly brand: unique symbol}>(
-	'scope/RejectedExport'
-)({
-	credential: Schema.Literals(['authorization', 'cookie', 'none']),
-	route: Schema.Literals(['/v1/traces', '/v1/logs']),
-	status: Schema.Int
-}) {}
-
-// How often an export was refused alike since the server started, and when it last was.
-export class Rejection extends RejectedExport.extend<Rejection>('scope/Rejection')({
-	count: Schema.Natural,
-	lastAt: DateTimeUtcFromFiniteMillis
-}) {}
-
-export class IngestionService extends Schema.Class<IngestionService, {readonly brand: unique symbol}>(
-	'scope/IngestionService'
-)({
-	app: AppName,
-	entries: Schema.Int,
-	lastEvent: Schema.DateTimeUtcFromString,
-	release: Schema.OptionFromOptionalKey(ReleaseVersion),
-	runStarted: Schema.Option(Schema.DateTimeUtc),
-	side: Schema.OptionFromOptionalKey(Side)
-}) {}
-
-export class IngestionRejection extends Schema.Class<IngestionRejection, {readonly brand: unique symbol}>(
-	'scope/IngestionRejection'
-)({count: Schema.Int, ...RejectedExport.fields, lastAt: Schema.DateTimeUtcFromString}) {}
-
-export class IngestionAnswer extends Schema.Class<IngestionAnswer, {readonly brand: unique symbol}>(
-	'scope/IngestionAnswer'
-)({
-	rejections: Schema.OptionFromOptionalKey(Schema.Array(IngestionRejection)),
-	services: Schema.Array(IngestionService)
-}) {}

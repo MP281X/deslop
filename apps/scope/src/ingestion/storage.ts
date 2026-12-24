@@ -1,18 +1,13 @@
-import {Array, Effect, Filter, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import type {SqlClient, Statement} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
 import {APP_NAMES} from '@deslop/components/apps'
-import {IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
-import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
-
-import {serviceRuns} from './service-runs.ts'
 
 import {
 	ArrivingLog,
 	DroppedTrace,
-	LOG_LEVELS,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -23,37 +18,15 @@ import {
 	StoredTrace,
 	Trace
 } from '#telemetry/contract.ts'
-import {appOf, arrivingSender, effectiveRuntime} from '#telemetry/senders.ts'
-
-// What an MCP client asks before it uses a tool. A method not listed here counts as a request.
-const MCP_LISTINGS = [
-	'initialize',
-	'notifications/cancelled',
-	'notifications/initialized',
-	'ping',
-	'prompts/list',
-	'resources/list',
-	'resources/templates/list',
-	'server/discover',
-	'tools/list'
-]
-
-// How many passes in a row say that a route which failed now and then is well again.
-const RECOVERY_PASSES = 3
+import {appOf, arrivingSender} from '#telemetry/senders.ts'
 
 // How many spans one batch deletes, so it gives the database back within a few milliseconds.
 export const REMOVED_SPANS = 512
 
-// The requests one app sends another by itself: which release answers, and who a caller is.
-const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`]
-type TraceChange = typeof TraceChange.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const TraceChange = Schema.Struct({trace: Schema.Int})
 
 export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
-
-// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
-export const Judged = Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit})
 
 function decodeSpans(rows: unknown) {
 	return Schema.decodeUnknownEffect(
@@ -66,12 +39,12 @@ function encodeIds(rows: readonly number[]) {
 }
 
 export function ingestionStore(sql: SqlClient.SqlClient) {
-	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent run or version. Only our apps' senders are stored: another program exporting to the receiver is dropped here, before anything joins it.
+	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent version. Only our apps' senders are stored: another program exporting to the receiver is dropped here, before anything joins it.
 	function saveResources(batch: string, path: string) {
 		const service = sql`value ->> 'service'`
 		return sql`
-			INSERT INTO ${sql(StoredResource.table)} (service, runtime, run, version)
-			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'run', value ->> 'version'
+			INSERT INTO ${sql(StoredResource.table)} (service, runtime, version)
+			SELECT DISTINCT ${service}, value ->> 'runtime', value ->> 'version'
 			FROM json_each(${batch}, ${path})
 			WHERE (${appOf(sql, service)}) IN ${sql.in(APP_NAMES)}
 			ON CONFLICT DO NOTHING
@@ -275,26 +248,19 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 		})
 	})
-	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
-	function oldest(traces: Statement.Fragment) {
-		return sql`(
-			SELECT * FROM (
-				SELECT *, sum(spans) OVER earlier AS held, row_number() OVER earlier AS place FROM (
-					SELECT * FROM ${traces} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY receivedAt, id LIMIT 128
-				) WINDOW earlier AS (ORDER BY receivedAt, id)
-			) WHERE held <= ${REMOVED_SPANS} OR place = 1
-		)`
-	}
+	// The oldest traces, before a cutoff if one is given, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.OptionFromNullOr(Trace.fields.receivedAt),
 		Result: TraceChange,
 		execute: cutoff =>
-			sql`SELECT id AS trace FROM ${oldest(
-				Option.match(Option.fromNullOr(cutoff), {
-					onNone: () => sql`traces WHERE true`,
-					onSome: before => sql`traces WHERE receivedAt < ${before}`
-				})
-			)}`
+			sql`SELECT id AS trace FROM (
+				SELECT *, sum(spans) OVER earlier AS held, row_number() OVER earlier AS place FROM (
+					SELECT * FROM traces WHERE ${Option.match(Option.fromNullOr(cutoff), {
+						onNone: () => sql`true`,
+						onSome: before => sql`receivedAt < ${before}`
+					})} AND (spans <= ${REMOVED_SPANS} OR id < (SELECT max(id) FROM traces)) ORDER BY receivedAt, id LIMIT 128
+				) WINDOW earlier AS (ORDER BY receivedAt, id)
+			) WHERE held <= ${REMOVED_SPANS} OR place = 1`
 	})
 	// A sender or statement stays while a row left names it.
 	const deleteOrphans = Effect.fnUntraced(function* (rows: Effect.Success<ReturnType<typeof decodeSpans>>) {
@@ -319,94 +285,37 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		yield* deleteOrphans(gone)
 		return true
 	})
-	// Deletes these traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
-	const removeTraces = Effect.fnUntraced(function* (rows: readonly TraceChange[]) {
-		if (Array.isReadonlyArrayEmpty(rows)) return false
-		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
-		const named = yield* decodeSpans(
-			yield* sql`
-			SELECT resource, NULL AS statement FROM traces WHERE id IN ${victims}
-			UNION SELECT resource, NULL FROM logs WHERE trace IN ${victims}
-		`
-		)
-		yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
-		yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
-		yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims}`
-		yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
-		yield* dropSpans()
-		yield* deleteOrphans(named)
-		return true
-	})
-	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
-		return yield* removeTraces(yield* findVictims(cutoff))
-	})
-	// The runs of a trace's own route that came before it.
-	const earlierRuns = sql`NOT run.waits AND run.name = traces.name AND (run.start, run.id) < (traces.start, traces.id)`
-	// The oldest traces not judged yet, and whether each is routine: a server's own pass or a handshake between programs, answered, with no step that failed, was refused, stopped or never ended, and no warning. The first passes after a failure of their route stay with it, as they say it recovered. A request, a subscription and what one of them started are not, nor is a trace whose first span never came or one that a link ties to another.
-	const findUnjudged = SqlSchema.findAll({
-		Request: Trace.fields.receivedAt,
-		Result: Judged,
-		execute: cutoff => sql`
-			SELECT traces.id AS trace, coalesce(
-				traces.broken IS NULL AND NOT traces.waits AND ${effectiveRuntime(sql, sql`resources.service`, sql`resources.runtime`)} = 'server'
-				AND CASE
-					WHEN traces.name IN ${sql.in(HANDSHAKES)} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL
-					WHEN root.attributes ->> '$."http.route"' = ${MCP_PATH} THEN root.attributes ->> '$."http.response.status_code"' IS NOT NULL AND (
-						SELECT min(attributes ->> '$."mcp.method.name"' IN ${sql.in(MCP_LISTINGS)}) FROM spans WHERE trace = traces.id
-					)
-					ELSE traces.rooted AND root.attributes ->> '$."http.request.method"' IS NULL
-						AND root.attributes ->> '$."rpc.method"' IS NULL AND root.attributes ->> '$."mcp.method.name"' IS NULL
-				END
-				AND NOT EXISTS (SELECT 1 FROM span_links WHERE trace = traces.id)
-				AND NOT EXISTS (SELECT 1 FROM span_links WHERE linkedTrace = traces.traceId)
-				AND NOT EXISTS (
-					SELECT 1 FROM spans WHERE trace = traces.id AND (
-						status != 0 OR duration IS NULL OR attributes ->> '$."effect.fiber.interrupted"'
-						OR attributes ->> '$."error.type"' IS NOT NULL OR attributes ->> '$."rpc.status_code"' IS NOT NULL
-						OR attributes ->> '$."http.response.status_code"' >= 400
-					)
-				)
-				AND NOT EXISTS (SELECT 1 FROM logs WHERE trace = traces.id AND severity >= ${LOG_LEVELS.warn})
-				AND coalesce((
-					SELECT (SELECT count(*) FROM (
-						SELECT 1 FROM traces AS run INDEXED BY traces_by_operation_start
-						CROSS JOIN resources AS sender ON sender.id = run.resource AND sender.service = resources.service
-						WHERE ${earlierRuns} AND (run.start, run.id) > (failure.start, failure.id)
-						ORDER BY run.start, run.id LIMIT ${RECOVERY_PASSES}
-					)) FROM (
-						SELECT failed.start, failed.id FROM resources AS sender CROSS JOIN traces AS failed ON failed.id = (
-							SELECT run.id FROM traces AS run INDEXED BY traces_by_sender_failure
-							WHERE run.resource = sender.id AND run.broken IS NOT NULL AND ${earlierRuns}
-							ORDER BY run.start DESC, run.id DESC LIMIT 1
-						)
-						WHERE sender.service = resources.service
-						ORDER BY failed.start DESC, failed.id DESC LIMIT 1
-					) AS failure
-				), ${RECOVERY_PASSES}) = ${RECOVERY_PASSES}, 0) AS routine
-			FROM ${oldest(sql`traces INDEXED BY traces_unjudged WHERE NOT judged AND receivedAt < ${cutoff}`)} AS traces
-			JOIN resources ON resources.id = traces.resource
-			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
-			ORDER BY traces.receivedAt, traces.id`
-	})
-	// Drops the routine ones among the next traces to judge and marks the others kept; whether any was left to judge that arrived before `cutoff`.
-	const dropRoutine = Effect.fnUntraced(function* (cutoff: Trace['receivedAt']) {
-		const rows = yield* findUnjudged(cutoff)
-		const [routine, kept] = Array.partition(rows, Filter.fromPredicate(Struct.get('routine')))
-		if (Array.isReadonlyArrayNonEmpty(kept)) {
-			yield* sql`UPDATE traces SET judged = 1
-				WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(kept, Struct.get('trace')))}))`
-		}
-		yield* removeTraces(routine)
-		return Array.isReadonlyArrayNonEmpty(rows)
-	})
-	const retainedSize = SqlSchema.findOne({
-		Request: Schema.Void,
-		Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),
-		execute: () => sql`SELECT
-			(SELECT page_size FROM pragma_page_size) *
-			((SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count)) AS bytes,
-			(SELECT count(*) FROM (SELECT 1 FROM traces LIMIT 2)) > 1 AS traces`
-	})
 
-	return {deleteTraces, dropRoutine, dropSpans, listRuns: serviceRuns(sql), retainedSize, saveExport, saveLogs}
+	return {
+		// Deletes the oldest traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
+		deleteTraces: Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
+			const rows = yield* findVictims(cutoff)
+			if (Array.isReadonlyArrayEmpty(rows)) return false
+			const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
+			const named = yield* decodeSpans(
+				yield* sql`
+				SELECT resource, NULL AS statement FROM traces WHERE id IN ${victims}
+				UNION SELECT resource, NULL FROM logs WHERE trace IN ${victims}
+			`
+			)
+			yield* sql`INSERT INTO ${sql(DroppedTrace.table)} SELECT DISTINCT trace FROM spans WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StoredSpanLink.table)} WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StoredLog.table)} WHERE trace IN ${victims}`
+			yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
+			yield* dropSpans()
+			yield* deleteOrphans(named)
+			return true
+		}),
+		dropSpans,
+		retainedSize: SqlSchema.findOne({
+			Request: Schema.Void,
+			Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),
+			execute: () => sql`SELECT
+				(SELECT page_size FROM pragma_page_size) *
+				((SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count)) AS bytes,
+				(SELECT count(*) FROM (SELECT 1 FROM traces LIMIT 2)) > 1 AS traces`
+		}),
+		saveExport,
+		saveLogs
+	}
 }

@@ -1,5 +1,5 @@
 import type {Schema} from 'effect'
-import {Number, Cache, Duration, Effect, Option, Predicate, Ref, Result, Tuple} from 'effect'
+import {Number, Cache, Duration, Effect, Option, Ref, Result, Tuple} from 'effect'
 
 import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -8,9 +8,8 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import type {TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
-import {LogsRequest, RejectedExport, TracesRequest} from './contract.ts'
+import {LogsRequest, TracesRequest} from './contract.ts'
 import type {Origin} from './contract.ts'
-import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
 import {Ingestion} from './server.ts'
 
@@ -28,21 +27,13 @@ export const ingestionHttp = layerHttp(
 			lookup: (_sender: string) => Ref.make(0),
 			timeToLive: Duration.minutes(1)
 		})
-		// Rejected exports are counted; headers and bodies are never recorded.
 		const ingest = Effect.fnUntraced(function* <A, I>(
-			path: IngestRoute,
 			schema: Schema.Codec<A, I>,
 			save: (payload: A, origin: Origin) => Effect.Effect<void, TelemetryError>
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
-			function credential() {
-				if (Predicate.isNotUndefined(request.headers['authorization'])) return 'authorization' as const
-				if (Predicate.isNotUndefined(request.headers['cookie'])) return 'cookie' as const
-				return 'none' as const
-			}
 			const person = yield* Effect.result(optionalUser(auth, request.headers))
 			if (Result.isFailure(person)) {
-				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 503}))
 				return HttpServerResponse.empty({status: 503})
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
@@ -50,21 +41,26 @@ export const ingestionHttp = layerHttp(
 				onNone: () => Tuple.make(`address:${request.headers[CLIENT_HEADER] ?? 'local'}`, 600),
 				onSome: user => Tuple.make(`user:${user.id}`, 1200)
 			})
-			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, Number.increment(used)]))) {
-				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 429}))
-				return HttpServerResponse.empty({headers: {'retry-after': '60'}, status: 429})
-			}
 			const origin = Option.isSome(person.success) ? 'identified' : 'anonymous'
-			const response = yield* reply(schema, payload => save(payload, origin))
-			if (response.status >= 400) {
-				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: response.status}))
+			const response = yield* (yield* Ref.modify(yield* Cache.get(admissions, sender), used => [
+				used < budget,
+				Number.increment(used)
+			]))
+				? reply(schema, payload => save(payload, origin))
+				: Effect.succeed(HttpServerResponse.empty({headers: {'retry-after': '60'}, status: 429}))
+			// One of ours: a stranger's refused export is no news.
+			if (response.status >= 400 && origin === 'identified') {
+				yield* Effect.annotateLogs(Effect.logWarning('An export was refused'), {
+					route: request.url,
+					status: response.status
+				})
 			}
 			return response
 			// What it stores is never recorded in turn.
 		}, Effect.withTracerEnabled(false))
 		return [
-			route.public('POST', '/v1/traces', cors(ingest('/v1/traces', TracesRequest, ingestion.ingestTraces))),
-			route.public('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs))),
+			route.public('POST', '/v1/traces', cors(ingest(TracesRequest, ingestion.ingestTraces))),
+			route.public('POST', '/v1/logs', cors(ingest(LogsRequest, ingestion.ingestLogs))),
 			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
 		]
 	})

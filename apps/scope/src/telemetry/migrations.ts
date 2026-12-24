@@ -20,7 +20,6 @@ export const migrations = {
 		yield* sql`CREATE UNIQUE INDEX resources_by_sender ON resources (service, runtime, ifnull(run, 0), ifnull(version, ''))`
 		yield* sql`CREATE TABLE statements (id INTEGER PRIMARY KEY NOT NULL, text TEXT NOT NULL UNIQUE) STRICT`
 
-		// Each trace is judged once, a day after it arrived: a routine success goes, the rest stay their thirty days.
 		yield* sql`
 			CREATE TABLE traces (
 				id INTEGER PRIMARY KEY NOT NULL,
@@ -160,5 +159,11 @@ export const migrations = {
 				VALUES ('delete', old.id, old.message, old.attributes);
 			END
 		`
+	}),
+	// No trace is judged a day after it arrived any more. `traces.judged` stays: dropping it rewrites every trace, which outlasts the time an update has to answer.
+	'0021_no_judging': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP INDEX traces_unjudged`
+		yield* sql`DROP INDEX traces_by_sender_failure`
 	})
 }

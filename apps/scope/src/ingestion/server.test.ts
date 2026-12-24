@@ -5,7 +5,7 @@ import {Number, Array, DateTime, Duration, Effect, Layer, Option, Schema, String
 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- a clean-up says nothing of what it left, so its tests count the rows.
-import {SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {TracesRequest} from './contract.ts'
@@ -18,7 +18,6 @@ import {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
-const RECEIVED_NS = 3_600_000_000_000n
 const FAST_NS = 86_400_000_000_000n
 const OWN_ID = '0000000000000001'
 
@@ -352,34 +351,6 @@ function ns(value: bigint) {
 	return `${value}`
 }
 
-function runExport(started: bigint, at: bigint) {
-	return Schema.decodeEffect(TracesRequest)({
-		resourceSpans: [
-			{
-				resource: {
-					attributes: [
-						{key: 'service.name', value: {stringValue: '@deslop/opm-server'}},
-						{key: 'scope.run.started_unix_nano', value: {stringValue: ns(started)}}
-					]
-				},
-				scopeSpans: [
-					{
-						spans: [
-							{
-								endTimeUnixNano: ns(at),
-								name: 'work',
-								spanId: '1111111111111111',
-								startTimeUnixNano: ns(at),
-								traceId: String.padStart(`${at}`, 32, 'd')
-							}
-						]
-					}
-				]
-			}
-		]
-	})
-}
-
 it.layer(layer)(test =>
 	test.effect(
 		'dates nothing of a fast clock more than ten minutes past its receipt, and keeps its length',
@@ -406,39 +377,6 @@ it.layer(layer)(test =>
 	)
 )
 
-it.layer(layer)(test =>
-	test.effect(
-		'keeps a fast process one run however often it sends, and calls the run with the newest stored time the latest',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			yield* TestClock.adjust('1 hour')
-			yield* Effect.forEach(
-				[0n, 1n, 2n, 3n],
-				Effect.fnUntraced(function* (offset) {
-					yield* ingestion.ingestTraces(yield* runExport(FAST_NS, RECEIVED_NS + offset), 'identified')
-					yield* TestClock.adjust('1 second')
-				}),
-				{concurrency: 1}
-			)
-			assert.deepStrictEqual(
-				Array.map((yield* ingestion.checkIngestion(Option.none())).services, service => [
-					service.entries,
-					Option.map(service.runStarted, DateTime.toEpochMillis)
-				]),
-				[[4, Option.some(86_400_000)]]
-			)
-			yield* ingestion.ingestTraces(yield* runExport(RECEIVED_NS, RECEIVED_NS + 10_000_000_000n), 'identified')
-			assert.deepStrictEqual(
-				Array.map((yield* ingestion.checkIngestion(Option.none())).services, service => [
-					service.entries,
-					Option.map(service.runStarted, DateTime.toEpochMillis)
-				]),
-				[[1, Option.some(3_600_000)]]
-			)
-		})
-	)
-)
-
 // Ingestion over a database the test reads back directly.
 const storedLayer = Ingestion.layer.pipe(
 	Layer.provideMerge(Telemetry.layer),
@@ -455,158 +393,6 @@ function spanIn(trace: number, fields: object) {
 		...fields
 	}
 }
-
-function attribute(key: string, value: string) {
-	return {key, value: {stringValue: value}}
-}
-
-it.layer(storedLayer)(test =>
-	test.effect(
-		'drops a successful pass or handshake after a day and keeps failures, requests and what they started',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const sql = yield* SqlClient.SqlClient
-			const answered = {key: 'http.response.status_code', value: {intValue: 200}}
-			const mcp = {attributes: [attribute('http.request.method', 'POST'), attribute('http.route', '/mcp'), answered]}
-			const called = {parentSpanId: OWN_ID, spanId: '0000000000000002'}
-			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/stash-server', [
-					spanIn(1, {name: 'Push.round'}),
-					spanIn(2, {name: 'Push.failed', status: {code: 2}}),
-					spanIn(3, {
-						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/runtime'), answered],
-						name: 'GET /api/runtime'
-					}),
-					spanIn(4, {
-						attributes: [attribute('http.request.method', 'GET'), attribute('http.route', '/api/notes')],
-						name: 'GET /api/notes'
-					}),
-					spanIn(5, {attributes: [attribute('rpc.method', 'notes.capture')], name: 'notes.capture'}),
-					spanIn(6, {links: [{spanId: OWN_ID, traceId: String.padStart('5', 32, 'c')}], name: 'Notes.organize'}),
-					spanIn(7, {...mcp, name: 'POST /mcp'}),
-					spanIn(7, {...called, attributes: [attribute('mcp.method.name', 'tools/list')], name: 'tools/list'}),
-					spanIn(8, {...mcp, name: 'POST /mcp'}),
-					spanIn(8, {...called, attributes: [attribute('mcp.method.name', 'tools/call')], name: 'tools/call'}),
-					// Its parent has not arrived, so nothing says it is a pass.
-					spanIn(9, {name: 'Notes.read', parentSpanId: '9999999999999999'}),
-					// A handshake refused without an error of its own, and one a tool call links back to.
-					spanIn(10, {
-						attributes: [
-							attribute('http.request.method', 'POST'),
-							attribute('http.route', '/mcp'),
-							{key: 'http.response.status_code', value: {intValue: 406}}
-						],
-						name: 'POST /mcp'
-					}),
-					spanIn(11, {...mcp, name: 'POST /mcp'}),
-					spanIn(12, {
-						attributes: [attribute('mcp.method.name', 'tools/call')],
-						links: [{spanId: OWN_ID, traceId: String.padStart('11', 32, 'c')}],
-						name: 'tools/call'
-					}),
-					// A tool called without a request of its own, a listing answered with an error, a pass that was stopped and one refused by whom it asked.
-					spanIn(14, {attributes: [attribute('mcp.method.name', 'tools/call')], name: 'tools/call'}),
-					spanIn(15, {...mcp, name: 'POST /mcp'}),
-					spanIn(15, {
-						...called,
-						attributes: [attribute('mcp.method.name', 'tools/list'), attribute('rpc.status_code', '-32602')],
-						name: 'tools/list'
-					}),
-					// Answered, but nothing says it was a listing: the request could not be read.
-					spanIn(18, {...mcp, name: 'POST /mcp'}),
-					spanIn(16, {
-						attributes: [{key: 'effect.fiber.interrupted', value: {boolValue: true}}],
-						name: 'Exposures.reconcile'
-					}),
-					spanIn(17, {name: 'Commits.refresh'}),
-					spanIn(17, {
-						...called,
-						attributes: [{key: 'http.response.status_code', value: {intValue: 403}}],
-						name: 'GET /commits'
-					}),
-					// A subscription is a request however it is named.
-					spanIn(13, {attributes: [{key: 'rpc.stream', value: {boolValue: true}}], name: 'Notes.watch'})
-				]),
-				'identified'
-			)
-			const left = Effect.map(
-				SqlSchema.findAll({
-					Request: Schema.Void,
-					Result: Schema.Struct({name: Schema.String, spans: Schema.Int}),
-					execute: () =>
-						sql`SELECT name, (SELECT count(*) FROM spans WHERE trace = traces.id) AS spans FROM traces ORDER BY id`
-				})(),
-				Array.map(row => [row.name, row.spans])
-			)
-			yield* TestClock.adjust('23 hours')
-			assert.lengthOf(yield* left, 18)
-			yield* TestClock.adjust('2 hours')
-			assert.deepStrictEqual(yield* left, [
-				['POST /mcp', 1],
-				['POST /mcp', 1],
-				['tools/call', 1],
-				['Notes.watch', 1],
-				['tools/call', 1],
-				['POST /mcp', 2],
-				['Exposures.reconcile', 1],
-				['Commits.refresh', 2],
-				['POST /mcp', 1],
-				['Push.failed', 1],
-				['GET /api/notes', 1],
-				['notes.capture', 1],
-				['Notes.organize', 1],
-				['POST /mcp', 2],
-				['Notes.read', 1]
-			])
-		})
-	)
-)
-
-it.layer(storedLayer)(test =>
-	test.effect(
-		'keeps the passes that say a route recovered',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const sql = yield* SqlClient.SqlClient
-			// Runs a millisecond apart: two passes, a failure, then five passes. The failure is stored last, and a subscription of the same name is no run.
-			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/stash-server', [
-					...Array.makeBy(8, run =>
-						spanIn(run === 2 ? 99 : 10 + run, {
-							endTimeUnixNano: `${run + 2}000000`,
-							name: 'Push.round',
-							startTimeUnixNano: `${Number.increment(run)}000000`,
-							...(run === 2 && {status: {code: 2}})
-						})
-					),
-					spanIn(50, {
-						attributes: [{key: 'rpc.stream', value: {boolValue: true}}],
-						endTimeUnixNano: '4000000',
-						name: 'Push.round',
-						startTimeUnixNano: '3500000'
-					})
-				]),
-				'identified'
-			)
-			// The same name in another app says nothing of this one.
-			yield* ingestion.ingestTraces(
-				yield* serverExport('@deslop/trips-server', [
-					spanIn(30, {endTimeUnixNano: '5000000', name: 'Push.round', startTimeUnixNano: '4500000'})
-				]),
-				'identified'
-			)
-			yield* TestClock.adjust('26 hours')
-			assert.deepStrictEqual(
-				yield* SqlSchema.findAll({
-					Request: Schema.Void,
-					Result: Schema.Struct({start: Schema.Finite}),
-					execute: () => sql`SELECT start FROM traces ORDER BY start`
-				})(),
-				[{start: 3}, {start: 3.5}, {start: 4}, {start: 5}, {start: 6}]
-			)
-		})
-	)
-)
 
 it.layer(storedLayer)(test =>
 	test.effect(
@@ -628,8 +414,8 @@ it.layer(storedLayer)(test =>
 				yield* serverExport('@deslop/stash-server', [spanIn(128, {name: 'Push.first'})]),
 				'identified'
 			)
-			// The first batch has run and the next one waits.
-			yield* TestClock.adjust('25 hours')
+			// An hour past thirty days, the first batch has run and the next one waits.
+			yield* TestClock.adjust('721 hours')
 			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round']])
 		})
 	)
@@ -648,12 +434,12 @@ it.layer(storedLayer)(test =>
 					...Array.makeBy(Number.increment(REMOVED_SPANS), step =>
 						spanIn(14, {name: 'step', parentSpanId: OWN_ID, spanId: String.padStart(`${step}`, 16, 'd')})
 					),
-					spanIn(15, {attributes: [attribute('rpc.method', 'notes.capture')], name: 'notes.capture'})
+					spanIn(15, {attributes: [{key: 'rpc.method', value: {stringValue: 'notes.capture'}}], name: 'notes.capture'})
 				]),
 				'identified'
 			)
-			// The first batch has run and the next one waits.
-			yield* TestClock.adjust('25 hours')
+			// An hour past thirty days, the first batch has run and the next one waits.
+			yield* TestClock.adjust('721 hours')
 			assert.lengthOf(yield* sql`SELECT id FROM spans`, 3)
 			assert.deepStrictEqual(yield* names, [['notes.capture', 1]])
 			yield* ingestion.ingestTraces(
@@ -663,11 +449,8 @@ it.layer(storedLayer)(test =>
 				'identified'
 			)
 			yield* TestClock.adjust('1 second')
-			assert.lengthOf(yield* sql`SELECT id FROM spans`, 2)
-			assert.deepStrictEqual(yield* names, [
-				['notes.capture', 1],
-				['late', 1]
-			])
+			assert.lengthOf(yield* sql`SELECT id FROM spans`, 1)
+			assert.deepStrictEqual(yield* names, [['late', 1]])
 		})
 	)
 )
