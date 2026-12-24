@@ -309,6 +309,23 @@ it('keeps every saved flight on passes that print no code, and moves back to a f
 	assert.deepStrictEqual(seating(back), [['801', '', 'BACK', false]])
 })
 
+it('a revised confirmation takes the flight it lacks, also after the new one’s pass', () => {
+	const number = {ticket: Option.some('1251111111111')}
+	const trip = [
+		leg(booked('TRIP', number), '701', 'LHR', 'EDI', 0),
+		leg(booked('TRIP', number), '705', 'EDI', 'LHR', 24)
+	]
+	const revised = [leg(booked('TRIP', number), '801', 'LHR', 'EDI', 3), ...Array.drop(trip, 1)]
+	const boarding = [leg(pass('TRIP', NOWHERE), '801', 'LHR', 'EDI', 3)]
+	for (const order of [
+		[boarding, revised],
+		[revised, boarding]
+	]) {
+		const saved = Array.reduce(order, trip, (flights, document) => [...upsert(flights, document)])
+		assert.deepStrictEqual(pipe(saved, Array.map(Struct.get('number')), Array.sort(Order.String)), ['705', '801'])
+	}
+})
+
 it('replaces the old flight whether the new one’s confirmation or its bare pass comes first', () => {
 	const number = {ticket: Option.some('1251111111111')}
 	const old = ticket(booked('MOVED', number), '701')
