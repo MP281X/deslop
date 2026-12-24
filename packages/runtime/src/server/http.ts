@@ -154,7 +154,7 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 }
 
 // A sign-out from this app's page, relayed to Gateway, whose cookie every app on its domain reads.
-const signOutAtGateway = Effect.fnUntraced(function* (gateway: string, app: string) {
+export const signOutAtGateway = Effect.fn('Http.signOutAtGateway')(function* (gateway: string, app: string) {
 	const request = yield* HttpServerRequest.HttpServerRequest
 	if (request.headers['origin'] !== app) {
 		return HttpServerResponse.text('Invalid sign-out origin; no changes committed', {status: 403})

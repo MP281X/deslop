@@ -1,15 +1,15 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Option} from 'effect'
+import {Array, Effect, MutableRef, Option} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which header names the caller is decided on the request itself, before any service answers.
-import {HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {Cookies, HttpClient, HttpClientResponse, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {serverMiddleware} from './http.ts'
+import {serverMiddleware, signOutAtGateway} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
-import {CLIENT_HEADER} from '#shared/auth.ts'
+import {CLIENT_HEADER, SESSION_COOKIE} from '#shared/auth.ts'
 
 const app = new URL('https://app.example.test')
 const PUBLIC = originsOn('example.test', 'app')
@@ -84,5 +84,53 @@ it.effect(
 		// Everybody is the developer there, so a name an attacker points at this machine must not open it.
 		assert.strictEqual(yield* seen('127.0.0.1', {host: 'rebind.evil.test'}, {origins: LOCAL}), 403)
 		assert.strictEqual(yield* seen('127.0.0.1', {host: 'localhost:5101'}, {origins: LOCAL}), 'nobody')
+	})
+)
+
+it.effect(
+	'a sign-out hands Gateway the shared session alone, only for the app’s own page, and clears it in the browser',
+	Effect.fnUntraced(function* () {
+		// The address, the cookies and the origin Gateway was sent.
+		const relayed = MutableRef.make(Array.empty<readonly unknown[]>())
+		const status = MutableRef.make(303)
+		const gateway = HttpClient.make(request =>
+			Effect.sync(() => {
+				MutableRef.update(relayed, Array.append([request.url, request.headers['cookie'], request.headers['origin']]))
+				const cleared = HttpServerResponse.setCookieUnsafe(
+					HttpServerResponse.empty({status: MutableRef.get(status)}),
+					SESSION_COOKIE,
+					'',
+					{maxAge: 0}
+				)
+				return HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(cleared))
+			})
+		)
+		function signOut(from: Readonly<Record<string, string>>) {
+			const headers = {cookie: `${SESSION_COOKIE}=shared; draft=private`, ...from}
+			return signOutAtGateway('https://gateway.example.test', app.origin).pipe(
+				Effect.provideService(
+					HttpServerRequest.HttpServerRequest,
+					// oxlint-disable-next-line @deslop/lint/test-boundaries -- which cookies leave is decided on the request itself.
+					HttpServerRequest.fromWeb(new Request(app, {headers, method: 'POST'}))
+				),
+				Effect.provideService(HttpClient.HttpClient, gateway)
+			)
+		}
+		for (const from of [{}, {origin: 'https://other.example.test'}, {origin: `${app.origin}.evil.test`}]) {
+			assert.strictEqual((yield* signOut(from)).status, 403)
+		}
+		const answer = yield* signOut({origin: app.origin})
+		assert.deepStrictEqual(MutableRef.get(relayed), [
+			[
+				'https://gateway.example.test/sign-out?next=https%3A%2F%2Fapp.example.test',
+				`${SESSION_COOKIE}=shared`,
+				'https://gateway.example.test'
+			]
+		])
+		assert.strictEqual(answer.status, 204)
+		assert.deepStrictEqual(Cookies.toSetCookieHeaders(answer.cookies), [`${SESSION_COOKIE}=; Max-Age=0`])
+		// Any other answer leaves the browser signed in, and the page says so.
+		MutableRef.set(status, 403)
+		assert.strictEqual((yield* signOut({origin: app.origin})).status, 503)
 	})
 )

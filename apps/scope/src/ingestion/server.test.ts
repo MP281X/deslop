@@ -856,6 +856,33 @@ it.layer(storedLayer)(test =>
 
 it.layer(storedLayer)(test =>
 	test.effect(
+		'deletes what was received first before what was stored first',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const sql = yield* SqlClient.SqlClient
+			// One more than a batch goes through, and the last one stored was received a millisecond before the others.
+			yield* TestClock.setTime(2)
+			yield* ingestion.ingestTraces(
+				yield* serverExport(
+					'@deslop/stash-server',
+					Array.makeBy(128, run => spanIn(run, {name: 'Push.round'}))
+				),
+				'identified'
+			)
+			yield* TestClock.setTime(1)
+			yield* ingestion.ingestTraces(
+				yield* serverExport('@deslop/stash-server', [spanIn(128, {name: 'Push.first'})]),
+				'identified'
+			)
+			// The first batch has run and the next one waits.
+			yield* TestClock.adjust('25 hours')
+			assert.deepStrictEqual(yield* sql`SELECT name FROM traces`.values, [['Push.round']])
+		})
+	)
+)
+
+it.layer(storedLayer)(test =>
+	test.effect(
 		'deletes a long pass whole over several batches, so a failure that arrives meanwhile stands on its own',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion

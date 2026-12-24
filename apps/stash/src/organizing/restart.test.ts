@@ -35,6 +35,7 @@ import {Organizer, Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const NOTE = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
+const OTHER = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 // The paid steps asked for across both server starts: two rounds of choosing links, then organizing.
 type Asked = {readonly choose: number; readonly organize: number}
 
@@ -101,11 +102,20 @@ const serve = Effect.fnUntraced(function* (
 		),
 		scope
 	)
+	const notes = Context.get(context, Notes)
 	return {
-		notes: Context.get(context, Notes),
+		notes,
 		reader: Context.get(context, Reader),
 		scope,
-		settled: Context.get(context, Listing).events(Option.none())
+		settled: (id: NoteId) =>
+			Context.get(context, Listing)
+				.events(Option.none())
+				.pipe(
+					Stream.mapEffect(() => notes.get(id)),
+					Stream.filter(found => found.status !== 'organizing'),
+					Stream.runHead,
+					Effect.flatMap(Effect.fromOption)
+				)
 	}
 })
 
@@ -119,26 +129,24 @@ it.layer(NodeServices.layer)(test => {
 			const first = yield* serve(folder, asked, Option.some(fetching))
 			yield* first.notes.capture(Capture.make({id: NOTE, text: 'https://example.com/article'}))
 			yield* Deferred.await(fetching)
+			// Another note saved meanwhile takes only its own answers with it.
+			yield* first.notes.capture(Capture.make({id: OTHER, text: 'Only words'}))
+			assert.strictEqual((yield* first.settled(OTHER)).status, 'ready')
 			yield* Scope.close(first.scope, Exit.void)
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 0})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
 
 			const second = yield* serve(folder, asked, Option.none())
-			const note = yield* second.settled.pipe(
-				Stream.mapEffect(() => second.notes.get(NOTE)),
-				Stream.filter(found => found.status !== 'organizing'),
-				Stream.runHead,
-				Effect.flatMap(Effect.fromOption)
-			)
+			const note = yield* second.settled(NOTE)
 			yield* Scope.close(second.scope, Exit.void)
 			assert.strictEqual(note.status, 'ready')
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
 			assert.isTrue(Array.isReadonlyArrayNonEmpty(Option.toArray(note.document)))
 			const third = yield* serve(folder, asked, Option.none())
 			assert.deepStrictEqual((yield* third.notes.picture(NOTE, 0)).image.bytes, new Uint8Array([7]))
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
 			// The answers went with the save, so a new read asks for its own.
 			yield* third.reader.readWhole(note, yield* third.notes.revision(NOTE))
-			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 2})
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 3})
 			yield* Scope.close(third.scope, Exit.void)
 		})
 	)

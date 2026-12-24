@@ -117,11 +117,6 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	const ownerRows = yield* sql`SELECT id, file FROM notes`
 	const Owner = Schema.Struct({file: Schema.OptionFromNullOr(Schema.String), id: NoteId})
 	const owners = Array.getSomes(Array.map(ownerRows, row => Schema.decodeUnknownOption(Owner)(row)))
-	const documentRows = yield* sql`SELECT coalesce(folder, noteId) AS folder, noteId,
-		(source = 'TikTok' AND fingerprint IS NULL) AS hash
-		FROM note_pictures JOIN notes ON notes.id = note_pictures.noteId WHERE position = 0`
-	const Document = Schema.Struct({folder: Folder, hash: Schema.Int, noteId: NoteId})
-	const documents = Array.getSomes(Array.map(documentRows, row => Schema.decodeUnknownOption(Document)(row)))
 	const photos = HashSet.fromIterable<string>(
 		pipe(
 			owners,
@@ -145,22 +140,13 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		)
 	})
 	// This runs before any note is read again.
-	if (owners.length === ownerRows.length && documents.length === documentRows.length) {
+	if (owners.length === ownerRows.length) {
 		yield* sweep(directories.images, name => HashSet.has(photos, name))
 		yield* sweep(directories.pictures, name => HashSet.has(folders, name))
 	} else {
 		yield* Effect.logWarning('A saved note could not be read, so unused files stay until it can')
 	}
 	yield* sweep(directories.root, name => !String.startsWith(name, 'upload-') && name !== 'files')
-	for (const document of Array.filter(documents, row => row.hash !== 0)) {
-		yield* fs.readFile(path.join(directories.pictures, document.folder, '0')).pipe(
-			Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes)),
-			Effect.flatMap(
-				hash => sql`UPDATE note_pictures SET fingerprint = ${hash} WHERE noteId = ${document.noteId} AND position = 0`
-			),
-			Effect.ignore({log: 'Warn', message: 'A saved first slide could not be checked'})
-		)
-	}
 
 	function discard(folder: string) {
 		return Effect.ignore(fs.remove(path.join(directories.pictures, folder), {force: true, recursive: true}), {

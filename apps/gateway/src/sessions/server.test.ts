@@ -118,6 +118,21 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'a session of anyone but the owner runs out however often it is used',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const secret = yield* sessions.create(browser('Safari'))
+			yield* SqlClient.SqlClient.use(sql => sql`UPDATE ${sql(CookieSession.table)} SET userId = '2'`)
+			yield* TestClock.setTime(Duration.toMillis(Duration.days(20)))
+			assert.isTrue(Option.isSome(yield* sessions.current(secret, 'use')))
+			yield* TestClock.setTime(Duration.toMillis(Duration.days(30)))
+			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'use')))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'verification extends the same lease without recording use, and both readers see use, revocation and expiry',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
@@ -222,6 +237,7 @@ it.layer(layer)(test =>
 		'apps are told once per committed change of access, by the session it touched, and never of a check or a sign-in',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
+			const sql = yield* SqlClient.SqlClient
 			const machine = yield* machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
 			const told = yield* Queue.unbounded<Option.Option<AccessChange>>()
 			yield* sessions.changes(machine).pipe(
@@ -234,12 +250,20 @@ it.layer(layer)(test =>
 			const secret = yield* sessions.create(browser('Firefox'))
 			yield* sessions.current(secret, 'verify')
 			const id = (yield* Effect.flatMap(sessions.current(secret, 'use'), Effect.fromOption)).id
+			// An app told of a removal that is then undone would drop a browser that is still signed in.
+			const held = yield* sessions.create(browser('Safari'))
+			const kept = (yield* Effect.flatMap(sessions.current(held, 'verify'), Effect.fromOption)).id
+			for (const end of [sessions.remove(kept), sessions.forget(held)]) {
+				yield* end.pipe(Effect.andThen(Effect.fail('undone')), sql.withTransaction, Effect.flip)
+			}
 			yield* sessions.remove(id)
 			assert.deepStrictEqual(yield* next, [id])
 			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
 			// Asked again it already ended, and nobody has anything open.
 			yield* Effect.flip(sessions.remove(id))
 			yield* sessions.forget(secret)
+			yield* sessions.forget(held)
+			assert.deepStrictEqual(yield* next, [kept])
 			assert.strictEqual(yield* Queue.size(told), 0)
 		})
 	)
