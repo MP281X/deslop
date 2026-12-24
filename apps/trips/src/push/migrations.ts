@@ -43,5 +43,10 @@ export const migrations = {
 		`)
 		yield* sql`UPDATE activities SET props = ${legs}`
 		yield* sql`UPDATE retirements SET props = ${legs} WHERE props IS NOT NULL`
+	}),
+	// Every update fits Apple's limit, so none is ever given up.
+	'0022_no_abandoned_updates': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE activities DROP COLUMN abandonedUpdate`
 	})
 }

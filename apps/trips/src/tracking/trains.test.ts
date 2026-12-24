@@ -37,13 +37,13 @@ function train(airline: string, from: string, departs: number, arrives: number) 
 		arrives: DateTime.makeUnsafe(arrives),
 		boardingAt: Option.none(),
 		departs: DateTime.makeUnsafe(departs),
-		from: Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: from, timeZone: 'Europe/Rome'}),
+		from: Schema.decodeSync(Place)({city: 'Milano', name: from, timeZone: 'Europe/Rome'}),
 		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none(),
 		mode: 'train',
 		number: '9505',
 		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
-		to: Schema.decodeSync(Place)({city: 'Bologna', code: 'BO', name: 'Bologna Centrale', timeZone: 'Europe/Rome'})
+		to: Schema.decodeSync(Place)({city: 'Bologna', name: 'Bologna Centrale', timeZone: 'Europe/Rome'})
 	})
 }
 

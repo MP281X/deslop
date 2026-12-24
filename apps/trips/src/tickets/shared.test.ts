@@ -7,8 +7,8 @@ import {boardingCodes} from './shared.ts'
 import {Ride, RideId, Place, Reservation} from '#rides/contract.ts'
 import type {ReservationStatus} from '#rides/contract.ts'
 
-const MILANO = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'UTC'})
-const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
+const MILANO = Schema.decodeSync(Place)({city: 'Milano', name: 'Milano Centrale', timeZone: 'UTC'})
+const VERONA = Schema.decodeSync(Place)({city: 'Verona', name: 'Verona Porta Nuova', timeZone: 'UTC'})
 
 function train(id: string, number: string, status: ReservationStatus = 'confirmed') {
 	return Ride.make({

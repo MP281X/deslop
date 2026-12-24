@@ -17,7 +17,6 @@ import {
 	pipe
 } from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
@@ -64,7 +63,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const devices = yield* NotificationDevices
 		const apns = yield* Apns
 		const starts = yield* startAnswers
-		const digest = yield* Digest.Digest
 
 		const activities = yield* SqlModel.makeRepository(Activity, {
 			idColumn: 'channel',
@@ -101,15 +99,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			Request: Schema.Struct({channel: ChannelId, props: ActivityPropsJson}),
 			Result: Schema.Struct({channel: ChannelId}),
 			execute: row => sql`
-				UPDATE activities SET props = ${row.props}, abandonedUpdate = NULL
+				UPDATE activities SET props = ${row.props}
 				WHERE channel = ${row.channel} AND endedAt IS NULL
 				RETURNING channel
-			`
-		})
-		const abandonUpdate = SqlSchema.void({
-			Request: Schema.Struct({channel: ChannelId, payload: Schema.String}),
-			execute: row => sql`
-				UPDATE activities SET abandonedUpdate = ${row.payload} WHERE channel = ${row.channel} AND endedAt IS NULL
 			`
 		})
 		const forgetEnded = SqlSchema.void({
@@ -209,7 +201,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					yield* starts.settle(proof, target)
 					if (!ApnsAnswer.isAnyOf(['Accepted'])(proof)) return
 					const row = {
-						abandonedUpdate: Option.none(),
 						bundle: target.bundle,
 						channel,
 						endedAt: Option.none(),
@@ -276,7 +267,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			if (HashSet.has(yield* Ref.get(lost), activity.channel)) return yield* forget(activity)
 			const key = Tuple.make('refresh', activity.channel)
 			if (yield* Cache.has(channels.retries, key)) return
-			// Ignore the delivery time when comparing the display and hashing a rejected update.
 			if (
 				Option.isNone(riding) &&
 				pipe(activity.props, Struct.omit(['updatedAt']), Equal.equals(Struct.omit(showing.props, ['updatedAt'])))
@@ -293,14 +283,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					onSome: item => ({alert: {...alertText(item.notice), sound: 'default'}})
 				})
 			}
-			// Keep only the identity of a rejected payload, not a second copy of its text.
-			const payload = yield* asPushSaveError(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(props).pipe(
-					Effect.map(text => new TextEncoder().encode(text)),
-					Effect.flatMap(bytes => digest.digestHex(Digest.sha256, bytes))
-				)
-			)
-			if (Option.contains(activity.abandonedUpdate, payload)) return
 			if (!pipe(yield* signedIn, Array.map(Struct.get('bundle')), Array.contains(activity.bundle))) return
 			const updated = ActivityProps.make(Struct.assign(showing.props, {updatedAt: Option.some(showing.now)}))
 			const answer = yield* Effect.tapError(
@@ -333,7 +315,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				DeadToken: () => finish(activity, showing.now),
 				Refused: () => Cache.set(channels.retries, key, undefined),
 				Retry: () => Cache.set(channels.retries, key, undefined),
-				TooLarge: () => asPushSaveError(abandonUpdate({channel: activity.channel, payload}))
+				TooLarge: () => Cache.set(channels.retries, key, undefined)
 			})
 		})
 
@@ -414,5 +396,5 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

@@ -226,7 +226,6 @@ export const ExtractedFlights = Schema.Array(ExtractedFlight)
 
 class Station extends Schema.Class<Station, {readonly brand: unique symbol}>('trips/Station')({
 	city: Name,
-	code: Short.annotate({description: "The station's Italian province code, such as MI, BO, RM, FI or NA"}),
 	name: Name.annotate({description: 'The station as printed, such as Milano Centrale or Roma Termini'})
 }) {}
 

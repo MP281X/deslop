@@ -15,8 +15,8 @@ function at(time: string, day = 23) {
 
 const NOW = at('07:00')
 
-const UDINE = Schema.decodeSync(Place)({city: 'Udine', code: 'UD', name: 'Udine', timeZone: 'UTC'})
-const MILANO = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'UTC'})
+const UDINE = Schema.decodeSync(Place)({city: 'Udine', name: 'Udine', timeZone: 'UTC'})
+const MILANO = Schema.decodeSync(Place)({city: 'Milano', name: 'Milano Centrale', timeZone: 'UTC'})
 
 function seated(coach = Option.none<string>(), seat = Option.none<string>()) {
 	return Reservation.make({boardingPass: false, coach, seat, status: 'confirmed'})
@@ -85,7 +85,7 @@ it('says lateness in whole minutes, or on time', () => {
 })
 
 // Today's trip with a change: FR 9737 at 22:10, twelve minutes late and moved from platform 7 to 9, then RV 3522 from Verona.
-const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
+const VERONA = Schema.decodeSync(Place)({city: 'Verona', name: 'Verona Porta Nuova', timeZone: 'UTC'})
 function first(live: Partial<typeof RideTracking.Encoded> = {}) {
 	return train('3', {
 		arrives: at('23:22'),
@@ -290,7 +290,7 @@ it('says the change onto the next ride, where it is boarded, and what tells two 
 })
 
 function elsewhere(name: string) {
-	const from = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name, timeZone: 'UTC'})
+	const from = Schema.decodeSync(Place)({city: 'Milano', name, timeZone: 'UTC'})
 	return Array.map(
 		lines(
 			[

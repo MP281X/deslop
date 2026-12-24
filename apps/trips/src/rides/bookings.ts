@@ -155,7 +155,9 @@ function joined(found: Ride, item: Ride) {
 					found.airlineCode === fields.airlineCode &&
 					tripNumberOf(found.number) === tripNumberOf(fields.number) &&
 					Equal.equals(found.from.code, fields.from.code) &&
-					Equal.equals(found.to.code, fields.to.code)
+					Equal.equals(found.to.code, fields.to.code) &&
+					// A station has no code, but no train reaches two stops at one minute.
+					(fields.mode !== 'train' || Equal.equals(found.arrives, fields.arrives))
 			),
 			number: String.isEmpty(fields.number) ? found.number : fields.number,
 			reservation: known ? updated(found.reservation, item.reservation) : item.reservation,

@@ -83,21 +83,18 @@ const gated = Effect.map(DateTime.now, now => [
 		)
 	})
 ])
-function delayedBy(minutes: number) {
-	return Effect.map(DateTime.now, now => [
-		Ride.make({
-			...Struct.pick(rideAt(now, ID, Option.none()), Struct.keys(Ride.fields)),
-			live: Option.some(
-				Schema.decodeSync(RideTracking)({
-					checkedAt: DateTime.toEpochMillis(now),
-					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(minutes))),
-					state: 'scheduled'
-				})
-			)
-		})
-	])
-}
-const delayed = delayedBy(150)
+const delayed = Effect.map(DateTime.now, now => [
+	Ride.make({
+		...Struct.pick(rideAt(now, ID, Option.none()), Struct.keys(Ride.fields)),
+		live: Option.some(
+			Schema.decodeSync(RideTracking)({
+				checkedAt: DateTime.toEpochMillis(now),
+				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(150))),
+				state: 'scheduled'
+			})
+		)
+	})
+])
 
 type StartOutcome = typeof StartOutcome.Type
 export const StartOutcome = Schema.Literals(['fails', 'hangs'])
@@ -659,22 +656,6 @@ it.layer(
 	)
 
 	test.effect(
-		'one permanently invalid Activity payload is abandoned across restarts without replacing the accepted projection',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const invalid = yield* running(ApnsAnswer.cases.TooLarge.make({...ANSWER, status: 413}))
-			yield* serve(folder, invalid.layer, booked, registered)
-			yield* serve(folder, invalid.layer, delayed, registered)
-			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
-			yield* serve(folder, invalid.layer, delayed, registered)
-			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
-			const updated = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
-			yield* serve(folder, updated.layer, delayedBy(175), registered)
-			assert.strictEqual(MutableRef.get(updated.attempts), 1)
-		})
-	)
-
-	test.effect(
 		'what Apple answers about one app’s Live Activity changes nothing of the other’s',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
@@ -691,8 +672,8 @@ it.layer(
 					if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) {
 						return assert.fail('Expected two activities')
 					}
-					assert.isTrue(Option.isSome(first.props.updatedAt) && Option.isNone(first.abandonedUpdate))
-					assert.isTrue(Option.isNone(second.props.updatedAt) && Option.isSome(second.abandonedUpdate))
+					assert.isTrue(Option.isSome(first.props.updatedAt))
+					assert.isTrue(Option.isNone(second.props.updatedAt))
 					yield* activities.finish(first, yield* DateTime.now)
 					assert.deepInclude(yield* activities.list, second)
 					yield* activities.finish(second, yield* DateTime.now)
