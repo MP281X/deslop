@@ -46,7 +46,6 @@ function starter(bundle: string, token: string) {
 	})
 }
 const STARTER = starter('xyz.mp281x.trips', 'a')
-const DEV_STARTER = starter('xyz.mp281x.trips.dev', 'b')
 const ANSWER = {channel: Option.none(), reason: Option.none(), status: 503}
 
 // A flight two hours out, inside the three hours its Live Activity shows.
@@ -80,21 +79,18 @@ const gated = Effect.map(DateTime.now, now => [
 		)
 	})
 ])
-function delayedBy(minutes: number) {
-	return Effect.map(DateTime.now, now => [
-		Flight.make({
-			...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
-			live: Option.some(
-				Schema.decodeSync(FlightTracking)({
-					checkedAt: DateTime.toEpochMillis(now),
-					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(minutes))),
-					state: 'scheduled'
-				})
-			)
-		})
-	])
-}
-const delayed = delayedBy(150)
+const delayed = Effect.map(DateTime.now, now => [
+	Flight.make({
+		...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
+		live: Option.some(
+			Schema.decodeSync(FlightTracking)({
+				checkedAt: DateTime.toEpochMillis(now),
+				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(150))),
+				state: 'scheduled'
+			})
+		)
+	})
+])
 
 export type StartOutcome = typeof StartOutcome.Type
 export const StartOutcome = Schema.Literals(['fails', 'hangs'])
@@ -128,8 +124,7 @@ const apple = Effect.fnUntraced(function* (
 					}
 					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
-				}),
-			startHeld: () => Effect.succeedNone
+				})
 		}),
 		sent
 	}
@@ -170,8 +165,7 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 				return ApnsAnswer.cases.Retry.make(ANSWER)
 			}),
 			enabled: true,
-			startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-			startHeld: () => Effect.succeedNone
+			startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 		}),
 		updated
 	}
@@ -217,14 +211,13 @@ const telling = Effect.sync(() => {
 					)
 					return accepted
 				}),
-			startActivity: (_target, _leg, _channel, body) =>
+			startActivity: (_target, _channel, body) =>
 				Effect.sync(() => {
 					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
 						MutableRef.update(started, Array.append(alert.title))
 					)
 					return accepted
-				}),
-			startHeld: () => Effect.succeedNone
+				})
 		}),
 		sent,
 		started,
@@ -296,54 +289,7 @@ it.layer(
 	)
 )(test => {
 	test.effect(
-		'a channel Apple kept for a start it did not accept is deleted after every restart until Apple answers',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(folder, (yield* apple([], yield* open, Option.none())).layer, booked, registered)
-			// The flight left while the server was down; the channel Apple kept for it did not.
-			const throttled = yield* apple([], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, throttled.layer, Effect.succeed([]), Queue.take(throttled.asked)), 'c1')
-			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
-		})
-	)
-
-	test.effect(
-		'a channel of a start that failed after Apple created it is deleted after a restart',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			yield* serve(
-				folder,
-				(yield* apple([], yield* open, Option.some<StartOutcome>('fails'))).layer,
-				booked,
-				registered
-			)
-			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
-		})
-	)
-
-	test.effect(
-		'a channel whose start Trips stopped before Apple answered is deleted after a restart',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const hanging = yield* apple([], yield* open, Option.some<StartOutcome>('hangs'))
-			yield* serve(
-				folder,
-				hanging.layer,
-				booked,
-				Effect.gen(function* () {
-					yield* Effect.forkChild(register(STARTER))
-					yield* Deferred.await(hanging.sent)
-				})
-			)
-			const answered = yield* apple(['c1'], yield* open, Option.none())
-			assert.strictEqual(yield* serve(folder, answered.layer, Effect.succeed([]), Queue.take(answered.asked)), 'c1')
-		})
-	)
-
-	test.effect(
-		'no channel is made for an app while one that never started is still owed its delete',
+		'a start Apple did not take waits before it asks for another channel',
 		Effect.fnUntraced(function* () {
 			const throttled = yield* apple([], yield* open, Option.none())
 			yield* serve(
@@ -356,27 +302,6 @@ it.layer(
 				)
 			)
 			assert.strictEqual(MutableRef.get(throttled.created), 1)
-		})
-	)
-
-	test.effect(
-		'retirements written while the worker is busy are all claimed by its next pass',
-		Effect.fnUntraced(function* () {
-			const gate = yield* Deferred.make<void>()
-			const throttled = yield* apple([], gate, Option.none())
-			yield* serve(
-				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
-				throttled.layer,
-				booked,
-				Effect.gen(function* () {
-					yield* registered
-					assert.strictEqual(yield* Queue.take(throttled.asked), 'c1')
-					// Another app has its own channel, which the first one's wait does not hold.
-					yield* register(DEV_STARTER)
-					yield* Deferred.succeed(gate, undefined)
-					assert.strictEqual(yield* Queue.take(throttled.asked), 'c2')
-				})
-			)
 		})
 	)
 
@@ -407,15 +332,15 @@ it.layer(
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			const journey = Effect.map(DateTime.now, now => {
-				const first = flightAt(now, ID, Option.none())
+				const first = Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields))
 				return [
 					Flight.make({
-						...Struct.pick(first, Struct.keys(Flight.fields)),
+						...first,
 						arrives: DateTime.addDuration(now, Duration.minutes(1)),
 						departs: DateTime.subtractDuration(now, Duration.minutes(45))
 					}),
 					Flight.make({
-						...Struct.pick(first, Struct.keys(Flight.fields)),
+						...first,
 						arrives: DateTime.addDuration(now, Duration.minutes(50)),
 						departs: DateTime.addDuration(now, Duration.minutes(20)),
 						from: first.to,
@@ -580,7 +505,7 @@ it.layer(
 	)
 
 	test.effect(
-		'a refused Activity update leaves the last accepted projection intact and only retries after the cooldown',
+		'a refused Activity update leaves the last accepted projection intact and is sent again by the next round',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
@@ -602,32 +527,11 @@ it.layer(
 					const activities = yield* Activities
 					yield* registered
 					assert.deepStrictEqual(yield* activities.list, original)
-					assert.strictEqual(MutableRef.get(standIn.attempts), 1)
 					MutableRef.set(standIn.answer, accepted)
 					yield* registered
-					assert.strictEqual(MutableRef.get(standIn.attempts), 1)
-					yield* TestClock.adjust('1 minute')
-					yield* registered
-					assert.strictEqual(MutableRef.get(standIn.attempts), 2)
 					assert.notDeepEqual(yield* activities.list, original)
 				})
 			)
-		})
-	)
-
-	test.effect(
-		'one permanently invalid Activity payload is abandoned across restarts without replacing the accepted projection',
-		Effect.fnUntraced(function* () {
-			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
-			const invalid = yield* running(ApnsAnswer.cases.TooLarge.make({...ANSWER, status: 413}))
-			yield* serve(folder, invalid.layer, booked, registered)
-			yield* serve(folder, invalid.layer, delayed, registered)
-			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
-			yield* serve(folder, invalid.layer, delayed, registered)
-			assert.strictEqual(MutableRef.get(invalid.attempts), 1)
-			const updated = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
-			yield* serve(folder, updated.layer, delayedBy(175), registered)
-			assert.strictEqual(MutableRef.get(updated.attempts), 1)
 		})
 	)
 

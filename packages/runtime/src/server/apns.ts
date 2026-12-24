@@ -287,31 +287,6 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				),
 			withSignature
 		)
-		// Attributes identify the booking, while the leg distinguishes its departure and arrival activities.
-		const startKey = Effect.fnUntraced(function* (target: Target, leg: string, body: ActivityStart) {
-			const attributes = yield* pipe(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body.aps.attributes),
-				asApnsError('The activity attributes could not be written.')
-			)
-			return `start ${target.bundle} ${Redacted.value(target.token)} ${attributes} ${leg}`
-		})
-		function startRequest(target: Target, body: ActivityStart, channel: string) {
-			return deviceRequest(
-				target,
-				'liveactivity',
-				{
-					...body,
-					aps: {
-						...Struct.omit(body.aps, ['relevance-score', 'timestamp']),
-						'input-push-channel': channel,
-						'relevance-score': body.aps['relevance-score'],
-						timestamp: body.aps.timestamp
-					}
-				},
-				10,
-				Option.none()
-			)
-		}
 		return {
 			broadcast: Effect.fn('Apns.broadcast')(function* (
 				bundle: string,
@@ -339,25 +314,16 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			enabled: Option.isSome(signer),
 			sendToDevice,
 			// Starts the activity on a channel the caller created and wrote down; deleting the channel is the caller's.
-			startActivity: Effect.fn('Apns.startActivity')(function* (
-				target: Target,
-				leg: string,
-				channel: string,
-				body: ActivityStart
-			) {
-				return yield* send(
-					yield* startRequest(target, body, channel),
-					deviceUrl(target),
-					yield* startKey(target, leg, body)
+			startActivity: Effect.fn('Apns.startActivity')(function* (target: Target, channel: string, body: ActivityStart) {
+				const request = yield* deviceRequest(
+					target,
+					'liveactivity',
+					{...body, aps: {...body.aps, 'input-push-channel': channel}},
+					10,
+					Option.none()
 				)
-			}, withSignature),
-			// The answer a start gets without asking Apple: too large, for which no channel is created, or the retry it, or its device's rate limit, was given a moment ago.
-			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: ActivityStart) {
-				// Without its channel id, which is all a start has before its channel exists.
-				const tooLarge = yield* oversized(yield* startRequest(target, body, ''))
-				if (Option.isSome(tooLarge)) return tooLarge
-				return yield* held(deviceUrl(target), yield* startKey(target, leg, body))
-			})
+				return yield* send(request, deviceUrl(target), pushId(request))
+			}, withSignature)
 		}
 	})
 }) {

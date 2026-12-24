@@ -63,7 +63,8 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				)
 				yield* Effect.forEach(
 					expiredActivities(state.activities, active, now),
-					activity => activities.finish(activity, now),
+					activity =>
+						Effect.ignore(activities.finish(activity, now), {log: 'Warn', message: 'A Live Activity was not ended'}),
 					{concurrency: 1, discard: true}
 				)
 				yield* Effect.forEach(

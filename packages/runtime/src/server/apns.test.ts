@@ -176,22 +176,9 @@ it.layer(signing)(test => {
 					yield* alert(TARGET, 'first'),
 					yield* alert(TARGET, 'second'),
 					yield* alert(TARGET, 'first'),
-					yield* alert(TARGET, String.repeat('a', 5000)),
-					Option.map(
-						yield* stub.apns.startHeld(TARGET, 'departure', {
-							aps: {
-								alert: 'small',
-								attributes: {url: 'day'},
-								'attributes-type': 'Trip',
-								'content-state': {},
-								event: 'start',
-								timestamp: 1
-							}
-						}),
-						Struct.get('_tag')
-					)
+					yield* alert(TARGET, String.repeat('a', 5000))
 				],
-				['Retry', 'Accepted', 'Retry', 'TooLarge', Option.none()]
+				['Retry', 'Accepted', 'Retry', 'TooLarge']
 			)
 			assert.lengthOf(yield* Ref.get(stub.outgoing), 2)
 			// Apple's 429 limits the device token: every push to it waits, while other devices and oversized pushes do not.

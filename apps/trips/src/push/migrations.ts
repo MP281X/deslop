@@ -78,5 +78,11 @@ export const migrations = {
 		yield* sql`DROP TABLE deliveries`
 		yield* sql`DROP TABLE devices`
 		yield* sql`ALTER TABLE activities DROP COLUMN phone`
+	}),
+	// What Apple did not take is sent again by the next round, so nothing is kept of it.
+	'0020_one_activity_row': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE retirements`
+		yield* sql`ALTER TABLE activities DROP COLUMN abandonedUpdate`
 	})
 }

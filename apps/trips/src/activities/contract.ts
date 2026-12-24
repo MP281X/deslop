@@ -86,7 +86,6 @@ export const ChannelId = pipe(Schema.String, Schema.brand('ChannelId'))
 
 // One row of `activities`: a Live Activity the server started for one window of a flight on one app, updated and ended through its broadcast channel.
 export class Activity extends Model.Class<Activity>('Activity')({
-	abandonedUpdate: Model.FieldOption(Schema.String),
 	bundle: Schema.String,
 	channel: ChannelId,
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
@@ -98,18 +97,6 @@ export class Activity extends Model.Class<Activity>('Activity')({
 	startedAt: Schema.DateTimeUtcFromMillis
 }) {
 	static readonly table = 'activities'
-}
-
-// One row of `retirements`: a channel Apple may still hold, written with the change that retired it, or before the start that will use it is sent, and forgotten only once Apple deleted it or answered that it never will, so a restart resumes it.
-export class Retirement extends Model.Class<Retirement>('Retirement')({
-	bundle: Schema.String,
-	channel: ChannelId,
-	// What the activity last showed while its end is still to be sent; none once Apple took the end, and for a channel whose start is not saved as an activity.
-	props: Model.FieldOption(Model.JsonFromString(ActivityProps)),
-	// The epoch for a channel written before its start is sent, which is what holds new starts until Apple deleted it.
-	retiredAt: Schema.DateTimeUtcFromMillis
-}) {
-	static readonly table = 'retirements'
 }
 
 // The content-state's name every start, update and end carries.
