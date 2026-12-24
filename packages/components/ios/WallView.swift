@@ -238,7 +238,8 @@ private struct WallLayout: Layout {
   }
 }
 
-private struct TilePress: ButtonStyle {
+// A tile under the finger, on a wall or in a list of them.
+struct TilePress: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label
       .scaleEffect(configuration.isPressed ? 0.965 : 1)

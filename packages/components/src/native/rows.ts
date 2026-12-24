@@ -89,9 +89,9 @@ export type RowOptions = {
 	readonly valueTone?: State | undefined
 }
 
-// Each row as a picture, this many to a line.
+// Each row as a picture over its whole tile, this many to a line, with its `value` small on it after its `lineMark`'s symbol; one without a picture says its title under its mark.
 export type RowTilesOptions = {
-	// The first stands two wide and two high, such as the chapter being read.
+	// The first stands two columns wide beside three lines of the others, such as the chapter being read.
 	readonly leads?: boolean | undefined
 	readonly narrow: number
 	// Width over height.

@@ -3,57 +3,73 @@ import './system.css'
 import {Array, Function, MutableRef, Number, Option, Predicate, Queue, Schema, String, Struct, pipe} from 'effect'
 
 import {Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
 import {Html} from 'effect/ui/html'
 import {VirtualList} from 'effect/ui/kit'
 
+import {Icon} from './icon.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 import type {Target} from './table.ts'
 
-import type {Press} from '#src/shared/model.ts'
+import type {Press, SymbolName} from '#src/shared/model.ts'
 
 // Tiles drawn before the browser has measured the pane: a tall screen's worth.
 const FIRST_TILES = 40
 // How far under the edge a tile fetched from afar lands: the line over it still shows.
 const FETCHED_UNDER = 160
 
-// One tile: its picture over one line, its number, its name and a quiet word at the end, such as its date.
+// How many lines the first tile stands beside where it leads, two columns wide.
+const LEAD_LINES = 3
+
+// Small on a picture, such as a chapter's number, after the symbol of what kind it is.
+export type TileBadgeOptions = {readonly label: string; readonly symbol?: SymbolName | undefined}
+
+// One tile: its picture and nothing under it.
 export type TileOptions<M> = Target<M> & {
+	readonly badge?: TileBadgeOptions | undefined
+	// Drawn in the picture's place, such as why a save is stuck.
+	readonly content?: View.Input<M>
 	// Done with, such as a chapter read.
 	readonly dimmed?: boolean | undefined
-	readonly end: string
 	// What a screen reader says for the whole tile.
 	readonly label: string
-	readonly lead: string
-	// A picture that failed answers here, so the caller drops its `src` and the name stands in its place.
+	// A picture that failed answers here, so the caller drops its `src` and the title stands in its place.
 	readonly lost: Press
+	// Over the title where there is no picture, such as a site's icon.
+	readonly mark?: View.Input<M>
 	// How far along it is, from 0 to 1, as a line at the picture's foot.
 	readonly progress?: number | undefined
 	readonly src: Option.Option<string>
+	// What it is, where there is no picture to say so.
 	readonly title: string
 }
 
-// Where an arrow leads from tile `at`, among `count` in `columns`: the tile beside it, or in the line above or below. With `leads` the first is as large as two by two, so the first two lines hold it once each.
+// Where an arrow leads from tile `at`, among `count` in `columns`: the tile beside it, or in the line above or below. With `leads` the first stands two columns wide beside three lines of the others.
 export function tileBeside(
 	key: string,
 	at: number,
 	grid: {readonly columns: number; readonly count: number; readonly leads: boolean}
 ) {
-	const extra = grid.leads ? 3 : 0
+	const beside = grid.columns - 2
+	// The cells the leading tile takes past its first.
+	const extra = grid.leads ? Number.decrement(2 * LEAD_LINES) : 0
 	// The cell a tile starts in, counted along the lines, and the tile a cell holds.
 	function cellOf(tile: number) {
 		if (!grid.leads || tile === 0) return tile
-		return tile <= grid.columns - 2 ? Number.increment(tile) : tile + extra
+		if (tile > beside * LEAD_LINES) return tile + extra
+		return Number.increment(tile) + 2 * Math.floor(Number.decrement(tile) / beside)
 	}
 	function tileOf(cell: number) {
-		if (!grid.leads) return cell
-		if (cell < grid.columns) return Number.max(0, Number.decrement(cell))
-		return cell <= Number.increment(grid.columns) ? 0 : cell - extra
+		const line = Math.floor(cell / grid.columns)
+		if (!grid.leads || line >= LEAD_LINES) return cell - extra
+		const column = cell % grid.columns
+		return column < 2 ? 0 : line * beside + Number.decrement(column)
 	}
 	const last = Number.decrement(grid.count)
 	const cell = cellOf(at)
-	const under = grid.leads && at === 0 ? 2 : 1
+	const under = grid.leads && at === 0 ? LEAD_LINES : 1
 	return Option.filter(
 		Option.fromUndefinedOr(
 			{
@@ -382,28 +398,27 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 					h.span
 						.class('ui-tile-cover')
 						.children(
-							Option.match(tile.src, {
-								onNone: () => h.span.children(tile.title),
-								onSome: src =>
-									tile.lost(
-										h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
-										'error'
-									)
-							}),
+							tile.content ??
+								Option.match(tile.src, {
+									onNone: () => h.span.class('ui-tile-words').children(tile.mark, h.span.children(tile.title)),
+									onSome: src =>
+										tile.lost(
+											h.img.key(src).attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src}),
+											'error'
+										)
+								}),
+							Predicate.isNotUndefined(tile.badge) &&
+								h.b.children(
+									Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 12),
+									tile.badge.label
+								),
 							Predicate.isNotUndefined(tile.progress) && h.i.style({'--amount': `${tile.progress * 100}%`})
-						),
-					h.span
-						.class('ui-tile-line')
-						.children(
-							h.b.children(tile.lead),
-							h.span.attr('title', tile.title).children(tile.title),
-							h.span.children(tile.end)
 						)
 				)
 		)
 }
 
-// Pictures of any number side by side, drawing only those in view, as many across as fit; `leads` gives the first, such as the chapter being read, the room of four. `shape` is the pictures' width over their height, held from the first frame.
+// Pictures of any number side by side, drawing only those in view, as many across as fit; `leads` gives the first, such as the chapter being read, two columns and three lines. `shape` is the pictures' width over their height, held from the first frame.
 export function Tiles<M, A extends {readonly id: string}>(
 	h: Html.H<M>,
 	options: {
@@ -411,6 +426,8 @@ export function Tiles<M, A extends {readonly id: string}>(
 		readonly key: string
 		readonly label: string
 		readonly leads?: boolean | undefined
+		// How many stand side by side on a phone; three by default.
+		readonly narrow?: number | undefined
 		readonly rows: readonly A[]
 		readonly shape: number
 		// A tile's own drawing, asked only for those in view.
@@ -422,11 +439,11 @@ export function Tiles<M, A extends {readonly id: string}>(
 		key: options.key,
 		props: {},
 		view: tiles => {
-			// The large one and the two lines beside it stand before the rest, which the list draws by need.
+			// The large one and the lines beside it stand before the rest, which the list draws by need.
 			const [head, rest] = leads
 				? Option.match(tiles.columns, {
 						onNone: () => [[], []],
-						onSome: columns => Array.splitAt(options.rows, Number.increment(2 * (columns - 2)))
+						onSome: columns => Array.splitAt(options.rows, Number.increment(LEAD_LINES * (columns - 2)))
 					})
 				: [[], options.rows]
 			return tiles
@@ -438,7 +455,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 					'data-leads': leads ? '' : undefined,
 					role: 'list'
 				})
-				.style({'--shape': `${options.shape}`})
+				.style({'--narrow-columns': `${options.narrow ?? 3}`, '--shape': `${options.shape}`})
 				.children(
 					leads &&
 						h.div
@@ -452,7 +469,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 						key: 'rest',
 						props: {
 							initialCount: typeof document === 'undefined' ? rest.length : FIRST_TILES,
-							itemSize: 280,
+							itemSize: 208,
 							keys: Array.map(rest, Struct.get('id')),
 							scrollContainer: 'nearest'
 						},
