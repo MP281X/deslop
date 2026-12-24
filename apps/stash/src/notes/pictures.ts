@@ -1,5 +1,5 @@
 import type {PlatformError} from 'effect'
-import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -90,51 +90,28 @@ export type Asked = {
 // The picture as it was kept, whichever read it is from.
 export const WHOLE: Asked = {draw: Option.none(), revision: Option.none()}
 
-export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
-	sql: SqlClient.SqlClient,
-	directories: {images: string; pictures: string; root: string}
-) {
+export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (sql: SqlClient.SqlClient, directory: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const digest = yield* Digest.Digest
 
-	// One row that cannot be read must not stop the start, but which files are its own is then unknown.
-	const ownerRows = yield* sql`SELECT id, file FROM notes`
-	const Owner = Schema.Struct({file: Schema.OptionFromNullOr(Schema.String), id: NoteId})
-	const owners = Array.getSomes(Array.map(ownerRows, row => Schema.decodeUnknownOption(Owner)(row)))
-	const photos = HashSet.fromIterable<string>(
-		pipe(
-			owners,
-			Array.filter(owner => Option.isSome(owner.file)),
-			Array.map(Struct.get('id'))
-		)
-	)
 	// Every folder any picture names, not only the first's, so a damaged first one never costs the rest.
 	const folders = HashSet.fromIterable(
 		Array.map(yield* sql`SELECT DISTINCT coalesce(folder, noteId) AS folder FROM note_pictures`, row => row['folder'])
 	)
-	const sweep = Effect.fnUntraced(function* (folder: string, keep: (name: string) => boolean) {
-		yield* pipe(
-			yield* fs.readDirectory(folder),
-			Array.filter(name => !keep(name)),
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before reads resume against a partially swept store.
-			Effect.forEach(name => fs.remove(path.join(folder, name), {force: true, recursive: true}), {
-				concurrency: 4,
-				discard: true
-			})
-		)
-	})
 	// This runs before any note is read again.
-	if (owners.length === ownerRows.length) {
-		yield* sweep(directories.images, name => HashSet.has(photos, name))
-		yield* sweep(directories.pictures, name => HashSet.has(folders, name))
-	} else {
-		yield* Effect.logWarning('A saved note could not be read, so unused files stay until it can')
-	}
-	yield* sweep(directories.root, name => !String.startsWith(name, 'upload-') && name !== 'files')
+	yield* pipe(
+		yield* fs.readDirectory(directory),
+		Array.filter(name => !HashSet.has(folders, name)),
+		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before reads resume against a partially swept store.
+		Effect.forEach(name => fs.remove(path.join(directory, name), {force: true, recursive: true}), {
+			concurrency: 4,
+			discard: true
+		})
+	)
 
 	function discard(folder: string) {
-		return Effect.ignore(fs.remove(path.join(directories.pictures, folder), {force: true, recursive: true}), {
+		return Effect.ignore(fs.remove(path.join(directory, folder), {force: true, recursive: true}), {
 			log: 'Warn',
 			message: 'An unused picture folder stays until the next start'
 		})
@@ -166,7 +143,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 				Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
 				Effect.fromOption(() => NotesError.make({message: 'This note has no such picture.'}))
 			)
-			const file = path.join(directories.pictures, kept.folder, `${position}`)
+			const file = path.join(directory, kept.folder, `${position}`)
 			const whole = Effect.map(fs.readFile(file), bytes => Image.make({bytes, type: kept.type}))
 			const shown = Effect.map(whole, image => ({image, small: false}))
 			if (Option.isNone(asked.draw)) return yield* shown
@@ -181,7 +158,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
 			const folder = yield* Effect.acquireRelease(
-				Effect.map(fs.makeTempDirectory({directory: directories.pictures, prefix: '.read-'}), path.basename),
+				Effect.map(fs.makeTempDirectory({directory, prefix: '.read-'}), path.basename),
 				made =>
 					owner(made).pipe(
 						Effect.flatMap(Option.match({onNone: () => discard(made), onSome: () => Effect.void})),
@@ -191,8 +168,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The folder is committed as a unit, and goes with its scope on any failed write.
 			yield* Effect.forEach(
 				input,
-				(image, position) =>
-					fs.writeFile(path.join(directories.pictures, folder, `${position}`), image.bytes, {mode: 0o600}),
+				(image, position) => fs.writeFile(path.join(directory, folder, `${position}`), image.bytes, {mode: 0o600}),
 				{concurrency: 4, discard: true}
 			)
 			return Option.some<Staged>({

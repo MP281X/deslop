@@ -226,6 +226,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* Ref.set(shrinking, true)
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
+			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
 		})
 	)
 

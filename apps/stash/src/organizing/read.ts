@@ -7,13 +7,11 @@ import {
 	Duration,
 	Effect,
 	Exit,
-	FileSystem,
 	Function,
 	HashSet,
 	Layer,
 	Option,
 	Order,
-	Path,
 	Predicate,
 	Record,
 	Result,
@@ -85,8 +83,6 @@ function* makeReader() {
 		const encoded = yield* asNotesError(Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(parts))
 		return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(encoded))
 	})
-	const fs = yield* FileSystem.FileSystem
-	const path = yield* Path.Path
 	const sources = yield* Sources
 	const media = yield* Media
 	const transcripts = yield* Transcripts
@@ -259,9 +255,7 @@ function* makeReader() {
 	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
 		const comment = String.trim(note.text)
 		if (Option.isSome(note.file)) {
-			const photo = yield* Effect.mapError(fs.readFile(path.join(notes.directories.images, note.id)), cause =>
-				unreadablePhoto(Option.some(cause))
-			)
+			const photo = yield* Effect.mapError(notes.picture(note.id, 0), cause => unreadablePhoto(Option.some(cause)))
 			return {
 				author: Option.none<string>(),
 				draft: {
@@ -270,7 +264,7 @@ function* makeReader() {
 						Array.filter(String.isNonEmpty),
 						Array.join('\n\n')
 					),
-					sources: [PictureSource.cases.Made.make({bytes: photo, type: 'image/jpeg'})]
+					sources: [PictureSource.cases.Made.make({bytes: photo.image.bytes, type: 'image/jpeg'})]
 				}
 			}
 		}
@@ -383,7 +377,8 @@ function* makeReader() {
 				document: document.markdown,
 				offered: Array.map(tags, Struct.get('name')),
 				organization,
-				pictures: document.pictures,
+				// A shared photo is saved already.
+				pictures: Option.isSome(note.file) ? [] : document.pictures,
 				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})

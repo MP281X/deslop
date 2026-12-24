@@ -2,21 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Context,
-	Exit,
-	Fiber,
-	Effect,
-	FileSystem,
-	HashSet,
-	Layer,
-	Option,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Context, Effect, FileSystem, HashSet, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- only the database can refuse a picture's row after its files are written.
@@ -36,12 +22,21 @@ const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
 const SECOND = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c02')
 const THIRD = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c03')
 
+class Directory extends Context.Service<Directory, string>()('@deslop/stash/notes/server.test/Directory') {}
+
+// The folders pictures are kept in, one per note that has any.
+const folders = Effect.gen(function* () {
+	return yield* (yield* FileSystem.FileSystem).readDirectory(`${yield* Directory}/pictures`)
+})
+
 // The notes and their listing on a fresh database and folder; no worker reads them.
 const notesLayer = Layer.provideMerge(
 	Layer.unwrap(
 		Effect.gen(function* () {
+			const directory = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			return Listing.layer.pipe(
-				Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
+				Layer.provideMerge(Notes.layer(directory)),
+				Layer.provideMerge(Layer.succeed(Directory, directory)),
 				Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
 				Layer.provideMerge(Runs.layer)
 			)
@@ -233,66 +228,48 @@ it.layer(notesLayer)(test =>
 	)
 )
 
-// Files whose rename ends, once done, whoever asked for it.
-const layerStopping = Layer.effect(
-	FileSystem.FileSystem,
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem
-		const stop = Effect.withFiber(fiber => {
-			fiber.interruptUnsafe()
-			return Effect.void
-		})
-		return {
-			...fs,
-			rename: Effect.fnUntraced(function* (from: string, to: string) {
-				yield* fs.rename(from, to)
-				yield* stop
-			})
-		}
-	})
-)
-
 it.layer(notesLayer)(test =>
 	test.effect(
 		'leaves no picture on disk for an upload or a read that could not be saved',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			const fs = yield* FileSystem.FileSystem
 			const sql = yield* SqlClient.SqlClient
-			const kept = Effect.map(
-				Effect.all([fs.readDirectory(notes.directories.images), fs.readDirectory(notes.directories.pictures)], {
-					concurrency: 1
-				}),
-				Array.map(Array.length)
-			)
-			function upload(to: Notes['Service']) {
-				return to.captureFile({body: Stream.make(new Uint8Array([1])), id: FIRST, type: 'image/jpeg'})
-			}
+			const photo = notes.captureFile({body: Stream.make(new Uint8Array([1])), id: FIRST, type: 'image/jpeg'})
 			const refuse = sql`CREATE TRIGGER refuse BEFORE INSERT ON note_pictures BEGIN SELECT RAISE(ABORT, 'full'); END`
 			yield* refuse
-			yield* Effect.flip(upload(notes))
-			assert.deepStrictEqual(yield* kept, [0, 0])
+			yield* Effect.flip(photo)
+			assert.deepStrictEqual(yield* folders, [])
 			yield* sql`DROP TRIGGER refuse`
-			// Called off once its photo is in place, before its note is saved.
-			const stopped = yield* pipe(
-				Notes.layer(notes.directories.root),
-				Layer.fresh,
-				Layer.provide(layerStopping),
-				Layer.build,
-				Effect.flatMap(context => pipe(Context.get(context, Notes), upload, Effect.forkChild)),
-				Effect.flatMap(Fiber.await)
-			)
-			assert.isTrue(Exit.isFailure(stopped))
-			assert.deepStrictEqual(yield* kept, [0, 0])
-			assert.isTrue((yield* upload(notes)).inserted)
-			assert.deepStrictEqual(yield* kept, [1, 1])
+			assert.isTrue((yield* photo).inserted)
+			yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([2])], 'interface', SECOND)
+			const kept = yield* folders
+			assert.strictEqual(kept.length, 2)
 			yield* refuse
-			yield* Effect.flip(readWith(notes, [new Uint8Array([2])], 'interface'))
-			assert.deepStrictEqual(yield* kept, [1, 1])
-			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([1]))
+			yield* Effect.flip(readWith(notes, [new Uint8Array([3])], 'interface', SECOND))
+			assert.deepStrictEqual(yield* folders, kept)
+			assert.deepStrictEqual((yield* notes.picture(SECOND, 0)).image.bytes, new Uint8Array([2]))
 			yield* sql`DROP TRIGGER refuse`
-			yield* readWith(notes, [new Uint8Array([3])], 'interface')
-			assert.deepStrictEqual(yield* kept, [1, 1])
+			yield* readWith(notes, [new Uint8Array([3])], 'interface', SECOND)
+			assert.strictEqual((yield* folders).length, 2)
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'keeps the one copy of a shared photo untouched, however often it is read',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
+			yield* notes.captureFile({body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
+			const kept = yield* folders
+			for (const other of [1, 2]) {
+				yield* readWith(notes, [new Uint8Array([other])], 'interface')
+				assert.deepStrictEqual(yield* folders, kept)
+				assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, jpeg)
+			}
+			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')
 		})
 	)
 )
@@ -472,25 +449,19 @@ it.layer(notesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const sql = yield* SqliteClient.SqliteClient
-			const fs = yield* FileSystem.FileSystem
-			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
-			yield* notes.captureFile({body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
-			yield* readWith(notes, [jpeg, jpeg], 'interface')
-			const kept = [
-				yield* fs.readDirectory(notes.directories.images),
-				yield* fs.readDirectory(notes.directories.pictures)
-			]
+			const bytes = new Uint8Array([9])
+			yield* notes.captureFile({body: Stream.make(bytes), id: SECOND, type: 'image/jpeg'})
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [bytes, bytes], 'interface')
+			const kept = yield* folders
 			// One picture that lost its folder, then a note whose id cannot be read.
 			for (const damage of [
-				sql`UPDATE note_pictures SET folder = NULL WHERE position = 0`,
+				sql`UPDATE note_pictures SET folder = NULL WHERE position = 0 AND noteId = ${FIRST}`,
 				sql`INSERT INTO notes (id, createdAt, source, status, title, summary, text) VALUES ('damaged', 0, 'Note', 'ready', '', '', '')`
 			]) {
 				yield* damage
-				yield* pipe(Notes.layer(notes.directories.root), Layer.fresh, Layer.build)
-				assert.deepStrictEqual(
-					[yield* fs.readDirectory(notes.directories.images), yield* fs.readDirectory(notes.directories.pictures)],
-					kept
-				)
+				yield* pipe(Notes.layer(yield* Directory), Layer.fresh, Layer.build)
+				assert.deepStrictEqual(yield* folders, kept)
 			}
 		})
 	)
@@ -526,20 +497,13 @@ it.layer(notesLayer)(test =>
 		'deletes the files of a deleted note',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			const fs = yield* FileSystem.FileSystem
-			const files = Effect.fnUntraced(function* () {
-				return [
-					(yield* fs.readDirectory(notes.directories.images)).length,
-					(yield* fs.readDirectory(notes.directories.pictures)).length
-				]
-			})
 			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
 			yield* notes.captureFile({body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
 			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, jpeg)
 			yield* readWith(notes, [jpeg], 'interface')
-			assert.deepStrictEqual(yield* files(), [1, 1])
+			assert.strictEqual((yield* folders).length, 1)
 			yield* notes.remove(FIRST)
-			assert.deepStrictEqual(yield* files(), [0, 0])
+			assert.deepStrictEqual(yield* folders, [])
 		})
 	)
 )

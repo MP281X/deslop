@@ -1,5 +1,18 @@
-import type {Stream} from 'effect'
-import {Context, Effect, Fiber, FileSystem, Layer, Option, Path, Predicate, String, Struct, pipe} from 'effect'
+import {
+	ByteSize,
+	Context,
+	Effect,
+	Fiber,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Predicate,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -16,7 +29,6 @@ import {WHOLE, pictureFiles} from './pictures.ts'
 import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {captureKey, captureUrl, imageKey} from './shared.ts'
-import {stageUpload} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -27,31 +39,18 @@ declare module 'effect/reactivity/Reactivity' {
 
 export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
 
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- a sentence the server answers, not a figure a page draws
+const tooLarge = NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('Invalid')})
+
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
 		const sql = yield* SqlClient.SqlClient
 		const fs = yield* FileSystem.FileSystem
-		const path = yield* Path.Path
-		const images = path.join(directory, 'images')
-		const pictures = path.join(directory, 'pictures')
-		yield* asNotesError(fs.makeDirectory(images, {mode: 0o700, recursive: true}))
+		const pictures = (yield* Path.Path).join(directory, 'pictures')
 		yield* asNotesError(fs.makeDirectory(pictures, {mode: 0o700, recursive: true}))
-		const directories = {images, pictures, root: directory}
-		const files = yield* asNotesError(pictureFiles(sql, directories))
-		const forgetFiles = Effect.fnUntraced(
-			function* (note: Note, folder: Option.Option<string>) {
-				yield* fs.remove(path.join(images, note.id), {force: true})
-				yield* Effect.forEach(Option.toArray(folder), files.discard, {concurrency: 1, discard: true})
-			},
-			Effect.mapError(cause =>
-				NotesError.make({
-					cause: Option.some(cause),
-					message: 'The note was deleted, but its saved files could not be removed.'
-				})
-			)
-		)
+		const files = yield* asNotesError(pictureFiles(sql, pictures))
 		const publication = yield* keyedLock<NoteId>()
 		const runs = yield* Runs
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
@@ -77,27 +76,16 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			id: NoteId
 			type: FileType
 		}) {
-			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
-			yield* asNotesError(stageUpload(fs, partial, input.body))
+			const bytes = yield* input.body.pipe(
+				Stream.mapError(cause => NotesError.make({cause: Option.some(cause), message: 'The upload broke off.'})),
+				Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
+				Stream.mkUint8Array,
+				Effect.withSpan('Notes.receiveUpload')
+			)
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
-			const bytes = yield* asNotesError(fs.readFile(partial))
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
 			// Shown from the start, also while the read waits or fails.
 			const shown = yield* asNotesError(files.stage([Image.make({bytes, type: input.type})]))
-			const photo = path.join(images, input.id)
-			// An upload that ends without its note leaves no photo; a resend of it that got through keeps its own.
-			yield* Effect.addFinalizer(() =>
-				Effect.ignore(
-					publication(
-						input.id,
-						Effect.flatMap(
-							writes.findNote(input.id),
-							Option.match({onNone: () => fs.remove(photo, {force: true}), onSome: () => Effect.void})
-						)
-					),
-					{log: 'Warn', message: 'A photo that may be unused stays until the next start'}
-				)
-			)
 			return yield* pipe(
 				Effect.gen(function* () {
 					// Removal holds the same permit, so an upload either lands before it or finds its id retired.
@@ -113,8 +101,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type), identity)
 					yield* writes.insertNote(note)
 					yield* writes.pictures.replace(note, shown)
-					// Seen through once begun, so it never lands after its upload was called off.
-					yield* Effect.uninterruptible(fs.rename(partial, photo))
 					return {id: input.id, inserted: true}
 				}),
 				sql.withTransaction,
@@ -168,7 +154,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
 				return yield* Effect.scoped(receive(input))
 			}, withReactivity),
-			directories,
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
@@ -202,21 +187,21 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				function* (id: NoteId) {
 					const gone = yield* pipe(
 						Effect.gen(function* () {
-							const current = yield* writes.findNote(id)
-							if (Option.isNone(current)) {
+							if (Option.isNone(yield* writes.findNote(id))) {
 								return yield* NotesError.make({message: 'It was already gone.'})
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.remove(id)
-							return {folder: Option.map(first, Struct.get('folder')), note: current.value, run: yield* runs.cancel(id)}
+							return {folder: Option.map(first, Struct.get('folder')), run: yield* runs.cancel(id)}
 						}),
 						sql.withTransaction,
 						asNotesError
 					)
 					// The run writes the note's files, so they go once it ended; the note is gone by then, and a file left behind goes at the next start.
-					yield* Effect.forEach(Option.toArray(gone.run), Fiber.await, {concurrency: 1, discard: true}).pipe(
-						Effect.andThen(publication(id, forgetFiles(gone.note, gone.folder))),
-						Effect.catch(error => Effect.logWarning('A deleted note left files behind', error))
+					yield* Effect.forEach(Option.toArray(gone.run), Fiber.await, {concurrency: 1, discard: true})
+					yield* publication(
+						id,
+						Effect.forEach(Option.toArray(gone.folder), files.discard, {concurrency: 1, discard: true})
 					)
 				},
 				withReactivity,

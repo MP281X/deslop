@@ -190,7 +190,8 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 					)
 			})
 		}
-		const previous = yield* pictures.replace(note, input.pictures)
+		// A shared photo is kept only once, so a read never replaces it.
+		const previous = yield* Option.isSome(note.file) ? Effect.succeedNone : pictures.replace(note, input.pictures)
 		yield* updateRead({
 			author: Option.orElse(input.author, () => note.author),
 			document: Option.some(input.document),
