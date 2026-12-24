@@ -434,7 +434,7 @@
 		flip-block flip-inline;
 }
 
-/* The command bar's No matches. */
+/* The command bar's No matches, and what a menu says over its items. */
 .ui-menu-note {
 	margin: 0;
 	padding: 8px;

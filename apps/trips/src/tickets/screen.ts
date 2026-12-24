@@ -3,7 +3,6 @@ import {
 	Effect,
 	Function,
 	HashMap,
-	HashSet,
 	MutableRef,
 	Option,
 	Record,
@@ -72,6 +71,16 @@ export function makeTickets(disk: TicketDisk) {
 	// A sign-out moves to the next epoch; a ticket read under an earlier one is never written.
 	const epoch = MutableRef.make(0)
 	const lock = Semaphore.makeUnsafe(1)
+	// Whether a sign-out could not empty the folder: what it left is nobody's, so it goes before the folder is looked at again.
+	const leftover = MutableRef.make(false)
+	const empty = Effect.try({
+		catch: failed,
+		try: () => {
+			MutableRef.set(leftover, true)
+			disk.clear()
+			MutableRef.set(leftover, false)
+		}
+	})
 	function change(next: (entries: HashMap.HashMap<DocumentId, string>) => HashMap.HashMap<DocumentId, string>) {
 		return Effect.sync(() => registry.update(keptAtom, next))
 	}
@@ -81,25 +90,28 @@ export function makeTickets(disk: TicketDisk) {
 	}
 
 	// One look at the folder by name and size alone, never a ticket's bytes. It changes nothing, and one that throws says nothing about what is there.
-	const look = Effect.try({
-		catch: failed,
-		try: () => {
-			const names = disk.list()
-			return {
-				found: HashMap.fromIterable(
-					Array.flatMap(names, name =>
-						pipe(
-							idOf(name),
-							Option.filter(() => isWhole(name)),
-							Option.map(id => Tuple.make(id, name)),
-							Option.toArray
+	const look = Effect.andThen(
+		Effect.suspend(() => (MutableRef.get(leftover) ? empty : Effect.void)),
+		Effect.try({
+			catch: failed,
+			try: () => {
+				const names = disk.list()
+				return {
+					found: HashMap.fromIterable(
+						Array.flatMap(names, name =>
+							pipe(
+								idOf(name),
+								Option.filter(() => isWhole(name)),
+								Option.map(id => Tuple.make(id, name)),
+								Option.toArray
+							)
 						)
-					)
-				),
-				names
+					),
+					names
+				}
 			}
-		}
-	})
+		})
+	)
 
 	// Written under a temporary name and named only once its size is checked, so a cut-off ticket is never opened.
 	const store = Effect.fnUntraced(function* (at: number, id: DocumentId, document: BookingDocument) {
@@ -146,16 +158,19 @@ export function makeTickets(disk: TicketDisk) {
 		return yield* lock.withPermit(store(at, id, document))
 	})
 
-	// Drops every file but the tickets asked for, unless a sign-out came first. A file that cannot be removed stays for the next time.
+	// Drops every file but the tickets asked for, unless a sign-out came first. A wanted one stays even when its size reads as nothing, which is also how iOS answers when it cannot tell; a file that cannot be removed stays for the next time.
 	const prune = Effect.fnUntraced(function* (at: number, ids: readonly DocumentId[]) {
 		if (at !== MutableRef.get(epoch)) return
 		const seen = yield* look
-		const wanted = HashMap.filter(seen.found, (_, id) => Array.contains(ids, id))
-		yield* change(Function.constant(wanted))
-		const kept = HashSet.fromIterable(HashMap.values(wanted))
+		yield* pipe(
+			seen.found,
+			HashMap.filter((_, id) => Array.contains(ids, id)),
+			Function.constant,
+			change
+		)
 		yield* pipe(
 			seen.names,
-			Array.filter(name => !HashSet.has(kept, name)),
+			Array.filter(name => !Option.exists(idOf(name), id => Array.contains(ids, id))),
 			Effect.forEach(
 				name =>
 					Effect.ignore(Effect.try({catch: failed, try: () => disk.remove(name)}), {
@@ -172,7 +187,7 @@ export function makeTickets(disk: TicketDisk) {
 			Effect.gen(function* () {
 				MutableRef.increment(epoch)
 				yield* change(HashMap.empty)
-				yield* Effect.try({catch: cause => SnapshotError.make({cause}), try: disk.clear})
+				yield* Effect.mapError(empty, cause => SnapshotError.make({cause}))
 			})
 		),
 		// Downloads and keeps one ticket on this iPhone without opening it.

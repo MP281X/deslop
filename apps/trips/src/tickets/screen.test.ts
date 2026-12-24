@@ -90,7 +90,7 @@ it.effect(
 it.effect(
 	'a folder that cannot be read or cleaned for a moment never costs a saved ticket',
 	Effect.fnUntraced(function* () {
-		for (const broken of ['list', 'remove', 'size'] as const) {
+		for (const broken of ['list', 'remove', 'size', 'unknown size'] as const) {
 			const memory = memoryDisk()
 			MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
 			MutableHashMap.set(memory.files, `${PASS}.pkpass.partial`, new Uint8Array([1]))
@@ -110,7 +110,8 @@ it.effect(
 				},
 				size: name => {
 					check('size')
-					return memory.disk.size(name)
+					// iOS answers zero when it cannot tell a size.
+					return broken === 'unknown size' && MutableRef.get(locked) ? Option.some(0) : memory.disk.size(name)
 				}
 			})
 			// The traveller has no network: nothing can be downloaded again.
@@ -121,6 +122,28 @@ it.effect(
 			assert.strictEqual(yield* tickets.open(PDF, Effect.die('offline')), `file:///tickets/${PDF}.pdf`, broken)
 			assert.deepStrictEqual(yield* saved(tickets), [PDF], broken)
 		}
+	})
+)
+
+it.effect(
+	'never shows again what a sign-out could not remove, and removes it on the next look',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const stuck = MutableRef.make(true)
+		const tickets = makeTickets({
+			...memory.disk,
+			clear: () => {
+				assert.ok(!MutableRef.get(stuck), 'locked')
+				memory.disk.clear()
+			}
+		})
+		yield* tickets.download(PDF, Effect.succeed(document(PDF, 'application/pdf')))
+		yield* Effect.flip(tickets.clear)
+		yield* tickets.scan
+		assert.deepStrictEqual(yield* saved(tickets), [])
+		MutableRef.set(stuck, false)
+		yield* tickets.scan
+		assert.deepStrictEqual([yield* saved(tickets), MutableHashMap.size(memory.files)], [[], 0])
 	})
 )
 

@@ -97,6 +97,9 @@ function takeoffOf(flight: Flight) {
 	)
 }
 
+// What every surface says of a ride still waiting after its departure time.
+export const CHECK_DEPARTURE = 'Check departure'
+
 // A report made since the departure still has it where it boards, so its platform stays and no clock may say it left.
 export function stillBoarding(at: Step) {
 	return (

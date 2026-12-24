@@ -40,6 +40,11 @@ import type {TicketCode} from '#tickets/shared.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
+const SAME_TICKETS = Equivalence.Struct({
+	ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
+	retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
+})
+
 // The same board again: the same object, or the same revision the server cut.
 function sameRevision(before: ReadBoard, after: ReadBoard) {
 	return (
@@ -298,14 +303,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					Option.match({
 						onNone: () => Stream.empty,
 						onSome: session => {
-							const live = Atom.toStream(boardAtoms(session.account.id)).pipe(
-								Stream.filter(AsyncResult.isSuccess),
+							// An outage keeps the last board; a refusal leaves none.
+							const boards = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
+							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
+							return boards.pipe(
+								Stream.filter(Option.isSome),
 								Stream.map(Struct.get('value')),
-								Stream.changesWith(sameRevision)
-							)
-							// Retry interrupted ticket downloads when the app returns or reconnects.
-							return pipe(
-								live,
+								Stream.changesWith(sameRevision),
 								Stream.mapEffect(
 									Effect.fnUntraced(
 										function* (board) {
@@ -327,27 +331,29 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 									)
 								),
 								Stream.merge(
-									live.pipe(
-										Stream.mapEffect(board =>
-											Effect.map(keptTickets(board), ids => ({
-												ids,
-												retained: Array.map(board.documents, Struct.get('id'))
-											}))
-										),
-										Stream.changesWith(
-											Equivalence.Struct({
-												ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
-												retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
+									boards.pipe(
+										Stream.mapEffect(
+											Option.match({
+												onNone: () => Effect.succeedNone,
+												onSome: board =>
+													Effect.map(keptTickets(board), ids =>
+														Option.some({ids, retained: Array.map(board.documents, Struct.get('id'))})
+													)
 											})
 										),
-										Stream.switchMap(tickets =>
-											pipe(
-												Stream.merge(device.activation, recovered),
-												Stream.prepend([undefined]),
-												Stream.mapEffect(
-													Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
-												)
-											)
+										Stream.changesWith(Option.makeEquivalence(SAME_TICKETS)),
+										Stream.switchMap(
+											Option.match({
+												onNone: () => Stream.empty,
+												onSome: tickets =>
+													pipe(
+														Stream.merge(device.activation, recovered),
+														Stream.prepend([undefined]),
+														Stream.mapEffect(
+															Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
+														)
+													)
+											})
 										)
 									)
 								),

@@ -166,10 +166,10 @@ function atMinute(found: Option.Option<DateTime.Utc>, booked: DateTime.Utc) {
 	return Option.exists(found, time => Math.abs(DateTime.toEpochMillis(time) - DateTime.toEpochMillis(booked)) < 60_000)
 }
 
-// Where a train stands from what it did: it left once it departed and arrived once it got in.
-function stateOf(departed: Option.Option<DateTime.Utc>, arrived: Option.Option<DateTime.Utc>) {
+// Where a train stands from what it did: it arrived once it got in, and left once it departed or was seen at a later stop, since an operator can miss a departure.
+function stateOf(arrived: Option.Option<DateTime.Utc>, options: {readonly left: boolean}) {
 	if (Option.isSome(arrived)) return 'arrived'
-	if (Option.isSome(departed)) return 'airborne'
+	if (options.left) return 'airborne'
 	return 'scheduled'
 }
 
@@ -209,7 +209,13 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 				Option.map(to => ({from, to}))
 			)
 		),
-		Option.flatMap(ends => Option.all({board: Array.get(run.calls, ends.from), off: Array.get(run.calls, ends.to)})),
+		Option.flatMap(ends =>
+			Option.all({
+				after: Option.some(Array.drop(run.calls, Number.increment(ends.from))),
+				board: Array.get(run.calls, ends.from),
+				off: Array.get(run.calls, ends.to)
+			})
+		),
 		Option.map(leg => {
 			const departed = leg.board.departed
 			const departureGate = platform(leg.board.platform)
@@ -230,7 +236,11 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 				state:
 					TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)
 						? 'cancelled'
-						: stateOf(departed, leg.off.arrived),
+						: stateOf(leg.off.arrived, {
+								left:
+									Option.isSome(departed) ||
+									Array.some(leg.after, call => Option.isSome(call.arrived) || Option.isSome(call.departed))
+							}),
 				takeoffActual: departed
 			})
 		})
@@ -274,17 +284,18 @@ export const lookupTrenitalia = Effect.fn('Trains.lookupTrenitalia')(function* <
 	return Option.filter(Array.head(found), () => found.length === 1)
 })
 
-// An Italo clock on the booked day, the next day when it reads more than twelve hours before the departure; a clock Rome skips or shows twice on that day says nothing.
+// An Italo clock on the day that brings it within twelve hours of the departure, so a train leaving around midnight keeps its night; a clock Rome skips or shows twice on that day says nothing.
 function italoAt(clock: Option.Option<string>, train: Flight) {
 	const booked = localDate(train.departs, ROME)
 	return Option.flatMap(clock, found => {
-		const day = Option.exists(
+		const days = Option.match(
 			DateTime.makeZoned(`${DateTime.formatIsoDateUtc(booked)}T${found}`, {adjustForTimeZone: true, timeZone: ROME}),
-			at => DateTime.isLessThan(at, DateTime.subtractDuration(train.departs, Duration.hours(12)))
+			{
+				onNone: Function.constant(0),
+				onSome: at => pipe(at, DateTime.distance(train.departs), Duration.toDays, Number.round(0))
+			}
 		)
-			? DateTime.addDuration(booked, Duration.days(1))
-			: booked
-		return wallTime(`${DateTime.formatIsoDateUtc(day)}T${found}`, ROME)
+		return wallTime(`${DateTime.formatIsoDateUtc(DateTime.add(booked, {days}))}T${found}`, ROME)
 	})
 }
 
@@ -329,7 +340,11 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 					),
 					departureGate,
 					previousGate: previousPlatform(train, departureGate, Option.none()),
-					state: stateOf(departed, arrived),
+					state: stateOf(arrived, {
+						left:
+							Option.isSome(departed) ||
+							Option.exists(board, call => pipe(passed, Array.dropRight(1), Array.contains(call)))
+					}),
 					takeoffActual: departed
 				})
 			)

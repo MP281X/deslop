@@ -10,7 +10,7 @@ import type {Flight} from '#flights/contract.ts'
 import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#flights/shared.ts'
 import {lateWords, legOf} from '#itinerary/shared.ts'
 import type {Leg} from '#itinerary/shared.ts'
-import {boardsAt, delayOf, divertedOf, landingDelayOf, stillBoarding} from '#journey/shared.ts'
+import {CHECK_DEPARTURE, boardsAt, delayOf, divertedOf, landingDelayOf, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 
 const encoder = new TextEncoder()
@@ -48,7 +48,7 @@ function ending(journey: Journey, last: Flight, current: Step, options: {held: b
 	if (options.held) {
 		return {
 			glyph: 'exclamationmark.triangle.fill' as const,
-			verb: current.phase === 'boarding' ? 'Check departure' : 'Check arrival'
+			verb: current.phase === 'boarding' ? CHECK_DEPARTURE : 'Check arrival'
 		}
 	}
 	if (last.id === Array.lastNonEmpty(journey).id || cancelledOf(last) || divertedOf(last)) return dayDoneOf([last])

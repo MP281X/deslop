@@ -93,6 +93,42 @@ it('takes nothing from an Italo run that did something later than now', () => {
 	)
 })
 
+it('counts a train as left once a later stop saw it, though its own departure was never recorded', () => {
+	const run = TrenitaliaRun.make(
+		Struct.assign(RUN, {
+			calls: Array.map(RUN.calls, (stop, index) =>
+				index === 2
+					? TrenitaliaCall.make(Struct.assign(stop, {arrived: Option.some(DateTime.makeUnsafe(rome(5, 54)))}))
+					: stop
+			)
+		})
+	)
+	function stateFrom(station: string, departs: number) {
+		return Option.map(
+			trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), 'key', NOW),
+			Struct.get('state')
+		)
+	}
+	assert.deepStrictEqual(stateFrom('Rogoredo', rome(5, 20)), Option.some('airborne'))
+	// Seen reaching the traveller's own station, it has not left it.
+	assert.deepStrictEqual(stateFrom('Reggio Emilia', rome(5, 56)), Option.some('scheduled'))
+})
+
+it('reads an Italo train that left just before midnight for a booking just after it', () => {
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":"23:59","EstimatedArrivalTime":null,"EstimatedDepartureTime":"00:02","LocationDescription":"Milano Centrale"},"StazioniFerme":[],"StazioniNonFerme":[]}}'
+	)
+	const live = italoTracking(
+		answer,
+		train('Italo', 'Milano Centrale', rome(0, 2), rome(1, 30)),
+		DateTime.makeUnsafe(rome(0, 5))
+	)
+	assert.deepStrictEqual(
+		Option.flatMap(live, Struct.get('departureActual')),
+		Option.some(DateTime.makeUnsafe(rome(-1, 59)))
+	)
+})
+
 function previous(before: string, after: string) {
 	const run = TrenitaliaRun.make(
 		Struct.assign(RUN, {

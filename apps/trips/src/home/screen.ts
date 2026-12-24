@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app'
 import {PLACE_WORDS, cityOf, daysBetween, labelled} from '#flights/shared.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Change, Leg} from '#itinerary/shared.ts'
-import {legIndexOf} from '#journey/shared.ts'
+import {CHECK_DEPARTURE, legIndexOf} from '#journey/shared.ts'
 
 const ERROR: State = 'error'
 const WARNING: State = 'warning'
@@ -175,6 +175,7 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 	// A departure past midnight tonight is still tonight's, so it is told by when it arrives, not by its day.
 	const later = days >= 1 && DateTime.isGreaterThan(leg.departsAt, DateTime.add(now, {hours: 12}))
 	const until = days >= 2 ? countOf(days, 'day', 'days') : spanOf(DateTime.distance(now, leg.departsAt))
+	const left = aboard ? spanOf(DateTime.distance(now, leg.arrivesAt)) : until
 	const broken = brokenOf(day)
 	// On board, the time left is to where this leg ends.
 	const end = aboard ? leg : last
@@ -188,7 +189,7 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 		),
 		noteTone: Option.map(broken, Function.constant(ERROR)),
 		tone: none,
-		value: aboard ? spanOf(DateTime.distance(now, leg.arrivesAt)) : until
+		value: leg.still ? CHECK_DEPARTURE : left
 	}
 }
 
@@ -240,7 +241,8 @@ function leading(
 	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly weekday: string}
 ) {
 	if (options.past) return {figure: leg.departs, tone: Option.none<State>(), words: options.weekday}
-	if (!leg.still && DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
+	if (leg.still) return {figure: leg.departs, tone: Option.some(WARNING), words: String.toLowerCase(CHECK_DEPARTURE)}
+	if (DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
 		return {...counted(spanOf(DateTime.distance(options.now, leg.arrivesAt)), 'to arrive'), tone: card.arrives.tone}
 	}
 	const left = DateTime.distance(options.now, leg.departsAt)

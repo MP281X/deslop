@@ -128,12 +128,12 @@ it('counts nobody on board while a report made since the departure has the train
 	assert.deepStrictEqual(
 		[ride?.open.figure, ride?.open.words, ride?.post],
 		[
-			'0',
-			'min to leave',
+			'22:22',
+			'check departure',
 			Option.some({label: 'platform', seen: false, tone: Option.some('warning' as const), value: '9'})
 		]
 	)
-	assert.strictEqual(shown([waiting], now).lead.value, '0\u00a0min')
+	assert.strictEqual(shown([waiting], now).lead.value, 'Check departure')
 })
 
 it('leads with the time left, then the late departure, the platform it moved to and the seat', () => {
