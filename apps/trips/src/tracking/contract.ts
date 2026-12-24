@@ -22,7 +22,6 @@ export class FaFlight extends Schema.Class<FaFlight, {readonly brand: unique sym
 	actualOff: Instant,
 	actualOn: Instant,
 	actualOut: Instant,
-	aircraft: FlightAwareText,
 	cancelled: Schema.Boolean,
 	destination: Schema.OptionFromOptionalNullOr(FaAirport.fromFlightAware),
 	diverted: Schema.Boolean,
@@ -41,7 +40,6 @@ export class FaFlight extends Schema.Class<FaFlight, {readonly brand: unique sym
 			actualOff: 'actual_off',
 			actualOn: 'actual_on',
 			actualOut: 'actual_out',
-			aircraft: 'aircraft_type',
 			estimatedIn: 'estimated_in',
 			estimatedOut: 'estimated_out',
 			gate: 'gate_origin',
@@ -57,7 +55,7 @@ export class FaFlights extends Schema.Class<FaFlights, {readonly brand: unique s
 	flights: Schema.Array(FaFlight.fromFlightAware)
 }) {}
 
-// FlightAware lookups made in a month, so the monthly allowance holds across restarts; only the current month is kept.
+// FlightAware lookups made in a month, so the monthly allowance holds across restarts.
 export class Lookups extends Model.Class<Lookups>('Lookups')({calls: Schema.Int, month: Schema.String}) {
 	static readonly table = 'lookups'
 }

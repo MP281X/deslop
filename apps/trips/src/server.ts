@@ -24,7 +24,7 @@ import {itineraryToolHandlers, itineraryTools} from '#flights/mcp.ts'
 import {Flights, Places} from '#flights/server.ts'
 import {Rounds} from '#rounds/server.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
-import {Tracking, Trains} from '#tracking/server.ts'
+import {Tracking} from '#tracking/server.ts'
 
 // A round follows each registration, so a phone that registers inside a flight's window gets its Live Activity and the alerts it is owed at once; activities start only this way.
 const layerRegistration = Layer.provide(
@@ -72,8 +72,7 @@ runApp({
 		Layer.provide(
 			Layer.mergeAll(
 				Layer.provideMerge(Rounds.layer, Layer.provideMerge(Activities.layer, NotificationDevices.layer)),
-				Layer.provide(Tracking.layer, FlightAware.layer),
-				Trains.layer
+				Layer.provide(Tracking.layer, FlightAware.layer)
 			)
 		),
 		Layer.provide(Layer.provide(Flights.layer, Layer.mergeAll(Places.layer, Extractor.layer))),

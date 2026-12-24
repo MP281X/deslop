@@ -240,8 +240,7 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 								left:
 									Option.isSome(departed) ||
 									Array.some(leg.after, call => Option.isSome(call.arrived) || Option.isSome(call.departed))
-							}),
-				takeoffActual: departed
+							})
 			})
 		})
 	)
@@ -352,8 +351,7 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 					),
 					departureGate,
 					previousGate: previousPlatform(train, departureGate, Option.none()),
-					state: stateOf(arrived, {left: Array.some([departed, ...reached], Option.isSome)}),
-					takeoffActual: departed
+					state: stateOf(arrived, {left: Array.some([departed, ...reached], Option.isSome)})
 				})
 			)
 		})

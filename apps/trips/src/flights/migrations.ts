@@ -80,5 +80,11 @@ export const migrations = {
 			WHERE mode = 'train' AND reservation ->> '$.coach' IS NULL AND instr(reservation ->> '$.seat', ' ') > 0
 		`
 		yield* sql`ALTER TABLE flights DROP COLUMN travellers`
+	}),
+	// A report keeps only what a screen or an alert reads, and a share's answer no revision of the board.
+	'0020_plain_reports': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`UPDATE flights SET live = json_remove(live, '$.aircraft', '$.takeoffActual') WHERE live IS NOT NULL`
+		yield* sql`UPDATE import_receipts SET result = json_remove(result, '$.cut')`
 	})
 }

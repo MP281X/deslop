@@ -6,7 +6,6 @@ import {
 	Equal,
 	Exit,
 	Layer,
-	MutableRef,
 	Option,
 	Predicate,
 	Record,
@@ -29,13 +28,11 @@ import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {CutBoard, boardEvents} from './board.ts'
 import {mergeBooking} from './bookings.ts'
 import {
-	type Flight,
+	Flight,
 	type DocumentId,
 	Board,
-	BoardCut,
 	BookingImport,
 	FlightChanges,
 	FlightId,
@@ -51,7 +48,6 @@ import {importOutage, prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
 import {importReceipts, type ImportIdentity} from './receipts.ts'
-import {SavedFlight, publicFlight} from './saved.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
@@ -147,45 +143,29 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const receipts = yield* importReceipts
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
-		const epoch = yield* random.uuidV4()
-		const revision = MutableRef.make(0)
-		function cut() {
-			return BoardCut.make({epoch, revision: MutableRef.get(revision)})
-		}
-		// Stamp writes while SQL serializes them. Rollbacks can leave gaps, but only committed writes publish.
-		const publish = Effect.andThen(
-			Effect.sync(() => MutableRef.increment(revision)),
-			sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['flights'])))
-		)
+		// Only committed writes tell the readers.
+		const publish = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['flights'])))
 
-		const flights = yield* SqlModel.makeRepository(SavedFlight, {
+		const flights = yield* SqlModel.makeRepository(Flight, {
 			idColumn: 'id',
 			spanPrefix: 'Flights',
-			tableName: SavedFlight.table
+			tableName: Flight.table
 		})
 
 		// Soonest first, live delays included, as the phone lists them.
 		const listAll = Effect.map(
 			SqlSchema.findAll({
 				Request: Schema.Void,
-				Result: SavedFlight,
-				execute: () => sql`SELECT * FROM ${sql(SavedFlight.table)}`
+				Result: Flight,
+				execute: () => sql`SELECT * FROM ${sql(Flight.table)}`
 			})(),
 			Array.sort(byDeparture)
 		)
 
 		const find = SqlSchema.findOneOption({
 			Request: FlightId,
-			Result: SavedFlight,
-			execute: id => sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE id = ${id}`
-		})
-		const findMany = SqlSchema.findAll({
-			Request: Schema.Array(FlightId),
-			Result: SavedFlight,
-			execute: ids =>
-				Array.isReadonlyArrayEmpty(ids)
-					? sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE 0`
-					: sql`SELECT * FROM ${sql(SavedFlight.table)} WHERE id IN ${sql.in(ids)}`
+			Result: Flight,
+			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
 		})
 		const documents = yield* makeDocuments
 		// A flight goes with its links to booking files; the caller prunes files nothing links any more.
@@ -193,10 +173,9 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			return Effect.andThen(documents.forget(id), flights.delete(id))
 		}
 		const board = sql.withTransaction(
-			Effect.gen(function* () {
-				const rows = yield* listAll
-				return CutBoard.make({cut: cut(), documents: yield* documents.list(), flights: Array.map(rows, publicFlight)})
-			})
+			Effect.map(Effect.all({documents: documents.list(), flights: listAll}, {concurrency: 1}), rows =>
+				Board.make(rows)
+			)
 		)
 		const watch = yield* sql
 			.reactive(['flights'], board)
@@ -208,7 +187,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 
 		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight rebooked onto another goes.
 		const merge = Effect.fnUntraced(function* (
-			incoming: readonly SavedFlight[],
+			incoming: readonly Flight[],
 			attachment: Option.Option<TicketAttachment>
 		) {
 			const current = yield* listAll
@@ -229,28 +208,19 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				attachment,
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
-			const changed = pipe(
-				writes,
-				Array.map(publicFlight),
-				Array.filter(flight => {
-					const before = stored[flight.id]
-					return Predicate.isUndefined(before) || !Equal.equals(publicFlight(before), flight)
-				})
-			)
-			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(changed) || Array.isReadonlyArrayNonEmpty(files)) {
+			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(writes) || Array.isReadonlyArrayNonEmpty(files)) {
 				yield* publish
 			}
-			const [inserted, updated] = Array.partition(changed, flight =>
+			const [inserted, updated] = Array.partition(writes, flight =>
 				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
 			)
-			const changedById = Record.fromIterableBy(changed, Struct.get('id'))
+			const changedById = Record.fromIterableBy(writes, Struct.get('id'))
 			const removedIds = Array.map(removed, Struct.get('id'))
 			const unchanged = Array.filter(
 				Array.dedupe(merged.touched),
 				id => Record.has(kept, id) && !Record.has(changedById, id)
 			)
 			return BookingImport.make({
-				cut: cut(),
 				documents: files,
 				receipt: ImportReceipt.make({
 					cancelled: Array.dedupe(merged.cancelled),
@@ -261,7 +231,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					updated: FlightChanges.of(Array.map(updated, Struct.get('id')))
 				}),
 				replayed: false,
-				upserted: changed
+				upserted: writes
 			})
 		})
 
@@ -293,11 +263,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				}
 				return found.value
 			}),
-			events: Stream.withSpan(boardEvents(watch), 'Flights.events', {attributes: {'rpc.stream': true}}),
-			findMany: Effect.fn('Flights.findMany')((ids: readonly FlightId[]) =>
-				findMany(ids).pipe(Effect.map(Array.map(publicFlight)), asFlightsError)
-			),
-			list: listAll.pipe(Effect.map(Array.map(publicFlight)), asFlightsError, Effect.withSpan('Flights.list')),
+			list: listAll.pipe(asFlightsError, Effect.withSpan('Flights.list')),
 			// Deletes the flight and the files only it had; one already gone, such as rebooked meanwhile, fails.
 			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
 				yield* Effect.annotateCurrentSpan('flightId', id)
@@ -325,15 +291,13 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
 						if (
 							Predicate.isUndefined(current) ||
-							!Equal.equals(trackingIdentity(publicFlight(current)), trackingIdentity(before)) ||
+							!Equal.equals(trackingIdentity(current), trackingIdentity(before)) ||
 							!Equal.equals(current.live, before.live) ||
 							Equal.equals(current.live, after.live)
 						) {
 							return
 						}
-						yield* flights.updateVoid(
-							SavedFlight.make({...Struct.pick(current, Struct.keys(SavedFlight.fields)), live: after.live})
-						)
+						yield* flights.updateVoid(Flight.make(Struct.assign(current, {live: after.live})))
 						yield* publish
 					}),
 					sql.withTransaction,
@@ -352,7 +316,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					receipts.once(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
 				)
 			}),
-			watch: Stream.map(watch, snapshot => Board.make(snapshot))
+			// The whole board now and after each change; a slow reader skips to the latest.
+			watch
 		}
 	})
 }) {

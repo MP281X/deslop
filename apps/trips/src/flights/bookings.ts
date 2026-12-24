@@ -14,10 +14,11 @@ import {
 	pipe
 } from 'effect'
 
-import {Place, tripNumberOf} from './contract.ts'
+import {Flight, Place, Reservation, tripNumberOf} from './contract.ts'
 import type {LocalTime} from './contract.ts'
-import {SavedFlight, SavedReservation} from './saved.ts'
 import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
+
+import {providerOf} from '#tracking/status.ts'
 
 const OFFSET = /(?:Z|[+-]\d{2}:?\d{2})$/u
 
@@ -37,7 +38,7 @@ function printed(value: Option.Option<string>) {
 }
 
 // An e-ticket number as its digits, so "125-2345678901" and "1252345678901" are one ticket.
-function ticketOf(reservation: SavedReservation) {
+function ticketOf(reservation: Reservation) {
 	return pipe(printed(reservation.ticket), Option.map(String.replaceAll(/\D/gu, '')), Option.filter(String.isNonEmpty))
 }
 
@@ -51,12 +52,12 @@ function differ(left: Option.Option<string>, right: Option.Option<string>) {
 	return Option.isSome(left) && Option.isSome(right) && !Equal.equals(left, right)
 }
 
-function sameTicket(held: SavedReservation, incoming: SavedReservation) {
+function sameTicket(held: Reservation, incoming: Reservation) {
 	return agree(ticketOf(held), ticketOf(incoming))
 }
 
 // Whether a document for a service speaks of the reservation held on it: under its code, or with nothing that contradicts it. An e-ticket stands under a new code too, though the old code's cancellation then no longer reaches it.
-function speaksOf(held: SavedReservation, incoming: SavedReservation) {
+function speaksOf(held: Reservation, incoming: Reservation) {
 	const codes = [printed(held.confirmation), printed(incoming.confirmation)] as const
 	return (
 		agree(...codes) ||
@@ -70,15 +71,15 @@ function newer<A>(existing: Option.Option<A>, incoming: Option.Option<A>) {
 }
 
 // The boarding-pass badge alone says nothing about where the seat came from.
-function passSeatOf(reservation: SavedReservation) {
+function passSeatOf(reservation: Reservation) {
 	return Option.filter(reservation.seat, () => Option.isSome(reservation.seatOnPass))
 }
 
 // Keep the newest seat printed on a pass, otherwise the newest seat the booking supplied; a ticket that prints a coach moves the seat with it, to whatever seat it prints there, none included, so no seat outlives its coach.
-function updated(held: SavedReservation, incoming: SavedReservation) {
+function updated(held: Reservation, incoming: Reservation) {
 	const passSeat = newer(passSeatOf(held), passSeatOf(incoming))
 	const moved = Option.isSome(incoming.coach)
-	return SavedReservation.make({
+	return Reservation.make({
 		boardingGroup: newer(held.boardingGroup, incoming.boardingGroup),
 		boardingPass: held.boardingPass || incoming.boardingPass,
 		coach: newer(held.coach, incoming.coach),
@@ -91,7 +92,7 @@ function updated(held: SavedReservation, incoming: SavedReservation) {
 }
 
 // What names one service: a flight number from one airport on one local date there, as the airline prints it, so BA15's two legs a day and BA801 on two evenings stay apart.
-function serviceOfFlight(flight: SavedFlight) {
+function serviceOfFlight(flight: Flight) {
 	if (flight.mode === 'bus') {
 		const stops = Array.map([flight.from, flight.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
 		return `FlixBus ${DateTime.toEpochMillis(flight.departs)} ${Array.join(stops, ' → ')}`
@@ -105,12 +106,12 @@ function serviceOfFlight(flight: SavedFlight) {
 	return `${flight.mode} ${flight.airlineCode} ${number} ${origin} ${DateTime.formatIsoDateUtc(localDate(flight.departs, flight.from.timeZone))}`
 }
 
-function within(held: SavedFlight, incoming: SavedFlight) {
+function within(held: Flight, incoming: Flight) {
 	return pipe(DateTime.distance(held.departs, incoming.departs), Duration.abs, Duration.isLessThan(Duration.days(2)))
 }
 
 // What says a segment replaces another flight within two days, as a schedule change or a missed connection moves a booking: it leaves from the same airport or lands at the same one. Under one e-ticket any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
-function replaces(incoming: SavedFlight, held: SavedFlight) {
+function replaces(incoming: Flight, held: Flight) {
 	if (held.mode !== incoming.mode) return false
 	const crossed = samePlace(held.from, incoming.to) || samePlace(held.to, incoming.from)
 	return (
@@ -127,12 +128,12 @@ function replaces(incoming: SavedFlight, held: SavedFlight) {
 // A ticket's segments merge by departure, then id, so the order a document lists them in never picks which one's schedule and id a shared service keeps.
 const bySegment = pipe(
 	DateTime.Order,
-	Order.mapInput((segment: SavedFlight) => segment.departs),
-	Order.combine(Order.mapInput(Order.String, (segment: SavedFlight) => segment.id))
+	Order.mapInput((segment: Flight) => segment.departs),
+	Order.combine(Order.mapInput(Order.String, (segment: Flight) => segment.id))
 )
 
 // A segment onto the saved flight of its service.
-function joined(found: SavedFlight, item: SavedFlight) {
+function joined(found: Flight, item: Flight) {
 	const booked = isBooked(item.reservation)
 	const known = speaksOf(found.reservation, item.reservation)
 	// A cancellation changes no time or gate, and one of another booking changes nothing.
@@ -140,31 +141,33 @@ function joined(found: SavedFlight, item: SavedFlight) {
 	const fields = booked ? item : found
 	// The boarding time and live data survive only while the departure stays within the hour.
 	const same = pipe(DateTime.distance(fields.departs, found.departs), Duration.abs, Duration.isLessThanOrEqualTo(HOUR))
-	return SavedFlight.make({
-		...Struct.pick(fields, Struct.keys(SavedFlight.fields)),
-		boardingAt: newer(
-			Option.filter(found.boardingAt, at => same && DateTime.isLessThanOrEqualTo(at, fields.departs)),
-			Option.filter(item.boardingAt, () => booked)
-		),
-		from: Place.make(Struct.assign(fields.from, {bay: newer(found.from.bay, fields.from.bay)})),
-		id: found.id,
-		live: Option.filter(
-			found.live,
-			() =>
-				same &&
-				found.airlineCode === fields.airlineCode &&
-				tripNumberOf(found.number) === tripNumberOf(fields.number) &&
-				Equal.equals(found.from.code, fields.from.code) &&
-				Equal.equals(found.to.code, fields.to.code)
-		),
-		number: String.isEmpty(fields.number) ? found.number : fields.number,
-		reservation: known ? updated(found.reservation, item.reservation) : item.reservation,
-		to: Place.make(Struct.assign(fields.to, {bay: newer(found.to.bay, fields.to.bay)}))
-	})
+	return Flight.make(
+		Struct.assign(fields, {
+			boardingAt: newer(
+				Option.filter(found.boardingAt, at => same && DateTime.isLessThanOrEqualTo(at, fields.departs)),
+				Option.filter(item.boardingAt, () => booked)
+			),
+			from: Place.make(Struct.assign(fields.from, {bay: newer(found.from.bay, fields.from.bay)})),
+			id: found.id,
+			live: Option.filter(
+				found.live,
+				() =>
+					same &&
+					providerOf(found) === providerOf(fields) &&
+					found.airlineCode === fields.airlineCode &&
+					tripNumberOf(found.number) === tripNumberOf(fields.number) &&
+					Equal.equals(found.from.code, fields.from.code) &&
+					Equal.equals(found.to.code, fields.to.code)
+			),
+			number: String.isEmpty(fields.number) ? found.number : fields.number,
+			reservation: known ? updated(found.reservation, item.reservation) : item.reservation,
+			to: Place.make(Struct.assign(fields.to, {bay: newer(found.to.bay, fields.to.bay)}))
+		})
+	)
 }
 
 // All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
-export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
+export function mergeBooking(current: readonly Flight[], incoming: readonly Flight[]) {
 	const segments = Array.sort(incoming, bySegment)
 	const services = HashSet.fromIterable(Array.map(segments, serviceOfFlight))
 	// A pass for a flight saved and still booked under its code or e-ticket says nothing of the rest of the booking, as a confirmation does, so passes alone replace nothing.
@@ -251,17 +254,14 @@ export function mergeBooking(current: readonly SavedFlight[], incoming: readonly
 					: pipe(
 							HashMap.get(replaced, segment.id),
 							Option.map(old =>
-								SavedReservation.make({
+								Reservation.make({
 									...Struct.pick(old.reservation, ['confirmation', 'status', 'ticket']),
 									boardingPass: false,
 									seatOnPass: Option.none()
 								})
 							),
 							Option.map(codes =>
-								SavedFlight.make({
-									...Struct.pick(segment, Struct.keys(SavedFlight.fields)),
-									reservation: updated(codes, segment.reservation)
-								})
+								Flight.make(Struct.assign(segment, {reservation: updated(codes, segment.reservation)}))
 							),
 							Option.orElseSome(() => segment)
 						)

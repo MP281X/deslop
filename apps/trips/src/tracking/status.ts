@@ -1,20 +1,8 @@
-import {
-	Predicate,
-	Array,
-	DateTime,
-	Duration,
-	Equal,
-	Function,
-	Option,
-	Record,
-	Result,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import type {Record} from 'effect'
+import {Predicate, Array, DateTime, Duration, Function, Option, Result, String, Struct, Tuple, pipe} from 'effect'
 
 import type {FaFlight, FaFlights} from './contract.ts'
+import {followed} from './trains.ts'
 
 import {FlightTracking} from '#flights/contract.ts'
 import type {Flight, PlaceCode} from '#flights/contract.ts'
@@ -101,65 +89,25 @@ export function designatorOf(flight: Flight) {
 	return `${String.toUpperCase(String.trim(flight.airlineCode))}${flight.number}`
 }
 
-export type LookupKey = ReturnType<typeof lookupKey>
-function lookupKey(flight: Flight) {
-	return Tuple.make(designatorOf(flight), flight.departs)
+// Who reports on a ride.
+export function providerOf(ride: Flight) {
+	if (ride.mode === 'flight') return 'flightaware'
+	return ride.airline === 'Italo' ? 'italo' : 'trenitalia'
 }
 
-// A report or another passenger on the same booking cannot wake tracking. A new route, time or booking can.
-export function lookupGroups(flights: readonly Flight[]) {
-	return pipe(
-		flights,
-		Array.map(lookupKey),
-		Array.dedupe,
-		Array.filterMap(key =>
-			pipe(
-				flights,
-				Array.filter(flight => Equal.equals(lookupKey(flight), key)),
-				Array.match({onEmpty: () => Result.failVoid, onNonEmpty: group => Result.succeed(Tuple.make(key, group))})
-			)
-		)
-	)
-}
-
+// A report cannot wake tracking; a new operator, route, time or booking can.
 export type TrackingIdentity = ReturnType<typeof trackingIdentity>
 export function trackingIdentity(flight: Flight) {
-	return [
+	return Tuple.make(
 		flight.id,
-		...lookupKey(flight),
+		providerOf(flight),
+		designatorOf(flight),
+		flight.departs,
 		flight.from.code,
 		flight.to.code,
 		flight.arrives,
 		isBooked(flight.reservation)
-	] as const
-}
-
-// The stored row of a checked flight, while it is still the flight as it was checked, with nothing written since, and due for a check.
-export function unchangedAt(at: DateTime.Utc) {
-	return (flight: Flight, row: Option.Option<Flight>) =>
-		Option.filter(
-			row,
-			found =>
-				Equal.equals(trackingIdentity(found), trackingIdentity(flight)) &&
-				Equal.equals(found.live, flight.live) &&
-				Option.isSome(checkEvery(found, at))
-		)
-}
-
-// The group's flights still stored as they were, from the rows read in one query.
-export function unchangedIn(group: readonly Flight[], found: Readonly<Record<string, Flight>>, at: DateTime.Utc) {
-	return Array.getSomes(
-		Array.zipWith(
-			group,
-			Array.map(group, flight => Record.get(found, flight.id)),
-			unchangedAt(at)
-		)
 	)
-}
-
-// The provider's report a stored flight takes from one answer, beside the flight.
-export function reportOf(answers: FaFlights['flights']) {
-	return (item: Flight) => Option.map(pickFlight(answers, item), found => ({found, item}))
 }
 
 export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: Option.Option<FlightTracking>) {
@@ -183,7 +131,6 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		return prior
 	}
 	return FlightTracking.make({
-		aircraft: answer.aircraft,
 		arrivalActual: Option.orElse(answer.actualIn, () => answer.actualOn),
 		arrivalEstimated: answer.estimatedIn,
 		checkedAt,
@@ -205,14 +152,19 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 			)
 		),
 		providerId: Option.some(answer.id),
-		state,
-		takeoffActual: Option.orElse(answer.actualOff, () => Option.flatMap(same, Struct.get('takeoffActual')))
+		state
 	})
 }
 
-export function isDue(flight: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
-	return Option.exists(checkEvery(flight, now), every =>
-		Array.match(Array.getSomes([Option.map(flight.live, Struct.get('checkedAt')), attemptedAt]), {
+// How often a ride is asked about now. The operators cost nothing, so a train has one pace on its travel day.
+function paceOf(ride: Flight, now: DateTime.Utc) {
+	if (ride.mode === 'train') return Option.liftPredicate(Duration.minutes(2), () => followed(ride, now))
+	return checkEvery(ride, now)
+}
+
+export function isDue(ride: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
+	return Option.exists(paceOf(ride, now), every =>
+		Array.match(Array.getSomes([Option.map(ride.live, Struct.get('checkedAt')), attemptedAt]), {
 			onEmpty: Function.constTrue,
 			onNonEmpty: times =>
 				pipe(Array.max(times, DateTime.Order), DateTime.distance(now), Duration.isGreaterThanOrEqualTo(every))

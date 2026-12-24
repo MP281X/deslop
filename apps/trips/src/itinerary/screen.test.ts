@@ -7,7 +7,6 @@ import {TestClock} from 'effect/testing'
 import {keptTickets, savedTrips} from './contract.ts'
 import {dayDocuments, itinerary} from './screen.ts'
 
-import {reduceDocuments} from '#board/shared.ts'
 import {
 	Board,
 	DocumentId,
@@ -175,7 +174,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 	})
 	const old = ticket(inbound.id, 'aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	const latest = ticket(inbound.id, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f', at('10:30'))
-	const documents = reduceDocuments([], {removed: [], reset: true, upserted: [old, latest]})
+	const documents = [latest, old]
 	const all = [inbound, coach]
 	const list = itinerary(all, at('23:40'))
 	assert.strictEqual(list.days.length, 1)

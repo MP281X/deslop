@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
-import type {Flight, FlightList, FlightPhase, Segment} from '#flights/contract.ts'
+import type {Flight, FlightList, FlightPhase} from '#flights/contract.ts'
 import {
 	cancelledOf,
 	departureOf,
@@ -59,47 +59,8 @@ export function autoStartOf(journey: Journey) {
 	return DateTime.subtractDuration(Array.headNonEmpty(journey).departs, Duration.hours(3))
 }
 
-// One step of the day: its flight, its phase, and the time the ring drains from `since` to `deadline`; the bar's current part fills over its own span.
-export type Step = {
-	deadline: Option.Option<DateTime.Utc>
-	flight: Flight
-	gate: ReturnType<typeof gateAt>
-	index: number
-	phase: FlightPhase
-	segment: Segment
-	segmentSince: DateTime.Utc
-	segmentUntil: DateTime.Utc
-	since: DateTime.Utc
-}
-
-type Span = {since: DateTime.Utc; until: DateTime.Utc}
-
-type StepAt = {flight: Flight; index: number; phase: FlightPhase; segment: Segment}
-
-function step(at: StepAt, since: DateTime.Utc, deadline: Option.Option<DateTime.Utc>, span: Option.Option<Span>) {
-	return {
-		...at,
-		deadline,
-		segmentSince: Option.match(span, {onNone: () => since, onSome: found => found.since}),
-		segmentUntil: Option.match(span, {
-			onNone: () => Option.getOrElse(deadline, () => since),
-			onSome: found => found.until
-		}),
-		since
-	} satisfies Omit<Step, 'gate'>
-}
-
-function takeoffOf(flight: Flight) {
-	return pipe(
-		flight.live,
-		Option.flatMap(live => Option.orElse(live.takeoffActual, () => live.departureActual)),
-		Option.getOrElse(() => departureOf(flight))
-	)
-}
-
 // What every surface says of a ride still waiting after its departure time.
 export const CHECK_DEPARTURE = 'Check departure'
-
 // A report made since the departure still has it where it boards, so its platform stays and no clock may say it left.
 export function stillBoarding(at: Step) {
 	return (
@@ -126,97 +87,25 @@ export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 	return Option.getOrElse(currentLegIndexOf(journey, now), () => index)
 }
 
+// One step of the day: the flight it is at, its gate and its phase.
+export type Step = {flight: Flight; gate: ReturnType<typeof gateAt>; index: number; phase: FlightPhase}
+
+function phaseOf(flight: Flight, now: DateTime.Utc) {
+	if (cancelledOf(flight)) return 'cancelled'
+	if (divertedOf(flight)) return 'diverted'
+	if (arrived(flight, now)) return 'landed'
+	const report = reported(flight, now)
+	// Off the ground: FlightAware saw it take off, or without its reports the clock passed the departure. Leaving the gate is not taking off.
+	if (knownAirborne(flight) || (Option.isNone(report) && DateTime.isGreaterThanOrEqualTo(now, departureOf(flight)))) {
+		return 'airborne'
+	}
+	if (Option.exists(report, live => live.state === 'departed')) return 'taxiing'
+	return DateTime.isGreaterThanOrEqualTo(now, boardsAt(flight)) ? 'boarding' : 'gate'
+}
+
 // Where the day stands at its flight; at a landing the day goes on to the next flight's gate.
 export function stepOf(journey: Journey, now: DateTime.Utc) {
 	const index = legIndexOf(journey, now)
 	const flight = journey[index] ?? Array.headNonEmpty(journey)
-
-	const gate = gateAt(flight, now)
-
-	// A flight that will not fly, that flew or that is flying; none while it is still on the ground.
-	const flying = {since: takeoffOf(flight), until: arrivalOf(flight)}
-	if (cancelledOf(flight)) {
-		return {
-			gate,
-			...step({flight, index, phase: 'cancelled', segment: 0}, flight.departs, Option.none(), Option.none())
-		}
-	}
-	if (Option.exists(flight.live, live => live.state === 'diverted')) {
-		return {
-			gate,
-			...step({flight, index, phase: 'diverted', segment: 3}, takeoffOf(flight), Option.none(), Option.some(flying))
-		}
-	}
-	if (arrived(flight, now)) {
-		return {
-			gate,
-			...step({flight, index, phase: 'landed', segment: 3}, arrivalOf(flight), Option.none(), Option.some(flying))
-		}
-	}
-	if (
-		// Off the ground: FlightAware saw it take off, or without its reports the clock passed the departure. Leaving the gate is not taking off.
-		knownAirborne(flight) ||
-		(Option.isNone(reported(flight, now)) && DateTime.isGreaterThanOrEqualTo(now, departureOf(flight)))
-	) {
-		return {
-			gate,
-			...step(
-				{flight, index, phase: 'airborne', segment: 3},
-				takeoffOf(flight),
-				Option.liftPredicate(flying.until, at => DateTime.isLessThan(now, at)),
-				Option.some(flying)
-			)
-		}
-	}
-
-	// Pushed back from the gate and not yet off the ground.
-	if (Option.exists(reported(flight, now), live => live.state === 'departed')) {
-		return {
-			gate,
-			...step(
-				{flight, index, phase: 'taxiing', segment: 2},
-				departureOf(flight),
-				Option.none(),
-				Option.some({since: boardsAt(flight), until: departureOf(flight)})
-			)
-		}
-	}
-	if (DateTime.isGreaterThanOrEqualTo(now, boardsAt(flight))) {
-		return {
-			gate,
-			...step(
-				{flight, index, phase: 'boarding', segment: 2},
-				boardsAt(flight),
-				Option.some(departureOf(flight)),
-				Option.none()
-			)
-		}
-	}
-	return pipe(
-		journey,
-		Array.get(Number.decrement(index)),
-		Option.match({
-			onNone: () => {
-				const first = Array.headNonEmpty(journey)
-				return {
-					gate,
-					...step(
-						{flight: first, index: 0, phase: 'gate', segment: 1},
-						autoStartOf(journey),
-						Option.some(boardsAt(first)),
-						Option.none()
-					)
-				}
-			},
-			onSome: feeder => ({
-				gate,
-				...step(
-					{flight, index, phase: 'gate', segment: 1},
-					arrivalOf(feeder),
-					Option.some(boardsAt(flight)),
-					Option.none()
-				)
-			})
-		})
-	)
+	return {flight, gate: gateAt(flight, now), index, phase: phaseOf(flight, now)} satisfies Step
 }

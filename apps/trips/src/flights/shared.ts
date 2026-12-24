@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Number, Option, Order, Predicate, Record, Result, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
 
@@ -187,50 +187,8 @@ export function checkEvery(flight: Flight, now: DateTime.Utc) {
 	return Option.some(Duration.minutes(5))
 }
 
-function graceOf(every: Duration.Duration) {
-	return pipe(every, Duration.times(2), Duration.sum(Duration.minutes(2)))
-}
-
 export function knownAirborne(flight: Flight) {
 	return !cancelledOf(flight) && Option.exists(flight.live, live => live.state === 'airborne')
-}
-
-// Once checks stop and the last report has missed its usual grace, it no longer leads a coming leg.
-export function airborneReportExpired(flight: Flight, now: DateTime.Utc) {
-	return (
-		trackingEnded(flight, now) &&
-		knownAirborne(flight) &&
-		Option.exists(flight.live, live =>
-			pipe(
-				live.checkedAt,
-				DateTime.distance(now),
-				Duration.isGreaterThan(graceOf(airbornePace(flight, live.checkedAt)))
-			)
-		)
-	)
-}
-
-// Live data that missed two of the checks due after it no longer describes the flight, even once tracking stopped; an arrival is final. Checks come at the shorter of the pace when it was read and the pace now, since the pace quickens near departure.
-function isStale(flight: Flight, now: DateTime.Utc) {
-	if (airborneReportExpired(flight, now)) return true
-	return Option.exists<FlightTracking>(
-		flight.live,
-		live =>
-			live.state !== 'arrived' &&
-			pipe(
-				Array.getSomes([checkEvery(flight, live.checkedAt), checkEvery(flight, now)]),
-				Array.match({
-					onEmpty: () => Option.none<Duration.Duration>(),
-					onNonEmpty: paces => Option.some(Array.min(paces, Duration.Order))
-				}),
-				Option.exists(every => pipe(live.checkedAt, DateTime.distance(now), Duration.isGreaterThan(graceOf(every))))
-			)
-	)
-}
-
-// What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
-export function reported(flight: Flight, now: DateTime.Utc) {
-	return Option.filter(flight.live, () => !isStale(flight, now))
 }
 
 function firstInstant(times: readonly DateTime.Utc[]) {
@@ -240,48 +198,60 @@ function firstInstant(times: readonly DateTime.Utc[]) {
 	})
 }
 
-const gateExpiries = new WeakMap<Flight, Option.Option<DateTime.Utc>>()
-
-// The first missed cutoff is final for this gate report, even if the pace later slows.
-function gateExpiry(flight: Flight) {
-	const cached = gateExpiries.get(flight)
-	if (Predicate.isNotUndefined(cached)) return cached
-	const expiry = pipe(
-		flight.live,
-		Option.filter(live => Option.isSome(live.departureGate)),
-		Option.flatMap(live => {
-			const departure = departureOf(flight)
-			const arrival = arrivalOf(flight)
-
-			return pipe(
-				[
-					live.checkedAt,
-					DateTime.subtractDuration(flight.departs, TRACKED),
-					...Array.map(Record.values(CHECK_CUTS), before => DateTime.subtractDuration(departure, before)),
-					DateTime.addDuration(departure, AFTER_DEPARTURE),
-					pipe(arrival, DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
-				],
-				Array.filterMap(start =>
-					pipe(
-						checkEvery(flight, start),
-						Option.map(pace => DateTime.addDuration(live.checkedAt, Duration.sum(graceOf(pace), Duration.millis(1)))),
-						Option.map(at => DateTime.max(start, at)),
-						Option.filter(at => isStale(flight, at)),
-						Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
+// When a report stops describing its flight: two of the checks due after it were missed, at the pace of its reading or a quicker one since. The first missed cutoff is final, even if the pace later slows; an arrival never expires.
+function expiryOf(flight: Flight) {
+	return Option.flatMap(flight.live, live => {
+		const departure = departureOf(flight)
+		return pipe(
+			[
+				live.checkedAt,
+				DateTime.subtractDuration(flight.departs, TRACKED),
+				...Array.map(Record.values(CHECK_CUTS), before => DateTime.subtractDuration(departure, before)),
+				DateTime.addDuration(departure, AFTER_DEPARTURE),
+				pipe(arrivalOf(flight), DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
+			],
+			Array.filter(DateTime.isGreaterThanOrEqualTo(live.checkedAt)),
+			Array.map(start =>
+				pipe(
+					checkEvery(flight, start),
+					// A flight reported flying long after it was due still had a check due after that one.
+					Option.orElse(() => (knownAirborne(flight) ? Option.some(airbornePace(flight, start)) : Option.none())),
+					Option.map(pace =>
+						DateTime.max(
+							start,
+							DateTime.addDuration(
+								live.checkedAt,
+								pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
+							)
+						)
 					)
-				),
-				firstInstant
-			)
-		})
-	)
-	gateExpiries.set(flight, expiry)
-	return expiry
+				)
+			),
+			Array.getSomes,
+			firstInstant
+		)
+	})
+}
+
+function staleAt(flight: Flight, now: DateTime.Utc) {
+	return Option.exists(expiryOf(flight), DateTime.isLessThanOrEqualTo(now))
+}
+
+// What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
+export function reported(flight: Flight, now: DateTime.Utc) {
+	return Option.filter(flight.live, () => !staleAt(flight, now))
+}
+
+// A flight still reported flying once checks stopped no longer leads a coming leg.
+export function airborneReportExpired(flight: Flight, now: DateTime.Utc) {
+	return trackingEnded(flight, now) && knownAirborne(flight) && staleAt(flight, now)
 }
 
 export function nextGateExpiry(flights: FlightList, now: DateTime.Utc) {
 	return pipe(
 		flights,
-		Array.map(gateExpiry),
+		Array.filter(flight => Option.exists(flight.live, live => Option.isSome(live.departureGate))),
+		Array.map(expiryOf),
 		Array.getSomes,
 		Array.filter(at => DateTime.isGreaterThan(at, now)),
 		firstInstant
@@ -290,8 +260,7 @@ export function nextGateExpiry(flights: FlightList, now: DateTime.Utc) {
 
 // Only a fresh check can advertise a gate. The last-known value stays separate from it.
 export function gateAt(flight: Flight, now: DateTime.Utc) {
-	const stale =
-		isStale(flight, now) || Option.exists(gateExpiry(flight), at => DateTime.isGreaterThanOrEqualTo(now, at))
+	const stale = staleAt(flight, now)
 	const lastKnown = Option.flatMap(flight.live, Struct.get('departureGate'))
 	const current = flight.mode === 'bus' ? flight.from.bay : Option.filter(lastKnown, () => !stale)
 	return {

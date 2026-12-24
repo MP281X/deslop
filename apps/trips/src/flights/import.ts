@@ -17,18 +17,19 @@ import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
 import {
+	Flight,
 	FlightExtraction,
 	FlightId,
 	absent,
 	ImportError,
 	Place,
 	PlaceCode,
+	Reservation,
 	SegmentIssue,
 	TicketSource,
 	rejectBookingLink
 } from './contract.ts'
 import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, FlightsError, LocalTime} from './contract.ts'
-import {SavedFlight, SavedReservation} from './saved.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
@@ -81,7 +82,7 @@ const resolve = Effect.fnUntraced(function* (
 		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
 	}
 	const boardingPass = item.document === 'boarding-pass' || options.wallet
-	return SavedFlight.make({
+	return Flight.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
 		arrives,
@@ -92,7 +93,7 @@ const resolve = Effect.fnUntraced(function* (
 		live: Option.none(),
 		mode: 'flight',
 		number: item.flightNumber,
-		reservation: SavedReservation.make({
+		reservation: Reservation.make({
 			...Struct.pick(item, ['boardingGroup', 'confirmation', 'seat', 'status', 'ticket']),
 			boardingPass,
 			seatOnPass: pipe(
@@ -152,14 +153,14 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 			SegmentIssue.make({detail: 'Arrival must be after departure.', field: 'arrival', segment})
 		)
 	}
-	return SavedFlight.make({
+	return Flight.make({
 		...service,
 		arrives,
 		boardingAt: Option.none(),
 		departs,
 		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
-		reservation: SavedReservation.make({
+		reservation: Reservation.make({
 			...Struct.pick(item, ['confirmation', 'seat', 'status']),
 			boardingPass: false,
 			// A coach printed without a seat stays a coach, never read as a seat.

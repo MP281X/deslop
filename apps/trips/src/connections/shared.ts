@@ -1,176 +1,89 @@
-import {
-	Array,
-	Chunk,
-	DateTime,
-	Duration,
-	MutableHashSet,
-	HashMap,
-	Option,
-	Order,
-	Predicate,
-	Result,
-	String,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Result, String, pipe} from 'effect'
 
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {afterArrival, arrivalOf, byDeparture, cancelledOf, daysBetween, samePlace, cityOf} from '#flights/shared.ts'
+import {afterArrival, arrivalOf, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#flights/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
 
-const BY_EVENT = Order.combineAll<AirportEvent>([
-	Order.mapInput(DateTime.Order, event => event.at),
-	Order.mapInput(Order.Boolean, event => event.landing),
-	Order.mapInput(String.Order, event => event.flight.id)
-])
-
-type AirportEvent = {at: DateTime.Utc; flight: Flight; landing: boolean}
-
-type Connection = {feeder: Flight; onward: Flight}
-
-const BY_FLIGHT = Order.combine(
-	byDeparture,
-	Order.mapInput(String.Order, (flight: Flight) => flight.id)
+const BY_BOOKED = pipe(
+	DateTime.Order,
+	Order.mapInput((flight: Flight) => flight.departs),
+	Order.combine(Order.mapInput(String.Order, (flight: Flight) => flight.id))
 )
 
-function indexFlights(flights: FlightList) {
-	// At each booked departure the feeder is the latest unclaimed arrival before it at its own airport or station within twelve hours, else the latest arrival elsewhere earlier that local day with no departure since, the ground between them crossed on the way.
-	const links = pipe(
-		flights,
-		Array.flatMap(flight => {
-			const takesOff = {at: flight.departs, flight, landing: false} satisfies AirportEvent
-			if (cancelledOf(flight) || !DateTime.isLessThan(flight.departs, flight.arrives)) return [takesOff]
-			return [takesOff, {at: flight.arrives, flight, landing: true} satisfies AirportEvent]
-		}),
-		Array.sort(BY_EVENT),
-		Array.mapAccum({fresh: Chunk.empty<Flight>(), waiting: Chunk.empty<Flight>()}, (held, event) => {
-			if (event.landing) {
-				return Tuple.make(
-					{fresh: Chunk.append(held.fresh, event.flight), waiting: Chunk.append(held.waiting, event.flight)},
-					Option.none<Connection>()
-				)
-			}
-			const at = event.at
-			function near(last: Flight) {
-				return pipe(last.arrives, DateTime.distance(at), Duration.isLessThanOrEqualTo(CONNECTION_LIMIT))
-			}
-			// Any departure ends the ground after the arrivals before it.
-			return pipe(
-				Chunk.findLast(held.waiting, last => near(last) && samePlace(last.to, event.flight.from)),
-				Option.orElse(() =>
-					Chunk.findLast(
-						held.fresh,
-						last =>
-							near(last) &&
-							(daysBetween(last.arrives, last.to.timeZone, at, event.flight.from.timeZone) === 0 ||
-								String.toUpperCase(cityOf(last.to)) === String.toUpperCase(cityOf(event.flight.from)))
-					)
-				),
-				Option.match({
-					onNone: () => Tuple.make({fresh: Chunk.empty<Flight>(), waiting: held.waiting}, Option.none<Connection>()),
-					onSome: last =>
-						Tuple.make(
-							{fresh: Chunk.empty<Flight>(), waiting: Chunk.filter(held.waiting, found => found.id !== last.id)},
-							Option.some({feeder: last, onward: event.flight})
-						)
-				})
-			)
-		}),
-		sweep => Array.getSomes(sweep[1])
+// A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way.
+function goesOn(last: Flight, next: Flight) {
+	const wait = DateTime.distance(last.arrives, next.departs)
+	return (
+		!cancelledOf(last) &&
+		Duration.between(wait, {maximum: CONNECTION_LIMIT, minimum: Duration.zero}) &&
+		(samePlace(last.to, next.from) ||
+			String.toUpperCase(cityOf(last.to)) === String.toUpperCase(cityOf(next.from)) ||
+			daysBetween(last.arrives, last.to.timeZone, next.departs, next.from.timeZone) === 0)
 	)
-	const feeders = pipe(
-		links,
-		Array.map(link => Tuple.make(link.onward.id, link.feeder)),
-		HashMap.fromIterable
-	)
-	const onward = pipe(
-		links,
-		Array.map(link => Tuple.make(link.feeder.id, link.onward)),
-		HashMap.fromIterable
-	)
-	const ordered = Array.sort(flights, BY_FLIGHT)
-	const journeys = pipe(
-		ordered,
-		Array.filter(flight => !HashMap.has(feeders, flight.id)),
-		Array.map(
-			flight =>
-				Array.prepend(
-					Array.unfold(HashMap.get(onward, flight.id), next =>
-						Option.map(next, leg => Tuple.make(leg, HashMap.get(onward, leg.id)))
-					),
-					flight
-				) satisfies Journey
+}
+
+// Whether a ride was cancelled while another one was under way, as when a later train is taken back: it was never next on that day.
+function besides(ride: Flight, rides: FlightList) {
+	return (
+		cancelledOf(ride) &&
+		Array.some(
+			rides,
+			other =>
+				!cancelledOf(other) &&
+				DateTime.isLessThanOrEqualTo(other.departs, ride.departs) &&
+				DateTime.isLessThan(ride.departs, other.arrives)
 		)
 	)
-	return {
-		byId: pipe(
-			flights,
-			Array.map(flight => Tuple.make(flight.id, flight)),
-			HashMap.fromIterable
-		),
-		feeders,
-		journeys,
-		members: pipe(
-			journeys,
-			Array.flatMap(journey => Array.map(journey, leg => Tuple.make(leg.id, journey))),
-			HashMap.fromIterable
-		),
-		ordered
-	}
 }
 
-const indexes = new WeakMap<FlightList, ReturnType<typeof indexFlights>>()
-
-export function flightIndex(flights: FlightList) {
-	const cached = indexes.get(flights)
-	if (Predicate.isNotUndefined(cached)) return cached
-	const indexed = indexFlights(flights)
-	indexes.set(flights, indexed)
-	return indexed
-}
-
-export function feederOf(flight: Flight, flights: FlightList) {
-	return HashMap.get(flightIndex(flights).feeders, flight.id)
-}
-
-export function journeyOf(flights: FlightList, flight: Flight) {
-	return HashMap.get(flightIndex(flights).members, flight.id)
-}
-
-// Flights that landed and are still listed, latest first.
-export function pastOf(flights: FlightList, now: DateTime.Utc) {
-	return pipe(
-		flightIndex(flights).ordered,
-		Array.filter(
-			flight =>
-				afterArrival(flight, now) &&
-				DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
-		),
-		Array.reverse
+// The travel days, soonest first, each whole. One traveller takes one ride at a time, so a day is a run of rides in the order they leave.
+export const journeysOf = Function.memoize((flights: FlightList): readonly Journey[] => {
+	const [apart, rides] = pipe(
+		flights,
+		Array.sort(BY_BOOKED),
+		Array.partition(ride => (besides(ride, flights) ? Result.succeed(ride) : Result.fail(ride)))
 	)
-}
-
-// The coming flights, soonest day first, each day whole: a connection follows the change to it, found among every flight saved so it keeps its row across a date and after the flight before it left the list.
-export function comingOf(flights: FlightList, now: DateTime.Utc) {
-	const seen = MutableHashSet.empty<FlightId>()
+	const alone: readonly Journey[] = Array.map(apart, Array.of)
+	if (!Array.isArrayNonEmpty(rides)) return alone
 	return pipe(
-		flightIndex(flights).ordered,
-		// Not yet an hour past their landing.
-		Array.filter(flight => !afterArrival(flight, now)),
-		Array.filterMap(flight =>
-			pipe(
-				journeyOf(flights, flight),
-				Option.filter(day => !MutableHashSet.has(seen, Array.headNonEmpty(day).id)),
-				Option.map(day => {
-					MutableHashSet.add(seen, Array.headNonEmpty(day).id)
-					return Array.filter(day, leg => !afterArrival(leg, now))
-				}),
-				Option.filter(Array.isArrayNonEmpty),
-				Option.match({onNone: () => Result.failVoid, onSome: Result.succeed})
+		Array.chop(rides, left =>
+			Array.splitAtNonEmpty(
+				left,
+				pipe(
+					Array.zip(left, Array.drop(left, 1)),
+					Array.findFirstIndex(pair => !goesOn(...pair)),
+					Option.match({onNone: () => left.length, onSome: Number.increment})
+				)
 			)
 		),
-		Array.flatten
+		Array.appendAll(alone),
+		Array.sortWith(day => day[0], Order.combine(byDeparture, BY_BOOKED))
 	)
+})
+
+export function journeyOf(flights: FlightList, id: FlightId) {
+	return Array.findFirst(journeysOf(flights), day => Array.some(day, leg => leg.id === id))
+}
+
+// The ride before this one on its day.
+export function feederOf(flight: Flight, flights: FlightList) {
+	return Option.flatMap(journeyOf(flights, flight.id), day => Array.findLast(day, leg => BY_BOOKED(leg, flight) < 0))
+}
+
+// The days travelled whole, for thirty days after a landing.
+export function pastOf(flights: FlightList, now: DateTime.Utc) {
+	const since = DateTime.subtractDuration(now, Duration.days(30))
+	return Array.filter(
+		journeysOf(flights),
+		day =>
+			Array.every(day, leg => afterArrival(leg, now)) &&
+			Array.some(day, leg => DateTime.isGreaterThan(arrivalOf(leg), since))
+	)
+}
+
+// The coming rides, soonest first; one that landed an hour ago leaves the list and the rides after it stay.
+export function comingOf(flights: FlightList, now: DateTime.Utc) {
+	return Array.filter(Array.flatten(journeysOf(flights)), flight => !afterArrival(flight, now))
 }

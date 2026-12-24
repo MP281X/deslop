@@ -6,7 +6,7 @@ import {ActivityPropsJson} from './contract.ts'
 import {activeWindow} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
-import {flightIndex} from '#connections/shared.ts'
+import {journeysOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
@@ -96,7 +96,7 @@ it('groups flights that leave from where the one before lands into one day', () 
 		id: FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
 	assert.deepStrictEqual(
-		Array.map(flightIndex([Flight.make(SECOND), Flight.make(FIRST), later]).journeys, journey =>
+		Array.map(journeysOf([Flight.make(SECOND), Flight.make(FIRST), later]), journey =>
 			Array.map(journey, Struct.get('number'))
 		),
 		[['1234', '206'], ['206']]
@@ -107,9 +107,7 @@ it('groups flights that leave from where the one before lands into one day', () 
 		reservation: Reservation.make(Struct.assign(FIRST.reservation, {status: 'cancelled' as const}))
 	})
 	assert.deepStrictEqual(
-		Array.map(flightIndex([cancelled, Flight.make(SECOND)]).journeys, journey =>
-			Array.map(journey, Struct.get('number'))
-		),
+		Array.map(journeysOf([cancelled, Flight.make(SECOND)]), journey => Array.map(journey, Struct.get('number'))),
 		[['1234'], ['206']]
 	)
 })
@@ -183,11 +181,7 @@ function phaseAt(journey: Journey, now: DateTime.Utc) {
 }
 
 it('trusts FlightAware over the clock: flying past its estimate, and on the ground until takeoff', () => {
-	const flying = fresh(at('11:40'), {
-		departureActual: DateTime.toEpochMillis(at('09:35')),
-		state: 'airborne',
-		takeoffActual: DateTime.toEpochMillis(at('09:50'))
-	})
+	const flying = fresh(at('11:40'), {departureActual: DateTime.toEpochMillis(at('09:35')), state: 'airborne'})
 	const pushedBack = fresh(at('09:40'), {departureActual: DateTime.toEpochMillis(at('09:35')), state: 'departed'})
 	const notLeft = fresh(at('11:40'), {})
 	assert.deepStrictEqual(
@@ -196,7 +190,7 @@ it('trusts FlightAware over the clock: flying past its estimate, and on the grou
 			phaseAt(day(pushedBack), at('09:40')),
 			phaseAt(day(notLeft), at('11:40')),
 			// An expired flying report cannot say the plane landed.
-			phaseAt(day(live({state: 'airborne', takeoffActual: DateTime.toEpochMillis(at('09:50'))})), at('11:40'))
+			phaseAt(day(live({state: 'airborne'})), at('11:40'))
 		],
 		[
 			['1234', 'airborne'],

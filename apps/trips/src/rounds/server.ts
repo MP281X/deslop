@@ -21,8 +21,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
-import {flightIndex} from '#connections/shared.ts'
-import {latestBoard} from '#flights/board.ts'
+import {journeysOf} from '#connections/shared.ts'
 import {Flights} from '#flights/server.ts'
 import {alertsOf} from '#push/policy.ts'
 import {asPushSaveError} from '#push/server.ts'
@@ -39,17 +38,16 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 			yield* Semaphore.make(1),
 			Effect.gen(function* () {
 				if (!apns.enabled) return false
-				const latest = yield* latestBoard(flights.watch)
-				if (Predicate.isUndefined(latest)) return false
+				const latest = yield* flights.list
 
 				const now = yield* DateTime.now
-				const journeys = flightIndex(latest.flights).journeys
+				const journeys = journeysOf(latest)
 				const before = yield* activities.list
 				const starters = yield* activities.signedIn
 				const state = {activities: before, starters}
 
-				const alerts = Record.fromIterableWith(latest.flights, flight =>
-					Tuple.make(flight.id, alertsOf(flight, now, latest))
+				const alerts = Record.fromIterableWith(latest, flight =>
+					Tuple.make(flight.id, alertsOf(flight, now, {flights: latest}))
 				)
 				// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
 				const active = pipe(

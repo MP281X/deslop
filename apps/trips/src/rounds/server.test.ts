@@ -32,7 +32,7 @@ import {SessionId} from '@deslop/runtime/shared/auth'
 import {Rounds} from './server.ts'
 
 import {Activities} from '#activities/server.ts'
-import {Board, FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
@@ -270,14 +270,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			),
 			Layer.provide(apns),
 			Layer.provide(
-				Layer.mock(Flights, {
-					changed: Stream.never,
-					watch: Deferred.succeed(listed, undefined).pipe(
-						Effect.as(Board.make({documents: [], flights: snapshot})),
-						Stream.fromEffect,
-						Stream.concat(Stream.never)
-					)
-				})
+				Layer.mock(Flights, {changed: Stream.never, list: Effect.as(Deferred.succeed(listed, undefined), snapshot)})
 			),
 			Layer.provide(layerDataStore(folder))
 		)

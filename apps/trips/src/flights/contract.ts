@@ -126,7 +126,6 @@ export const TrackingState = Schema.Literals([
 export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand: unique symbol}>(
 	'trips/FlightTracking'
 )({
-	aircraft: absent(Schema.String),
 	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
 	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
 	checkedAt: DateTimeUtcFromFiniteMillis,
@@ -136,8 +135,7 @@ export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand
 	departureTerminal: absent(Schema.String),
 	previousGate: absent(Schema.String),
 	providerId: absent(ProviderFlightId),
-	state: TrackingState,
-	takeoffActual: absent(DateTimeUtcFromFiniteMillis)
+	state: TrackingState
 }) {}
 
 // The traveller's place on a flight, train or bus, a train's coach apart from its seat, either printed alone; with its code, whether it stands and whether a boarding pass was read.
@@ -147,6 +145,8 @@ export class Reservation extends Schema.Class<Reservation, {readonly brand: uniq
 	coach: absent(Schema.String),
 	confirmation: absent(Schema.String),
 	seat: absent(Schema.String),
+	// The seat came from a boarding pass, so a later booking that prints another never replaces it.
+	seatOnPass: absent(Schema.Literal(true)),
 	status: ReservationStatus,
 	ticket: absent(Schema.String)
 }) {}
@@ -155,7 +155,7 @@ export class Reservation extends Schema.Class<Reservation, {readonly brand: uniq
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['flight', 'train', 'bus'])
 
-// One service, a flight, train or bus ride, as `SavedFlight` keeps it; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+// One service, a flight, train or bus ride; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
 export class Flight extends Model.Class<Flight>('Flight')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
@@ -169,7 +169,9 @@ export class Flight extends Model.Class<Flight>('Flight')({
 	number: Schema.String,
 	reservation: Model.JsonFromString(Reservation),
 	to: Model.JsonFromString(Place)
-}) {}
+}) {
+	static readonly table = 'flights'
+}
 
 export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
 	addedAt: Schema.DateTimeUtcFromMillis,
@@ -199,30 +201,11 @@ export const FlightPhase = Schema.Literals([
 	'diverted'
 ])
 
-export type Segment = typeof Segment.Type
-export const Segment = Schema.Literals([0, 1, 2, 3])
-
 export type FlightList = readonly Flight[]
 
 export class Board extends Schema.Class<Board, {readonly brand: unique symbol}>('trips/Board')({
 	documents: Schema.Array(FlightDocument),
 	flights: Schema.Array(Flight.json)
-}) {}
-
-export class BoardCut extends Schema.Class<BoardCut, {readonly brand: unique symbol}>('trips/BoardCut')({
-	epoch: Schema.String,
-	revision: Schema.Int
-}) {}
-
-export class ReadBoard extends Board.extend<ReadBoard>('trips/ReadBoard')({
-	cut: Schema.OptionFromOptionalKey(BoardCut)
-}) {}
-
-export class BoardEvent extends Schema.Class<BoardEvent, {readonly brand: unique symbol}>('trips/BoardEvent')({
-	cut: BoardCut,
-	documents: Schema.Struct({removed: Schema.Array(FlightDocument), upserted: Schema.Array(FlightDocument)}),
-	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
-	reset: Schema.Boolean
 }) {}
 
 export class FlightChanges extends Schema.Class<FlightChanges, {readonly brand: unique symbol}>('trips/FlightChanges')({
@@ -244,7 +227,6 @@ export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: 
 }) {}
 
 export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
-	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
@@ -360,7 +342,7 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 	fingerprint: Schema.String,
 	id: ImportId,
 	owner: UserId,
-	result: Schema.fromJsonString(Schema.Struct({cut: BoardCut, receipt: ImportReceipt}))
+	result: Schema.fromJsonString(Schema.Struct({receipt: ImportReceipt}))
 }) {
 	static readonly table = 'import_receipts'
 }
@@ -374,6 +356,6 @@ export class TicketPage extends Schema.Class<TicketPage, {readonly brand: unique
 export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
-	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}})
+	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}}),
+	Rpc.make('flights.watch', {error: FlightsError, stream: true, success: Board})
 ).middleware(RpcMember)

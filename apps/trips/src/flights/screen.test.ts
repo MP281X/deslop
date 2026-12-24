@@ -6,7 +6,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
-import {Board, FlightsError, ReadBoard} from './contract.ts'
+import {Board, FlightsError} from './contract.ts'
 import {NativeShare, NativeShares, ShareId, notCurrent, settledShares, shownBoard} from './screen.ts'
 
 import {LocalBoard} from '#itinerary/contract.ts'
@@ -15,7 +15,7 @@ const SAVED = 'Showing saved trips.'
 const LAST_UPDATE = DateTime.makeUnsafe('2026-11-23T09:00:00Z')
 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {
-	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+	const board = Board.make({documents: [], flights: []})
 
 	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
 	const live = shownBoard({...model, board: AsyncResult.success(board)})
@@ -43,7 +43,7 @@ it('keeps the live board through an outage and calls it stale, never a saved one
 it('distinguishes a server read failure from a disconnected device', () => {
 	const message = 'The trips storage failed.'
 	const cause = Cause.fail(FlightsError.make({message}))
-	const board = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+	const board = Board.make({documents: [], flights: []})
 	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
 	const initial = shownBoard({...model, board: AsyncResult.failure(cause)})
 	assert.strictEqual(initial.failureReason, message)
@@ -59,7 +59,7 @@ it('distinguishes a server read failure from a disconnected device', () => {
 
 it('shows the saved board at once, quietly at first, and never over a refusal or a live board', () => {
 	const saved = LocalBoard.make({board: Board.make({documents: [], flights: []}), savedAt: LAST_UPDATE, signOut: false})
-	const live = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
+	const live = Board.make({documents: [], flights: []})
 	const launch = {
 		account: AsyncResult.initial(),
 		board: AsyncResult.initial(),

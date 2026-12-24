@@ -66,7 +66,7 @@ export const importReceipts = Effect.gen(function* () {
 								const existing = Option.getOrUndefined(yield* replay)
 								if (Predicate.isNotUndefined(existing)) return existing
 								const result = yield* commit(ticket)
-								yield* save({fingerprint, id, owner, result: Struct.pick(result, ['cut', 'receipt'])})
+								yield* save({fingerprint, id, owner, result: Struct.pick(result, ['receipt'])})
 								return result
 							})
 						),

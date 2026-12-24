@@ -17,9 +17,9 @@ import {boardingPages} from '#tickets/render.ts'
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
 		'flights.document': request => flights.document(request.id),
-		'flights.events': () => flights.events,
 		'flights.pages': request => Effect.flatMap(flights.document(request.id), boardingPages),
-		'flights.remove': request => flights.remove(request.id)
+		'flights.remove': request => flights.remove(request.id),
+		'flights.watch': () => flights.watch
 	}))
 )
 
