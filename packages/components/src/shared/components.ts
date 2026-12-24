@@ -87,16 +87,11 @@ export function deleteQuestion(name: string, presses: QuestionPresses) {
 // What a sign-out the server did not confirm is titled, on every surface.
 export const SIGN_OUT_FAILED = 'Couldn’t finish signing out'
 
-// A failed action as the iPhone's system alert, and on the web as `failureToast`: `title` names what failed, such as “Couldn’t delete FR 206”, with the cause under it, or without one the cause stands alone; OK closes it and Retry, when given, asks again.
-export function failureAlert(options: {
-	cause: string
-	dismiss: Press
-	retry?: Press | undefined
-	title?: string | undefined
-}) {
+// A failed action as the iPhone's system alert, and on the web as `failureToast`: `title` names what failed, such as “Couldn’t delete FR 206”, with the cause under it, or without one the cause stands alone; OK closes it.
+export function failureAlert(options: {cause: string; dismiss: Press; title?: string | undefined}) {
 	return {
+		cause: Predicate.isUndefined(options.title) ? undefined : options.cause,
 		dismiss: options.dismiss,
-		failure: {cause: Predicate.isUndefined(options.title) ? undefined : options.cause, retry: options.retry},
 		label: options.title ?? options.cause
 	} satisfies FailureAlertOptions
 }

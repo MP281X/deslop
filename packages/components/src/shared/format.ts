@@ -172,79 +172,37 @@ export function spanOf(span: Duration.Duration) {
 	return `${withUnit(Math.floor(minutes / 60), 'h')}${UNIT_SPACE}${withUnit(String.padStart(`${Number.remainder(minutes, 60)}`, 2, '0'), 'min')}`
 }
 
-// A number as the system shows it: the digits in ink, then the unit one step dimmer in a slot as wide as the column's widest unit, so a column's digits end on one edge. `prefix` sits before the digits with no gap, as `$`.
-export class Figure extends Schema.Class<Figure, {readonly brand: unique symbol}>('components/Figure')({
-	prefix: Schema.String,
-	slot: Schema.Literals(['duration', 'memory', 'none', 'percent']),
-	unit: Schema.String,
-	value: Schema.String
-}) {}
-
-// The figure as plain text, for a surface that sets its own colours: a space before the unit, none after a prefix.
-export function figureText(figure: Figure) {
-	return `${figure.prefix}${figure.value}${String.isEmpty(figure.unit) ? '' : `${UNIT_SPACE}${figure.unit}`}`
-}
-
 // A share of a whole, to a tenth: "6.6 %", a whole share without one, "100 %", and "<0.1 %" for a share too small to read as more than nothing.
-export function percentFigure(value: number) {
-	return Figure.make({
-		prefix: '',
-		slot: 'percent',
-		unit: '%',
-		value: value > 0 && value < 0.05 ? '<0.1' : fractionFormat.format(Number.round(value, 1))
-	})
+export function percentOf(value: number) {
+	return withUnit(value > 0 && value < 0.05 ? '<0.1' : fractionFormat.format(Number.round(value, 1)), '%')
 }
 
-// A capacity in gigabytes: to a tenth below 100, whole above, "433 GB", and in terabytes from 1,000 GB.
-export function capacityFigure(gigabytes: number) {
-	// A terabyte and more reads in terabytes, so a disk's size stays short enough for a narrow header: "1.8 TB".
-	if (gigabytes >= 999.5) {
-		return Figure.make({prefix: '', slot: 'memory', unit: 'TB', value: fractionFormat.format(gigabytes / 1000)})
-	}
-	return Figure.make({
-		prefix: '',
-		slot: 'memory',
-		unit: 'GB',
-		value: gigabytes < 99.95 ? gigabytes.toFixed(1) : countFormat.format(gigabytes)
-	})
+// A capacity in gigabytes: to a tenth below 100, whole above, "433 GB", and in terabytes from 1,000 GB, so a disk's size stays short: "1.8 TB".
+export function capacityOf(gigabytes: number) {
+	if (gigabytes >= 999.5) return withUnit(fractionFormat.format(gigabytes / 1000), 'TB')
+	return withUnit(gigabytes < 99.95 ? gigabytes.toFixed(1) : countFormat.format(gigabytes), 'GB')
 }
 
 // Memory in megabytes: "86 MB", "<1 MB", then gigabytes as a capacity reads them from 1,000 MB: "5.4 GB", "150 GB".
-export function memoryFigure(megabytes: number) {
-	if (megabytes > 0 && megabytes < 1) return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: '<1'})
-	if (megabytes < 999.5) {
-		return Figure.make({prefix: '', slot: 'memory', unit: 'MB', value: countFormat.format(megabytes)})
-	}
-	return capacityFigure(megabytes / 1000)
+export function memoryOf(megabytes: number) {
+	if (megabytes > 0 && megabytes < 1) return withUnit('<1', 'MB')
+	return megabytes < 999.5 ? withUnit(countFormat.format(megabytes), 'MB') : capacityOf(megabytes / 1000)
 }
 
 // A measured span: "120 ms", "1.5 s", "42 s", "3 min", "1.2 h". Each bound sits where rounding would reach the next unit, so 59.6 s reads 1 min, not 60 s.
-export function durationFigure(duration: Duration.Duration) {
-	const ms = Duration.toMillis(duration)
-	function figure(value: number, unit: string) {
-		return Figure.make({prefix: '', slot: 'duration', unit, value: fractionFormat.format(value)})
-	}
-	if (ms > 0 && ms < 0.5) return Figure.make({prefix: '', slot: 'duration', unit: 'ms', value: '<1'})
-	if (ms < 999.5) return figure(Number.round(ms, 0), 'ms')
-	if (ms < 9950) return figure(Number.round(ms / 1000, 1), 's')
-	if (ms < 59_500) return figure(Number.round(ms / 1000, 0), 's')
-	if (ms < 3_570_000) return figure(Number.round(ms / 60_000, 0), 'min')
-	return figure(Number.round(ms / 3_600_000, 1), 'h')
-}
-
 export function durationOf(duration: Duration.Duration) {
-	return figureText(durationFigure(duration))
+	const ms = Duration.toMillis(duration)
+	if (ms > 0 && ms < 0.5) return withUnit('<1', 'ms')
+	if (ms < 999.5) return withUnit(Number.round(ms, 0), 'ms')
+	if (ms < 9950) return withUnit(Number.round(ms / 1000, 1), 's')
+	if (ms < 59_500) return withUnit(Number.round(ms / 1000, 0), 's')
+	if (ms < 3_570_000) return withUnit(Number.round(ms / 60_000, 0), 'min')
+	return withUnit(fractionFormat.format(Number.round(ms / 3_600_000, 1)), 'h')
 }
 
-// Dollars to the cent, or to `digits` places; a cost too small to round still reads as more than nothing.
-export function usdFigure(value: number, digits = 2) {
-	const smallest = 10 ** -digits
-	return Figure.make({
-		prefix: value > 0 && value < smallest ? '<$' : '$',
-		slot: 'none',
-		unit: '',
-		value: value > 0 && value < smallest ? smallest.toFixed(digits) : value.toFixed(digits)
-	})
+// Dollars to the cent; a cost too small to round still reads as more than nothing.
+export function usdOf(value: number) {
+	return value > 0 && value < 0.01 ? '<$0.01' : `$${value.toFixed(2)}`
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.
@@ -265,10 +223,6 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 		return inZone(at, 'day')
 	}
 	return inZone(at, 'dayWithYear')
-}
-
-export function percentOf(value: number) {
-	return figureText(percentFigure(value))
 }
 
 // The word each state takes on every surface, so a state never reads two ways: a chip on the web, its row in an MCP view and its label on the iPhone. An app's own states, such as a span that passed, stay in its screen model.

@@ -17,7 +17,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 import type {StashScreen} from '#app.ts'
 import {Action} from '#reads.ts'
 
-import {Asked, SECTIONS, TILE_SHAPE} from './screen.ts'
+import {Asked, SAVES, TILE_SHAPE} from './screen.ts'
 import type {Save} from './screen.ts'
 
 type SavesEncoded = {readonly accent: string; readonly opened: string}
@@ -66,7 +66,7 @@ function wall(screen: StashScreen, theme: Theme) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return unavailable<never>(system, {
 			cause: 'Share a post or photo to Stash.',
-			symbol: SECTIONS[0].symbol,
+			symbol: SAVES.symbol,
 			title: noneYetOf('saves')
 		})
 	}

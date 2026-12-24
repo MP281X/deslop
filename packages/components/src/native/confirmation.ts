@@ -32,22 +32,17 @@ function systemAlert<M>(
 		)
 }
 
-// A failed action: what failed as its title, the cause under it, OK, and Retry when asking again can help.
+// A failed action: what failed as its title, the cause under it, and OK.
 export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 	return systemAlert<M>(ui, {
 		actions: [
 			alert.dismiss(
 				ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK').prop('systemImage', 'checkmark'),
 				'buttonPress'
-			),
-			...Option.toArray(
-				Option.map(Option.fromUndefinedOr(alert.failure.retry), retry =>
-					retry(ui.Button<M>().prop('label', 'Retry').prop('systemImage', 'arrow.clockwise'), 'buttonPress')
-				)
 			)
 		],
 		key: 'alert',
-		message: alert.failure.cause,
+		message: alert.cause,
 		title: alert.label
 	})
 }
