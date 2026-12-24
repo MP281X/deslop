@@ -41,9 +41,14 @@ function serviceOf(leg: Leg) {
 // What Trips says with no train yet and in a ticket's place when it needs the server, on the web and the iPhone.
 export const TRIPS_WORDS = {
 	noTrips: {cause: 'Share a booking email, PDF or Wallet pass to Trips.', title: noneOf('trips')},
-	noneAhead: noneOf('trips ahead'),
 	reconnect: 'Reconnect to load this ticket.'
 } as const
+
+// What stands in the line's place when there is none: nothing travelled, nothing ahead, or nothing at all.
+export function noLines(past: {readonly any: boolean; readonly shown: boolean}) {
+	if (past.shown) return {cause: 'Trips go here once they are over.', title: noneOf('past trips')}
+	return {...TRIPS_WORDS.noTrips, ...(past.any && {title: noneOf('trips ahead')})}
+}
 
 export const TRIPS_SYMBOL = 'tram.fill'
 

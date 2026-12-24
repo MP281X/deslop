@@ -7,7 +7,7 @@ import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
-import {Ink, TRIPS_WORDS, Told, boarding} from './screen.ts'
+import {Ink, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
 
 import {sendingLabel} from '#capture/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
@@ -149,10 +149,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			Loading: () => Option.none(),
 			Outdated: () => paneProblem(screen.listRead),
 			Ready: () =>
-				Option.liftPredicate(
-					{...TRIPS_WORDS.noTrips, retry: false, ...(screen.past.any && {title: TRIPS_WORDS.noneAhead})},
-					() => Array.isReadonlyArrayEmpty(screen.lines)
-				)
+				Option.liftPredicate({...noLines(screen.past), retry: false}, () => Array.isReadonlyArrayEmpty(screen.lines))
 		}),
 		reading: Option.liftPredicate(sendingLabel(screen.shares.sending), () => screen.shares.sending > 0),
 		shares: Array.map(screen.shares.answered, share => ({
