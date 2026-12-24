@@ -148,7 +148,11 @@ function makeShell(
 					return pipe(
 						client.useSync(call => keepValueThroughOutages(get, open(call, get, generation))),
 						Stream.unwrap,
-						Stream.tapCause(cause => (isReadmittedCause(cause) ? lifecycle.readmit(generation) : Effect.void))
+						Stream.tapCause(cause => {
+							if (isReadmittedCause(cause)) return lifecycle.readmit(generation)
+							// An answer this app cannot read may be a refusal; the account over HTTP always can be read. A check already on its way may have asked before the refusal, so this one starts anew.
+							return isOutdated(cause) ? Effect.sync(lifecycle.check) : Effect.void
+						})
 					)
 				})
 			)
@@ -261,8 +265,6 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 						if (!AsyncResult.isFailure(value) || isSavedRead(value)) return
 						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
 						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
-						// An answer this app cannot read may be a refusal; the account over HTTP always can be.
-						if (!account && isOutdated(value.cause)) shell.recheck()
 						if (!isDeniedCause(value.cause)) return
 						if (needsSignInCause(value.cause)) shell.requestSignIn()
 						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()

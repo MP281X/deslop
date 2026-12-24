@@ -10,6 +10,7 @@ import {
 	Fiber,
 	Filter,
 	Function,
+	Latch,
 	Layer,
 	MutableRef,
 	Option,
@@ -303,15 +304,16 @@ it.effect(
 )
 
 it.effect(
-	'an answer the app cannot read asks who the caller is, and a refusal then clears what was shown',
+	'an answer the app cannot read asks anew who the caller is, past a check already on its way, and a refusal then clears what was shown',
 	Effect.fnUntraced(function* () {
 		const refused = MutableRef.make(false)
+		const answers = yield* Latch.make(true)
 		const services = yield* Layer.build(
 			testHost(
 				Effect.suspend(() =>
 					MutableRef.get(refused)
 						? Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
-						: Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false})))
+						: Effect.as(answers.await, Account.make(Struct.assign(DEVELOPER, {signOut: false})))
 				)
 			)
 		)
@@ -325,13 +327,16 @@ it.effect(
 				? Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
 				: Stream.never
 		)
-		yield* observeRead(readAtom, Function.identity).pipe(
-			mount,
-			Effect.flatMap(pane => pane.until(AsyncResult.isSuccess)),
-			Effect.provide(services)
-		)
+		yield* AtomRegistry.mount(registry, readAtom)
+		yield* AtomRegistry.getResult(registry, readAtom)
+
+		yield* answers.close
+		shell.check()
+		yield* TestClock.adjust('1 second')
 		MutableRef.set(refused, true)
-		yield* Deferred.die(ended, 'Unknown request tag: notes.list')
+		yield* Deferred.die(ended, yield* Effect.flip(Schema.decodeUnknownEffect(Schema.Never)('a refusal')))
+		yield* TestClock.adjust('1 second')
+		yield* answers.open
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(registry.get(shell.account).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 		assert.deepStrictEqual(AsyncResult.value(registry.get(readAtom)), Option.none())
