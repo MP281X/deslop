@@ -10,7 +10,7 @@ I have ADHD, skim on a phone and run many agents at once. If one line of text sa
 - **Questions** live only in the page, as pictures of the options with yours picked unless only I can know, never as text or question cards. Ask only what I alone can answer, what changes something I approved or what is costly to undo; settle the rest yourself. Ask again in the next page until I answer: I may have missed it. A pick never stands in for a command word.
 - **Numbers.** One sequence per thread, never restarted, so an old number still means one thing. Letters are variants of one thing.
 - **Say it once,** in English, in as few plain words as possible, and show what can be shown. No code names unless the work is about them, no preambles, progress updates or messages between tool calls, nothing T3's sidebar shows, no emojis beyond those dots.
-- **A turn I didn't start** (a check, another agent's report) with nothing I must do gets an empty reply: no text, no dot. Write again only when it is ready, blocked or needs me.
+- **A turn I didn't start** (a check, another agent's report) with nothing I must do gets only the dot and one or two words, like “🔵 Reviewing”. Write more only when it is ready, blocked or needs me.
 
 ## Threads
 
@@ -52,7 +52,7 @@ Never open a ticket, issue, bug report, support request, feedback report or anyt
 
 - Routine reads, audits and sweeps go to Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Planning stays on Gemini 4 Neon (Opus fallback). Judgment, architecture, `align`, blind walks and reviews go to Gemini 4 Neon, Claude Opus 5.6 or GPT-6.3 Astra; a council takes one of each. Use only these, at medium or high effort as the task needs, never fast mode or priority tier.
 - Check the quota before starting any agent, however small, and again now and then during long work, with the `worker` skill's `references/pools.md`. Never start one on an empty pool, and when one runs dry midway, move the work to another allowed model at once.
-- Before 🟢 **HUMAN REVIEW** a finished change gets one deep review from another model family, plus a fresh blind walk (`ui` skill) for UI, and one re-check after the fixes. Only access, data loss and migrations take more rounds. Findings are `blocker | should | nit` with place, trigger, impact and proof.
+- Before 🟢 **HUMAN REVIEW** a finished change gets one deep review from another model family, plus a fresh blind walk (`ui` skill) for UI, and one re-check after the fixes, then no more “last checks”. Only access, data loss and migrations take more rounds. Findings are `blocker | should | nit` with place, trigger, impact and proof.
 - A review I ask for in plain words is the same one: the owning thread applies small fixes and never merges.
 - Use what you made yourself before I see it, sketch, page or PR: every control, at phone width, beside the picture I approved. Anything broken, missing or changed unasked gets fixed first.
 - Fix and test doubts yourself on the worst-case data. Ask me only when a fix would change something I approved.
