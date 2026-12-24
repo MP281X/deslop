@@ -1,17 +1,14 @@
-// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
-// Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
-import {execFileSync} from 'node:child_process'
+// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow.
+// Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...]
 import {randomBytes} from 'node:crypto'
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs'
+import {mkdirSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {join, resolve} from 'node:path'
+import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 import {openBrowser} from './browser.js'
-import {scratchFolder} from './scratch.js'
 import {openTools, startServer} from './servers.js'
 
-const root = resolve(import.meta.dirname, '../..')
 const WIDTHS = {narrow: 380, wide: 760}
 const THEMES = ['light', 'dark']
 // T3 paints the reply behind a view's transparent page and lists its tools as `<server>__<tool>`.
@@ -301,75 +298,11 @@ async function capture(browser, file, width, height) {
 	writeFileSync(file, Buffer.from(data, 'base64'))
 }
 
-// The clip: the view drawn once, then the host switches theme and width under it.
-async function clip(browser, base, view, out) {
-	const frames = scratchFolder('frames')
-	const {problem} = await load(browser, base, view, 'dark', WIDTHS.wide)
-	if (problem) throw new Error(problem)
-	// The clip is as tall as the view at its narrowest, where it wraps the most.
-	await evaluate(browser, `setHost({width: ${WIDTHS.narrow}})`)
-	const height = Math.max(await hostHeight(browser), 120)
-	await evaluate(browser, `setHost({width: ${WIDTHS.wide}})`)
-	await hostHeight(browser)
-	const steps = [{theme: 'light'}, {width: WIDTHS.narrow}, {theme: 'dark'}, {width: WIDTHS.wide}]
-	const list = []
-	let index = 0
-	const record = async ms => {
-		const until = Date.now() + ms
-		while (Date.now() < until) {
-			const at = Date.now()
-			const {data} = await browser.page('Page.captureScreenshot', {
-				clip: {height: height + (height % 2), scale: 1, width: WIDTHS.wide + 32, x: 0, y: 0},
-				format: 'png'
-			})
-			const name = `frame-${String(index++).padStart(4, '0')}.png`
-			writeFileSync(join(frames, name), Buffer.from(data, 'base64'))
-			list.push({at, name})
-		}
-	}
-	await record(1200)
-	for (const step of steps) {
-		await evaluate(browser, `setHost(${JSON.stringify(step)})`)
-		await record(1400)
-	}
-	const lines = list.flatMap((frame, i) => [
-		`file '${frame.name}'`,
-		`duration ${(((list[i + 1]?.at ?? frame.at + 100) - frame.at) / 1000).toFixed(3)}`
-	])
-	writeFileSync(join(frames, 'list.txt'), [...lines, `file '${list.at(-1).name}'`].join('\n'))
-	const ffmpeg = join(frames, 'ffmpeg')
-	execFileSync('zstd', ['-dq', join(root, 'apps/stash/src/media/ffmpeg.zst'), '-o', ffmpeg])
-	chmodSync(ffmpeg, 0o700)
-	execFileSync(
-		ffmpeg,
-		[
-			'-y',
-			'-loglevel',
-			'error',
-			'-f',
-			'concat',
-			'-safe',
-			'0',
-			'-i',
-			'list.txt',
-			'-vf',
-			'fps=30,format=yuv420p',
-			'-c:v',
-			'libx264',
-			'-crf',
-			'20',
-			resolve(out)
-		],
-		{cwd: frames}
-	)
-}
-
 async function main() {
-	const args = process.argv.slice(2)
-	const clipAt = args.indexOf('--clip')
-	const clipName = clipAt === -1 ? 'scope/check_apps' : args.splice(clipAt, 2)[1]
-	const [out, ...only] = args
-	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]')
+	const [out, ...only] = process.argv.slice(2)
+	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...]')
+	const unknown = only.filter(app => !VIEWS.some(view => view.app === app))
+	if (unknown.length > 0) throw new Error(`No views in: ${unknown.join(', ')}`)
 	mkdirSync(out, {recursive: true})
 	const views = VIEWS.filter(view => only.length === 0 || only.includes(view.app))
 	const apps = [...new Set(views.map(view => view.app))]
@@ -454,13 +387,12 @@ async function main() {
 			}
 		}
 	}
-	const [clipApp, clipTool] = clipName.split('/')
-	const clipView = views.find(view => view.app === clipApp && (view.name ?? view.tool) === clipTool)
-	if (clipView) {
-		const file = join(out, `${viewName(clipView)}-live.mp4`)
-		await clip(browser, base, clipView, file)
-		console.log(file)
-	}
+	// It shows the same as its `-narrow-light` still, or the view no longer follows T3.
+	const file = join(out, `${viewName(views[0])}-followed.png`)
+	await load(browser, base, views[0], 'dark', WIDTHS.wide)
+	await evaluate(browser, `setHost({theme: 'light', width: ${WIDTHS.narrow}})`)
+	await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
+	console.log(file)
 	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	process.exit(report.some(shot => shot.problem) ? 1 : 0)
 }

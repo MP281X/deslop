@@ -5,9 +5,8 @@
 		"apps/*/src/targets/*/expo-target.config.js",
 		"apps/*/src/push/iphone-config.ts",
 		"apps/*/src/modules/*/plugins.ts",
-		"tools/create/src/{app,package}.cli.ts",
+		"tools/create/src/app.cli.ts",
 		"tools/create/app/template/src/server.ts",
-		"tools/create/package/template/src/shared/schema.ts",
 		"apps/*/src/web/document.ts",
 		// The HTML in document.ts links a public page's own sheet.
 		"apps/*/src/*/view.css",
@@ -96,8 +95,8 @@
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
 		"ignore": [
-			// The generators copy their templates, so a new app or package starts as their copy.
-			"tools/create/*/template/**",
+			// The generator copies its template, so a new app starts as its copy.
+			"tools/create/app/template/**",
 			"apps/*/src/*/{iphone,web}.ts",
 			// Each font family repeats the package's Latin unicode ranges, which CSS cannot share.
 			"packages/components/src/web/fonts.css",
@@ -131,8 +130,6 @@
 		"@expo/ui"
 	],
 	"ignoreExports": [
-		// A new package starts with this one schema, which nothing imports until a domain contract replaces it.
-		{"file": "{tools/create/package/template,packages/*}/src/shared/schema.ts", "exports": ["ItemId"]},
 		// Each app names its own contract groups; the same name in two apps is two separate APIs.
 		{"file": "apps/*/src/contracts.ts", "exports": ["RpcContracts"]},
 		{"file": "apps/*/src/push/contract.ts", "exports": ["PushError"]},

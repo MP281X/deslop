@@ -99,8 +99,8 @@ jobs:
                 exit 1
               }
               git diff --name-only --no-renames -z "$main" "$tree" > "$RUNNER_TEMP/changes"
-              # Markdown and agent settings, except what the generators copy and what lies in an app's source. Stack tips always get every part.
-              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/[^/]+/template/|apps/[^/]+/src/).*\.md$' "$RUNNER_TEMP/changes"; then
+              # Markdown and agent settings, except what the generator copies and what lies in an app's source. Stack tips always get every part.
+              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/app/template/|apps/[^/]+/src/).*\.md$' "$RUNNER_TEMP/changes"; then
                 parts='["Docs"]'
               elif grep -zqE '^(tools|packages)/|^(\.github/workflows/deploy\.yaml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
                 parts='["Check","Build","Test","Generate"]'
@@ -154,13 +154,12 @@ jobs:
             Check) vp run check ;;
             Build) vp run build ;;
             Test) vp test ;;
-            # The generated projects: a whole app and a package through the full check, as their author meets it, then an app of each part alone.
+            # The generated apps: a whole app through the full check, as their author meets it, then an app of each part alone.
             Generate)
               # A new app's install moves every `latest`: here one the lockfile holds means that version, so a release elsewhere leaves pull requests alone.
               pins=$(awk -F "[:' ]+" '/:$/ {name = $2} /specifier: latest$/ {getline; sub(/\(.*/, "", $3); print "  \047" name "@latest\047: " $3}' pnpm-lock.yaml | sort -u)
               sed -i '/^overrides:/r /dev/stdin' pnpm-workspace.yaml <<< "$pins"
               vp create app -- --name smoke-app
-              vp create package -- --name smoke-package
               # CI installs frozen by default; the generated manifests join the lockfile.
               vp install --no-frozen-lockfile
               vp run check
@@ -168,7 +167,6 @@ jobs:
               vp install --no-frozen-lockfile
               vp check apps/smoke-web apps/smoke-iphone apps/smoke-mcp
               vp run --filter '@deslop/smoke-*' build
-              (cd packages/smoke-package && vp pack src/shared/schema.ts)
               node tools/proof/parts.js smoke-app:web,iphone,mcp smoke-web:web smoke-iphone:iphone smoke-mcp:mcp
               ;;
             # All that such a change can fail.
