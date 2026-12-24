@@ -581,15 +581,15 @@ async function main() {
 		}
 		written = []
 	}
-	const stop = () => {
+	const stop = async () => {
 		mend()
-		browser?.close()
+		await browser?.close()
 		http?.close()
 		for (const server of servers.values()) server.child.kill()
 		rmSync(profile, {force: true, recursive: true})
 	}
-	process.once('SIGINT', () => {
-		stop()
+	process.once('SIGINT', async () => {
+		await stop()
 		process.exit(130)
 	})
 	try {
@@ -689,7 +689,7 @@ async function main() {
 		}
 		writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	} finally {
-		stop()
+		await stop()
 	}
 }
 

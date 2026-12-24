@@ -69,16 +69,18 @@ export async function openBrowser(profile, flags) {
 		socket.send(JSON.stringify({id, method, params, sessionId}))
 		return new Promise((resolve, reject) => waiting.set(id, {method, reject, resolve}))
 	}
-	const {targetInfos} = await send('Target.getTargets')
-	const {targetId} = targetInfos.find(target => target.type === 'page')
+	const {targetId} = await send('Target.createTarget', {url: 'about:blank'})
 	const {sessionId} = await send('Target.attachToTarget', {flatten: true, targetId})
 	const page = (method, params) => send(method, params, sessionId)
 	await page('Page.enable')
 	await page('Runtime.enable')
 	return {
+		// Resolves once the browser and its helpers are gone, so its profile can be deleted.
 		close() {
-			socket.close()
-			child.kill('SIGKILL')
+			return new Promise(resolve => {
+				child.once('exit', resolve)
+				send('Browser.close')
+			})
 		},
 		listeners,
 		page

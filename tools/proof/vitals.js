@@ -284,7 +284,7 @@ async function runOnce(app, journey, seed, options, run) {
 			shifts: vitals.shifts
 		}
 	} finally {
-		browser?.close()
+		await browser?.close()
 		for (const stop of stops.toReversed()) await stop()
 		rmSync(profile, {force: true, recursive: true})
 		rmSync(home, {force: true, recursive: true})

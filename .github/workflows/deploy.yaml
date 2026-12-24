@@ -176,9 +176,9 @@ jobs:
             *) exit 1 ;;
           esac
 
-  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it, and a closed one's run goes by another name.
+  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it, and every other run goes by another name.
   verify:
-    name: ${{ github.event.action == 'closed' && 'Closed' || 'Verify' }}
+    name: ${{ github.event_name == 'pull_request' && github.event.action != 'closed' && 'Verify' || 'Remember' }}
     needs: [plan, parts]
     if: ${{ (github.event_name == 'pull_request' && github.event.action != 'closed' && always() || !cancelled()) && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-26.04
