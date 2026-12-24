@@ -84,11 +84,9 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Option.some(
-					Effect.fnUntraced(function* (value: FirstValue) {
-						yield* Queue.offer(samples, value)
-					})
-				),
+				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
+					yield* Queue.offer(samples, value)
+				}),
 				snapshot: Option.none()
 			})
 		)
@@ -133,7 +131,7 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			}),
 			() => {
@@ -186,7 +184,7 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.succeed(tailnet),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			})
 		)
@@ -214,7 +212,7 @@ it.effect(
 					Ref.get,
 					Effect.tap(found => Queue.offer(readAccounts, found))
 				),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			})
 		)
@@ -251,7 +249,7 @@ it.effect(
 				hasSession: Option.some(Effect.succeed(true)),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			})
 		)
@@ -286,7 +284,7 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			})
 		)
@@ -330,7 +328,7 @@ it.effect(
 			hasSession: Option.none(),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
-			recordFirstValue: Option.none(),
+			recordFirstValue: Function.constant(Effect.void),
 			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const admitted = yield* mount(Layer.succeed(Host, host))
@@ -373,7 +371,7 @@ it.effect(
 				}
 				return Effect.succeed(github)
 			}),
-			recordFirstValue: Option.none(),
+			recordFirstValue: Function.constant(Effect.void),
 			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
@@ -411,7 +409,7 @@ it.effect(
 			hasSession: Option.none(),
 			leavesForSignIn: true,
 			read: Effect.succeed(github),
-			recordFirstValue: Option.none(),
+			recordFirstValue: Function.constant(Effect.void),
 			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
@@ -441,7 +439,7 @@ it.effect(
 			hasSession: Option.none(),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
-			recordFirstValue: Option.none(),
+			recordFirstValue: Function.constant(Effect.void),
 			snapshot: Option.some(fixture.host)
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
@@ -471,7 +469,7 @@ const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSign
 		hasSession: Option.none(),
 		leavesForSignIn: options.leavesForSignIn,
 		read: Effect.succeed(github),
-		recordFirstValue: Option.none(),
+		recordFirstValue: Function.constant(Effect.void),
 		snapshot: Option.some(fixture.host)
 	} satisfies AccountHost
 	const before = yield* mount(Layer.succeed(Host, host))
@@ -578,7 +576,7 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read: Queue.take(answers),
-				recordFirstValue: Option.some(() => Effect.void),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.some(fixture.host)
 			})
 		)
@@ -644,7 +642,7 @@ it.effect(
 				hasSession: Option.none(),
 				leavesForSignIn: true,
 				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.some(fixture.host)
 			})
 		)

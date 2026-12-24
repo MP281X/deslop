@@ -14,7 +14,8 @@ import {
 	Schema,
 	String,
 	Ref,
-	DateTime
+	DateTime,
+	Function
 } from 'effect'
 
 import {HttpClient} from 'effect/http'
@@ -204,7 +205,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 					hasSession: Option.none(),
 					leavesForSignIn: false,
 					read: Effect.succeed(OWNER),
-					recordFirstValue: Option.none(),
+					recordFirstValue: Function.constant(Effect.void),
 					snapshot: Option.some({app: 'stash', hasSession: Option.none(), origin: 'https://one.example', storage})
 				},
 				'manual'

@@ -13,8 +13,3 @@ declare module 'react-native/Libraries/Components/Clipboard/Clipboard' {
 	const Clipboard: {readonly setString: (value: string) => void}
 	export default Clipboard
 }
-
-declare module 'react-native/Libraries/NativeModules/specs/NativeSourceCode' {
-	const NativeSourceCode: {readonly getConstants: () => {readonly scriptURL: string | null}}
-	export default NativeSourceCode
-}

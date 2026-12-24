@@ -42,7 +42,7 @@ export function layerWebShell(
 					hasSession: Option.some(Effect.succeed(true)),
 					leavesForSignIn: true,
 					read: readPageAccount,
-					recordFirstValue: Option.some(Context.get(telemetry, FirstValueSink)),
+					recordFirstValue: Context.get(telemetry, FirstValueSink),
 					snapshot: Option.map(Option.fromUndefinedOr(options.snapshots), () => pageSnapshots(name))
 				},
 				signIn

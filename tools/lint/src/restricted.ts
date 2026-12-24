@@ -159,7 +159,6 @@ export const restrictedImports = {
 			group: [
 				'react-native/Libraries/**',
 				'!react-native/Libraries/Components/Clipboard/Clipboard',
-				'!react-native/Libraries/NativeModules/specs/NativeSourceCode',
 				'!react-native/Libraries/WebSocket/WebSocket'
 			],
 			message: "Import React Native's public API from 'react-native'."

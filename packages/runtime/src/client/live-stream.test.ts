@@ -104,7 +104,13 @@ it.effect(
 
 				yield* TestClock.adjust('100 millis')
 				assert.deepStrictEqual(yield* Ref.get(samples), [
-					{call: Option.none(), end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n}
+					{
+						call: Option.none(),
+						end: 1_100_000_000n,
+						method: Option.some('items.watch'),
+						name: 'Read.firstValue',
+						start: 0n
+					}
 				])
 
 				yield* TestClock.adjust('1100 millis')
@@ -114,8 +120,20 @@ it.effect(
 				yield* openRead([answer])
 				yield* TestClock.adjust('100 millis')
 				assert.deepStrictEqual(yield* Ref.get(samples), [
-					{call: Option.none(), end: 1_100_000_000n, method: Option.some('items.watch'), start: 0n},
-					{call: Option.none(), end: 2_300_000_000n, method: Option.some('items.watch'), start: 2_200_000_000n}
+					{
+						call: Option.none(),
+						end: 1_100_000_000n,
+						method: Option.some('items.watch'),
+						name: 'Read.firstValue',
+						start: 0n
+					},
+					{
+						call: Option.none(),
+						end: 2_300_000_000n,
+						method: Option.some('items.watch'),
+						name: 'Read.firstValue',
+						start: 2_200_000_000n
+					}
 				])
 			}),
 			FirstValueSink,

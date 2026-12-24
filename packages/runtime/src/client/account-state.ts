@@ -176,6 +176,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						call: Option.none(),
 						end: yield* Clock.currentTimeNanos,
 						method: Option.some('snapshot.load'),
+						name: 'Read.firstValue',
 						start
 					})
 					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})

@@ -12,7 +12,6 @@ import type {SnapshotHostOptions} from '#client/snapshot.ts'
 import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
-import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 // Both clients distinguish a refusal from an outage, which must keep retrying.
@@ -41,7 +40,7 @@ export type AccountHost<R = never> = {
 	readonly hasSession: Option.Option<Effect.Effect<boolean, AuthError>>
 	readonly leavesForSignIn: boolean
 	readonly read: Effect.Effect<Account, AuthError, R>
-	readonly recordFirstValue: Option.Option<(value: FirstValue) => Effect.Effect<void>>
+	readonly recordFirstValue: (value: FirstValue) => Effect.Effect<void>
 	readonly snapshot: Option.Option<SnapshotHostOptions>
 }
 
@@ -116,8 +115,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		})
 		if (!Option.contains(MutableRef.get(state.measured), expected)) {
 			MutableRef.set(state.measured, Option.some(expected))
-			if (Option.isSome(host.recordFirstValue)) yield* host.recordFirstValue.value(timing)
-			else yield* (yield* FirstValueSink)(timing)
+			yield* host.recordFirstValue(timing)
 		}
 	})
 
@@ -181,7 +179,12 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
 			Effect.uninterruptible(
-				settle(expected, answer, {saved}, {call: Option.none(), end, method: Option.some('account.read'), start})
+				settle(
+					expected,
+					answer,
+					{saved},
+					{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
+				)
 			)
 		)
 		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false

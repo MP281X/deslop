@@ -1,5 +1,6 @@
 import {
 	Array,
+	Clock,
 	Context,
 	Effect,
 	Exit,
@@ -14,39 +15,38 @@ import {
 	Tracer,
 	pipe
 } from 'effect'
+import type {Cause} from 'effect'
 
 import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
 
 import {fetchDecoded} from '#shared/fetch.ts'
+import type {layerOtlp, otlpDrain} from '#shared/otlp.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
 
 export type Runtime = typeof Runtime.Type
 export const Runtime = Schema.Literals(['web', 'mobile', 'server'])
 
-// How long a read waited for its first value, and the call that brought it.
+// How long something on screen was waited for: a read for its first value, with the call that brought it, or an iPhone app for its first frame.
 export type FirstValue = {
 	readonly call: Option.Option<Tracer.AnySpan>
 	readonly end: bigint
 	readonly method: Option.Option<string>
+	readonly name: string
 	readonly start: bigint
 }
 
-// Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
-export function callLinks(call: FirstValue['call']) {
-	return pipe(
-		call,
-		Option.filter(Struct.get('sampled')),
-		Option.map(span => ({attributes: {}, span})),
-		Option.toArray
-	)
-}
-
-export function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
+function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 	const span = tracer.span({
 		annotations: Context.empty(),
 		kind: 'client',
-		links: callLinks(value.call),
-		name: 'Read.firstValue',
+		// Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
+		links: pipe(
+			value.call,
+			Option.filter(Struct.get('sampled')),
+			Option.map(call => ({attributes: {}, span: call})),
+			Option.toArray
+		),
+		name: value.name,
 		parent: Option.none(),
 		root: true,
 		sampled: true,
@@ -117,54 +117,93 @@ const flushOnLeave = Effect.fnUntraced(function* (
 	)
 })
 
-// Late-bound client tracer and logger: starts local immediately, then forwards spans, logs and background flushes once `/api/runtime` answers.
-export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(function* () {
+// What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
+export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* (options: {
+	readonly config: string
+	readonly exporter: Effect.Effect<
+		{readonly layerOtlp: typeof layerOtlp; readonly otlpDrain: typeof otlpDrain},
+		Cause.UnknownError
+	>
+	readonly layerFetch: Layer.Layer<never>
+	// Calls back when the page or app is left, so what is buffered leaves with it.
+	readonly onLeave: Option.Option<(flush: () => void) => () => void>
+	readonly runtime: Exclude<Runtime, 'server'>
+	readonly service: string
+}) {
+	const started = yield* Clock.currentTimeNanos
 	const localTracer = yield* Effect.tracer
 	const localLoggers = yield* Logger.CurrentLoggers
 	const remote = MutableRef.make(Option.none<Tracer.Tracer>())
 	const exportLoggers = MutableRef.make<readonly Logger.Logger<unknown, unknown>[]>([])
+	const waiting = MutableRef.make(Option.some<readonly FirstValue[]>([]))
 
-	return {
-		connect: Effect.fnUntraced(function* (
-			exported: Context.Context<never>,
-			drain: Option.Option<Effect.Effect<void>>,
-			onLeave: Option.Option<(flush: () => void) => () => void>
-		) {
-			const tracer = Option.fromUndefinedOr(Context.getOrUndefined(exported, Tracer.Tracer))
-			MutableRef.set(remote, tracer)
-			MutableRef.set(
-				exportLoggers,
-				exported.pipe(
-					Context.get(Logger.CurrentLoggers),
-					Array.fromIterable,
-					Array.filter(logger => !localLoggers.has(logger))
-				)
-			)
-			const flush = Option.getOrUndefined(drain)
-			const subscribe = Option.getOrUndefined(onLeave)
-			if (Predicate.isNotUndefined(flush) && Predicate.isNotUndefined(subscribe)) yield* flushOnLeave(subscribe, flush)
-			return tracer
-		}),
-		layer: Layer.mergeAll(
-			layerTelemetryRedaction,
-			Layer.succeed(
-				Tracer.Tracer,
-				Tracer.make({
-					context: localTracer.context,
-					span: options => Option.getOrElse(MutableRef.get(remote), () => localTracer).span(options)
-				})
-			),
-			Logger.layer(
-				[
-					Logger.make(entry =>
-						Array.forEach(MutableRef.get(exportLoggers), logger => {
-							logger.log(entry)
-						})
+	yield* Effect.all(
+		{config: readRuntimeConfig(options.config), exporter: options.exporter},
+		{concurrency: 'unbounded'}
+	).pipe(
+		Effect.flatMap(
+			Effect.fnUntraced(function* (loaded) {
+				const url = Option.getOrUndefined(loaded.config.traces)
+				if (Predicate.isUndefined(url)) return
+				const exported = yield* loaded.exporter
+					.layerOtlp(options.service, url, options.runtime, loaded.config.version, Option.some(started))
+					.pipe(Layer.provide(options.layerFetch), Layer.build)
+				const tracer = Context.getOrUndefined(exported, Tracer.Tracer)
+				if (Predicate.isUndefined(tracer)) return
+				MutableRef.set(remote, Option.some(tracer))
+				MutableRef.set(
+					exportLoggers,
+					exported.pipe(
+						Context.get(Logger.CurrentLoggers),
+						Array.fromIterable,
+						Array.filter(logger => !localLoggers.has(logger))
 					)
-				],
-				{mergeWithExisting: true}
-			)
+				)
+				for (const value of Option.getOrElse(MutableRef.get(waiting), Array.empty<FirstValue>)) {
+					emitFirstValue(tracer, value)
+				}
+				const drain = Option.getOrUndefined(loaded.exporter.otlpDrain(exported))
+				const subscribe = Option.getOrUndefined(options.onLeave)
+				if (Predicate.isUndefined(drain) || Predicate.isUndefined(subscribe)) return
+				yield* flushOnLeave(subscribe, drain)
+			})
 		),
-		remote
-	}
+		Effect.ignore({log: 'Warn', message: 'Telemetry is off: the runtime config or the exporter did not load'}),
+		Effect.ensuring(Effect.sync(() => MutableRef.set(waiting, Option.none()))),
+		Effect.interruptible,
+		Effect.forkScoped
+	)
+
+	return Layer.mergeAll(
+		layerTelemetryRedaction,
+		Layer.succeed(
+			Tracer.Tracer,
+			Tracer.make({
+				context: localTracer.context,
+				span: span => Option.getOrElse(MutableRef.get(remote), () => localTracer).span(span)
+			})
+		),
+		Logger.layer(
+			[
+				Logger.make(entry =>
+					Array.forEach(MutableRef.get(exportLoggers), logger => {
+						logger.log(entry)
+					})
+				)
+			],
+			{mergeWithExisting: true}
+		),
+		Layer.succeed(FirstValueSink, value =>
+			Effect.sync(() => {
+				const tracer = Option.getOrUndefined(MutableRef.get(remote))
+				if (Predicate.isNotUndefined(tracer)) {
+					emitFirstValue(tracer, value)
+					return
+				}
+				const values = Option.getOrUndefined(MutableRef.get(waiting))
+				if (Predicate.isUndefined(values) || values.length >= 64) return
+				MutableRef.set(waiting, Option.some(Array.append(values, value)))
+			})
+		)
+	)
 })
