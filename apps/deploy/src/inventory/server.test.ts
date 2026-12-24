@@ -229,12 +229,12 @@ it.effect(
 		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [110 * minute]})
 		yield* TestClock.adjust('30 seconds')
 		assert.deepStrictEqual(yield* read, {commands: 1, restarts: [110 * minute]})
-		// One more start, whose first read fails.
-		const starts = [startEntry(100), startEntry(110), startEntry(115)]
+		// One start leaves the hour as another comes, whose first read fails.
+		const starts = [startEntry(110), startEntry(115)]
 		yield* Ref.set(fixture.journal, {cursor: 'b', failed: true, starts})
 		assert.isTrue(yield* Effect.isFailure(read))
 		yield* Ref.set(fixture.journal, {cursor: 'b', failed: false, starts})
-		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [110 * minute, 115 * minute]})
+		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [115 * minute]})
 	}, Effect.scoped)
 )
 
