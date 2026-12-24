@@ -20,6 +20,7 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
+import {trackHistory} from '@deslop/components/navigation'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
@@ -93,12 +94,23 @@ export function chooseTile<M>(choice: {readonly close: M; readonly open: (tile: 
 	return chooseRow<M>({back: choice.close, open: tile => Option.some(choice.open(TileId.make(tile)))})
 }
 
+// A page behind this one: its place in the history and the tile it had open, none for the wall.
+class PageBehind extends Schema.Class<PageBehind, {readonly brand: unique symbol}>(
+	'@deslop/runtime/client/wall/PageBehind'
+)({index: Schema.Int, tile: Schema.Option(TileId)}) {}
+
+// Straight to it: Safari takes two steps back in a row for one.
+function goTo(page: PageBehind) {
+	return Command.asNoop(Router.Retry.make({attempt: Router.Attempt.members[2].make({index: page.index})}))
+}
+
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Act: PRESS,
 	ActFailed: {text: Schema.String},
 	Ask: {asking: Schema.Boolean},
+	Behind: {behind: Schema.Array(PageBehind)},
 	Close: {},
 	DismissFailure: {},
 	Open: {tile: TileId},
@@ -109,15 +121,6 @@ export const Message = UiSchema.TaggedEnum({
 
 function layoutOf(read: WallRead) {
 	return Option.map(AsyncResult.value(read), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
-}
-
-// A tile opened from the wall, or from the one that holds it, leaves that behind for Back; any other takes the place of the one before.
-function leavesBehind(read: WallRead, from: Option.Option<TileId>, to: TileId) {
-	return Option.match(from, {
-		onNone: Function.constTrue,
-		onSome: holder =>
-			Option.exists(AsyncResult.value(read), wall => Array.some(Wall.held(wall, holder), held => held.id === to))
-	})
 }
 
 // An app's root when its screen is a wall. `name` is what it is called, such as Scope.
@@ -132,8 +135,8 @@ export function wallApp(name: string) {
 				account: AccountRead,
 				// Whether the opened tile's removal waits for its answer.
 				asking: Schema.Boolean,
-				// The pages Back goes through, by the tile each had open: the wall has none, and a page opened by a link has nothing behind it.
-				behind: Schema.Array(Schema.Option(TileId)),
+				// None behind a page opened by a link.
+				behind: Schema.Array(PageBehind),
 				// Why the last press did nothing, until it is closed.
 				failure: Schema.Option(Schema.String),
 				route: WallRoute,
@@ -212,7 +215,29 @@ export function wallApp(name: string) {
 					'wall',
 					Stream.unwrap(WallReads.useSync(reads => observeRead(reads.wall, result => Message.Wall({result}))))
 				),
-				Router.subscription(WallRoute, $.model.route, route => Message.Route({route}))
+				Router.subscription(WallRoute, $.model.route, route => Message.Route({route})),
+				Subscription.make(
+					'history',
+					Stream.unwrap(
+						Effect.map(
+							trackHistory,
+							Stream.map(history =>
+								Message.Behind({
+									behind: pipe(
+										history.entries,
+										Array.take(history.index),
+										Array.map((url, at) =>
+											PageBehind.make({
+												index: history.base + at,
+												tile: Option.flatMap(WallRoute.parse(url), route => route.search.tile)
+											})
+										)
+									)
+								})
+							)
+						)
+					)
+				)
 			],
 			update: {
 				Account: ($, message) => $.evolve({account: message.result}),
@@ -227,28 +252,49 @@ export function wallApp(name: string) {
 							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 				Ask: ($, message) => $.evolve({asking: message.asking}),
+				Behind: ($, message) => $.evolve({behind: message.behind}),
 				// The wall, however many tiles deep. Asked twice, as by a double click, it still goes back once.
 				Close: $ =>
 					$.evolve({behind: []}).run(
-						...(Option.exists(Array.head($.model.behind), Option.isNone)
-							? Array.map($.model.behind, () => Command.asNoop(Router.Back.make({})))
-							: [
+						pipe(
+							$.model.behind,
+							Array.findLast(page => Option.isNone(page.tile)),
+							Option.match({
+								onNone: () =>
 									goBack(
 										{hasListBehind: false, route: $.model.route},
 										WallRoute.Home({search: {tile: Option.none()}}),
 										{tile: Option.none()}
-									)
-								])
+									),
+								onSome: goTo
+							})
+						)
 					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
+				// A tile opened from the wall, or from the one that holds it, leaves that behind for Back; any other takes the place of the one before.
 				Open: ($, message) =>
-					Option.exists(Array.last($.model.behind), Option.contains(message.tile))
-						? $.evolve({behind: Array.dropRight($.model.behind, 1)}).run(Command.asNoop(Router.Back.make({})))
-						: $.run(
-								openItem($.model.route, route => !leavesBehind($.model.wall, route.search.tile, message.tile), {
-									tile: Option.some(message.tile)
-								})
-							),
+					pipe(
+						Array.last($.model.behind),
+						Option.filter(page => Option.contains(page.tile, message.tile)),
+						Option.match({
+							onNone: () =>
+								$.run(
+									openItem(
+										$.model.route,
+										route =>
+											Option.exists(
+												route.search.tile,
+												holder =>
+													!Option.exists(AsyncResult.value($.model.wall), wall =>
+														pipe(Wall.held(wall, holder), Array.map(Struct.get('id')), Array.contains(message.tile))
+													)
+											),
+										{tile: Option.some(message.tile)}
+									)
+								),
+							onSome: page => $.evolve({behind: Array.dropRight($.model.behind, 1)}).run(goTo(page))
+						})
+					),
 				// What is gone leaves nothing to look at.
 				Remove: ($, message) =>
 					$.evolve({asking: false, failure: Option.none()}).run(
@@ -257,22 +303,7 @@ export function wallApp(name: string) {
 							onSuccess: () => Message.Close()
 						})
 					),
-				Route: ($, message) =>
-					$.evolve({
-						asking: false,
-						behind: Option.match(message.route.search.tile, {
-							onNone: () => [],
-							onSome: tile => {
-								if (Option.exists(Array.last($.model.behind), Option.contains(tile))) {
-									return Array.dropRight($.model.behind, 1)
-								}
-								return leavesBehind($.model.wall, $.model.route.search.tile, tile)
-									? Array.append($.model.behind, $.model.route.search.tile)
-									: $.model.behind
-							}
-						}),
-						route: message.route
-					}),
+				Route: ($, message) => $.evolve({asking: false, route: message.route}),
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({wall: message.result})

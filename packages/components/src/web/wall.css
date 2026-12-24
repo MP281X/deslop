@@ -263,7 +263,7 @@ button.ui-wall-tile:active {
 }
 /* A sheet's buttons are at the bottom, so what went wrong is said above it. */
 @media (width < 640px) or (max-aspect-ratio: 1/1) {
-	:root:has(.ui-wall-opened) .ui-toast {
+	:root:has([data-opened]) .ui-toast {
 		inset-block: calc(var(--gutter) + env(safe-area-inset-top)) auto;
 	}
 }

@@ -2,18 +2,24 @@ import {Array, Effect, MutableRef, Option, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
+import {PRESSES} from './menu.ts'
+
+// What moves the wall's parts while the page stays the same.
+const SHIFTS = ['resize', 'scroll'] as const
 // A spring that passes its end by a hair; the id tells these motions from any other.
 const MOVE = {duration: 420, easing: 'linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1)', id: 'wall'} as const
+// A sheet stops at its end, so it never lifts off the page's foot.
+const SLIDE = {...MOVE, easing: 'linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1)'} as const
 
-// Where a part of the wall stands.
-type Place = {readonly box: DOMRect; readonly node: HTMLElement}
+// Where a part of the wall stands, and how far down it is scrolled.
+type Place = {readonly box: DOMRect; readonly node: HTMLElement; readonly top: number}
 
 // Every part that shows.
 function placesOf(wall: HTMLElement) {
 	return pipe(
 		Array.fromIterable(wall.children),
 		Array.filter(node => node instanceof HTMLElement),
-		Array.map(node => ({box: node.getBoundingClientRect(), node})),
+		Array.map(node => ({box: node.getBoundingClientRect(), node, top: node.scrollTop})),
 		Array.filter(place => place.box.width > 0)
 	)
 }
@@ -32,20 +38,26 @@ function leave(place: Place, frames: Keyframe[]) {
 	picture.style.width = `${place.box.width}px`
 	picture.style.height = `${place.box.height}px`
 	document.body.append(picture)
-	picture.animate(frames, MOVE)
+	picture.scrollTop = place.top
+	picture.animate(frames, SLIDE)
 	picture.animate({opacity: [1, 1, 0]}, MOVE).addEventListener('finish', () => {
 		picture.remove()
 	})
 }
 
-// Moves the wall from where everything stood `before` to where the page has it now.
-function move(wall: HTMLElement, before: readonly Place[]) {
+// Moves the wall from where everything stood `before`, once another tile is open or none is, to where the page has it now, which it answers; `rest` runs once all stand still.
+function move(wall: HTMLElement, before: readonly Place[], rest: () => void) {
 	const wasOpen = placeOf(before, '[data-opened]')
 	const isOpen = Option.fromNullishOr(wall.querySelector<HTMLElement>(':scope > [data-opened]'))
 	// What a tile holds takes its place.
-	if (Option.getOrUndefined(wasOpen)?.node.dataset['on'] === Option.getOrUndefined(isOpen)?.dataset['on']) return
+	if (Option.getOrUndefined(wasOpen)?.node.dataset['on'] === Option.getOrUndefined(isOpen)?.dataset['on']) {
+		return placesOf(wall)
+	}
 	for (const running of wall.getAnimations({subtree: true})) if (running.id === MOVE.id) running.cancel()
 	const now = placesOf(wall)
+	// Tiles on their way past its edges give the wall no scrollbar it lacks at rest.
+	const overflow = wall.scrollHeight > wall.clientHeight ? 'clip visible' : 'clip'
+	wall.animate({overflow: [overflow, overflow]}, MOVE).addEventListener('finish', rest)
 	for (const moved of Array.map(before, from => ({
 		from: from.box,
 		node: from.node,
@@ -81,9 +93,10 @@ function move(wall: HTMLElement, before: readonly Place[]) {
 		},
 		onSome: opened => {
 			for (const scrim of Option.toArray(placeOf(now, '.ui-wall-scrim'))) scrim.node.animate({opacity: [0, 1]}, MOVE)
-			opened.node.animate(arrival(opened, now, before), MOVE)
+			opened.node.animate(arrival(opened, now, before), Option.isSome(placeOf(now, '.ui-wall-scrim')) ? SLIDE : MOVE)
 		}
 	})
+	return now
 }
 
 // A wall's tiles travel to where they stand: the opened one grows out of its own and shrinks back to it, the rest move over, and on a phone a sheet slides over them all. The page itself changes at once, so a press shows right away and one that comes while they travel lands.
@@ -94,13 +107,14 @@ export const MoveTiles = Mount.make('DeslopMoveTiles', {}, (wall: HTMLElement) =
 				const still = matchMedia('(prefers-reduced-motion: reduce)')
 				const before = MutableRef.make(placesOf(wall))
 				const changed = MutableRef.make(false)
-				// A press or Back comes before the page changes.
+				// Back changes the page before it says so, so where everything stands is kept, and read anew where it moves without a change.
 				function look() {
 					MutableRef.set(before, placesOf(wall))
 				}
-				// The second click of a double one is not meant for what the first put under it.
+				// The second press of a double one is not meant for what the first put under it.
 				function press(event: MouseEvent) {
 					if (event.detail > 1 && MutableRef.get(changed)) {
+						event.preventDefault()
 						event.stopPropagation()
 						return
 					}
@@ -109,14 +123,15 @@ export const MoveTiles = Mount.make('DeslopMoveTiles', {}, (wall: HTMLElement) =
 				}
 				const changes = new MutationObserver(() => {
 					MutableRef.set(changed, true)
-					if (!still.matches) move(wall, MutableRef.get(before))
+					if (still.matches) look()
+					else MutableRef.set(before, move(wall, MutableRef.get(before), look))
 				})
-				addEventListener('click', press, {capture: true})
-				addEventListener('popstate', look, {capture: true})
+				for (const type of PRESSES) addEventListener(type, press, {capture: true})
+				for (const type of SHIFTS) addEventListener(type, look, {capture: true, passive: true})
 				changes.observe(wall, {childList: true})
 				return () => {
-					removeEventListener('click', press, {capture: true})
-					removeEventListener('popstate', look, {capture: true})
+					for (const type of PRESSES) removeEventListener(type, press, {capture: true})
+					for (const type of SHIFTS) removeEventListener(type, look, {capture: true})
 					changes.disconnect()
 				}
 			}),

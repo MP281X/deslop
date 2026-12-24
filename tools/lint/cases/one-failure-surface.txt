@@ -40,12 +40,12 @@ export function asked(names: string) {
 	return {label: `Couldn’t delete ${names}`, open: true} // reported
 }
 // file: apps/trips/src/workspace/web.ts
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {failureAlert} from '@deslop/components/components'
 import {failureToast} from '@deslop/components/web/components'
 import {Notice} from '@deslop/components/web/feedback'
 
 export function failed(h: object, cause: string, dismiss: () => void) {
-	return failureToast(h, failureAlert({cause, dismiss, title: ACTION_FAILED}))
+	return failureToast(h, failureAlert({cause, dismiss}))
 }
 export function readFailed(h: object, text: string) {
 	return Notice(h, {text, tone: 'error'})
