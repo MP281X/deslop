@@ -27,7 +27,7 @@ export const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
 export const JsonString = Schema.fromJsonString(Schema.String)
 export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// A group's pages, if all of them may be loaded and the group fits in a chapter. The dead proxy's links unwrap to the file they point at, and its error texts drop.
+// A group's pages, if all of them may be loaded and the group fits in a chapter. The dead proxy's links unwrap to the file they point at, and one that holds an error text refuses the group.
 function groupPages(pages: readonly string[]) {
 	return pipe(
 		pages,
