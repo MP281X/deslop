@@ -223,3 +223,15 @@ let current = 1
 export const first = current
 export function next() { current += 1 }
 export const doubled = Array.map(items, item => other)
+// file: ordered.ts
+import {Array, Effect, Ref, Tuple} from 'effect'
+
+export const both = Effect.gen(function* () {
+	const now = yield* clock
+	const stored = yield* listed
+	return Tuple.make(now, [...stored, ...Array.filter(yield* Ref.get(pending), isRecent)])
+})
+export const one = Effect.gen(function* () {
+	const stored = yield* listed // reported
+	return [...stored, 1]
+})

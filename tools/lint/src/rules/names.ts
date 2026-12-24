@@ -372,7 +372,7 @@ function isMovable(context: Context, node: ESTree.VariableDeclarator) {
 		// Inlined into a property, a suspension would run in the order of the keys; into the next effect, it would hide the order of the two.
 		suspends(context, node.init) &&
 		(next.read.parent.type === 'Property' ||
-			(next.read.parent.type === 'CallExpression' && suspends(context, next.statement)))
+			(matches(/^(?:CallExpression|SpreadElement)$/u)(next.read.parent.type) && suspends(context, next.statement)))
 	) {
 		return false
 	}

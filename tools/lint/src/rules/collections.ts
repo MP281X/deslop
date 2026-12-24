@@ -272,6 +272,8 @@ export const noRepeatedSearch = rule([
 			const items = walked(loop)
 			const made = resolve(context, search.collection)
 			return (
+				// A list a call makes, such as `valueOf(read)`, has no name to index before the loop.
+				matches(/^(?:Identifier|MemberExpression)$/u)(search.collection.type) &&
 				// An array written out in the code is a small table, cheaper to search than to index.
 				!(
 					made.type === 'ArrayExpression' && Array.every(made.elements, element => element?.type !== 'SpreadElement')

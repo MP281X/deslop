@@ -37,3 +37,4 @@ export const primitive = Array.filter(spans, span => Array.some(ids, id => id ==
 export const contained = Array.filter(spans, span => Array.contains(ids, span.serviceId)) // reported
 export const pipedContained = Array.filter(spans, span => pipe(ids, Array.contains(span.serviceId))) // reported
 export const included = spans.filter(span => ids.includes(span.serviceId)) // reported
+export function read(notes: Option<Service[]>) { return Array.map(spans, span => Array.some(valueOf(notes), service => service.id === span.serviceId)) }
