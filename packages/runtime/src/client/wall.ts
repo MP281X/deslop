@@ -25,6 +25,7 @@ import {WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
+import {observe} from '#client/atom.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
@@ -95,6 +96,7 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 			Effect.sync(() => {
 				registry.set(rangeAtom, range)
 			}),
+		rangeAtom,
 		wall: saved.read(live, Option.some)
 	}
 })
@@ -161,6 +163,7 @@ export const Message = UiSchema.TaggedEnum({
 	Range: {range: WallRange},
 	Remove: PRESS,
 	Route: {route: WallRoute},
+	Shown: {range: Schema.Option(WallRange)},
 	Wall: {result: WallRead}
 })
 
@@ -281,6 +284,14 @@ export function wallApp(name: string, options: WallOptions) {
 					'wall',
 					Stream.unwrap(WallReads.useSync(reads => observeRead(reads.wall, result => Message.Wall({result}))))
 				),
+				Subscription.make(
+					'range',
+					Stream.unwrap(
+						WallReads.useSync(reads =>
+							observe(reads.rangeAtom, range => Message.Shown({range: Option.fromUndefinedOr(range)}))
+						)
+					)
+				),
 				Router.subscription(WallRoute, $.model.route, route => Message.Route({route})),
 				Subscription.make(
 					'history',
@@ -358,10 +369,7 @@ export function wallApp(name: string, options: WallOptions) {
 							onSome: page => $.evolve({behind: Array.dropRight($.model.behind, 1)}).run(goTo(page))
 						})
 					),
-				Range: ($, message) =>
-					$.evolve({range: Option.some(message.range)})
-						.run(showRange($.model.route, Option.some(message.range)))
-						.run(Look.make(message)),
+				Range: ($, message) => $.run(Look.make(message)),
 				// What is gone leaves nothing to look at.
 				Remove: ($, message) =>
 					$.evolve({asking: Option.none(), failure: Option.none()}).run(
@@ -381,6 +389,13 @@ export function wallApp(name: string, options: WallOptions) {
 					return Equal.equals(rangeOf(message.route, options), $.model.range)
 						? step
 						: step.run(showRange(message.route, $.model.range))
+				},
+				// Said by the reads, which outlive a screen started anew, such as after signing in again.
+				Shown: ($, message) => {
+					const step = $.evolve({range: message.range})
+					return Equal.equals(rangeOf($.model.route, options), message.range)
+						? step
+						: step.run(showRange($.model.route, message.range))
 				},
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
