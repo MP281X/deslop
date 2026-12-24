@@ -167,13 +167,18 @@ function joined(found: SavedFlight, item: SavedFlight) {
 export function mergeBooking(current: readonly SavedFlight[], incoming: readonly SavedFlight[]) {
 	const segments = Array.sort(incoming, bySegment)
 	const services = HashSet.fromIterable(Array.map(segments, serviceOfFlight))
-	// A document whose every flight is saved under its reservation already, such as a pass for one, books nothing new and replaces nothing.
-	const rebooks = !Array.every(segments, segment =>
-		Array.some(
-			current,
-			flight =>
-				serviceOfFlight(flight) === serviceOfFlight(segment) && speaksOf(flight.reservation, segment.reservation)
-		)
+	// A document that books no flight beyond those saved under its code or e-ticket, such as a pass for one, replaces nothing.
+	const rebooks = Array.some(
+		segments,
+		segment =>
+			isBooked(segment.reservation) &&
+			!Array.some(
+				current,
+				flight =>
+					serviceOfFlight(flight) === serviceOfFlight(segment) &&
+					(sameTicket(flight.reservation, segment.reservation) ||
+						agree(printed(flight.reservation.confirmation), printed(segment.reservation.confirmation)))
+			)
 	)
 	// The saved flights each segment replaces: those of its e-ticket, or of its reservation when their e-tickets don't differ, still booked, outside the ticket's own services. A segment replaces none while another flight of the reservation near this ticket stands beside every segment, as the way there does beside a pass for the way back.
 	const claims = pipe(

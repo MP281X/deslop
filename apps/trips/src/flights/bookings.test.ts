@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Function, Option, Order, Predicate, Schema, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {instantOf, mergeBooking} from './bookings.ts'
 import {FlightId, Flight, FlightTracking, Place, Reservation, TripNumber} from './contract.ts'
@@ -267,10 +267,11 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 		ticket(booked('PAIR', {ticket: Option.some('1251111111111')}), '701'),
 		ticket(booked('PAIR', {ticket: Option.some('1252222222222')}), '704')
 	]
-	assert.deepStrictEqual(Array.map(upsert(pair, [ticket(pass('PAIR', NOWHERE), '704')]), Struct.get('number')), [
-		'701',
-		'704'
-	])
+	const reread = ticket(pass('PAIR', NOWHERE), '704')
+	const unknown = ticket(booked('PAIR', {status: 'cancelled'}), '705')
+	for (const document of [[reread], [reread, unknown]]) {
+		assert.deepStrictEqual(Array.map(upsert(pair, document), Struct.get('number')), ['701', '704'])
+	}
 	// A confirmation of the whole new journey replaces the flights it lacks.
 	assert.deepStrictEqual(
 		Array.map(
@@ -282,6 +283,27 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 			['451', DateTime.addDuration(DEPARTS, Duration.hours(30))]
 		]
 	)
+})
+
+it('replaces the old flight whether the new one’s confirmation or its bare pass comes first', () => {
+	const number = {ticket: Option.some('1251111111111')}
+	const old = ticket(booked('MOVED', number), '701')
+	const bare = ticket(
+		SavedReservation.make({boardingPass: true, seatOnPass: Option.none(), status: 'confirmed'}),
+		'801'
+	)
+	const confirmed = ticket(booked('MOVED', number), '801')
+	for (const order of [
+		[bare, confirmed],
+		[confirmed, bare]
+	]) {
+		const saved = pipe(
+			order,
+			Array.map(Array.of),
+			Array.reduce([old], (flights, document) => [...upsert(flights, document)])
+		)
+		assert.deepStrictEqual(Array.map(saved, Struct.get('number')), ['801'])
+	}
 })
 
 it('moves an e-ticket onto a flight sharing either airport, unless one leads into the other', () => {
