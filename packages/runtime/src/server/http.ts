@@ -403,6 +403,10 @@ export function layerNodeHttpServer(frames: ByteSize.ByteSize) {
 		gracefulShutdownTimeout: Config.succeed('1500 millis'),
 		host: Config.String('HOST'),
 		port: Config.Port('PORT'),
-		websocket: Config.succeed({maxPayload: ByteSize.toNumberUnsafe(frames)})
+		websocket: Config.succeed({
+			maxPayload: ByteSize.toNumberUnsafe(frames),
+			// A whole list shrinks to a third; an answer under a kilobyte leaves as it is.
+			perMessageDeflate: {clientNoContextTakeover: true, serverNoContextTakeover: true, threshold: 1024}
+		})
 	})
 }
