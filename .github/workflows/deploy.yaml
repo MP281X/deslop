@@ -79,7 +79,7 @@ jobs:
           if [[ -z "$PR" ]]; then
             # Verify leaves this artifact once content passed every part. A fork can name an artifact as it likes, but GitHub records whose branch the run was on.
             passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-$tree" \
-              --jq '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)] | length')
+              --jq '[.artifacts[].workflow_run | select(.head_repository_id == '"$GITHUB_REPOSITORY_ID"')] | length')
             parts='["Check","Build","Test"]'
             if ((passed > 0)); then parts='[]'; fi
           else
@@ -176,9 +176,9 @@ jobs:
             *) exit 1 ;;
           esac
 
-  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it.
+  # The one required check. GitHub reads a skipped required check as passed, so on an open pull request this runs whatever happened before it, and a closed one's run goes by another name.
   verify:
-    name: Verify
+    name: ${{ github.event.action == 'closed' && 'Closed' || 'Verify' }}
     needs: [plan, parts]
     if: ${{ (github.event_name == 'pull_request' && github.event.action != 'closed' && always() || !cancelled()) && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-26.04
@@ -200,6 +200,7 @@ jobs:
           name: verified-${{ needs.plan.outputs.tree }}
           path: ${{ runner.temp }}/tree
           retention-days: 14
+          overwrite: true
 
   release:
     name: Release
