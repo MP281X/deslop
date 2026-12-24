@@ -49,7 +49,6 @@ export const Modifier = Schema.TaggedUnion({
 	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isHeader'))},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	aspectRatio: {contentMode: Schema.Literal('fit')},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: Color},
 	buttonStyle: {style: Schema.Literals(['glass', 'plain'])},
 	contentShape: {shape: Shape},

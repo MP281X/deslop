@@ -43,7 +43,7 @@ import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
+import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
@@ -208,12 +208,10 @@ function leaveOf(tile: Tile, presses: WallPresses) {
 // The opened tile's buttons: what it offers, where it leads, and what ends for good.
 function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
 	const acts = Array.getSomes([
-		Option.map(tile.action, action => {
-			const button = Button(h, {disabled: presses.running, variant: 'primary'}).children(action.label)
-			return action.paste
-				? button.onMount(PasteOnPress({}))
-				: presses.act(button, 'click', () => Option.some(TilePress.make({action: action.id})), Option.some(tile.id))
-		}),
+		Option.liftPredicate(
+			Button(h, {disabled: presses.running, variant: 'primary'}).children('Paste').onMount(PasteOnPress({})),
+			() => tile.takes
+		),
 		Option.map(tile.url, href =>
 			LinkButton(h, {external: true, href}).children(`Open ${tile.name}`, Icon(h, 'arrow.up.right'))
 		),
@@ -335,21 +333,18 @@ function openedTile<M>(
 		within: Option.isSome(opened.tile.within)
 	}).style(ink(opened.tile, options.app))
 	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
-	return pipe(
-		opened.tile.action,
-		Option.filter(Struct.get('paste')),
-		Option.map(action =>
-			options.presses.act(
-				section,
-				'paste',
-				payload =>
-					Option.map(Schema.decodeUnknownOption(Schema.Struct({text: Schema.String}))(payload), paste =>
-						TilePress.make({action: action.id, pasted: Option.some(Redacted.make(paste.text))})
-					),
-				Option.some(opened.tile.id)
-			)
-		),
-		Option.getOrElse(() => section)
+	return (
+		opened.tile.takes
+			? options.presses.act(
+					section,
+					'paste',
+					payload =>
+						Option.map(Schema.decodeUnknownOption(Schema.Struct({text: Schema.String}))(payload), paste =>
+							TilePress.make({action: PASTE, pasted: Option.some(Redacted.make(paste.text))})
+						),
+					Option.some(opened.tile.id)
+				)
+			: section
 	).children(
 		openedHead(h, opened.tile, leaveOf(opened.tile, options.presses)(back, 'click')),
 		...(Array.isReadonlyArrayNonEmpty(options.held)

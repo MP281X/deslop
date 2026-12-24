@@ -27,13 +27,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let reach: Double
   }
 
-  struct Action: Decodable, Equatable {
-    let id: String
-    let label: String
-    // Takes what the clipboard holds.
-    let paste: Bool
-  }
-
   // What ends for good once its question is answered.
   struct Removal: Decodable, Equatable {
     let id: String
@@ -62,7 +55,6 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let tint: String?
   }
 
-  let action: Action?
   let cause: String?
   let color: String?
   let dimmed: Bool
@@ -78,6 +70,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let name: String
   let removal: Removal?
   let spoken: String
+  // Takes what the clipboard holds.
+  let takes: Bool
   let url: String?
   let words: String
 
@@ -610,15 +604,15 @@ private struct OpenedTile: View {
       number(measure.figure, measure.words, height: 44)
       TileDay(hours: measure.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 32)
     }
-    if tile.action != nil || tile.url != nil || tile.removal != nil {
+    if tile.takes || tile.url != nil || tile.removal != nil {
       HStack(spacing: 8) {
-        if let action = tile.action { act(action).disabled(props.running) }
+        if tile.takes { paste.disabled(props.running) }
         if let address = tile.url.flatMap(URL.init(string:)) {
           Link(destination: address) { filled(Label("Open", systemImage: "arrow.up.right")) }
             .buttonStyle(.borderedProminent)
             .tint(Color(token: props.accent))
         }
-        if let removal = tile.removal { remove(removal, alone: tile.action == nil && tile.url == nil).disabled(props.running) }
+        if let removal = tile.removal { remove(removal, alone: !tile.takes && tile.url == nil).disabled(props.running) }
       }
       .buttonBorderShape(.capsule)
       .controlSize(.large)
@@ -638,21 +632,14 @@ private struct OpenedTile: View {
     .minimumScaleFactor(0.5)
   }
 
-  @ViewBuilder
-  private func act(_ action: WallTile.Action) -> some View {
-    if action.paste {
-      WidePaste(ink: UIColor(Color(token: props.ink) ?? .white), tint: UIColor(Color(token: props.accent) ?? .accentColor)) { text in
-        props.onAct(["action": action.id, "pasted": text])
-      }
-      .frame(maxWidth: .infinity)
-      .frame(height: 50)
-      // Its colours are given once.
-      .id(props.accent)
-    } else {
-      Button { props.onAct(["action": action.id]) } label: { filled(Text(action.label)) }
-        .buttonStyle(.borderedProminent)
-        .tint(Color(token: props.accent))
+  private var paste: some View {
+    WidePaste(ink: UIColor(Color(token: props.ink) ?? .white), tint: UIColor(Color(token: props.accent) ?? .accentColor)) { text in
+      props.onAct(["action": "paste", "pasted": text])
     }
+    .frame(maxWidth: .infinity)
+    .frame(height: 50)
+    // Its colours are given once.
+    .id(props.accent)
   }
 
   // Beside another button it is its symbol alone. It asks from here, so the question stands over the sheet.

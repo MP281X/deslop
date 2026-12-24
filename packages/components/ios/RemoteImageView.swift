@@ -5,8 +5,6 @@ import SwiftUI
 
 final class RemoteImageProps: UIBaseViewProps {
   @Field var url: URL?
-  @Field var progress = false
-  @Field var scan = false
   // The picture's size once it is ready to draw, as React Native's image reports it, or that it could not be read, so the screen can lay it out or ask for it again.
   var onLoad = EventDispatcher()
   var onError = EventDispatcher()
@@ -80,7 +78,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     PictureFrame(
       width: Int((size.width * scale).rounded(.up)),
       height: Int((size.height * scale).rounded(.up)),
-      fill: false, scan: props.scan
+      fill: false, scan: true
     )
   }
 
@@ -97,17 +95,15 @@ struct RemoteImageView: ExpoSwiftUI.View {
           .renderingMode(.original)
           .resizable()
           .aspectRatio(contentMode: .fit)
-      } else if props.progress {
+      } else {
         // Keep the proposed frame while the image is measured and decoded, including after a remount.
         Color.clear.overlay { ProgressView() }
-      } else {
-        Color.clear
       }
     }
     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
     .task(id: LoadKey(url: props.url, frame: frame, wake: wake)) { await load() }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-      if props.scan, props.url != nil, loaded?.url != props.url, cached == nil { wake += 1 }
+      if props.url != nil, loaded?.url != props.url, cached == nil { wake += 1 }
     }
   }
 
@@ -123,7 +119,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     }
     if let shown = loaded, shown.url == url {
       // A frame that shrank, as on a fold, draws the picture it has.
-      if shown.frame.scan == frame.scan, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
+      if shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
       // A frame that grows each step of a fold or a rotation decodes once it settles, not once per step: the picture it has stretches until then.
       try? await Task.sleep(for: .milliseconds(250))
       if Task.isCancelled { return }

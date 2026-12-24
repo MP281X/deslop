@@ -10,7 +10,7 @@ import {WallError} from '@deslop/runtime/shared/wall'
 import {Items} from './server.ts'
 
 const listItems = Tool.make('list_items', {
-	description: 'List every item and how often it was counted.',
+	description: 'List every item and its count.',
 	failure: WallError,
 	parameters: Tool.EmptyParams,
 	success: Schema.Struct({

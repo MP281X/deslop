@@ -18,7 +18,7 @@ import {
 
 import {Reactivity} from 'effect/reactivity'
 
-import {Wall} from '@deslop/components/wall'
+import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
 import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
 import {liveRead} from '@deslop/runtime/shared/live-read'
@@ -26,7 +26,7 @@ import {WallError} from '@deslop/runtime/shared/wall'
 
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
-import {PASTE, keyTiles} from './keys.ts'
+import {keyTiles} from './keys.ts'
 import {MONTH_HOURS} from './shared.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'

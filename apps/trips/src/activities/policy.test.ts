@@ -380,7 +380,7 @@ it('projects an escaped multi-leg ticket within APNs limits, from the leg underw
 	const body = {
 		aps: {
 			alert: alertText({body: text, title: text}),
-			attributes: {startedAt: DateTime.toEpochMillis(now), url: `trips://day/${FIRST.id}`},
+			attributes: {startedAt: DateTime.toEpochMillis(now), url: `trips:///day/${FIRST.id}`},
 			'attributes-type': 'LiveActivityAttributes',
 			'content-state': {channel, name: 'JourneyActivity', props: Schema.encodeSync(ActivityPropsJson)(props)},
 			event: 'start',

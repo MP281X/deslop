@@ -3,6 +3,7 @@ import {Array, Effect, FileSystem, Option, Path, Schema, String} from 'effect'
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 const TARGETS = '.expo/targets'
+const ICON = '.expo/app.icon'
 const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 const VARIANT_CONFIG = 'src/push/iphone-config.ts'
@@ -59,7 +60,7 @@ export default {
 		associatedDomains: ['webcredentials:' + new URL(origins.gatewayOrigin).hostname],
 		bundleIdentifier: ${encode(bundle)},
 		deploymentTarget: '27.1',
-		icon: './src/iphone/app.icon',
+		icon: './${ICON}',
 		...ios,
 		entitlements: {
 			'aps-environment': 'production',
@@ -134,6 +135,10 @@ export const configureIPhone = Effect.gen(function* () {
 		module,
 		Option.getOrElse(manifest.config.iphone.sharedSwift, () => ({}))
 	)
+	// The app's picture on one ground for every app, with none of the glass iOS adds by itself.
+	yield* fs.makeDirectory(path.join(ICON, 'Assets'), {recursive: true})
+	yield* fs.copyFile(path.join(import.meta.dirname, 'app-icon.json'), path.join(ICON, 'icon.json'))
+	yield* fs.copyFile('src/iphone/icon.png', path.join(ICON, 'Assets/icon.png'))
 	yield* fs.writeFileString(
 		'app.config.ts',
 		expoConfig(slug, manifest.config, module, {
@@ -162,9 +167,7 @@ export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.d
 		`const options = ${encode({
 			extraSources: [
 				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
-				...(share
-					? [{filePath: 'src/iphone/app.icon/Assets/icon.png', reasons: ['nativeTargetIcon'], type: 'file'}]
-					: [])
+				...(share ? [{filePath: 'src/iphone/icon.png', reasons: ['nativeTargetIcon'], type: 'file'}] : [])
 			],
 			ignorePaths: ['ios/**']
 		})}\nexport {options as 'module.exports'}\n`

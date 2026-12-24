@@ -122,7 +122,7 @@ function rowOf(
 	const named = String.isNonEmpty(name) && name !== title
 	const state = stateOf({done, fresh: options.fresh, reading: Predicate.isNotUndefined(progress)})
 	// The state word leads the line, as "Page 7 of 15" while part read; then the chapter's own name, its series and the day it came out.
-	const word = progress?.line ?? CHAPTER_STATES[state].label
+	const word = progress?.line ?? CHAPTER_STATES[state]
 	const facts = Array.filter([named ? name : '', SERIES_NAMES[entry.series], date], String.isNonEmpty)
 	const progressRatio =
 		Predicate.isNotUndefined(progress) && entry.pageCount > 0

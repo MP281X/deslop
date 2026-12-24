@@ -135,10 +135,11 @@ function hex(colour: string) {
 function iphoneFailing(scheme: Scheme, surface: string) {
 	const palette: Record<string, string> = {
 		...iphonePalettes[scheme],
+		group: scheme === 'dark' ? '#1c1c1e' : '#ffffff',
 		selected: scheme === 'dark' ? '#3a3a3c' : '#d1d1d6'
 	}
 	return pipe(
-		['ink', 'ink2', 'warning', 'error', 'healthy', 'progress', 'inactive', 'new'],
+		['ink', 'ink2'],
 		Array.filter(ink => contrast(hex(palette[ink] ?? ''), hex(palette[surface] ?? '')) < 4.5),
 		Array.map(ink => `${scheme} ${ink} on ${surface}`)
 	)

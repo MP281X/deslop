@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Queue, Schema, Stream, String, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Queue, Schema, Stream, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
@@ -84,12 +84,6 @@ const starts = Stream.callback<{value: unknown}>(queue =>
 const layerShell = layerIPhoneShell({
 	// A sign-out takes the kept tickets with the saved board.
 	files: {clear: tickets.clear, folder: folder.name},
-	link: url => {
-		const app = `${scheme}://`
-		if (!String.startsWith(url, app)) return Option.none()
-		const path = String.slice(url, app.length)
-		return Option.some({followed: Effect.void, path: String.startsWith(path, '/') ? path : `/${path}`})
-	},
 	linkScheme: scheme,
 	name: 'trips',
 	...Option.match(bundle, {onNone: () => ({}), onSome: app => ({liveActivities: {bundle: app, tokens: starts}})}),

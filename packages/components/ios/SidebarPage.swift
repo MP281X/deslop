@@ -91,21 +91,18 @@ public struct SidebarPage<Content: View>: View {
             }
         }
         if items.count > 1 {
-          // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
-          GeometryReader { screen in
-            let strip = pose.strip(screen, account: hasAccount)
-            if pose.across {
-              // They stand in the top bar itself, and only this view can tell their room.
-              Color.clear.onChange(
-                of: TopRail.Shown(
-                  items: items, free: strip.width, selected: wanted ?? selected, accent: accent, window: pose.window),
-                initial: true
-              ) {
-                top.rail = SidebarRail.room(items.count, in: strip.width, most: 1) == nil
-                  ? nil : AnyView(rail(pose, free: strip.width) { [weak top] in top?.choose($0) })
-              }
-            } else {
-              rail(pose, free: strip.height, open: choose)
+          if pose.across {
+            // They stand in the top bar itself.
+            Color.clear.onChange(
+              of: TopRail.Shown(items: items, selected: wanted ?? selected, accent: accent, window: pose.window), initial: true
+            ) {
+              top.rail = AnyView(rail(pose) { [weak top] in top?.choose($0) })
+            }
+          } else {
+            // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
+            GeometryReader { screen in
+              let strip = pose.strip(screen, account: hasAccount)
+              rail(pose, open: choose)
                 .frame(width: strip.width, height: strip.height, alignment: .bottom)
                 .position(x: strip.midX, y: strip.midY)
               if apart, hasAccount, let account {
@@ -113,8 +110,8 @@ public struct SidebarPage<Content: View>: View {
                   .position(x: strip.midX, y: strip.minY - 40)
               }
             }
+            .ignoresSafeArea()
           }
-          .ignoresSafeArea()
         }
       }
     }
@@ -134,13 +131,9 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  @ViewBuilder
-  private func rail(_ pose: PagePose, free: CGFloat, open: @escaping (String) -> Void) -> some View {
-    if let room = SidebarRail.room(items.count, in: free, most: pose.open ? 9 : 7) {
-      SidebarRail(
-        now: .init(items: items, room: room), free: free, selected: wanted ?? selected ?? "", window: pose.window,
-        across: pose.across, accent: accent, open: open)
-    }
+  private func rail(_ pose: PagePose, open: @escaping (String) -> Void) -> some View {
+    SidebarRail(
+      now: items, selected: wanted ?? selected ?? "", window: pose.window, across: pose.across, accent: accent, open: open)
   }
 
   // Along the top the items are the bar's own, since a bar lies over the page and takes the touches of all it covers.
@@ -235,18 +228,11 @@ public struct PagePose {
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 
-  // Where the items may lie on the whole screen: what the system and the account leave of the strip.
+  // Where the items lie at the side, on the whole screen: what the system and the account leave of the strip.
   func strip(_ screen: GeometryProxy, account: Bool) -> CGRect {
     let gap: CGFloat = 12
     // What the system draws there: its clock, the camera and a Live Activity, which pushes the controls along. Only a view that reaches under them is told.
     let taken = screen.reservedRegions(kind: .occlusion).map(\.frame)
-    if across {
-      // The bar is 58 points tall, the account 48 and at most 60 with its gap, and it ends where the clock begins.
-      let end = taken.filter { $0.minY < insets.top && $0.midX > size.width / 2 }.map(\.minX).min() ?? size.width - 16
-      // With less than 28 between them the bar puts the account away in a menu.
-      let room = end - (account ? 60 : 0) - 28 - 20
-      return CGRect(x: 20, y: max(insets.top - 58, 0), width: max(room, 0), height: 48)
-    }
     // The account takes 52 from under the clock, or from the top with the clock and the camera at the foot.
     let middle = size.height / 2
     let beside = taken.filter { leading ? $0.minX < insets.leading : $0.maxX > size.width - insets.trailing }
@@ -266,7 +252,6 @@ public struct PagePose {
 private final class TopRail {
   struct Shown: Equatable {
     let items: [SidebarItem]
-    let free: CGFloat
     let selected: String?
     let accent: Color
     let window: String
@@ -290,7 +275,7 @@ private struct TopRailView: View {
   var body: some View { top.rail }
 }
 
-// The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick. Only a list too long for its room scrolls, on a flick; there a slide starts from a thumb that rests.
+// The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick.
 private struct SidebarRail: View {
   static let breadth: CGFloat = 60
   private static let step: CGFloat = 43
@@ -298,55 +283,25 @@ private struct SidebarRail: View {
   private static let reach: CGFloat = 60
   private static let margin: CGFloat = 4
 
-  struct List {
-    let items: [SidebarItem]
-    let room: CGFloat
-  }
-
-  let now: List
-  // How long the strip is, which may be less than a slide still holds.
-  let free: CGFloat
+  let now: [SidebarItem]
   let selected: String
   let window: String
   let across: Bool
   let accent: Color
   let open: (String) -> Void
   // The list as a slide began on it, kept until the thumb lifts: the pages it opens may bring other controls or items.
-  @State private var held: List?
+  @State private var held: [SidebarItem]?
   // Where a sliding thumb is along the list; none once it lifts, leaves the list or the system takes the touch away.
   @State private var thumb: CGFloat?
   // The item this slide opened last.
   @State private var slid: String?
   @GestureState private var sliding = false
-  @State private var scrolled: CGFloat = 0
-  @State private var place = ScrollPosition()
-  // Where a glide takes the list, until it gets there, stops or a finger takes over.
-  @State private var bound: CGFloat?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   private static func length(_ count: Int) -> CGFloat { CGFloat(count) * step + margin * 2 }
 
-  // Every item where they all fit, else whole stops of them, `most` at the most; none where not one fits.
-  static func room(_ count: Int, in free: CGFloat, most: Int) -> CGFloat? {
-    let stops = Int((free - margin * 2) / step)
-    return stops < 1 ? nil : length(count <= stops ? count : min(stops, most))
-  }
-
-  private var items: [SidebarItem] { (held ?? now).items }
-  private var room: CGFloat { (held ?? now).room }
-  private var scrolls: Bool { Self.length(items.count) > room }
-  private var length: CGFloat { min(Self.length(items.count), room) }
-  private var visible: CGFloat { min(length, free) }
-
-  // How many whole stops the bar holds.
-  private var holds: Int { Int((length - Self.margin * 2) / Self.step) }
-
-  // The items wholly in view with the list there.
-  private func shown(at start: CGFloat) -> ClosedRange<Int> {
-    let first = Int(((start - Self.margin - 1) / Self.step).rounded(.up))
-    let last = Int(((start + Self.margin + 1) / Self.step).rounded(.down)) + holds - 1
-    return first...max(first, last)
-  }
+  private var items: [SidebarItem] { held ?? now }
+  private var length: CGFloat { Self.length(items.count) }
 
   private func index(of id: String) -> Int? { items.firstIndex { $0.id == id } }
 
@@ -362,16 +317,12 @@ private struct SidebarRail: View {
   }
 
   var body: some View {
-    Group {
-      if scrolls { scroller } else { list.highPriorityGesture(slide).padding(across ? .horizontal : .vertical, Self.margin) }
-    }
-    // Turned or folded, a list that scrolls starts again at the item on show.
-    .id(scrolls ? "\(window) \(room)" : window)
+    list.highPriorityGesture(slide).padding(across ? .horizontal : .vertical, Self.margin)
+    .id(window)
     // A fold or the system can take the touch away without an end.
     .onChange(of: sliding) { if !$1 { ended() } }
     .onChange(of: window) { ended() }
     .frame(width: across ? length : 48, height: across ? 48 : length)
-    .frame(width: across ? visible : 48, height: across ? 48 : visible, alignment: across ? .leading : .bottom)
     .clipShape(.capsule)
     .glassEffect(.regular.interactive(), in: .capsule)
     .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: thumb)
@@ -379,26 +330,7 @@ private struct SidebarRail: View {
     .sensoryFeedback(.selection, trigger: lit)
   }
 
-  private var scroller: some View {
-    ScrollView(across ? .horizontal : .vertical) { list.gesture(RestingSlide(moved: moved, ended: ended)) }
-    .scrollIndicators(.hidden)
-    .contentMargins(Self.margin, for: .scrollContent)
-    .scrollPosition($place)
-    .onScrollGeometryChange(for: CGFloat.self) { across ? $0.contentOffset.x : $0.contentOffset.y } action: {
-      scrolled = $1
-      if let bound, abs(bound - $1) <= Self.margin + 1 { self.bound = nil }
-    }
-    .onScrollPhaseChange { _, phase in if phase != .animating { bound = nil } }
-    .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
-    // Up to two stops before the one on show, so the next ones have the room.
-    .onAppear {
-      let start = CGFloat((index(of: selected) ?? 0) - min(2, holds - 1)) * Self.step
-      scroll(to: revealing(selected, from: start))
-    }
-    .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
-  }
-
-  // Where they all fit nothing scrolls, so the thumb slides as soon as it moves, before an item takes it for a tap: a tap may lift further off than the next item.
+  // The thumb slides as soon as it moves, before an item takes it for a tap: a tap may lift further off than the next item.
   private var slide: some Gesture {
     DragGesture(minimumDistance: 6).updating($sliding) { _, on, _ in on = true }.onChanged { moved($0.location) }
       // A fast thumb lifts further along than it was last seen.
@@ -410,9 +342,7 @@ private struct SidebarRail: View {
 
   private func moved(_ at: CGPoint) {
     let (along, beside) = across ? (at.x, at.y) : (at.y, at.x)
-    let from = (scrolls ? scrolled : 0) + (across ? 0 : length - visible)
-    let seen = (from - 4)...(from + visible + 4)
-    guard seen.contains(along), (-Self.reach...(48 + Self.reach)).contains(beside) else { return thumb = nil }
+    guard (-4...(length + 4)).contains(along), (-Self.reach...(48 + Self.reach)).contains(beside) else { return thumb = nil }
     thumb = along
     if held == nil { held = now }
     let id = items[self.at(along)].id
@@ -422,55 +352,9 @@ private struct SidebarRail: View {
   }
 
   private func ended() {
-    // The list stood still under the thumb; the item it stopped on comes in view now.
-    if scrolls, let slid {
-      let from = bound ?? scrolled
-      let start = revealing(slid, from: from)
-      if start != from { scroll(to: start, gliding: !reduceMotion) }
-    }
     thumb = nil
     slid = nil
     held = nil
-  }
-
-  private func limited(_ start: CGFloat) -> CGFloat { min(max(start, 0), max(Self.length(items.count) - length, 0)) }
-
-  private func scroll(to start: CGFloat, gliding: Bool = false) {
-    let start = limited(start)
-    bound = gliding && abs(start - scrolled) > Self.margin + 1 ? start : nil
-    withAnimation(gliding ? .snappy : nil) { if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) } }
-  }
-
-  private struct Shown: Equatable {
-    let items: [SidebarItem]
-    let selected: String
-  }
-
-  // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen or was in view before it moved; one the reader scrolled away from is left there.
-  private func follow(_ before: Shown) {
-    let from = bound ?? scrolled
-    var start = from
-    let first = min(max(Int((from / Self.step).rounded()), 0), before.items.count - 1)
-    if before.items != items,
-      let still = before.items[max(first, 0)...].first(where: { index(of: $0.id) != nil })?.id,
-      let was = before.items.firstIndex(where: { $0.id == still }), let now = index(of: still)
-    {
-      start += CGFloat(now - was) * Self.step
-    }
-    let seen = before.items.firstIndex { $0.id == selected }.map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
-    if thumb == nil, before.selected != selected || seen != false { start = revealing(selected, from: start) }
-    guard start != from else { return }
-    scroll(to: start, gliding: before.items == items && !reduceMotion)
-  }
-
-  // No further than it takes to have the item in view, with the one before or after it where there is room for two.
-  private func revealing(_ id: String, from start: CGFloat) -> CGFloat {
-    let seen = shown(at: start)
-    guard let found = index(of: id), !seen.contains(found) else { return start }
-    let toward = found < seen.lowerBound ? -1 : 1
-    let next = min(max(found + toward, 0), items.count - 1)
-    let shows = holds > 1 ? next : found
-    return CGFloat(toward < 0 ? shows : shows - holds + 1) * Self.step
   }
 
   private func tapped(_ point: CGPoint) {
@@ -520,45 +404,6 @@ private struct SidebarRail: View {
             .offset(x: 7, y: -5)
         }
       }
-  }
-}
-
-// A flick ends with whole stops in view.
-private struct WholeStops: ScrollTargetBehavior {
-  let step: CGFloat
-  let across: Bool
-
-  func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
-    let end = across ? context.contentSize.width - context.containerSize.width : context.contentSize.height - context.containerSize.height
-    let start = across ? target.rect.minX : target.rect.minY
-    // The end itself is a place to rest, though it may cut the first stop.
-    guard start > 0, start < end - step / 2 else { return }
-    let whole = (start / step).rounded() * step
-    if across { target.rect.origin.x = whole } else { target.rect.origin.y = whole }
-  }
-}
-
-// A thumb that rests before it moves, as the system's own index and context menus tell a hold from a scroll: a flick moves first and scrolls, and once this began the list no longer does.
-private struct RestingSlide: UIGestureRecognizerRepresentable {
-  let moved: (CGPoint) -> Void
-  let ended: () -> Void
-
-  func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
-    let hold = UILongPressGestureRecognizer()
-    hold.minimumPressDuration = 0.14
-    hold.allowableMovement = 8
-    return hold
-  }
-
-  func handleUIGestureRecognizerAction(_ hold: UILongPressGestureRecognizer, context: Context) {
-    switch hold.state {
-    case .began, .changed: moved(context.converter.localLocation)
-    case .ended:
-      moved(context.converter.localLocation)
-      ended()
-    case .cancelled, .failed: ended()
-    default: break
-    }
   }
 }
 

@@ -28,8 +28,7 @@ function dayOf(hours: Tile['hours']) {
 // A wall's tile as its Swift view reads it.
 export function tileData(tile: Tile) {
 	return {
-		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'words']),
-		action: Option.getOrUndefined(tile.action),
+		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'takes', 'words']),
 		cause: Option.getOrUndefined(tile.cause),
 		held: [],
 		hours: dayOf(tile.hours),

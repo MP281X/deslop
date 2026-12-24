@@ -130,7 +130,7 @@ it('a refused key is broken since its first refusal, and one never saved still t
 			`${tile.figure} ${tile.words}`,
 			tile.health,
 			Option.isSome(tile.removal),
-			Option.exists(tile.action, Struct.get('paste')),
+			tile.takes,
 			Array.countBy(tile.hours, hour => hour.health === 'broken')
 		]),
 		[

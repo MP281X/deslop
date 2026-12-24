@@ -11,7 +11,6 @@ import {Linking} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
-import type {IPhoneLink} from '@deslop/components/native/router'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
 
 import {layerSocketProtocol} from '#client/protocol.ts'
@@ -46,7 +45,6 @@ declare type NotificationEvents = {
 // Everything an iPhone app takes from its name: its origins and scheme, the Keychain session and router.
 export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly files?: {readonly clear: Effect.Effect<void, SnapshotError>; readonly folder: string}
-	readonly link?: (url: string) => Option.Option<IPhoneLink>
 	readonly linkScheme?: string
 	// Registers the tokens that start the app's Live Activities, in place of the one that takes alerts.
 	readonly liveActivities?: ActivityTokens
@@ -166,7 +164,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 									)
 							}
 						: {}),
-					...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
 					...Option.match(Option.fromUndefinedOr(options.replace), {
 						onNone: () => ({}),
 						onSome: replace => ({
