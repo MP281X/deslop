@@ -11,9 +11,9 @@ import {Ink, TRIPS_WORDS, Told, boarding} from './screen.ts'
 
 import {sendingLabel} from '#capture/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
+import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
 import {ShareId} from '#rides/screen.ts'
-import {OPENING_TICKET, Preview} from '#tickets/view.ts'
 
 // A tile's figure and the words under it.
 const said = {figure: Schema.String, tone: Ink, words: Schema.String}

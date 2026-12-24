@@ -97,6 +97,16 @@ function repositoryPlacement(file: string) {
 	return undefined
 }
 
+// Only an app whose whole page is its own, so it has a document.ts, draws elements in a view.ts and styles them in a view.css.
+function ownViewPlacement(file: string, files: readonly string[]) {
+	const app = Option.getOrUndefined(
+		String.match(file, /^(?<app>apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/view\.(?:css|ts)$/u)
+	)?.groups?.['app']
+	return Predicate.isUndefined(app) || Array.contains(files, `${app}/src/web/document.ts`)
+		? undefined
+		: "Compose the shared primitives in the feature's web.ts: only a public page with a design of its own, drawn from src/web/document.ts, has a view.ts and a view.css."
+}
+
 // `:(glob)` lets `**/` match no folder at all; without it a file directly in `ios/` is missed.
 const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[]) {
 	return pipe(
@@ -122,11 +132,12 @@ const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[])
 
 const checkFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
+	const files = yield* workspaceFiles()
 	const findings = yield* pipe(
-		yield* workspaceFiles(),
+		files,
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
-				const message = appPlacement(file) ?? repositoryPlacement(file)
+				const message = appPlacement(file) ?? repositoryPlacement(file) ?? ownViewPlacement(file, files)
 				if (Predicate.isUndefined(message) || !(yield* fs.exists(file))) return Option.none()
 				return Option.some(`${file}: ${message}`)
 			}),

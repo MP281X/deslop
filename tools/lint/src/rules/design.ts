@@ -339,7 +339,7 @@ export const designScale = visitRule(context => ({
 
 // A class name, wherever a call gives one.
 const NAMES_CLASS =
-	'Compose a primitive from @deslop/components/web instead of naming a class: an app has no stylesheet, and a system class belongs to its primitive.'
+	'Compose a primitive from @deslop/components/web instead of naming a class: a house app has no stylesheet, and a system class belongs to its primitive.'
 // What a primitive's documented variables leave out.
 const RESTYLES =
 	'Compose a primitive from @deslop/components/web instead of restyling it: an app sets only the CSS variables a primitive documents.'

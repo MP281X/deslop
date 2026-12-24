@@ -7,7 +7,7 @@ import {TicketViewer} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app.ts'
 
-import {OPENING_TICKET, Preview} from './view.ts'
+import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 
 // What opens over the trip: a code as large as the window allows, or the ticket as it was sent.
 export function openedTicket(h: WebHost, screen: TripsScreen) {
