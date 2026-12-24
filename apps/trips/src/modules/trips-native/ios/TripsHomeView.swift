@@ -89,8 +89,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(isPresented: $scanning) {
-      if let open = page?.opened?.open {
-        BrightCodes(codes: open.codes, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
+      if let ride = page?.opened, let open = ride.open {
+        BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
       }
     }
     .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
@@ -185,8 +185,8 @@ private struct LinesPage: View {
   let actions: RideActions
   let settle: (TripsPage.Share, Bool) -> Void
   let reload: () async -> Void
-  // The ride at the top, which a fold keeps there.
-  @State private var looked: String?
+  // Where it stands: the ride at the top, which a fold keeps there.
+  @State private var place = ScrollPosition(idType: String.self)
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var type
 
@@ -202,13 +202,19 @@ private struct LinesPage: View {
             .scrollTargetLayout()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .scrollPosition(id: $looked, anchor: .top)
+        .scrollPosition($place, anchor: .top)
         .scrollIndicators(.hidden)
         .scrollBounceBehavior(.always)
         .contentMargins(.bottom, 96, for: .scrollContent)
         .refreshable { await reload() }
-        if beside, let open = page.opened?.open {
-          RideCodes(open: open, zoom: zoom, scan: actions.board).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        if beside, let ride = page.opened, let open = ride.open {
+          VStack(spacing: 16) {
+            RideCodes(open: open, zoom: zoom, scan: actions.board)
+            // Whose they are, wherever the line has been scrolled to.
+            Text(ride.number).font(.headline).foregroundStyle(.secondary).accessibilityHidden(true)
+          }
+          .padding(24)
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
       .overlay(alignment: .bottomTrailing) {
@@ -220,7 +226,7 @@ private struct LinesPage: View {
     .onChange(of: page.opened?.id, initial: true) { before, opened in
       guard let opened else { return }
       // The first place is where it starts, not a way there.
-      withTransaction(.change(still: reduceMotion || before == opened)) { looked = opened }
+      withTransaction(.change(still: reduceMotion || before == opened)) { place.scrollTo(id: opened, anchor: .top) }
     }
   }
 
@@ -261,8 +267,6 @@ private struct LinesPage: View {
   private func stretch(_ ride: LineRide, _ drawn: RideStretch) -> some View {
     Button { ride.open == nil ? actions.open(ride.id) : actions.board() } label: { drawn.contentShape(.rect) }
       .buttonStyle(.plain)
-      // Never onto the strip at the side, where it would lie over the code's button for VoiceOver.
-      .background(Color(light: "#ffffff", dark: "#000000"), ignoresSafeAreaEdges: [])
       .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
       .contextMenu { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
       .accessibilityLabel([ride.label, ride.open == nil || ride.left == nil ? nil : page.notice].compactMap(\.self).joined(separator: ", "))
@@ -414,6 +418,7 @@ private struct ToldCards: View {
 // A ride's codes over the whole screen, one at a time so no scanner reads two, at full brightness.
 private struct BrightCodes: View {
   let codes: [String]
+  let number: String
   let place: String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
@@ -428,7 +433,10 @@ private struct BrightCodes: View {
               Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                 .accessibilityLabel(codes.count == 1 ? "Code" : "Code \(at + 1) of \(codes.count)")
             }
-            if let place { Text(place).font(.title.bold()) }
+            VStack(spacing: 4) {
+              Text(number).font(.title.bold())
+              if let place { Text(place).font(.title2.weight(.semibold)) }
+            }
           }
           .padding(24)
           .padding(.bottom, codes.count > 1 ? 24 : 0)

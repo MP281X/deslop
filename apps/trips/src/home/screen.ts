@@ -320,6 +320,11 @@ function lineRide(
 					)
 				)
 			),
+			pipe(
+				leg.boarding,
+				Option.filter(() => runs && !aboard),
+				Option.map(value => ({label: 'Boards', quiet: false, tone: Option.none<Tone>(), value}))
+			),
 			Option.map(leg.coach, value => ({label: 'Coach', quiet: false, tone: Option.none<Tone>(), value})),
 			Option.map(seat, value => ({label: 'Seat', quiet: false, tone: Option.none<Tone>(), value}))
 		]),

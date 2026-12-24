@@ -452,6 +452,14 @@ function factsOf(rides: readonly Ride[], now: DateTime.Utc) {
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {
 	assert.deepStrictEqual(factsOf([LATER], at('16:00', 25)), ['Platform –', 'Coach 3', 'Seat 12A'])
 	assert.deepStrictEqual(factsOf([LATER], at('16:00', 24)), ['Coach 3', 'Seat 12A'])
+	// A flight says when it boards, which is before the time left runs out.
+	const flight = Ride.make({
+		...Struct.pick(LATER, Struct.keys(Ride.fields)),
+		boardingAt: Option.some(at('16:35', 25)),
+		mode: 'flight'
+	})
+	assert.deepStrictEqual(factsOf([flight], at('16:00', 25)), ['Gate –', 'Boards 16:35', 'Coach 3', 'Seat 12A'])
+	assert.deepStrictEqual(factsOf([flight], at('17:30', 25)), ['Coach 3', 'Seat 12A'])
 	assert.deepStrictEqual(factsOf([ON_BOARD], NOW), ['Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(factsOf([first({checkedAt: DateTime.toEpochMillis(at('21:40'))})], at('22:05')), [
 		'Platform at 21:40 9',

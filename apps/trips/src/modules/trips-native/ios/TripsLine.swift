@@ -118,7 +118,10 @@ private enum Track: Equatable {
     switch self {
     case .none: Color.clear
     case .solid(let color): lane.stroke(color, lineWidth: LineLanes.thick)
-    case .dashed(let color): lane.stroke(color, style: StrokeStyle(lineWidth: LineLanes.thick, dash: [3, 9]))
+    case .dashed(let color):
+      // On ground of its own, over the line it stands in for.
+      lane.stroke(color, style: StrokeStyle(lineWidth: LineLanes.thick, dash: [3, 9]))
+        .background(lane.stroke(Ink.ground, lineWidth: LineLanes.thick + 1))
     }
   }
 }
@@ -128,6 +131,8 @@ private struct Bend: Shape {
   let from: CGFloat
   let to: CGFloat
   var tail: CGFloat
+  // How far it runs on under the next ride, which covers it, so the line holds while rides open and close at their own pace.
+  var on: CGFloat = 1
   var animatableData: CGFloat {
     get { tail }
     set { tail = newValue }
@@ -144,7 +149,7 @@ private struct Bend: Shape {
       path.addArc(tangent1End: CGPoint(x: from, y: top), tangent2End: CGPoint(x: to, y: top + slant), radius: radius)
       path.addArc(tangent1End: CGPoint(x: to, y: top + slant), tangent2End: CGPoint(x: to, y: rect.height), radius: radius)
     }
-    path.addLine(to: CGPoint(x: to, y: rect.height + 1))
+    path.addLine(to: CGPoint(x: to, y: rect.height + on))
     return path
   }
 }
@@ -182,22 +187,15 @@ struct RideStretch: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      if let before, !reached {
-        stop(before.to, change: before.change, lit: before.open != nil, above: .solid(before.open != nil ? .primary : Ink.track),
-          below: waits ? waiting : stands ? .dashed(Ink.track) : own)
-      }
-      if waits, let left = ride.left { timeLeft(left, bottom: 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
-      if stands {
-        stop(ride.from, change: nil, lit: open && !ride.aboard, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
-          .transition(Self.swap)
-      }
-      if open, ride.aboard, let left = ride.left { timeLeft(left, bottom: 0).padding(.top, 14).background { here }.transition(Self.swap) }
-      // The line stays whole while the words on it change.
+      // The line stays whole under what comes and goes on the way to the ride.
+      VStack(alignment: .leading, spacing: 0) { arriving }
+        .background { Track.solid(Ink.track).line(lanes.x(leg)).padding(.top, before == nil ? 20 : 0) }
+      // And while the words on it change.
       VStack(spacing: 0) {
         if open { opened.padding(.bottom, last ? 28 : tail).transition(Self.swap) } else { closed.transition(Self.swap) }
       }
       .background {
-        Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail)
+        Bend(from: lanes.x(leg), to: last ? lanes.x(leg) : lanes.x(leg + 1), tail: tail, on: last ? 1 : 80)
           .stroke(open ? Color.primary : Ink.track, lineWidth: LineLanes.thick)
       }
       if last { stop(ride.to, change: nil, lit: open, above: own, below: .none) }
@@ -205,8 +203,25 @@ struct RideStretch: View {
     .frame(maxWidth: .infinity, alignment: .leading)
     // Its words shrink to fit the width, never the height it still has while it opens.
     .fixedSize(horizontal: false, vertical: true)
+    // Its ground covers what the ride above runs on, but never the strip at the side, where it would lie over the code's button for VoiceOver.
+    .background(Ink.ground, ignoresSafeAreaEdges: [])
     // It moves as one, whatever comes and goes on it.
     .geometryGroup()
+  }
+
+  // From the station before to the one it leaves, with the time left.
+  @ViewBuilder
+  private var arriving: some View {
+    if let before, !reached {
+      stop(before.to, change: before.change, lit: before.open != nil, above: .solid(before.open != nil ? .primary : Ink.track),
+        below: waits ? waiting : stands ? .dashed(Ink.track) : own)
+    }
+    if waits, let left = ride.left { timeLeft(left, bottom: 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
+    if stands {
+      stop(ride.from, change: nil, lit: open && !ride.aboard, leaves: open, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
+        .transition(Self.swap)
+    }
+    if open, ride.aboard, let left = ride.left { timeLeft(left, bottom: 0).padding(.top, 14).background { here }.transition(Self.swap) }
   }
 
   // Where the ride under way is: what it travelled is grey behind it.
@@ -250,8 +265,9 @@ struct RideStretch: View {
   }
 
   // A station on the line, with its time and the minutes there are to change.
-  private func stop(_ stop: LineRide.Stop, change: LineRide.Said?, lit: Bool, above: Track, below: Track) -> some View {
-    let size = lit ? station : station * 0.86
+  private func stop(_ stop: LineRide.Stop, change: LineRide.Said?, lit: Bool, leaves: Bool = false, above: Track, below: Track) -> some View {
+    // Only where the open ride leaves is it larger: any other keeps its size and its rows as rides open and close.
+    let size = leaves ? station : station * 0.86
     let ink = lit ? Color.primary : Ink.rest
     let clock = HStack(alignment: .firstTextBaseline, spacing: 6) {
       if let was = stop.was { Text(was).font(.system(size: size * 0.6, weight: .medium)).strikethrough().foregroundStyle(Ink.rest) }
@@ -287,11 +303,13 @@ struct RideStretch: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(ride.number).font(.system(size: number, weight: .bold)).lineLimit(1).minimumScaleFactor(0.5)
       if !ride.facts.isEmpty {
-        let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 8))
+        let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
         row {
           ForEach(ride.facts, id: \.label) { fact in
             VStack(alignment: .leading, spacing: 0) {
               Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
+                // All in one size, however far the lane.
+                .fixedSize(horizontal: !fact.seen && type <= .large, vertical: false)
               Text(fact.value).font(.system(size: figure, weight: .bold)).lineLimit(2).minimumScaleFactor(0.5)
                 .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
                 .contentTransition(.numericText())
