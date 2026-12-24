@@ -21,12 +21,15 @@ public final class TripsTicketModule: Module {
 private final class TicketPDF: PDFView {
     private var fitted = CGSize.zero
     private var fit: CGFloat = 0
+    // The spot last zoomed to: an open phone may not be able to centre it, and folding back returns to it. A finger or another zoom lets it go.
+    private var kept: (spot: CGPoint, scale: CGFloat)?
 
     override func layoutSubviews() {
         let pages = subviews.lazy.compactMap { $0 as? UIScrollView }.first
-        let middle = pages.map {
-            CGPoint(x: ($0.contentOffset.x + fitted.width / 2) / max($0.contentSize.width, 1),
-                    y: ($0.contentOffset.y + fitted.height / 2) / max($0.contentSize.height, 1))
+        let spot = pages.map {
+            if let kept, kept.scale == scaleFactor { return kept.spot }
+            return CGPoint(x: ($0.contentOffset.x + fitted.width / 2) / max($0.contentSize.width, 1),
+                           y: ($0.contentOffset.y + fitted.height / 2) / max($0.contentSize.height, 1))
         }
         super.layoutSubviews()
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
@@ -39,15 +42,19 @@ private final class TicketPDF: PDFView {
         fit = min(bounds.width / (rotated ? size.height : size.width),
                   bounds.height / (rotated ? size.width : size.height))
         minScaleFactor = fit
-        maxScaleFactor = fit * 18
+        maxScaleFactor = max(12, fit * 6)
         scaleFactor = min(maxScaleFactor, fit * factor)
-        guard factor > 1, let pages, let middle else { return }
+        guard factor > 1, let pages, let spot else { return }
         func offset(_ fraction: CGFloat, _ length: CGFloat, _ room: CGFloat) -> CGFloat {
             length > room ? min(length - room, max(0, fraction * length - room / 2)) : (length - room) / 2
         }
-        pages.contentOffset = CGPoint(x: offset(middle.x, pages.contentSize.width, bounds.width),
-                                      y: offset(middle.y, pages.contentSize.height, bounds.height))
+        pages.contentOffset = CGPoint(x: offset(spot.x, pages.contentSize.width, bounds.width),
+                                      y: offset(spot.y, pages.contentSize.height, bounds.height))
+        kept = (spot, scaleFactor)
+        pages.panGestureRecognizer.addTarget(self, action: #selector(moved))
     }
+
+    @objc private func moved() { kept = nil }
 }
 
 struct TicketPages: UIViewRepresentable {
@@ -60,11 +67,13 @@ struct TicketPages: UIViewRepresentable {
         view.backgroundColor = .clear
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
-        // A photo is a page of its own size, so it zooms and folds as a PDF does.
-        if url.pathExtension == "jpg", let photo = UIImage(contentsOfFile: url.path), let pixels = photo.cgImage,
-           let page = PDFPage(image: UIImage(cgImage: pixels)) {
-            // A page takes the pixels as stored, and a camera stores them on their side.
-            page.rotation = [.right: 90, .down: 180, .left: 270][photo.imageOrientation] ?? 0
+        // A photo is one page, upright and as wide as paper, so it zooms and folds as a PDF does.
+        if url.pathExtension == "jpg", let file = CGImageSourceCreateWithURL(url as CFURL, nil),
+           let photo = CGImageSourceCreateThumbnailAtIndex(file, 0, [
+               kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+               kCGImageSourceThumbnailMaxPixelSize: 4096
+           ] as CFDictionary),
+           let page = PDFPage(image: UIImage(cgImage: photo, scale: CGFloat(photo.width) / 600, orientation: .up)) {
             view.document = PDFDocument()
             view.document?.insert(page, at: 0)
             // A photo has no text for VoiceOver, so it reads the ticket's name.
