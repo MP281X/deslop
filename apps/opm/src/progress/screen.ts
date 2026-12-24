@@ -35,17 +35,12 @@ type Chain = {
 	versions: HashMap.HashMap<ChapterKey, {opened: HashSet.HashSet<number>; saved: ProgressVersion}>
 }
 
-// A turn builds on the version this reader last saved over the one it opened, else on the one it opened; a mark never does, and a new sign-in starts the chain again.
+// A turn builds on the version this reader last saved over the one it opened, else on the one it opened; and a new sign-in starts the chain again.
 function chainedBase(chain: MutableRef.MutableRef<Chain>, generation: number, save: PlannedSave) {
 	if (MutableRef.get(chain).generation !== generation) MutableRef.set(chain, {generation, versions: HashMap.empty()})
 	return pipe(
 		HashMap.get(MutableRef.get(chain).versions, save.intent.chapter),
-		Option.filter(
-			point =>
-				!ReadingIntent.isAnyOf(['Mark'])(save.intent) &&
-				point.saved.epoch === save.base.epoch &&
-				HashSet.has(point.opened, save.base.version)
-		),
+		Option.filter(point => point.saved.epoch === save.base.epoch && HashSet.has(point.opened, save.base.version)),
 		Option.match({onNone: () => save.base, onSome: point => point.saved})
 	)
 }
@@ -140,12 +135,10 @@ export function progressWrites<E extends {readonly message: string}, P>(
 						Predicate.isNotUndefined(previous) && Equal.equals(previous.saved, base)
 							? previous.opened
 							: HashSet.empty<number>()
-					const versions = ReadingIntent.isAnyOf(['Mark'])(update.intent)
-						? HashMap.remove(state.versions, update.intent.chapter)
-						: HashMap.set(state.versions, update.intent.chapter, {
-								opened: HashSet.add(lineage, base.version),
-								saved: result.value.base
-							})
+					const versions = HashMap.set(state.versions, update.intent.chapter, {
+						opened: HashSet.add(lineage, base.version),
+						saved: result.value.base
+					})
 					MutableRef.set(chain, {...state, versions})
 				}),
 				{concurrency: 1, discard: true}

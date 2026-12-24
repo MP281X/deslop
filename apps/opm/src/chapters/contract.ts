@@ -7,7 +7,6 @@ import {
 	Number,
 	Option,
 	Order,
-	Result,
 	Schema,
 	SchemaTransformation,
 	Struct,
@@ -81,7 +80,7 @@ export function keyOf(chapter: Schema.Struct.Type<typeof ChapterIdentity.fields>
 
 export const SERIES_NAMES = {manga: 'Manga', webcomic: 'Webcomic'}
 
-// A chapter's one name on every surface: the list, the reader, the push and the MCP view.
+// A chapter's one name on every surface: the list, the reader, and the push.
 export function chapterTitle(number: number) {
 	return `Chapter ${number}`
 }
@@ -102,11 +101,10 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 	static readonly table = 'reading'
 }
 
-// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish and a Read end on the last page, an Unread forgets the chapter, and a Resume is the whole place an iPhone kept while the server was out of reach.
+// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish ends on the last page, and a Resume is the whole place an iPhone kept while the server was out of reach.
 export type ReadingIntent = typeof ReadingIntent.Type
 export const ReadingIntent = Schema.TaggedUnion({
 	Finish: {chapter: ChapterIdentity},
-	Mark: {chapter: ChapterIdentity, read: Schema.Boolean},
 	Resume: {
 		chapter: ChapterIdentity,
 		done: Schema.Boolean,
@@ -127,24 +125,15 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 	done: Schema.Boolean,
 	page: Schema.Natural
 }) {
-	// The position an intent commits over the one before it, none for Unread; a failure when the chapter has no such page.
+	// The position an intent commits over the one before it; none when the chapter has no such page.
 	static commit(intent: ReadingIntent, pages: number, before: Option.Option<Position>) {
-		const last = Position.makeOption({done: true, page: Number.decrement(pages)})
-		function turned(from: Option.Option<Position>, page: number) {
-			return Option.match(Position.turn(from, page, pages), {
-				onNone: () => Result.fail('missing-page' as const),
-				onSome: position => Result.succeed(Option.some(position))
-			})
-		}
-		if (Option.isNone(last)) return Result.fail('missing-page' as const)
 		return ReadingIntent.match(intent, {
-			Finish: () => Result.succeed<Option.Option<Position>>(last),
-			Mark: mark => Result.succeed(mark.read ? last : Option.none<Position>()),
+			Finish: () => Position.makeOption({done: true, page: Number.decrement(pages)}),
 			Resume: kept => {
 				const done = kept.done || Option.exists(before, position => position.done)
-				return turned(Option.some(Position.make({done, page: kept.page})), kept.page)
+				return Position.turn(Option.some(Position.make({done, page: kept.page})), kept.page, pages)
 			},
-			Turn: turn => turned(before, turn.page)
+			Turn: turn => Position.turn(before, turn.page, pages)
 		})
 	}
 
@@ -202,7 +191,7 @@ export function readingAt(positions: HashMap.HashMap<ChapterKey, ProgressPoint>,
 	return pipe(positions, HashMap.get(key), Option.flatMap(Struct.get('reading')))
 }
 
-// A chapter's committed point: where reading stands, none once it was never opened or marked Unread, and the version that set it.
+// A chapter's committed point: where reading stands, none while it was never opened, and the version that set it.
 export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: unique symbol}>('opm/ProgressPoint')({
 	key: ChapterKey,
 	// When it was last read, where that is known.
@@ -345,23 +334,4 @@ export class DeadLink extends Schema.Class<DeadLink, {readonly brand: unique sym
 	at: Schema.DateTimeUtc,
 	key: ChapterKey,
 	link: Schema.String
-}) {}
-
-// A chapter as the model and the page see it: no page or cover links, only where reading stands.
-export class ChapterRow extends Schema.Class<ChapterRow, {readonly brand: unique symbol}>('opm/ChapterRow')({
-	number: ChapterNumber,
-	page: Schema.Natural,
-	pages: Schema.Natural,
-	posted: Schema.OptionFromOptionalKey(Schema.String),
-	reading: Reading,
-	series: Series,
-	title: Schema.String
-}) {}
-
-export class SeriesLatest extends Schema.Class<SeriesLatest, {readonly brand: unique symbol}>('opm/SeriesLatest')({
-	latest: Schema.OptionFromOptionalKey(ChapterRow),
-	name: Schema.String,
-	newer: Schema.Natural,
-	resume: Schema.OptionFromOptionalKey(ChapterRow),
-	series: Series
 }) {}

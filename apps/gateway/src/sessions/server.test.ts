@@ -28,13 +28,12 @@ import {TestClock} from 'effect/testing'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
-import type {AccessChange, SessionId} from '@deslop/runtime/shared/auth'
+import type {AccessChange} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
 import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
-import {RevokeId} from '#revokes/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
 
@@ -259,70 +258,6 @@ it.layer(layerCounts)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'a revoked session stops at once, and only its own Undo brings it back, whole and in time',
-		Effect.fnUntraced(function* () {
-			const sessions = yield* Sessions
-			const secret = yield* sessions.create({...browser('Safari'), address: Option.some('192.0.2.1')})
-			const before = yield* list
-			const id = Array.getUnsafe(before, 0).id
-			const [first, second] = [
-				{id, revoke: RevokeId.make('one')},
-				{id, revoke: RevokeId.make('two')}
-			] as const
-			const live = Effect.map(sessions.current(secret, 'verify'), Option.isSome)
-
-			yield* sessions.revoke(first)
-			assert.isFalse(yield* live)
-			yield* Effect.flip(sessions.restore(second))
-			assert.isFalse(yield* live)
-			yield* TestClock.adjust('14 minutes')
-			yield* sessions.restore(first)
-			// An Undo whose answer was lost is asked for again.
-			yield* sessions.restore(first)
-			assert.deepStrictEqual(yield* list, before)
-
-			// The first revoke's Undo, still on offer in another tab, does nothing to the second.
-			yield* sessions.revoke(second)
-			yield* Effect.flip(sessions.restore(first))
-			assert.isFalse(yield* live)
-			yield* TestClock.adjust('15 minutes')
-			yield* Effect.flip(sessions.restore(second))
-			assert.isFalse(yield* live)
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'Undo never brings back a session that ended for another reason meanwhile',
-		Effect.fnUntraced(function* () {
-			const sessions = yield* Sessions
-			const reasons = {
-				'also revoked in another tab': (id: SessionId) => sessions.revoke({id, revoke: RevokeId.make('other')}),
-				'its lease ran out': () => TestClock.adjust('20 seconds'),
-				'signed out from a notification': (id: SessionId) => sessions.remove(id),
-				'signed out itself': (_id: SessionId, secret: string) => sessions.forget(secret)
-			}
-			for (const reason of Struct.keys(reasons)) {
-				const secret = yield* sessions.create(browser(reason))
-				if (reason === 'its lease ran out') {
-					yield* aged(Duration.subtract(Duration.days(30), Duration.seconds(10)))
-				}
-				const [row] = yield* list
-				if (Predicate.isUndefined(row)) return assert.fail('Expected a session')
-				const revoked = {id: row.id, revoke: RevokeId.make(reason)}
-				yield* sessions.revoke(revoked)
-				yield* reasons[reason](row.id, secret)
-				yield* Effect.flip(sessions.restore(revoked))
-				assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')), reason)
-				assert.deepStrictEqual(yield* list, [], reason)
-			}
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
 		'apps are told once per committed change of access, by the session it touched, and never of a check or a sign-in',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
@@ -338,16 +273,12 @@ it.layer(layer)(test =>
 			const secret = yield* sessions.create(browser('Firefox'))
 			yield* sessions.current(secret, 'verify')
 			const id = (yield* Effect.flatMap(sessions.current(secret, 'use'), Effect.fromOption)).id
-			const revoked = {id, revoke: RevokeId.make('one')}
-
-			yield* sessions.revoke(revoked)
+			yield* sessions.remove(id)
 			assert.deepStrictEqual(yield* next, [id])
-			yield* sessions.restore(revoked)
-			assert.deepStrictEqual(yield* next, [id])
-			// Asked again it is already back, and nobody had anything open.
-			yield* sessions.restore(revoked)
+			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
+			// Asked again it already ended, and nobody has anything open.
+			yield* Effect.flip(sessions.remove(id))
 			yield* sessions.forget(secret)
-			assert.deepStrictEqual(yield* next, [id])
 			assert.strictEqual(yield* Queue.size(told), 0)
 		})
 	)

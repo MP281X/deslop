@@ -35,7 +35,7 @@ export const exhaustedNotes = Effect.gen(function* () {
 				title: Schema.String
 			}),
 			execute: () =>
-				sql`SELECT id, failure, retries, source, title FROM saved_notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
+				sql`SELECT id, failure, retries, source, title FROM notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
 		})(),
 		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
 		Array.map(note =>

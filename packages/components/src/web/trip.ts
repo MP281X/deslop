@@ -258,11 +258,11 @@ export function LineStop<M>(
 		)
 }
 
-// The ride between two stops: how long, what runs, where to sit, and its codes where no ticket stands beside the line.
+// The ride between two stops: how long, what runs, where to sit, and its code where no ticket stands beside the line.
 export function LineRide<M>(
 	h: Html.H<M>,
 	options: {
-		readonly codes?: View.Input<M>
+		readonly code?: View.Input<M>
 		readonly controls?: View.Input<M>
 		readonly past: boolean
 		readonly rail: RailState
@@ -298,7 +298,7 @@ export function LineRide<M>(
 						),
 					String.isNonEmpty(options.ride.facts) && h.p.children(options.ride.facts)
 				),
-			Predicate.isNotUndefined(options.codes) && h.div.class('ui-line-codes').children(options.codes)
+			Predicate.isNotUndefined(options.code) && h.div.class('ui-line-code').children(options.code)
 		)
 }
 
@@ -307,8 +307,8 @@ export function LineChange<M>(h: Html.H<M>, change: ToldOptions) {
 	return h.div.class('ui-line-change').children(rail(h), Told(h, change))
 }
 
-// A ride's ticket on its own white: where to board and sit, its codes, and what they are for.
-export function Ticket<M>(h: Html.H<M>, options: {readonly codes: View.Input<M>; readonly ride: RideOptions}) {
+// A ride's ticket on its own white: where to board and sit, its code, and what they are for.
+export function Ticket<M>(h: Html.H<M>, options: {readonly code: View.Input<M>; readonly ride: RideOptions}) {
 	return h.article
 		.class('ui-ticket')
 		.attr('aria-label', options.ride.number)
@@ -323,7 +323,7 @@ export function Ticket<M>(h: Html.H<M>, options: {readonly codes: View.Input<M>;
 						)
 				)
 			),
-			h.div.class('ui-ticket-codes').children(options.codes),
+			options.code,
 			h.footer.children(
 				h.b.children(options.ride.number),
 				h.b.children(Option.getOrElse(options.ride.failed, () => options.ride.departs.value))
@@ -331,16 +331,8 @@ export function Ticket<M>(h: Html.H<M>, options: {readonly codes: View.Input<M>;
 		)
 }
 
-// The codes of one ride.
-export function CodeRow<M>(h: Html.H<M>, options: {readonly count: number}) {
-	return h.div.class('ui-codes').attr('data-several', options.count > 1 ? '' : undefined)
-}
-
-// A code on its own white, opening over the page for the scanner; beside others its seat stands under it. Always white, so it scans in the dark as in the light.
-export function CodeTile<M>(
-	h: Html.H<M>,
-	options: {readonly label: string; readonly mark?: string | undefined; readonly src: Option.Option<string>}
-) {
+// A code on its own white, opening over the page for the scanner. Always white, so it scans in the dark as in the light.
+export function CodeTile<M>(h: Html.H<M>, options: {readonly label: string; readonly src: Option.Option<string>}) {
 	return h.button
 		.class('ui-code')
 		.attrs({
@@ -351,8 +343,7 @@ export function CodeTile<M>(
 			type: 'button'
 		})
 		.children(
-			Option.match(options.src, {onNone: () => h.i, onSome: src => h.img.attrs({alt: '', draggable: 'false', src})}),
-			Predicate.isNotUndefined(options.mark) && h.b.children(options.mark)
+			Option.match(options.src, {onNone: () => h.i, onSome: src => h.img.attrs({alt: '', draggable: 'false', src})})
 		)
 }
 

@@ -38,7 +38,6 @@ struct TripsPage: Decodable, Equatable {
   var selected: String?
   var shares: [Share]
   var ticket: Ticket?
-  var undo: UndoOffer?
 
   func trains(_ trip: String?) -> [String] { line.first { $0.id == trip }?.trip?.rides.map(\.id) ?? [] }
 
@@ -63,14 +62,11 @@ final class TripsHomeProps: ExpoSwiftUI.ViewProps {
   var onReload = EventDispatcher()
   var onSettleShare = EventDispatcher()
   var onSignOut = EventDispatcher()
-  var onUndo = EventDispatcher()
 }
 
-// A ride's codes opened over the whole screen, on the one that was tapped.
+// A ride's code opened over the whole screen.
 private struct OpenCode: Identifiable {
-  let ride: String
-  let index: Int
-  var id: String { "\(ride):\(index)" }
+  let id: String
 }
 
 // What leads the line to the trip on show: its date in the sidebar, or a link. Another trip is there at once, as a tab's page is, so a thumb sliding along the dates never outruns the line; the one on show glides back to its top.
@@ -111,8 +107,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: page?.account, items: page?.line.map(\.item) ?? [], selected: page?.selected, inks: inks,
-      open: jump, signOut: { props.onSignOut([:]) }, undo: page?.undo, bringBack: { props.onUndo(["attempt": $0]) },
-      reading: reading, content: content)
+      open: jump, signOut: { props.onSignOut([:]) }, reading: reading, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       // Another trip opened from anywhere but the line; one that only lost a train is still the same.
@@ -131,12 +126,12 @@ struct TripsHomeView: ExpoSwiftUI.View {
       if moved, next.opened != nil { tapped.removeFirst(answered.map { $0 + 1 } ?? tapped.count) }
       // A trip left and opened again shows the ticket it is at, not the one last asked for.
       if let ridden, !next.trains(next.selected).contains(ridden), next.selected != shown { self.ridden = nil }
-      if let code, next.ride(code.ride)?.codes.indices.contains(code.index) != true { self.code = nil }
+      if let code, next.ride(code.id)?.code == nil { self.code = nil }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(item: $code) { open in
-      if let ride = page?.ride(open.ride) {
-        BrightCodes(codes: ride.codes, index: open.index).navigationTransition(.zoom(sourceID: open.id, in: zoom))
+      if let ride = page?.ride(open.id), let code = ride.code {
+        BrightCode(code: code, seat: ride.seat).navigationTransition(.zoom(sourceID: open.id, in: zoom))
       }
     }
     .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
@@ -183,7 +178,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private var actions: LineActions {
     LineActions(
       act: { props.onAct(["id": $0]) },
-      code: { code = OpenCode(ride: $0.id, index: $1) },
+      code: { code = OpenCode(id: $0.id) },
       open: { stop in
         tapped.append(stop.id)
         open(stop.id, alone: false)
@@ -218,7 +213,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   private static let waiting: Stop = {
     let time = Stop.Clock(tone: nil, value: "00:00")
     let ride = Stop.Ride(
-      actions: [], arrives: time, booking: nil, cells: [], change: nil, coach: "0", codes: [], departs: time, duration: "0 h 00", facts: "",
+      actions: [], arrives: time, booking: nil, cells: [], change: nil, coach: "0", code: nil, departs: time, duration: "0 h 00", facts: "",
       failed: nil, from: "Departure", id: "", label: "", number: "FR 0000", opens: nil, past: false,
       post: .init(label: "Platform", seenAt: nil, tone: nil, value: "0"), reading: false, seat: "00", symbol: "tram.fill", to: "Arrival")
     return Stop(
@@ -470,10 +465,10 @@ private struct ToldCards: View {
   }
 }
 
-// A ride's codes one at a time over the whole screen, at full brightness for the scanner; a swipe goes to the next.
-private struct BrightCodes: View {
-  let codes: [Stop.Code]
-  @State var index: Int
+// A ride's code over the whole screen, at full brightness for the scanner.
+private struct BrightCode: View {
+  let code: String
+  let seat: String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var previous: CGFloat?
@@ -481,17 +476,10 @@ private struct BrightCodes: View {
   var body: some View {
     NavigationStack {
       VStack(spacing: 20) {
-        TabView(selection: $index) {
-          ForEach(codes.indices, id: \.self) { place in
-            if let image = CodePictures.picture(codes[place].src) {
-              Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
-                .accessibilityLabel(codes[place].spoken)
-                .tag(place)
-            }
-          }
+        if let image = CodePictures.picture(code) {
+          Image(uiImage: image).interpolation(.none).resizable().scaledToFit().accessibilityLabel("Code")
         }
-        .tabViewStyle(.page(indexDisplayMode: .never))
-        if codes.indices.contains(index), let seat = codes[index].seat { Text(seat).font(.title.bold()) }
+        if let seat { Text(seat).font(.title.bold()) }
       }
       .padding(24)
       .frame(maxWidth: 520)

@@ -46,7 +46,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			execute: tag => sql`
 				SELECT definition FROM tags
 				WHERE name = ${tag} AND EXISTS (
-					SELECT 1 FROM note_tags JOIN saved_notes ON saved_notes.id = note_tags.noteId WHERE note_tags.tag = tags.name
+					SELECT 1 FROM note_tags JOIN notes ON notes.id = note_tags.noteId WHERE note_tags.tag = tags.name
 				)
 			`
 		})
@@ -68,7 +68,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				title: Schema.String
 			}),
 			execute: request => sql`
-				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM saved_notes AS notes JOIN note_tags ON note_tags.noteId = notes.id
+				SELECT notes.id, notes.lessons, notes.readAt, notes.title FROM notes JOIN note_tags ON note_tags.noteId = notes.id
 				WHERE note_tags.tag = ${request.tag} AND (${request.since} IS NULL OR notes.readAt > ${request.since}) AND notes.lessons IS NOT NULL
 				ORDER BY notes.readAt
 			`
@@ -76,7 +76,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const payer = SqlSchema.findOneOption({
 			Request: Schema.Void,
 			Result: Schema.Struct({requester: UserId}),
-			execute: () => sql`SELECT requester FROM saved_notes ORDER BY createdAt DESC LIMIT 1`
+			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
 		})
 		const markWritten = SqlSchema.void({
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
@@ -85,7 +85,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		const titlesOf = SqlSchema.findAll({
 			Request: Schema.Array(NoteId),
 			Result: Schema.Struct({id: NoteId, title: Schema.String}),
-			execute: ids => sql`SELECT id, title FROM saved_notes WHERE id IN ${sql.in(ids)}`
+			execute: ids => sql`SELECT id, title FROM notes WHERE id IN ${sql.in(ids)}`
 		})
 		// The rules as they stand now: a deleted note is no longer cited, and a rule it alone supported is gone.
 		const live = Effect.fnUntraced(function* (rules: readonly Rule[]) {
@@ -99,28 +99,20 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			}
 		})
 
-		// Notes whose deletion can still be undone. One the sweep could not finish is past its time and no longer counts.
-		const undoable = SqlSchema.findOne({
-			Request: Schema.DateTimeUtcFromMillis,
-			Result: Schema.Struct({count: Schema.Int}),
-			execute: now => sql`SELECT count(*) AS count FROM notes WHERE deleteAt > ${now}`
-		})
-		// What a page is written from, read as one: a note deleted later changes nothing, and one that Undo can still bring back leaves the page for later, since a page written without it would drop what it taught.
+		// What a page is written from, read as one: a note deleted later changes nothing.
 		const materialOf = Effect.fnUntraced(
 			function* (tag: TagRow) {
-				if ((yield* undoable(yield* DateTime.now)).count > 0) return Option.none()
 				const lessons = yield* lessonsSince({since: tag.writtenAt, tag: tag.name})
 				const current = Option.getOrUndefined(yield* written(tag.name))
-				return Option.some({before: (yield* live(current?.rules ?? [])).rules, current, lessons})
+				return {before: (yield* live(current?.rules ?? [])).rules, current, lessons}
 			},
 			sql.withTransaction,
 			asNotesError
 		)
 
-		// One page rewritten from the lessons read since it was last written; false when it must wait.
+		// One page rewritten from the lessons read since it was last written.
 		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
-			const material = Option.getOrUndefined(yield* materialOf(tag))
-			if (Predicate.isUndefined(material)) return false
+			const material = yield* materialOf(tag)
 			const newest = Array.reduce(material.lessons, tag.writtenAt, (most, note) =>
 				Option.some(Option.match(most, {onNone: () => note.readAt, onSome: DateTime.max(note.readAt)}))
 			)
@@ -144,14 +136,12 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				sql.withTransaction,
 				asNotesError
 			)
-			return true
 		}, Effect.withSpan('Pages.write'))
 
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
 
-		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass. It looks again after a deletion that can still be undone.
+		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
 		const pass = Effect.gen(function* () {
-			if ((yield* asNotesError(undoable(yield* DateTime.now))).count > 0) return yield* Effect.as(touched, false)
 			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
 			if (Predicate.isUndefined(userId)) return false
 			const changed = MutableRef.make(false)
@@ -161,7 +151,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					if (!(yield* write(userId, tag))) return yield* Effect.as(touched, MutableRef.get(changed))
+					yield* write(userId, tag)
 					MutableRef.set(changed, true)
 				}
 			}

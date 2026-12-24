@@ -7,7 +7,6 @@ import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {
-	CodeRow,
 	CodeTile,
 	Line,
 	LineChange,
@@ -26,26 +25,24 @@ import type {LegCard, Trip} from './screen.ts'
 
 import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
 
-// A ride's codes side by side, or the button that opens a ticket with none.
-function codesOf(h: WebHost, leg: LegCard, screen: TripsScreen) {
+// A ride's code, or the button that opens a ticket with none.
+function codeOf(h: WebHost, leg: LegCard, screen: TripsScreen) {
 	const ticket = boarding(leg, screen)
-	if (ticket.reading) return CodeRow(h, {count: 1}).children(CodeTile(h, {label: 'Reading ticket', src: Option.none()}))
-	if (Array.isReadonlyArrayEmpty(ticket.codes)) {
-		return Option.getOrUndefined(
-			Option.map(ticket.opens, opens =>
-				screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
-			)
-		)
-	}
-	return CodeRow(h, {count: ticket.codes.length}).children(
-		Array.map(ticket.codes, (code, index) => {
-			const seat = Option.getOrElse(code.seat, Function.constant(''))
-			const view = CodeTile(h, {
-				label: Array.join(['Code', ...Option.toArray(code.seat)], ', '),
-				mark: ticket.codes.length > 1 ? seat : undefined,
-				src: Option.some(code.src)
-			}).key(`${index}`)
-			return screen.preview.zoom(view, 'click', {src: code.src, text: seat})
+	if (ticket.reading) return CodeTile(h, {label: 'Reading ticket', src: Option.none()})
+	return Option.getOrUndefined(
+		Option.match(ticket.code, {
+			onNone: () =>
+				Option.map(ticket.opens, opens =>
+					screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
+				),
+			onSome: src =>
+				Option.some(
+					screen.preview.zoom(
+						CodeTile(h, {label: Array.join(['Code', ...Option.toArray(leg.seat)], ', '), src: ticket.code}),
+						'click',
+						{src, text: Option.getOrElse(leg.seat, Function.constant(''))}
+					)
+				)
 		})
 	)
 }
@@ -60,7 +57,7 @@ function ridesOf(h: WebHost, trip: Trip, screen: TripsScreen, options: {readonly
 				`${leg.id}:from`
 			),
 			LineRide(h, {
-				codes: codesOf(h, leg, screen),
+				code: codeOf(h, leg, screen),
 				// What a ride offers beyond what it shows, behind one button: its ticket first, its delete last.
 				controls: Toolbar(h, {
 					actions: [
@@ -104,7 +101,7 @@ function ridesOf(h: WebHost, trip: Trip, screen: TripsScreen, options: {readonly
 	})
 }
 
-// Every trip on one line, and beside it the tickets of the one on show, side by side. Too narrow for both, each code stands beside its train instead.
+// Every trip on one line, and beside it the tickets of the one on show, side by side. Too narrow for both, its code stands beside each train instead.
 export function linePage(h: WebHost, screen: TripsScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.line)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
 	const shown = pipe(
@@ -115,7 +112,7 @@ export function linePage(h: WebHost, screen: TripsScreen) {
 	return Line(h, {
 		tickets: Option.match(shown, {
 			onNone: Array.empty<ReturnType<typeof Ticket<never>>>,
-			onSome: trip => Array.map(trip.legs, leg => Ticket(h, {codes: codesOf(h, leg, screen), ride: leg}).key(leg.id))
+			onSome: trip => Array.map(trip.legs, leg => Ticket(h, {code: codeOf(h, leg, screen), ride: leg}).key(leg.id))
 		}),
 		trips: Array.map(screen.line, stop => {
 			const showing = Option.contains(screen.selected, stop.id)

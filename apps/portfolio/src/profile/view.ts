@@ -19,11 +19,8 @@ import {
 
 import {ProfileScreen, SECTION_TITLES, SectionName} from './shared.ts'
 
-// Where a link points from a page that is not the profile's own, such as the MCP view inside a host's frame: the public site's address, never a path.
-export type Linked = (href: string) => string
-
-// The profile as the page reads it: the head with each way to reach the person once, then each section under its heading. `linked` turns the CV's path into an address where a page needs one.
-export function ReadingSections<M>(h: WebHost<M>, linked: Linked = href => href) {
+// The profile as the page reads it: the head with each way to reach the person once, then each section under its heading.
+export function ReadingSections<M>(h: WebHost<M>) {
 	const sections = {
 		education: () =>
 			ProfileSection(h, {
@@ -55,7 +52,7 @@ export function ReadingSections<M>(h: WebHost<M>, linked: Linked = href => href)
 			}),
 		profile: () =>
 			ProfileHead(h, {
-				actions: [...ProfileScreen.reach, {...ProfileScreen.cv, href: linked(ProfileScreen.cv.href)}],
+				actions: [...ProfileScreen.reach, ProfileScreen.cv],
 				actionsLabel: 'Contact and CV',
 				location: ProfileScreen.profile.location,
 				name: ProfileScreen.name,

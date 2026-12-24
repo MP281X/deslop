@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Equal, Function, HashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
 
@@ -139,26 +139,6 @@ export function showPlan(
 				onSome: activity => Option.isNone(activity.endedAt)
 			})
 		)
-	)
-}
-
-// The activities without those that ended before a flight of their day came back at an Undo, so the day, whole again, starts afresh.
-export function resumed(
-	activities: readonly Activity[],
-	journeys: readonly Journey[],
-	returned: HashMap.HashMap<FlightId, DateTime.Utc>
-) {
-	if (HashMap.isEmpty(returned)) return activities
-	return Array.filter(
-		activities,
-		activity =>
-			!Array.some(
-				Array.flatten(Array.filter(journeys, journey => Array.headNonEmpty(journey).id === activity.flightId)),
-				flight =>
-					Option.exists(Option.all({back: HashMap.get(returned, flight.id), ended: activity.endedAt}), at =>
-						DateTime.isGreaterThan(at.back, at.ended)
-					)
-			)
 	)
 }
 

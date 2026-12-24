@@ -1,10 +1,8 @@
 import {ByteSize, Effect, Layer} from 'effect'
 
-import {McpServer} from 'effect/ai'
-
 import {runApp} from '@deslop/runtime/server/cli'
 import {GuestSessions} from '@deslop/runtime/server/guests'
-import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './icon.svg'
 
@@ -13,8 +11,6 @@ import {Commits} from '#commits/server.ts'
 import {PresenceRpcs} from '#presence/contract.ts'
 import {Presence} from '#presence/server.ts'
 import {pages} from '#profile/handlers.ts'
-import {profileResource} from '#profile/mcp-app.ts'
-import {profileToolHandlers, profileTools} from '#profile/mcp.ts'
 
 const ROOM = PresenceRpcs.merge(CommitRpcs)
 
@@ -42,17 +38,7 @@ runApp({
 		Layer.provide(GuestSessions.layer),
 		Layer.provide(Commits.layer),
 		Layer.provide(Presence.layer),
-		Layer.merge(pages),
-		Layer.merge(
-			layerMcp({
-				instructions:
-					'show_profile shows the public portfolio: current role, work history, projects, skills, education and the CV link.',
-				registrations: McpServer.toolkit(profileTools).pipe(
-					Layer.provide(profileToolHandlers),
-					Layer.merge(profileResource)
-				)
-			})
-		)
+		Layer.merge(pages)
 	),
 	store: false,
 	strangers: true

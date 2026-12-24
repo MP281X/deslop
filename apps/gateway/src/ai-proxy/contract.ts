@@ -5,8 +5,6 @@ import {Model} from 'effect/schema'
 
 import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
 
-import {RevokeId} from '#revokes/contract.ts'
-
 const REFUSED_STATUSES = [401, 403]
 
 export type AiProvider = typeof AiProvider.Type
@@ -106,15 +104,10 @@ export class AiKeyState extends Schema.Class<AiKeyState, {readonly brand: unique
 	state: KeyState
 }) {}
 
-// The key a revoke takes or its Undo brings back, and that very revoke.
-export const keyRevoke = {id: AiKeyId, provider: AiProvider, revoke: RevokeId}
-export type KeyRevoke = Schema.Struct.Type<typeof keyRevoke>
-
 export const AiProxyRpcs = RpcGroup.make(
 	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
-	// Both name the key, so neither ever reaches the one saved in its place.
-	Rpc.make('ai-proxy.removeKey', {error: AuthError, payload: keyRevoke}),
-	Rpc.make('ai-proxy.restoreKey', {error: AuthError, payload: keyRevoke}),
+	// It names the key, so it never reaches one saved in its place.
+	Rpc.make('ai-proxy.removeKey', {error: AuthError, payload: {id: AiKeyId}}),
 	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
 ).middleware(RpcMember)
 
@@ -128,16 +121,6 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 	secret: Model.Sensitive(Schema.RedactedFromValue(AiKeySecret))
 }) {
 	static readonly table = 'ai_keys'
-}
-
-// A key just revoked, kept until `deleteAt` for Undo alone: nothing calls with it, and it takes its own id as the row's.
-export class RevokedKey extends Model.Class<RevokedKey>('RevokedKey')({
-	...Struct.omit(AiKey.fields, ['keyId']),
-	deleteAt: Schema.DateTimeUtcFromMillis,
-	id: AiKeyId,
-	revokeId: RevokeId
-}) {
-	static readonly table = 'revoked_keys'
 }
 
 export class AiKeyIdentity extends Schema.Class<AiKeyIdentity, {readonly brand: unique symbol}>(

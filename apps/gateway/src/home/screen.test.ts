@@ -5,8 +5,6 @@ import {Array, Cause, DateTime, Duration, Option, String, Struct, pipe} from 'ef
 import {AsyncResult} from 'effect/reactivity'
 
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
-import {NO_DELETIONS, deleteAnswered, deleteRow, offeredUndo, undoDelete} from '@deslop/components/undo'
-import type {DeleteFailure} from '@deslop/components/undo'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, AuthReason, SessionId, UserId} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -18,7 +16,7 @@ import type {Model} from './screen.ts'
 
 import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
-import {canRevoke, listed, refusedTitle, replaced, revokedText, settled, shown, withoutFailed} from '#revokes/screen.ts'
+import {canRevoke, listed} from '#revokes/screen.ts'
 import {ListedSession} from '#sessions/contract.ts'
 import {SPEND_RANGE, UsageRange} from '#usage/contract.ts'
 
@@ -54,7 +52,7 @@ const unavailable = AuthError.make({message: 'Unavailable', reason: AuthReason.c
 function modelOf(fields: Partial<Model> = {}) {
 	return {
 		account: AsyncResult.success(Account.make({id: UserId.make('github:1'), name: 'owner', signOut: true})),
-		deletions: NO_DELETIONS,
+		asking: Option.none(),
 		highlight: '',
 		keyBusy: false,
 		keyDraft: Option.none(),
@@ -78,22 +76,6 @@ function modelOf(fields: Partial<Model> = {}) {
 	} satisfies Model
 }
 
-function revoked(model: Model, id: string) {
-	return {
-		...model,
-		deletions: Option.getOrThrow(deleteRow(model.deletions, {id, open: Option.none(), rows: shown(model).rows}))
-			.deletions
-	}
-}
-
-function answered(model: Model, failure: Option.Option<DeleteFailure>) {
-	return {...model, deletions: deleteAnswered(model.deletions, {attempt: model.deletions.attempts, failure}).deletions}
-}
-
-function ids(model: Model) {
-	return Array.map(shown(model).rows, Struct.get('id'))
-}
-
 function allowed(from: Model) {
 	return pipe(
 		listed(from),
@@ -113,59 +95,11 @@ it('lists each browser by where it runs and when it was last active, the one in 
 	)
 })
 
-it('takes a key or a browser away at the tap, and brings it back in its place at Undo', () => {
-	const model = modelOf()
-	assert.deepStrictEqual(ids(model), [keyId, 'phone', 'mac', 'old'])
-	const gone = answered(revoked(model, 'mac'), Option.none())
-	assert.deepStrictEqual(ids(gone), [keyId, 'phone', 'old'])
-	// The server's list has let go of it before Undo is pressed.
-	const read = settled(gone, {...gone, sessions: AsyncResult.success([phone, old])})
-	const back = Option.getOrThrow(undoDelete(read.deletions, read.deletions.attempts))
-	assert.deepStrictEqual(ids({...read, deletions: back.deletions}), [keyId, 'phone', 'mac', 'old'])
-	// Until the server has it back, it cannot be revoked again.
-	assert.deepStrictEqual(allowed({...read, deletions: back.deletions}), [keyId, 'old'])
-	assert.deepStrictEqual(shown(revoked(model, keyId)).keys, [])
-	assert.deepStrictEqual(ids(answered(revoked(model, 'old'), Option.some('refused'))), ids(model))
-})
-
 it('revokes only from the server’s own list, never from a saved copy nor the browser in use', () => {
 	const model = modelOf()
 	assert.deepStrictEqual(allowed(model), [keyId, 'mac', 'old'])
 	assert.deepStrictEqual(allowed({...model, sessions: savedRead([phone, mac], now, {waiting: true})}), [keyId])
 	assert.deepStrictEqual(allowed({...model, keys: savedRead([key], now, {waiting: true})}), ['mac', 'old'])
-})
-
-it('ends a key’s Undo once another is saved in its place, and no other Undo', () => {
-	const withoutKey = answered(revoked(modelOf(), keyId), Option.none())
-	assert.isTrue(Option.isNone(offeredUndo(replaced(withoutKey, 'anthropic'))))
-	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutKey, 'openai'))))
-	const withoutMac = answered(revoked(modelOf(), 'mac'), Option.none())
-	assert.isTrue(Option.isSome(offeredUndo(replaced(withoutMac, 'anthropic'))))
-	// A browser signed out before the key stays on offer alone.
-	const both = replaced(revoked(withoutMac, keyId), 'anthropic')
-	assert.deepStrictEqual(
-		Option.map(offeredUndo(both), offer => Array.map(offer.items, item => item.row.id)),
-		Option.some(['mac'])
-	)
-	const newer = AiKeyEntry.make(Struct.assign(key, {id: AiKeyId.make('second')}))
-	assert.deepStrictEqual(shown({...withoutKey, keys: AsyncResult.success([newer])}).keys, [newer])
-})
-
-it('says what went, and what may still be there when nobody confirmed it', () => {
-	const rows = Array.take(listed(modelOf()), 3)
-	assert.deepStrictEqual(
-		Array.map(rows, row => revokedText([row])),
-		['Revoked Anthropic key', 'Signed out This iPhone', 'Signed out Chrome on Mac']
-	)
-	assert.deepStrictEqual(
-		pipe([...rows], Option.liftPredicate(Array.isArrayNonEmpty), Option.map(revokedText)),
-		Option.some('Revoked 1 key, signed out 2 browsers')
-	)
-	assert.deepStrictEqual(Array.map(rows, refusedTitle), [
-		'The Anthropic key may still work',
-		'This iPhone may still be signed in',
-		'Chrome on Mac may still be signed in'
-	])
 })
 
 it('draws once every read has answered, and says which one could not refresh', () => {
@@ -180,16 +114,6 @@ it('draws once every read has answered, and says which one could not refresh', (
 	assert.deepStrictEqual(homeOf(failed), {read: READY, stale: Option.some('Reconnecting…')})
 	const stale = AsyncResult.failure(Cause.fail(unavailable), {previousSuccess: Option.some(AsyncResult.success([mac]))})
 	assert.deepStrictEqual(homeOf(modelOf({sessions: stale})).stale, Option.some('Couldn’t refresh browsers'))
-})
-
-it('puts a failed revoke’s row back and stops offering it, whatever was revoked since', () => {
-	const model = modelOf()
-	const one = revoked(model, 'mac')
-	const both = revoked(one, 'old')
-	const first = withoutFailed(both.deletions, one.deletions.attempts)
-	assert.deepStrictEqual(ids({...model, deletions: first}), [keyId, 'phone', 'mac'])
-	assert.isTrue(Option.isSome(offeredUndo(first)))
-	assert.isTrue(Option.isNone(offeredUndo(withoutFailed(first, both.deletions.attempts))))
 })
 
 it('tells of every failed revoke at once, each by its own name', () => {

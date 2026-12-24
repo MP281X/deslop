@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, FileSystem, Function, Layer, Number, Option, Ref, String, Struct} from 'effect'
+import {Array, Effect, FileSystem, Function, Layer, Number, Option, Ref, String, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -64,10 +64,9 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 	yield* (yield* Pages).touched
 })
 
-const remove = Effect.fnUntraced(function* (id: NoteId) {
-	const notes = yield* Notes
-	yield* notes.remove(id, (yield* notes.get(id)).createdAt)
-})
+function remove(id: NoteId) {
+	return Effect.flatMap(Notes, notes => notes.remove(id))
+}
 
 // The page as an agent reads it once the pass after the last signal has written what the check expects, or why it has none.
 const pageWhere = Effect.fnUntraced(function* (check: (page: string) => boolean) {
@@ -100,38 +99,6 @@ it.layer(fixture)(test =>
 				yield* pageWhere(String.startsWith('No tag')),
 				'No tag has this name; search_notes lists the tags notes carry.'
 			)
-		})
-	)
-)
-
-it.layer(fixture)(test =>
-	test.effect(
-		'writes no page while a deletion can still be undone, so what the note taught is there after Undo',
-		Effect.fnUntraced(function* () {
-			yield* read(FIRST)
-			yield* pageWhere(String.includes('- Align to a grid'))
-			yield* read(SECOND)
-			yield* remove(FIRST)
-			yield* TestClock.adjust('299 seconds')
-			yield* (yield* Notes).restore(FIRST)
-			const page = yield* pageWhere(String.includes(SECOND))
-			assert.include(page, FIRST)
-		})
-	)
-)
-
-it.layer(fixture)(test =>
-	test.effect(
-		'takes the lessons of a note again when it comes back after its time but before the sweep',
-		Effect.fnUntraced(function* () {
-			const sql = yield* SqliteClient.SqliteClient
-			yield* read(FIRST)
-			yield* pageWhere(String.includes(FIRST))
-			const before = (yield* (yield* Notes).get(FIRST)).readAt
-			yield* sql`UPDATE notes SET deleteAt = 1 WHERE id = ${FIRST}`
-			assert.isTrue(yield* (yield* Notes).restore(FIRST))
-			const after = (yield* (yield* Notes).get(FIRST)).readAt
-			assert.isTrue(DateTime.isLessThan(Option.getOrThrow(before), Option.getOrThrow(after)))
 		})
 	)
 )

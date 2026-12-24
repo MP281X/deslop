@@ -2,7 +2,6 @@ import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {undoEvent, undoPressed} from '@deslop/components/native/undo'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {APP_TINTS, State, iphonePalettes} from '@deslop/components/tokens'
 
@@ -32,7 +31,8 @@ export const Ride = Schema.Struct({
 	cells: Schema.Array(Schema.Struct({label: Schema.String, value: Schema.String})),
 	change: Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink})),
 	coach: Told,
-	codes: Schema.Array(Schema.Struct({seat: Told, src: Schema.String})),
+	// The picture of the code it is boarded with, in base64.
+	code: Told,
 	departs: Clock,
 	duration: Schema.String,
 	facts: Schema.String,
@@ -47,7 +47,7 @@ export const Ride = Schema.Struct({
 	post: Schema.OptionFromOptionalKey(
 		Schema.Struct({label: Schema.String, seenAt: Told, tone: Ink, value: Schema.String})
 	),
-	// Its ticket is still being read, so its codes keep their room.
+	// Its ticket is still being read, so its code keeps its room.
 	reading: Schema.Boolean,
 	seat: Told,
 	symbol: Schema.String,
@@ -105,8 +105,7 @@ export const Page = Schema.fromJsonString(
 		shares: Schema.Array(
 			Schema.Struct({cause: Schema.String, id: ShareId, retry: Schema.Boolean, title: Schema.String})
 		),
-		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told})),
-		undo: Schema.OptionFromOptionalKey(Schema.Struct({attempt: Schema.Int, text: Schema.String}))
+		ticket: Schema.OptionFromOptionalKey(Schema.Struct({error: Told, id: DocumentId, label: Schema.String, uri: Told}))
 	})
 )
 
@@ -129,8 +128,7 @@ const tripsHome = packageView<TripsHomeEncoded>(
 		topOpenTrip: (node, payload: unknown, host) => host.fire(node, 'openTrip', payload),
 		topReload: (node, payload: unknown, host) => host.fire(node, 'reload', payload),
 		topSettleShare: (node, payload: unknown, host) => host.fire(node, 'settleShare', payload),
-		topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload),
-		topUndo: undoPressed
+		topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
 	},
 	'TripsTicket'
 )
@@ -216,8 +214,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				Loading: () => ({...shown, label: OPENING_TICKET}),
 				Ready: ready => ({...shown, uri: Option.some(ready.uri)})
 			})
-		}),
-		undo: Option.map(screen.undo, Struct.pick(['attempt', 'text']))
+		})
 	})
 	const base = tripsHome<never>()
 		.key('trips')
@@ -243,6 +240,5 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		screen.reload(screen.closeTicket(folding, 'closeTicket'), 'reload'),
 		'settleShare'
 	)
-	const view = screen.accountSignOut.press(settling, 'signOut')
-	return Option.match(screen.undo, {onNone: () => view, onSome: offer => offer.undo(view, undoEvent(offer.attempt))})
+	return screen.accountSignOut.press(settling, 'signOut')
 }

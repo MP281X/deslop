@@ -13,7 +13,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' ||
 				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
-					SELECT 1 FROM note_pictures peer JOIN saved_notes ON saved_notes.id = peer.noteId
+					SELECT 1 FROM note_pictures peer
 					WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
 				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
 				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
@@ -78,13 +78,13 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	const itemRows = SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Row,
-		execute: () => sql`SELECT ${itemColumns} FROM saved_notes AS notes ORDER BY createdAt DESC, id DESC`
+		execute: () => sql`SELECT ${itemColumns} FROM notes ORDER BY createdAt DESC, id DESC`
 	})
 	const matchingRows = SqlSchema.findAll({
 		Request: Schema.Struct({ids: Schema.Option(Schema.Array(NoteId)), query: Search}),
 		Result: Row,
 		execute: request =>
-			sql`SELECT id FROM saved_notes AS notes WHERE ${sql.and([
+			sql`SELECT id FROM notes WHERE ${sql.and([
 				searchCondition(request.query),
 				...Array.map(Option.toArray(request.ids), ids => sql`id IN ${sql.in(ids)}`)
 			])}`
@@ -109,7 +109,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Request: Schema.Array(NoteId),
 		Result: Row,
 		execute: ids => sql`
-				SELECT ${itemColumns} FROM saved_notes AS notes WHERE id IN ${sql.in(ids)}
+				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(ids)}
 				ORDER BY createdAt DESC, id DESC
 			`
 	})
@@ -118,7 +118,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Request: Schema.Struct({...PageRequest.fields, skip: Schema.Int}),
 		Result: Row,
 		execute: request => sql`
-				SELECT createdAt, id FROM saved_notes AS notes
+				SELECT createdAt, id FROM notes
 				WHERE ${sql.and([
 					searchCondition(request.query),
 					...Array.map(
@@ -149,7 +149,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		countMatching: SqlSchema.findOne({
 			Request: Search,
 			Result: Schema.Struct({count: Schema.Int}),
-			execute: query => sql`SELECT count(*) AS count FROM saved_notes AS notes WHERE ${searchCondition(query)}`
+			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(query)}`
 		}),
 		// The notes with these ids, newest first.
 		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),

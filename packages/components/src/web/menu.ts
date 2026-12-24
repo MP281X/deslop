@@ -19,8 +19,6 @@ export function swallow(event: MouseEvent) {
 // Letters that already walk or jump in every app.
 const TAKEN = HashSet.make('G', 'J', 'K')
 export const DELETE_KEY = 'Delete'
-// ⌘Z, or Ctrl+Z, as an Undo on offer names it.
-export const UNDO_KEYS = 'Meta+Z Control+Z'
 
 // A pressed key as a menu names it: its letter in capitals, and either delete key as one.
 export function menuKeyOf(key: string) {

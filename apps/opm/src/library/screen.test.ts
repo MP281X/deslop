@@ -2,20 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, HashMap, HashSet, Option, Struct, Tuple, pipe} from 'effect'
 
-import {
-	ProgressPoint,
-	ChapterEntry,
-	ChapterNumber,
-	ChapterRow,
-	Position,
-	SeriesLatest,
-	keyOf
-} from '#chapters/contract.ts'
+import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
 import {
 	gridOf,
 	indexLibrary,
-	latestCovers,
 	libraryRows,
 	matchingChapters,
 	newIn,
@@ -307,40 +298,4 @@ it('counts a chapter opened at its first page as part read, which makes nothing 
 	assert.deepStrictEqual(numberOf(rows), Option.some('243'))
 	assert.strictEqual(rows[2]?.word, 'Page 1 of 10')
 	assert.strictEqual(rows[2]?.progressRatio, 0.1)
-})
-
-function answered(series: Series, number: number, posted: string) {
-	return ChapterRow.make({
-		number: ChapterNumber.make(number),
-		page: 0,
-		pages: 10,
-		posted: Option.some(posted),
-		reading: 'unread',
-		series,
-		title: ''
-	})
-}
-
-it('gives an answer’s chapters their covers, newest first, and shows one missing from the catalogue without a cover', () => {
-	const manga = SeriesLatest.make({
-		latest: Option.some(answered('manga', 245, '1970-01-31T00:00:00.000Z')),
-		name: 'Manga',
-		newer: 2,
-		resume: Option.some(answered('manga', 9, '1970-01-10T00:00:00.000Z')),
-		series: 'manga'
-	})
-	const webcomic = SeriesLatest.make({
-		latest: Option.some(answered('webcomic', 160, '1970-01-28T00:00:00.000Z')),
-		name: 'Webcomic',
-		newer: 0,
-		resume: Option.none(),
-		series: 'webcomic'
-	})
-	const covers = latestCovers([manga, webcomic], [...both.manga, ...both.webcomic])
-	assert.deepStrictEqual(Array.map(covers, Struct.get('number')), ['245', '160', '9'])
-	assert.deepStrictEqual(Array.map(covers, Struct.get('cover')), [
-		Option.some('cover:245'),
-		Option.none(),
-		Option.none()
-	])
 })

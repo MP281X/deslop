@@ -41,7 +41,9 @@ export const sessionsMigrations = Layer.effectDiscard(
 				`
 			}),
 			// Request counts are no longer kept; only a database from before the baseline still has their table.
-			'0004_no_request_counts': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE IF EXISTS session_requests`)
+			'0004_no_request_counts': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE IF EXISTS session_requests`),
+			// A browser signed out is gone at once: nothing waits for an Undo.
+			'0005_no_revoked_sessions': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE revoked_sessions`)
 		}),
 		table: 'cookie_sessions_migrations'
 	})

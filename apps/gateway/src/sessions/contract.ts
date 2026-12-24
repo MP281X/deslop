@@ -5,8 +5,6 @@ import {Model} from 'effect/schema'
 
 import {AuthError, RpcMember, SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {RevokeId} from '#revokes/contract.ts'
-
 // A session ends this many days after its last accepted request.
 export const IDLE_DAYS = 30
 
@@ -26,20 +24,6 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 	static readonly table = 'cookie_sessions'
 }
 
-// A browser just signed out, kept until `deleteAt` for Undo: no check reads it, so its cookie opens nothing.
-export class RevokedSession extends Model.Class<RevokedSession>('RevokedSession')({
-	...CookieSession.fields,
-	deleteAt: Schema.DateTimeUtcFromMillis,
-	revokeId: RevokeId,
-	revokedBy: UserId
-}) {
-	static readonly table = 'revoked_sessions'
-}
-
-// The session a revoke ends or its Undo brings back, and that very revoke.
-export const sessionRevoke = {id: SessionId, revoke: RevokeId}
-export type SessionRevoke = Schema.Struct.Type<typeof sessionRevoke>
-
 // A browser as the page lists it; `current` marks the one asking.
 export class ListedSession extends Schema.Class<ListedSession, {readonly brand: unique symbol}>(
 	'gateway/ListedSession'
@@ -54,7 +38,6 @@ export class ListedSession extends Schema.Class<ListedSession, {readonly brand: 
 }) {}
 
 export const SessionsRpcs = RpcGroup.make(
-	Rpc.make('sessions.end', {error: AuthError, payload: sessionRevoke}),
-	Rpc.make('sessions.restore', {error: AuthError, payload: sessionRevoke}),
+	Rpc.make('sessions.end', {error: AuthError, payload: {id: SessionId}}),
 	Rpc.make('sessions.watch', {error: AuthError, stream: true, success: Schema.Array(ListedSession)})
 ).middleware(RpcMember)

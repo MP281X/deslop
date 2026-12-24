@@ -9,17 +9,7 @@ import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
 import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
 import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, readingOf} from '#chapters/screen.ts'
-import {
-	PlaceState,
-	basedTurn,
-	bookOf,
-	isPending,
-	openedPlace,
-	problemOf,
-	savedPage,
-	turnPage,
-	turnsOf
-} from '#chapters/shared.ts'
+import {PlaceState, basedTurn, bookOf, openedPlace, problemOf, savedPage, turnPage, turnsOf} from '#chapters/shared.ts'
 import {libraryRows, sectionOf, sectionRows} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
@@ -171,15 +161,6 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 			(save, at) =>
 				at === Number.decrement(turned.saves.length) ||
 				(ReadingIntent.isAnyOf(['Finish'])(save.intent) && finished && Equal.equals(save.intent.chapter, end.chapter))
-		),
-		// A Read or Unread on its way decides the chapter; a turn does not overtake it.
-		Array.filter(
-			save =>
-				!pipe(
-					model.places,
-					HashMap.get(save.intent.chapter),
-					Option.exists(place => ReadingIntent.isAnyOf(['Mark'])(place.intent) && isPending(place))
-				)
 		),
 		Array.flatMap(save =>
 			pipe(

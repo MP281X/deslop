@@ -6,7 +6,6 @@ import {TestClock} from 'effect/testing'
 
 import {keptTickets, savedTrips} from './contract.ts'
 import {dayDocuments, itinerary} from './screen.ts'
-import {bookedPlaces} from './shared.ts'
 
 import {reduceDocuments} from '#board/shared.ts'
 import {
@@ -17,11 +16,11 @@ import {
 	Flight,
 	FlightTracking,
 	Place,
-	Traveller
+	Reservation
 } from '#flights/contract.ts'
 import {lastKnownGate} from '#flights/shared.ts'
 
-const BOARDING = {boardingPass: false, status: 'confirmed'} as const
+const BOARDING = Reservation.make({boardingPass: false, status: 'confirmed'})
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
@@ -37,8 +36,8 @@ const BOOKED = {
 	id: FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 	mode: 'flight' as const,
 	number: '1234',
-	to: Schema.decodeSync(Place)({code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'}),
-	travellers: []
+	reservation: BOARDING,
+	to: Schema.decodeSync(Place)({code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'})
 }
 
 function status(time: string, state: FlightTracking['state'], departure: string) {
@@ -244,47 +243,6 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 			]
 		}
 	])
-})
-
-// A train booked for the travellers, each with what their ticket prints.
-function train(travellers: readonly (typeof Traveller.Encoded)[]) {
-	return Flight.make({
-		...BOOKED,
-		live: Option.none(),
-		mode: 'train',
-		travellers: Array.map(travellers, found => Schema.decodeSync(Traveller)(found))
-	})
-}
-
-it('calls a train coach printed without a seat a coach, never a seat, and keeps a coach beside its seats', () => {
-	assert.deepStrictEqual(
-		bookedPlaces(
-			train([
-				{...BOARDING, coach: '7'},
-				{...BOARDING, coach: '7'}
-			])
-		),
-		{coaches: ['7'], seats: []}
-	)
-	assert.deepStrictEqual(
-		bookedPlaces(
-			train([
-				{...BOARDING, seat: '7 9A'},
-				{...BOARDING, seat: '7 9B'}
-			])
-		),
-		{coaches: ['7'], seats: ['9A', '9B']}
-	)
-	assert.deepStrictEqual(
-		bookedPlaces(
-			train([
-				{...BOARDING, coach: '7', seat: '9A'},
-				{...BOARDING, coach: '8', seat: '9A'}
-			])
-		),
-		{coaches: ['7', '8'], seats: ['9A']}
-	)
-	assert.deepStrictEqual(bookedPlaces(train([])), {coaches: [], seats: []})
 })
 
 function uuid(index: number) {
@@ -498,8 +456,8 @@ function dayTrain(
 		live,
 		mode: 'train',
 		number: String.slice(id, -4),
-		to: ends[1],
-		travellers: [Traveller.make({...BOARDING, name: Option.some('Ada')})]
+		reservation: BOARDING,
+		to: ends[1]
 	})
 }
 

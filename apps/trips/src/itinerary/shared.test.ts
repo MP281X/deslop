@@ -9,7 +9,7 @@ import {inZone} from '@deslop/components/format'
 import {flightDisappeared} from './contract.ts'
 
 import {comingOf, pastOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {legsOf} from '#flights/mcp.ts'
 import {nextGateExpiry} from '#flights/shared.ts'
 import {tripOf} from '#home/screen.ts'
@@ -43,8 +43,8 @@ function flight(id: string, number: string, from: Place, to: Place, departs: Dat
 		live: Option.none(),
 		mode: 'flight',
 		number,
-		to,
-		travellers: []
+		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
+		to
 	})
 }
 
@@ -104,17 +104,6 @@ function tracking(fields: Partial<FlightTracking>) {
 	)
 }
 
-const PASSENGER = Traveller.make({
-	boardingGroup: Option.some('3'),
-	boardingPass: true,
-	coach: Option.none(),
-	confirmation: Option.none<string>(),
-	name: Option.none<string>(),
-	seat: Option.some('14C'),
-	status: 'confirmed' as const,
-	ticket: Option.none<string>()
-})
-
 // The day with what the gates, seats and aircraft say.
 const FIRST_AT_GATE = edit(FIRST, {
 	boardingAt: Option.some(at('08:30')),
@@ -123,7 +112,12 @@ const FIRST_AT_GATE = edit(FIRST, {
 		departureGate: Option.some('E38'),
 		departureTerminal: Option.some('3')
 	}),
-	travellers: [PASSENGER]
+	reservation: Reservation.make({
+		boardingGroup: Option.some('3'),
+		boardingPass: true,
+		seat: Option.some('14C'),
+		status: 'confirmed'
+	})
 })
 
 it('gives an interleaved connection one feeder on the pass and day', () => {

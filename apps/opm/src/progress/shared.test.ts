@@ -12,7 +12,6 @@ import {
 	MutableRef,
 	Number,
 	Option,
-	Result,
 	Schema,
 	Struct,
 	Tuple,
@@ -99,7 +98,7 @@ function commit(server: MutableRef.MutableRef<Server>, save: ReadingSave) {
 	if (!Equal.equals(save.base, ProgressVersion.make(before))) {
 		return ReadingWrite.cases.Stale.make({base: ProgressVersion.make(before), reading: before.reading})
 	}
-	const reading = Result.getOrThrow(Position.commit(save.intent, PAGES, before.reading))
+	const reading = Position.commit(save.intent, PAGES, before.reading)
 	MutableRef.set(server, {...before, reading, version: Number.increment(before.version)})
 	return ReadingWrite.cases.Saved.make({base: ProgressVersion.make(MutableRef.get(server))})
 }

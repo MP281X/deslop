@@ -8,7 +8,6 @@ import {
 	Duration,
 	Effect,
 	FileSystem,
-	HashMap,
 	Layer,
 	MutableRef,
 	Option,
@@ -33,7 +32,7 @@ import {SessionId} from '@deslop/runtime/shared/auth'
 import {Rounds} from './server.ts'
 
 import {Activities} from '#activities/server.ts'
-import {Board, FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {Board, FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
 const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
@@ -63,19 +62,8 @@ function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) 
 		live: Option.none(),
 		mode: 'flight',
 		number: '553',
-		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
-		travellers: [
-			Traveller.make({
-				boardingGroup: Option.none(),
-				boardingPass: false,
-				coach: Option.none(),
-				confirmation: Option.none(),
-				name: Option.none(),
-				seat,
-				status: 'confirmed',
-				ticket: Option.none()
-			})
-		]
+		reservation: Reservation.make({boardingPass: false, seat, status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	})
 }
 const booked = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none())])
@@ -283,7 +271,6 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
-					returned: Effect.succeed(HashMap.empty()),
 					watch: Deferred.succeed(listed, undefined).pipe(
 						Effect.as(Board.make({documents: [], flights: snapshot})),
 						Stream.fromEffect,
@@ -414,7 +401,7 @@ it.layer(
 				registered
 			)
 			assert.strictEqual(MutableRef.get(kept.created), 2)
-			// The first one back, as after an Undo, it starts afresh: its ended activity went with it.
+			// The first one back starts afresh: its ended activity went with it.
 			yield* serve(folder, kept.layer, booked, registered)
 			assert.strictEqual(MutableRef.get(kept.created), 3)
 		})

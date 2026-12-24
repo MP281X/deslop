@@ -11,7 +11,6 @@ import {
 	Number,
 	Option,
 	Order,
-	Result,
 	Schema,
 	pipe
 } from 'effect'
@@ -36,7 +35,7 @@ import {
 } from './contract.ts'
 import type {CatalogueEvent, ChapterList, ChapterNumber, ProgressEvent} from './contract.ts'
 
-// Where reading a chapter stands, in the word and state each surface marks it with: the shelf on the web and the iPhone, and the latest chapters in an MCP view.
+// Where reading a chapter stands, in the word and state each surface marks it with: the shelf on the web and the iPhone.
 export const CHAPTER_STATES = {
 	new: {label: STATUS.new, state: 'new'},
 	read: {label: 'Read', state: 'healthy'},
@@ -274,11 +273,6 @@ export function baseOf(
 	})
 }
 
-// What a place would commit over the given position, when its chapter still has the page.
-function intended(place: Place, committed: Option.Option<Position>) {
-	return Result.getSuccess(Position.commit(place.intent, place.pages, committed))
-}
-
 export function isPending(place: Place) {
 	return PlaceState.isAnyOf(['Saving', 'Saved'])(place.state)
 }
@@ -297,14 +291,14 @@ export function shownReading(place: Option.Option<Place>, committed: Option.Opti
 	return pipe(
 		place,
 		Option.filter(isPending),
-		Option.flatMap(found => intended(found, committed)),
-		Option.getOrElse(() => committed)
+		Option.flatMap(found => Position.commit(found.intent, found.pages, committed)),
+		Option.orElse(() => committed)
 	)
 }
 
 function satisfied(place: Place, progress: Progress) {
 	const committed = readingAt(progress.positions, place.intent.chapter)
-	return Option.exists(intended(place, committed), next => Equal.equals(next, committed))
+	return Option.exists(Position.commit(place.intent, place.pages, committed), next => Option.contains(committed, next))
 }
 
 // A saved place leaves once the stream reached its commit; a failed one once the committed place already agrees with it, even under a new epoch.
@@ -370,20 +364,19 @@ export function openedPlace(chapter: ReadingChapter, places: Places, progress: O
 		})
 	)
 
-	// The reader resumes where its own unsent or failed turn left it; a mark or an outdated turn does not move it.
+	// The reader resumes where its own unsent or failed turn left it; an outdated turn does not move it.
 	return pipe(
 		HashMap.get(places, key),
 		Option.filter(
 			place =>
-				!ReadingIntent.isAnyOf(['Mark'])(place.intent) &&
 				!PlaceState.isAnyOf(['Stale'])(place.state) &&
 				place.base.epoch === epoch &&
 				place.base.version >= shown.base.version
 		),
-		Option.flatMap(place => intended(place, shown.reading)),
+		Option.flatMap(place => Position.commit(place.intent, place.pages, shown.reading)),
 		Option.match({
 			onNone: Function.constant(shown),
-			onSome: reading => ReadingChapter.make(Struct.assign(shown, {reading}))
+			onSome: reading => ReadingChapter.make(Struct.assign(shown, {reading: Option.some(reading)}))
 		})
 	)
 }

@@ -1,14 +1,12 @@
-import {Struct, Cause, Clock, Duration, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
+import {Struct, Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {Headers, HttpClientResponse} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
 import type {AtomRegistry} from 'effect/reactivity'
 
-import {UNDO_SHOWN} from '@deslop/components/undo'
-
 import {accountState} from '#client/account-state.ts'
-import {isOutOfReach, needsSignInCause} from '#client/live-stream.ts'
+import {isOutOfReach} from '#client/live-stream.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
 import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
@@ -46,9 +44,6 @@ export type AccountHost<R = never> = {
 	readonly recordFirstValue: Option.Option<(value: FirstValue) => Effect.Effect<void>>
 	readonly snapshot: Option.Option<SnapshotHostOptions>
 }
-
-// The time Undo is offered, and a moment for it to arrive.
-const UNDO_ARRIVES = Duration.sum(UNDO_SHOWN, Duration.seconds(2))
 
 const unavailable = AuthError.make({
 	message: 'Account change in progress',
@@ -155,16 +150,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		})
 	})
 
-	// The sign-in whose page a change at Gateway emptied: an Undo may still bring it back, so a refusal is not the last word yet.
-	const readmitted = MutableRef.make(Option.none<number>())
 	const signInRequestedAtom = Atom.make(false)
-
-	// Asks for a sign-in unless this device just signed out itself. A page that leaves for it by itself could not come back on an Undo, so it leaves only once none can arrive.
-	function requestSignIn() {
-		if (Option.isSome(registry.get(state.outcomeAtom))) return
-		if (Option.contains(MutableRef.get(readmitted), registry.get(state.credentialsAtom))) return
-		registry.set(signInRequestedAtom, true)
-	}
 
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
 		if (yield* Effect.isFailure(restoreSignOut(expected))) {
@@ -197,7 +183,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			Effect.uninterruptible(settle(expected, answer, {saved}, {end, method: Option.some('account.read'), start}))
 		)
 		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false
-		if (isDenied(answer.failure)) return Option.contains(MutableRef.get(readmitted), expected) && 'refused'
+		if (isDenied(answer.failure)) return false
 		// A page that shows nothing until its caller is named again keeps asking, copy or not.
 		return Option.isSome(state.snapshots) || registry.get(state.verifyingAtom)
 	})
@@ -209,19 +195,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				const expected = registry.get(state.credentialsAtom)
 				MutableRef.set(state.checking, Option.some(expected))
 				return checkAccount(expected).pipe(
-					Effect.repeat($ =>
-						Schedule.while($(Schedule.spaced('2 seconds')), step =>
-							step.input === 'refused' ? step.elapsed < Duration.toMillis(UNDO_ARRIVES) : step.input
-						)
-					),
-					Effect.tap(() =>
-						Effect.sync(() => {
-							if (!Option.contains(MutableRef.get(readmitted), expected) || !state.isCurrent(expected)) return
-							MutableRef.set(readmitted, Option.none())
-							const current = registry.get(state.currentAtom)
-							if (AsyncResult.isFailure(current) && needsSignInCause(current.cause)) requestSignIn()
-						})
-					),
+					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
 					Effect.ensuring(
 						Effect.sync(() => {
 							if (Option.contains(MutableRef.get(state.checking), expected)) {
@@ -341,7 +315,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				Effect.gen(function* () {
 					if (!state.isCurrent(expected)) return
 					state.verify()
-					MutableRef.set(readmitted, Option.some(registry.get(state.credentialsAtom)))
 					yield* state.commits.withPermit(state.clearCopy)
 					check()
 				})
@@ -360,7 +333,10 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 					message: 'The credential epoch changed during refusal'
 				})
 			}),
-		requestSignIn,
+		// Asks for a sign-in unless this device just signed out itself.
+		requestSignIn: () => {
+			if (Option.isNone(registry.get(state.outcomeAtom))) registry.set(signInRequestedAtom, true)
+		},
 		returned: () => {
 			if (registry.get(state.changingAtom)) return
 			state.verify()

@@ -19,7 +19,7 @@ import {
 import {Apns} from '@deslop/runtime/server/apns'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
-import {activeWindow, expiredActivities, resumed, showPlan} from '#activities/policy.ts'
+import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
 import {latestBoard, retryBoard} from '#flights/board.ts'
@@ -46,7 +46,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				const journeys = flightIndex(latest.flights).journeys
 				const before = yield* activities.list
 				const starters = yield* activities.signedIn
-				const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
+				const state = {activities: before, starters}
 
 				const alerts = Record.fromIterableWith(latest.flights, flight =>
 					Tuple.make(flight.id, alertsOf(flight, now, latest))

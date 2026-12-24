@@ -19,11 +19,9 @@ import {
 import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Router} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
 import {PaneRead, READY} from '@deslop/components/panes'
-import {openAfterDelete} from '@deslop/components/undo'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
@@ -33,17 +31,16 @@ import {
 	Message,
 	availableIcon,
 	availablePicture,
-	changeSearch,
 	keptFile,
 	paneOf,
 	searchMatches,
 	settle,
 	shareRow,
-	shownNotes,
 	shownShares,
 	tagMatches,
 	tagRail,
-	valueOf
+	valueOf,
+	waitingNotes
 } from '#home/screen.ts'
 import type {Model} from '#home/screen.ts'
 import {NoteId, TagName} from '#notes/contract.ts'
@@ -81,13 +78,13 @@ function searchFound(model: Model) {
 
 // The notes the search, else the rail's tag, leaves in the list: a tag counts while no search runs and a note still carries it, so a tag nothing holds never hides the list.
 function narrowedNotes(model: Model) {
-	const chosen = tagRail(shownNotes(model), {
+	const chosen = tagRail(valueOf(model.notes), {
 		order: model.tags,
 		query: model.search.text,
 		tag: tagOf(model.route)
 	}).chosen
 	return Option.getOrElse(searchFound(model), () =>
-		Option.match(chosen, {onNone: () => shownNotes(model), onSome: tag => taggedNotes(shownNotes(model), tag)})
+		Option.match(chosen, {onNone: () => valueOf(model.notes), onSome: tag => taggedNotes(valueOf(model.notes), tag)})
 	)
 }
 
@@ -123,10 +120,10 @@ export function shownArticle(model: Model) {
 	)
 }
 
-// A note's row as every list draws it: one whose write waits reads as Reading, and a note Stash already had when it was dropped again says so first.
+// A note's row as every list draws it: one being read again reads as Reading, and a note Stash already had when it was dropped again says so first.
 export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 	const row = libraryRow(note, now)
-	const waiting = Array.findFirst(model.waiting, found => found.id === note.id)
+	const waiting = Array.findFirst(model.waiting, found => found.retry && found.id === note.id)
 	if (Option.isSome(waiting)) {
 		return {
 			...row,
@@ -150,7 +147,7 @@ export function rowOf(model: Model, note: NoteItem, now: DateTime.Utc) {
 
 // The home, the same on every surface: its tags, and its notes in one list, newest first, a failed one in its place. The tag chosen narrows them in place; a search looks through every note and lists the tags it names, then its notes.
 export function homeOf(model: Model, now: DateTime.Utc) {
-	const all = shownNotes(model)
+	const all = valueOf(model.notes)
 	const query = String.trim(model.search.text)
 	const rail = tagRail(all, {order: model.tags, query, tag: tagOf(model.route)})
 	const notes = Option.match(rail.chosen, {onNone: () => all, onSome: tag => taggedNotes(all, tag)})
@@ -191,27 +188,31 @@ export function listedNotes(model: Model, now: DateTime.Utc) {
 	)
 }
 
-// What takes the place of the open note once it left the notes: the one that followed it, else the one before, else none. None at all while the open note is still there, or was not there before; one known to be `gone` is not, whatever a list read earlier says.
-export function leftOpen(
-	before: Model,
-	after: Model,
-	options: {readonly gone: Option.Option<string>; readonly now: DateTime.Utc}
-) {
+// What takes the place of the open note once its delete here took it from the notes: the one that followed it, else the one before, else none. None at all while it is still there; one gone by itself, such as deleted on another device, keeps its page, which says so.
+export function leftOpen(before: Model, notes: Model['notes'], now: DateTime.Utc) {
 	return pipe(
 		shownArticle(before),
 		Option.filter(
 			id =>
-				Array.some(shownNotes(before), note => note.id === id) &&
-				(Option.contains(options.gone, id) || !Array.some(shownNotes(after), note => note.id === id))
+				AsyncResult.isSuccess(notes) &&
+				Array.contains(waitingNotes(before), id) &&
+				!Array.some(notes.value, note => note.id === id)
 		),
-		Option.map(id => Option.map(openAfterDelete(listedNotes(before, options.now), id), Struct.get('id')))
+		Option.map(id => {
+			const [above, below] = Array.span(listedNotes(before, now), note => note.id !== id)
+			return pipe(
+				Array.get(below, 1),
+				Option.orElse(() => Array.last(above)),
+				Option.map(Struct.get('id'))
+			)
+		})
 	)
 }
 
 // An opened note shows its gist at once and its full text below it when it lands, so nothing above moves; the gist is all there is only when the text will not come.
 export function reading(model: Model, now: DateTime.Utc) {
 	const id = shownArticle(model)
-	const item = Array.findFirst(shownNotes(model), note => Option.contains(id, note.id))
+	const item = Array.findFirst(valueOf(model.notes), note => Option.contains(id, note.id))
 	const read = paneOf(model.notes)
 	const body = AsyncResult.value(model.article)
 	const offline =
@@ -278,32 +279,10 @@ export function showing(model: Model, next: Model) {
 	return Equal.equals(shownArticle(next), shownArticle(model)) ? next : {...next, article: AsyncResult.initial()}
 }
 
-// Shows another note in a deleted one's place, or a note Undo brought back: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list. A note whose page closed with it opens its page again. One that a search typed or a tag chosen since leaves out clears both, so the list beside it has it; so does a note Undo brought back while a search still runs, whose matches may leave it out.
+// Shows another note in a deleted one's place: an open one gives its page to it, and with none left goes back to the list; on the home it is the one shown beside the list.
 export function showInstead($: Component.Step<Model, Message, never>, next: Model, id: Option.Option<NoteId>) {
-	const opened = {...next, lastOpen: id, viewing: Option.none<string>()}
-	const searching = String.isNonEmpty(String.trim(opened.search.text)) && Option.isNone(searchFound(opened))
-	const leftOut = Option.exists(
-		id,
-		found =>
-			!Array.some(narrowedNotes(opened), note => note.id === found) ||
-			(searching && !Array.some(shownNotes($.model), note => note.id === found))
-	)
-	const shown = leftOut ? changeSearch(opened, '') : opened
-	const reopens = Option.exists($.model.closed, closed => Option.contains(id, closed))
-	if (!isDetail($.model.route) && !reopens) {
-		if (!leftOut || !StashRoute.isAnyOf(['Home'])($.model.route)) return $.set(showing($.model, shown))
-		const route = StashRoute.Home({search: {q: Option.none(), tag: Option.none()}})
-		return $.set(showing($.model, {...shown, route})).run(
-			Command.asNoop(
-				Router.patchSearch(
-					StashRoute,
-					$.model.route,
-					{q: undefined, tag: undefined},
-					{history: 'replace', scroll: false}
-				)
-			)
-		)
-	}
+	const shown = {...next, lastOpen: id, viewing: Option.none<string>()}
+	if (!isDetail($.model.route)) return $.set(showing($.model, shown))
 	const route = Option.match(id, {
 		onNone: () => parentOf($.model.route),
 		onSome: found => StashRoute.Article({params: {id: found}, search: narrowingFor(shown, found)})

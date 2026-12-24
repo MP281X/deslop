@@ -121,10 +121,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 						glyph: leg.symbol,
 						places: cut(
 							pipe(
-								[
-									...Option.toArray(Option.map(leg.carriage, PLACE_WORDS.coach)),
-									Array.join(Array.getSomes(Array.map(leg.seats, Struct.get('seat'))), ' ')
-								],
+								[...Option.toArray(Option.map(leg.coach, PLACE_WORDS.coach)), ...Option.toArray(leg.seat)],
 								Array.filter(String.isNonEmpty),
 								Array.join(', '),
 								Option.liftPredicate(String.isNonEmpty)

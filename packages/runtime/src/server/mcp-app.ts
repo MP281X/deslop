@@ -201,13 +201,7 @@ out.addEventListener('click', event => {
 `
 
 // A view draws the model's result through the tool's `resultView`, which returns `renderMcp` markup built from the web primitives; it has no script or stylesheet of its own.
-export type McpViewOptions = {
-	name: string
-	// Origins the view loads pictures from, such as a series' cover host; the host's sandbox blocks any other.
-	resourceDomains?: readonly string[]
-	tool: ToolName
-	uri: AppUri
-}
+export type McpViewOptions = {name: string; tool: ToolName; uri: AppUri}
 
 export function layerMcpView(options: McpViewOptions) {
 	return Layer.unwrap(
@@ -246,7 +240,7 @@ async function render(result) {
 					McpSchema.ReadResourceResult.make({
 						contents: [
 							McpSchema.TextResourceContents.make({
-								_meta: {ui: {csp: {resourceDomains: options.resourceDomains ?? []}}},
+								_meta: {ui: {csp: {resourceDomains: []}}},
 								mimeType: 'text/html;profile=mcp-app',
 								text: document,
 								uri: options.uri

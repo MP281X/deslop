@@ -63,6 +63,14 @@ export type FailureAlertOptions = {dismiss: Selection['back']; failure: FailureO
 // Why an action failed, in one line, and the way to ask again when asking can help.
 export type FailureOptions = {cause: string; retry?: Press | undefined}
 
+// What is asked before something goes for good, as the iPhone's system alert and the web's dialog: the question, the word that does it, and the presses that do it or leave it.
+export type QuestionOptions = QuestionPresses & {
+	readonly act: {readonly label: string; readonly symbol: SymbolName}
+	readonly title: string
+}
+
+export type QuestionPresses = {readonly confirm: Press; readonly dismiss: Press}
+
 export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
 export type PaneLeaf<Content> = Exclude<Content, readonly unknown[]>
 

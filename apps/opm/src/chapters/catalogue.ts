@@ -237,23 +237,8 @@ export const makeCatalogue = Effect.gen(function* () {
 		execute: row =>
 			sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt`
 	})
-	const forget = SqlSchema.void({
-		Request: ChapterIdentity,
-		execute: chapter =>
-			sql`DELETE FROM ${sql(ReadingPosition.table)} WHERE series = ${chapter.series} AND number = ${chapter.number}`
-	})
 
 	return {
-		// The newest first list and where each chapter stands, for a caller that reads them once.
-		current: Effect.catchTag(
-			Effect.gen(function* () {
-				const listed = yield* Effect.flatMap(Stream.runHead(catalogue), Effect.fromOption)
-				const saved = yield* SubscriptionRef.get(progress)
-				return {entries: listed.entries, epoch, positions: saved.positions}
-			}),
-			'NoSuchElementError',
-			cause => Effect.fail(ChaptersError.make({cause: Option.some(cause), message: 'The chapters could not be read.'}))
-		),
 		events: (request: {readonly held: Option.Option<string>}) =>
 			catalogue.pipe(
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
@@ -303,22 +288,21 @@ export const makeCatalogue = Effect.gen(function* () {
 			),
 		write: Effect.fn('Chapters.write')(
 			function* (save: ReadingSave) {
-				const chapter = save.intent.chapter
-				const key = keyOf(chapter)
+				const key = keyOf(save.intent.chapter)
 				const current = yield* SubscriptionRef.get(progress)
 				const point = Option.getOrUndefined(HashMap.get(current.positions, key))
 				const before = readingAt(current.positions, key)
 				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
 				// Another reader's commit is not the base this intent was decided against.
 				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base, reading: before})
-				const reading = yield* Effect.mapBoth(readPageCount(chapter), {
+				const reading = yield* Effect.mapBoth(readPageCount(save.intent.chapter), {
 					onFailure: cause => ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
 					onSuccess: flow(
 						Option.flatMap(Struct.get('pageCount')),
 						Option.match({
 							onNone: () => Result.fail('The chapter is unavailable.'),
 							onSome: pages =>
-								Result.mapError(
+								Result.fromOption(
 									Position.commit(save.intent, pages, before),
 									Function.constant('The chapter’s pages changed before this page could be saved.')
 								)
@@ -334,25 +318,18 @@ export const makeCatalogue = Effect.gen(function* () {
 				}
 				const last = Option.flatMap(Option.fromUndefinedOr(point), Struct.get('readAt'))
 				const readAt = Option.some(readTime(save.intent, yield* DateTime.now, last))
-				// A page turned to again was read later. A Finish or a mark that changes nothing is no commit, which would outdate a place kept elsewhere.
+				// A page turned to again was read later. A Finish that changes nothing is no commit, which would outdate a place kept elsewhere.
 				const read = ReadingIntent.isAnyOf(['Resume', 'Turn'])(save.intent) && !Equal.equals(readAt, last)
-				if (Equal.equals(reading.success, before) && !read) {
+				if (Option.contains(before, reading.success) && !read) {
 					return ReadingWrite.cases.Saved.make({base})
 				}
-				yield* pipe(
-					reading.success,
-					Option.match({
-						onNone: () => forget(chapter),
-						onSome: position =>
-							upsert(ReadingPosition.make(Struct.assign(chapter, {done: position.done, page: position.page, readAt})))
-					}),
-					Effect.mapError(cause =>
-						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
-					)
+				yield* Effect.mapError(
+					upsert(ReadingPosition.make(Struct.assign(save.intent.chapter, Struct.assign(reading.success, {readAt})))),
+					cause => ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
 				)
 				// A committed point and its version refer to the same commit.
 				const version = Number.increment(current.version)
-				const next = ProgressPoint.make({key, readAt, reading: reading.success, version})
+				const next = ProgressPoint.make({key, readAt, reading: Option.some(reading.success), version})
 				yield* SubscriptionRef.set(
 					progress,
 					Progress.make({epoch, positions: HashMap.set(current.positions, key, next), version})

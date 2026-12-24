@@ -4,7 +4,6 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
-	DateTime,
 	Deferred,
 	Effect,
 	Fiber,
@@ -30,8 +29,6 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
 const USER = UserId.make('github:1')
-// When every note here is first saved: the test clock's start.
-const SAVED = DateTime.makeUnsafe(0)
 const FIRST = NoteId.make('11111111-1111-4111-8111-111111111111')
 const SECOND = NoteId.make('22222222-2222-4222-8222-222222222222')
 const THIRD = NoteId.make('33333333-3333-4333-8333-333333333333')
@@ -98,7 +95,7 @@ it.layer(fixture)(test =>
 			const held = yield* opened(Option.none())
 			const idle = yield* opened(Option.some(held.version))
 			assert.deepStrictEqual([idle.reset, idle.upserted, idle.removed], [false, [], []])
-			yield* notes.remove(FIRST, SAVED)
+			yield* notes.remove(FIRST)
 			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
 			const missed = yield* opened(Option.some(held.version))
 			assert.deepStrictEqual(

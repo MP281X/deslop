@@ -29,7 +29,6 @@ import {
 import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command, Route} from 'effect/ui'
 
-import {DeleteFailure} from '@deslop/components/undo'
 import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
@@ -232,9 +231,6 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 	)
 
-	// Deletes and Undos go one at a time, in the order asked: sent together, the server may run a later one first, such as while it asks who the caller is. A save only waits for its turn: whatever was deleted before it is gone once the server reads it, so a link saved again brings its note back there, and a slow save holds up nothing.
-	const turns = yield* Semaphore.make(1)
-
 	return {
 		account: shell.account,
 		article: Atom.family((id: NoteId) => saved.read(articleAtoms(id), SavedStash.body(id))),
@@ -248,16 +244,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
 		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
-		remove: Effect.fnUntraced(function* (id: NoteId, createdAt: DateTime.Utc) {
+		remove: Effect.fnUntraced(function* (id: NoteId) {
 			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.remove', {createdAt: Option.some(createdAt), id})).pipe(
-				Effect.provideContext(context),
-				writeOutcome
-			)
-		}),
-		restore: Effect.fnUntraced(function* (id: NoteId, createdAt: DateTime.Utc) {
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.restore', {createdAt: Option.some(createdAt), id})).pipe(
+			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
 				Effect.provideContext(context),
 				writeOutcome
 			)
@@ -276,8 +265,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			const found = foldDeltas(events, matches)
 			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, found, reconnectOnDrop))
 		}),
-		symbols: liveAtom(shell, Client, 'notes.symbols'),
-		turns
+		symbols: liveAtom(shell, Client, 'notes.symbols')
 	}
 })
 
@@ -390,6 +378,7 @@ export class LoadPictures extends Command.Service<LoadPictures>()('Stash/LoadPic
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
 	Capture: {id: NoteId, input: DroppedItem},
+	Delete: {id: NoteId},
 	Discard: {id: ShareId},
 	OpenLink: {url: Schema.String},
 	Retry: {id: NoteId}
@@ -401,19 +390,6 @@ function problemText(cause: Cause.Cause<unknown>) {
 	const error = Cause.squash(cause)
 	if (Predicate.hasProperty(error, 'message') && Predicate.isString(error.message)) return error.message
 	return 'Stash could not complete this action.'
-}
-
-// A write not answered in its time says it could not be confirmed.
-function confirmed(duration: Duration.Input) {
-	return Effect.timeoutOrElse({
-		duration,
-		orElse: () =>
-			WriteError.make({
-				cause: 'timeout',
-				message: 'Stash could not confirm the action. Check your notes before repeating it.',
-				outcome: 'uncertain'
-			})
-	})
 }
 
 // Runs what the person asked, and answers with what went wrong, if anything.
@@ -436,15 +412,21 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 									onSome: save => save(input.id, photo.jpeg)
 								})
 						}),
+					Delete: input => use.reads.remove(input.id),
 					Discard: input => use.device.discardShare(input.id),
 					OpenLink: input => use.device.openLink(input.url),
 					Retry: input => use.reads.retry(input.id)
 				}).pipe(
-					confirmed('1 minute'),
-					sent =>
-						Action.isAnyOf(['Capture'])(request.action)
-							? Effect.andThen(Semaphore.withPermit(use.reads.turns, Effect.void), sent)
-							: sent,
+					// A write not answered in its time says it could not be confirmed.
+					Effect.timeoutOrElse({
+						duration: '1 minute',
+						orElse: () =>
+							WriteError.make({
+								cause: 'timeout',
+								message: 'Stash could not confirm the action. Check your notes before repeating it.',
+								outcome: 'uncertain'
+							})
+					}),
 					Effect.matchCause({
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
 						onSuccess: answer => ({
@@ -454,53 +436,6 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 					})
 				)
 		)
-	)
-}
-
-// Why a delete or its Undo failed, in words and for what the screen does next.
-export class WriteFailure extends Schema.Class<WriteFailure, {readonly brand: unique symbol}>('Stash/WriteFailure')({
-	kind: DeleteFailure,
-	text: Schema.String
-}) {}
-
-// Deletes a note, or brings it back while the server still keeps it, and answers with what went wrong, if anything.
-export class Delete extends Command.Service<Delete>()('Stash/Delete', {
-	// `createdAt` tells the save on screen from a later one of the same link.
-	args: {createdAt: Schema.DateTimeUtc, id: NoteId, undo: Schema.Boolean},
-	success: Schema.Option(WriteFailure)
-}) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* StashReads
-			return (request: {readonly createdAt: DateTime.Utc; readonly id: NoteId; readonly undo: boolean}) =>
-				pipe(
-					request.undo
-						? Effect.filterOrFail(reads.restore(request.id, request.createdAt), Function.identity<boolean>, () =>
-								NotesError.make({message: 'It was already deleted for good.', reason: Option.none()})
-							)
-						: reads.remove(request.id, request.createdAt),
-					// Well within the time the server keeps the note, so an Undo that waited for its delete still finds it.
-					confirmed('15 seconds'),
-					Semaphore.withPermit(reads.turns),
-					Effect.matchCause({
-						onFailure: cause =>
-							Option.some(
-								WriteFailure.make({
-									kind: pipe(
-										Cause.squash(cause),
-										Option.liftPredicate(Schema.is(WriteError)),
-										Option.match({
-											onNone: Function.constant('refused' as const),
-											onSome: lost => (lost.outcome === 'uncertain' ? 'unsure' : 'unsent')
-										})
-									),
-									text: problemText(cause)
-								})
-							),
-						onSuccess: Option.none<WriteFailure>
-					})
-				)
-		})
 	)
 }
 
@@ -562,6 +497,6 @@ function depthOf(route: StashRoute) {
 export const navigation = workspaceNavigation(StashRoute, depthOf, (previous, target) => previous._tag === target._tag)
 
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, LoadPictures.layer, Run.layer, ReadDrop.layer, Settle.layer),
+	Layer.mergeAll(LoadPictures.layer, Run.layer, ReadDrop.layer, Settle.layer),
 	Layer.merge(StashReads.layer, Pictures.layer)
 )

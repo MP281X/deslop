@@ -27,8 +27,6 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {AiSetKey} from './contract.ts'
 import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
 
-import {RevokeId} from '#revokes/contract.ts'
-
 it.effect(
 	'ends each upstream body once for completion, cancellation, failure or a skipped body',
 	Effect.fnUntraced(function* () {
@@ -132,7 +130,7 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'a revoked key comes back whole, only to its owner, by that very revoke and never over a newer key',
+		'a delete takes only its owner’s key it names, never one saved in its place',
 		Effect.fnUntraced(function* () {
 			const ai = yield* AiProxy
 			const owner = UserId.make('github:1')
@@ -140,44 +138,18 @@ it.layer(
 				return ai.setKey(owner, AiSetKey.make({secret: Redacted.make(secret)}))
 			}
 			yield* save('sk-ant-first-000000001111')
-			const before = yield* ai.keys(owner)
-			const [first] = before
+			const [first] = yield* ai.keys(owner)
 			if (Predicate.isUndefined(first)) return assert.fail('Expected a key')
+			yield* Effect.flip(ai.removeKey(UserId.make('github:2'), first.id))
+			assert.deepStrictEqual(yield* ai.keys(owner), [first])
 
-			const named = Struct.pick(first, ['id', 'provider'])
-			function undo(revoke: string) {
-				return {...named, revoke: RevokeId.make(revoke)}
-			}
-			function take(revoke: string) {
-				return ai.removeKey(owner, undo(revoke))
-			}
-
-			yield* take('one')
-			assert.deepStrictEqual(yield* ai.keys(owner), [])
-			yield* Effect.flip(ai.restoreKey(UserId.make('github:2'), undo('one')))
-			yield* ai.restoreKey(owner, undo('one'))
-			// An Undo whose answer was lost is asked for again.
-			yield* ai.restoreKey(owner, undo('one'))
-			assert.deepStrictEqual(yield* ai.keys(owner), before)
-
-			// The first revoke's Undo, still on offer in another tab, does nothing to the second.
-			yield* take('two')
-			yield* Effect.flip(ai.restoreKey(owner, undo('one')))
-			assert.deepStrictEqual(yield* ai.keys(owner), [])
-			// Revoked again meanwhile, neither brings it back.
-			yield* take('three')
-			yield* Effect.flip(ai.restoreKey(owner, undo('two')))
-			yield* Effect.flip(ai.restoreKey(owner, undo('three')))
-
-			// Saved in the same instant, the next is another key all the same: a late revoke of the first leaves it.
 			yield* save('sk-ant-second-00000002222')
-			yield* Effect.flip(take('late'))
-			assert.deepStrictEqual(Array.map(yield* ai.keys(owner), Struct.get('last4')), ['2222'])
-			// An agent asked to remove it names only the provider, and nothing undoes that.
-			yield* ai.forgetKey(owner, 'anthropic')
+			yield* Effect.flip(ai.removeKey(owner, first.id))
+			const [second] = yield* ai.keys(owner)
+			if (Predicate.isUndefined(second)) return assert.fail('Expected the key saved since')
+			assert.strictEqual(second.last4, '2222')
+			yield* ai.removeKey(owner, second.id)
 			assert.deepStrictEqual(yield* ai.keys(owner), [])
-			yield* Effect.flip(ai.restoreKey(owner, undo('one')))
-			yield* Effect.flip(ai.forgetKey(owner, 'anthropic'))
 		})
 	)
 )

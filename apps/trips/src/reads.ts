@@ -4,7 +4,6 @@ import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command} from 'effect/ui'
 
-import {DeleteProblem, deleteOutcome} from '@deslop/runtime/client/deletes'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {AuthError} from '@deslop/runtime/shared/auth'
 
@@ -41,28 +40,17 @@ export function writeProblem(cause: WriteCause) {
 	})
 }
 
-// Deletes a train, or brings it back while the server still keeps it: one at a time, in the order asked, and only while someone is signed in.
-export class Delete extends Command.Service<Delete>()('Trips/Delete', {
-	args: {id: FlightId, undo: Schema.Boolean},
-	success: Schema.Option(DeleteProblem)
-}) {
+// Deletes a train, only while someone is signed in.
+export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id: FlightId}, error: WriteFailure}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
-			return (request: {readonly id: FlightId; readonly undo: boolean}) =>
-				Effect.gen(function* () {
-					if (Option.isNone(registry.get(reads.owner))) {
-						return yield* FlightsError.make({message: 'Sign in to delete a train.'})
-					}
-					if (!request.undo) return yield* reads.remove(request.id)
-					if (yield* reads.restore(request.id)) return true
-					return yield* FlightsError.make({message: 'It was already deleted for good.'})
-				}).pipe(
-					deleteOutcome(UNCONFIRMED),
-					// An Undo waits for its delete, and a delete for the one before it, since the server may run two requests in any order.
-					reads.exclusive.withPermits(1)
-				)
+			return request =>
+				Option.match(registry.get(reads.owner), {
+					onNone: () => Effect.fail(FlightsError.make({message: 'Sign in to delete a train.'})),
+					onSome: () => reads.remove(request.id)
+				})
 		})
 	)
 }
