@@ -22,7 +22,7 @@ export type LegAction = {
 }
 
 // A ticket of a leg, and whether this device keeps it.
-type LegTicket = {readonly id: DocumentId; readonly mime: RideDocument['mime']; readonly saved: boolean}
+export type LegTicket = {readonly id: DocumentId; readonly mime: RideDocument['mime']; readonly saved: boolean}
 
 // Everything a leg offers beyond what its card already shows: its ticket as it was sent, its stations in Maps, the operator's own tracker, and its delete, last. A saved board opens only the tickets kept with it and takes no delete.
 export function legActions(
