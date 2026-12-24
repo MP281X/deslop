@@ -62,7 +62,7 @@ export function jobUnit(name: string) {
 	)
 }
 
-function unitProperties(text: string) {
+export function unitProperties(text: string) {
 	return pipe(
 		String.trim(text),
 		String.split(/\n\s*\n/u),

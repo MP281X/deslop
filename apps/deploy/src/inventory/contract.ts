@@ -140,13 +140,6 @@ export class SourceRead extends Schema.Class<SourceRead, {readonly brand: unique
 	name: Schema.String
 }) {}
 
-export type PortOwner = typeof PortOwner.Type
-export const PortOwner = Schema.TaggedUnion({
-	Absent: {},
-	Found: {owner: Schema.String, stamp: Schema.String},
-	Unavailable: {reason: Schema.String}
-})
-
 // Everything the collectors read, on the server alone.
 export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique symbol}>('deploy/Snapshot')({
 	// The machine's own name.
