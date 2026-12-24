@@ -170,32 +170,33 @@ function slideTo(place: Element) {
 	})
 }
 
-// Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
-function navigation(
-	node: HTMLElement,
-	slot: Element,
+type StripMoves = {
+	// Where the strip last stood.
+	readonly left: MutableRef.MutableRef<number>
 	// The slot the keys last asked for, until a drag, the wheel or the reader itself moves the strip.
-	requested: MutableRef.MutableRef<Option.Option<Element>>,
-	options: {readonly place: boolean}
-) {
+	readonly requested: MutableRef.MutableRef<Option.Option<Element>>
+}
+
+// Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
+function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options: {readonly place: boolean}) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	function reset() {
-		MutableRef.set(requested, Option.none())
+		MutableRef.set(moves.requested, Option.none())
 	}
 	return watch<{from: string; page: number}>(out => {
 		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
 		// Scroll animation can outlast several key presses, and the page shown follows it a moment later, so each goes on from the last requested slot.
 		function turn(step: number) {
 			const current = pipe(
-				MutableRef.get(requested),
+				MutableRef.get(moves.requested),
 				Option.filter(Struct.get('isConnected')),
 				Option.getOrElse(Function.constant(slot))
 			)
 			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
 			if (Predicate.isNull(next)) return
-			MutableRef.set(requested, Option.some(next))
+			MutableRef.set(moves.requested, Option.some(next))
 			slideTo(next)
 			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one can bring its earlier pages in between, which would cut the slide, so that counts once it rests.
 			const page = Option.getOrUndefined(pageAt(next))
@@ -226,6 +227,7 @@ function navigation(
 		const frame = requestAnimationFrame(() => {
 			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
+				MutableRef.set(moves.left, node.scrollLeft)
 			}
 		})
 		return () => {
@@ -242,7 +244,7 @@ const Pager = Mount.makeStream(
 	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
 	(node: unknown, initial, changes) => {
 		if (!(node instanceof HTMLElement)) return Stream.empty
-		const requested = MutableRef.make(Option.none<Element>())
+		const moves: StripMoves = {left: MutableRef.make(0), requested: MutableRef.make(Option.none())}
 		return changes.pipe(
 			Stream.mapAccum(Function.constant(-1), (previous, state) => [
 				state.placed,
@@ -267,10 +269,30 @@ const Pager = Mount.makeStream(
 					),
 					Stream.filter(page => `${page}` !== state.selection),
 					Stream.map(page => ({from: state.selection, page})),
-					Stream.merge(navigation(node, slot, requested, {place: change.place})),
+					Stream.merge(navigation(node, slot, moves, {place: change.place})),
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
-			})
+			}),
+			Stream.merge(
+				watch<never>(() => {
+					node.addEventListener(
+						'scroll',
+						() => {
+							MutableRef.set(moves.left, node.scrollLeft)
+						},
+						{passive: true}
+					)
+					// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back where it stood before that is drawn, and a slide goes on.
+					const grown = new MutationObserver(() => {
+						const left = MutableRef.get(moves.left)
+						if (Math.abs(node.scrollLeft - left) <= 1) return
+						node.scrollTo({behavior: 'instant', left})
+						Option.map(MutableRef.get(moves.requested), slideTo)
+					})
+					grown.observe(node, {childList: true})
+					return () => grown.disconnect()
+				})
+			)
 		)
 	}
 )

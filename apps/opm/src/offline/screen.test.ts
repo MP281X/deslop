@@ -41,7 +41,7 @@ it.effect(
 						hasSession: Option.none(),
 						leavesForSignIn: false,
 						read: Effect.succeed(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
-						recordFirstValue: Option.none(),
+						recordFirstValue: () => Effect.void,
 						snapshot: Option.some({
 							app: 'opm',
 							hasSession: Option.none(),
