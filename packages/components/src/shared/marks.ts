@@ -1,6 +1,6 @@
-import {Record, Schema, String, pipe} from 'effect'
+import {Schema} from 'effect'
 
-import {browserMarks, executableMarks, svglBrandMarks} from './marks-artwork.gen.ts'
+import {svglBrandMarks} from './marks-artwork.gen.ts'
 
 // The same 32px app marks in the service, trace and server lists on both platforms.
 export const appMarks = {
@@ -32,41 +32,3 @@ export type MarkOptions = {readonly brand?: Brand; readonly pixel?: boolean; rea
 
 export type Brand = typeof Brand.Type
 export const Brand = Schema.Literals(['anthropic', 'claude', 'dual', 'mobbin', 'openai', 'opencode', 't3'])
-
-// Linux reports the executable basename. The display name, tool shims and architecture suffixes can differ.
-const programs: Readonly<Record<string, string>> = {
-	...browserMarks,
-	...executableMarks,
-	'claude code': executableMarks.claude,
-	cloudflared: executableMarks.cloudflare,
-	'git-remote-https': executableMarks.git,
-	mysqld: executableMarks.mysql,
-	node: executableMarks.nodejs,
-	'node.js': executableMarks.nodejs,
-	nvim: executableMarks.neovim,
-	postgres: executableMarks.postgresql,
-	'redis-server': executableMarks.redis,
-	rustc: executableMarks.rust,
-	sqlite3: executableMarks.sqlite,
-	't3 code': svglBrandMarks.t3,
-	't3-code': svglBrandMarks.t3,
-	t3code: svglBrandMarks.t3,
-	tsc: executableMarks.typescript,
-	tsgo: executableMarks.typescript,
-	tsserver: executableMarks.typescript,
-	'typescript server': executableMarks.typescript,
-	vp: executableMarks.vite
-}
-
-export function executableMark(name: string) {
-	return Record.get(
-		programs,
-		pipe(
-			name,
-			String.toLowerCase,
-			String.replace(/^.*\//u, ''),
-			String.replace(/^codex-(?:x86_64|aarch64)-.*$/u, 'codex'),
-			String.replace(/^(?<program>python|node|php|ruby)\d+(?:\.\d+)*$/u, '$<program>')
-		)
-	)
-}

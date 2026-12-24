@@ -6,7 +6,6 @@ import {Array, Function, Match, Option, Predicate, Record, Schema, Struct, pipe}
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
 
 import type {Modifier} from './modifiers.ts'
-import {nativeEdit} from './search-binding.ts'
 
 // The only module that knows Expo UI: it finds the views Expo and our Swift modules registered, and hands Swift each modifier as Expo encodes it.
 
@@ -96,13 +95,12 @@ const contentEvents: Events = {
 	topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
 }
 
-// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`, and an edit as `textChange`.
+// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`.
 export type ExpoView = typeof ExpoView.Type
 export const ExpoView = Schema.Literals([
 	'Alert',
 	'Button',
 	'Column',
-	'Field',
 	'Group',
 	'Host',
 	'Image',
@@ -113,7 +111,6 @@ export const ExpoView = Schema.Literals([
 	'RNHost',
 	'Scroll',
 	'Section',
-	'SecureField',
 	'Sheet',
 	'Slot',
 	'Spacer',
@@ -123,17 +120,6 @@ export const ExpoView = Schema.Literals([
 	'Toolbar',
 	'Unavailable'
 ])
-
-// A field reports each edit as `textChange`, after noting it so the screen's echo of it does not overwrite newer typing.
-const fieldEvents: Events = {
-	...contentEvents,
-	topTextChange: (node, payload: unknown, host) => {
-		if (Predicate.hasProperty(payload, 'value') && Predicate.isString(payload.value)) {
-			nativeEdit(node, payload.value)
-		}
-		host.fire(node, 'textChange', payload)
-	}
-}
 
 const EXPO_VIEWS = {
 	Alert: {name: 'AlertView'},
@@ -148,7 +134,6 @@ const EXPO_VIEWS = {
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	},
 	Column: {events: contentEvents, name: 'VStackView'},
-	Field: {events: fieldEvents, name: 'TextFieldView'},
 	Group: {events: contentEvents, name: 'GroupView'},
 	Host: {name: 'HostView'},
 	Image: {name: 'ImageView'},
@@ -162,8 +147,6 @@ const EXPO_VIEWS = {
 	RNHost: {name: 'RNHostView'},
 	Scroll: {events: contentEvents, name: 'ScrollViewComponent'},
 	Section: {name: 'SectionView'},
-	// The system's secure field: it draws dots and tells accessibility no characters, as a password field does.
-	SecureField: {events: fieldEvents, name: 'SecureFieldView'},
 	Sheet: {name: 'BottomSheetView'},
 	Slot: {name: 'SlotView'},
 	Spacer: {name: 'SpacerView'},

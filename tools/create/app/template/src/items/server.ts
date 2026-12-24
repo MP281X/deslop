@@ -1,45 +1,64 @@
-import {Context, Effect, Layer, Option, Schema} from 'effect'
+import {Array, Context, Effect, Layer, Option, Schema} from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
+import {Model} from 'effect/schema'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {CreateItem, Item, ItemId, ItemsError} from './contract.ts'
+import {Tile, TileAction, TileActionId, TileId, TileMark, Wall} from '@deslop/components/wall'
+import {WallError} from '@deslop/runtime/shared/wall'
+
 import {migrations} from './migrations.ts'
 
+class Item extends Model.Class<Item>('Item')({count: Schema.Int, id: TileId, name: Schema.String}) {
+	static readonly table = 'items'
+}
+
+const COUNT = TileAction.make({id: TileActionId.make('count'), label: 'Count one more'})
+
+// The whole screen, worked out once for the web, the iPhone and the card in T3, and what its tiles do.
 export class Items extends Context.Service<Items>()('@deslop/template-app/items/server/Items', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const random = yield* SecureRandom.SecureRandom
-		const insert = SqlSchema.void({
-			Request: Schema.Struct({...CreateItem.fields, id: ItemId}),
-			execute: item =>
-				sql`INSERT INTO ${sql(Item.table)} (id, title, line, body) VALUES (${item.id}, ${item.title}, 'Added item', '')`
-		})
-		const items = Effect.mapError(
+		const wall = Effect.mapBoth(
 			SqlSchema.findAll({
 				Request: Schema.Void,
 				Result: Item,
-				execute: () => sql`SELECT * FROM ${sql(Item.table)} ORDER BY title`
+				execute: () => sql`SELECT * FROM ${sql(Item.table)} ORDER BY name`
 			})(),
-			cause => ItemsError.make({cause: Option.some(cause), message: 'The items could not be read.'})
+			{
+				onFailure: cause => WallError.make({cause: Option.some(cause), message: 'The items could not be read.'}),
+				onSuccess: items =>
+					Wall.make({
+						tiles: Array.map(items, item =>
+							Tile.make({
+								action: Option.some(COUNT),
+								facts: [],
+								figure: `${item.count}`,
+								health: 'fine',
+								hours: [],
+								id: item.id,
+								mark: Option.some(TileMark.cases.Symbol.make({symbol: 'doc.text'})),
+								name: item.name,
+								words: 'counted'
+							})
+						)
+					})
+			}
 		)
 		return {
-			create: Effect.fn('Items.create')(
-				function* (input: CreateItem) {
-					yield* insert({id: ItemId.make(yield* random.uuidV4()), title: input.title})
+			count: Effect.fn('Items.count')(
+				function* (id: TileId) {
+					yield* sql`UPDATE ${sql(Item.table)} SET count = count + 1 WHERE id = ${id}`
 				},
 				Reactivity.mutation(['items']),
-				sql.withTransaction,
-				Effect.mapError(cause => ItemsError.make({cause: Option.some(cause), message: 'The item could not be added.'}))
+				Effect.mapError(cause => WallError.make({cause: Option.some(cause), message: 'The item could not be counted.'}))
 			),
-			list: items,
-			// The items now, and again after each change to them.
-			watch: Reactivity.stream(items, ['items'])
+			wall,
+			// The wall now, and again after each change.
+			watch: Reactivity.stream(wall, ['items'])
 		}
 	})
 }) {
-	// The table this service owns, made and changed at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 	static readonly migrations = Layer.effectDiscard(
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'items_migrations'})
 	)

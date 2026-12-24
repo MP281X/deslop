@@ -82,7 +82,7 @@ button.ui-wall-tile:active {
 	display: grid;
 	place-items: center;
 	background: var(--wall-icon);
-	color: var(--mark);
+	color: var(--mark, var(--wall-on-broken));
 
 	> .ui-icon {
 		width: 56%;

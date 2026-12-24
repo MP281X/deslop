@@ -91,7 +91,12 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
 		try: () =>
 			build({
-				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
+				build: {
+					cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
+					outDir: 'dist/client',
+					// Libraries in a file of their own, which most releases leave as it was.
+					rolldownOptions: {output: {codeSplitting: {groups: [{name: 'library', test: /node_modules/u}]}}}
+				},
 				plugins: [
 					{
 						buildStart() {

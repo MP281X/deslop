@@ -136,11 +136,6 @@ export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; r
 	})
 }
 
-// A form a screen wires, its fields checked by the screen rather than the browser; a button outside it submits it through `id`.
-export function Form<M>(h: Html.H<M>, id: string) {
-	return h.form.attrs({id, novalidate: ''})
-}
-
 // The text field a screen wires.
 export function Input<M>(h: Html.H<M>, options: {readonly id?: string; readonly invalid?: boolean} = {}) {
 	return h.input
