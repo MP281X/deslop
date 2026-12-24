@@ -160,9 +160,7 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					over:
 						overlay(h, system, {
 							sheet: Option.getOrUndefined(
-								Option.map(screen.problemText, cause =>
-									failureAlert({cause, dismiss: screen.dismissProblem})
-								)
+								Option.map(screen.problemText, cause => failureAlert({cause, dismiss: screen.dismissProblem}))
 							)
 						}) ??
 						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion<never>(system, question))) ??

@@ -233,9 +233,11 @@ export function wallApp(name: string) {
 						...(Option.exists(Array.head($.model.behind), Option.isNone)
 							? Array.map($.model.behind, () => Command.asNoop(Router.Back.make({})))
 							: [
-									goBack({hasListBehind: false, route: $.model.route}, WallRoute.Home({search: {tile: Option.none()}}), {
-										tile: Option.none()
-									})
+									goBack(
+										{hasListBehind: false, route: $.model.route},
+										WallRoute.Home({search: {tile: Option.none()}}),
+										{tile: Option.none()}
+									)
 								])
 					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),

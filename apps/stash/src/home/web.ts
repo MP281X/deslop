@@ -164,9 +164,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 			),
 			Question(h, screen.question),
 			...Option.toArray(
-				Option.map(screen.problemText, cause =>
-					failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem}))
-				)
+				Option.map(screen.problemText, cause => failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem})))
 			),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)
