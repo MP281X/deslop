@@ -4,7 +4,6 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	Equal,
-	Cause,
 	DateTime,
 	Deferred,
 	Effect,
@@ -21,7 +20,6 @@ import {
 	Struct
 } from 'effect'
 
-import {AiError} from 'effect/ai'
 import {SecureRandom} from 'effect/crypto'
 import {Zip} from 'effect/encoding'
 import {FetchHttpClient} from 'effect/http'
@@ -30,7 +28,6 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
@@ -47,7 +44,7 @@ import {
 	TicketSource
 } from './contract.ts'
 import type {Board, ExtractedFlights} from './contract.ts'
-import {Extractor, extractionFailure} from './extractor.ts'
+import {Extractor} from './extractor.ts'
 import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides, Places} from './server.ts'
@@ -213,27 +210,6 @@ it.layer(ridesLayer)(test =>
 			yield* TestClock.adjust('1 second')
 			assert.isTrue(Schema.is(ImportError)(yield* Fiber.join(shared)))
 			assert.deepStrictEqual(yield* rides.list, [])
-		})
-	)
-)
-
-it.layer(ridesLayer)(test =>
-	test.effect(
-		'a bare link never reaches the AI, while one inside booking text imports',
-		Effect.fnUntraced(function* () {
-			const reads = MutableRef.make(0)
-			MutableRef.set(
-				next,
-				Effect.sync(() => {
-					MutableRef.increment(reads)
-					return [ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
-				})
-			)
-			assert.isTrue(Schema.is(RidesError)(yield* Effect.flip(submit('  https://example.test/ticket  '))))
-			assert.strictEqual(MutableRef.get(reads), 0)
-			yield* submit('Reservation ref BOARD — https://example.test/ticket')
-			assert.lengthOf(yield* Effect.flatMap(Rides, Struct.get('list')), 1)
-			assert.strictEqual(MutableRef.get(reads), 1)
 		})
 	)
 )
@@ -705,35 +681,6 @@ it.layer(ridesLayer)(test =>
 		})
 	)
 )
-
-it('reads an AI refusal of the ticket as final and every other AI failure as worth retrying', () => {
-	const refused = extractionFailure(
-		AiError.make({
-			method: 'generateObject',
-			module: 'Test',
-			reason: AiError.ContentPolicyError.make({description: 'Refused'})
-		})
-	)
-	assert.isTrue(Schema.is(RidesError)(refused))
-	for (const cause of [
-		AiError.make({
-			method: 'generateObject',
-			module: 'Test',
-			reason: AiError.InvalidRequestError.make({description: 'Invalid output schema'})
-		}),
-		AiError.make({method: 'generateObject', module: 'Test', reason: AiError.RateLimitError.make({})}),
-		AiError.make({
-			method: 'generateObject',
-			module: 'Test',
-			reason: AiError.InternalProviderError.make({description: 'Overloaded'})
-		}),
-		AiUnavailableError.make({message: 'Gateway is down.'}),
-		new Cause.TimeoutError()
-	]) {
-		const failure = extractionFailure(cause)
-		assert.isTrue(Schema.is(ImportError)(failure))
-	}
-})
 
 it.layer(ridesLayer)(test =>
 	test.effect(

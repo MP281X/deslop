@@ -1,5 +1,18 @@
 import type {Cause} from 'effect'
-import {Array, Context, DateTime, Duration, Effect, Function, Layer, Option, Predicate, Redacted, Schema} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	String
+} from 'effect'
 
 import type {AiError} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
@@ -8,14 +21,35 @@ import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
 
 import {ImportError, RideExtraction, RidesError, TicketSource} from './contract.ts'
+import {noRide} from './import.ts'
 import type {BookingSource} from './import.ts'
+import {withoutLinks} from './links.ts'
 
 // The AI's answers about the ticket itself, which the same ticket gets again.
 const TICKET_REFUSALS = ['ContentPolicyError', 'InvalidUserInputError']
 
-// Only a refusal of this ticket's content repeats; an outage, a limit, a timeout or a reply out of shape is worth another try.
+// An hour as any ticket prints it. Every ride has one, so words left of a link without any hold no ticket.
+const HOUR = /\d{1,2}\s?[:.h]\s?\d{2}|\d{1,2}\s?(?:[ap]\.?m|h|uhr)\b|\b(?!20[23]\d\b)[0-2]\d[0-5]\d\b|\dt\d{4}/iu
+
+// The provider's refusal of the ticket's file, always the first part of a request, told by the part it names or by its code: damaged, locked with a password, too long.
+const FileRefusal = Schema.fromJsonString(
+	Schema.Struct({
+		error: Schema.Union([
+			Schema.Struct({message: Schema.String.check(Schema.isPattern(/^messages\.0\.content\.0\.\w+\.source\.base64/u))}),
+			Schema.Struct({details: Schema.Struct({error_code: Schema.Literal('media_processing_failed')})})
+		])
+	})
+)
+
+// Only a refusal of this ticket's content or file repeats; an outage, a limit, a timeout or a reply out of shape is worth another try.
 export function extractionFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
-	if (Predicate.isTagged(cause, 'AiError') && Array.contains(TICKET_REFUSALS, cause.reason._tag)) {
+	if (
+		Predicate.isTagged(cause, 'AiError') &&
+		(Array.contains(TICKET_REFUSALS, cause.reason._tag) ||
+			Option.isSome(
+				Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: FileRefusal})}))(cause.reason)
+			))
+	) {
 		return RidesError.make({cause: Option.some(Redacted.make(cause)), message: 'Trips could not read this ticket.'})
 	}
 	return ImportError.make({
@@ -33,6 +67,14 @@ export class Extractor extends Context.Service<Extractor>()('@deslop/trips/rides
 		return {
 			read: Effect.fn('Extractor.read')(
 				function* (booking: typeof BookingSource.cases.read.Type) {
+					// A link may sign its holder in, so the AI reads the words around it alone.
+					if (
+						TicketSource.isAnyOf(['text'])(booking.source) &&
+						withoutLinks(booking.source.text) !== booking.source.text &&
+						Option.isNone(String.match(withoutLinks(booking.source.text), HOUR))
+					) {
+						return yield* noRide
+					}
 					const model = yield* Effect.provideContext(
 						// The three ticket types together produce a large grammar. Request one tool result
 						// and validate it here, without asking the provider to compile the grammar.
@@ -85,7 +127,7 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 										{
 											text: Option.match(booking.caption, {
 												onNone: Function.constant(today),
-												onSome: caption => `${today}\n\n${caption}`
+												onSome: caption => `${today}\n\n${withoutLinks(caption)}`
 											}),
 											type: 'text' as const
 										}
@@ -98,7 +140,7 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 										const artifact = booking.walletPass
 											? '\nThis input is the printed fields of a Wallet boarding pass. Attribute that pass only to its own segment.'
 											: ''
-										return `${today}${artifact}\n\n${source.text}`
+										return `${today}${artifact}\n\n${withoutLinks(source.text)}`
 									}
 								}),
 								role: 'user'
@@ -111,7 +153,7 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 				},
 				Effect.timeout('75 seconds'),
 				// A timeout may already have incurred a charge. Keep the booking queued for an explicit resend.
-				Effect.mapError(extractionFailure)
+				Effect.mapError(cause => (Schema.is(RidesError)(cause) ? cause : extractionFailure(cause)))
 			)
 		}
 	})
