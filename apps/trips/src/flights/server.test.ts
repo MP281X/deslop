@@ -47,7 +47,7 @@ import {
 	TicketSource,
 	bareUrlMessage
 } from './contract.ts'
-import type {BoardEvent, ExtractedFlights} from './contract.ts'
+import type {Board, ExtractedFlights} from './contract.ts'
 import {Extractor, extractionFailure} from './extractor.ts'
 import {BookingSource, importOutage, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
@@ -510,27 +510,25 @@ it.layer(flightsLayer)(test =>
 			assert.strictEqual(fetched.mime, 'application/pdf')
 			assert.deepStrictEqual(fetched.data, pdf)
 
-			const a = yield* Queue.unbounded<BoardEvent>()
-			const b = yield* Queue.unbounded<BoardEvent>()
-			yield* flights.events.pipe(
+			const a = yield* Queue.unbounded<Board>()
+			const b = yield* Queue.unbounded<Board>()
+			yield* flights.watch.pipe(
 				Stream.runForEach(event => Queue.offer(a, event)),
 				Effect.forkScoped
 			)
 			const first = yield* Queue.take(a)
-			yield* flights.events.pipe(
+			yield* flights.watch.pipe(
 				Stream.runForEach(event => Queue.offer(b, event)),
 				Effect.forkScoped
 			)
 			assert.deepStrictEqual(yield* Queue.take(b), first)
-			assert.isTrue(first.reset)
-			assert.deepStrictEqual(first.cut, imported.cut)
-			assert.deepStrictEqual(first.documents.upserted, [doc])
+			assert.deepStrictEqual(first.documents, [doc])
 			const unsubscribe = reactivity.registerUnsafe(['flights'], () => {
 				MutableRef.increment(refreshes)
 			})
 			yield* Effect.addFinalizer(() => Effect.sync(unsubscribe))
 
-			const saved = Option.getOrUndefined(Array.head(first.flights.upserted))
+			const saved = Option.getOrUndefined(Array.head(first.flights))
 			if (Predicate.isUndefined(saved)) return assert.fail('No saved leg in the board.')
 			const reported = Flight.make({
 				...saved,
@@ -547,13 +545,12 @@ it.layer(flightsLayer)(test =>
 			yield* flights.replace(saved, reported)
 			const change = yield* Queue.take(a)
 			assert.deepStrictEqual(yield* Queue.take(b), change)
-			assert.isFalse(change.reset)
-			assert.deepStrictEqual(change.flights.upserted, [Struct.pick(reported, Struct.keys(Flight.fields))])
+			assert.deepStrictEqual(change.flights, [Struct.pick(reported, Struct.keys(Flight.fields))])
 
 			// Removing the leg also prunes its attached booking document.
 			yield* flights.remove(saved.id)
 			const gone = yield* Queue.take(a)
-			assert.deepStrictEqual(gone.documents.removed, [doc])
+			assert.deepStrictEqual(gone.documents, [])
 			assert.isTrue(Schema.is(FlightsError)(yield* Effect.flip(flights.document(doc.id))))
 		})
 	)
@@ -594,12 +591,12 @@ it.layer(flightsLayer)(test =>
 				)
 			})
 			yield* Layer.build(Layer.provide(Tracking.layer, provider))
-			const watched = yield* Queue.unbounded<BoardEvent>()
-			yield* flights.events.pipe(
+			const watched = yield* Queue.unbounded<Board>()
+			yield* flights.watch.pipe(
 				Stream.runForEach(event => Queue.offer(watched, event)),
 				Effect.forkScoped
 			)
-			assert.deepStrictEqual((yield* Queue.take(watched)).flights.upserted, [])
+			assert.deepStrictEqual((yield* Queue.take(watched)).flights, [])
 
 			const booked = trackingTicket('14C')
 			const reseated = trackingTicket('14D')
@@ -610,16 +607,12 @@ it.layer(flightsLayer)(test =>
 			yield* share(booked)
 			yield* Deferred.await(asked)
 			assert.strictEqual(MutableRef.get(calls), 1)
-			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights.upserted, Struct.get('live')), [
-				Option.none()
-			])
+			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
 			yield* share(reseated)
-			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights.upserted, Struct.get('live')), [
-				Option.none()
-			])
+			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
 			yield* TestClock.adjust('6 seconds')
 			assert.deepStrictEqual(
-				Array.map((yield* Queue.take(watched)).flights.upserted, leg => [
+				Array.map((yield* Queue.take(watched)).flights, leg => [
 					Option.flatMap(leg.live, Struct.get('departureGate')),
 					leg.reservation.seat
 				]),
@@ -668,7 +661,6 @@ it.layer(flightsLayer)(test => {
 			)
 			const replay = yield* flights.save(USER, Effect.die('duplicate extraction'), Option.some(identity))
 			assert.deepStrictEqual(replay.receipt, saved.receipt)
-			assert.deepStrictEqual(replay.cut, saved.cut)
 			assert.deepStrictEqual(replay.upserted, [])
 			const [leg] = yield* flights.list
 			if (Predicate.isUndefined(leg)) return assert.fail('Missing overnight bus')

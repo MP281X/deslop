@@ -204,22 +204,6 @@ export class Board extends Schema.Class<Board, {readonly brand: unique symbol}>(
 	flights: Schema.Array(Flight.json)
 }) {}
 
-export class BoardCut extends Schema.Class<BoardCut, {readonly brand: unique symbol}>('trips/BoardCut')({
-	epoch: Schema.String,
-	revision: Schema.Int
-}) {}
-
-export class ReadBoard extends Board.extend<ReadBoard>('trips/ReadBoard')({
-	cut: Schema.OptionFromOptionalKey(BoardCut)
-}) {}
-
-export class BoardEvent extends Schema.Class<BoardEvent, {readonly brand: unique symbol}>('trips/BoardEvent')({
-	cut: BoardCut,
-	documents: Schema.Struct({removed: Schema.Array(FlightDocument), upserted: Schema.Array(FlightDocument)}),
-	flights: Schema.Struct({removed: Schema.Array(FlightId), upserted: Schema.Array(Flight.json)}),
-	reset: Schema.Boolean
-}) {}
-
 export class FlightChanges extends Schema.Class<FlightChanges, {readonly brand: unique symbol}>('trips/FlightChanges')({
 	count: Schema.Int,
 	ids: Schema.Array(FlightId)
@@ -239,7 +223,6 @@ export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: 
 }) {}
 
 export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
-	cut: BoardCut,
 	documents: Schema.Array(FlightDocument),
 	receipt: ImportReceipt,
 	replayed: Schema.Boolean,
@@ -355,7 +338,7 @@ export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
 	fingerprint: Schema.String,
 	id: ImportId,
 	owner: UserId,
-	result: Schema.fromJsonString(Schema.Struct({cut: BoardCut, receipt: ImportReceipt}))
+	result: Schema.fromJsonString(Schema.Struct({receipt: ImportReceipt}))
 }) {
 	static readonly table = 'import_receipts'
 }
@@ -369,6 +352,6 @@ export class TicketPage extends Schema.Class<TicketPage, {readonly brand: unique
 export const FlightsRpcs = RpcGroup.make(
 	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
 	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
-	Rpc.make('flights.events', {error: FlightsError, stream: true, success: BoardEvent}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}})
+	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}}),
+	Rpc.make('flights.watch', {error: FlightsError, stream: true, success: Board})
 ).middleware(RpcMember)

@@ -26,11 +26,9 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 import type {FlightsReadFailure} from '#reads'
 
-import {changed, reduceDocuments, reduceFlights} from './shared.ts'
-
 import type {RunningActivities} from '#activities/contract.ts'
-import {Board, FlightDocument, ReadBoard} from '#flights/contract.ts'
-import type {BoardEvent, BookingDocument, DocumentId, FlightId, FlightsError, TicketPage} from '#flights/contract.ts'
+import {Board} from '#flights/contract.ts'
+import type {BookingDocument, DocumentId, FlightId, FlightsError, TicketPage} from '#flights/contract.ts'
 import type {SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
@@ -38,23 +36,10 @@ import {restoreActivities} from '#push/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
-const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
-
 const sameTickets = Equivalence.Struct({
 	ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
 	retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
 })
-
-// The same board again: the same object, or the same revision the server cut.
-function sameRevision(before: ReadBoard, after: ReadBoard) {
-	return (
-		before === after ||
-		Option.exists(
-			Option.all([before.cut, after.cut]),
-			cuts => cuts[0].epoch === cuts[1].epoch && cuts[0].revision === cuts[1].revision
-		)
-	)
-}
 
 // The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
 export type ShareQueue = {
@@ -118,34 +103,13 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		// The saved board on hand, from disk at launch and from each live board saved since, and the sign-in whose board was refused.
 		const copyAtom = Atom.keepAlive(Atom.make(Option.none<LocalBoard>()))
 		const refusedAtom = Atom.keepAlive(Atom.make(-1))
-		const events = Client.pipe(
-			Effect.map(call => call('flights.events', undefined)),
-			Stream.unwrap,
-			Stream.scan(Function.constant(EMPTY), (before: ReadBoard, event: BoardEvent) =>
-				ReadBoard.make({
-					cut: Option.some(event.cut),
-					documents:
-						event.reset || changed(event.documents)
-							? reduceDocuments(before.documents, {
-									removed: Array.map(event.documents.removed, FlightDocument.key),
-									reset: event.reset,
-									upserted: event.documents.upserted
-								})
-							: before.documents,
-					flights:
-						event.reset || changed(event.flights)
-							? reduceFlights(before.flights, {...event.flights, reset: event.reset})
-							: before.flights
-				})
-			),
-			Stream.drop(1)
-		)
+		const boards = Stream.unwrap(Effect.map(Client, call => call('flights.watch', undefined)))
 		const streamAtoms = Atom.family((account: Account['id']) =>
 			shell.stream(Client.runtime, (get, generation) => {
 				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
 				return keepValueThroughOutages(
 					get,
-					events,
+					boards,
 					Function.flow(
 						Stream.tapCause(
 							Function.flow(
@@ -227,7 +191,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						Stream.scan(
 							() => ({dropped: false, recovered: false}),
 							(previous, board) => {
-								if (AsyncResult.isSuccess(board) && Option.isSome(board.value.cut)) {
+								if (AsyncResult.isSuccess(board)) {
 									return {dropped: false, recovered: previous.dropped}
 								}
 								const dropped =
@@ -304,11 +268,11 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						onNone: () => Stream.empty,
 						onSome: session => {
 							// An outage keeps the last board; a refusal leaves none.
-							const boards = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
+							const held = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
 							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
-							return boards.pipe(
+							return held.pipe(
 								// Compared before a refusal is dropped, so the same board let in again is saved again.
-								Stream.changesWith(Option.makeEquivalence(sameRevision)),
+								Stream.changes,
 								Stream.filter(Option.isSome),
 								Stream.map(Struct.get('value')),
 								Stream.mapEffect(
@@ -332,7 +296,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 									)
 								),
 								Stream.merge(
-									boards.pipe(
+									held.pipe(
 										Stream.mapEffect(
 											Option.match({
 												onNone: () => Effect.succeedNone,

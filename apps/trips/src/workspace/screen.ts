@@ -19,7 +19,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
+import {DocumentId, FlightId, Board} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {
@@ -42,7 +42,7 @@ export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 export type BoardRead = typeof BoardRead.Type
-export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: ReadBoard})
+export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
 
 // A delete that failed, such as “Couldn’t delete FR 206”, and why.
 export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({

@@ -10,6 +10,7 @@ import {
 	HashMap,
 	HashSet,
 	Layer,
+	Metric,
 	Option,
 	Predicate,
 	Record,
@@ -27,6 +28,7 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
+import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Lookups} from './contract.ts'
@@ -37,13 +39,16 @@ import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIde
 import type {LookupKey, TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, lookupTrenitalia} from './trains.ts'
 
-import {latestBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 import {checkEvery} from '#flights/shared.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
+// Live lookups by the provider asked and how they ended.
+const trackingLookups = Metric.counter('trips.tracking.lookups', {
+	description: 'Tracking lookups by provider and outcome'
+})
 
 class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError, {readonly brand: unique symbol}>()(
 	'TrackingRefusalError',
@@ -137,7 +142,11 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 			return yield* Effect.withSpan(
 				withOutcome(
-					ask(byDesignator(designatorOf(flight), flight.departs, now), now, `${flight.airlineCode} ${flight.number}`)
+					counted(
+						trackingLookups,
+						outcome => ({outcome, provider: 'flightaware'}),
+						ask(byDesignator(designatorOf(flight), flight.departs, now), now, `${flight.airlineCode} ${flight.number}`)
+					)
 				),
 				'Tracking.lookup',
 				{attributes: {provider: 'flightaware'}}
@@ -180,11 +189,10 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		})
 
 		const round = Effect.gen(function* () {
-			const latest = yield* latestBoard(flights.watch)
-			if (Predicate.isUndefined(latest)) return false
+			const latest = yield* flights.list
 			const now = yield* DateTime.now
 
-			const flown = Array.filter(latest.flights, flight => flight.mode === 'flight')
+			const flown = Array.filter(latest, flight => flight.mode === 'flight')
 			const current = HashSet.fromIterable(Array.map(flown, trackingIdentity))
 			const attempted = yield* Ref.updateAndGet(
 				attempts,
@@ -260,44 +268,52 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 				const provider = train.airline === 'Italo' ? 'italo' : 'trenitalia'
 				const live = yield* Effect.withSpan(
 					withOutcome(
-						// The operators are not callers of ours: their requests carry no trace context.
-						Effect.provideService(
-							train.airline === 'Italo'
-								? Effect.map(
-										fetchDecoded(
-											trainRequest(
-												`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
+						counted(
+							trackingLookups,
+							outcome => ({outcome, provider}),
+							// The operators are not callers of ours: their requests carry no trace context.
+							Effect.provideService(
+								train.airline === 'Italo'
+									? Effect.map(
+											fetchDecoded(
+												trainRequest(
+													`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
+												),
+												okJson(Italo.fromItalo),
+												'20 seconds'
 											),
-											okJson(Italo.fromItalo),
-											'20 seconds'
-										),
-										answer => italoTracking(answer, train, now)
-									)
-								: trenitalia(train, now),
-							HttpClient.TracerPropagationEnabled,
-							false
+											answer => italoTracking(answer, train, now)
+										)
+									: trenitalia(train, now),
+								HttpClient.TracerPropagationEnabled,
+								false
+							)
 						)
 					),
 					'Trains.lookup',
 					{attributes: {provider}}
 				)
-				if (Option.isNone(live)) return
+				if (Option.isNone(live)) return false
 				yield* flights.replace(train, Flight.make({...Struct.pick(train, Struct.keys(Flight.fields)), live}))
+				return true
 			},
-			Effect.catch(error => Effect.logWarning('A train report could not be read', error)),
+			Effect.catch(error => Effect.as(Effect.logWarning('A train report could not be read', error), false)),
 			Effect.provideContext(http)
 		)
 		yield* everySoOften(
 			'Trains.round',
 			{every: '2 minutes', failed: 'The trains to follow were not read'},
 			Effect.gen(function* () {
-				const latest = yield* latestBoard(flights.watch)
-				if (Predicate.isUndefined(latest)) return false
+				const latest = yield* flights.list
 				const now = yield* DateTime.now
-				// A round that asked an operator is kept, whatever it answered: its spans are the only count of the lookups.
-				const trains = Array.filter(latest.flights, train => followed(train, now))
-				yield* Effect.forEach(trains, check, {concurrency: 1, discard: true})
-				return Array.isReadonlyArrayNonEmpty(trains)
+				return Array.contains(
+					yield* pipe(
+						latest,
+						Array.filter(train => followed(train, now)),
+						Effect.forEach(check, {concurrency: 1})
+					),
+					true
+				)
 			})
 		)
 	})

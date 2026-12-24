@@ -6,7 +6,7 @@ import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream
 import {paneNotice, readCause} from '@deslop/runtime/client/pane'
 
 import {FlightsError} from './contract.ts'
-import type {ReadBoard} from './contract.ts'
+import type {Board} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
 
@@ -29,7 +29,7 @@ export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.
 // The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
-	board: AsyncResult.AsyncResult<ReadBoard, unknown>
+	board: AsyncResult.AsyncResult<Board, unknown>
 	copy: Option.Option<LocalBoard>
 	reachable: boolean
 	waited: boolean

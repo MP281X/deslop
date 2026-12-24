@@ -26,7 +26,7 @@ import {FaFlight, FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {Tracking} from './server.ts'
 
-import {Board, FlightId, Flight, Place, Reservation} from '#flights/contract.ts'
+import {FlightId, Flight, Place, Reservation} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 
 // A ticket three hours out.
@@ -80,8 +80,8 @@ it.layer(NodeServices.layer)(test =>
 								const wanted = HashSet.fromIterable(ids)
 								return Effect.succeed(Array.filter(tickets, flight => HashSet.has(wanted, flight.id)))
 							},
-							replace: (_, after) => Queue.offer(replaced, after),
-							watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
+							list: Effect.succeed(tickets),
+							replace: (_, after) => Queue.offer(replaced, after)
 						})
 					),
 					Layer.provide(
@@ -133,7 +133,7 @@ it.effect(
 								Array.filter(tickets, flight => HashSet.has(wanted, flight.id))
 							)
 						},
-						watch: Stream.concat(Stream.make(Board.make({documents: [], flights: tickets})), Stream.never)
+						list: Effect.succeed(tickets)
 					})
 				),
 				Layer.provide(
