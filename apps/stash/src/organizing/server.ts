@@ -23,7 +23,7 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Reader} from './read.ts'
 
-import {NoteId, NoteChangeVersion, failureOf} from '#notes/contract.ts'
+import {NoteId, failureOf} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
@@ -44,14 +44,13 @@ export const layerOrganizing = Layer.effectDiscard(
 		const listFailed = SqlSchema.findAll({
 			Request: Schema.DateTimeUtcFromMillis,
 			Result: Schema.Unknown,
-			execute: now => sql`SELECT id, version FROM notes JOIN note_changes USING (id)
-				WHERE status = 'failed' AND retryAt <= ${now} ORDER BY retryAt, id`
+			execute: now => sql`SELECT id FROM notes WHERE status = 'failed' AND retryAt <= ${now} ORDER BY retryAt, id`
 		})
 		const retryDue = Effect.gen(function* () {
 			const due = yield* listFailed(yield* DateTime.now)
 			for (const row of due) {
-				yield* Schema.decodeUnknownEffect(NoteChangeVersion)(row).pipe(
-					Effect.flatMap(note => notes.retry(note.id, Option.some(note.version))),
+				yield* Schema.decodeUnknownEffect(Schema.Struct({id: NoteId}))(row).pipe(
+					Effect.flatMap(note => notes.retry(note.id, {counted: true})),
 					Effect.catch(error => Effect.logWarning('A failed note could not be asked again', error))
 				)
 			}
@@ -61,14 +60,12 @@ export const layerOrganizing = Layer.effectDiscard(
 		const reader = yield* Reader
 		const slots = yield* Semaphore.make(8)
 		const organize = Effect.fnUntraced(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
-			// The version first: a note changed after it is read under a request of its own.
-			const version = yield* notes.revision(id)
 			const note = Option.getOrUndefined(yield* notes.findNote(id))
 			if (note?.status !== 'organizing') return
 			yield* detached(
 				'Notes.organize',
 				withOutcome(
-					reader.readWhole(note, version).pipe(
+					reader.readWhole(note).pipe(
 						Effect.andThen(pages.touched),
 						Effect.tapCause(cause => {
 							if (Cause.hasInterruptsOnly(cause)) return Effect.void
@@ -78,7 +75,7 @@ export const layerOrganizing = Layer.effectDiscard(
 							})
 							// Tried for an hour: a note left waiting would be read, and paid for, again.
 							return notes
-								.fail(id, end, version)
+								.fail(id, end, note.text)
 								.pipe(
 									Effect.tapError(Effect.logWarning),
 									Effect.retry({

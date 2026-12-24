@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, Clock, DateTime, Effect, Option, Predicate, Queue, Schema, Struct, pipe} from 'effect'
+import {Array, Clock, DateTime, Effect, Option, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient, SqlError} from 'effect/sql'
@@ -77,23 +77,15 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 				ORDER BY count DESC, tags.name
 			`
 	})
-	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given. A new tag is born now, which its grace before folding counts from.
+	// A tag keeps the definition it was first given; one first used without a definition takes the next it is given.
 	const defineTags = SqlSchema.void({
-		Request: Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, tags: Schema.NonEmptyArray(NamedTag)}),
-		execute: request => sql`
-				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
+		Request: Schema.NonEmptyArray(NamedTag),
+		execute: tags => sql`
+				INSERT INTO ${sql(Tag.table)} ${sql.insert(tags)}
 				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
 			`
 	})
 	const pictures = pictureRows(sql)
-	const revision = SqlSchema.findOneOption({
-		Request: NoteId,
-		Result: Schema.Struct({version: Schema.Int}),
-		execute: id => sql`SELECT version FROM note_changes WHERE id = ${id}`
-	})
-	const current = Effect.fnUntraced(function* (id: NoteId, version: number) {
-		return Option.exists(yield* asNotesError(revision(id)), row => row.version === version)
-	})
 	const insertNoteTags = SqlSchema.void({
 		Request: Schema.NonEmptyArray(NoteTag.insert),
 		execute: rows => sql`INSERT INTO ${sql(NoteTag.table)} ${sql.insert(rows)}`
@@ -111,9 +103,10 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		if (Option.isNone(last)) return now
 		return DateTime.max(now, DateTime.add(last.value, {milliseconds: 1}))
 	})
-	const deleteNoteTags = SqlSchema.void({
+	const filed = SqlSchema.findOneOption({
 		Request: NoteId,
-		execute: id => sql`DELETE FROM ${sql(NoteTag.table)} WHERE noteId = ${id}`
+		Result: NoteTag.select.mapFields(Struct.pick(['tag'])),
+		execute: id => sql`SELECT tag FROM ${sql(NoteTag.table)} WHERE noteId = ${id} LIMIT 1`
 	})
 
 	function findNote(id: NoteId) {
@@ -159,22 +152,27 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 			document: string
 			organization: Organization
 			pictures: Option.Option<Staged>
-			version: number
+			text: string
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
-		if (Predicate.isUndefined(note) || !(yield* current(id, input.version))) return Option.none<Folder>()
+		// Its words are all that can have changed since then, and that change asked for a read of its own.
+		if (note?.text !== input.text) return Option.none<Folder>()
 		const readAt = yield* asNotesError(nextReadAt)
-		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
-		yield* deleteNoteTags(id)
-		yield* Array.match(found.tags, {
-			onEmpty: () => Effect.void,
-			onNonEmpty: tags =>
-				Effect.andThen(
-					defineTags({createdAt: readAt, tags}),
-					insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
-				)
-		})
+		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
+		if (Option.isNone(yield* filed(id))) {
+			yield* Array.match(
+				reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name'))).tags,
+				{
+					onEmpty: () => Effect.void,
+					onNonEmpty: tags =>
+						Effect.andThen(
+							defineTags(tags),
+							insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
+						)
+				}
+			)
+		}
 		const previous = yield* pictures.replace(note, input.pictures)
 		yield* updateRead({
 			author: Option.orElse(input.author, () => note.author),
@@ -192,14 +190,14 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 	}, Reactivity.mutation(CHANGED))
 
 	return {
-		// The end of a run that failed, unless the note changed since it started. It is asked again after ten minutes, then twenty and forty, and never where asking cannot help.
+		// The end of a run that failed, unless the note changed or was read since it started. It is asked again after ten minutes, then twenty and forty, and never where asking cannot help.
 		fail: Effect.fnUntraced(
-			function* (id: NoteId, end: {failure: Failure; issue: string}, version: number) {
+			function* (id: NoteId, end: {failure: Failure; issue: string}, text: string) {
 				const now = yield* Clock.currentTimeMillis
 				yield* sql`
 				UPDATE notes SET status = 'failed', issue = ${end.issue}, failure = ${end.failure}, retryAt =
 					CASE WHEN ${end.failure} != 'Permanent' AND retries < 3 THEN ${now} + (600000 << retries) END
-				WHERE id = ${id} AND ${version} = (SELECT version FROM note_changes WHERE id = ${id})
+				WHERE id = ${id} AND status = 'organizing' AND text = ${text}
 			`
 			},
 			Reactivity.mutation(CHANGED),
@@ -226,20 +224,12 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 			notes.delete(id).pipe(Effect.andThen(retire({id, mergedInto: Option.none()})), Reactivity.mutation(CHANGED)),
 		retire,
 		retired,
-		// With a version it is the scheduler's own try, which counts and gives way to any change since.
-		retry: Effect.fnUntraced(function* (id: NoteId, version: Option.Option<number>) {
-			if (Option.isSome(version) && !(yield* current(id, version.value))) return
+		// The scheduler's own try counts.
+		retry: Effect.fnUntraced(function* (id: NoteId, options: {readonly counted: boolean}) {
 			if (Option.getOrUndefined(yield* findNote(id))?.status !== 'failed') return
-			yield* restart(id, {counted: Option.isSome(version)})
+			yield* restart(id, options)
 			yield* organizeLater(id)
 		}, Reactivity.mutation(CHANGED)),
-		revision: Effect.fnUntraced(function* (id: NoteId) {
-			return yield* revision(id).pipe(
-				Effect.flatMap(Effect.fromOption),
-				Effect.map(Struct.get('version')),
-				asNotesError
-			)
-		}),
 		share
 	}
 })

@@ -6,11 +6,9 @@ import {
 	Array,
 	Context,
 	DateTime,
-	Deferred,
 	Duration,
 	Effect,
 	Fiber,
-	FiberMap,
 	FileSystem,
 	Function,
 	Layer,
@@ -129,7 +127,7 @@ const start = Effect.fnUntraced(function* (
 		)
 	)
 	const notes = Context.get(context, Notes)
-	const listing = Context.get(context, Listing)
+	const sql = Context.get(context, SqliteClient.SqliteClient)
 	return {
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
@@ -138,17 +136,15 @@ const start = Effect.fnUntraced(function* (
 		offered,
 		reader: Context.get(context, Reader),
 		reads,
-		running: Context.get(context, Runs).running,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
 		settled: Effect.fnUntraced(function* (retries = 0) {
-			return yield* listing.events(Option.none()).pipe(
-				Stream.mapEffect(() => notes.get(FIRST)),
+			return yield* sql.reactive(['notes'], notes.get(FIRST)).pipe(
 				Stream.filter(note => note.status === 'ready' || (note.status === 'failed' && note.retries === retries)),
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
 			)
 		}),
-		sql: Context.get(context, SqliteClient.SqliteClient)
+		sql
 	}
 })
 
@@ -291,24 +287,22 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'reads a note again when its tags moved while it was read',
+		'keeps a note under the tag it was moved to while it was read',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			const moved = yield* Deferred.make<void>()
-			// Folding or splitting a tag moves the version of the notes it holds.
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			const first = yield* server.settled()
+			// Splitting a tag moves the notes it holds.
 			yield* Ref.set(
 				server.meanwhile,
-				server.sql`UPDATE note_changes SET version = version + 1`.pipe(
-					Effect.ignore({log: 'Warn', message: 'The version did not move'}),
-					Effect.andThen(Deferred.succeed(moved, undefined))
+				pipe(
+					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
+					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
+					Effect.mapError(() => GONE)
 				)
 			)
-			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
-			yield* Deferred.await(moved)
-			yield* FiberMap.awaitEmpty(server.running)
-			yield* TestClock.adjust('1 minute')
-			assert.strictEqual((yield* server.settled()).status, 'ready')
-			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS, POST, DOCS])
+			yield* server.reader.readWhole(first)
+			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['layout'])
 		})
 	)
 
@@ -338,14 +332,11 @@ it.layer(NodeServices.layer)(test => {
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
-			yield* server.reader.readWhole(first, yield* server.notes.revision(FIRST))
+			yield* server.reader.readWhole(first)
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
-			assert.strictEqual(
-				(yield* Effect.flip(server.reader.readWhole(first, yield* server.notes.revision(FIRST)))).message,
-				GONE.message
-			)
+			assert.strictEqual((yield* Effect.flip(server.reader.readWhole(first))).message, GONE.message)
 			const kept = yield* server.notes.get(FIRST)
 			assert.deepStrictEqual([kept.status, kept.document], ['ready', first.document])
 		})

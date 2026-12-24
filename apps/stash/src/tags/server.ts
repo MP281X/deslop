@@ -45,9 +45,6 @@ export const Split = Schema.Struct({
 	)
 })
 
-// oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
-export const Nearest = Schema.Struct({tag: Schema.String})
-
 export const Lessons = Schema.fromJsonString(
 	Schema.Struct({
 		lessons: Schema.Array(
@@ -150,28 +147,6 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 					),
 					Array.take(input.budget)
 				)
-			}),
-			fold: Effect.fn('Organizer.fold')(function* (input: {
-				others: Array.NonEmptyReadonlyArray<TagEntry>
-				tag: TagEntry
-				titles: readonly string[]
-			}) {
-				yield* Effect.annotateCurrentSpan('kind', 'fold')
-				const answer = yield* ask({
-					content: [
-						{
-							text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(input.others)}`,
-							type: 'text'
-						}
-					],
-					instructions: `A tag holds too few saved posts to keep its own page. Answer the tag in use, other than this one, whose definition is nearest to what its posts are about.`,
-					maxTokens: 500,
-					schema: Nearest
-				})
-				if (!Array.some(input.others, tag => tag.name === answer.tag)) {
-					return yield* NotesError.make({message: 'The organizer named no tag in use.'})
-				}
-				return answer.tag
 			}),
 			organize: Effect.fn('Organizer.organize')(function* (input: {
 				document: string

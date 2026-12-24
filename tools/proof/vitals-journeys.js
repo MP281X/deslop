@@ -52,8 +52,8 @@ function picture(index) {
 
 // As many saves as Stash really holds, one in twenty-four without a picture and one stuck.
 function seedStash(db, now, directory) {
-	const tag = db.prepare('INSERT OR IGNORE INTO tags (name, definition, createdAt) VALUES (?, NULL, ?)')
-	for (const name of TOPICS) tag.run(name, now - 40 * DAY)
+	const tag = db.prepare('INSERT OR IGNORE INTO tags (name) VALUES (?)')
+	for (const name of TOPICS) tag.run(name)
 	const note = db.prepare(
 		`INSERT INTO notes (id, createdAt, source, status, issue, title, summary, text, url, identity, readAt, document)
 		VALUES (?, ?, 'Website', ?, ?, ?, ?, ?, ?, ?, ?, ?)`

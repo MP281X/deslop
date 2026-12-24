@@ -1,79 +1,48 @@
-import {Array, Context, Effect, Layer, Option, Stream, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
+import {Digest} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
 import {listingQueries} from './queries.ts'
 
-import {ListVersion, NotesEvent} from '#notes/contract.ts'
+import {NoteTile, NotesEvent} from '#notes/contract.ts'
 import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 import {tileOf} from '#tiles/shared.ts'
+
+const TilesJson = Schema.fromJsonString(Schema.Array(NoteTile))
 
 export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/server/Listing', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const queries = listingQueries(sql)
 
-		const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
-
-		// What a reader who heard everything up to `since` missed: the changes after it, or none when it must start over.
-		const missed = Effect.fnUntraced(function* (since: Option.Option<number>) {
-			const latest = (yield* queries.latestVersion()).version
-			return {
-				changed: Option.isNone(since)
-					? Option.none<readonly NoteId[]>()
-					: Option.some(Array.map(yield* queries.listChanges(since.value), Struct.get('id'))),
-				latest
-			}
-		})
+		const digest = yield* Digest.Digest
 
 		return {
-			// Read committed cuts; the stream advances its version only after the transaction succeeds. A slow queue reader coalesces signals, never patches: the next cut takes every change since its version. The first cut always answers, even with nothing missed, so a reader that opens again knows its list is live.
-			events: (held: Option.Option<ListVersion>) =>
-				sql.reactive(['notes'], Effect.void).pipe(
-					Stream.buffer({capacity: 1, strategy: 'sliding'}),
-					Stream.mapAccumEffect(
-						() => ({
-							opened: false,
-							since: pipe(
-								held,
-								Option.filter(at => at.epoch === epoch),
-								Option.map(Struct.get('version'))
-							)
-						}),
-						state =>
-							sql.withTransaction(
-								Effect.gen(function* () {
-									const cut = yield* missed(state.since)
-									const next = {opened: true, since: Option.some(cut.latest)}
-									if (state.opened && Option.exists(cut.changed, Array.isReadonlyArrayEmpty)) {
-										return Tuple.make(next, Array.empty<NotesEvent>())
-									}
-									const version = ListVersion.make({epoch, version: cut.latest})
-									const items = yield* Option.match(cut.changed, {
-										onNone: () => queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
-										onSome: queries.itemsOf
-									})
-									return Tuple.make(next, [
-										NotesEvent.make({
-											// The changed notes no longer listed.
-											removed: Option.match(cut.changed, {
-												onNone: Array.empty<NoteId>,
-												onSome: Array.difference(Array.map(items, Struct.get('id')))
-											}),
-											reset: Option.isNone(cut.changed),
-											upserted: Array.map(items, tileOf),
-											version
-										})
-									])
+			// The whole list each time it changes, and at once for a reader that opens it: without its notes where it holds them already.
+			events: (held: Option.Option<string>) =>
+				sql
+					.reactive(['notes'], queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}))
+					.pipe(
+						// The answer to a write goes out first, and writes close together make one list.
+						Stream.debounce('20 millis'),
+						Stream.mapEffect(
+							Effect.fnUntraced(function* (items, sent) {
+								const notes = Array.map(items, tileOf)
+								const text = yield* Schema.encodeEffect(TilesJson)(notes)
+								const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+								// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
+								return NotesEvent.make({
+									notes: Option.liftPredicate(notes, () => sent > 0 || !Option.contains(held, revision)),
+									revision
 								})
-							)
+							})
+						),
+						Stream.mapError(asStorageNotesError),
+						Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
 					),
-					Stream.mapError(asStorageNotesError),
-					Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
-				),
 			// The notes with these ids, newest first, as a page lists them; an id no longer saved is left out.
 			items: Effect.fn('Listing.items')(function* (ids: readonly NoteId[]) {
 				if (Array.isReadonlyArrayEmpty(ids)) return Array.empty<NoteItem>()
@@ -112,5 +81,5 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		}
 	})
 }) {
-	static readonly layer = Layer.effect(this, this.make)
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)
 }

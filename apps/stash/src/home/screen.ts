@@ -3,12 +3,13 @@ import {
 	Cause,
 	DateTime,
 	Duration,
+	Equal,
 	Filter,
 	Function,
+	MutableHashMap,
 	Number,
 	Option,
 	Order,
-	Predicate,
 	Record,
 	Schema,
 	String,
@@ -37,8 +38,7 @@ import {captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
 
-export type ReadNotes = typeof ReadNotes.Type
-export const ReadNotes = AsyncResult.Schema({
+const ReadNotes = AsyncResult.Schema({
 	error: Schema.Union([
 		AuthError,
 		NotesError,
@@ -54,13 +54,6 @@ type Saved = typeof Saved.Type
 // What a tile stands for: a note, or a share the phone still holds.
 export const Saved = Schema.Union([NoteTile, Refused])
 
-// A write on a save, and the save as it stood when asked: its tile waits, dimmed, until it changes or the write fails; one being deleted waits until it is gone.
-export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
-	before: Schema.Option(Saved),
-	deletes: Schema.Boolean,
-	id: TileId
-}) {}
-
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
@@ -75,7 +68,8 @@ export const Model = Schema.Struct({
 	route: WallRoute,
 	// The pictures this device keeps, by their key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
-	waiting: Schema.Array(Waiting),
+	// The writes under way: a save's tile waits, dimmed, until its own is answered.
+	waiting: Schema.Array(Action),
 	// Each ended write, for its haptic.
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
@@ -132,7 +126,7 @@ export function notesOf(notes: Model['notes']) {
 }
 
 // The tile of a share the phone still holds, apart from every note's.
-function shareTile(share: Refused) {
+function shareTile(share: {readonly id: string}) {
 	return TileId.make(`share:${share.id}`)
 }
 
@@ -141,7 +135,7 @@ export function actedTile(action: Action) {
 	return Action.match(action, {
 		Capture: () => Option.none<TileId>(),
 		Delete: input => Option.some(TileId.make(input.id)),
-		Discard: input => Option.some(TileId.make(`share:${input.id}`)),
+		Discard: input => Option.some(shareTile(input)),
 		Retry: input => Option.some(TileId.make(input.id))
 	})
 }
@@ -150,61 +144,37 @@ function isDelete(action: Action) {
 	return Action.isAnyOf(['Delete', 'Discard'])(action)
 }
 
-// What was read last: the notes, and the shares the phone still holds.
-export type Read = {readonly notes: ReadNotes; readonly refused: readonly Refused[]}
-
-function savedNow(read: Read, id: TileId) {
-	return pipe(
-		notesOf(read.notes),
-		Array.findFirst(note => TileId.make(note.id) === id),
-		Option.orElse(() => Array.findFirst(read.refused, share => shareTile(share) === id))
-	)
-}
-
 // A write sent: its tile waits from now. One already waiting takes no second write, but for the delete of one being read again.
 export function begin(model: Model, action: Action): Option.Option<Model> {
-	return Option.match(actedTile(action), {
-		onNone: () => Option.some(model),
-		onSome: id => {
-			const deletes = isDelete(action)
-			if (Array.some(model.waiting, found => found.id === id && (found.deletes || !deletes))) return Option.none()
-			return Option.some({
-				...model,
-				waiting: [
-					...Array.filter(model.waiting, found => found.id !== id),
-					Waiting.make({before: savedNow(model, id), deletes, id})
-				]
-			})
-		}
-	})
+	const tile = actedTile(action)
+	if (Option.isNone(tile)) return Option.some(model)
+	return Array.some(
+		model.waiting,
+		found => Equal.equals(actedTile(found), tile) && (isDelete(found) || !isDelete(action))
+	)
+		? Option.none()
+		: Option.some({...model, waiting: [...model.waiting, action]})
 }
 
-// Saves read again: one that went stops waiting, and so does one that came anew, even just as it was, as after a try that failed the same way.
-export function landed(model: Model, read: Read): Model {
-	return {
-		...model,
-		...read,
-		waiting: Array.filter(model.waiting, found =>
-			Option.exists(
-				savedNow(read, found.id),
-				save => found.deletes || Option.exists(found.before, before => before === save)
-			)
-		)
-	}
-}
-
-// A write answered: a failure says why and wakes its tile, unless a delete asked since still waits.
+// A write answered: its tile leaves the wall or reads again at once, before the next list says so. A failure says why and wakes it.
 export function settle(model: Model, action: Action, problem: Option.Option<string>): Model {
 	const failed = Option.isSome(problem)
+	const settled = failed ? Option.none() : actedTile(action)
 	return {
 		...model,
+		notes: AsyncResult.map(
+			model.notes,
+			Array.flatMap(note => {
+				if (!Option.contains(settled, TileId.make(note.id))) return [note]
+				if (isDelete(action)) return []
+				return [
+					NoteTile.make({...Struct.omit(note, []), reason: Option.none(), retryAt: Option.none(), status: 'organizing'})
+				]
+			})
+		),
 		problem: Option.orElse(problem, () => model.problem),
-		waiting: failed
-			? Array.filter(
-					model.waiting,
-					found => !(Option.contains(actedTile(action), found.id) && found.deletes === isDelete(action))
-				)
-			: model.waiting,
+		refused: Array.filter(model.refused, share => !Option.contains(settled, shareTile(share))),
+		waiting: Array.difference(model.waiting, [action]),
 		writes: {count: Number.increment(model.writes.count), feedback: failed ? 'error' : 'success'}
 	}
 }
@@ -333,15 +303,20 @@ function saveOf(input: SaveInput) {
 	} satisfies Save
 }
 
-// A save is worked out again only when it changes, or as a stuck one's hours go by, so a clock tick redraws no other tile.
-const saves = new WeakMap<Saved, {readonly now: DateTime.Utc; readonly save: Save}>()
+// A save is worked out again only when it changes, or as a stuck one's hours go by, so a new list or a clock tick redraws no other tile.
+const saves = MutableHashMap.empty<string, {readonly from: Saved; readonly now: DateTime.Utc; readonly save: Save}>()
 
 function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
-	const known = saves.get(from)
-	if (Predicate.isNotUndefined(known) && (known.now === now || Option.isNone(known.save.trouble))) return known.save
-	const save = make()
-	saves.set(from, {now, save})
-	return save
+	return pipe(
+		MutableHashMap.get(saves, from.id),
+		Option.filter(known => Equal.equals(known.from, from) && (known.now === now || Option.isNone(known.save.trouble))),
+		Option.map(Struct.get('save')),
+		Option.getOrElse(() => {
+			const save = make()
+			MutableHashMap.set(saves, from.id, {from, now, save})
+			return save
+		})
+	)
 }
 
 // Everything saved: what is stuck first, then the shares on their way, then the notes, newest first.

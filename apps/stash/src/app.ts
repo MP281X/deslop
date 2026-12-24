@@ -28,7 +28,6 @@ import {
 	fetchedPictures,
 	initialModel,
 	keptFile,
-	landed,
 	loadPictures,
 	lostKey,
 	retryPictures,
@@ -62,7 +61,7 @@ function open($: Step, tile: TileId) {
 	return $.run(openItem($.model.route, isTileOpen, {tile: Option.some(tile)}))
 }
 
-// Sends a write; its tile waits until the write fails or the save changes, and every other tile stays usable.
+// Sends a write; its tile waits until it is answered, and every other tile stays usable.
 function start($: Step, action: Action) {
 	return Option.match(begin($.model, action), {
 		onNone: () => $,
@@ -105,7 +104,7 @@ const Screen = Component.define({
 			dismissProblem: p.part(press(Message.DismissProblem())),
 			file: (key: string) => keptFile(model.thumbnails, key),
 			isLost: (key: string) => model.thumbnails[key] === 'failed',
-			isWaiting: (id: TileId) => Array.some(model.waiting, found => found.id === id),
+			isWaiting: (id: TileId) => Array.some(model.waiting, action => Option.contains(actedTile(action), id)),
 			// A picture the native wall could not draw stands aside.
 			lostPicture: p.part(
 				lostPicture(lost =>
@@ -224,7 +223,7 @@ const Screen = Component.define({
 				: start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
-			const model = landed($.model, {notes: input.result, refused: $.model.refused})
+			const model = {...$.model, notes: input.result}
 			const isLost = leadsNowhere(
 				// One shown before may have gone, or be a share that now goes by its note's id.
 				Option.filter($.model.route.search.tile, id => !isShown($.model, id, $.props.now)),
@@ -240,11 +239,7 @@ const Screen = Component.define({
 			return isLost ? next.run(goBack($.model, WALL, {tile: Option.none()})) : next
 		},
 		Open: ($, input) => open($, input.tile),
-		Refused: ($, input) =>
-			Option.match(input.refused, {
-				onNone: () => $.model,
-				onSome: refused => $.set(landed($.model, {notes: $.model.notes, refused}))
-			}),
+		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
 		RetryPictures: retryPictures,
 		Route: ($, input) =>
 			$.evolve({

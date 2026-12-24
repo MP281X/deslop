@@ -2,14 +2,15 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Queue, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
+import {TestClock} from 'effect/testing'
 
 import {Listing} from './server.ts'
 
-import {Capture, ListVersion, NoteId} from '#notes/contract.ts'
-import type {NotesError, NotesEvent} from '#notes/contract.ts'
+import {Capture, NoteId} from '#notes/contract.ts'
+import type {NoteTile, NotesError, NotesEvent} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
@@ -30,17 +31,29 @@ const fixture = Layer.provide(
 	NodeServices.layer
 )
 
+function tiles(event: NotesEvent) {
+	return Option.getOrElse(event.notes, Array.empty<NoteTile>)
+}
+
 // The events of a stream up to the first that carries the note, once the stream has said what it starts from.
 const until = Effect.fnUntraced(function* (stream: Stream.Stream<NotesEvent, NotesError>, id: NoteId) {
 	const watching = yield* Deferred.make<void>()
 	const seen = yield* stream.pipe(
 		Stream.tap(() => Deferred.succeed(watching, undefined)),
-		Stream.takeUntil(event => Array.some(event.upserted, item => item.id === id)),
+		Stream.takeUntil(event => Array.some(tiles(event), item => item.id === id)),
 		Stream.runCollect,
+		TestClock.withLive,
 		Effect.forkChild
 	)
 	yield* Deferred.await(watching)
 	return seen
+})
+
+// What a reader that holds this list hears first.
+const opened = Effect.fnUntraced(function* (held: Option.Option<string>) {
+	return yield* (yield* Listing)
+		.events(held)
+		.pipe(Stream.runHead, TestClock.withLive, Effect.flatMap(Effect.fromOption))
 })
 
 it.layer(fixture)(test =>
@@ -52,11 +65,10 @@ it.layer(fixture)(test =>
 			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
 			const events = yield* until(listing.events(Option.none()), SECOND)
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
-			const [initial, ...rest] = yield* Fiber.join(events)
-			assert.deepStrictEqual([initial?.reset, Array.map(initial?.upserted ?? [], Struct.get('id'))], [true, [FIRST]])
+			const heard = yield* Fiber.join(events)
 			assert.deepStrictEqual(
-				Array.flatMap(rest, event => Array.map(event.upserted, Struct.get('id'))),
-				[SECOND]
+				Array.map(heard, event => Array.map(tiles(event), Struct.get('id'))),
+				[[FIRST], [SECOND, FIRST]]
 			)
 		})
 	)
@@ -64,27 +76,39 @@ it.layer(fixture)(test =>
 
 it.layer(fixture)(test =>
 	test.effect(
-		'tells a reader that opens again only what it missed, a deleted note included, and starts over from a version another run gave',
+		'sends a reader that opens again nothing while its list stands, and the list once it changed',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			const listing = yield* Listing
-			const opened = Effect.fnUntraced(function* (version: Option.Option<ListVersion>) {
-				return yield* Effect.flatMap(Stream.runHead(listing.events(version)), Effect.fromOption)
-			})
 			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
-			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
-			const held = yield* opened(Option.none())
-			const idle = yield* opened(Option.some(held.version))
-			assert.deepStrictEqual([idle.reset, idle.upserted, idle.removed], [false, [], []])
+			const held = Option.some((yield* opened(Option.none())).revision)
+			assert.deepStrictEqual((yield* opened(held)).notes, Option.none())
 			yield* notes.remove(FIRST)
-			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
-			const missed = yield* opened(Option.some(held.version))
-			assert.deepStrictEqual(
-				[missed.reset, Array.map(missed.upserted, Struct.get('id')), missed.removed],
-				[false, [THIRD], [FIRST]]
+			assert.deepStrictEqual((yield* opened(held)).notes, Option.some([]))
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'sends every later list, also one that went back to what its reader opened with',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
+			const held = Option.some((yield* opened(Option.none())).revision)
+			const heard = yield* Queue.unbounded<NotesEvent>()
+			yield* (yield* Listing).events(held).pipe(
+				Stream.runForEach(event => Queue.offer(heard, event)),
+				TestClock.withLive,
+				Effect.forkScoped
 			)
-			const other = ListVersion.make({epoch: 'another run', version: missed.version.version})
-			assert.isTrue((yield* opened(Option.some(other))).reset)
+			assert.deepStrictEqual((yield* Queue.take(heard)).notes, Option.none())
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
+			assert.deepStrictEqual(Array.map(tiles(yield* Queue.take(heard)), Struct.get('id')), [SECOND, FIRST])
+			yield* notes.remove(SECOND)
+			assert.deepStrictEqual(Array.map(tiles(yield* Queue.take(heard)), Struct.get('id')), [FIRST])
+			// A change that leaves the list as it was, such as a retry that failed again at once.
+			yield* (yield* Reactivity.Reactivity).invalidate(['notes'])
+			assert.deepStrictEqual(Array.map(tiles(yield* Queue.take(heard)), Struct.get('id')), [FIRST])
 		})
 	)
 )
@@ -101,8 +125,8 @@ it.layer(fixture)(test =>
 			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			yield* sql`UPDATE notes SET status = 'unheard of', createdAt = 2 WHERE id = ${SECOND}`
 			yield* sql`UPDATE notes SET createdAt = 1 WHERE id = ${FIRST}`
-			const listed = yield* Effect.flatMap(Stream.runHead(listing.events(Option.none())), Effect.fromOption)
-			assert.deepStrictEqual(Array.map(listed.upserted, Struct.get('id')), [FIRST, THIRD])
+			const listed = yield* opened(Option.none())
+			assert.deepStrictEqual(Array.map(tiles(listed), Struct.get('id')), [FIRST, THIRD])
 			const page = yield* listing.list({limit: 2, offset: 0, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(page.items, Struct.get('id')), [FIRST])
 			const rest = yield* listing.list({
@@ -116,11 +140,6 @@ it.layer(fixture)(test =>
 			yield* sql`UPDATE notes SET id = 'damaged' WHERE id = ${SECOND}`
 			const all = yield* listing.list({limit: 3, offset: 0, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(all.items, Struct.get('id')), [FIRST, THIRD])
-			const resumed = yield* Effect.flatMap(
-				Stream.runHead(listing.events(Option.some(listed.version))),
-				Effect.fromOption
-			)
-			assert.isFalse(resumed.reset)
 		})
 	)
 )

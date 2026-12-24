@@ -173,5 +173,25 @@ export const migrations = {
 		yield* sql`CREATE TRIGGER note_tags_insert AFTER INSERT ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_update AFTER UPDATE ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_delete AFTER DELETE ON note_tags BEGIN ${changeOf(sql, 'old.noteId')} END`
+	}),
+	// The list goes to its readers whole, so no change needs a number; a deleted note's search row still goes with it.
+	'0033_list_whole': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		for (const trigger of [
+			'notes_insert',
+			'notes_update',
+			'notes_delete',
+			'note_tags_insert',
+			'note_tags_update',
+			'note_tags_delete'
+		]) {
+			yield* sql`DROP TRIGGER ${sql(trigger)}`
+		}
+		yield* sql`DROP TABLE note_changes`
+		yield* sql`CREATE TRIGGER notes_delete AFTER DELETE ON notes BEGIN
+			DELETE FROM note_search WHERE rowid = old.rowid;
+		END`
+		yield* sql`ALTER TABLE tags DROP COLUMN createdAt`
+		yield* sql`ALTER TABLE tags DROP COLUMN symbol`
 	})
 }

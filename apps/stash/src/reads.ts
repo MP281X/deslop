@@ -3,15 +3,14 @@ import {
 	Cache,
 	Cause,
 	Context,
-	DateTime,
 	Duration,
 	Effect,
 	Fiber,
+	Function,
 	Layer,
 	MutableRef,
 	MutableHashSet,
 	Option,
-	Order,
 	Predicate,
 	Queue,
 	Ref,
@@ -28,12 +27,11 @@ import {Command} from 'effect/ui'
 import {WriteError} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
-import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {NoteId, NoteTile, NotesRpcs} from '#notes/contract.ts'
-import type {ListVersion, NotesError} from '#notes/contract.ts'
+import type {NotesError} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
@@ -52,16 +50,6 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 	text: Schema.String
 }) {}
 
-const newestFirst = listReducer(
-	pipe(
-		Order.mapInput(DateTime.Order, (item: NoteTile) => item.createdAt),
-		Order.combine(Order.mapInput(Order.String, item => item.id)),
-		Order.flip
-	),
-	note => note.id,
-	Order.String
-)
-
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 
@@ -70,19 +58,15 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	// The list outlives a dropped connection: opened again, it asks only for what changed since the version it holds. Another account starts over.
+	// The list outlives a dropped connection: opened again, it says which one it holds. Another account starts over.
 	const notes = shell.stream(Client, call => {
-		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteTile[]; readonly version: ListVersion}>())
+		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteTile[]; readonly revision: string}>())
 		return Stream.map(
-			Stream.suspend(() => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
+			Stream.suspend(() => call('notes.events', {held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
 			event => {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
-				// Nothing missed keeps the very list on screen, so nothing is worked out again.
-				const after =
-					!event.reset && Array.isReadonlyArrayEmpty(event.removed) && Array.isReadonlyArrayEmpty(event.upserted)
-						? before
-						: newestFirst(before, event)
-				MutableRef.set(held, Option.some({notes: after, version: event.version}))
+				const after = Option.getOrElse(event.notes, Function.constant(before))
+				MutableRef.set(held, Option.some({notes: after, revision: event.revision}))
 				return after
 			}
 		)

@@ -147,32 +147,16 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 	}
 }
 
-// How far a reader has heard the list. It counts only while the server that gave it runs, since a restart may follow a restored backup whose versions name other changes.
-export class ListVersion extends Schema.Class<ListVersion, {readonly brand: unique symbol}>('stash/ListVersion')({
-	epoch: Schema.String,
-	version: Schema.Int
-}) {}
-
-// What changed in the list, up to a version a reader sends back when it opens again, so it hears only what it missed.
+// The notes newest first, left out for a reader that holds them already, and the revision that names the list.
 export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
-	removed: Schema.Array(NoteId),
-	reset: Schema.Boolean,
-	upserted: Schema.Array(NoteTile),
-	version: ListVersion
+	notes: Schema.OptionFromNullOr(Schema.Array(NoteTile)),
+	revision: Schema.String
 }) {}
 
 export class Capture extends Schema.Class<Capture, {readonly brand: unique symbol}>('stash/Capture')({
 	id: NoteId,
 	text: Schema.NonEmptyString.check(Schema.isMaxLength(20_000))
 }) {}
-
-// Latest committed change per id, including tombstones, for incremental list readers.
-export class NoteChangeVersion extends Model.Class<NoteChangeVersion>('NoteChangeVersion')({
-	id: NoteId,
-	version: Schema.Int
-}) {
-	static readonly table = 'note_changes'
-}
 
 // What a step of a note's read was answered, kept until the note is saved so that asking again costs nothing.
 export class NoteAnswer extends Model.Class<NoteAnswer>('NoteAnswer')({
@@ -217,13 +201,9 @@ export class Picture extends Image.extend<Picture>('stash/Picture')({label: Sche
 
 // A tag and what belongs under it, so the AI reuses tags by meaning; the definition is the first one the tag was given.
 export class Tag extends Model.Class<Tag>('Tag')({
-	// When the tag was made, which its grace before folding counts from.
-	createdAt: Schema.DateTimeUtcFromMillis,
 	definition: Model.FieldOption(TagDefinition.fields.definition),
 	name: TagName,
 	// The read time of the newest note its page has taken.
-	// Drawn by nothing now. The column stays while a release that still reads it can come back.
-	symbol: Model.FieldOption(Schema.String),
 	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {
 	static readonly table = 'tags'
@@ -296,7 +276,7 @@ export class WrittenPage extends Model.Class<WrittenPage>('WrittenPage')({
 export const NotesRpcs = RpcGroup.make(
 	Rpc.make('notes.events', {
 		error: NotesError,
-		payload: {version: Schema.OptionFromOptional(ListVersion)},
+		payload: {held: Schema.OptionFromOptional(Schema.String)},
 		stream: true,
 		success: NotesEvent
 	}),

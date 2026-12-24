@@ -107,10 +107,9 @@ const serve = Effect.fnUntraced(function* (
 		reader: Context.get(context, Reader),
 		scope,
 		settled: (id: NoteId) =>
-			Context.get(context, Listing)
-				.events(Option.none())
+			Context.get(context, SqliteClient.SqliteClient)
+				.reactive(['notes'], notes.get(id))
 				.pipe(
-					Stream.mapEffect(() => notes.get(id)),
 					Stream.filter(found => found.status !== 'organizing'),
 					Stream.runHead,
 					Effect.flatMap(Effect.fromOption)
@@ -144,7 +143,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual((yield* third.notes.picture(NOTE, 0)).image.bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 2})
 			// The answers went with the save, so a new read asks for its own.
-			yield* third.reader.readWhole(note, yield* third.notes.revision(NOTE))
+			yield* third.reader.readWhole(note)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 3})
 			yield* Scope.close(third.scope, Exit.void)
 		})

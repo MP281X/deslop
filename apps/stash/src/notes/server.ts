@@ -207,7 +207,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 								return yield* NotesError.make({message: 'It was already gone.'})
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
-							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
 							yield* writes.remove(id)
 							return {folder: Option.map(first, Struct.get('folder')), note: current.value, run: yield* runs.cancel(id)}
 						}),
@@ -224,11 +223,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				Effect.uninterruptible
 			),
 			// A note whose read failed is read again; any other is left as it is.
-			retry: Effect.fn('Notes.retry')(function* (id: NoteId, version: Option.Option<number> = Option.none()) {
-				if (Option.isNone(version)) yield* get(id)
-				yield* pipe(writes.retry(id, version), sql.withTransaction, asNotesError)
+			retry: Effect.fn('Notes.retry')(function* (id: NoteId, options: {readonly counted?: boolean} = {}) {
+				const counted = options.counted ?? false
+				if (!counted) yield* get(id)
+				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
-			revision: writes.revision,
 			tagEntries: writes.listTagEntries
 		}
 	})

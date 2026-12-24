@@ -20,7 +20,7 @@ export const notesHandlers = NotesRpcs.toLayer(
 
 		return NotesRpcs.of({
 			'notes.capture': input => Effect.map(notes.capture(input), Struct.get('id')),
-			'notes.events': input => listing.events(input.version),
+			'notes.events': input => listing.events(input.held),
 			'notes.remove': input => notes.remove(input.id),
 			'notes.retry': input => notes.retry(input.id)
 		})

@@ -56,7 +56,7 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 			title: 'Post'
 		}),
 		pictures: [],
-		version: yield* notes.revision(id)
+		text: (yield* notes.get(id)).text
 	})
 	yield* (yield* Pages).touched
 })

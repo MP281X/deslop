@@ -1,5 +1,5 @@
 import type {PlatformError} from 'effect'
-import {Array, Effect, Equal, FileSystem, HashSet, Option, Path, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, FileSystem, HashSet, Option, Path, Schema, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import type {SqlClient} from 'effect/sql'
@@ -44,34 +44,19 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 		execute: rows => sql`INSERT INTO ${sql(NotePicture.table)} ${sql.insert(rows)}`
 	})
 
-	// A repeated first slide changes which image the other posts show too.
-	function refreshPeers(id: NoteId, fingerprint: Option.Option<string>) {
-		return Option.match(fingerprint, {
-			onNone: () => Effect.void,
-			onSome: hash => sql`UPDATE note_changes SET version = (SELECT max(version) + 1 FROM note_changes)
-				WHERE id IN (SELECT noteId FROM note_pictures WHERE fingerprint = ${hash} AND noteId != ${id})`
-		})
-	}
-
 	return {
 		picture,
 		pictures,
-		refreshPeers,
 		replace: Effect.fnUntraced(function* (
 			note: {readonly id: NoteId; readonly source: Note['source']},
 			input: Option.Option<Staged>
 		) {
 			const previous = yield* picture({noteId: note.id, position: 0})
-			const old = Option.flatMap(previous, Struct.get('fingerprint'))
 			const next = pipe(
 				input,
 				Option.map(Struct.get('fingerprint')),
 				Option.filter(() => note.source === 'TikTok')
 			)
-			if (!Equal.equals(old, next)) {
-				yield* refreshPeers(note.id, old)
-				yield* refreshPeers(note.id, next)
-			}
 			yield* sql`DELETE FROM note_pictures WHERE noteId = ${note.id}`
 			for (const staged of Option.toArray(input)) {
 				yield* insert(
