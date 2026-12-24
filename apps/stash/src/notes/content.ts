@@ -46,9 +46,9 @@ export function commentOf(text: string) {
 	return pipe(text, String.replaceAll(new RegExp(URL_PATTERN.source, 'giu'), ''), plainText)
 }
 
-// The owner's words as a document quotes them, on one line and without their links; nothing where they shared a link alone.
+// The owner's words as a document quotes them, on one line and without their links; nothing where they shared a link alone. A picture they wrote in Markdown stays words, or placing the document's own would change the quote.
 export function quoteOf(text: string) {
-	const words = commentOf(text)
+	const words = String.replaceAll(commentOf(text), '![', '[')
 	return String.isEmpty(words) ? '' : `> ${words}`
 }
 

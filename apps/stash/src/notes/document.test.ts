@@ -34,6 +34,7 @@ it('shows every comment shared after the read, also one whose words the document
 		shown(`do not publish ${link}\npublish\nworth a look`),
 		`${DOCUMENT}\n\n> publish\n\n> worth a look`
 	)
+	assert.strictEqual(shown(`do not publish ${link}\n![map](\nlater`), `${DOCUMENT}\n\n> [map](\n\n> later`)
 	// A read since then quotes them all.
 	const again = '> do not publish publish\n\n# Post'
 	assert.strictEqual(shown(`do not publish ${link}\npublish`, {document: Option.some(again)}), again)
