@@ -114,18 +114,17 @@ export type UpdateOptions = {readonly current?: boolean}
 export type ChangeState = typeof ChangeState.Type
 export const ChangeState = Schema.Literals(['broken', 'fine', 'tight'])
 
-type Change = {readonly number: string; readonly state: ChangeState; readonly text: string}
+type Change = {readonly state: ChangeState; readonly text: string}
 
 function changeTo(ride: Ride, next: Ride) {
-	const number = titleOf(next)
 	if (cancelledOf(next)) {
-		return {number, state: 'broken', text: 'Connection cancelled'} satisfies Change
+		return {state: 'broken', text: 'Connection cancelled'} satisfies Change
 	}
 	const words = changeWords(ride, next)
 	if (!Option.exists(changeOf(ride, next), change => Duration.isPositive(change.now))) {
-		return {number, state: 'broken', text: words.label} satisfies Change
+		return {state: 'broken', text: words.label} satisfies Change
 	}
-	return {number, state: words.tight ? 'tight' : 'fine', text: words.label} satisfies Change
+	return {state: words.tight ? 'tight' : 'fine', text: words.label} satisfies Change
 }
 
 export function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
@@ -147,7 +146,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 				Option.flatMap(Struct.get('previousGate')),
 				Option.filter(old => old !== value)
 			)
-			return {changed: Option.isSome(previous), label: postOf(ride), previous, value}
+			return {label: postOf(ride), previous, value}
 		})
 	)
 	const seen = pipe(

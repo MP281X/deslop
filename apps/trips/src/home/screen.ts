@@ -1,14 +1,15 @@
 import type {Record} from 'effect'
-import {Array, Boolean, DateTime, Duration, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Boolean, DateTime, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {countOf, inZone, noneOf, spanOf} from '@deslop/components/format'
 import {Tone} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
+import {nextRide} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {ChangeState, Leg} from '#itinerary/shared.ts'
-import {CHECK_DEPARTURE, legIndexOf, paceOf} from '#journey/shared.ts'
+import {CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
 import {PLACE_WORDS, cityOf, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
@@ -39,21 +40,7 @@ export function noLines(past: {readonly any: boolean; readonly shown: boolean}) 
 
 export const TRIPS_SYMBOL = 'tram.fill'
 
-// A value that can move while it is watched: as it stands, the one it replaced, and the ink it takes.
-type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
-
-function moving(leg: Leg, value: string, was: Option.Option<string>) {
-	return {
-		tone: Option.liftPredicate(
-			leg.state.state === 'error' ? ERROR : WARNING,
-			() => Option.isSome(was) || leg.state.state === 'error'
-		),
-		value,
-		was
-	} satisfies Moving
-}
-
-// One leg as every surface shows it: its service, where to stand, when, and where to sit.
+// One leg as it is said: where to stand, when it was booked if it runs late, and where to sit.
 function legCard(day: TripDay, leg: Leg, index: number) {
 	const ride = day.journey[index] ?? Array.headNonEmpty(day.journey)
 	// Where it is boarded: the platform, gate or bay that holds now, or the one last seen and when, dimmed, once nobody can say it still holds.
@@ -64,16 +51,14 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 			seenAt: Option.none<string>(),
 			// A train that drops the stop still leaves from here, so only a move is marked.
 			tone: Option.as(gate.previous, WARNING),
-			value: gate.value,
-			was: gate.previous
+			value: gate.value
 		})),
 		Option.orElse(() =>
 			Option.map(leg.seen, seen => ({
 				label: seen.label,
 				seenAt: Option.some(seen.at),
 				tone: Option.none<Tone>(),
-				value: seen.value,
-				was: Option.none<string>()
+				value: seen.value
 			}))
 		)
 	)
@@ -102,23 +87,14 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 	])
 	const places = [...Option.toArray(Option.map(leg.coach, PLACE_WORDS.coach)), ...facts]
 	// Only a late clock asks for a look; an early one just reads.
-	const departs = moving(
-		leg,
-		leg.departs,
-		Option.filter(leg.departsWas, () => DateTime.isGreaterThan(leg.departsAt, ride.departs))
-	)
-	const arrives = moving(
-		leg,
-		leg.arrives,
-		Option.filter(leg.arrivesWas, () => DateTime.isGreaterThan(leg.arrivesAt, ride.arrives))
-	)
+	const departsWas = Option.filter(leg.departsWas, () => DateTime.isGreaterThan(leg.departsAt, ride.departs))
+	const arrivesWas = Option.filter(leg.arrivesWas, () => DateTime.isGreaterThan(leg.arrivesAt, ride.arrives))
 	return {
 		anySeat,
-		arrives,
-		departs,
-		// It will not run, or not all the way: said in the platform's place where there is room for one.
+		arrivesWas,
+		departsWas,
+		// It will not run, or not all the way.
 		failed,
-		id: leg.id,
 		// The leg in one sentence for VoiceOver and the screen reader, with what its colours say.
 		label: Array.join(
 			[
@@ -127,122 +103,21 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 				...Option.toArray(
 					Option.map(post, found =>
 						Option.match(found.seenAt, {
-							onNone: () => `${found.label} ${found.value}${Option.isSome(found.was) ? ' changed' : ''}`,
+							onNone: () => `${found.label} ${found.value}${Option.isSome(found.tone) ? ' changed' : ''}`,
 							onSome: at => `${found.label} ${found.value} at ${at}`
 						})
 					)
 				),
-				`${leg.from}, ${leg.departs}${Option.isSome(departs.was) ? ' late' : ''}`,
-				`${leg.to}, ${leg.arrives}${Option.isSome(arrives.was) ? ' late' : ''}`,
+				`${leg.from}, ${leg.departs}${Option.isSome(departsWas) ? ' late' : ''}`,
+				`${leg.to}, ${leg.arrives}${Option.isSome(arrivesWas) ? ' late' : ''}`,
 				...places,
 				...Option.toArray(Option.map(leg.seat, found => `Seat ${found}`))
 			],
 			', '
 		),
-		number: leg.number,
-		// Its coach, or when a flight boards.
-		places: Array.join(places, ', '),
-		post,
-		seat: leg.seat
+		post
 	}
 }
-
-// The leg the trip is at, as the whole app counts it: the first still to arrive, the last once all have.
-function legNow(day: TripDay, now: DateTime.Utc) {
-	return day.legs[legIndexOf(day.journey, now)] ?? Array.lastNonEmpty(day.legs)
-}
-
-// What broke the rest of the trip while the leg under way still runs: a next train that will not, or one it can no longer reach.
-function brokenOf(day: TripDay) {
-	return pipe(
-		day.legs,
-		Array.filter(leg => !leg.past),
-		Array.map(leg =>
-			pipe(
-				leg.onward,
-				Option.filter(change => change.state === 'broken'),
-				Option.map(change => `${change.text}, ${change.number}`)
-			)
-		),
-		Array.getSomes,
-		Array.head
-	)
-}
-
-// What the page opens with: the time left, large, the words over it, and what it leads to. A trip two days out or more counts whole days; one that broke says so in its place.
-function leadOf(day: TripDay, now: DateTime.Utc) {
-	const leg = legNow(day, now)
-	const last = Array.lastNonEmpty(day.legs)
-	const first = Array.headNonEmpty(day.journey)
-	// The changes still ahead, so the last leg has none.
-	const changes = Number.decrement(day.legs.length) - legIndexOf(day.journey, now)
-	const count = Option.liftPredicate(countOf(changes, 'change', 'changes'), () => changes > 0)
-	const none = Option.none<Tone>()
-	if (leg.state.state === 'error') {
-		return {
-			note: `${leg.number} to ${leg.toCity}, ${leg.departs}`,
-			noteTone: none,
-			tone: Option.some<Tone>('error'),
-			value: leg.state.text
-		}
-	}
-	if (!day.coming || (last.past && leg.past)) {
-		const left = DateTime.makeZonedUnsafe(Array.headNonEmpty(day.legs).departsAt, {timeZone: first.from.timeZone})
-		return {note: `${cityOf(first.from)} to ${last.toCity}`, noteTone: none, tone: none, value: inZone(left, 'day')}
-	}
-
-	const aboard = !leg.still && DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)
-	const days = daysBetween(now, first.from.timeZone, leg.departsAt, first.from.timeZone)
-	// A departure past midnight tonight is still tonight's, so it is told by when it arrives, not by its day.
-	const later = days >= 1 && DateTime.isGreaterThan(leg.departsAt, DateTime.add(now, {hours: 12}))
-	const until = days >= 2 ? countOf(days, 'day', 'days') : spanOf(DateTime.distance(now, leg.departsAt))
-	const left = aboard ? spanOf(DateTime.distance(now, leg.arrivesAt)) : until
-	const broken = brokenOf(day)
-	// On board, the time left is to where this leg ends.
-	const end = aboard ? leg : last
-	const date = inZone(DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: first.from.timeZone}), 'weekday')
-	return {
-		note: Option.getOrElse(broken, () =>
-			Array.join(
-				[`to ${end.toCity}`, ...(later ? [date] : []), ...(later ? [] : [end.arrives]), ...Option.toArray(count)],
-				', '
-			)
-		),
-		noteTone: Option.map(broken, Function.constant(ERROR)),
-		tone: none,
-		value: leg.still ? CHECK_DEPARTURE : left
-	}
-}
-
-// What needs a look about the leg the trip is at, in one line: `12 min late, platform changed`.
-function troubleLine(day: TripDay, now: DateTime.Utc) {
-	const leg = legNow(day, now)
-	const broken = brokenOf(day)
-	if (Option.isSome(broken)) return Option.map(broken, text => ({text, tone: Option.some(ERROR)}))
-	return pipe(
-		Array.getSomes([
-			Option.filter(leg.lateText, () => Option.exists(leg.late, minutes => minutes >= 1)),
-			pipe(
-				leg.gate,
-				Option.filter(Struct.get('changed')),
-				Option.map(gate => `${String.toLowerCase(gate.label)} changed`)
-			)
-		]),
-		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-		Option.map(parts => ({text: Array.join(parts, ', '), tone: Option.some(WARNING)}))
-	)
-}
-
-// A trip as it is shown: the time left, then every leg with the change before it, and the one it is at.
-export function tripOf(day: TripDay, now: DateTime.Utc) {
-	return {
-		lead: leadOf(day, now),
-		legs: Array.map(day.legs, (leg, index) => legCard(day, leg, index)),
-		trouble: troubleLine(day, now)
-	}
-}
-
-export type Trip = ReturnType<typeof tripOf>
 
 // What a line of the page says, in the colour of what needs a look.
 type Said = {readonly text: string; readonly tone: Option.Option<Tone>}
@@ -274,7 +149,7 @@ function lineRide(
 	day: TripDay,
 	leg: Leg,
 	index: number,
-	options: {readonly now: DateTime.Utc; readonly twin: boolean}
+	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly twin: boolean}
 ) {
 	const card = legCard(day, leg, index)
 	const ride = day.journey[index] ?? Array.headNonEmpty(day.journey)
@@ -284,15 +159,25 @@ function lineRide(
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
 	// Where to stand, until it leaves.
 	const post = Option.filter(card.post, () => !over && !aboard)
+	const stand = Option.map(post, found =>
+		Array.join([leg.post, found.value, ...Option.toArray(Option.map(found.seenAt, at => `at ${at}`))], ' ')
+	)
+	const boards = Option.filter(leg.boarding, () => runs && !aboard)
 	const seat = Option.orElse(leg.seat, () => Option.liftPredicate('Any', () => card.anySeat))
 	const change = Option.filter(leg.onward, () => !over)
 	const before = Array.get(day.journey, Number.decrement(index))
+	const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: ride.from.timeZone})
 	return {
 		aboard,
 		// Heads its menu, for a counter or a call.
 		booking: labelled('Booking', ride.reservation.confirmation),
 		// The time there is to change onto the next ride.
 		change: Option.map(change, found => ({text: found.text, tone: CHANGE_TONES[found.state]}) satisfies Said),
+		// Today's coming ones say so by their time left.
+		date: Option.liftPredicate(
+			inZone(departs, 'weekday'),
+			() => options.past || daysBetween(options.now, ride.from.timeZone, leg.departsAt, ride.from.timeZone) !== 0
+		),
 		// The ride before it ends at another station, however each booking writes the name.
 		elsewhere: Option.exists(before, found => found.to.name !== ride.from.name && !samePlace(found.to, ride.from)),
 		facts: Array.getSomes([
@@ -311,15 +196,12 @@ function lineRide(
 					)
 				)
 			),
-			pipe(
-				leg.boarding,
-				Option.filter(() => runs && !aboard),
-				Option.map(value => ({label: 'Boards', quiet: false, tone: Option.none<Tone>(), value}))
-			),
+			Option.map(boards, value => ({label: 'Boards', quiet: false, tone: Option.none<Tone>(), value})),
 			Option.map(leg.coach, value => ({label: 'Coach', quiet: false, tone: Option.none<Tone>(), value})),
 			Option.map(seat, value => ({label: 'Seat', quiet: false, tone: Option.none<Tone>(), value}))
 		]),
-		from: {name: leg.from, time: leg.departs, was: card.departs.was},
+		failed: card.failed,
+		from: {name: leg.from, time: leg.departs, was: card.departsWas},
 		id: leg.id,
 		label: Array.join([card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
 		left: Option.liftPredicate(timeLeft(leg, ride, options.now), () => !over || Option.isSome(card.failed)),
@@ -330,12 +212,7 @@ function lineRide(
 			Option.orElse(() => Option.liftPredicate({text: CHECK_DEPARTURE, tone: Option.some(WARNING)}, () => leg.still)),
 			Option.orElse(() =>
 				pipe(
-					Array.getSomes([
-						Option.map(post, found =>
-							Array.join([leg.post, found.value, ...Option.toArray(Option.map(found.seenAt, at => `at ${at}`))], ' ')
-						),
-						Option.filter(labelled('Seat', leg.seat), () => options.twin)
-					]),
+					Array.getSomes([stand, Option.filter(labelled('Seat', leg.seat), () => options.twin)]),
 					Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 					Option.map(
 						parts => ({text: Array.join(parts, ', '), tone: Option.flatMap(post, Struct.get('tone'))}) satisfies Said
@@ -352,9 +229,17 @@ function lineRide(
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 			Option.map(Array.join(', '))
 		),
+		// Where to stand, also that it moved, and when it boards, in words.
+		stand: Array.getSomes([
+			Option.map(stand, text => {
+				const tone = Option.flatMap(post, Struct.get('tone'))
+				return {text: Option.isSome(tone) ? `${text} changed` : text, tone} satisfies Said
+			}),
+			Option.map(labelled('Boards', boards), text => ({text, tone: Option.none<Tone>()}) satisfies Said)
+		]),
 		// What a search also finds it by.
 		terms: Array.join([cityOf(ride.from), cityOf(ride.to), ...Option.toArray(ride.reservation.confirmation)], ' '),
-		to: {name: leg.to, time: leg.arrives, was: card.arrives.was}
+		to: {name: leg.to, time: leg.arrives, was: card.arrivesWas}
 	}
 }
 
@@ -363,25 +248,43 @@ export function tripLines(board: Itinerary, now: DateTime.Utc, options: {readonl
 	const days = options.past ? board.behind : board.ahead
 	const services = Array.flatMap(days, day => Array.map(day.legs, serviceOf))
 	const lines = Array.map(days, day => {
-		const first = Array.headNonEmpty(day.journey)
-		const departs = DateTime.makeZonedUnsafe(Array.headNonEmpty(day.legs).departsAt, {timeZone: first.from.timeZone})
-		return {
-			// Today's coming ones say so by their time left.
-			date: Option.liftPredicate(
-				inZone(departs, 'weekday'),
-				() => options.past || daysBetween(now, first.from.timeZone, DateTime.toUtc(departs), first.from.timeZone) !== 0
-			),
-			id: day.id,
-			rides: Array.map(day.legs, (leg, index) =>
-				lineRide(day, leg, index, {now, twin: Array.countBy(services, service => service === serviceOf(leg)) > 1})
-			)
-		}
+		const rides = Array.map(day.legs, (leg, index) =>
+			lineRide(day, leg, index, {
+				...options,
+				now,
+				twin: Array.countBy(services, service => service === serviceOf(leg)) > 1
+			})
+		)
+		return {date: Array.headNonEmpty(rides).date, id: day.id, rides}
 	})
 	// Two bookings of one day say it once.
 	return Array.map(lines, (line, index) => {
 		const before = pipe(lines, Array.get(Number.decrement(index)), Option.flatMap(Struct.get('date')))
 		return {...line, date: Option.filter(line.date, date => !Option.contains(before, date))}
 	})
+}
+
+// What a chat is answered with: the ride the page opens and its day's, after those that will not run and it leaves in place of. None once every ride is travelled.
+export function nextRides(board: Itinerary, now: DateTime.Utc) {
+	const next = nextRide(board)
+	const lines = tripLines(board, now, {past: false})
+	return Array.findFirst(lines, (line, at) =>
+		pipe(
+			line.rides,
+			Array.findFirst(ride => Option.contains(next, ride.id)),
+			Option.flatMap(ride => Option.map(ride.left, left => ({left, ride}))),
+			Option.map(found => ({
+				...found,
+				rides: pipe(
+					lines,
+					Array.take(at),
+					Array.flatMap(Struct.get('rides')),
+					Array.filter(ride => Option.isSome(ride.failed)),
+					Array.appendAll(line.rides)
+				)
+			}))
+		)
+	)
 }
 
 export type TripLine = ReturnType<typeof tripLines>[number]

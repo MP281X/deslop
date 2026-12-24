@@ -6,7 +6,7 @@ import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {comingOf, feederOf} from '#connections/shared.ts'
-import {tripOf} from '#home/screen.ts'
+import {nextRides} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
@@ -143,15 +143,11 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Rides, rides =>
 		itineraryTools.of({
 			show_itinerary: () => rides.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
-			// The next trip alone: the time left and a line per leg, read-only and without a code or a name.
+			// The next trip alone: the time left and two lines per ride, read-only and without a code or a name.
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
-				const trip = pipe(
-					itinerary(yield* rides.list, now).next,
-					Option.filter(Struct.get('coming')),
-					Option.map(day => tripOf(day, now))
-				)
-				return yield* renderMcp(h => tripAnswer(h, trip))
+				const board = itinerary(yield* rides.list, now)
+				return yield* renderMcp(h => tripAnswer(h, nextRides(board, now)))
 			})
 		})
 	)

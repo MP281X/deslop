@@ -2,7 +2,8 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
-import {tripLines, tripOf} from './screen.ts'
+import {nextRides, tripLines} from './screen.ts'
+import type {LineRide} from './screen.ts'
 
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
@@ -117,68 +118,9 @@ function second(state: RideTracking['state'] = 'scheduled') {
 	})
 }
 
-function shown(rides: readonly Ride[], now: DateTime.Utc) {
-	return tripOf(Option.getOrThrow(itinerary(rides, now).next), now)
+function next(rides: readonly Ride[], now: DateTime.Utc) {
+	return Option.getOrThrow(nextRides(itinerary(rides, now), now))
 }
-
-it('leads with the time left, then the late departure, the platform it moved to and the seat', () => {
-	const trip = shown([first(), second(), LATER], at('22:05'))
-	assert.deepStrictEqual([trip.lead.value, trip.lead.note], ['17\u00a0min', 'to Udine, 01:40, 1 change'])
-	assert.deepStrictEqual(
-		trip.trouble,
-		Option.some({text: '12\u00a0min late, platform changed', tone: Option.some('warning' as const)})
-	)
-	assert.deepStrictEqual(trip.legs[0].departs, {
-		tone: Option.some('warning' as const),
-		value: '22:22',
-		was: Option.some('22:10')
-	})
-	assert.deepStrictEqual(
-		trip.legs[0].post,
-		Option.some({
-			label: 'Platform',
-			seenAt: Option.none(),
-			tone: Option.some('warning' as const),
-			value: '9',
-			was: Option.some('7')
-		})
-	)
-	assert.deepStrictEqual(trip.legs[0].seat, Option.some('7B'))
-})
-
-it('says the connection is cancelled in the lead while the first train still runs well', () => {
-	const trip = shown([first(), second('cancelled')], at('22:05'))
-	assert.deepStrictEqual(
-		[trip.lead.value, trip.lead.note, trip.lead.noteTone],
-		['17\u00a0min', 'Connection cancelled, R 3522', Option.some('error')]
-	)
-	assert.deepStrictEqual(trip.legs[1]?.failed, Option.some('Cancelled'))
-})
-
-it('counts down to where the train under way ends, and leads with a train that will not run', () => {
-	const aboard = shown([ON_BOARD, LATER], NOW)
-	assert.deepStrictEqual([aboard.lead.value, aboard.lead.note], ['3\u00a0h\u00a017\u00a0min', 'to Milano, 10:17'])
-	const cancelled = shown([first({state: 'cancelled'})], at('22:05'))
-	assert.deepStrictEqual(
-		[cancelled.lead.value, cancelled.lead.note, cancelled.lead.tone],
-		['Cancelled', 'R 9737 to Verona, 22:22', Option.some('error')]
-	)
-})
-
-it('dims a platform nobody can vouch for and tells when it was seen', () => {
-	const trip = shown([first({checkedAt: DateTime.toEpochMillis(at('21:40'))})], at('22:05'))
-	assert.deepStrictEqual(
-		trip.legs[0].post,
-		Option.some({label: 'Platform', seenAt: Option.some('21:40'), tone: Option.none(), value: '9', was: Option.none()})
-	)
-})
-
-it('counts whole days ahead, and names a travelled trip by its date', () => {
-	const ahead = shown([LATER], at('08:00', 22))
-	assert.deepStrictEqual([ahead.lead.value, ahead.lead.note], ['3 days', 'to Udine, Wed 25 Nov'])
-	const over = shown([LATER], at('08:00', 28))
-	assert.deepStrictEqual([over.lead.value, over.lead.note], ['25 Nov', 'Milano to Udine'])
-})
 
 const GONE = train('5', {arrives: at('11:00', 20), departs: at('09:00', 20), number: '9701'})
 
@@ -206,21 +148,50 @@ it('opens a flight nobody saw land when it is all there is', () => {
 	assert.deepStrictEqual(leads([silent, LATER], at('21:00')), Option.some(LATER.id))
 })
 
-function facts(code: string, reservation = seated()) {
+function placeOf(code: string, reservation = seated()) {
 	const ride = train('9', {arrives: at('12:00'), departs: at('10:00'), number: '1', reservation})
-	return shown([Ride.make({...Struct.pick(ride, Struct.keys(Ride.fields)), airlineCode: code})], NOW).legs[0].places
+	return Option.getOrElse(
+		next([Ride.make({...Struct.pick(ride, Struct.keys(Ride.fields)), airlineCode: code})], NOW).ride.place,
+		Function.constant('')
+	)
 }
 
 it('says any seat only on a regional train sold without one', () => {
 	assert.deepStrictEqual(
 		[
-			facts('R'),
-			facts('RV'),
-			facts('FR'),
-			facts('R', seated(Option.some('2'))),
-			facts('R', seated(Option.none(), Option.some('4A')))
+			placeOf('R'),
+			placeOf('RV'),
+			placeOf('FR'),
+			placeOf('R', seated(Option.some('2'))),
+			placeOf('R', seated(Option.none(), Option.some('4A')))
 		],
-		['Any seat', 'Any seat', '', 'Coach 2', '']
+		['Any seat', 'Any seat', '', 'Coach 2', 'Seat 4A']
+	)
+})
+
+function standOf(ride: LineRide) {
+	return Array.map(ride.stand, Struct.get('text'))
+}
+
+it('gives a chat the ride the page opens with its day, and says where to stand only while it holds', () => {
+	const today = next([LATER, second(), first()], at('22:05'))
+	assert.deepStrictEqual([today.ride.id, Array.map(today.rides, standOf)], [first().id, [['Platform 9 changed'], []]])
+	const quiet = first({checkedAt: DateTime.toEpochMillis(at('21:40'))})
+	assert.deepStrictEqual(standOf(next([quiet], at('22:05')).ride), ['Platform 9 at 21:40'])
+	assert.deepStrictEqual(standOf(next([ON_BOARD], NOW).ride), [])
+	// One that arrived within the hour stands on the page, but nothing is to come.
+	for (const time of ['00:20', '03:00']) {
+		assert.deepStrictEqual(nextRides(itinerary([first()], at(time, 24)), at(time, 24)), Option.none())
+	}
+})
+
+it('tells a chat what a day lost, and the day each ride leaves', () => {
+	const cancelled = first({state: 'cancelled'})
+	const replacement = train('5', {arrives: at('23:59'), departs: at('22:40'), from: MILANO, number: '9739', to: VERONA})
+	const instead = next([cancelled, replacement], at('10:00', 21))
+	assert.deepStrictEqual(
+		[instead.ride.id, Array.map(instead.rides, Struct.get('id')), instead.ride.date],
+		[replacement.id, [cancelled.id, replacement.id], Option.some('Mon 23 Nov')]
 	)
 })
 
@@ -346,7 +317,6 @@ it('counts nobody on board while a report made since the departure has the train
 	const now = at('22:24')
 	assert.deepStrictEqual(factsOf([waiting], now), ['Platform 9', 'Coach 8', 'Seat 7B'])
 	assert.deepStrictEqual(timesLeft([waiting], now), ['Check departure, error'])
-	assert.strictEqual(shown([waiting], now).lead.value, 'Check departure')
 })
 
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {

@@ -1,7 +1,7 @@
-import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
-import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
+import {AnswerLead, AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
@@ -25,7 +25,7 @@ import {
 import type {TripsScreen} from '#app.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, noLines} from './screen.ts'
-import type {LineRide, Trip, TripLine} from './screen.ts'
+import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
@@ -172,51 +172,60 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// The answer to "when is my train" in a chat: the time left, what needs a look, and a line per leg.
-export function tripAnswer(h: WebHost, trip: Option.Option<Trip>) {
-	return Option.match(trip, {
+// The answer to "when is my train" in a chat: the ride the page opens, then every ride of its day in two lines.
+export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
+	return Option.match(next, {
 		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
-		onSome: found => [
-			AnswerLead(h, {
-				note: {text: found.lead.note, tone: found.lead.noteTone},
-				// A broken connection already speaks in the note.
-				trouble: Option.filter(found.trouble, trouble => trouble.text !== found.lead.note),
-				value: {text: found.lead.value, tone: found.lead.tone}
-			}),
-			AnswerLines(
-				h,
-				Array.map(found.legs, leg => ({
-					cells: [
-						Array.map([leg.departs, leg.arrives], time => ({text: time.value, tone: time.tone})),
-						Option.toArray(
-							Option.match(leg.failed, {
-								onNone: () =>
-									Option.map(leg.post, post => ({
-										text: Option.match(post.seenAt, {
-											onNone: () => `${post.label} ${post.value}`,
-											onSome: at => `${post.label} ${post.value} at ${at}`
-										}),
-										tone: post.tone
-									})),
-								onSome: failed => Option.some({text: failed, tone: Option.some('error' as const)})
-							})
-						),
-						[
-							{
-								text: pipe(
-									[leg.places, Option.getOrElse(leg.seat, Function.constant(''))],
-									Array.filter(String.isNonEmpty),
-									Array.join(', ')
-								),
-								tone: Option.none()
-							}
-						]
-					],
-					key: leg.id,
-					label: leg.label,
-					title: leg.number
-				}))
+		onSome: found => {
+			const ride = found.ride
+			const onwards = Array.dropWhile(found.rides, each => each.id !== ride.id)
+			const lost = Array.some(
+				onwards,
+				each =>
+					Option.isSome(each.failed) || Option.exists(each.change, change => Option.contains(change.tone, 'error'))
 			)
-		]
+			// Where the day ends, unless a ride on the way there will not run or is not caught.
+			const end = pipe(
+				Array.last(onwards),
+				Option.filter(last => last.id !== ride.id && !lost),
+				Option.map(last => `, then ${last.to.name}`),
+				Option.getOrElse(Function.constant(''))
+			)
+			// The time beside the time left is the one it counts to.
+			const way = ride.aboard
+				? `to ${ride.to.name}, ${ride.to.time}`
+				: `from ${Array.join([ride.from.name, ...Option.toArray(ride.date), ride.from.time], ', ')}, to ${ride.to.name}`
+			return [
+				AnswerLead(h, {
+					note: {text: `${ride.number} ${way}${end}`, tone: Option.none()},
+					value: {text: found.left.spoken, tone: found.left.tone}
+				}),
+				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
+				AnswerRows(
+					h,
+					Array.map(found.rides, each => {
+						const said = pipe(
+							each.failed,
+							Option.map(text => ({text, tone: Option.some('error' as const)})),
+							Option.orElse(() => each.change)
+						)
+						return {
+							end: Option.getOrUndefined(Option.map(said, Struct.get('text'))),
+							endTone: Option.getOrUndefined(Option.flatMap(said, Struct.get('tone'))),
+							key: each.id,
+							label: each.label,
+							line: pipe(
+								each.stand,
+								Array.appendAll(Array.fromOption(Option.map(each.place, text => ({text, tone: Option.none()})))),
+								Array.map(part => Told(h, part)),
+								Array.intersperse(', ')
+							),
+							note: `${Array.join([...Option.toArray(each.from.was), each.from.time], ' → ')} – ${each.to.time}`,
+							title: each.number
+						}
+					})
+				)
+			]
+		}
 	})
 }
