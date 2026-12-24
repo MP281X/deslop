@@ -30,7 +30,6 @@ import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 import {roomPosition} from '#presence/shared.ts'
 import {PortfolioRoute} from '#profile/shared.ts'
 
-export type ServedState = typeof ServedState.Type
 // A page's state as the server wrote it into the document.
 export const ServedState = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
 

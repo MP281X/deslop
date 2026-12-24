@@ -21,9 +21,8 @@ export const Glyph = Schema.Literals([
 	'tram.fill'
 ])
 
-export type Note = typeof Note.Type
 // One line under a leg, in the ink of the state it tells.
-export const Note = Schema.OptionFromOptionalKey(
+export const Line = Schema.OptionFromOptionalKey(
 	Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(Tone)})
 )
 
@@ -37,8 +36,8 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	held: absent(Schema.Int),
 	legs: Schema.Array(
 		Schema.Struct({
-			aboard: Note,
-			ahead: Note,
+			aboard: Line,
+			ahead: Line,
 			arrives: Schema.String,
 			arrivesAt: DateTimeUtcFromFiniteMillis,
 			// The booked time it moved from, struck beside it.
@@ -77,7 +76,6 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 export type ActivityLeg = typeof ActivityLeg.Type
 export const ActivityLeg = Schema.Literals(['departure', 'arrival'])
 
-export type ActivityPropsJson = typeof ActivityPropsJson.Type
 // The content-state's props, which ActivityKit carries as a JSON string.
 export const ActivityPropsJson = Schema.fromJsonString(ActivityProps)
 

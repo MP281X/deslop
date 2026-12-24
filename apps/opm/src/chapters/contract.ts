@@ -27,11 +27,9 @@ export const ChapterNumber = pipe(
 	Schema.brand('ChapterNumber')
 )
 
-export type StoredNumber = typeof StoredNumber.Type
 // The same number as a row stores it. One that names no chapter is left out when the row is read, so storage admits what it always did.
 export const StoredNumber = pipe(Schema.Finite, Schema.brand('ChapterNumber'))
 
-export type ChapterNumberFromString = typeof ChapterNumberFromString.Type
 // A chapter number as a source writes it, digits with an optional decimal part, so "NaN", "Infinity" or "1e12" names no chapter.
 export const ChapterNumberFromString = pipe(
 	Schema.String.check(Schema.isPattern(CHAPTER_DIGITS)),

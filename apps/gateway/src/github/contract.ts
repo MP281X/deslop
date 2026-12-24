@@ -6,7 +6,6 @@ import {GitHubId} from '@deslop/runtime/shared/auth'
 
 export type GitHubOAuthState = typeof GitHubOAuthState.Type
 export const GitHubOAuthState = pipe(Schema.NonEmptyString, Schema.brand('OAuthState'))
-export type GitHubClientId = typeof GitHubClientId.Type
 export const GitHubClientId = pipe(Schema.String, Schema.brand('GitHubClientId'))
 
 export class AppSignIn extends Schema.Class<AppSignIn, {readonly brand: unique symbol}>('gateway/AppSignIn')({
@@ -36,7 +35,6 @@ export class PendingSignIn extends Schema.Class<PendingSignIn, {readonly brand: 
 	}
 }
 
-export type PendingSignInJson = typeof PendingSignInJson.Type
 export const PendingSignInJson = Schema.fromJsonString(PendingSignIn)
 
 export class CallbackParams extends Schema.Class<CallbackParams, {readonly brand: unique symbol}>(

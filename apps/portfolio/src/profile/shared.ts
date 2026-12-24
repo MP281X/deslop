@@ -144,12 +144,12 @@ export const SECTION_TITLES = {
 	skills: 'Skills'
 } as const satisfies Record<Exclude<SectionName, 'profile'>, string>
 
+type ReachMark = typeof ReachMark.Type
 // A contact's mark: a shared symbol, or GitHub's own mark where the web draws it.
-export type ReachMark = typeof ReachMark.Type
 export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
 
 // One way to reach the person: what it is called, where it goes and its mark.
-export type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
+type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
 
 export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(CV_PATH), Home: Route.make('/')})

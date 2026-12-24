@@ -4,7 +4,6 @@ import {Url} from 'effect/http'
 
 import {User} from '#shared/auth.ts'
 
-export type Origin = typeof Origin.Type
 export const Origin = Schema.String.check(
 	Schema.makeFilter(
 		(value: string) =>
@@ -28,7 +27,6 @@ export const Origin = Schema.String.check(
 	)
 )
 
-export type Port = typeof Port.Type
 export const Port = Schema.String.check(
 	Schema.isPattern(/^\d{1,5}$/u),
 	Schema.makeFilter(

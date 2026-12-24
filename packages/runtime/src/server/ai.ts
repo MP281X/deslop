@@ -20,7 +20,6 @@ export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {
 ) {}
 
 // A refused request's answer, Gateway's own unless it names a type, as every provider's does.
-export type Refusal = typeof Refusal.Type
 export const Refusal = Schema.fromJsonString(
 	Schema.Struct({error: Schema.Struct({message: Schema.String, type: Schema.OptionFromOptionalKey(Schema.String)})})
 )

@@ -164,7 +164,6 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 	}
 }
 
-export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
 // How far a reader has heard the list. It counts only while the server that gave it runs, since a restart may follow a restored backup whose versions name other changes.

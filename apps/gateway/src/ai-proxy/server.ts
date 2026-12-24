@@ -71,7 +71,7 @@ const REQUEST_HEADERS = HashSet.make('accept', 'content-type', 'idempotency-key'
 const RESPONSE_HEADERS = HashSet.make('content-type', 'request-id', 'retry-after', 'x-request-id')
 // A provider gets this long to start answering, and then this long between chunks.
 const ANSWER_DEADLINE = Duration.minutes(10)
-export type BodyOutcome = typeof BodyOutcome.Type
+type BodyOutcome = typeof BodyOutcome.Type
 export const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
 // Gateway's own refusal when the provider never answers: its span says why, as its 502 and 504 are not the provider's.

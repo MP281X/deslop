@@ -19,13 +19,11 @@ import {Socket} from 'effect/socket'
 
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 
-export type ClientProtocolErrorFrame = typeof ClientProtocolErrorFrame.Type
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
 export const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
 	error: Schema.instanceOf(RpcClientError.RpcClientError),
 	requestIds: Schema.Array(Schema.Union([Schema.String, Schema.Finite]))
 })
-export type InterruptFrame = typeof InterruptFrame.Type
 export const InterruptFrame = Schema.TaggedStruct('Interrupt', {
 	requestId: Schema.Union([Schema.String, Schema.Finite])
 })

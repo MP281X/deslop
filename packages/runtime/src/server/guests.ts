@@ -27,7 +27,6 @@ import {IDENTITY_RECHECK} from '#shared/auth.ts'
 import type {User} from '#shared/auth.ts'
 import {GUEST_PATH} from '#shared/schema.ts'
 
-export type GuestToken = typeof GuestToken.Type
 export const GuestToken = Schema.String.check(Schema.isUUID(4))
 
 export type GuestId = typeof GuestId.Type

@@ -6,7 +6,6 @@ function exactNumbers(_key: string, value: unknown, context: {readonly source?: 
 	return value
 }
 
-export type TailnetUserId = typeof TailnetUserId.Type
 export const TailnetUserId = Schema.String.check(Schema.isPattern(/^\d+$/u))
 
 export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('gateway/Profile')({
@@ -21,7 +20,6 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 	}
 }
 
-export type Tags = typeof Tags.Type
 export const Tags = Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))
 
 export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('gateway/Node')({
@@ -39,7 +37,6 @@ export class Whois extends Schema.Class<Whois, {readonly brand: unique symbol}>(
 	UserProfile: Profile
 }) {}
 
-export type WhoisJson = typeof WhoisJson.Type
 export const WhoisJson = Schema.fromJsonString(Whois, {reviver: exactNumbers})
 
 export class Status extends Schema.Class<Status, {readonly brand: unique symbol}>('gateway/Status')({
@@ -47,7 +44,6 @@ export class Status extends Schema.Class<Status, {readonly brand: unique symbol}
 	User: Schema.Record(TailnetUserId, Profile)
 }) {}
 
-export type StatusJson = typeof StatusJson.Type
 export const StatusJson = Schema.fromJsonString(Status, {reviver: exactNumbers})
 
 // A tag takes a device away from its account, so a tagged machine vouches for no one, itself included.

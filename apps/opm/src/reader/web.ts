@@ -34,7 +34,7 @@ import {imaged, readerSized, Message} from '#navigation/screen.ts'
 import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
 
-export type ImageEvent = typeof ImageEvent.Type
+type ImageEvent = typeof ImageEvent.Type
 export const ImageEvent = Schema.Literals(['load', 'error'])
 
 function mountedImage(node: unknown) {

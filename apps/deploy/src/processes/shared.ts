@@ -22,7 +22,7 @@ export const NAMES: Readonly<Record<string, string>> = {
 	tsserver: 'TypeScript Server'
 }
 
-export type ProcessIdentity = {readonly key: string; readonly name: string; readonly parentKey: Option.Option<string>}
+type ProcessIdentity = {readonly key: string; readonly name: string; readonly parentKey: Option.Option<string>}
 
 // The program's own name, such as `Claude Code` for `claude`.
 export function processName(program: string) {

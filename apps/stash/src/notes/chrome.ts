@@ -22,8 +22,8 @@ const MENU: readonly PageLine[] = ['label', 'nav', 'navHeading', 'skip']
 // Where a page's words begin: a heading of its own, a caption or a line of words.
 const WORDS: readonly PageLine[] = ['caption', 'content', 'heading']
 
+type PageLine = typeof PageLine.Type
 // How a line of a read page reads: its words, chrome a site draws around them, a picture, or nothing.
-export type PageLine = typeof PageLine.Type
 export const PageLine = Schema.Literals([
 	'blank',
 	'caption',

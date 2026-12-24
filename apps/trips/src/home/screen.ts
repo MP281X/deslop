@@ -23,7 +23,7 @@ export const TRIPS_WORDS = {
 export const TRIPS_SYMBOL = 'tram.fill'
 
 // A value that can move while it is watched: as it stands, the one it replaced, and the ink it takes.
-export type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
+type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
 
 function moving(leg: Leg, value: string, was: Option.Option<string>) {
 	return {
@@ -129,8 +129,6 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 		seat: leg.seat
 	}
 }
-
-export type LegCard = ReturnType<typeof legCard>
 
 // The leg the trip is at, as the whole app counts it: the first still to arrive, the last once all have.
 function legNow(day: TripDay, now: DateTime.Utc) {
@@ -243,7 +241,7 @@ function counted(span: string, words: string) {
 // What an open ride that runs leads with: the time left to leave, or to arrive once under way, over a quiet line of where it goes, when and from where; a departure further off, or one travelled, by its clock, where it goes and its day.
 function leading(
 	leg: Leg,
-	card: LegCard,
+	card: ReturnType<typeof legCard>,
 	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean; readonly today: boolean}
 ) {
 	const none = Option.none<string>()
@@ -289,7 +287,11 @@ function leading(
 }
 
 // What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it.
-function closed(leg: Leg, card: LegCard, options: {readonly change: Option.Option<Change>; readonly day: string}) {
+function closed(
+	leg: Leg,
+	card: ReturnType<typeof legCard>,
+	options: {readonly change: Option.Option<Change>; readonly day: string}
+) {
 	const place = {figure: options.day, words: leg.toCity}
 	const moved = Option.firstSomeOf([
 		card.departs.tone,
@@ -371,9 +373,7 @@ export function rideCards(board: Itinerary, now: DateTime.Utc) {
 export type RideCard = ReturnType<typeof rideCards>[number]
 
 // A word, or a tone, that the iPhone's Swift views may be sent without.
-export type Told = typeof Told.Type
 export const Told = Schema.OptionFromOptionalKey(Schema.String)
-export type Ink = typeof Ink.Type
 export const Ink = Schema.OptionFromOptionalKey(Tone)
 
 // How a ride is boarded: its codes, or what opens its ticket where none can be read off it.

@@ -26,7 +26,6 @@ import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
@@ -44,7 +43,6 @@ export const Model = Schema.Struct({
 	route: OpmRoute
 })
 
-export type Step = typeof Step.Type
 export const Step = Schema.Union([SectionId, Schema.Literal('back')])
 
 export type Message = typeof Message.Type

@@ -7,7 +7,7 @@ const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 const VARIANT_CONFIG = 'src/push/iphone-config.ts'
 const TEAM = '99K7MQUK7F'
-export type JsonValue = typeof JsonValue.Type
+type JsonValue = typeof JsonValue.Type
 export const JsonValue = Schema.fromJsonString(Schema.Unknown)
 
 function encode(value: JsonValue) {
@@ -15,7 +15,7 @@ function encode(value: JsonValue) {
 	return Schema.encodeSync(JsonValue)(value)
 }
 
-export type NativeManifest = typeof NativeManifest.Type
+type NativeManifest = typeof NativeManifest.Type
 export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({

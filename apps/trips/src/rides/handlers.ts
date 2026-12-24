@@ -30,7 +30,6 @@ function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	})
 }
 
-export type CaptionedImage = typeof CaptionedImage.Type
 export const CaptionedImage = Schema.fromJsonString(
 	Schema.Struct({
 		image: Schema.Uint8ArrayFromBase64.check(Schema.isMinLength(1), Schema.isMaxLength(IMAGE_BYTES)),

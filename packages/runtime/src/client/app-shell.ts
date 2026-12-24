@@ -33,7 +33,6 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 	})
 }
 
-export type ShellMessage = typeof ShellMessage.Type
 export const ShellMessage = UiSchema.TaggedEnum({
 	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},

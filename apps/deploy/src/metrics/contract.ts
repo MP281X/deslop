@@ -25,7 +25,6 @@ export class HistoryQuery extends Schema.Class<HistoryQuery, {readonly brand: un
 }) {}
 
 // How long a point's readings of one kind were measured, in milliseconds: one second per reading, so time between `since` and `time` that went unread doesn't weigh in its average.
-export type Coverage = typeof Coverage.Type
 export const Coverage = pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis))
 
 // One app's measurement; its first has no CPU to difference.
@@ -107,7 +106,6 @@ export type AppStarts = readonly {
 	readonly stops: readonly AppStop[]
 }[]
 
-export type CpuCounters = typeof CpuCounters.Type
 export const CpuCounters = Schema.TupleWithRest(
 	Schema.Tuple([
 		Schema.FiniteFromString,
@@ -119,13 +117,11 @@ export const CpuCounters = Schema.TupleWithRest(
 	[Schema.FiniteFromString]
 )
 
-export type LoadAverages = typeof LoadAverages.Type
 export const LoadAverages = Schema.Array(Schema.FiniteFromString)
 
 export type CgroupPath = typeof CgroupPath.Type
 export const CgroupPath = Schema.brand('DeployCgroupPath')(Schema.String)
 
-export type MetricSeries = typeof MetricSeries.Type
 export const MetricSeries = Schema.Array(Schema.OptionFromNullOr(Schema.Finite))
 
 export class AppUsage extends Schema.Class<AppUsage, {readonly brand: unique symbol}>('deploy/AppUsage')({

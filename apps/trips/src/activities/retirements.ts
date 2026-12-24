@@ -30,7 +30,7 @@ import {asPushError, asPushReadError, asPushSaveError} from '#push/server.ts'
 // A channel written down before its start is sent was never retired, so it carries the epoch where a retired one carries the time it was; that tells it from a started channel whose end Apple took, whose activity may be gone.
 export const UNSTARTED = DateTime.makeUnsafe(0)
 
-export type RetryKey = typeof RetryKey.Type
+type RetryKey = typeof RetryKey.Type
 export const RetryKey = Schema.Tuple([Schema.Literals(['refresh', 'retire']), ChannelId])
 
 // `signedIn` lets go of the phones that signed out, which leaves their channels nothing to say.

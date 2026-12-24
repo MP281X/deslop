@@ -10,7 +10,7 @@ import {build as pack} from 'vite-plus/pack'
 
 import {offlineWorker} from '@deslop/runtime/web/offline'
 
-export type AppConfig = typeof AppConfig.Type
+type AppConfig = typeof AppConfig.Type
 // What an app's manifest says of its server, and of its web page where the house's needs more than its title.
 export const AppConfig = Schema.fromJsonString(
 	Schema.Struct({

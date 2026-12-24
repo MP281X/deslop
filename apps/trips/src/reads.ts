@@ -15,7 +15,6 @@ import {SettledShares, ShareId} from '#rides/screen.ts'
 // What a write that never answered leaves to do.
 const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
 
-export type RidesReadFailure = typeof RidesReadFailure.Type
 export const RidesReadFailure = Schema.Union([
 	AuthError,
 	RidesError,
@@ -23,7 +22,6 @@ export const RidesReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
-export type WriteFailure = typeof WriteFailure.Type
 export const WriteFailure = Schema.Union([RidesReadFailure, ImportError, WriteError])
 
 export type WriteCause = typeof WriteCause.Type

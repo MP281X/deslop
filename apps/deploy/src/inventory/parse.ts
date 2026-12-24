@@ -268,7 +268,6 @@ export function restartTimes(entries: readonly AppLifecycleEvent[], span: HourSp
 	)
 }
 
-export type LifecycleUnit = typeof LifecycleUnit.Type
 // Which user unit a lifecycle entry is about, so one read of every app's entries splits into each app's.
 export const LifecycleUnit = Schema.fromJsonString(Schema.Struct({USER_UNIT: Schema.NonEmptyString}))
 

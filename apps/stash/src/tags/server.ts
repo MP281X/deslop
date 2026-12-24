@@ -47,17 +47,14 @@ export class Spent extends Schema.Class<Spent, {readonly brand: unique symbol}>(
 	}
 }
 
-export type Chosen = typeof Chosen.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
 
-export type Written = typeof Written.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Written = Schema.Struct({
 	rules: Schema.Array(Schema.Struct({...Rule.fields, notes: Schema.Array(Schema.String)}))
 })
 
-export type Split = typeof Split.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Split = Schema.Struct({
 	tags: Schema.Array(
@@ -65,11 +62,9 @@ export const Split = Schema.Struct({
 	)
 })
 
-export type Nearest = typeof Nearest.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Nearest = Schema.Struct({tag: Schema.String})
 
-export type Lessons = typeof Lessons.Type
 export const Lessons = Schema.fromJsonString(
 	Schema.Struct({
 		lessons: Schema.Array(

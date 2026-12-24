@@ -66,9 +66,7 @@ export const ARCHIVE_POSTS = Array.map(
 		})
 )
 
-export type JsonString = typeof JsonString.Type
 export const JsonString = Schema.fromJsonString(Schema.String)
-export type JsonPages = typeof JsonPages.Type
 export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // MutableHashMap preserves discovery order even for separate posts with equal chapter identities.

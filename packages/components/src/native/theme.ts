@@ -35,7 +35,6 @@ export class Theme extends Schema.Class<Theme, {readonly brand: unique symbol}>(
 	}
 }
 
-export type ThemeMessage = typeof ThemeMessage.Type
 export const ThemeMessage = UiSchema.TaggedEnum({
 	Changed: {scheme: Scheme},
 	Resized: {height: Schema.Finite, width: Schema.Finite}

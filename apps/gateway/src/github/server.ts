@@ -18,7 +18,6 @@ const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/g
 const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name})
 
 // How GITHUB_ADMINS names the one account let in: its number, which stays when its login changes hands.
-export type AllowedAccount = typeof AllowedAccount.Type
 export const AllowedAccount = Schema.String.check(
 	Schema.isPattern(/^[1-9]\d*$/u, {message: 'Set GITHUB_ADMINS to the one GitHub user id let in'})
 )

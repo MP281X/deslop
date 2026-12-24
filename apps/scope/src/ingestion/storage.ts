@@ -44,14 +44,12 @@ export const REMOVED_SPANS = 512
 
 // The requests one app sends another by itself: which release answers, and who a caller is.
 const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`]
-export type TraceChange = typeof TraceChange.Type
+type TraceChange = typeof TraceChange.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const TraceChange = Schema.Struct({trace: Schema.Int})
 
-export type IdList = typeof IdList.Type
 export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
 
-export type Judged = typeof Judged.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const Judged = Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit})
 

@@ -8,7 +8,6 @@ import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {Commit, CommitApp} from './contract.ts'
 
 // GitHub's answer for one path, cut to the date the page needs.
-export type History = typeof History.Type
 export const History = Schema.Array(
 	Schema.Struct({commit: Schema.Struct({committer: Schema.Struct({date: Schema.DateTimeUtcFromString})})})
 )

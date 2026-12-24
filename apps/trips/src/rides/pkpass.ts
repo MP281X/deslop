@@ -30,7 +30,6 @@ import {BookingSource} from './import.ts'
 
 const MAX_PASS_BYTES = 240_000
 
-export type Scalar = typeof Scalar.Type
 export const Scalar = Schema.Union([Schema.String, Schema.Finite])
 
 class PassField extends Schema.Class<PassField, {readonly brand: unique symbol}>('trips/PassField')({

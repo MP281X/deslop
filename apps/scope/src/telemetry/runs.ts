@@ -5,7 +5,6 @@ import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {CountedOperation, OperationKey} from './contract.ts'
 import {classifyOperationState} from './shared.ts'
 
-export type Column = typeof Column.Type
 export const Column = Schema.fromJsonString(Schema.Array(Schema.Finite))
 
 // One operation's runs in one slot as columns, the oldest first: a month holds millions, which a record each would not fit in memory.
@@ -25,7 +24,7 @@ export const RunColumns = Schema.Struct({
 // Which runs a read counts: those started since `cutoff` whose root has arrived, or whose export has had its minute to.
 export type Settled = {readonly cutoff: number; readonly settledBefore: number}
 
-export type Run = {readonly duration: number; readonly failed: boolean; readonly id: number; readonly start: number}
+type Run = {readonly duration: number; readonly failed: boolean; readonly id: number; readonly start: number}
 
 // Each settled run of an operation's slots, the oldest first.
 function eachRun(slots: readonly RunColumns[], settled: Settled, visit: (run: Run) => void) {

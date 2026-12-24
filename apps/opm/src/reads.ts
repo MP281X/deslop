@@ -37,18 +37,15 @@ import {unsentWrites} from '#progress/screen.ts'
 import {recorded, stillUnsent, turnedAt, withUnsent} from '#progress/shared.ts'
 import type {Unsent} from '#progress/shared.ts'
 
-export type ReadError = typeof ReadError.Type
 export const ReadError = Schema.Union([
 	AuthError,
 	ChaptersError,
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
-export type CatalogueRead = typeof CatalogueRead.Type
 export const CatalogueRead = AsyncResult.Schema({error: ReadError, success: Schema.Array(ChapterEntry)})
 export type ManifestRead = typeof ManifestRead.Type
 export const ManifestRead = AsyncResult.Schema({error: ReadError, success: Manifest})
-export type ProgressRead = typeof ProgressRead.Type
 export const ProgressRead = AsyncResult.Schema({error: ReadError, success: Places})
 
 const NO_CATALOGUE = Catalogue.make({entries: [], revision: ''})

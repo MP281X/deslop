@@ -5,15 +5,12 @@ import {DynamicColorIOS, type NativeColorValue, PlatformColor} from 'react-nativ
 import {iphonePalettes} from '#src/shared/tokens.ts'
 
 // A colour SwiftUI draws: a CSS-style string or a system colour from PlatformColor.
-export type Color = typeof Color.Type
 export const Color = Schema.Union([
 	Schema.String,
 	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
 ])
 
-export type Shape = typeof Shape.Type
 export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
-export type TextStyle = typeof TextStyle.Type
 export const TextStyle = Schema.Literals([
 	'body',
 	'callout',
@@ -27,7 +24,6 @@ export const TextStyle = Schema.Literals([
 	'title2',
 	'title3'
 ])
-export type FontWeight = typeof FontWeight.Type
 export const FontWeight = Schema.Literals([
 	'black',
 	'bold',

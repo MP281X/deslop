@@ -49,11 +49,10 @@ export const ReadNotes = AsyncResult.Schema({
 	success: Schema.Array(NoteTile)
 })
 
-export type Thumbnail = typeof Thumbnail.Type
 export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
 
+type Saved = typeof Saved.Type
 // What a tile stands for: a note, or a share the phone still holds.
-export type Saved = typeof Saved.Type
 export const Saved = Schema.Union([NoteTile, Refused])
 
 // A write on a save, and the save as it stood when asked: its tile waits, dimmed, until it changes or the write fails; one being deleted waits until it is gone.

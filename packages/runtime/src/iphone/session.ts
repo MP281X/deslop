@@ -24,7 +24,6 @@ import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
-export type Session = typeof Session.Type
 export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
 export type IPhoneSessionStore = {
