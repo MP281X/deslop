@@ -1,8 +1,12 @@
 import {
 	Number,
 	Array,
+	Cache,
+	Clock,
 	Context,
+	Duration,
 	Effect,
+	Exit,
 	FileSystem,
 	Function,
 	HashSet,
@@ -25,6 +29,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {pictureReader} from './pictures.ts'
 
+import {MediaError} from '#media/contract.ts'
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
@@ -50,6 +55,9 @@ type Step = <A, I>(
 	success: Schema.Codec<A, I>,
 	effect: Effect.Effect<NoInfer<A>, NotesError>
 ) => Effect.Effect<A, NotesError>
+
+// How a link's video is watched: the step its words are heard by, and where its stills come from.
+type Watching = {readonly step: Step; readonly stills: Media['Service']['frames']}
 
 class Heard extends Schema.Class<Heard, {readonly brand: unique symbol}>('stash/Heard')({
 	info: Schema.String,
@@ -107,7 +115,7 @@ function* makeReader() {
 	})
 
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
-	const watch = Effect.fnUntraced(function* (url: string, video: string, step: Step) {
+	const watch = Effect.fnUntraced(function* (url: string, video: string, watching: Watching) {
 		const [details, stills] = yield* Effect.all(
 			[
 				transcripts.read(url, Option.some(video)).pipe(
@@ -130,9 +138,9 @@ function* makeReader() {
 						onSuccess: found =>
 							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 					}),
-					effect => step('watch', [url, video], Heard, effect)
+					effect => watching.step('watch', [url, video], Heard, effect)
 				),
-				media.frames(video).pipe(
+				watching.stills(video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -146,13 +154,13 @@ function* makeReader() {
 	const readLink = Effect.fnUntraced(function* (
 		link: string,
 		captured: string,
-		options: {readonly watching: Option.Option<Step>}
+		options: {readonly watching: Option.Option<Watching>}
 	) {
 		const parsed = yield* webUrl(link)
 		const extraction = yield* Effect.result(sources.extract(link, captured))
 		const watched = yield* Option.match(options.watching, {
 			onNone: () => Effect.succeedNone,
-			onSome: step => {
+			onSome: watching => {
 				const url = Result.match(extraction, {onFailure: () => link, onSuccess: page => page.url})
 				return pipe(
 					extraction,
@@ -163,7 +171,7 @@ function* makeReader() {
 								Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 							)
 					}),
-					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, step))})
+					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, watching))})
 				)
 			}
 		})
@@ -264,7 +272,7 @@ function* makeReader() {
 		const main = yield* readLink(
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
-			{watching: Option.some(step)}
+			{watching: Option.some({step, stills: media.frames})}
 		)
 		const start = section(
 			// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
@@ -288,18 +296,44 @@ function* makeReader() {
 		return {author: main.extraction.author, draft: followed.draft, spent: followed.spent}
 	})
 
+	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
+	const readFor = Effect.fnUntraced(function* (link: URL, asked: number) {
+		const found = yield* readLink(link.href, link.href, {
+			watching: Option.some({
+				step: (_name, _asked, _success, effect) => effect,
+				stills: Effect.fnUntraced(function* (video) {
+					return yield* Effect.timeoutOrElse(media.frames(video), {
+						duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
+						orElse: () =>
+							Effect.fail(MediaError.make({message: 'The stills took too long for an answer.', reason: Option.none()}))
+					})
+				})
+			})
+		})
+		// Said first, so a long answer's first piece says it.
+		const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
+		return yield* fetchPictures(
+			section(
+				{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
+				found,
+				{top: true}
+			)
+		)
+	}, Semaphore.withPermit(linksInFlight))
+	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
+	const answers = yield* Cache.makeWith(
+		Effect.fnUntraced(function* (link: string) {
+			return yield* readFor(yield* webUrl(link), yield* Clock.currentTimeMillis)
+		}),
+		{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
+	)
+
 	return {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
 		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
-			const url = yield* webUrl(link)
-			return yield* fetchPictures(
-				section(
-					{markdown: '', sources: []},
-					yield* readLink(url.href, url.href, {watching: Option.some((_name, _asked, _success, effect) => effect)}),
-					{top: true}
-				)
-			)
-		}, Semaphore.withPermit(linksInFlight)),
+			yield* Effect.annotateCurrentSpan({kept: yield* Cache.has(answers, link)})
+			return yield* Cache.get(answers, link)
+		}),
 		// Reads a note whole and files it, unless it changed since that version; nothing of the note changes until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, version: number) {
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
