@@ -59,7 +59,7 @@ export const migrations = {
 		yield* sql`DROP INDEX flights_by_deletion`
 		yield* sql`ALTER TABLE flights DROP COLUMN deleteAt`
 	}),
-	// One person travels, so a service holds one reservation and no names; a train saved before coaches were kept, as "7 9A" in its seat, gets the two apart.
+	// One person travels, so a service holds one reservation and no names; a train saved before coaches were kept, as "7 9A" in its seat, gets the two apart at the last space.
 	'0019_one_reservation': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`
@@ -71,8 +71,11 @@ export const migrations = {
 		yield* sql`
 			UPDATE flights SET reservation = json_set(
 				reservation,
-				'$.coach', substr(reservation ->> '$.seat', 1, instr(reservation ->> '$.seat', ' ') - 1),
-				'$.seat', substr(reservation ->> '$.seat', instr(reservation ->> '$.seat', ' ') + 1)
+				'$.coach', trim(rtrim(reservation ->> '$.seat', replace(reservation ->> '$.seat', ' ', ''))),
+				'$.seat', substr(
+					reservation ->> '$.seat',
+					length(rtrim(reservation ->> '$.seat', replace(reservation ->> '$.seat', ' ', ''))) + 1
+				)
 			)
 			WHERE mode = 'train' AND reservation ->> '$.coach' IS NULL AND instr(reservation ->> '$.seat', ' ') > 0
 		`

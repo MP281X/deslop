@@ -229,6 +229,9 @@ it('cancels the reservation a cancellation names, and changes nothing for any ot
 	const number = {ticket: Option.some('1252345678901')}
 	const rebooked = ticket(booked('NEW', number))
 	assert.deepStrictEqual(upsert([rebooked], [cancellation('OLD', number)]), [rebooked])
+	// Nor for another e-ticket, when the cancellation prints no code.
+	const uncoded = {confirmation: NOWHERE, ticket: Option.some('1252222222222')}
+	assert.deepStrictEqual(upsert([rebooked], [cancellation('', uncoded)]), [rebooked])
 })
 
 it('moves a rebooking to the new service, a flight of its own that lends nothing of the old one but its codes', () => {
@@ -246,8 +249,9 @@ it('moves a rebooking to the new service, a flight of its own that lends nothing
 		[moved?.id, moved?.boardingAt, moved?.live, moved?.reservation],
 		[ticket(booked('TWO'), '543').id, Option.none(), Option.none(), booked('TWO', {ticket: number})]
 	)
-	// Another booking on the route moves nothing.
+	// Another booking on the route moves nothing, nor does another e-ticket of the same one.
 	assert.lengthOf(upsert([held], [ticket(booked('THREE'), '543')]), 2)
+	assert.lengthOf(upsert([held], [ticket(booked('TWO', {ticket: Option.some('1252222222222')}), '543')]), 2)
 })
 
 it('replaces no other leg of the booking on a pass for one leg', () => {
