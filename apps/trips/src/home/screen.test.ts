@@ -194,21 +194,16 @@ it('leads with a cancelled ride only until one that runs takes its place', () =>
 	assert.deepStrictEqual(leads([cancelled, replacement, LATER], at('23:10')), Option.some(replacement.id))
 })
 
-it('leads with a flight last heard of in the air long ago only when it is all there is', () => {
-	const lost = train('8', {
+it('opens a flight nobody saw land when it is all there is', () => {
+	const silent = train('8', {
 		arrives: at('09:00'),
 		departs: at('07:00'),
 		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('07:30')), state: 'airborne'}),
 		number: '1'
 	})
-	assert.deepStrictEqual(leads([lost, LATER], at('21:00')), Option.some(LATER.id))
-	assert.deepStrictEqual(leads([lost], at('21:00')), Option.some(lost.id))
-	assert.deepStrictEqual(itinerary([lost], at('21:00')).next, Option.none())
-	// It goes with the trips travelled once another one was travelled since.
-	assert.deepStrictEqual(leads([GONE, lost], at('21:00')), Option.some(lost.id))
-	const since = train('9', {arrives: at('13:00', 24), departs: at('11:00', 24), number: '2'})
-	assert.deepStrictEqual(leads([lost, since], at('21:00', 24)), Option.some(since.id))
-	assert.deepStrictEqual(itinerary([lost, since], at('21:00', 24)).ahead, [])
+	assert.deepStrictEqual(leads([silent], at('21:00')), Option.some(silent.id))
+	assert.deepStrictEqual(leads([GONE, silent], at('21:00')), Option.some(silent.id))
+	assert.deepStrictEqual(leads([silent, LATER], at('21:00')), Option.some(LATER.id))
 })
 
 function facts(code: string, reservation = seated()) {

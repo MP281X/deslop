@@ -9,7 +9,6 @@ import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoardable, sti
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride, RidePhase, Mode} from '#rides/contract.ts'
 import {
-	airborneReportExpired,
 	arrivalClockOf,
 	arrivalOf,
 	arrived,
@@ -157,10 +156,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		Option.map(last => ({at: last.checked, label: postOf(ride), value: last.value}))
 	)
 	const late = lateOf(step, now)
-	const overdue = Option.filter(
-		step.gate.checkedAt,
-		() => going && step.gate.stale && !airborneReportExpired(ride, now)
-	)
+	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
 
 	const departs = clockIn(departureOf(ride), ride.from.timeZone)
 	const lands = clockIn(arrivalOf(ride), ride.to.timeZone)

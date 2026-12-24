@@ -12,9 +12,9 @@ import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import {RidesError, Mode} from '#rides/contract.ts'
-import type {Ride, RideList} from '#rides/contract.ts'
+import type {RideList} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
-import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from '#rides/shared.ts'
+import {arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from '#rides/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
 const CHANGES = 8
@@ -64,24 +64,15 @@ const showItinerary = Tool.make('show_itinerary', {
 
 export const itineraryTools = viewed(showItinerary, {title: 'Itinerary'})
 
-// A leg that landed, or whose last report in the air ran out, is behind the traveller, as the view counts it.
-function behind(ride: Ride, now: DateTime.Utc) {
-	return arrived(ride, now) || airborneReportExpired(ride, now)
-}
-
 // Each coming leg with what moved from the plan as booked, in the words the phone uses.
 export function legsOf(rides: RideList, now: DateTime.Utc) {
 	// The board's own legs, so the model reads the platform and lateness in the words the screens show.
 	const shown = HashMap.fromIterable(
-		pipe(
-			itinerary(rides, now).days,
-			Array.filter(day => !day.lost),
-			Array.flatMap(day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
-		)
+		Array.flatMap(itinerary(rides, now).days, day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
 	)
 	return pipe(
 		comingOf(rides, now),
-		Array.filter(ride => HashMap.has(shown, ride.id) && !behind(ride, now)),
+		Array.filter(ride => !arrived(ride, now)),
 		Array.map(ride => {
 			const leg = HashMap.get(shown, ride.id)
 			const going = !arrived(ride, now)
