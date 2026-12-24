@@ -193,6 +193,8 @@ struct WallView: ExpoSwiftUI.View {
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
+    // What comes travels with its tile instead of waiting at its end.
+    .geometryGroup()
     .background(tile.health == .broken && !open ? tile.tone : Color(uiColor: .secondarySystemGroupedBackground))
     .clipShape(.rect(cornerRadius: open ? 32 : leads ? 26 : 20, style: .continuous))
   }
