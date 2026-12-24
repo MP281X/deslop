@@ -40,7 +40,7 @@ export function ReadingSections<M>(h: WebHost<M>) {
 				.class('portfolio-quick')
 				.attr('aria-label', 'Contact and CV')
 				.children(
-					Array.map([...ProfileScreen.reach, ProfileScreen.cv], action =>
+					Array.map(ProfileScreen.reach, action =>
 						h.a
 							.key(action.label)
 							.attrs({href: action.href, ...outward(action.href)})

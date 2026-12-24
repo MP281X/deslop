@@ -1,8 +1,8 @@
-import {Array, Predicate, Schema, pipe} from 'effect'
+import {Array, Predicate, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
-import {SymbolName} from '@deslop/components/model'
+import type {SymbolName} from '@deslop/components/model'
 
 const CV_PATH = '/cv'
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
@@ -17,10 +17,10 @@ const PROFILE = {
 }
 
 const CONTACTS = {
-	email: {href: 'mailto:matteo@mp281x.xyz', label: 'Email', value: 'matteo@mp281x.xyz'},
-	github: {href: 'https://github.com/MP281X', label: 'GitHub', value: 'github.com/MP281X'},
-	pec: {href: 'mailto:matteo.paludgnach@pec.it', label: 'PEC', value: 'matteo.paludgnach@pec.it'},
-	phone: {href: 'tel:+393518853376', label: 'Phone', value: '+39 351 885 3376'}
+	email: {href: 'mailto:matteo@mp281x.xyz', value: 'matteo@mp281x.xyz'},
+	github: {href: 'https://github.com/MP281X', value: 'github.com/MP281X'},
+	pec: {href: 'mailto:matteo.paludgnach@pec.it', value: 'matteo.paludgnach@pec.it'},
+	phone: {href: 'tel:+393518853376', value: '+39 351 885 3376'}
 }
 
 const SKILLS = [
@@ -140,21 +140,13 @@ export const SECTION_TITLES = {
 	skills: 'Skills'
 } as const
 
-type ReachMark = typeof ReachMark.Type
-// A contact's mark: a shared symbol, or GitHub's own mark where the web draws it.
-export const ReachMark = Schema.Union([SymbolName, Schema.Literal('github')])
-
-// One way to reach the person: what it is called, where it goes and its mark.
-type Reach = {readonly href: string; readonly label: string; readonly symbol: ReachMark; readonly value: string}
-
 export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(CV_PATH), Home: Route.make('/')})
 
 export const ProfileScreen = {
 	contacts: CONTACTS,
-	// The CV as the page's head offers it, after the ways to reach the person.
-	cv: {href: CV_PATH, label: 'CV', symbol: 'doc.text', value: `${PROFILE.portfolio}${CV_PATH}`} satisfies Reach,
 	cvPath: CV_PATH,
+	cvTitle: `${name} CV`,
 	documentTitle: `${PROFILE.firstName} ${PROFILE.lastName} – ${PROFILE.title}`,
 	education: EDUCATION,
 	experience: JOBS,
@@ -167,12 +159,13 @@ export const ProfileScreen = {
 	name,
 	profile: PROFILE,
 	projects: PROJECTS,
-	// The ways to reach the person in one tap, once each, under the name on every surface.
+	// The ways to reach the person in one tap, once each, and the CV, under the name.
 	reach: [
-		{...CONTACTS.email, symbol: 'envelope'},
+		{...CONTACTS.email, label: 'Email', symbol: 'envelope'},
 		{...CONTACTS.phone, label: 'Call', symbol: 'phone'},
-		{...CONTACTS.github, symbol: 'github'}
-	] satisfies readonly Reach[],
+		{...CONTACTS.github, label: 'GitHub', symbol: 'github'},
+		{href: CV_PATH, label: 'CV', symbol: 'doc.text'}
+	],
 	skills: SKILLS,
 	// A project's source, in the same words on every surface.
 	sourceLabel: 'Source on GitHub',

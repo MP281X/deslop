@@ -4,4 +4,4 @@ The CV is public, and printing either page prints it on one sheet. Review the pr
 
 The trails beside the profile show when Deploy, OPM, Scope, Stash and Trips last changed: the build reads each app's newest commit from Git and writes only its name and time into the page. A merge that changes one of them releases Portfolio too, and an open page shows it once loaded again.
 
-The public room shows GitHub handles verified by Gateway; other visitors get an anonymous alias kept across reloads and tabs by a host-only cookie (blocking cookies gives a new alias per connection, and the cookie grants no account access). Aliases reset when the server restarts.
+The public room never shows the owner, whom Gateway names as their page connects. Every other visitor gets an anonymous alias kept across reloads and tabs by a session cookie the page sets itself (blocking cookies gives a new alias per connection, and the cookie grants no account access). Aliases reset when the server restarts.

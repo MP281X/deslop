@@ -4,8 +4,17 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import type {Plugin} from 'vite-plus'
 
 import {Commit, CommitApp, Commits} from '#commits/shared.ts'
-import {CvScreen, escaped} from '#cv/screen.ts'
 import {ProfileScreen} from '#profile/shared.ts'
+
+function escaped(text: string) {
+	return pipe(
+		text,
+		String.replaceAll('&', '&amp;'),
+		String.replaceAll('<', '&lt;'),
+		String.replaceAll('>', '&gt;'),
+		String.replaceAll('"', '&quot;')
+	)
+}
 
 // What a page's head says of it, to a search engine and wherever its address is shared.
 function headOf(page: {
@@ -31,9 +40,9 @@ const PROFILE_HEAD = headOf({
 })
 const CV_HEAD = headOf({
 	path: ProfileScreen.cvPath,
-	shared: CvScreen.title,
-	summary: `${CvScreen.title}: ${CvScreen.profile.title}. ${CvScreen.summary}`,
-	title: CvScreen.title
+	shared: ProfileScreen.cvTitle,
+	summary: `${ProfileScreen.cvTitle}: ${ProfileScreen.profile.title}. ${ProfileScreen.summary}`,
+	title: ProfileScreen.cvTitle
 })
 
 const plugins = [

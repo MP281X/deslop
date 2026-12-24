@@ -1,13 +1,12 @@
 import {ByteSize, Effect, Layer} from 'effect'
 
 import {runApp} from '@deslop/runtime/server/cli'
-import {GuestSessions} from '@deslop/runtime/server/guests'
 import {layerRpc} from '@deslop/runtime/server/http'
 
 import icon from './icon.svg'
 
 import {PresenceRpcs} from '#presence/contract.ts'
-import {Presence} from '#presence/server.ts'
+import {Guests, Presence} from '#presence/server.ts'
 import {pages} from '#profile/handlers.ts'
 
 runApp({
@@ -20,15 +19,14 @@ runApp({
 		handlers: PresenceRpcs.toLayer(
 			Effect.gen(function* () {
 				const presence = yield* Presence
-				const guests = yield* GuestSessions
+				const guests = yield* Guests
 				return PresenceRpcs.of({
-					'presence.join': (payload, options) =>
-						presence.join(payload, options.client.id, guests.watch(options.headers)),
+					'presence.join': (payload, options) => presence.join(payload, options.client.id, guests.who(options.headers)),
 					'presence.move': (payload, options) => presence.move(payload, options.client.id)
 				})
 			})
 		)
-	}).pipe(Layer.provide(GuestSessions.layer), Layer.provide(Presence.layer), Layer.merge(pages)),
+	}).pipe(Layer.provide(Guests.layer), Layer.provide(Presence.layer), Layer.merge(pages)),
 	store: false,
 	strangers: true
 })
