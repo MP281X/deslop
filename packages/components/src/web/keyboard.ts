@@ -367,10 +367,6 @@ function isSafe(entry: Omit<Entry, 'run'>) {
 	return entry.kind !== 'Action' || Option.isNone(entry.control)
 }
 
-function isRow(entry: Omit<Entry, 'run'>) {
-	return entry.group === 'Matches'
-}
-
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
 	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
@@ -563,22 +559,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
-		// The chosen entry stays chosen while the list under it changes, but the one the bar chose itself while no row was drawn, as a list starts anew, gives way to the rows.
+		// An entry chosen by hand stays chosen while the list under it changes. The bar's own choice is the first, whichever comes first by then, as an app's search answers a moment after the query.
 		const last = MutableRef.get(shown)
-		const before = pipe(
-			last,
-			Array.get(MutableRef.get(active)),
-			Option.filter(
-				entry =>
-					Array.some(last, isRow) ||
-					!Array.some(matches, isRow) ||
-					pipe(
-						last,
-						Array.takeWhile(other => other !== entry),
-						Array.some(isSafe)
-					)
-			)
-		)
+		const before = pipe(last, Array.findFirstIndex(isSafe), Option.contains(MutableRef.get(active)))
+			? Option.none()
+			: Array.get(last, MutableRef.get(active))
 		MutableRef.set(shown, matches)
 		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
