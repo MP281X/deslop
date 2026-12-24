@@ -19,8 +19,7 @@ import type {AccountOptions} from './shell.ts'
 import {Avatar, Mark, quantity} from './status.ts'
 import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
 import {Tiles} from './tiles.ts'
-import {CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
-import type {RideOptions} from './trip.ts'
+import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from './trip.ts'
 import {WallView} from './wall.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
@@ -59,23 +58,6 @@ const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, t
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
-
-const RIDE: RideOptions = {
-	cells: [
-		{label: 'Platform', value: '9'},
-		{label: 'Coach', value: '4'},
-		{label: 'Seat', value: '61'}
-	],
-	coach: Option.some('4'),
-	departs: {tone: Option.some('warning'), value: '07:14'},
-	duration: '26 min',
-	facts: '',
-	failed: Option.none(),
-	number: 'IC 712',
-	post: Option.some({label: 'Platform', seenAt: Option.none(), tone: Option.some('warning'), value: '9'}),
-	seat: Option.some('61'),
-	symbol: 'tram.fill'
-}
 
 const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 	openai: TileMark.cases.Brand.make({brand: 'openai'}),
@@ -313,45 +295,41 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		part(
 			h,
 			'Trip',
-			Line(h, {
-				tickets: [Ticket(h, {code: CodeTile(h, {label: 'Code', src: Option.none()}), ride: RIDE})],
-				trips: [
-					LineTrip(h, {key: 'next', leads: true, past: false, shown: true, today: true}).children(
-						LineLead(h, {href: Option.none(), label: 'Leaves in', tone: Option.none(), value: '24 min'}),
-						LineStop(h, {
-							name: 'Zürich HB',
-							past: false,
-							post: RIDE.post,
-							rail: 'now',
-							starts: true,
-							time: RIDE.departs
-						}),
-						LineRide(h, {past: false, rail: 'now', ride: RIDE}),
-						LineStop(h, {
-							name: 'Olten',
-							past: false,
-							post: Option.none(),
-							rail: 'now',
-							starts: false,
-							time: {tone: Option.none(), value: '07:40'}
-						}),
-						LineChange(h, {text: '4 min to change', tone: Option.some('warning')})
-					),
-					LineTrip(h, {key: 'later', leads: false, past: false, shown: false, today: false}).children(
-						LineRow(h, {
-							alert: Option.none(),
-							date: '24 Dec',
-							href: '#later',
-							label: '24 Dec, Bern to Olten, 09:04',
-							open: false,
-							shown: false,
-							symbol: 'tram.fill',
-							time: '09:04',
-							title: 'Bern – Olten'
-						})
-					)
-				]
-			})
+			Rides(h).children(
+				OpenRide(h, {
+					coach: Option.some('Coach 6'),
+					codes: RideCodes(h, {count: 1}).children(CodeTile(h, {label: 'Code', src: Option.none()})),
+					figure: '24',
+					id: 'next',
+					label: 'IC 1021, Olten',
+					menu: undefined,
+					past: false,
+					post: Option.some({label: 'platform', seen: false, tone: Option.some('warning'), value: '9'}),
+					seat: Option.some('42A'),
+					tone: Option.none(),
+					words: 'min to leave'
+				}),
+				RideTile(h, {
+					figure: '4',
+					href: '#change',
+					id: 'change',
+					label: 'Olten to Bern, 4 min to change',
+					past: false,
+					symbol: 'tram.fill',
+					tone: Option.some('warning'),
+					words: 'min to change'
+				}),
+				RideTile(h, {
+					figure: '30',
+					href: '#later',
+					id: 'later',
+					label: '30 December, Lugano',
+					past: false,
+					symbol: 'airplane',
+					tone: Option.none(),
+					words: 'Lugano'
+				})
+			)
 		)
 	]
 	const feedback = part(

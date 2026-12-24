@@ -6,13 +6,14 @@ import {accountNotice, failureToast, webComponents} from '@deslop/components/web
 import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
+import {RidesBones} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app'
 
-import {linePage} from '#home/web.ts'
+import {ridesPage} from '#home/web.ts'
 import {openedTicket} from '#tickets/web.ts'
 
-// Trips' one screen: every trip on one line, and beside it the tickets of the one on show. Bookings arrive by sharing them, so there is no Add.
+// Trips' one screen: the next ride large, and every other as a tile. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () => {
@@ -26,7 +27,12 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'trips',
 				back: Option.none(),
-				list: {bones: {}, content: () => linePage(h, screen), read: screen.listRead, title: 'Trips'},
+				list: {
+					content: () => ridesPage(h, screen),
+					read: screen.listRead,
+					title: 'Trips',
+					waiting: () => RidesBones(h)
+				},
 				name: 'Trips',
 				notice: Option.getOrUndefined(
 					Option.orElse(screen.notice, () => Option.liftPredicate(screen.headLine, String.isNonEmpty))

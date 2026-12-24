@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option, Schema} from 'effect'
 
-import {boardingCode} from './shared.ts'
+import {boardingCodes} from './shared.ts'
 
 import {Flight, FlightId, Place, Reservation} from '#flights/contract.ts'
 import type {ReservationStatus} from '#flights/contract.ts'
@@ -34,27 +34,25 @@ function code(src: string, text = '') {
 	return {src, text}
 }
 
-it('splits one ticket for two trains by the number each page prints, and shows its one code on both without', () => {
+it('splits one ticket for two trains by the number each page prints, and shows its codes on both without', () => {
 	const pages = [{codes: [code('a', 'FR 9737'), code('b', 'RV 3522')], served: [FIRST, SECOND]}]
-	assert.deepStrictEqual(
-		[boardingCode(pages, FIRST), boardingCode(pages, SECOND)],
-		[Option.some('a'), Option.some('b')]
-	)
+	assert.deepStrictEqual([boardingCodes(pages, FIRST), boardingCodes(pages, SECOND)], [['a'], ['b']])
 	const through = [{codes: [code('a', 'Milano – Udine')], served: [FIRST, SECOND]}]
-	assert.deepStrictEqual(boardingCode(through, SECOND), Option.some('a'))
+	assert.deepStrictEqual(boardingCodes(through, SECOND), ['a'])
 	// A number inside a longer one names no train, and a page that prints both belongs to neither alone.
 	const other = [{codes: [code('a', 'FR 19737'), code('b', 'FR 9737 RV 3522')], served: [FIRST, SECOND]}]
-	assert.deepStrictEqual(boardingCode(other, FIRST), Option.none())
+	assert.deepStrictEqual(boardingCodes(other, FIRST), ['a', 'b'])
+	const mixed = [{codes: [...(pages[0]?.codes ?? []), code('c', 'FR 9737 RV 3522')], served: [FIRST, SECOND]}]
+	assert.deepStrictEqual(boardingCodes(mixed, FIRST), ['a'])
 })
 
-it('never guesses between several codes, and takes the first ticket that holds one', () => {
+it('shows every code of the first ticket that holds any', () => {
 	const several = {codes: [code('a'), code('b')], served: [FIRST]}
-	assert.deepStrictEqual(boardingCode([several], FIRST), Option.none())
 	const single = {codes: [code('c')], served: [FIRST]}
-	assert.deepStrictEqual(boardingCode([several, single, {...single, codes: [code('d')]}], FIRST), Option.some('c'))
+	assert.deepStrictEqual(boardingCodes([{...single, codes: []}, several, single], FIRST), ['a', 'b'])
 })
 
 it('shows no code once the reservation is cancelled', () => {
 	const cancelled = train('1', '9737', 'cancelled')
-	assert.deepStrictEqual(boardingCode([{codes: [code('a')], served: [cancelled]}], cancelled), Option.none())
+	assert.deepStrictEqual(boardingCodes([{codes: [code('a')], served: [cancelled]}], cancelled), [])
 })

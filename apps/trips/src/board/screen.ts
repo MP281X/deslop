@@ -71,6 +71,8 @@ export class Handset extends Context.Service<
 			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
 			retained: readonly DocumentId[]
 		) => Effect.Effect<void>
+		// Each time the person leaves the app or its tab.
+		readonly leaving: Stream.Stream<void>
 		// Wallet opens in the system presenter.
 		readonly openDocument: <E>(
 			id: DocumentId,
@@ -386,3 +388,5 @@ export function keepBoard(options: {ready: boolean}) {
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 
 export const activated = Stream.unwrap(Effect.map(Handset, Struct.get('activation')))
+
+export const left = Stream.unwrap(Effect.map(Handset, Struct.get('leaving')))

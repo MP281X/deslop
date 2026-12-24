@@ -40,13 +40,9 @@ export function ticketLinkOf(route: TripsRoute) {
 		: Option.none<FlightId>()
 }
 
-export function isOpen(route: TripsRoute) {
-	return Option.isSome(targetOf(route))
-}
-
 // A day opens as a new page from the list, and in place of the day it replaces.
 export function navigateTo(from: TripsRoute, to: TripsRoute) {
-	if (!isOpen(from)) return Command.asNoop(Router.push(TripsRoute, to))
+	if (Option.isNone(targetOf(from))) return Command.asNoop(Router.push(TripsRoute, to))
 	return Command.asNoop(Router.replace(TripsRoute, to))
 }
 
