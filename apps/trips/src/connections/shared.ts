@@ -1,8 +1,8 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Result, String, pipe} from 'effect'
 
 import type {Journey} from '#journey/shared.ts'
-import type {Ride, RideId, RideList} from '#rides/contract.ts'
-import {afterArrival, arrivalOf, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#rides/shared.ts'
+import type {Ride, RideList} from '#rides/contract.ts'
+import {byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#rides/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
 
@@ -63,27 +63,11 @@ export const journeysOf = Function.memoize((rides: RideList) => {
 	)
 })
 
-export function journeyOf(rides: RideList, id: RideId) {
-	return Array.findFirst(journeysOf(rides), day => Array.some(day, leg => leg.id === id))
-}
-
 // The ride before this one on its day.
 export function feederOf(ride: Ride, rides: RideList) {
-	return Option.flatMap(journeyOf(rides, ride.id), day => Array.findLast(day, leg => BY_BOOKED(leg, ride) < 0))
-}
-
-// The days travelled whole, for thirty days after a landing.
-export function pastOf(rides: RideList, now: DateTime.Utc) {
-	const since = DateTime.subtractDuration(now, Duration.days(30))
-	return Array.filter(
+	return pipe(
 		journeysOf(rides),
-		day =>
-			Array.every(day, leg => afterArrival(leg, now)) &&
-			Array.some(day, leg => DateTime.isGreaterThan(arrivalOf(leg), since))
+		Array.findFirst(day => Array.some(day, leg => leg.id === ride.id)),
+		Option.flatMap(day => Array.findLast(day, leg => BY_BOOKED(leg, ride) < 0))
 	)
-}
-
-// The coming rides, soonest first; one that landed an hour ago leaves the list and the rides after it stay.
-export function comingOf(rides: RideList, now: DateTime.Utc) {
-	return Array.filter(Array.flatten(journeysOf(rides)), ride => !afterArrival(ride, now))
 }

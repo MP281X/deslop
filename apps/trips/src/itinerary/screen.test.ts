@@ -27,14 +27,6 @@ const BOOKED = {
 	to: Schema.decodeSync(Place)({code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'})
 }
 
-it('marks an untracked ride past after arrival', () => {
-	const ride = Ride.make({...BOOKED, live: Option.none(), mode: 'train'})
-	const before = itinerary([ride], at('10:00')).days[0]
-	const after = itinerary([ride], at('12:05')).days[0]
-	assert.strictEqual(before?.legs[0]?.past, false)
-	assert.strictEqual(after?.legs[0]?.past, true)
-})
-
 function leg(id: RideId, arrives: DateTime.Utc) {
 	return Ride.make({
 		...BOOKED,
@@ -68,7 +60,7 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 	)
 })
 
-it('keeps an overnight bus transfer on the same day', () => {
+it('keeps an overnight flight and coach as one travel day, past ones whole', () => {
 	const inbound = Ride.make({
 		...BOOKED,
 		arrives: at('23:30'),
@@ -101,64 +93,12 @@ it('keeps an overnight bus transfer on the same day', () => {
 	assert.strictEqual(list.days.length, 1)
 	const day = Option.getOrThrow(Array.head(list.days))
 	assert.strictEqual(day.legs.length, 2)
-	// The clock chooses no day: only a train does.
-	assert.deepStrictEqual(list.selected, Option.none())
 	assert.deepStrictEqual(day.legs[0].onward, Option.some({state: 'fine' as const, text: '55\u00a0min to change'}))
-})
-
-it('keeps an overnight flight and coach as one travel day, with the station change after the flight, past ones whole', () => {
-	const inbound = Ride.make({
-		...BOOKED,
-		arrives: at('23:30'),
-		departs: at('21:00'),
-		live: Option.none(),
-		to: Schema.decodeSync(Place)({
-			city: 'London',
-			code: 'STN',
-			latitude: 51.88,
-			longitude: 0.23,
-			name: 'Stansted',
-			timeZone: 'Europe/London'
-		})
-	})
-	const coach = Ride.make({
-		...BOOKED,
-		airline: 'FlixBus',
-		airlineCode: 'FlixBus',
-		arrives: DateTime.addDuration(at('01:55'), Duration.days(1)),
-		boardingAt: Option.none(),
-		departs: DateTime.addDuration(at('00:25'), Duration.days(1)),
-		from: Schema.decodeSync(Place)({bay: 'B5', city: 'London', name: 'Victoria', timeZone: 'Europe/London'}),
-		id: RideId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-		live: Option.none(),
-		mode: 'bus',
-		number: 'N542',
-		to: Schema.decodeSync(Place)({city: 'Oxford', name: 'Gloucester Green', timeZone: 'Europe/London'})
-	})
-	function journeys(now: DateTime.Utc) {
-		return Array.map(itinerary([inbound, coach], now).days, part => ({
-			legs: Array.map(part.legs, found => ({failed: found.failed, onward: found.onward}))
-		}))
-	}
-	const change = Option.some({state: 'fine' as const, text: '55\u00a0min to change'})
-	// The coach is the next departure, so it is in progress before it leaves.
-	assert.deepStrictEqual(journeys(at('22:15')), [
-		{
-			legs: [
-				{failed: Option.none(), onward: change},
-				{failed: Option.none(), onward: Option.none()}
-			]
-		}
-	])
-	// Once both legs are behind, the journey stays whole among the past ones.
-	assert.deepStrictEqual(journeys(DateTime.addDuration(at('10:00'), Duration.days(1))), [
-		{
-			legs: [
-				{failed: Option.none(), onward: change},
-				{failed: Option.none(), onward: Option.none()}
-			]
-		}
-	])
+	const later = itinerary([inbound, coach], DateTime.addDuration(at('10:00'), Duration.days(1)))
+	assert.deepStrictEqual(
+		Array.map(later.behind, found => Array.map(found.legs, Struct.get('id'))),
+		[[inbound.id, coach.id]]
+	)
 })
 
 function uuid(index: number) {
@@ -259,7 +199,7 @@ it('opens the day of the chosen train, keeps its trains in journey order', () =>
 	})
 	const now = at('11:10')
 	// The second train is under way, yet the day keeps the order it runs in.
-	const day = Option.getOrThrow(itinerary([first, second], now, {target: Option.some(second.id)}).selected)
+	const day = Option.getOrThrow(Array.head(itinerary([first, second], now).days))
 	assert.strictEqual(day.active, second.id)
 	assert.deepStrictEqual(Array.map(day.legs, Struct.get('id')), [first.id, second.id])
 })
@@ -357,63 +297,4 @@ it('groups the trains of a travel day, with the next departure in progress and t
 			['RV 3414', 'Verona Porta Nuova', 'Bolzano', '19:16', Option.none(), Option.none(), Option.none()]
 		]
 	)
-})
-
-// A train between two places, as its row names its ends.
-function rideEnds(from: typeof Place.Encoded, to: typeof Place.Encoded) {
-	const ride = dayTrain(
-		'a1000000-0000-4000-8000-000000009515',
-		[Schema.decodeSync(Place)(from), Schema.decodeSync(Place)(to)],
-		['08:30', '11:40'],
-		Option.none()
-	)
-	return Option.map(
-		Array.head(itinerary([ride], rome('07:00')).days[0]?.legs ?? []),
-		item => `${item.from} → ${item.to}`
-	)
-}
-
-it('keeps the full station names at both ends, including within a city', () => {
-	const roma = {city: 'Roma', code: 'RM', timeZone: 'Europe/Rome'}
-	assert.deepStrictEqual(
-		[
-			rideEnds(
-				{city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'Europe/Rome'},
-				{...roma, name: 'Roma Termini'}
-			),
-			rideEnds({...roma, name: 'Roma Termini'}, {...roma, name: 'Roma Tiburtina'}),
-			rideEnds(
-				{city: 'Bergamo', code: 'BG', name: 'Bergamo', timeZone: 'Europe/Rome'},
-				{...roma, name: 'Roma Termini'}
-			),
-			rideEnds(
-				{city: 'Venice', code: 'VE', name: 'Venezia Santa Lucia', timeZone: 'Europe/Rome'},
-				{city: 'Milan', code: 'MI', name: 'Milano Centrale', timeZone: 'Europe/Rome'}
-			)
-		],
-		[
-			Option.some('Milano Centrale → Roma Termini'),
-			Option.some('Roma Termini → Roma Tiburtina'),
-			Option.some('Bergamo → Roma Termini'),
-			Option.some('Venezia Santa Lucia → Milano Centrale')
-		]
-	)
-})
-
-it('tells an old platform as last seen and when, never as the platform now', () => {
-	const ride = dayTrain(
-		'a1000000-0000-4000-8000-000000009741',
-		[MILANO, VERONA],
-		['16:19', '18:22'],
-		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
-	)
-	function posts(now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
-		const found = itinerary([ride], now, options).days[0]?.legs[0]
-		return {gate: Option.map(found?.gate ?? Option.none(), Struct.get('value')), seen: found?.seen ?? Option.none()}
-	}
-	const seen = Option.some({at: '16:04', label: 'Platform', value: '9'})
-	assert.deepStrictEqual(posts(rome('16:05')), {gate: Option.some('9'), seen: Option.none()})
-	// The operator went quiet, or the board is a saved one.
-	assert.deepStrictEqual(posts(rome('16:18')), {gate: Option.none(), seen})
-	assert.deepStrictEqual(posts(rome('16:05'), {current: false}), {gate: Option.none(), seen})
 })

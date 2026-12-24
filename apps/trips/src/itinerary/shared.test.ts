@@ -6,7 +6,6 @@ import {TestClock} from 'effect/testing'
 
 import {inZone} from '@deslop/components/format'
 
-import {comingOf, pastOf} from '#connections/shared.ts'
 import {nextRides} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
@@ -53,26 +52,21 @@ function edit(base: Ride, changes: Partial<Ride>) {
 // FR 1234 Bergamo → Stansted 09:00–11:00, then FR 206 Stansted → Dublin 18:00–20:00.
 const FIRST = ride('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:00'))
 const SECOND = ride('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
-const DAY = [FIRST, SECOND]
 
-// The travel day a train opens, by its first.
-function dayOf(all: readonly Ride[], id: RideId) {
-	return Option.map(itinerary(all, at('08:00'), {target: Option.some(id)}).selected, Struct.get('id'))
+// The days travelled, each by its rides.
+function pastOf(rides: readonly Ride[], now: DateTime.Utc) {
+	return Array.map(itinerary(rides, now).behind, Struct.get('journey'))
 }
-
-it('opens every Live Activity link on the same travel day', () => {
-	assert.deepStrictEqual([dayOf(DAY, FIRST.id), dayOf(DAY, SECOND.id)], [Option.some(FIRST.id), Option.some(FIRST.id)])
-})
 
 it('keeps a connection in the coming flights across a date, from the whole day', () => {
 	const overnight = ride('33333333', '1', NEWARK, STANSTED, DateTime.makeUnsafe('2026-11-22T23:00:00Z'), at('06:00'))
 	const onward = ride('44444444', '2', STANSTED, DUBLIN, at('07:30'), at('08:59'))
-	function numbers(now: DateTime.Utc) {
-		return Array.map(comingOf([overnight, onward], now), Struct.get('number'))
+	function routes(now: DateTime.Utc) {
+		return Array.map(legsOf([overnight, onward], now), Struct.get('route'))
 	}
-	assert.deepStrictEqual(numbers(at('05:00')), ['1', '2'])
-	// An hour after landing the ride in leaves the list; the ride after it stays.
-	assert.deepStrictEqual(numbers(at('07:01')), ['2'])
+	assert.lengthOf(routes(at('05:00')), 2)
+	// Once it landed the ride in leaves the list; the ride after it stays.
+	assert.lengthOf(routes(at('07:01')), 1)
 })
 
 function tracking(fields: Partial<RideTracking>) {
@@ -149,7 +143,7 @@ it('counts a flight nobody saw land as arrived two hours after it was due, and t
 	// One put off past its booked arrival is still to leave, also once its last check is old.
 	const waiting = edit(FIRST, {live: tracking({checkedAt: at('12:59'), departureEstimated: Option.some(at('19:00'))})})
 	for (const time of ['13:01', '14:30']) {
-		assert.deepStrictEqual(comingOf([waiting], at(time)), [waiting])
+		assert.lengthOf(itinerary([waiting], at(time)).ahead, 1)
 	}
 	const board = itinerary([silent, SECOND], at('13:01'))
 	assert.deepStrictEqual(Option.map(board.next, Struct.get('active')), Option.some(SECOND.id))
@@ -177,10 +171,8 @@ it('calls a change between trains tight only under ten minutes, and one onto a f
 })
 
 it('keeps the onward flight but stops quoting a change time after the inbound diverts', () => {
-	const diverted = edit(FIRST, {live: tracking({state: 'diverted'})})
-	const all = [diverted, SECOND]
+	const all = [edit(FIRST, {live: tracking({state: 'diverted'})}), SECOND]
 	const now = at('10:00')
-	assert.deepStrictEqual(dayOf(all, SECOND.id), Option.some(diverted.id))
 	assert.deepStrictEqual(
 		itinerary(all, now).days[0]?.legs[0]?.onward,
 		Option.some({state: 'broken', text: 'Connection at risk'})

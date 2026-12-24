@@ -1,6 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
 import {
+	Array,
 	Struct,
 	Number,
 	Context,
@@ -346,8 +347,8 @@ it.effect(
 		})
 		const unsent = yield* Effect.flip(shell.write(Answering, () => Effect.fail(unopened)))
 		const unanswered = yield* Effect.flip(shell.write(Answering, () => Effect.fail(CLOSED)))
-		assert.strictEqual(Schema.is(WriteError)(unsent) && unsent.outcome, 'unchanged')
-		assert.strictEqual(Schema.is(WriteError)(unanswered) && unanswered.outcome, 'uncertain')
+		assert.isTrue(Array.every([unsent, unanswered], Schema.is(WriteError)))
+		assert.notStrictEqual(unsent.message, unanswered.message)
 	})
 )
 

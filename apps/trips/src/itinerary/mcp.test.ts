@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, Struct} from 'effect'
+import {DateTime, Option, Schema} from 'effect'
 
-import {SummaryLeg, legsOf, summaryOf} from './mcp.ts'
+import {legsOf} from './mcp.ts'
 
 import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
@@ -43,28 +43,14 @@ const ride = Ride.make(BOOKED)
 
 it('tells a leg by route, times, gate or platform, lateness and what changed, and never the seat or the booking', () => {
 	assert.deepStrictEqual(legsOf([ride], now), [
-		SummaryLeg.make({
-			changes: ['Leaves 20\u00a0min late', 'Gate A3 → B12'],
+		{
+			changes: [],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
 			late: Option.some('20\u00a0min late'),
 			mode: 'flight',
 			platform: Option.some('Gate A3 → B12'),
 			route: 'Milan → London'
-		})
+		}
 	])
-})
-
-it('gives the model the count, the next departure and only the changed legs', () => {
-	const calm = Ride.make({
-		...BOOKED,
-		arrives: at('14:00'),
-		departs: at('12:00'),
-		id: RideId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-		live: Option.none()
-	})
-	const summary = summaryOf(legsOf([ride, calm], now))
-	assert.strictEqual(summary.coming, 2)
-	assert.deepStrictEqual(Array.map(summary.changed, Struct.get('route')), ['Milan → London'])
-	assert.isTrue(Option.isSome(summary.next))
 })

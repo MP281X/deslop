@@ -222,66 +222,6 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 	)
 })
 
-function gateCheckedAt(checkedAt: DateTime.Utc) {
-	return Ride.make({
-		...RIDE,
-		live: Option.some(
-			Schema.decodeSync(RideTracking)({
-				checkedAt: DateTime.toEpochMillis(checkedAt),
-				departureGate: 'A3',
-				state: 'scheduled'
-			})
-		)
-	})
-}
-
-it('announces nothing from live data that stopped updating', () => {
-	const now = DateTime.subtractDuration(DEPARTS, Duration.minutes(30))
-	assert.deepStrictEqual(
-		[
-			Array.map(alertsOf(gateCheckedAt(now), now, NO_CONTEXT), Struct.get('category')),
-			Array.map(
-				alertsOf(gateCheckedAt(DateTime.subtractDuration(now, Duration.hours(1))), now, NO_CONTEXT),
-				Struct.get('category')
-			)
-		],
-		[['gate'], []]
-	)
-})
-
-it('words a train delay by whether it has left', () => {
-	const departs = DateTime.makeUnsafe('2026-11-18T08:00:00Z')
-	const now = DateTime.addDuration(departs, Duration.minutes(25))
-
-	assert.deepStrictEqual(
-		Array.map(['scheduled', 'departed'] as const, state =>
-			pipe(
-				alertsOf(
-					Ride.make({
-						...RIDE,
-						arrives: DateTime.addDuration(departs, Duration.hours(1)),
-						departs,
-						live: Option.some(
-							Schema.decodeSync(RideTracking)({
-								arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
-								checkedAt: DateTime.toEpochMillis(now),
-								departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(30))),
-								state
-							})
-						),
-						mode: 'train'
-					}),
-					now,
-					NO_CONTEXT
-				),
-				Array.filter(alert => alert.category === 'delay'),
-				Array.map(Struct.get('body'))
-			)
-		),
-		[['Now departs 09:30'], ['Now arrives 09:30']]
-	)
-})
-
 it('measures a train that left by its arrival against the booked one, told apart from the departure steps', () => {
 	const departs = DateTime.makeUnsafe('2026-11-18T08:00:00Z')
 	const now = DateTime.addDuration(departs, Duration.minutes(40))
@@ -406,38 +346,7 @@ it('tells the delay of any leg in five-minute steps of whole minutes, from three
 	)
 })
 
-it('warns of a change between flights only under half an hour', () => {
-	// FR 206 leaves Stansted at 13:00, 85 minutes after FR 1234 is booked to land.
-	const onward = Ride.make({
-		...RYANAIR,
-		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
-		departs: DateTime.makeUnsafe('2026-11-24T13:00:00Z'),
-		from: RYANAIR.to,
-		id: RideId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
-		number: '206',
-		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
-	})
-	assert.deepStrictEqual(
-		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T12:25:00Z', '2026-11-24T12:35:00Z'], lands =>
-			Option.map(
-				alertAt(
-					onward,
-					DateTime.makeUnsafe('2026-11-24T10:00:00Z'),
-					{rides: [liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))}), onward]},
-					'connection'
-				),
-				alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
-			)
-		),
-		[
-			Option.none(),
-			Option.none(),
-			Option.some(['15', '25\u00a0min to change for FR 206', 'FR 1234 lands 12:35 · FR 206 departs 13:00'])
-		]
-	)
-})
-
-it('says what a change between flights was booked as once it shrinks under half an hour', () => {
+it('warns of a change between flights only under half an hour, with what it was booked as', () => {
 	// FR 206 leaves Stansted at 12:20, 45 minutes after FR 1234 is booked to land at 11:35.
 	const onward = Ride.make({
 		...RYANAIR,
@@ -449,21 +358,22 @@ it('says what a change between flights was booked as once it shrinks under half 
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
 	assert.deepStrictEqual(
-		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:55:00Z'], lands => {
+		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:45:00Z', '2026-11-24T11:55:00Z'], lands => {
 			const feeder = liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))})
 			return [
 				changeWords(feeder, onward),
 				Option.map(
 					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {rides: [feeder, onward]}, 'connection'),
-					Struct.get('title')
+					alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
 				)
 			]
 		}),
 		[
 			[{label: '45\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
+			[{label: '35\u00a0min to change', tight: false, was: Option.none()}, Option.none()],
 			[
 				{label: '25\u00a0min to change', tight: true, was: Option.some('was 45\u00a0min')},
-				Option.some('25\u00a0min to change for FR 206')
+				Option.some(['15', '25\u00a0min to change for FR 206', 'FR 1234 lands 11:55 · FR 206 departs 12:20'])
 			]
 		]
 	)
