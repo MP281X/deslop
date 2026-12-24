@@ -25,17 +25,12 @@
 	"imports": {
 		"#ai-metering/*": "./src/ai-metering/*",
 		"#ai-proxy/*": "./src/ai-proxy/*",
-		"#app": "./src/app.ts",
-		"#contracts": "./src/contracts.ts",
 		"#github/*": "./src/github/*",
-		"#home/*": "./src/home/*",
 		"#identity/*": "./src/identity/*",
-		"#reads": "./src/reads.ts",
-		"#revokes/*": "./src/revokes/*",
 		"#sessions/*": "./src/sessions/*",
 		"#sign-ins/*": "./src/sign-ins/*",
 		"#tailnet/*": "./src/tailnet/*",
-		"#usage/*": "./src/usage/*"
+		"#wall/*": "./src/wall/*"
 	},
 	"publishConfig": {
 		"access": "public"
@@ -62,7 +57,6 @@
 		"heap": 1024,
 		"iphone": {
 			"signIn": true,
-			"inlineModule": true,
 			"icon": "./src/iphone/app.icon",
 			"ios": {
 				"entitlements": {
@@ -87,10 +81,5 @@
 	},
 	"engines": {
 		"node": ">=26"
-	},
-	"expo": {
-		"autolinking": {
-			"nativeModulesDir": "./src/modules"
-		}
 	}
 }

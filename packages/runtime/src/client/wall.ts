@@ -1,15 +1,30 @@
-import {Array, Cause, Context, Effect, Equal, Function, Layer, Option, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Equal,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {AsyncResult, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
-import {TileActionId, TileId, Wall} from '@deslop/components/wall'
+import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
 import {liveAtom} from '#client/live-stream.ts'
-import {paneNotice, paneRead} from '#client/pane.ts'
+import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
 import {goBack, openItem} from '#client/workspace.ts'
@@ -23,6 +38,11 @@ import {WallError, WallRoute, WallRpcs} from '#shared/wall.ts'
 
 export type ActError = typeof ActError.Type
 export const ActError = Schema.Union([AuthError, RpcClientError.RpcClientError, WallError])
+
+// An empty clipboard, or one the browser keeps from the page.
+const NOTHING_PASTED = 'There was no text to paste. Copy it, then paste again.'
+
+const PRESS = {press: TilePress, tile: TileId}
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -44,8 +64,11 @@ const makeReads = Effect.fnUntraced(function* () {
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {
 		account: shell.account,
-		act: Effect.fnUntraced(function* (press: {readonly action: TileActionId; readonly tile: TileId}) {
-			return yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('wall.act', press)
+		act: Effect.fnUntraced(function* (input: Schema.Struct.Type<typeof PRESS>) {
+			return yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('wall.act', {
+				...Struct.pick(input.press, ['action', 'pasted']),
+				tile: input.tile
+			})
 		}),
 		wall: saved.read(live, Option.some)
 	}
@@ -57,7 +80,7 @@ class WallReads extends Context.Service<WallReads, Effect.Success<ReturnType<typ
 	static readonly layer = Layer.effect(this, makeReads())
 }
 
-class Act extends Command.Service<Act>()('Wall/Act', {args: {action: TileActionId, tile: TileId}, error: ActError}) {
+class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActError}) {
 	static readonly layer = this.toLayer(Effect.map(WallReads, reads => request => reads.act(request)))
 }
 
@@ -71,11 +94,13 @@ export function isTileOpen(route: WallRoute) {
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
-	Act: {action: TileActionId, tile: TileId},
+	Act: PRESS,
 	ActFailed: {text: Schema.String},
+	Ask: {asking: Schema.Boolean},
 	Close: {},
 	DismissFailure: {},
 	Open: {tile: TileId},
+	Remove: PRESS,
 	Route: {route: WallRoute},
 	Wall: {result: WallRead}
 })
@@ -94,6 +119,8 @@ export function wallApp(name: string) {
 			message: Message,
 			model: Schema.Struct({
 				account: AccountRead,
+				// Whether the opened tile's removal waits for its answer.
+				asking: Schema.Boolean,
 				// Why the last press did nothing, until it is closed.
 				failure: Schema.Option(Schema.String),
 				// A tile opened from the wall leaves it behind for Back; one opened by a link has none.
@@ -106,42 +133,70 @@ export function wallApp(name: string) {
 		}).make({
 			init: $ => ({
 				account: AsyncResult.initial(),
+				asking: false,
 				failure: Option.none(),
 				hasListBehind: false,
 				route: $.props.route,
 				wall: AsyncResult.initial()
 			}),
-			parts: (p, model) => ({
-				// The one thing the opened tile offers.
-				act: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>
-					el.on(event, payload =>
-						Option.getOrUndefined(
-							Option.zipWith(actionOf(payload), model.route.search.tile, (action, tile) =>
-								Message.Act({action: TileActionId.make(action), tile})
+			parts: (p, model) => {
+				const wall = AsyncResult.value(model.wall)
+				return {
+					act: p.part((el, event: string, pressOf: (payload: unknown) => Option.Option<TilePress>) =>
+						el.on(event, payload =>
+							Option.getOrUndefined(
+								Option.zipWith(pressOf(payload), model.route.search.tile, (press, tile) => Message.Act({press, tile}))
 							)
 						)
-					)
-				),
-				chosen: p.part(
-					chooseRow<Message>({
-						back: Message.Close(),
-						open: tile => Option.some(Message.Open({tile: TileId.make(tile)}))
-					})
-				),
-				failure: model.failure,
-				failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
-				notice: paneNotice([model.wall], name),
-				opened: model.route.search.tile,
-				read: paneRead([model.wall], {app: name, noun: name}),
-				reads: [model.account, model.wall],
-				routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
-				running: p.isRunning(Act),
-				selection: {
-					back: p.part((el, event: string) => el.on(event, Message.Close())),
-					select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
-				},
-				wall: AsyncResult.value(model.wall)
-			}),
+					),
+					ask: p.part((el, event: string) => el.on(event, Message.Ask({asking: true}))),
+					chosen: p.part(
+						chooseRow<Message>({
+							back: Message.Close(),
+							open: tile => Option.some(Message.Open({tile: TileId.make(tile)}))
+						})
+					),
+					failure: model.failure,
+					failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
+					notice: paneNotice([model.wall], name),
+					opened: model.route.search.tile,
+					question: pipe(
+						wall,
+						Option.filter(() => model.asking),
+						Option.flatMap(found =>
+							Array.findFirst(found.tiles, tile => Option.contains(model.route.search.tile, tile.id))
+						),
+						Option.flatMap(tile =>
+							Option.map(tile.removal, removal => ({
+								act: TileRemoval.act(removal),
+								confirm: p.part((el, event: string) =>
+									el.on(event, Message.Remove({press: TilePress.make({action: removal.id}), tile: tile.id}))
+								),
+								dismiss: p.part((el, event: string) => el.on(event, Message.Ask({asking: false}))),
+								title: removal.question
+							}))
+						)
+					),
+					read: paneRead([model.wall], {app: name, noun: name}),
+					reads: [model.account, model.wall],
+					remove: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>
+						el.on(event, payload =>
+							Option.getOrUndefined(
+								Option.zipWith(actionOf(payload), model.route.search.tile, (action, tile) =>
+									Message.Remove({press: TilePress.make({action: TileActionId.make(action)}), tile})
+								)
+							)
+						)
+					),
+					routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
+					running: p.isRunning(Act),
+					selection: {
+						back: p.part((el, event: string) => el.on(event, Message.Close())),
+						select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
+					},
+					wall
+				}
+			},
 			subscriptions: $ => [
 				Subscription.make(
 					'account',
@@ -156,18 +211,30 @@ export function wallApp(name: string) {
 			update: {
 				Account: ($, message) => $.evolve({account: message.result}),
 				Act: ($, message) =>
-					$.evolve({failure: Option.none()}).run(
-						Command.match(Act.make(message), {
-							onFailure: error => Message.ActFailed({text: error.message}),
-							onSuccess: Function.constant(Component.noop)
-						})
-					),
+					Option.exists(message.press.pasted, text => String.isEmpty(Redacted.value(text)))
+						? $.evolve({failure: Option.some(NOTHING_PASTED)})
+						: $.evolve({failure: Option.none()}).run(
+								Command.match(Act.make(message), {
+									onFailure: error => Message.ActFailed({text: readCause(Cause.fail(error), name)}),
+									onSuccess: Function.constant(Component.noop)
+								})
+							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
+				Ask: ($, message) => $.evolve({asking: message.asking}),
 				Close: $ => $.run(goBack($.model, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
 				Open: ($, message) => $.run(openItem($.model.route, isTileOpen, {tile: Option.some(message.tile)})),
+				// What is gone leaves nothing to look at.
+				Remove: ($, message) =>
+					$.evolve({asking: false, failure: Option.none()}).run(
+						Command.match(Act.make(message), {
+							onFailure: error => Message.ActFailed({text: readCause(Cause.fail(error), name)}),
+							onSuccess: () => Message.Close()
+						})
+					),
 				Route: ($, message) =>
 					$.evolve({
+						asking: false,
 						hasListBehind: isTileOpen(message.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
 						route: message.route
 					}).viewTransition(['design-wall']),
@@ -181,6 +248,7 @@ export function wallApp(name: string) {
 				}
 			}
 		}),
+		signInError: route => route.search.error,
 		workspace: Layer.empty
 	})
 }

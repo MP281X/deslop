@@ -197,14 +197,27 @@ export type ScreenParts = {
 }
 
 // The shell's refusals and sign-in come first, then a route the screen does not answer.
-function problemOf(screen: ScreenParts, shell: Component.Headless.Parts<ReturnType<typeof appShell>>) {
+function problemOf(
+	screen: ScreenParts,
+	shell: Component.Headless.Parts<ReturnType<typeof appShell>>,
+	signInError: Option.Option<string>
+) {
 	return Option.match(shell.problem(screen.reads), {
 		onNone: () =>
 			Option.liftPredicate(
 				{back: true, signIn: false, signInFailed: false, text: 'Nothing is at this link.'},
 				() => screen.routeMissing
 			),
-		onSome: refusal => Option.some({...refusal, back: false})
+		onSome: refusal =>
+			pipe(
+				signInError,
+				Option.filter(() => refusal.signIn && !refusal.signInFailed),
+				Option.match({
+					onNone: () => ({...refusal, back: false}),
+					onSome: text => ({back: false, signIn: true, signInFailed: true, text})
+				}),
+				Option.some
+			)
 	})
 }
 
@@ -225,10 +238,13 @@ export function shellApp<
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
+	// Why the sign-in that came back to this address failed, said until the next one does.
+	readonly signInError?: (route: Props['route']) => Option.Option<string>
 	// The layer of workspaceNavigation for a list-detail workspace, else Layer.empty.
 	readonly workspace: Layer.Layer<Workspace, never, Router.Router>
 }) {
 	const AppShell = appShell(options)
+	const signInError = options.signInError ?? (() => Option.none<string>())
 	return function App<V extends View.Elements, R>(
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: AppScreen<Parts>) => View.Content<never, R>
@@ -248,7 +264,8 @@ export function shellApp<
 							options.screen(h, {
 								key: `${shell.accountGeneration}`,
 								props: {now: shell.now, route: h.props.route},
-								view: screen => view(h, {...screen, ...shell, problem: problemOf(screen, shell)})
+								view: screen =>
+									view(h, {...screen, ...shell, problem: problemOf(screen, shell, signInError(h.props.route))})
 							})
 					})
 			}),

@@ -1,0 +1,150 @@
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
+
+import {Reactivity} from 'effect/reactivity'
+
+import {Wall} from '@deslop/components/wall'
+import type {TilePress} from '@deslop/components/wall'
+import type {AuthError, UserId} from '@deslop/runtime/shared/auth'
+import {liveRead} from '@deslop/runtime/shared/live-read'
+import {WallError} from '@deslop/runtime/shared/wall'
+
+import {appTiles} from './apps.ts'
+import {deviceTiles} from './devices.ts'
+import {PASTE, keyTiles} from './keys.ts'
+import {MONTH_HOURS} from './shared.ts'
+
+import {AiMetering} from '#ai-metering/server.ts'
+import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile} from '#ai-proxy/contract.ts'
+import {AiProxy} from '#ai-proxy/server.ts'
+import {ListedSession} from '#sessions/contract.ts'
+import {Sessions} from '#sessions/server.ts'
+import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
+
+function asWallError(message: string) {
+	return Effect.mapError((cause: AuthError) => WallError.make({cause: Option.some(cause), message}))
+}
+
+// Who and what uses the AI, how much, and whether keys and sign-ins are fine: the whole screen, and what its tiles do.
+export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway/wall/server/GatewayWall', {
+	make: Effect.gen(function* () {
+		const ai = yield* AiProxy
+		const metering = yield* AiMetering
+		const sessions = yield* Sessions
+		const tailnet = yield* Tailnet
+		const reactivity = yield* Reactivity.Reactivity
+
+		// The name of the tailnet device a browser signed in from.
+		const withHost = Effect.fnUntraced(function* (row: ListedSession) {
+			const address = Option.getOrUndefined(Option.filter(row.address, isTailnetAddress))
+			if (Predicate.isUndefined(address)) return row
+			const found = Option.getOrUndefined(yield* Effect.option(tailnet.whois(address)))
+			if (Predicate.isUndefined(found)) return row
+			const name = Option.map(found.Node.Name, dns => String.split(dns, '.')[0])
+			const host = pipe(
+				found.Node.ComputedName,
+				Option.filter(String.isNonEmpty),
+				Option.orElse(() => name),
+				Option.filter(String.isNonEmpty)
+			)
+			return ListedSession.make(Struct.assign(row, {host}))
+		})
+
+		const use = Effect.fnUntraced(function* (id: UserId) {
+			return yield* Effect.all(
+				{calls: metering.hours(id, MONTH_HOURS), keys: ai.keys(id), now: DateTime.now},
+				{concurrency: 'unbounded'}
+			)
+		})
+
+		return {
+			// Saves the key pasted on a provider's tile, deletes the one named, or signs a browser out.
+			act: Effect.fn('GatewayWall.act')(function* (
+				id: UserId,
+				input: {readonly action: TilePress['action']; readonly pasted: TilePress['pasted']; readonly tile: string}
+			) {
+				const provider = Option.getOrUndefined(
+					Array.findFirst(AiProvider.literals, found => keyTile(found) === input.tile)
+				)
+				if (Predicate.isUndefined(provider)) {
+					return yield* pipe(
+						sessions.remove(input.tile),
+						asWallError('Couldn’t sign it out. It may already be gone, or still be signed in.')
+					)
+				}
+				const name = PROVIDERS[provider].name
+				if (input.action !== PASTE) {
+					return yield* pipe(
+						ai.removeKey(id, AiKeyId.make(input.action)),
+						asWallError(`Couldn’t delete the ${name} key. It may already be gone, or still work.`)
+					)
+				}
+				// The words never repeat what was pasted.
+				const secret = String.trim(Option.match(input.pasted, {onNone: Function.constant(''), onSome: Redacted.value}))
+				if (!Schema.is(AiKeySecret)(secret)) {
+					return yield* WallError.make({
+						message: `That is not an ${name} key. One starts with ${PROVIDERS[provider].prefix}`
+					})
+				}
+				const pasted = keyProvider(secret)
+				if (pasted !== provider) {
+					return yield* WallError.make({message: `That is an ${PROVIDERS[pasted].name} key, not an ${name} one.`})
+				}
+				if (!(yield* pipe(ai.setKey(id, Redacted.make(secret)), asWallError(`Couldn’t save the ${name} key.`)))) {
+					return yield* WallError.make({message: 'That is the key already saved here.'})
+				}
+			}),
+			// Each provider's key as its tile shows it.
+			keys: Effect.fn('GatewayWall.keys')(function* (id: UserId) {
+				const found = yield* use(id)
+				return keyTiles(found.keys, found.calls, found.now)
+			}),
+			// `secret` is the asking browser's own session, whose tile says so.
+			watch: (id: UserId, secret: Option.Option<string>) =>
+				pipe(
+					Reactivity.stream(Effect.void, {aiKeys: [id], aiUsage: [id]}),
+					// Hours pass without a call.
+					Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
+					liveRead(use(id)),
+					Stream.provideService(Reactivity.Reactivity, reactivity),
+					Stream.zipLatest(
+						Stream.mapEffect(sessions.watch(secret), rows => Effect.all(Array.map(rows, withHost), {concurrency: 4}))
+					),
+					Stream.mapEffect(read =>
+						Effect.map(DateTime.now, now =>
+							Wall.make({
+								tiles: [
+									...appTiles(read[0].calls),
+									...keyTiles(read[0].keys, read[0].calls, read[0].now),
+									...deviceTiles(read[1], now)
+								]
+							})
+						)
+					),
+					Stream.changesWith(Schema.toEquivalence(Wall)),
+					Stream.buffer({capacity: 1, strategy: 'sliding'}),
+					Stream.mapError(cause =>
+						WallError.make({cause: Option.some(cause), message: 'Gateway’s storage could not be read.'})
+					),
+					Stream.withSpan('GatewayWall.watch', {attributes: {'rpc.stream': true, userId: id}})
+				)
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}

@@ -51,10 +51,10 @@ import {
 	AiProvider,
 	AiRefusalError,
 	JsonBody,
+	REFUSED,
 	keyProvider,
 	keyVerdict
 } from './contract.ts'
-import type {AiSetKey} from './contract.ts'
 import {prepareInference} from './inference.ts'
 import {migrations} from './migrations.ts'
 
@@ -175,8 +175,7 @@ declare module 'effect/reactivity/Reactivity' {
 export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-proxy/server/AiProxy', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const reactivity = yield* Reactivity.Reactivity
-		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
+		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 		const random = yield* SecureRandom.SecureRandom
 		// Each exchange belongs to its request's scope, so a caller that leaves before reading the answer aborts it too; a redirect is never followed past the provider, and Gateway's trace ids stay here.
 		const client = pipe(
@@ -194,7 +193,8 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Result: AiKeyEntry,
 			execute: owner =>
 				// Even a short, rejected key must hide something between the longest prefix (sk-ant-) and its suffix.
-				sql`SELECT keyId AS id, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus
+				sql`SELECT keyId AS id, provider, CASE WHEN length(secret) > 11 THEN last4 ELSE '' END AS last4, lastStatus,
+						refusedCalls, refusedSince
 					FROM ${sql(AiKey.table)} WHERE owner = ${owner} ORDER BY provider`
 		})
 		const findKey = SqlSchema.findOneOption({
@@ -202,36 +202,66 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 			Result: AiKey,
 			execute: key => sql`SELECT * FROM ${sql(AiKey.table)} WHERE owner = ${key.owner} AND provider = ${key.provider}`
 		})
-		const saveKey = SqlSchema.void({
+		const saveKey = SqlSchema.findOneOption({
 			Request: AiKey.insert,
+			Result: Schema.Struct({keyId: AiKeyId}),
 			// The key already saved keeps what its provider last said of it: pasting a refused key again does not make it work.
 			execute: row => sql`
 				INSERT INTO ${sql(AiKey.table)} ${sql.insert(row)}
 				ON CONFLICT (owner, provider) DO UPDATE SET
-					keyId = excluded.keyId, last4 = excluded.last4, lastStatus = excluded.lastStatus, secret = excluded.secret
+					keyId = excluded.keyId, last4 = excluded.last4, lastStatus = excluded.lastStatus,
+					refusedCalls = excluded.refusedCalls, refusedSince = excluded.refusedSince, secret = excluded.secret
 				WHERE secret <> excluded.secret
+				RETURNING keyId
 			`
 		})
-		// Only a changed status writes, and only on the key that answered, never its replacement.
+		// Only a refusal or a changed status writes, and only on the key that answered, never its replacement.
 		const markKey = SqlSchema.findOneOption({
-			Request: Schema.Struct({...AiKeyIdentity.fields, lastStatus: AiKey.fields.lastStatus}),
+			Request: Schema.Struct({
+				...AiKeyIdentity.fields,
+				at: Schema.DateTimeUtcFromMillis,
+				lastStatus: Schema.Int,
+				refused: Schema.BooleanFromBit
+			}),
 			Result: Schema.Struct({provider: AiProvider}),
 			execute: request => sql`
-				UPDATE ${sql(AiKey.table)} SET lastStatus = ${request.lastStatus}
+				UPDATE ${sql(AiKey.table)} SET
+					lastStatus = ${request.lastStatus},
+					refusedCalls = iif(${request.refused}, refusedCalls + 1, 0),
+					refusedSince = iif(${request.refused}, coalesce(refusedSince, ${request.at}), NULL)
 				WHERE owner = ${request.owner} AND provider = ${request.provider} AND keyId = ${request.keyId}
-				AND lastStatus IS NOT ${request.lastStatus}
+				AND (${request.refused} OR lastStatus IS NOT ${request.lastStatus})
 				RETURNING provider
 			`
 		})
-		return {
-			key: (id: UserId) =>
-				sql.reactive({aiKeys: [id]}, asAuthError(listKeys(id))).pipe(
-					// A slow reader gets only the newest list.
-					Stream.buffer({capacity: 1, strategy: 'sliding'}),
-					Stream.provideService(Reactivity.Reactivity, reactivity),
-					Stream.withSpan('AiProxy.key', {attributes: {'rpc.stream': true, userId: id}})
+		// What the provider's answer says of its key. Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
+		const answered = Effect.fn('AiProxy.answered')(function* (
+			key: AiKeyIdentity,
+			at: DateTime.Utc,
+			verdict: Option.Option<number>
+		) {
+			const lastStatus = Option.getOrUndefined(verdict)
+			if (Predicate.isUndefined(lastStatus)) return
+			yield* Effect.ignore(
+				markKey({
+					...Struct.pick(key, ['keyId', 'owner', 'provider']),
+					at,
+					lastStatus,
+					refused: lastStatus === REFUSED
+				}).pipe(
+					Effect.tap(row => {
+						if (Option.isNone(row)) return Effect.void
+						return Reactivity.invalidate({aiKeys: [key.owner]})
+					}),
+					withReactivity,
+					asAuthError
 				),
-			// One read of the person's keys, for a tool result rather than a live page.
+				{log: 'Warn', message: 'AI key status could not be saved'}
+			)
+		})
+		return {
+			answered,
+			// One read of the person's keys.
 			keys: Effect.fn('AiProxy.keys')((id: UserId) => asAuthError(listKeys(id))),
 			proxy: Effect.fn('AiProxy.proxy')(
 				function* (person: User, rest: string) {
@@ -297,25 +327,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						Effect.uninterruptible
 					)
 					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${answer.response.status}`}), 1)
-					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
-					const verdict = Option.getOrUndefined(keyVerdict(sent.method, answer.response.status))
-					if (Predicate.isNotUndefined(verdict)) {
-						yield* Effect.ignore(
-							markKey({
-								keyId: key.keyId,
-								lastStatus: Option.some(verdict),
-								owner: key.owner,
-								provider: key.provider
-							}).pipe(
-								Effect.tap(row => {
-									if (Option.isNone(row)) return Effect.void
-									return reactivity.invalidate({aiKeys: [person.id]})
-								}),
-								asAuthError
-							),
-							{log: 'Warn', message: 'AI key status could not be saved'}
-						)
-					}
+					yield* answered(key, now, keyVerdict(sent.method, answer.response.status))
 					return yield* observedAnswer(
 						answer.response.stream.pipe(
 							Stream.timeoutOrElse({
@@ -350,18 +362,21 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					})
 				}
 			}),
-			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, input: AiSetKey) {
+			// Whether it is another key than the one saved.
+			setKey: Effect.fn('AiProxy.setKey')(function* (id: UserId, secret: AiKey['secret']) {
 				yield* Effect.annotateCurrentSpan('userId', id)
-				const keyId = AiKeyId.make(yield* random.uuidV4())
 				return yield* pipe(
 					saveKey({
-						keyId,
-						last4: String.slice(Redacted.value(input.secret), -4),
+						keyId: AiKeyId.make(yield* random.uuidV4()),
+						last4: String.slice(Redacted.value(secret), -4),
 						lastStatus: Option.none(),
 						owner: id,
-						provider: keyProvider(Redacted.value(input.secret)),
-						secret: input.secret
+						provider: keyProvider(Redacted.value(secret)),
+						refusedCalls: 0,
+						refusedSince: Option.none(),
+						secret
 					}),
+					Effect.map(Option.isSome),
 					Reactivity.mutation({aiKeys: [id]}),
 					withReactivity,
 					asAuthError

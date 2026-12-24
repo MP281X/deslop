@@ -30,6 +30,16 @@ struct WallTile: Decodable, Equatable, Identifiable {
   struct Action: Decodable, Equatable {
     let id: String
     let label: String
+    // Takes what the clipboard holds.
+    let paste: Bool
+  }
+
+  // What ends for good once its question is answered.
+  struct Removal: Decodable, Equatable {
+    let id: String
+    let label: String
+    let question: String
+    let symbol: String
   }
 
   struct Fact: Decodable, Equatable {
@@ -55,6 +65,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let action: Action?
   let cause: String?
   let color: String?
+  let dimmed: Bool
   let facts: [Fact]
   let figure: String
   let health: Health
@@ -65,6 +76,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let id: String
   let measures: [Measure]
   let name: String
+  let removal: Removal?
   let spoken: String
   let url: String?
   let words: String
@@ -88,6 +100,7 @@ struct WallPlan: Decodable, Equatable {
 
 final class WallProps: UIBaseViewProps {
   @Field var accent = ""
+  @Field var failure = ""
   @Field var ink = ""
   @Field var narrow = ""
   @Field var notice = ""
@@ -97,6 +110,8 @@ final class WallProps: UIBaseViewProps {
   @Field var wide = ""
   var onAct = EventDispatcher()
   var onChoose = EventDispatcher()
+  var onDismiss = EventDispatcher()
+  var onRemove = EventDispatcher()
   var onRetry = EventDispatcher()
 }
 
@@ -111,6 +126,7 @@ struct WallView: ExpoSwiftUI.View {
   @State private var unfolded = false
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
+  @State private var needed: CGFloat?
 
   init(props: WallProps) {
     self.props = props
@@ -172,8 +188,8 @@ struct WallView: ExpoSwiftUI.View {
       }
       tileList
     }
-    // The camera and the clock stand beside the wall, so it takes the whole height.
-    .ignoresSafeArea(edges: .vertical)
+    // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
+    .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
     .background(Color(uiColor: .systemGroupedBackground))
   }
 
@@ -181,9 +197,11 @@ struct WallView: ExpoSwiftUI.View {
     page.sheet(item: sheet) { tile in
       // What holds more than one number and its day takes the whole screen; half of one never reaches the clock's side strip.
       let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
-      OpenedTile(root: tile, opened: opened, props: props, close: nil)
+      OpenedTile(root: tile, opened: opened, props: props, close: nil, outgrown: { needed = $0 })
         .ignoresSafeArea(.container, edges: whole ? [] : .horizontal)
-        .presentationDetents([whole ? .large : .medium])
+        // Half a screen, or what the tile needs, so its buttons always show.
+        .presentationDetents([whole ? .large : needed.map { .height($0) } ?? .medium])
+        .onDisappear { needed = nil }
         // Solid, or red would stand on the red tile behind the glass.
         .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
         .presentationDragIndicator(.visible)
@@ -325,7 +343,7 @@ private struct TileFace: View {
       let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (leads ? 0.24 : tile.health == .fine ? 0.4 : 0.32), 88)
       VStack(spacing: 0) {
         Spacer(minLength: 0)
-        TileIcon(tile: tile, side: side)
+        TileIcon(tile: tile, side: side).opacity(tile.dimmed ? 0.35 : 1)
         Spacer(minLength: 0)
         if tile.health != .fine {
           TileFigure(tile: tile, height: leads ? size.height * 0.3 : 24, words: leads)
@@ -366,6 +384,8 @@ private struct TileIcon: View {
     }
     .frame(width: side, height: side)
     .clipShape(.rect(cornerRadius: side * 0.235, style: .continuous))
+    // A white logo keeps its square on a white tile.
+    .overlay { RoundedRectangle(cornerRadius: side * 0.235, style: .continuous).strokeBorder(.primary.opacity(0.08)) }
     .accessibilityHidden(true)
   }
 }
@@ -449,12 +469,55 @@ private struct TileLabels: View {
   }
 }
 
+// The system's own Paste, which reads the clipboard without asking first, as wide as it is given.
+private struct WidePaste: UIViewRepresentable {
+  final class Target: UIView {
+    var take: (String) -> Void = { _ in }
+
+    override func canPaste(_ itemProviders: [NSItemProvider]) -> Bool { true }
+
+    override func paste(itemProviders: [NSItemProvider]) {
+      guard let first = itemProviders.first else { return take("") }
+      _ = first.loadObject(ofClass: String.self) { text, _ in
+        Task { @MainActor in self.take(text ?? "") }
+      }
+    }
+  }
+
+  let ink: UIColor
+  let tint: UIColor
+  let take: (String) -> Void
+
+  func makeUIView(context: Context) -> Target {
+    let target = Target()
+    target.pasteConfiguration = UIPasteConfiguration(forAccepting: String.self)
+    let look = UIPasteControl.Configuration()
+    look.baseBackgroundColor = tint
+    look.baseForegroundColor = ink
+    look.cornerStyle = .capsule
+    look.displayMode = .labelOnly
+    let control = UIPasteControl(configuration: look)
+    control.target = target
+    control.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    target.addSubview(control)
+    return target
+  }
+
+  func updateUIView(_ target: Target, context: Context) {
+    target.take = take
+    (target.subviews.first as? UIPasteControl)?.isEnabled = context.environment.isEnabled
+  }
+}
+
 // A tile opened, or the one opened inside it: what it is, its number, why, and the one thing to do about it. One that holds others opens into a grid of them. In place it has its own way to close; a sheet is dragged away.
 private struct OpenedTile: View {
   let root: WallTile
   let opened: String
   @ObservedObject var props: WallProps
   let close: (() -> Void)?
+  // Told how tall it is when it does not fit.
+  var outgrown: (CGFloat) -> Void = { _ in }
+  @State private var asking = false
 
   private var tile: WallTile { root.held.first { $0.id == opened } ?? root }
 
@@ -462,9 +525,13 @@ private struct OpenedTile: View {
     // The largest text scrolls, and so do more tiles than fit.
     ViewThatFits(in: .vertical) {
       page
-      ScrollView { page }.scrollIndicators(.hidden)
+      ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { outgrown($0) } }.scrollIndicators(.hidden)
     }
     .accessibilityAction(.escape) { close?() }
+    // From here, or it would take the sheet down with it.
+    .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
+      Button("OK") {}
+    }
   }
 
   private var page: some View {
@@ -526,16 +593,18 @@ private struct OpenedTile: View {
       number(measure.figure, measure.words, height: 44)
       TileDay(hours: measure.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 32)
     }
-    if let action = tile.action {
-      Button { props.onAct(["act": action.id]) } label: { filled(Text(action.label)) }
-        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-        .tint(Color(token: props.accent))
-        .disabled(props.running)
-    }
-    if let address = tile.url.flatMap(URL.init(string:)) {
-      Link(destination: address) { filled(Label("Open", systemImage: "arrow.up.right")) }
-        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-        .tint(Color(token: props.accent))
+    if tile.action != nil || tile.url != nil || tile.removal != nil {
+      HStack(spacing: 8) {
+        if let action = tile.action { act(action).disabled(props.running) }
+        if let address = tile.url.flatMap(URL.init(string:)) {
+          Link(destination: address) { filled(Label("Open", systemImage: "arrow.up.right")) }
+            .buttonStyle(.borderedProminent)
+            .tint(Color(token: props.accent))
+        }
+        if let removal = tile.removal { remove(removal, alone: tile.action == nil && tile.url == nil).disabled(props.running) }
+      }
+      .buttonBorderShape(.capsule)
+      .controlSize(.large)
     }
   }
 
@@ -550,5 +619,39 @@ private struct OpenedTile: View {
     }
     .lineLimit(1)
     .minimumScaleFactor(0.5)
+  }
+
+  @ViewBuilder
+  private func act(_ action: WallTile.Action) -> some View {
+    if action.paste {
+      WidePaste(ink: UIColor(Color(token: props.ink) ?? .white), tint: UIColor(Color(token: props.accent) ?? .accentColor)) { text in
+        props.onAct(["action": action.id, "pasted": text])
+      }
+      .frame(maxWidth: .infinity)
+      .frame(height: 50)
+      // Its colours are given once.
+      .id(props.accent)
+    } else {
+      Button { props.onAct(["action": action.id]) } label: { filled(Text(action.label)) }
+        .buttonStyle(.borderedProminent)
+        .tint(Color(token: props.accent))
+    }
+  }
+
+  // Beside another button it is its symbol alone. It asks from here, so the question stands over the sheet.
+  private func remove(_ removal: WallTile.Removal, alone: Bool) -> some View {
+    Button(role: .destructive) { asking = true } label: {
+      Group {
+        if alone { Text(removal.label).frame(maxWidth: .infinity) } else { Image(systemName: removal.symbol) }
+      }
+      .font(.headline).frame(minWidth: 22, minHeight: alone ? 34 : 22)
+    }
+    .buttonStyle(.bordered)
+    .tint(WallTile.Health.broken.tone)
+    .accessibilityLabel(removal.label)
+    .alert(removal.question, isPresented: $asking) {
+      Button("Cancel", role: .cancel) {}
+      Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id]) }
+    }
   }
 }

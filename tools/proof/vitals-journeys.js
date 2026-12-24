@@ -382,12 +382,11 @@ export const journeys = {
 		]
 	},
 	gateway: {
-		name: 'Look at one week of spend',
+		name: 'Open what an app spent',
 		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			{label: 'month', wait: '~$96.7'},
-			// The month's total, which the seed always adds up to, gives way to the week's.
-			{click: '7d', gone: '~$96.7', label: 'week', result: true}
+			{label: 'wall', wait: '[data-tile="stash"]'},
+			{click: '[data-tile="stash"]', label: 'open stash', result: true, until: '[data-opened="stash"]'}
 		]
 	},
 	opm: {

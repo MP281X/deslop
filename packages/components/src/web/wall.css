@@ -70,6 +70,9 @@ button.ui-wall-tile:active {
 	width: min(38cqi, 40cqb, 88px);
 	aspect-ratio: 1;
 	border-radius: 24%;
+	/* A white logo keeps its square on a white tile. */
+	outline: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
+	outline-offset: -1px;
 }
 .ui-wall-icon[data-pixel] {
 	image-rendering: pixelated;
@@ -87,6 +90,9 @@ button.ui-wall-tile:active {
 	}
 }
 
+.ui-wall-tile[data-dimmed] > .ui-wall-icon {
+	opacity: 0.35;
+}
 .ui-wall-tile[data-lead] > .ui-wall-icon {
 	width: min(24cqi, 26cqb, 88px);
 }
@@ -248,6 +254,12 @@ button.ui-wall-tile:active {
 .ui-wall-opened:focus-visible {
 	outline: none;
 }
+/* A sheet's buttons are at the bottom, so what went wrong is said above it. */
+@media (width < 640px) or (max-aspect-ratio: 1/1) {
+	:root:has(.ui-wall-opened) .ui-toast {
+		inset-block: calc(var(--gutter) + env(safe-area-inset-top)) auto;
+	}
+}
 .ui-wall-scrim {
 	position: fixed;
 	inset: 0;
@@ -338,22 +350,41 @@ button.ui-wall-tile:active {
 	margin-inline-start: 0;
 	text-align: end;
 }
-.ui-wall-action {
+.ui-wall-acts {
 	display: flex;
 	flex: none;
-	align-items: center;
-	justify-content: center;
 	gap: 8px;
+}
+.ui-wall-action,
+.ui-wall-remove {
 	height: 48px;
 	border: 0;
 	border-radius: 24px;
-	background: var(--accent);
-	color: var(--wall-on-action);
 	font: 600 16px/24px var(--font);
 	text-decoration: none;
 	cursor: pointer;
 }
-.ui-wall-action:disabled {
+.ui-wall-action {
+	display: flex;
+	flex: 1;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	background: var(--accent);
+	color: var(--wall-on-action);
+}
+.ui-wall-remove {
+	display: grid;
+	flex: 0 0 48px;
+	place-items: center;
+	background: var(--press);
+	color: var(--wall-broken);
+}
+.ui-wall-remove:only-child {
+	flex: 1;
+}
+.ui-wall-action:disabled,
+.ui-wall-remove:disabled {
 	background: var(--press);
 	color: var(--muted);
 	cursor: default;

@@ -24,6 +24,11 @@ it('leaves no empty cell on a wall, however many tiles it holds and whichever le
 	}
 })
 
+it('keeps a broken tile no taller than the tiles beside it', () => {
+	assert.strictEqual(planOf(3, {health: 'broken', opened: false, wide: false}).lead.down, 2)
+	assert.strictEqual(planOf(12, {health: 'broken', opened: false, wide: false}).lead.down, 3)
+})
+
 it('puts what needs a look first, the broken before the odd, and keeps the others where they are', () => {
 	const wall = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'broken'), tile('d', 'fine')]})
 	assert.deepStrictEqual(Array.map(Wall.drawn(wall), Struct.get('id')), ['c', 'a', 'b', 'd'])

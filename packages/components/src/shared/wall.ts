@@ -2,10 +2,11 @@ import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} f
 
 import type {View} from 'effect/ui'
 
+import {DELETE, SIGN_OUT} from './components.ts'
 import {appIcons} from './icons.ts'
 import {Brand, brandMarks} from './marks.ts'
 import {SymbolName} from './model.ts'
-import type {AccountSignOut, Press, Selection} from './model.ts'
+import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {Scheme} from './tokens.ts'
 
@@ -53,17 +54,31 @@ export const TileMark = Schema.TaggedUnion({
 	Symbol: {symbol: SymbolName}
 })
 
-// What a tile offers once opened, the one filled button under it.
+// What a tile offers once opened, the one filled button under it. One that pastes sends what the clipboard holds.
 export class TileAction extends Schema.Class<TileAction, {readonly brand: unique symbol}>('components/TileAction')({
 	id: TileActionId,
-	label: Schema.String
+	label: Schema.String,
+	paste: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
 }) {}
+
+// What ends for good once its question is answered: a delete, or a sign-out.
+export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: unique symbol}>('components/TileRemoval')({
+	id: TileActionId,
+	kind: Schema.Literals(['delete', 'signOut']),
+	question: Schema.String
+}) {
+	static act(removal: TileRemoval) {
+		return removal.kind === 'delete' ? DELETE : SIGN_OUT
+	}
+}
 
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	action: Schema.OptionFromOptionalKey(TileAction).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Why it is odd or broken, in one line of its own words.
 	cause: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Nothing is set up behind it yet, so its mark is faint.
+	dimmed: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// What else the opened tile says, each a word and its value.
 	facts: Schema.Array(Schema.Struct({label: Schema.String, value: Schema.String})),
 	// The one number that stands large, such as 42 or 2.4×, and two or three words for it.
@@ -78,6 +93,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 		Schema.withConstructorDefault(Effect.succeed([]))
 	),
 	name: Schema.String,
+	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Where its opened tile leads, such as an app's own address.
 	url: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// The tile that holds it: it stands inside that one and not on the wall. A tile that holds others shows their icons, and opens into a grid of them.
@@ -107,7 +123,7 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 
 	// What VoiceOver reads of a tile on the wall.
 	static spoken(tile: Tile) {
-		return tile.health === 'fine' ? `${tile.name}, fine` : `${tile.name}, ${tile.figure} ${tile.words}`
+		return tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : `${tile.name}, ${tile.figure} ${tile.words}`
 	}
 }
 
@@ -158,18 +174,28 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 	static kept(wall: Wall) {
 		return Wall.make({
 			tiles: Array.map(wall.tiles, tile =>
-				Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts', 'url']), facts: []})
+				Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts', 'removal', 'url']), facts: []})
 			)
 		})
 	}
 }
 
+// A press in an opened tile, and what was pasted with it: maybe a key, so it is never written out.
+export class TilePress extends Schema.Class<TilePress, {readonly brand: unique symbol}>('components/TilePress')({
+	action: TileActionId,
+	pasted: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.String)).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone)
+	)
+}) {}
+
 // What `wallApp` in the runtime gives each surface to draw: the wall as it reads now, the tile opened, and its presses.
 export type WallScreenOptions = {
 	readonly accountSignOut: AccountSignOut
-	// The opened tile's one action, by the name `actionOf` reads from the event.
-	readonly act: View.Part<string, [event: string, actionOf: (payload: unknown) => Option.Option<string>]>
+	// What was pressed in the opened tile, as `pressOf` reads it from the event.
+	readonly act: View.Part<string, [event: string, pressOf: (payload: unknown) => Option.Option<TilePress>]>
 	readonly appName: string
+	// Asks before the opened tile's removal. A native wall asks by itself.
+	readonly ask: Press
 	readonly authenticate: Press
 	// The tile a native wall opens, or none once it is closed.
 	readonly chosen: Press
@@ -183,7 +209,10 @@ export type WallScreenOptions = {
 		readonly signInFailed: boolean
 		readonly text: string
 	}>
+	readonly question: Option.Option<QuestionOptions>
 	readonly read: PaneRead
+	// What a native wall ends once its own question is answered.
+	readonly remove: View.Part<string, [event: string, actionOf: (payload: unknown) => Option.Option<string>]>
 	readonly retry: Press
 	readonly running: boolean
 	// Back closes the opened tile and `select` opens one.
@@ -207,7 +236,10 @@ function columnsOf(count: number, options: Stand) {
 		return {columns: 5, lead: {across: 3, down: Number.max(1, Math.ceil(Number.decrement(count) / 2))}}
 	}
 	if (options.health === 'odd') return {columns: 3, lead: {across: 2, down: 1}}
-	if (options.health === 'broken') return {columns: 4, lead: {across: 3, down: 3}}
+	// As tall as the tiles beside it, up to three.
+	if (options.health === 'broken') {
+		return {columns: 4, lead: {across: 3, down: Number.clamp(Number.decrement(count), {maximum: 3, minimum: 1})}}
+	}
 	if (options.wide) return {columns: 4, lead: ONE}
 	return {columns: count > 8 ? 3 : 2, lead: ONE}
 }

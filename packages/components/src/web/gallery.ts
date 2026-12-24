@@ -11,7 +11,6 @@ import {Bars, Plot, Spark, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
 import {BlockLabel, Columns, Facts, Prose, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
-import {Flow} from './flow.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
 import {Shell} from './shell.ts'
@@ -28,7 +27,6 @@ import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
-import {APP_TINTS} from '#src/shared/tokens.ts'
 import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
 const COLUMNS = {
@@ -213,52 +211,6 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					x: index,
 					y: 0.3 + 0.6 * Math.abs(Math.sin(index / 4))
 				}))
-			})
-		),
-		part(
-			h,
-			'Spend',
-			Flow(h, {
-				bands: [
-					[
-						{active: true, end: 0.05, start: 0.05, tint: APP_TINTS.stash, width: 0.4},
-						{active: false, end: 0.7, start: 0.45, tint: APP_TINTS.trips, width: 0.2}
-					]
-				],
-				columns: [
-					[
-						{
-							center: 0.35,
-							href: '#stash',
-							key: 'stash',
-							label: 'Stash, $39.00',
-							mark: {symbol: 'app'},
-							title: 'Stash',
-							value: '$39.00'
-						}
-					],
-					[
-						{
-							center: 0.25,
-							key: 'anthropic',
-							label: 'Manage your Anthropic key, refused',
-							mark: {brand: 'claude'},
-							press: still,
-							title: 'Anthropic',
-							tone: 'error',
-							value: 'Refused'
-						},
-						{
-							center: 0.8,
-							key: 'other',
-							label: 'OpenCode, $24.30',
-							mark: {symbol: 'terminal'},
-							title: 'OpenCode',
-							value: '$24.30'
-						}
-					]
-				],
-				label: 'Spend by app and key'
 			})
 		),
 		part(

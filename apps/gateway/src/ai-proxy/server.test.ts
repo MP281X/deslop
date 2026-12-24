@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	DateTime,
 	Duration,
 	Effect,
 	Fiber,
@@ -10,6 +11,7 @@ import {
 	Metric,
 	MutableRef,
 	Number,
+	Option,
 	Predicate,
 	Redacted,
 	Ref,
@@ -24,7 +26,8 @@ import {TestClock} from 'effect/testing'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import {AiSetKey} from './contract.ts'
+import {AiKeyIdentity, keyVerdict} from './contract.ts'
+import type {AiKeyId} from './contract.ts'
 import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
 
 it.effect(
@@ -135,7 +138,7 @@ it.layer(
 			const ai = yield* AiProxy
 			const owner = UserId.make('github:1')
 			function save(secret: string) {
-				return ai.setKey(owner, AiSetKey.make({secret: Redacted.make(secret)}))
+				return ai.setKey(owner, Redacted.make(secret))
 			}
 			yield* save('sk-ant-first-000000001111')
 			const [first] = yield* ai.keys(owner)
@@ -150,6 +153,29 @@ it.layer(
 			assert.strictEqual(second.last4, '2222')
 			yield* ai.removeKey(owner, second.id)
 			assert.deepStrictEqual(yield* ai.keys(owner), [])
+
+			// Refused calls add up from the first until one is accepted, never on a key saved since; a 403 is about what was asked.
+			yield* save('sk-ant-third-000000003333')
+			const [third] = yield* ai.keys(owner)
+			if (Predicate.isUndefined(third)) return assert.fail('Expected the third key')
+			const answers = Effect.fnUntraced(function* (id: AiKeyId, statuses: readonly number[]) {
+				for (const status of statuses) {
+					yield* ai.answered(
+						AiKeyIdentity.make({keyId: id, owner, provider: 'anthropic'}),
+						yield* DateTime.now,
+						keyVerdict('POST', status)
+					)
+					yield* TestClock.adjust('1 hour')
+				}
+				const [key] = yield* ai.keys(owner)
+				return [key?.refusedCalls, key?.refusedSince]
+			})
+			assert.deepStrictEqual(yield* answers(second.id, [401]), [0, Option.none()])
+			assert.deepStrictEqual(yield* answers(third.id, [401, 500, 403, 401]), [
+				2,
+				Option.some(DateTime.makeUnsafe(3_600_000))
+			])
+			assert.deepStrictEqual(yield* answers(third.id, [200]), [0, Option.none()])
 		})
 	)
 )
