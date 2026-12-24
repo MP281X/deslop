@@ -15,6 +15,7 @@ import {
 	Order,
 	Path,
 	Predicate,
+	Record,
 	Schedule,
 	Schema,
 	String,
@@ -258,15 +259,21 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	const serving = yield* Effect.exit(
 		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, urls, running)
 	)
-	const latest = (yield* fetchDecoded(
-		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
-		response =>
-			Effect.flatMap(
-				HttpClientResponse.filterStatusOk(response),
-				HttpClientResponse.schemaBodyJson(Schema.Struct({version: AppVersion}))
-			),
-		'15 seconds'
-	)).version
+	// The list `npm install` reads. The registry caches each `accept` apart, so this sends npm's own and gets the same copy: `latest` or the short list can name a release that copy lacks.
+	const latest = pipe(
+		yield* fetchDecoded(
+			HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}`, {acceptJson: true}),
+			response =>
+				Effect.flatMap(
+					HttpClientResponse.filterStatusOk(response),
+					HttpClientResponse.schemaBodyJson(Schema.Struct({versions: Schema.Record(Schema.String, Schema.Unknown)}))
+				),
+			'15 seconds'
+		),
+		list => Record.keys(list.versions),
+		Array.filter(Schema.is(AppVersion)),
+		Array.reduce(running, Order.max(releaseOrder))
+	)
 	const failed = Array.contains(others, latest) && !Option.contains(tried, latest)
 	if (failed || !Order.isGreaterThan(releaseOrder)(latest, running)) {
 		if (Exit.isFailure(serving)) {
@@ -296,7 +303,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 					'--no-audit',
 					'--no-fund',
 					'--omit=dev',
-					// npm's cached package metadata can predate the release /latest just named, which fails as "No matching version".
+					// npm's own cached list can predate the release just found, which fails as "No matching version".
 					'--prefer-online',
 					'--registry=https://registry.npmjs.org',
 					`@deslop/${name}@${latest}`
