@@ -144,7 +144,10 @@ export class Proxies extends Context.Service<
 					apply: Effect.fn('Proxies.apply')(
 						function* (rows) {
 							// Caddy starts from its file, so that loses a withdrawn site before the reload and gains a new one only after it: whatever fails between, the file never holds a site that Caddy did not load or that Deploy withdrew.
-							yield* fs.rename((yield* written(yield* served(rows))).staged, configFile)
+							const kept = yield* Effect.catch(served(rows), error =>
+								Effect.as(Effect.logWarning('Caddy’s file is written anew', error), Array.empty<Exposure>())
+							)
+							yield* fs.rename((yield* written(kept)).staged, configFile)
 							const config = yield* written(rows)
 							// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
 							const pid = yield* run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
