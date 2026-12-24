@@ -9,13 +9,13 @@ import {PaneRead} from '@deslop/components/panes'
 import {paneNotice, paneRead} from './pane.ts'
 import {savedRead} from './snapshot.ts'
 
-import {AuthError, AuthReason} from '#shared/auth.ts'
+import {AuthError} from '#shared/auth.ts'
 
 class StoreError extends Schema.TaggedError<StoreError, {readonly brand: unique symbol}>()('StoreError', {
 	message: Schema.String
 }) {}
 
-const dropped = AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})})
+const dropped = AuthError.make({message: 'Gateway is down', reason: 'Unavailable'})
 
 function readOf(error: AuthError | StoreError) {
 	return paneRead([AsyncResult.fail(error)], {app: 'Scope', noun: 'apps'})

@@ -12,12 +12,12 @@ it.effect('an accepted code is the token', () =>
 )
 
 it.effect.each([
-	['bad_verification_code', 'Failed'],
+	['bad_verification_code', 'Invalid'],
 	['unverified_user_email', 'Refused'],
 	['incorrect_client_credentials', 'Unavailable'],
 	['temporarily_unavailable', 'Unavailable']
 ] as const)('GitHub refusing with %s', refusal =>
 	Effect.map(Effect.flip(accessTokenOf(GitHubRefusal.make({error: refusal[0]}))), error =>
-		assert.strictEqual(error.reason._tag, refusal[1])
+		assert.strictEqual(error.reason, refusal[1])
 	)
 )

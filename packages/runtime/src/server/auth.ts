@@ -1,4 +1,4 @@
-import {Struct, Cache, Context, Effect, Exit, Function, Layer, Option, Predicate, Result, Schema, pipe} from 'effect'
+import {Struct, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
@@ -21,7 +21,6 @@ import {Origins} from '#server/origins.ts'
 import {Strangers} from '#server/strangers.ts'
 import {
 	AuthError,
-	AuthReason,
 	CLIENT_HEADER,
 	CurrentUser,
 	DEVELOPER,
@@ -161,9 +160,9 @@ export class Auth extends Context.Service<
 									Function.constant('Sign in first')
 								)
 								if (response.status === 403) {
-									return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
+									return yield* AuthError.make({message, reason: 'Refused'})
 								}
-								return yield* AuthError.make({message, reason: AuthReason.cases.SignIn.make({})})
+								return yield* AuthError.make({message, reason: 'SignIn'})
 							}
 							return yield* HttpClientResponse.schemaBodyJson(Account)(
 								yield* HttpClientResponse.filterStatusOk(response)
@@ -216,7 +215,7 @@ export function optional(caller: Effect.Effect<Account | User, AuthError>) {
 	return caller.pipe(
 		Effect.map(user => Option.some(User.make({id: user.id, name: user.name}))),
 		Effect.catchIf(
-			error => !Predicate.isTagged(error.reason, 'Unavailable'),
+			error => error.reason !== 'Unavailable',
 			() => Effect.succeedNone
 		)
 	)

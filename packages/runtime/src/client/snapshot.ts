@@ -25,7 +25,7 @@ import {Router} from 'effect/ui'
 
 import {isDeniedCause} from '#client/live-stream.ts'
 import type {Shell} from '#client/shell.ts'
-import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
+import {AuthError, UserId} from '#shared/auth.ts'
 import type {Account} from '#shared/schema.ts'
 
 const LIMIT = 1_500_000
@@ -186,13 +186,7 @@ export function savedRead<A, E = never>(
 	return AsyncResult.failureWithPrevious(
 		// Why the live read is not there follows the mark of a copy.
 		Cause.combine(
-			Cause.fail(
-				AuthError.make({
-					cause: Option.some(SAVED_VIEW),
-					message: SAVED_VIEW,
-					reason: AuthReason.cases.Unavailable.make({})
-				})
-			),
+			Cause.fail(AuthError.make({cause: Option.some(SAVED_VIEW), message: SAVED_VIEW, reason: 'Unavailable'})),
 			Predicate.isNotUndefined(options.live) && AsyncResult.isFailure(options.live) ? options.live.cause : Cause.empty
 		),
 		{

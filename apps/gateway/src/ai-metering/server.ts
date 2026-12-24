@@ -20,7 +20,7 @@ import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {AiCall, AiCallId, AiHour} from './contract.ts'
@@ -126,11 +126,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 					return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
 				},
 				Effect.mapError(cause =>
-					AuthError.make({
-						cause: Option.some(cause),
-						message: 'AI usage storage failed',
-						reason: AuthReason.cases.Unavailable.make({})
-					})
+					AuthError.make({cause: Option.some(cause), message: 'AI usage storage failed', reason: 'Unavailable'})
 				)
 			),
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.

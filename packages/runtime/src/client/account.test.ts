@@ -14,7 +14,6 @@ import {
 	Layer,
 	MutableHashMap,
 	Option,
-	Predicate,
 	Queue,
 	Ref,
 	Schema,
@@ -31,7 +30,7 @@ import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {SignOutOutcome, signOutPresentation} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
+import {AuthError, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
@@ -93,10 +92,7 @@ it.effect(
 				snapshot: Option.none()
 			})
 		)
-		yield* Queue.offer(
-			replies,
-			Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
-		)
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Refused', reason: 'Refused'})))
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.deepStrictEqual(yield* Queue.clear(samples), [])
 
@@ -256,10 +252,7 @@ it.effect(
 				snapshot: Option.none()
 			})
 		)
-		yield* Queue.offer(
-			replies,
-			Effect.fail(AuthError.make({message: 'Approval required', reason: AuthReason.cases.Refused.make({})}))
-		)
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Approval required', reason: 'Refused'})))
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.isTrue(app.registry.get(app.lifecycle.savedSession))
 		const generation = app.registry.get(app.lifecycle.credentials)
@@ -295,10 +288,7 @@ it.effect(
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
 
 		yield* app.lifecycle.signOut
-		yield* Queue.offer(
-			replies,
-			Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
-		)
+		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'})))
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
 		const text = 'Signed out on this iPhone. Gateway did not confirm ending the shared session.'
@@ -370,7 +360,7 @@ it.effect(
 			leavesForSignIn: false,
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
-					return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+					return Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 				}
 				return Effect.succeed(github)
 			}),
@@ -382,16 +372,11 @@ it.effect(
 		yield* active.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
 		yield* active.lifecycle.signOut
 		const disconnected = yield* mount(
-			Layer.succeed(Host, {
-				...host,
-				read: Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
-			})
+			Layer.succeed(Host, {...host, read: Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))})
 		)
-		assert.isTrue(
-			Predicate.isTagged(
-				(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason,
-				'SignIn'
-			)
+		assert.strictEqual(
+			(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason,
+			'SignIn'
 		)
 		assert.deepStrictEqual(
 			disconnected.registry.get(disconnected.lifecycle.outcome),
@@ -451,11 +436,9 @@ it.effect(
 		yield* Deferred.await(started)
 
 		const reopened = yield* mount(Layer.succeed(Host, host))
-		assert.isTrue(
-			Predicate.isTagged(
-				(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason,
-				'SignIn'
-			)
+		assert.strictEqual(
+			(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason,
+			'SignIn'
 		)
 		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
 		yield* Deferred.succeed(ended, undefined)
@@ -636,7 +619,7 @@ it.effect(
 it.effect(
 	'an answer that waits for a save to finish still counts, and a newer check has the last word',
 	Effect.fnUntraced(function* () {
-		const refusal = Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+		const refusal = Effect.fail(AuthError.make({message: 'Refused', reason: 'Refused'}))
 		const someone = Effect.succeed(Account.make(Struct.assign(github, {id: UserId.make('github:2')})))
 		for (const answer of [
 			{first: refusal, last: Option.none(), second: Effect.never},

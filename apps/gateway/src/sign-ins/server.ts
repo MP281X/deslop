@@ -4,7 +4,7 @@ import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, AuthReason, CLIENT_HEADER, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, CLIENT_HEADER, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 
 import {signInTarget} from './shared.ts'
 
@@ -13,11 +13,7 @@ import {GitHub, noAccess, ownerId} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
 function invalid(cause: unknown) {
-	return AuthError.make({
-		cause: Option.some(cause),
-		message: 'Invalid GitHub callback',
-		reason: AuthReason.cases.Refused.make({})
-	})
+	return AuthError.make({cause: Option.some(cause), message: 'Invalid GitHub callback', reason: 'Refused'})
 }
 export function loginCookie(state: string) {
 	return `__Host-login-${state}`
@@ -43,9 +39,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 			return pipe(
 				signInTarget(query.get('next') ?? home, canonical, local ? 'local' : 'public'),
 				Effect.fromOption,
-				Effect.mapError(() =>
-					AuthError.make({message: 'Invalid return URL', reason: AuthReason.cases.Refused.make({})})
-				)
+				Effect.mapError(() => AuthError.make({message: 'Invalid return URL', reason: 'Refused'}))
 			)
 		}
 		return {
@@ -56,10 +50,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 				// Only a flow this browser started hears why GitHub ended it; a callback that matches none is refused above.
 				return yield* Effect.gen(function* () {
 					if (query.has('error')) {
-						return yield* AuthError.make({
-							message: 'GitHub sign-in was cancelled',
-							reason: AuthReason.cases.Refused.make({})
-						})
+						return yield* AuthError.make({message: 'GitHub sign-in was cancelled', reason: 'Refused'})
 					}
 					const params = yield* Effect.mapError(
 						Schema.decodeUnknownEffect(CallbackParams)(Record.fromEntries(query)),
@@ -101,10 +92,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 			}),
 			signOut: Effect.fn('SignIns.signOut')(function* (query: URLSearchParams, headers: Headers.Headers) {
 				if (headers['origin'] !== new URL(canonical).origin) {
-					return yield* AuthError.make({
-						message: 'Invalid sign-out origin; no changes committed',
-						reason: AuthReason.cases.Refused.make({})
-					})
+					return yield* AuthError.make({message: 'Invalid sign-out origin; no changes committed', reason: 'Refused'})
 				}
 				const next = yield* nextOf(query)
 				const secret = Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE] ?? ''
@@ -116,11 +104,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 					? Schema.decodeUnknownEffect(AppSignIn)(Record.fromEntries(query)).pipe(
 							Effect.asSome,
 							Effect.mapError(cause =>
-								AuthError.make({
-									cause: Option.some(cause),
-									message: 'Invalid app sign-in',
-									reason: AuthReason.cases.Refused.make({})
-								})
+								AuthError.make({cause: Option.some(cause), message: 'Invalid app sign-in', reason: 'Refused'})
 							)
 						)
 					: Effect.succeedNone

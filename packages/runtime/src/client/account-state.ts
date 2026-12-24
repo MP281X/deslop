@@ -8,16 +8,13 @@ import type {AccountHost} from '#client/account.ts'
 import {LocalSignOut} from '#client/sign-out.ts'
 import type {SignOutOutcome} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
-import {AuthError, AuthReason} from '#shared/auth.ts'
+import {AuthError} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 type AccountResult = AsyncResult.AsyncResult<Account, AuthError>
 
-const notCurrent = AuthError.make({
-	message: 'The account changed; try again',
-	reason: AuthReason.cases.Refused.make({})
-})
+const notCurrent = AuthError.make({message: 'The account changed; try again', reason: 'Refused'})
 
 export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const credentialsAtom = Atom.keepAlive(Atom.make(0))

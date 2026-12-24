@@ -9,7 +9,7 @@ import {accountState} from '#client/account-state.ts'
 import {isOutOfReach} from '#client/live-stream.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import type {SnapshotHostOptions} from '#client/snapshot.ts'
-import {AuthError, AuthReason, isDenied, outageUnlessRefused} from '#shared/auth.ts'
+import {AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH, Account} from '#shared/schema.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
@@ -21,10 +21,10 @@ export function readAccount(origin: string, headers: Headers.Input) {
 			HttpClientRequest.get(`${origin}${ACCOUNT_PATH}`, {headers}),
 			Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
 				if (response.status === 401) {
-					return yield* AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+					return yield* AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 				}
 				if (response.status === 403) {
-					return yield* AuthError.make({message: 'This account is refused', reason: AuthReason.cases.Refused.make({})})
+					return yield* AuthError.make({message: 'This account is refused', reason: 'Refused'})
 				}
 				return yield* okJson(Account)(response)
 			}),
@@ -44,12 +44,9 @@ export type AccountHost<R = never> = {
 	readonly snapshot: Option.Option<SnapshotHostOptions>
 }
 
-const unavailable = AuthError.make({
-	message: 'Account change in progress',
-	reason: AuthReason.cases.Unavailable.make({})
-})
+const unavailable = AuthError.make({message: 'Account change in progress', reason: 'Unavailable'})
 const signedOut = AsyncResult.failure<Account, AuthError>(
-	Cause.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+	Cause.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 )
 
 export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
@@ -79,18 +76,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const expected = registry.get(state.credentialsAtom)
 		if (clearSnapshot) yield* state.clearCopy
 		const outcome = Option.getOrUndefined(registry.get(state.outcomeAtom))
-		if (
-			Predicate.isTagged(error.reason, 'SignIn') &&
-			registry.get(state.sealedAtom) &&
-			Predicate.isNotUndefined(outcome)
-		) {
+		if (error.reason === 'SignIn' && registry.get(state.sealedAtom) && Predicate.isNotUndefined(outcome)) {
 			yield* state.rememberSignOut(outcome, {sealed: false})
 		}
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
 			registry.set(state.savedSessionAtom, options.saved)
 			registry.set(state.verifyingAtom, false)
-			if (Predicate.isTagged(error.reason, 'SignIn')) registry.set(state.sealedAtom, false)
+			if (error.reason === 'SignIn') registry.set(state.sealedAtom, false)
 			registry.set(state.currentAtom, failed)
 		})
 	})
@@ -157,12 +150,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(
 				state.currentAtom,
 				AsyncResult.failure(
-					Cause.fail(
-						AuthError.make({
-							message: 'Could not check the local sign-out',
-							reason: AuthReason.cases.Unavailable.make({})
-						})
-					)
+					Cause.fail(AuthError.make({message: 'Could not check the local sign-out', reason: 'Unavailable'}))
 				)
 			)
 			return true
@@ -173,9 +161,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (state.isCurrent(expected)) {
 			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
 		}
-		const saved = yield* Result.isFailure(answer) &&
-		isDenied(answer.failure) &&
-		!Predicate.isTagged(answer.failure.reason, 'SignIn')
+		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && answer.failure.reason !== 'SignIn'
 			? state.refusedSession
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
@@ -237,10 +223,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const retireForSignIn = Effect.gen(function* () {
 		if (Option.isSome(yield* state.clearCopy)) {
-			return yield* AuthError.make({
-				message: 'Could not clear offline data before signing in.',
-				reason: AuthReason.cases.Unavailable.make({})
-			})
+			return yield* AuthError.make({message: 'Could not clear offline data before signing in.', reason: 'Unavailable'})
 		}
 	})
 
@@ -256,7 +239,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 								AuthError.make({
 									cause: Option.some(cause),
 									message: 'Could not clear offline data before signing in.',
-									reason: AuthReason.cases.Unavailable.make({})
+									reason: 'Unavailable'
 								})
 							)
 						)

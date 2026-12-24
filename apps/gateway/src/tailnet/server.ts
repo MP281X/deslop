@@ -21,7 +21,7 @@ import {IpNetwork, NetAddress} from 'effect/net'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {AppError, executeProcess} from '@deslop/runtime/server/process'
-import {AuthError, AuthReason, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
+import {AuthError, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {StatusJson, WhoisJson} from './contract.ts'
 
@@ -50,20 +50,16 @@ export type Machine = {readonly [Asked]: true}
 
 export const machineCaller = Effect.fn('Tailnet.machineCaller')(function* (headers: Headers.Headers, message: string) {
 	if (isMachine(headers[CLIENT_HEADER] ?? '')) return {[Asked]: true} satisfies Machine
-	return yield* AuthError.make({message, reason: AuthReason.cases.Refused.make({})})
+	return yield* AuthError.make({message, reason: 'Refused'})
 })
 
 // Only Tailscale saying it knows no such peer refuses a caller; a stopped daemon or an unreadable answer is an outage.
 function unavailable(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AppError)(cause) && String.includes(cause.message, 'peer not found')) {
-			return AuthError.make({
-				cause: Option.some(cause),
-				message: 'Sign in first',
-				reason: AuthReason.cases.SignIn.make({})
-			})
+			return AuthError.make({cause: Option.some(cause), message: 'Sign in first', reason: 'SignIn'})
 		}
-		return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+		return AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'})
 	})
 }
 

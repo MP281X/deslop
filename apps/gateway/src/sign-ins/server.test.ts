@@ -5,7 +5,7 @@ import {Array, ConfigProvider, DateTime, Effect, Layer, MutableRef, Option, Reda
 import {Headers} from 'effect/http'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
-import {AuthError, AuthReason, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
+import {AuthError, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
 
@@ -23,16 +23,14 @@ const layer = SignIns.layer.pipe(
 		Layer.mock(GitHub, {
 			finish: code => {
 				if (code === 'refused') {
-					return Effect.fail(
-						AuthError.make({message: 'The sign-in expired; sign in again', reason: AuthReason.cases.Failed.make({})})
-					)
+					return Effect.fail(AuthError.make({message: 'The sign-in expired; sign in again', reason: 'Invalid'}))
 				}
 				// A login says nothing of who it is: only the account's number does.
 				return Effect.succeed(GitHubUser.make({id: GitHubId.make(code === 'somebody' ? 2 : 1), login: 'person'}))
 			},
 			resume: (state, sealed) => {
 				if (sealed !== state) {
-					return Effect.fail(AuthError.make({message: 'The sign-in expired', reason: AuthReason.cases.Failed.make({})}))
+					return Effect.fail(AuthError.make({message: 'The sign-in expired', reason: 'Invalid'}))
 				}
 				return Effect.map(DateTime.now, now =>
 					PendingSignIn.start(

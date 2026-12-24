@@ -4,7 +4,7 @@ import {Effect, Fiber, Ref} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {AuthError, AuthReason, DEVELOPER, recheckUser, upgradeOnlyHeaders} from '#shared/auth.ts'
+import {AuthError, DEVELOPER, recheckUser, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {User} from '#shared/auth.ts'
 
 it('keeps identity headers and the session cookie from the upgrade request and drops them from frames', () => {
@@ -34,10 +34,8 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 })
 
 const named: Effect.Effect<User, AuthError> = Effect.succeed(DEVELOPER)
-const unavailable = Effect.fail(
-	AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})})
-)
-const refused = Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
+const unavailable = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
+const refused = Effect.fail(AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 
 // A stream whose caller Gateway answers as the test sets it.
 function openStream(answer: Ref.Ref<Effect.Effect<User, AuthError>>) {
@@ -67,7 +65,7 @@ it.effect(
 		yield* TestClock.adjust('14 minutes')
 		assert.isUndefined(stream.pollUnsafe())
 		yield* TestClock.adjust('2 minutes')
-		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason._tag, 'Unavailable')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason, 'Unavailable')
 	})
 )
 
@@ -81,7 +79,7 @@ it.effect(
 		assert.isUndefined(stream.pollUnsafe())
 		yield* TestClock.adjust('1 second')
 		assert.isDefined(stream.pollUnsafe())
-		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason._tag, 'Unavailable')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason, 'Unavailable')
 	})
 )
 
@@ -92,7 +90,7 @@ it.effect(
 		const stream = yield* openStream(answer)
 		yield* Ref.set(answer, refused)
 		yield* TestClock.adjust('5 minutes')
-		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason._tag, 'Refused')
+		assert.deepStrictEqual((yield* Effect.flip(Fiber.join(stream))).reason, 'Refused')
 	})
 )
 

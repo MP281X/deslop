@@ -32,7 +32,7 @@ import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/l
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
-import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
+import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -188,11 +188,7 @@ it.layer(host)(test => {
 
 			yield* (yield* mount(
 				observeRead(
-					Atom.make(
-						Effect.fail(
-							AuthError.make({message: 'The pane asks for sign-in', reason: AuthReason.cases.SignIn.make({})})
-						)
-					),
+					Atom.make(Effect.fail(AuthError.make({message: 'The pane asks for sign-in', reason: 'SignIn'}))),
 					Function.identity
 				)
 			)).until(AsyncResult.isFailure)
@@ -217,7 +213,7 @@ it.layer(host)(test => {
 			assert.isTrue(AsyncResult.isInitial(yield* pane.next))
 			yield* Queue.offer(first, 'permitted')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.next)), 'permitted')
-			yield* Queue.fail(first, AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
+			yield* Queue.fail(first, AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
 			assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
@@ -231,20 +227,18 @@ it.layer(host)(test => {
 	)
 })
 
-it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))))(
-	test => {
-		test.effect(
-			'the account asking for sign-in sends the shell to sign in',
-			Effect.fnUntraced(function* () {
-				const shell = yield* Shell
-				const registry = yield* AtomRegistry.AtomRegistry
+it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))))(test => {
+	test.effect(
+		'the account asking for sign-in sends the shell to sign in',
+		Effect.fnUntraced(function* () {
+			const shell = yield* Shell
+			const registry = yield* AtomRegistry.AtomRegistry
 
-				yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
-				assert.isTrue(registry.get(shell.signInRequested))
-			})
-		)
-	}
-)
+			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
+			assert.isTrue(registry.get(shell.signInRequested))
+		})
+	)
+})
 
 it.effect(
 	'a new credential generation cannot inherit a previous stream value or dispatch a waiting write',
@@ -312,7 +306,7 @@ it.effect(
 			testHost(
 				Effect.suspend(() =>
 					MutableRef.get(refused)
-						? Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
+						? Effect.fail(AuthError.make({message: 'Not allowed', reason: 'Refused'}))
 						: Effect.as(answers.await, Account.make(Struct.assign(DEVELOPER, {signOut: false})))
 				)
 			)

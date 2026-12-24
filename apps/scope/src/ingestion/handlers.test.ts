@@ -8,7 +8,7 @@ import {TestClock} from 'effect/testing'
 
 import {Auth} from '@deslop/runtime/server/auth'
 import {AppRouter, layerAppRouter} from '@deslop/runtime/server/router'
-import {AuthError, AuthReason, CLIENT_HEADER, User, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, CLIENT_HEADER, User, UserId} from '@deslop/runtime/shared/auth'
 
 import type {Origin} from './contract.ts'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is counted in the route itself, so the route is what is asked.
@@ -25,11 +25,11 @@ const layer = ingestionHttp.pipe(
 		Layer.mock(Auth, {
 			user: headers => {
 				if (headers['cookie'] === 'down') {
-					return Effect.fail(AuthError.make({message: 'Down', reason: AuthReason.cases.Unavailable.make({})}))
+					return Effect.fail(AuthError.make({message: 'Down', reason: 'Unavailable'}))
 				}
 				return headers['cookie'] === 'owner'
 					? Effect.succeed(User.make({id: UserId.make('github:1'), name: 'Owner'}))
-					: Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+					: Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 			}
 		})
 	),

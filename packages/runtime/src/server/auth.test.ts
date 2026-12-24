@@ -33,7 +33,6 @@ import {Origins, originsOn} from './origins.ts'
 
 import {
 	AuthError,
-	AuthReason,
 	CHANGES_TYPE,
 	CLIENT_HEADER,
 	CurrentUser,
@@ -124,7 +123,7 @@ it.effect(
 )
 
 function named(answer: Effect.Effect<Account, AuthError>) {
-	return Effect.match(answer, {onFailure: error => error.reason._tag, onSuccess: Struct.get('id')})
+	return Effect.match(answer, {onFailure: error => error.reason, onSuccess: Struct.get('id')})
 }
 
 // Gateway as an app asks it: who each session or address is, an outage or a refusal, and the lines that say whose access changed.
@@ -253,12 +252,12 @@ const gateAuth = Context.get(
 	Auth.makeContext(headers => {
 		const caller = headers['x-caller']
 		if (caller === 'outage') {
-			return Effect.fail(AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})}))
+			return Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
 		}
 		if (caller === 'owner') {
 			return Effect.succeed(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false}))
 		}
-		return Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+		return Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 	}),
 	Auth
 )
@@ -269,7 +268,7 @@ it.effect(
 		assert.isTrue(Option.isNone(yield* optionalUser(gateAuth, Headers.empty)))
 		assert.isTrue(Option.isSome(yield* optionalUser(gateAuth, Headers.fromInput({'x-caller': 'owner'}))))
 		const outage = yield* Effect.flip(optionalUser(gateAuth, Headers.fromInput({'x-caller': 'outage'})))
-		assert.strictEqual(outage.reason._tag, 'Unavailable')
+		assert.strictEqual(outage.reason, 'Unavailable')
 	})
 )
 
