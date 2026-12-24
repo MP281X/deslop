@@ -43,17 +43,19 @@ export class ResourceHistoryInput extends Schema.Class<ResourceHistoryInput, {re
 	app: Schema.OptionFromOptionalKey(
 		Schema.String.annotate({description: 'A substring of an app or unit name to focus the read on matching apps.'})
 	),
-	limit: ResourceLimit.annotate({description: 'Maximum number of apps to return (1-15).'}),
+	limit: ResourceLimit.pipe(Schema.annotateEncoded({description: 'Maximum number of apps to return (1-15).'})),
 	minutes: pipe(HistoryQuery.fields.minutes, Schema.withDecodingDefaultTypeKey(Effect.succeed(Duration.minutes(60)))),
 	series: pipe(
 		Schema.Boolean,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
-		Schema.annotate({description: 'Include aligned 60-point history with null gaps when timing or spikes matter.'})
+		Schema.annotateEncoded({
+			description: 'Include aligned 60-point history with null gaps when timing or spikes matter.'
+		})
 	),
 	sort: pipe(
 		ResourceSort,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed('memory' as const)),
-		Schema.annotate({description: 'Rank apps by window mean cpu or memory.'})
+		Schema.annotateEncoded({description: 'Rank apps by window mean cpu or memory.'})
 	)
 }) {}
 

@@ -5,16 +5,16 @@ import {Array, DateTime, Duration, HashSet, Option, Record, Schema, String, Stru
 import {APP_LIFECYCLE_MESSAGES, AppId, AppLifecycleEvent, UnitId} from './contract.ts'
 import {
 	appUnit,
+	loopbackSockets,
 	ownedUnits,
 	packagedUnits,
 	restartTimes,
-	socketLine,
 	startsByApp,
 	unitFailures,
 	unitStarts
 } from './parse.ts'
 import {FAILED, STARTED, lifecycleOf, stopsOf} from './runs.ts'
-import {OUT_OF_MEMORY, ipv4Reachable} from './shared.ts'
+import {OUT_OF_MEMORY} from './shared.ts'
 
 const SPAN = {after: DateTime.makeUnsafe(350), now: DateTime.makeUnsafe(1000)}
 
@@ -203,17 +203,21 @@ it('gives no reason for a unit that recovered after it was listed', () => {
 	)
 })
 
-it('reads a quoted process name and the socket behind it, and keeps a dual-stack wildcard within loopback reach', () => {
-	const socket = Option.getOrThrow(
-		socketLine('tcp LISTEN 0 5 *:31000 *:* users:(("x" ino:1 sk:1",pid=111,fd=5)) uid:1000 ino:7 sk:2a cgroup:/ <->')
+it('reads what 127.0.0.1 reaches and the processes behind it, or nothing when a line is no socket', () => {
+	const lines = Array.map(
+		['*:1', '[::ffff:127.0.0.1]:2', '127.0.0.1%lo:3', '[::]:4', '[::1]:5'],
+		address => `tcp LISTEN 0 5 ${address} *:* users:(("x" ino:1 sk:1",pid=111,fd=5),("y",pid=112,fd=5))`
 	)
-	assert.deepStrictEqual(Array.map(socket.processes, Struct.get('name')), ['x" ino:1 sk:1'])
-	assert.strictEqual(socket.cookie, '2a')
-	assert.isTrue(ipv4Reachable(socket.address))
-	assert.isTrue(ipv4Reachable('[::ffff:127.0.0.1]:31000'))
-	assert.isTrue(ipv4Reachable('127.0.0.1%lo:31000'))
-	assert.isFalse(ipv4Reachable('[::]:31000'))
-	assert.isFalse(ipv4Reachable('[::1]:31000'))
+	const read = loopbackSockets(Array.join([...lines, 'udp UNCONN 0 0 0.0.0.0:6 0.0.0.0:*', ''], '\n'))
+	assert.deepStrictEqual(
+		Array.map(Option.getOrThrow(read), socket => [socket.port, ...socket.processes]),
+		[
+			[1, 111, 112],
+			[2, 111, 112],
+			[3, 111, 112]
+		]
+	)
+	assert.isTrue(Option.isNone(loopbackSockets(`${lines[0]}\ntcp LISTEN`)))
 })
 
 it('reads when each unit’s current run began, skipping units that never entered their active state', () => {

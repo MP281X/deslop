@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, FiberHandle, Number, Option, Ref, Struct, pipe} from 'effect'
+import {Clock, Duration, Effect, FiberHandle, Number, Option, Ref, pipe} from 'effect'
 
 import {SourceRead} from './contract.ts'
 import type {InventoryItem} from './contract.ts'
@@ -59,24 +59,9 @@ const makeSource = Effect.fnUntraced(function* <E extends {readonly message: str
 	}
 })
 
-export const inventorySources = Effect.fn('Collection.inventorySources')(function* (
-	command: Command,
-	listeners: Effect.Effect<Read<InventoryItem>, {readonly message: string}>
-) {
-	const services = yield* Effect.all(
-		[makeSource('User services', units(command, 'user')), makeSource('System services', units(command, 'system'))],
-		{concurrency: 1}
-	)
-	return {
-		rest: Effect.all(
-			Array.map(
-				yield* Effect.all([makeSource('Docker', dockerSource(command)), makeSource('Listening ports', listeners)], {
-					concurrency: 1
-				}),
-				Struct.get('scan')
-			),
-			{concurrency: 'unbounded'}
-		),
-		services: Effect.all(Array.map(services, Struct.get('scan')), {concurrency: 'unbounded'})
-	}
+export const inventorySources = Effect.fn('Collection.inventorySources')(function* (command: Command) {
+	const docker = yield* makeSource('Docker', dockerSource(command))
+	const user = yield* makeSource('User services', units(command, 'user'))
+	const system = yield* makeSource('System services', units(command, 'system'))
+	return {docker: docker.scan, services: Effect.all([user.scan, system.scan], {concurrency: 'unbounded'})}
 })

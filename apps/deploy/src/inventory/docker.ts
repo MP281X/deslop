@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Number, Option, Record, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Function, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
@@ -8,7 +8,7 @@ import type {Command} from './sources.ts'
 // A row of `docker ps`, as Docker names its fields.
 class Container extends Schema.Class<Container, {readonly brand: unique symbol}>('deploy/Container')({
 	ID: Schema.brand('DeployContainerId')(Schema.String),
-	Labels: Schema.OptionFromOptionalKey(Schema.String),
+	Image: Schema.OptionFromOptionalKey(Schema.String),
 	Names: Schema.String,
 	Ports: Schema.String,
 	State: Schema.String,
@@ -22,48 +22,6 @@ function healthOf(row: {readonly State: string; readonly Status: string}) {
 	// A container between crashed runs is in trouble, as a unit waiting out its restart is.
 	if (row.State === 'restarting') return 'error' as const
 	return 'quiet' as const
-}
-
-// The host ports one entry of Docker's list publishes, a range on each of its ports; a port alone publishes none. SCTP has no place among the bindings.
-function publishedPorts(entry: string) {
-	if (Option.isSome(String.match(entry, /^(?:[0-9]+(?:-[0-9]+)?\/(?:tcp|udp|sctp))?$/iu))) return Result.succeed([])
-
-	return pipe(
-		String.match(
-			entry,
-			/^(?<host>[0-9.]+|\[[^\]]+\]|::):(?<from>[0-9]+)(?:-(?<to>[0-9]+))?->[0-9]+(?:-[0-9]+)?\/(?<protocol>tcp|udp|sctp)$/iu
-		),
-		Option.flatMap(match => {
-			const from = Number.parse(match.groups?.['from'] ?? '')
-			return Option.all({
-				from,
-				host: Option.fromUndefinedOr(match.groups?.['host']),
-				protocol: Option.map(Option.fromUndefinedOr(match.groups?.['protocol']), String.toLowerCase),
-				to: Option.match(Option.fromUndefinedOr(match.groups?.['to']), {onNone: () => from, onSome: Number.parse})
-			})
-		}),
-		Option.filter(range => range.from > 0 && range.from <= range.to && range.to <= 65_535),
-		Option.map(range =>
-			range.protocol === 'sctp'
-				? []
-				: Array.map(Array.range(range.from, range.to), port => ({
-						address: `${range.host}:${port}`,
-						port,
-						protocol: range.protocol === 'udp' ? ('udp' as const) : ('tcp' as const)
-					}))
-		),
-		Result.fromOption(() => entry)
-	)
-}
-
-function bindingsOf(row: Container) {
-	const [published, unread] = pipe(
-		row.Ports,
-		String.split(','),
-		Array.map(entry => publishedPorts(String.trim(entry))),
-		Array.separate
-	)
-	return {published: Array.flatten(published), whole: Array.isArrayEmpty(unread)}
 }
 
 // Docker writes a time that never came as the year 1.
@@ -140,29 +98,6 @@ export function dockerSource(command: Command) {
 			rows: Array.map(read.containers.rows, row =>
 				InventoryItem.make({
 					active: Array.contains(['running', 'restarting', 'paused'], row.State),
-					bindings: Option.some(
-						Array.filter(
-							[
-								...Array.map(
-									Array.fromIterable(
-										pipe(
-											row.Labels,
-											Option.getOrElse(Function.constant('')),
-											String.matchAll(/traefik\.http\.services\.[^=,]+\.loadbalancer\.server\.port=(?<port>[0-9]+)/gu)
-										)
-									),
-									match => ({
-										address: 'container',
-										port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0)),
-										protocol: 'tcp' as const
-									})
-								),
-								...bindingsOf(row).published
-							],
-							binding => binding.port > 0 && binding.port <= 65_535
-						)
-					),
-					detail: row.Status,
 					failure: pipe(
 						row.Status,
 						String.match(/^Exited \((?<code>[1-9][0-9]*)\)/u),
@@ -173,17 +108,21 @@ export function dockerSource(command: Command) {
 					),
 					health: healthOf(row),
 					id: ItemId.make(`docker:${row.ID}`),
+					image: row.Image,
 					kind: 'container',
-					links: row.Labels.pipe(
-						Option.getOrElse(Function.constant('')),
-						String.matchAll(/Host\(`(?<host>[^`]+)`\)/gu),
-						Array.fromIterable,
-						Array.flatMap(match => Option.toArray(Option.fromUndefinedOr(match.groups?.['host']))),
-						Array.map(host => `https://${host}`),
-						Array.dedupe,
-						Option.some
-					),
 					name: row.Names,
+					// The TCP ones 127.0.0.1 reaches, a range on each of its ports.
+					ports: Array.flatMap(
+						Array.fromIterable(
+							String.matchAll(row.Ports, /(?:127\.0\.0\.1|0\.0\.0\.0):(?<from>\d+)(?:-(?<to>\d+))?->[\d-]+\/tcp/gu)
+						),
+						match =>
+							Option.match(Number.parse(match.groups?.['from'] ?? ''), {
+								onNone: Array.empty<number>,
+								onSome: from =>
+									Array.range(from, Option.getOrElse(Number.parse(match.groups?.['to'] ?? ''), Function.constant(from)))
+							})
+					),
 					// A restarting container is between runs, as an activating unit is.
 					running: Array.contains(['running', 'restarting'], row.State),
 					started: pipe(
@@ -195,8 +134,7 @@ export function dockerSource(command: Command) {
 					url: Option.none()
 				})
 			),
-			// A container with a port it could not read counts too: that port must not pass for a free one.
-			unreadable: read.containers.unreadable + Array.countBy(read.containers.rows, row => !bindingsOf(row).whole)
+			unreadable: read.containers.unreadable
 		}))
 	)
 }

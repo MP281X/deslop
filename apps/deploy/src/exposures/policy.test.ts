@@ -8,7 +8,7 @@ import {ExposeInput, Exposure} from './contract.ts'
 import {admit, publicHost, seenOf, siteOf, sitesIn, trouble} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
-import {socketLine, unitProperties} from '#inventory/parse.ts'
+import {loopbackSockets, unitProperties} from '#inventory/parse.ts'
 
 const STASH = Exposure.make({hostname: 'stash.example.com', name: ExposureName.make('stash'), port: 5108})
 
@@ -40,7 +40,7 @@ function seen(
 		STASH,
 		{connects: options.connects ?? Option.isSome(answer), runtime: answer},
 		{
-			sockets: Array.getSomes(Array.map(lines, socketLine)),
+			sockets: Option.getOrThrow(loopbackSockets(Array.join(lines, '\n'))),
 			units: unitProperties(
 				`MainPID=7\nId=deslop-trips.service\n\nMainPID=${options.main ?? 41}\nId=deslop-stash.service\n`
 			)

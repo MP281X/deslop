@@ -151,7 +151,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		})
 		const reads = yield* pipe(
 			Stream.zipLatestAll(
-				machine.watch,
+				Stream.mapEffect(Stream.tick('5 seconds'), () => machine.snapshot),
 				Stream.mapEffect(Stream.tick('1 minute'), () => starts),
 				pipe(
 					Stream.tick('1 minute'),

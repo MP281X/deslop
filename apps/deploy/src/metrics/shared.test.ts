@@ -1,25 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option} from 'effect'
+import {DateTime, Duration, Option} from 'effect'
 
 import {AppSample, Sample} from './contract.ts'
-import {bytesLabel, meansOf, processTrackUsage, roundedPercent} from './shared.ts'
+import {bytesLabel, meansOf, roundedPercent} from './shared.ts'
 
-import {AppId, Process, ProcessId} from '#inventory/contract.ts'
+import {AppId} from '#inventory/contract.ts'
 
-it('counts flat role totals from the original rows, not their subtrees', () => {
-	const tracks = processTrackUsage([
-		Process.make({cpu: Option.some(3), memory: 3, name: 'A', parent: ProcessId.make(0), pid: ProcessId.make(1)}),
-		Process.make({cpu: Option.some(2), memory: 2, name: 'B', parent: ProcessId.make(1), pid: ProcessId.make(2)}),
-		Process.make({cpu: Option.none(), memory: 1, name: 'A', parent: ProcessId.make(2), pid: ProcessId.make(3)})
-	])
-	assert.deepStrictEqual(
-		Array.map(tracks, track => [track.name, track.memory, track.cpu]),
-		[
-			['A', 4, Option.none()],
-			['B', 2, Option.some(2)]
-		]
-	)
+it('keeps a reading under a tenth of a percent', () => {
 	assert.strictEqual(roundedPercent(0.014), 0.014)
 })
 

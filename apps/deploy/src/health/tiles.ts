@@ -23,24 +23,17 @@ import type {SymbolName} from '@deslop/components/model'
 import {Chart, HOURS, Hour, Tile, TileId, TileMark, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
-import {executableMark} from './marks.ts'
+import {BRANDS} from './marks.ts'
 import type {Trouble} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, InventoryItem, ItemId, ProcessTrack, Snapshot} from '#inventory/contract.ts'
+import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
 import {CADDY_UNIT, deslopApp, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
 import type {HistoryRead, Sample} from '#metrics/contract.ts'
 import {slotAt} from '#metrics/history.ts'
 import {bytesLabel, meansOf} from '#metrics/shared.ts'
 import type {Usage} from '#metrics/shared.ts'
-
-// A helper's name holds what it runs among other words.
-const BRANDS = [
-	{pattern: /\bt3 ?code\b/iu, program: 't3code'},
-	{pattern: /\b(?:postgres|postgresql|pg)\b/iu, program: 'postgres'},
-	{pattern: /\bredis\b/iu, program: 'redis'}
-]
 
 // The machine is strange from this share of its processor over the last half hour, however briefly it works harder.
 const BUSY = 90
@@ -450,26 +443,14 @@ function workloadTile(
 function markOf(name: string, item: InventoryItem) {
 	if (item.name === CADDY_UNIT) return symbol('globe')
 	if (Option.contains(item.scheduled, true)) return symbol('clock')
-	const main = pipe(
-		item.processes,
-		Option.flatMap(
-			Array.reduce(Option.none<ProcessTrack>(), (most, process) =>
-				Option.exists(most, held => held.memory >= process.memory) ? most : Option.some(process)
-			)
-		),
-		Option.match({onNone: Function.constant(''), onSome: Struct.get('name')})
-	)
 	return pipe(
 		BRANDS,
-		Array.findFirst(brand => Option.isSome(String.match(`${name} ${main}`, brand.pattern))),
-		Option.match({onNone: Function.constant(name), onSome: Struct.get('program')}),
-		executableMark,
+		Array.findFirst(brand =>
+			Option.isSome(String.match(`${name} ${Option.getOrElse(item.image, Function.constant(''))}`, brand.pattern))
+		),
 		Option.match({
-			onNone: () => {
-				if (Option.isSome(String.match(name, /preview/iu))) return symbol('rectangle.on.rectangle')
-				return symbol(item.kind === 'container' ? 'cube' : 'server.rack')
-			},
-			onSome: source => TileMark.cases.Logo.make({source})
+			onNone: () => symbol(item.kind === 'container' ? 'cube' : 'server.rack'),
+			onSome: brand => TileMark.cases.Logo.make({source: brand.source})
 		})
 	)
 }
@@ -559,9 +540,7 @@ export function standsOf(reads: Reads) {
 	const standing = HashSet.fromIterable(Array.flatMap(apps, Struct.get('items')))
 	const [troubled, working] = pipe(
 		rows,
-		Array.filter(
-			row => (row.item.kind === 'service' || row.item.kind === 'container') && !HashSet.has(standing, row.item.id)
-		),
+		Array.filter(row => !HashSet.has(standing, row.item.id)),
 		Array.partition(row =>
 			HashMap.has(reads.troubles, row.item.id) || Option.isSome(brokenSite(row))
 				? Result.succeed(row)

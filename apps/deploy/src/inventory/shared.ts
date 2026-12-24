@@ -1,26 +1,9 @@
-import {
-	Match,
-	Array,
-	Equal,
-	Function,
-	HashMap,
-	HashSet,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Match, Array, Function, Option, Order, Predicate, Record, String, Tuple, pipe} from 'effect'
 
 import {APP_TITLES} from '@deslop/components/apps'
 
-import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, Process, ServiceScope, Snapshot} from './contract.ts'
-
-import {processTrackUsage} from '#metrics/shared.ts'
+import {AppId} from './contract.ts'
+import type {InventoryItem, Snapshot} from './contract.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 
@@ -30,39 +13,15 @@ export const OUT_OF_MEMORY = 'Killed, out of memory'
 // How a run ends that nothing went wrong in, such as one an update replaced.
 export const STOPPED_CLEAN = 'Stopped'
 
-type SocketAddress = {
-	readonly address: InventoryItem['address']
-	readonly port: InventoryItem['port']
-	readonly protocol: InventoryItem['protocol']
-}
-
 // A listener 127.0.0.1 reaches: IPv4 loopback or any address, or a dual-stack wildcard (`*`), which a probe still has to answer, also written as IPv6 (`[::ffff:127.0.0.1]`) or bound to an interface (`127.0.0.1%lo`). An IPv6-only or interface address is out of a loopback proxy's reach.
 export function ipv4Reachable(address: string) {
 	return Option.isSome(String.match(address, /^\[?(?:::ffff:)?(?:127\.0\.0\.1|0\.0\.0\.0|\*)(?:%[^\]:]+)?\]?:/u))
 }
 
-// A loopback proxy can only reach these TCP listeners, not a tailnet-interface-only socket or UDP.
-
-function appPort(item: InventoryItem) {
-	return (
-		item.kind === 'port' &&
-		Option.contains(item.protocol, 'tcp') &&
-		Option.exists(item.port, port => port >= 1024) &&
-		Option.exists(item.address, ipv4Reachable) &&
-		Option.isSome(item.process) &&
-		!Option.exists(item.port, port => Array.contains([5353, 5355], port)) &&
-		!Option.exists(item.process, process =>
-			Option.isSome(String.match(process, /^(?:ssh|cloudflared|tailscaled|caddy)$/u))
-		)
-	)
-}
-
 export function important(item: InventoryItem) {
 	if (item.health === 'error') return true
-	if (item.kind === 'exposure') return true
 	if (item.kind === 'container') return item.active
-	if (item.kind === 'port') return appPort(item)
-	if (Option.isSome(String.match(item.name, /^(?:deslop-|preview-|t3code)/u))) return true
+	if (Option.isSome(String.match(item.name, /^(?:deslop-|t3code)/u))) return true
 	// An idle timer target stays in Jobs between runs. Hide routine packaged services.
 	return (
 		Option.contains(item.scope, 'user') &&
@@ -71,18 +30,13 @@ export function important(item: InventoryItem) {
 	)
 }
 
-function serviceUnit(item: InventoryItem) {
-	if (item.kind === 'service') return Option.getOrElse(item.unit, () => item.name)
-	return UnitId.make(item.name)
-}
-
 export function itemOwner(item: InventoryItem) {
 	if (item.kind === 'container') {
 		return AppId.make(
 			`container:${pipe(Array.last(String.split(item.id, 'docker:')), Option.getOrElse(Function.constant('')), String.slice(0, 12))}`
 		)
 	}
-	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${serviceUnit(item)}`)
+	return AppId.make(`service:${Option.getOrElse(item.scope, Function.constant('system'))}:${item.name}`)
 }
 
 // Only a service Deploy owns can be managed.
@@ -104,20 +58,9 @@ export function deslopApp(item: InventoryItem) {
 // Matched once, at load: a redraw names every row, so building the match per name would cost more than the name.
 const nameOf = pipe(
 	Match.type<InventoryItem>(),
-	Match.when({kind: 'port'}, port => Option.getOrElse(port.process, () => port.name)),
 	Match.when({kind: 'service', name: 't3code.service'}, Function.constant('T3 Code')),
 	Match.when({kind: 'container', name: String.startsWith('deslop-')}, container =>
 		String.replace(String.slice(container.name, 7), /-[0-9]+$/u, '')
-	),
-	Match.when({name: String.startsWith('preview-')}, preview =>
-		pipe(
-			preview.detail,
-			String.match(/@deslop\/(?<app>[a-z0-9-]+)/u),
-			Option.match({
-				onNone: () => `Preview ${String.replace(String.slice(preview.name, 8), /\.service$/u, '')}`,
-				onSome: match => `${match.groups?.['app']} preview`
-			})
-		)
 	),
 	Match.orElse(other => String.replaceAll(other.name, /^deslop-|\.service$/gu, ''))
 )
@@ -137,187 +80,25 @@ export function workloadName(item: InventoryItem) {
 	return name
 }
 
-function socket(binding: SocketAddress) {
-	const loopback = Option.exists(binding.address, ipv4Reachable)
-	return Tuple.make(binding.protocol, binding.port, loopback, loopback ? Option.some('') : binding.address)
-}
-
-// A service's unit under its manager: a user and a system unit may share a name.
-function unitKey(scope: Option.Option<ServiceScope>, unit: UnitId) {
-	return `${Option.getOrElse(scope, Function.constant('system'))}:${unit}`
-}
-
+// The services and containers worth a tile, each with its public addresses, which stay its own while it is down.
 export function workloads(items: readonly InventoryItem[]) {
-	const listeners = Array.filter(items, item => item.kind === 'port')
-	const byUnit = Array.groupBy(listeners, listener =>
-		Option.match(listener.unit, {
-			onNone: Function.constant('none'),
-			onSome: unit => `unit:${unitKey(listener.scope, unit)}`
-		})
-	)
-	const bySocket = HashMap.fromIterable(
-		Array.map(
-			Array.reverse(Array.filter(listeners, listener => !Option.contains(listener.address, 'container'))),
-			listener => Tuple.make(socket(listener), listener)
-		)
-	)
-	const grouped = pipe(
+	return pipe(
 		items,
-		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
-		Array.map(item => {
-			const attached = byUnit[`unit:${unitKey(item.scope, serviceUnit(item))}`] ?? []
-			const bindings = pipe(
-				item.bindings,
-				Option.getOrElse(Array.empty),
-				Array.map(binding => ({
-					...item,
-					...pipe(
-						bySocket,
-						HashMap.get(
-							socket({
-								address: Option.some(binding.address),
-								port: Option.some(binding.port),
-								protocol: Option.some(binding.protocol)
-							})
-						),
-						Option.getOrElse(() => ({}))
-					),
-					address: Option.some(binding.address),
-					bindings: Option.some([]),
-					id: ItemId.make(`${item.id}:port:${binding.address}`),
-					kind: 'port' as const,
-					port: Option.some(binding.port),
-					process: Option.some(item.name),
-					protocol: Option.some(binding.protocol),
-					unit: pipe(
-						item,
-						Option.liftPredicate(owner => owner.kind === 'service'),
-						Option.map(serviceUnit)
-					),
-					url: Option.none<string>()
-				}))
-			)
-			return {item, listeners: [...attached, ...bindings]}
-		})
-	)
-	const services = HashSet.fromIterable(
-		pipe(
-			grouped,
-			Array.filter(row => row.item.kind === 'service'),
-			Array.map(row => unitKey(row.item.scope, serviceUnit(row.item)))
-		)
-	)
-	const represented = HashSet.fromIterable(
-		Array.flatMap(grouped, row =>
-			pipe(
-				row.listeners,
-				Array.filter(binding => !Option.contains(binding.address, 'container')),
-				Array.map(binding => socket({address: binding.address, port: binding.port, protocol: binding.protocol}))
-			)
-		)
-	)
-	const loose = Array.filter(
-		listeners,
-		listener =>
-			!Option.exists(listener.unit, unit => HashSet.has(services, unitKey(listener.scope, unit))) &&
-			(Option.contains(listener.address, 'container') || !HashSet.has(represented, socket(listener)))
-	)
-	const rows = [...grouped, ...Array.map(loose, item => ({item, listeners: [item]}))]
-	const exposures = Array.filter(items, item => item.kind === 'exposure')
-	const visible = pipe(
-		rows,
-		Array.map(row => {
-			const ports = pipe(
-				row.listeners,
-				Array.filter(
-					listener => Option.contains(listener.protocol, 'tcp') && Option.exists(listener.address, ipv4Reachable)
-				),
-				Array.map(Struct.get('port')),
-				Array.getSomes
-			)
-			const app = deslopApp(row.item)
-			return {
-				...row,
-				exposures: Array.dedupeWith(
-					[
-						...pipe(
-							row.item.links,
-							Option.getOrElse(Array.empty),
-							Array.map(url => ({
-								...row.item,
-								id: ItemId.make(`${row.item.id}:url:${url}`),
-								kind: 'exposure' as const,
-								name: ExposureName.make(row.item.name),
-								url: Option.some(url)
-							}))
-						),
-						// An app's address stays its own while it is down and listens on nothing.
-						...Array.filter(
-							exposures,
-							item => Option.exists(item.port, port => Array.contains(ports, port)) || Option.contains(app, item.name)
-						)
-					],
-					(a: InventoryItem, b: InventoryItem) => Equal.equals(a.url, b.url)
-				)
-			}
-		}),
-		// Only a row the page shows represents its exposures; one linked to a hidden row keeps its own.
-		Array.filter(
-			row =>
-				important(row.item) &&
-				(row.item.kind !== 'port' ||
-					(Option.contains(row.item.http, true) &&
-						Option.isSome(row.item.process) &&
-						!Option.contains(row.item.process, 'node')))
-		)
-	)
-	const linkedIds = HashSet.fromIterable(Array.flatMap(visible, row => Array.map(row.exposures, Struct.get('id'))))
-	const linkedUrls = HashSet.fromIterable(Array.flatMap(visible, row => Array.map(row.exposures, Struct.get('url'))))
-	const remaining = pipe(
-		exposures,
-		Array.filter(item => !HashSet.has(linkedIds, item.id) && !HashSet.has(linkedUrls, item.url)),
-		Array.map(item => ({exposures: [item], item, listeners: []}))
-	)
-	return Array.map([...visible, ...remaining], (row: Row) => {
-		if (row.item.kind === 'container') return row
-		const candidates = pipe(
-			row.listeners,
-			Array.filter(item => appPort(item) && Option.contains(item.http, true)),
-			Array.sort(
-				pipe(
-					Option.makeOrder(Order.Number),
-					Order.mapInput((item: InventoryItem) => item.port),
-					Order.combine(Order.mapInput(Option.makeOrder(Order.String), item => item.address))
-				)
+		Array.filter(item => item.kind !== 'exposure' && important(item)),
+		Array.map(item => ({
+			exposures: Array.filter(
+				items,
+				other => other.kind === 'exposure' && Option.contains(deslopApp(item), other.name)
 			),
-			Array.dedupeWith((a, b) => Option.makeEquivalence<number>((x, y) => x === y)(a.port, b.port))
-		)
-		const hasUi = Array.some(candidates, candidate => Option.contains(candidate.ui, true))
-		const exposedPorts = HashSet.fromIterable(Array.getSomes(Array.map(row.exposures, Struct.get('port'))))
-		return {
-			...row,
-			listeners: Array.filter(
-				candidates,
-				listener =>
-					!hasUi ||
-					Option.contains(listener.ui, true) ||
-					Option.exists(listener.port, port => HashSet.has(exposedPorts, port))
-			)
-		}
-	})
+			item
+		}))
+	)
 }
 
-// A workload with its ports and where each is reached, or an exposure of its own.
-export type Row = {
-	readonly exposures: readonly InventoryItem[]
-	readonly item: InventoryItem
-	readonly listeners: readonly InventoryItem[]
-}
+export type Row = Array.ReadonlyArray.Infer<ReturnType<typeof workloads>>
 
 export function healthRank(row: Row) {
-	if (row.item.health === 'error') return 0
-	if (row.item.health === 'warning') return 1
-	return 2
+	return row.item.health === 'error' ? 0 : 1
 }
 
 // Problems first, then by name, on the page and in list_apps alike: a row keeps its place while its memory drifts.
@@ -327,22 +108,6 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, row => String.toLowerCase(workloadName(row.item)))),
 	Order.combine(Order.mapInput(Order.String, row => row.item.id))
 )
-
-// Each workload with the processes it runs now.
-export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
-	const owners = Array.groupBy(records, Struct.get('owner'))
-	return Array.map(items, item => ({
-		...item,
-		processes: Option.some(
-			processTrackUsage(
-				Array.map(
-					item.kind === 'service' || item.kind === 'container' ? (owners[itemOwner(item)] ?? []) : [],
-					Struct.get('process')
-				)
-			)
-		)
-	}))
-}
 
 // Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.
 export function ownerNames(snapshot: Snapshot) {

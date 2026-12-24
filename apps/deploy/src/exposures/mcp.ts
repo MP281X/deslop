@@ -5,10 +5,10 @@ import {Tool, Toolkit} from 'effect/ai'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
 
 import {ExposeInput} from './contract.ts'
+import {Exposures} from './server.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 import {DeployError} from '#machine/contract.ts'
-import {Machine} from '#machine/server.ts'
 
 export const exposuresTools = Toolkit.make(
 	Tool.make('create_exposure', {
@@ -35,13 +35,13 @@ export const exposuresTools = Toolkit.make(
 
 export const exposuresToolHandlers = exposuresTools.toLayer(
 	Effect.gen(function* () {
-		const machine = yield* Machine
+		const exposures = yield* Exposures
 		return exposuresTools.of({
 			create_exposure: Effect.fnUntraced(function* (input) {
-				return {url: yield* machine.expose(input)}
+				return {url: yield* exposures.expose(input)}
 			}),
 			remove_exposure: Effect.fnUntraced(function* (input) {
-				yield* machine.hide(input.name)
+				yield* exposures.hide(input.name)
 				return input
 			})
 		})
