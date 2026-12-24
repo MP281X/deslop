@@ -30,7 +30,7 @@ import {Auth, gate, optionalUser, refusedText} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
-import {Origins} from './origins.ts'
+import {Origins, originsOn} from './origins.ts'
 
 import {
 	AuthError,
@@ -49,16 +49,7 @@ function authOver(client: HttpClient.HttpClient) {
 	return Auth.layer.pipe(
 		Layer.provide([
 			Layer.succeed(HttpClient.HttpClient, client),
-			Layer.succeed(
-				Origins,
-				Origins.of({
-					app: new URL('https://app.example.test'),
-					domain: Option.some({
-						gateway: new URL('https://gateway.example.test'),
-						traces: new URL('https://scope.example.test')
-					})
-				})
-			)
+			Layer.succeed(Origins, originsOn('example.test', 'app'))
 		]),
 		Layer.build,
 		Effect.map(context => Context.get(context, Auth))

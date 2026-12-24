@@ -5,7 +5,7 @@ import {ConfigProvider, Context, Effect, Layer, Option, Predicate, Redacted, Res
 
 import {Headers} from 'effect/http'
 
-import {Origins} from '@deslop/runtime/server/origins'
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {
 	AuthError,
@@ -51,16 +51,7 @@ function layerSessions(admins: string) {
 		Sessions.layer,
 		Layer.merge(
 			ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: admins})),
-			Layer.succeed(
-				Origins,
-				Origins.of({
-					app: new URL('https://gateway.example.test'),
-					domain: Option.some({
-						gateway: new URL('https://gateway.example.test'),
-						traces: new URL('https://scope.example.test')
-					})
-				})
-			)
+			Layer.succeed(Origins, originsOn('example.test', 'gateway'))
 		)
 	)
 }
