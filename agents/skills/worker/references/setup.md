@@ -1,6 +1,6 @@
 # Setup
 
-Building `worker` again from nothing. The nightly run never reads this; what must be installed is in [Maintenance](maintenance.md#state).
+Building `worker` again from nothing. The nightly run needs only [AWS CLI](#aws-cli) from here; what must be installed is in [Maintenance](maintenance.md#state).
 
 ## Provisioning
 

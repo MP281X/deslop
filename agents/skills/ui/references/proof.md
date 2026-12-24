@@ -1,6 +1,6 @@
 # Proof
 
-Every comparison is two columns, Before left and After right, captioned outside the image; metric bars are the exception. In chat use a [prototype](../../prototype/SKILL.md), on a PR one `| Before | After |` table with one row per change. One proof per change: a clip for an interaction, a still for the rest, from real builds with the same task, data, viewport and crop.
+Every comparison is two columns, Before left and After right, captioned outside the image; metric bars are the exception. In chat use a [prototype](../../prototype/SKILL.md) for stills and a `| Before | After |` table for clips (`![](/abs/clip.mp4)`), on a PR one such table with one row per change. One proof per change: a clip for an interaction, a still for the rest, from real builds with the same task, data, viewport and crop.
 
 - **Record** with `preview_recording_start` / `preview_recording_stop`, `preview_snapshot` with `save: true`, or T3's device command for the Simulator.
 - **Publish** as [worker](../../worker/SKILL.md#screenshots-and-video) says. A bare video URL in a cell plays inline.

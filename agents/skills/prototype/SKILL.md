@@ -22,7 +22,7 @@ Every picture in chat is one throwaway HTML page, made in minutes. Sketch here b
 
 ## Parts
 
-`.cols` puts at most three variants side by side; `.cap` captions one. `.ui` is a phone, or a wide screen with `--r: 16 / 10`, as tall as its `.row`, `.btn`, `.ln` and `.muted`, or one `<img>` with the picture's ratio as `--r`. `.metric` puts Before above After. A `<table>` is the recap that ends planning, at most two lines a cell.
+`.cols` puts at most three variants side by side; `.cap` captions one, a variant with its letter: `<p class="cap"><b>A</b>Inline</p>`. `.ui` is a phone, or a wide screen with `--r: 16 / 10`, as tall as its `.row`, `.btn`, `.ln` and `.muted`, or one `<img>` with the picture's ratio as `--r`. `.metric` puts Before above After. A `<table>` is the recap that ends planning, at most two lines a cell.
 
 ```html
 <section>
@@ -32,8 +32,8 @@ Every picture in chat is one throwaway HTML page, made in minutes. Sketch here b
 			<p class="cap">Before</p>
 			<div class="ui" style="--r: 382 / 678"><img src="/abs/before.png" alt="Before" /></div>
 		</div>
-		<div class="after pick">
-			<p class="cap"><b>A</b>After</p>
+		<div class="after">
+			<p class="cap">After</p>
 			<div class="ui">
 				<div class="row">Search</div>
 				<div class="btn">Open</div>

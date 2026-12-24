@@ -18,4 +18,4 @@ One developer, one user: break routes, RPCs, keys and stored shapes rather than 
 - **MCP views.** `node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]`.
 - **iPhone.** Duo Simulator, light and dark, reduced motion and transparency. For fold-sensitive changes, fold mid-gesture, reverse and resume, and record folded, open landscape and open portrait.
 - **Stacks.** Targeted checks below, full proof and review on the tip, again whenever a layer changes.
-- **Skills.** After adding or removing one, refresh the [agent links](agents/skills/worker/references/maintenance.md#agent-links).
+- **Skills.** After merging an added or removed one, refresh the [agent links](agents/skills/worker/references/maintenance.md#agent-links).
