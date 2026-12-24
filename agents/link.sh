@@ -2,23 +2,25 @@
 set -eu
 r=~/deslop/agents
 n=~/.t3/userdata/fireworks-nexus-claude
-# A real file or folder in a link's place moves out of every harness's reach first, under its path from home.
+# What stands in a link's place moves out of every agent's reach, under its path from home.
+keep() {
+  kept=${kept:-$(mktemp -d ~/.agents-replaced.XXXXXXXX)}
+  mkdir -p "$kept/$(dirname "${1#"$HOME"/}")"
+  mv -T "$1" "$kept/${1#"$HOME"/}"
+  echo "Kept $1 in $kept" >&2
+}
 link() {
-  if [ "$1" -ef "$2" ]; then return; fi
-  if [ -e "$2" ] && [ ! -L "$2" ]; then
-    kept=${kept:-$(mktemp -d ~/.agents-replaced.XXXXXXXX)}
-    mkdir -p "$kept/$(dirname "${2#"$HOME"/}")"
-    mv -T "$2" "$kept/${2#"$HOME"/}"
-    echo "Kept $2 in $kept" >&2
-  fi
+  if [ -e "$2" ] && [ ! -L "$2" ]; then keep "$2"; fi
   mkdir -p "$(dirname "$2")"
-  ln -sfnT "$1" "$2"
+  ln -sfT "$1" "$2"
 }
 for home in ~/.claude "$n"; do
   link "$r/claude/settings.json" "$home/settings.json"
   link "$r/preferences.md" "$home/CLAUDE.md"
   link "$r/skills" "$home/skills"
 done
+# Codex writes its own skills here, so never through a link into the repository.
+if [ -L ~/.codex/skills ] || [ -f ~/.codex/skills ]; then keep ~/.codex/skills; fi
 mkdir -p ~/.codex/skills
 find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 for skill in "$r"/skills/*; do link "$skill" ~/.codex/skills/"${skill##*/}"; done
@@ -35,10 +37,11 @@ for d in ~/.t3/userdata/providers/antigravity/*; do
   [ -d "$d/config" ] || continue
   for file in config.json hooks.json; do
     target="$d/config/$file"
+    if [ ~/.gemini/config/"$file" -ef "$target" ]; then continue; fi
     if [ -e "$target" ] && [ ! -L "$target" ]; then
       echo "Preserved unexpected settings at $target" >&2
       continue
     fi
-    ln -sfnT "$HOME/.gemini/config/$file" "$target"
+    ln -sfT "$HOME/.gemini/config/$file" "$target"
   done
 done
