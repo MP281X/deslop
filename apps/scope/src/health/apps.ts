@@ -98,7 +98,6 @@ function appOf(
 	const since = pipe(
 		read.failing,
 		Array.map(Struct.get('chainStart')),
-		Array.getSomes,
 		Array.match({onEmpty: Option.none, onNonEmpty: starts => Option.some(Array.min(starts, DateTime.Order))})
 	)
 	function hourAt(at: DateTime.Utc) {

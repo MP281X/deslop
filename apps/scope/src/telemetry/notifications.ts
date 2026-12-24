@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Number, Option, Schema} from 'effect'
+import {Array, Clock, Duration, Effect, Number, Option, Schema, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -28,19 +28,14 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	service: ServiceName
 }) {}
 
-// One identified route's failure incident and last hour: the chain of failures it is in, and the newest failing run.
+// One identified route's newest incident, its last hour and its newest failing run.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
-	chainId: Schema.OptionFromNullOr(Schema.Finite),
-	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	...Struct.pick(Incident.fields, ['chainId', 'chainStart', 'name', 'open', 'runtime', 'service']),
 	error: Schema.OptionFromNullOr(Schema.String),
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
 	// Of the runs that started within the last hour.
 	hourFailures: Schema.Int,
 	hourRuns: Schema.Int,
-	name: Schema.String,
-	open: Schema.BooleanFromBit,
-	runtime: Runtime,
-	service: ServiceName,
 	trace: Schema.OptionFromNullOr(TraceId),
 	// The release its newest failing run came from.
 	version: Schema.OptionFromNullOr(ReleaseVersion)
@@ -110,7 +105,7 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version, max(start)
 				FROM runs WHERE failed GROUP BY service, runtime, name
 			)
-			SELECT service, runtime, name, chains.chainStart, chains.chainId, coalesce(chains.open, 0) AS open,
+			SELECT service, runtime, name, chains.chainStart, chains.chainId, chains.open,
 				recent.hourRuns, recent.hourFailures,
 				newest.trace, newest.failingSpan, newest.error, newest.version
 			FROM recent
@@ -134,36 +129,32 @@ export const readIncidents = Effect.gen(function* () {
 
 // A chain that met the rule is an incident under its own id, from its first failure: active while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 export function scopeNotices(routes: readonly RouteIncident[]) {
-	return Array.getSomes(
-		Array.map(routes, route =>
-			Option.map(route.chainId, chain => {
-				const title = appTitle(appName(route.service))
-				const shared = {
-					id: NoticeId.make(`failing:${route.service}:${route.runtime}:${route.name}:${chain}`),
-					// Every alert opens the tile of its app.
-					path: Option.some(Tile.address(appName(route.service))),
-					thread: 'failures'
-				}
-				if (!route.open) {
-					return Notice.make({
-						...shared,
-						body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
-						level: 'passive',
-						replaces: true,
-						title: `${title} recovered`
-					})
-				}
-				return Notice.make({
-					...shared,
-					body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
-					title: Option.match(route.failingSpan, {
-						onNone: () => `${title} is failing`,
-						onSome: span => `${title}: ${causeOf({error: route.error, span})}`
-					})
-				})
+	return Array.map(routes, route => {
+		const title = appTitle(appName(route.service))
+		const shared = {
+			id: NoticeId.make(`failing:${route.service}:${route.runtime}:${route.name}:${route.chainId}`),
+			// Every alert opens the tile of its app.
+			path: Option.some(Tile.address(appName(route.service))),
+			thread: 'failures'
+		}
+		if (!route.open) {
+			return Notice.make({
+				...shared,
+				body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
+				level: 'passive',
+				replaces: true,
+				title: `${title} recovered`
 			})
-		)
-	)
+		}
+		return Notice.make({
+			...shared,
+			body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
+			title: Option.match(route.failingSpan, {
+				onNone: () => `${title} is failing`,
+				onSome: span => `${title}: ${causeOf({error: route.error, span})}`
+			})
+		})
+	})
 }
 
 export const scopeNotifications = layerNotifications({

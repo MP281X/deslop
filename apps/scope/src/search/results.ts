@@ -90,7 +90,6 @@ export function logRow(log: Log, limit: number) {
 			attributesFlat(log.attributes, ''),
 			Record.map(value => (Predicate.isString(value) ? cutText(value, limit) : value))
 		),
-		id: log.id,
 		level: logLevelOf(log.severity),
 		message: cutText(message, limit),
 		side: sideOf(log.service, log.runtime),

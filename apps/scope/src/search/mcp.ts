@@ -18,7 +18,7 @@ import {Search} from './server.ts'
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextOffset and the same filters, or show_trace(id) for a selected trace.',
+		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextOffset and the same filters, or show_trace(id) for a selected trace; a run that comes or goes between two pages can make one repeat or be missed, which a larger limit avoids.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	success: TracesAnswer
@@ -38,7 +38,7 @@ const listOperations = Tool.make('list_operations', {
 
 const searchLogs = Tool.make('search_logs', {
 	description:
-		'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextOffset and the same filters.',
+		'Find logs by text, app, severity or trace, newest first, including correlation ids for show_trace. Continue with nextOffset and the same filters; a line that comes or goes between two pages can make one repeat or be missed, which a larger limit avoids.',
 	failure: TelemetryError,
 	parameters: SearchLogsParams,
 	success: LogsAnswer

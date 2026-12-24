@@ -6,7 +6,6 @@ import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/run
 
 import {
 	Log,
-	LogId,
 	LogLevel,
 	Release,
 	Side,
@@ -207,7 +206,7 @@ export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique sym
 	),
 	failure: Schema.OptionFromOptionalKey(
 		Schema.Struct({
-			at: Schema.DateTimeUtcFromString,
+			at: Schema.DateTimeUtcFromString.annotate({description: 'When the newest failing run started.'}),
 			error: Schema.OptionFromOptionalKey(Schema.String),
 			span: Schema.String,
 			trace: TraceId
@@ -255,7 +254,6 @@ export class LogRow extends Schema.Class<LogRow, {readonly brand: unique symbol}
 	app: AppName,
 	at: Schema.DateTimeUtcFromString,
 	attrs: Schema.OptionFromOptionalKey(ToolAttributes),
-	id: LogId,
 	level: LogLevel,
 	message: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),

@@ -59,8 +59,8 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 }
 
 const route = RouteIncident.make({
-	chainId: Option.none(),
-	chainStart: Option.some(DateTime.makeUnsafe(57.5 * SLOT)),
+	chainId: 0,
+	chainStart: DateTime.makeUnsafe(57.5 * SLOT),
 	error: Option.some('SQLITE_FULL: database or disk is full'),
 	failingSpan: Option.some('INSERT notes'),
 	hourFailures: 7,
