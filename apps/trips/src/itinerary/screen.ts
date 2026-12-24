@@ -139,7 +139,7 @@ export function nextRide(board: Itinerary) {
 		const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
 		return pipe(
 			leg,
-			Option.filter(found => found.state.state === 'error'),
+			Option.filter(found => found.state.state === 'error' && !found.boards),
 			Option.flatMap(failed =>
 				pipe(
 					board.days,

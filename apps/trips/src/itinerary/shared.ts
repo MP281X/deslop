@@ -5,7 +5,7 @@ import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
-import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoarding} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoardable, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride, RidePhase, Mode} from '#rides/contract.ts'
 import {
@@ -136,11 +136,12 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const state = legStatus(ride.mode, step.phase, {stale: step.gate.stale || !current})
 	const cancelled = step.phase === 'cancelled'
 	const going = state.state === 'progress'
+	const boards = going || stillBoardable(ride, now)
 	const number = titleOf(ride)
 	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
 	const gate = pipe(
 		ride.mode === 'bus' || current ? step.gate.current : Option.none<string>(),
-		Option.filter(() => going),
+		Option.filter(() => boards),
 		Option.map(value => {
 			const previous = pipe(
 				ride.live,
@@ -152,7 +153,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	)
 	const seen = pipe(
 		lastKnownGate(ride, now, {current}),
-		Option.filter(() => going && Option.isNone(gate)),
+		Option.filter(() => boards && Option.isNone(gate)),
 		Option.map(last => ({at: last.checked, label: postOf(ride), value: last.value}))
 	)
 	const late = lateOf(step, now)
@@ -184,13 +185,15 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		// The booked arrival, struck beside the late one where it moved.
 		arrivesWas: Option.liftPredicate(
 			clockIn(ride.arrives, ride.to.timeZone),
-			() => !cancelled && moved(ride.arrives, arrivalOf(ride))
+			() => !cancelled && step.phase !== 'diverted' && moved(ride.arrives, arrivalOf(ride))
 		),
 		boarding: pipe(
 			ride.boardingAt,
 			Option.filter(() => step.phase === 'gate' && ride.mode === 'flight'),
 			Option.map(() => clockIn(boardsAt(ride), ride.from.timeZone))
 		),
+		// Under way or still to leave, even one that drops the stop.
+		boards,
 		coach: ride.reservation.coach,
 		departs,
 		departsAt: departureOf(ride),

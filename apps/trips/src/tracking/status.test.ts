@@ -197,6 +197,17 @@ it('calls live data stale after two missed checks, but never an arrival', () => 
 	)
 })
 
+it('calls the platform of a train old after two of its own missed checks, two minutes apart', () => {
+	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
+	const checkedAt = DateTime.subtractDuration(departs, Duration.hours(2))
+	const flight = rideAt(departs, Option.some(flightTracking(ANSWER, checkedAt, Option.none())))
+	const train = Ride.make({...Struct.pick(flight, Struct.keys(Ride.fields)), mode: 'train'})
+	assert.deepStrictEqual(
+		Array.map([6, 7], minutes => gateAt(train, DateTime.addDuration(checkedAt, Duration.minutes(minutes))).stale),
+		[false, true]
+	)
+})
+
 it('keeps the flight it identified before while it is still near the booked time', () => {
 	const booked = Ride.make({
 		airline: 'British Airways',

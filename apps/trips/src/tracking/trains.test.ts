@@ -57,6 +57,38 @@ it('finds a booked leg at its booked minutes however the ticket spells its stati
 	)
 })
 
+it('cancels a leg whose boarding call the operator dropped, diverts one whose destination it dropped, and minds no other call', () => {
+	const booked = train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24))
+	const states = Array.map([0, 1, 2, 3], index => {
+		const calls = Array.map(RUN.calls, (found, at) =>
+			at === index ? TrenitaliaCall.make(Struct.assign(found, {kind: 3})) : found
+		)
+		return Option.map(
+			trenitaliaTracking(TrenitaliaRun.make(Struct.assign(RUN, {calls})), booked, 'key', NOW),
+			Struct.get('state')
+		)
+	})
+	assert.deepStrictEqual(states, Array.map(['scheduled', 'cancelled', 'scheduled', 'diverted'], Option.some))
+})
+
+it('takes a train seen further on as gone at its due time when the operator missed its departure', () => {
+	const calls = Array.map(RUN.calls, (found, index) =>
+		index === 2
+			? TrenitaliaCall.make(Struct.assign(found, {arrived: Option.some(DateTime.makeUnsafe(rome(5, 53)))}))
+			: found
+	)
+	const live = trenitaliaTracking(
+		TrenitaliaRun.make(Struct.assign(RUN, {calls})),
+		train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)),
+		'key',
+		NOW
+	)
+	assert.deepStrictEqual(
+		Option.map(live, found => [found.state, found.departureActual, found.departureEstimated]),
+		Option.some(['airborne', Option.some(DateTime.makeUnsafe(rome(5, 20))), Option.none()])
+	)
+})
+
 it('says nothing of a run that does not call at the booked minutes', () => {
 	const live = trenitaliaTracking(RUN, train('Trenitalia', 'Milano Centrale', rome(5, 11), rome(6, 24)), 'key', NOW)
 	assert.isTrue(Option.isNone(live))

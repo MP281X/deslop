@@ -134,6 +134,9 @@ const CHECK_CUTS = {
 	sixHours: Duration.hours(6)
 }
 
+// The operators cost nothing to ask, so a train has one pace while it is followed.
+export const TRAIN_PACE = Duration.minutes(2)
+
 const AFTER_DEPARTURE = Duration.minutes(30)
 
 const BEFORE_LANDING = Duration.minutes(45)
@@ -157,21 +160,30 @@ function trackingEnded(ride: Ride, now: DateTime.Utc) {
 	return DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), Duration.hours(2)))
 }
 
+// Whether nothing more is to be heard of a ride. A train that drops a stop still runs, and the stop may come back.
+function lastReported(ride: Ride) {
+	return (
+		cancelledOf(ride) ||
+		Option.exists(
+			ride.live,
+			live =>
+				live.state === 'landed' || live.state === 'arrived' || (live.state === 'diverted' && ride.mode !== 'train')
+		)
+	)
+}
+
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
 export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	if (ride.mode === 'bus') return Option.none<Duration.Duration>()
 	const state = Option.map(ride.live, Struct.get('state'))
 	if (
-		cancelledOf(ride) ||
-		Option.contains(state, 'diverted') ||
-		Option.contains(state, 'landed') ||
-		Option.contains(state, 'arrived')
+		lastReported(ride) ||
+		DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, TRACKED)) ||
+		trackingEnded(ride, now)
 	) {
 		return Option.none<Duration.Duration>()
 	}
-	if (DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, TRACKED)) || trackingEnded(ride, now)) {
-		return Option.none<Duration.Duration>()
-	}
+	if (ride.mode === 'train') return Option.some(TRAIN_PACE)
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
 	if (
 		Option.contains(state, 'airborne') ||

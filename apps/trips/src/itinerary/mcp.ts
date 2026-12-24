@@ -10,7 +10,7 @@ import {tripOf} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
-import {delayOf, landingDelayOf} from '#journey/shared.ts'
+import {delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
 import {RidesError, Mode} from '#rides/contract.ts'
 import type {Ride, RideList} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
@@ -98,7 +98,7 @@ export function legsOf(rides: RideList, now: DateTime.Utc) {
 					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => going && delay <= -5),
 					Option.liftPredicate(
 						`Arrives ${spanOf(Duration.minutes(landing))} late`,
-						() => !cancelledOf(ride) && landing >= 15 && delay < 5
+						() => !cancelledOf(ride) && !divertedOf(ride) && landing >= 15 && delay < 5
 					),
 					Option.flatMap(gate.previous, previous =>
 						Option.map(gate.current, current => postMove(postOf(ride), previous, current))

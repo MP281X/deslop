@@ -37,6 +37,13 @@ function code(src: string, text = '') {
 it('splits one ticket for two trains by the number each page prints, and shows its codes on both without', () => {
 	const pages = [{codes: [code('a', 'FR 9737'), code('b', 'RV 3522')], served: [FIRST, SECOND]}]
 	assert.deepStrictEqual([boardingCodes(pages, FIRST), boardingCodes(pages, SECOND)], [['a'], ['b']])
+	const attached = [{codes: [code('a', 'FR 9737'), code('b', 'FR3522'), code('c', 'FR13522')], served: [FIRST, SECOND]}]
+	assert.deepStrictEqual(boardingCodes(attached, SECOND), ['b'])
+	// A train with no page of its own shows those that belong to no other.
+	const unnamed = [{codes: [code('a', 'FR 9737'), code('b', 'REG 3522/0')], served: [FIRST, train('3', '3523')]}]
+	assert.deepStrictEqual(boardingCodes(unnamed, train('3', '3523')), ['b'])
+	const padded = [{codes: [code('a', 'FR9737'), code('b', 'FR0553')], served: [FIRST, train('3', '553')]}]
+	assert.deepStrictEqual(boardingCodes(padded, train('3', '553')), ['b'])
 	const through = [{codes: [code('a', 'Milano – Udine')], served: [FIRST, SECOND]}]
 	assert.deepStrictEqual(boardingCodes(through, SECOND), ['a'])
 	// A number inside a longer one names no train, and a page that prints both belongs to neither alone.
