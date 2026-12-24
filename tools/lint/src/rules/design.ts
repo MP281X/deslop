@@ -124,7 +124,7 @@ export const stateSymbol = rule([
 	{
 		files: APP,
 		message:
-			"Draw an empty or failed state with its section's symbol, `sectionOf(SECTIONS, id).symbol`, or a shared `STATE_SYMBOLS` entry (search, missing, offline, failed), so one state reads one way in every app.",
+			'Draw an empty or failed state with the symbol of what it would hold, a constant such as `CHAPTERS.symbol`, or a shared `STATE_SYMBOLS` entry (search, missing, offline, failed), so one state reads one way in every app.',
 		selector: 'CallExpression',
 		when: (node, context) =>
 			node.type === 'CallExpression' &&
@@ -495,20 +495,6 @@ function controlFinding(context: Context, node: ESTree.CallExpression) {
 // Every action shows an SF Symbol beside its word, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
 export const actionSymbol = visitRule(context => ({
 	CallExpression: node => {
-		if (matches(/^Control\.cases\.(?:Command|Link|Menu)\.make$/u)(nameOf(node.callee))) {
-			const options = node.arguments[0]
-			const action = spelled(context, options)
-			const symbols = Array.filter(action.properties, property => propertyName(property) === 'symbol')
-			if (
-				(action.complete || Array.isArrayNonEmpty(symbols)) &&
-				Array.every(symbols, property => called(property.value) === 'Option.none')
-			) {
-				context.report({
-					message: 'Give the action an SF Symbol: set `symbol` beside its `label`.',
-					node: options ?? node
-				})
-			}
-		}
 		if (matches(/\.(?:Button|Menu)$/u)(nameOf(node.callee)) && Array.isArrayEmpty(node.arguments)) {
 			Option.map(controlFinding(context, node), message => context.report({message, node}))
 		}

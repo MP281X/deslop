@@ -1,11 +1,4 @@
 // file: apps/gateway/src/people/iphone.ts
-declare const Control: {cases: {Command: {make: (options: object) => object}}}
-export const remove = Control.cases.Command.make({id: 'remove', label: 'Remove'}) // reported
-// file: apps/gateway/src/people/iphone.ts
-declare const Control: {cases: {Command: {make: (options: object) => object}}}
-declare const Option: {none: () => object}
-export const remove = Control.cases.Command.make({id: 'remove', label: 'Remove', symbol: Option.none()}) // reported
-// file: apps/gateway/src/people/iphone.ts
 declare const ui: {Button: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Button>}}
 declare function press<A>(el: A, event: string): A
 export const retry = press(ui.Button(), 'buttonPress').prop('label', 'Retry') // reported
@@ -31,9 +24,7 @@ declare const ui: {Button: () => {children: (...content: object[]) => object}; I
 export const refresh = ui.Button().children(ui.Image().prop('systemName', 'arrow.clockwise')) // reported
 // file: apps/gateway/src/people/iphone.ts
 declare const ui: {Button: () => {prop: (name: string, value: string) => ReturnType<typeof ui.Button>}}
-declare const Control: {cases: {Command: {make: (options: object) => object}}}
 export const approve = ui.Button().prop('label', 'Approve').prop('systemImage', 'checkmark')
-export const remove = Control.cases.Command.make({id: 'remove', label: 'Remove', symbol: 'trash'})
 // file: apps/gateway/src/people/iphone.ts
 declare const ui: {Button: () => {prop: (name: string, value: unknown) => ReturnType<typeof ui.Button>}}
 declare function iconModifiers(label: string): readonly object[]

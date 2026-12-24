@@ -77,7 +77,6 @@ export const SymbolName = Schema.Literals([
 	'envelope',
 	'exclamationmark.triangle',
 	'globe',
-	'info.circle',
 	'iphone',
 	'key',
 	'laptopcomputer',

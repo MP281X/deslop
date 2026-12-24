@@ -11,6 +11,6 @@ export const sorted = {symbol: 'chevron.up'} // reported
 declare function Empty(h: string, options: {readonly symbol: string; readonly title: string}): string
 declare function noneFor(plural: string, query: string): string
 declare const STATE_SYMBOLS: {readonly search: string}
-declare const SECTIONS: readonly [{readonly symbol: string}]
+declare const SAVES: {readonly symbol: string}
 export const noMatch = Empty('h', {symbol: STATE_SYMBOLS.search, title: noneFor('notes', 'q')})
-export const none = Empty('h', {symbol: SECTIONS[0].symbol, title: noneFor('notes', '')})
+export const none = Empty('h', {symbol: SAVES.symbol, title: noneFor('notes', '')})
