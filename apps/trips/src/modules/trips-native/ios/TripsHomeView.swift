@@ -108,7 +108,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
         RidesPage(
           page: page, opened: opened, pose: pose, steady: steady, inks: inks, zoom: zoom, actions: actions, settle: settle, reload: reload)
       } else if let page, let problem = page.problem {
-        ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16) }
+        // As wide as the page even without a card, or the scroll view shrinks to nothing and squeezes the words over it.
+        ScrollView { ToldCards(page: page, inks: inks, settle: settle).padding(.horizontal, 16).frame(maxWidth: .infinity) }
           .refreshable { await reload() }
           .overlay {
             ContentUnavailableView {
