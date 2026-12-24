@@ -1,23 +1,17 @@
 import type {Stream} from 'effect'
 import {
-	Array,
-	Cache,
 	Context,
 	DateTime,
 	Effect,
 	Fiber,
 	FileSystem,
 	Function,
-	HashSet,
 	Layer,
-	Number,
 	Option,
 	Path,
 	Predicate,
-	Result,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -33,16 +27,15 @@ import {captureLocation, newNote} from './changes.ts'
 import {Capture, Image, Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
 import type {FileType, Source, TagName, NoteId} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {pictureFiles} from './pictures.ts'
+import {WHOLE, pictureFiles} from './pictures.ts'
+import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
-import {FENCED_CODE, captureKey, captureUrl, imageKey, sizeTitle} from './shared.ts'
-import type {PictureSize} from './shared.ts'
+import {captureKey, captureUrl, imageKey} from './shared.ts'
 import {stageUpload} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly noteDetail: NoteId
 		readonly notes: never
 	}
 }
@@ -53,44 +46,6 @@ export const missing = NotesError.make({
 })
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
-
-// A document with each saved picture's shape as its Markdown title, as `](picture:3 "1200x630")`; code keeps its text as written, and the rows are read only when the document shows a picture.
-const sizedDocument = Effect.fnUntraced(function* (
-	markdown: string,
-	pictures: {
-		readonly rows: Effect.Effect<readonly {readonly folder: string; readonly position: number}[]>
-		readonly shapes: Cache.Cache<string, Option.Option<PictureSize>>
-	}
-) {
-	const parts = String.split(markdown, FENCED_CODE)
-	const positions = pipe(
-		parts,
-		Array.filter((_, index) => index % 2 === 0),
-		Array.flatMap(part => Array.fromIterable(String.matchAll(part, /\]\(picture:(?<position>\d{1,4})\)/gu))),
-		Array.filterMap(found => Result.fromOption(Number.parse(found[1] ?? ''), Function.constVoid)),
-		HashSet.fromIterable
-	)
-	if (HashSet.size(positions) === 0) return markdown
-	const rows = Array.filter(yield* pictures.rows, row => HashSet.has(positions, row.position))
-	const titles = Array.getSomes(
-		Array.zipWith(
-			rows,
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- a shape lookup cannot fail; a picture without one answers none.
-			yield* Effect.forEach(rows, row => Cache.get(pictures.shapes, `${row.folder}/${row.position}`), {concurrency: 8}),
-			(row, shape) =>
-				Option.map(shape, found =>
-					Tuple.make(`](picture:${row.position})`, `](picture:${row.position} "${sizeTitle(found)}")`)
-				)
-		)
-	)
-	return pipe(
-		parts,
-		Array.map((part, index) =>
-			index % 2 === 1 ? part : Array.reduce(titles, part, (text, link) => String.replaceAll(text, link[0], link[1]))
-		),
-		Array.join('')
-	)
-})
 
 export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/Notes', {
 	make: Effect.fnUntraced(function* (directory: string) {
@@ -103,8 +58,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		yield* asNotesError(fs.makeDirectory(pictures, {mode: 0o700, recursive: true}))
 		const directories = {images, pictures, root: directory}
 		const files = yield* asNotesError(pictureFiles(sql, directories))
-		// A picture's shape by its file: a read writes a new folder, so a file's shape never changes.
-		const shapes = yield* Cache.make({capacity: 8192, lookup: files.size})
 		const forgetFiles = Effect.fnUntraced(
 			function* (note: Note, folder: Option.Option<string>) {
 				yield* fs.remove(path.join(images, note.id), {force: true})
@@ -121,10 +74,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const publication = yield* keyedLock<NoteId>()
 		const runs = yield* Runs
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
-		const reactivity = yield* Reactivity.Reactivity
-		const withReactivity = Effect.provideService(Reactivity.Reactivity, reactivity)
+		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 
-		const writes = yield* noteWrites(sql, runs, reactivity)
+		const writes = yield* noteWrites(sql, runs)
 		// Capture replay follows the same retired chain, without asking the provider again.
 		function replay(id: NoteId) {
 			return Effect.flatMap(
@@ -141,7 +93,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 		// A capture or upload that repeats a saved note leaves its id retired into it, so a resend after deletion is refused as deleted.
 		function retireInto(id: NoteId, found: Note) {
-			return Reactivity.mutation(writes.retire({id, mergedInto: Option.some(found.id)}), {noteDetail: [id]})
+			return writes.retire({id, mergedInto: Option.some(found.id)})
 		}
 
 		const receive = Effect.fnUntraced(function* (
@@ -272,15 +224,14 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
 			}),
 			persist: writes.persist,
-			picture: Effect.fn('Notes.picture')(
-				(id: NoteId, position: number, revision: Option.Option<string> = Option.none()) =>
-					publication(
-						id,
-						writes.pictures.picture({noteId: id, position}).pipe(
-							Effect.flatMap(row => files.read(row, position, revision)),
-							asNotesError
-						)
+			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
+				publication(
+					id,
+					writes.pictures.picture({noteId: id, position}).pipe(
+						Effect.flatMap(row => files.read(row, position, asked)),
+						asNotesError
 					)
+				)
 			),
 			// Publish only complete, immutable folders. The committed row is the pointer, even after a crash.
 			read: Effect.fn('Notes.read')(function* (
@@ -350,14 +301,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				)
 			}, withReactivity),
 			revision: writes.revision,
-			// The note's Markdown with each saved picture's shape as its title, so a reader reserves its place before it loads.
-			sized: (id: NoteId, markdown: string) =>
-				sizedDocument(markdown, {
-					// A picture whose rows or header cannot be read is drawn at its own shape once it loads.
-					rows: Effect.map(Effect.option(writes.pictures.pictures(id)), Option.getOrElse(Array.empty)),
-					shapes
-				}),
-			// A picture of a note read whole, by its place in the document.
 			tagEntries: writes.listTagEntries
 		}
 	})

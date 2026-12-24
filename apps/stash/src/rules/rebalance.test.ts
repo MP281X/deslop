@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -51,23 +51,14 @@ const file = Effect.fnUntraced(function* (number: number, tag: string) {
 })
 
 const count = Effect.fnUntraced(function* (query: string) {
-	return (yield* (yield* Listing).list({cursor: Option.none(), limit: 1, query})).total
+	return (yield* (yield* Listing).list({cursor: Option.none(), limit: 1, query, status: Option.none()})).total
 })
 
 it.layer(fixture)(test =>
 	test.effect(
-		'publishes the split to a live search and folds a small tag into its searchable destination',
+		'splits a crowded tag and folds a small tag into its searchable destination',
 		Effect.fnUntraced(function* () {
 			for (const number of Array.range(1, 61)) yield* file(number, 'hardware')
-			const watching = yield* Deferred.make<void>()
-			const changed = yield* (yield* Listing).search('hardware').pipe(
-				Stream.tap(() => Deferred.succeed(watching, undefined)),
-				Stream.drop(1),
-				Stream.runHead,
-				Effect.flatMap(Effect.fromOption),
-				Effect.forkChild
-			)
-			yield* Deferred.await(watching)
 			const organizer = yield* Layer.build(
 				Layer.mock(Organizer, {
 					fold: () => Effect.succeed('laptops'),
@@ -89,7 +80,6 @@ it.layer(fixture)(test =>
 				})
 			)
 			yield* Effect.provideContext(balanceTags(USER), organizer)
-			assert.strictEqual((yield* Fiber.join(changed)).removed.length, 61)
 			assert.strictEqual(yield* count('laptops'), 30)
 			assert.strictEqual(yield* count('#desktops'), 31)
 			yield* file(62, 'notebooks')

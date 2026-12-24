@@ -142,7 +142,8 @@ const start = Effect.fnUntraced(function* (
 		reads,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
 		settled: Effect.fnUntraced(function* (retries = 0) {
-			return yield* listing.article(FIRST).pipe(
+			return yield* listing.events(Option.none()).pipe(
+				Stream.mapEffect(() => notes.get(FIRST)),
 				Stream.filter(note => note.status === 'ready' || (note.status === 'failed' && note.retries === retries)),
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
@@ -219,7 +220,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
 				Array.map(yield* server.exhausted, notice => [notice.id, notice.subject, notice.path]),
-				[[`save:${FIRST}`, Option.some(FIRST), Option.some(`/notes/${FIRST}`)]]
+				[[`save:${FIRST}`, Option.some(FIRST), Option.some(`/?tile=${FIRST}`)]]
 			)
 			yield* server.notes.retry(USER, FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
@@ -254,7 +255,7 @@ it.layer(NodeServices.layer)(test => {
 			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
 			yield* server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
-			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).bytes, new Uint8Array([7]))
+			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
 			assert.strictEqual(

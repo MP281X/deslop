@@ -28,7 +28,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		Request: Schema.Void,
 		Result: TagRow,
 		execute: () => sql`
-				SELECT tags.name, tags.definition, tags.symbol, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
+				SELECT tags.name, tags.definition, tags.createdAt, tags.writtenAt, count(*) AS count, max(notes.readAt) AS newest
 				FROM tags JOIN note_tags ON note_tags.tag = tags.name JOIN notes ON notes.id = note_tags.noteId
 				GROUP BY tags.name ORDER BY count DESC, tags.name
 			`
@@ -140,7 +140,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 			}),
 			sql.withTransaction,
 			asNotesError,
-			Effect.tap(changed => (changed ? Reactivity.invalidate({noteDetail: ids, notes: []}) : Effect.void))
+			Effect.tap(changed => (changed ? Reactivity.invalidate({notes: []}) : Effect.void))
 		)
 	})
 

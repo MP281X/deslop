@@ -15,7 +15,6 @@ function tag(name: string, count: number) {
 		definition: Option.none(),
 		name: TagName.make(name),
 		newest: Option.none(),
-		symbol: Option.none(),
 		writtenAt: Option.none()
 	})
 }

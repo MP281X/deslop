@@ -86,7 +86,7 @@
 }
 :root[data-app='stash'],
 [data-app='stash'] {
-	--accent: light-dark(#4b5a32, #9fae84);
+	--accent: light-dark(#8a6210, #e8c06e);
 }
 :root[data-app='trips'],
 [data-app='trips'] {

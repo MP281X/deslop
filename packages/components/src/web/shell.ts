@@ -44,8 +44,6 @@ export type PaneOptions<M> = {
 	readonly read: PaneRead
 	// What the column is called, to a screen reader.
 	readonly title: string
-	// What a pointer finds under a right click and the keys, such as an open note's Delete, in the bar for a finger alone.
-	readonly touch?: View.Input<M> | undefined
 	// What the column draws while its read loads, when it has more than rows to wait for: its static controls and what it already holds. Drawn in the content's own place, so the controls keep focus when the read lands.
 	readonly waiting?: (() => View.Input<M>) | undefined
 }
@@ -333,8 +331,6 @@ export function Shell<M>(
 		// What a search finds beyond what the page draws, such as the routes of every app in Scope.
 		readonly jumps?: readonly JumpOptions[] | undefined
 		readonly list: PaneOptions<M>
-		// Folded, the list stands alone and an opened item covers it, for items too long to read past, such as a note. Otherwise the page comes first, then the list in the same scroll.
-		readonly listAlone?: boolean | undefined
 		// The list stands at the page's end, beside what it is about, such as Gateway's people beside what they spent. Folded it still comes after the page, so it marks no current row, which would scroll the page to it.
 		readonly listAtEnd?: boolean | undefined
 		// What the list shows, such as its section: a fold or a cover keeps the list's scroll offset, and each key returns to where it was last left.
@@ -372,7 +368,6 @@ export function Shell<M>(
 		.attrs({
 			'data-app': options.app,
 			'data-beside': present({on: beside}),
-			'data-list-alone': present({on: options.listAlone === true}),
 			'data-list-end': present({on: options.listAtEnd === true && !failed}),
 			'data-open': Option.isSome(back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
 			// The ground tiles stand on, also while a search finds none.
@@ -384,12 +379,7 @@ export function Shell<M>(
 				account: options.account,
 				app: options.app,
 				back,
-				controls: [
-					options.detail?.controls,
-					Predicate.isNotUndefined(options.detail?.touch) &&
-						h.div.key('touch').attr('data-touch', '').children(options.detail.touch),
-					options.list.controls
-				],
+				controls: [options.detail?.controls, options.list.controls],
 				filters: options.list.filters,
 				jumps: options.jumps,
 				name: options.name,

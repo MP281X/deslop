@@ -1,228 +1,173 @@
-import {Array, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
-import {RESULTS, listTitle, noneFor, noneYetOf} from '@deslop/components/format'
-import type {MenuItem} from '@deslop/components/model'
-import {paneProblem} from '@deslop/components/panes'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {noneYetOf} from '@deslop/components/format'
+import type {Press} from '@deslop/components/model'
 import {shellProblem} from '@deslop/components/shell'
-import {AnswerRows} from '@deslop/components/web/answer'
-import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
-import {SearchInput} from '@deslop/components/web/controls'
-import {Empty, Notice, Question} from '@deslop/components/web/feedback'
-import {List} from '@deslop/components/web/list'
+import {IconButton} from '@deslop/components/web/controls'
+import {Empty, Question} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {SEARCH_OR_JUMP, Screen, Shell} from '@deslop/components/web/shell'
+import {Lightbox, LightboxButton, LightboxLink} from '@deslop/components/web/photos'
+import {Screen, Shell} from '@deslop/components/web/shell'
 import {Mark} from '@deslop/components/web/status'
-import {Cell, Matched, Meta, RowTarget, TableRow} from '@deslop/components/web/table'
+import {Tiles} from '@deslop/components/web/tiles'
+import {TroubleFace} from '@deslop/components/web/wall'
 
 import type {StashScreen} from '#app'
 
-import {SEARCHING, SEARCH_LABEL, SECTIONS} from './shared.ts'
-
-import {ALL, NOTES, TAGS, filterBy, noteTone} from '#notes/screen.ts'
-import type {libraryRow} from '#notes/screen.ts'
-import {COLUMNS, ROW_HEIGHT, TRACKS, filterHref, kindMark, tagHref, thumbnail} from '#notes/web.ts'
-import {article, entry, noteActions, notesList} from '#saved/web.ts'
-
-// What a drop on the page does, said where the list would be while it holds no note.
-const DROP_CAUSE = 'Drop a link or photo anywhere on this page, or share one to Stash from your iPhone.'
-
-const NOTES_SECTION = SECTIONS[0]
+import {SAVE_WORDS, SECTIONS, TILE_SHAPE} from './screen.ts'
+import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
 
-type Results = Option.Option.Value<StashScreen['home']['results']>
-
-// What the list says with no note to show: that none is kept yet and how to keep one, or that a search found none.
-function noNotes(h: WebHost, query: Option.Option<string>) {
-	return Option.match(query, {
-		onNone: () => Empty(h, {cause: DROP_CAUSE, symbol: NOTES_SECTION.symbol, title: noneYetOf('notes')}),
-		onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
+// Its site's own icon, or the symbol of what it is.
+function saveMark(h: WebHost, save: Save) {
+	return Mark(h, {
+		large: true,
+		...Option.match(save.icon, {onNone: () => ({symbol: save.mark.symbol}), onSome: picture => ({picture})})
 	})
 }
 
-// The notes search_notes found, each its picture, title, where it is from and when it was saved, or the list's own line when there are none. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its kind's symbol.
-export function notesAnswer(
-	h: WebHost,
-	notes: readonly {readonly picture: Option.Option<string>; readonly row: ReturnType<typeof libraryRow>}[],
-	query: Option.Option<string>
-) {
-	return Array.isReadonlyArrayEmpty(notes)
-		? noNotes(h, query)
-		: AnswerRows(
-				h,
-				Array.map(notes, note => ({
-					end: note.row.figure,
-					key: note.row.id,
-					lead: Option.match(note.picture, {onNone: () => kindMark(h, note.row), onSome: src => thumbnail(h, src)}),
-					line: note.row.line,
-					title: note.row.title,
-					tone: Option.getOrUndefined(noteTone(note.row))
-				}))
-			)
+// Its picture small, as a tile draws it.
+function pictureOf(screen: StashScreen, save: Save) {
+	return pipe(
+		save.picture,
+		Option.filter(key => !screen.isLost(key)),
+		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=tile`)
+	)
 }
 
-// A search lists the tags the word being typed names, each one press from filtering by it, then the notes it finds.
-function searchResults(h: WebHost, screen: StashScreen, results: Results) {
-	const loading = Predicate.isTagged(results.read, 'Loading')
-	const problem = paneProblem(results.read)
-	const nothing = Array.isReadonlyArrayEmpty(results.tags) && Array.isReadonlyArrayEmpty(results.rows)
-	// Each a press from filtering by it.
-	const tags = Array.map(results.tags, tag => ({
-		draw: () =>
-			TableRow(h, {key: `tag:${tag}`}).children(
-				Cell(h, COLUMNS.picture).children(Mark(h, {symbol: 'tag'})),
-				Cell(h, COLUMNS.name, {name: true}).children(
-					RowTarget(
-						h,
-						{href: tagHref(screen, tag), open: link => screen.applyTag(link, ROW_OPEN, tag)},
-						{label: filterBy(tag)}
-					).children(Matched(h, screen.matchText(`#${tag}`))),
-					Meta(h, filterBy(tag))
-				),
-				Cell(h, COLUMNS.figure)
-			),
-		id: `tag:${tag}`,
-		items: Array.empty<MenuItem>,
-		label: filterBy(tag)
-	}))
-	const notes = Array.map(results.rows, note => ({
-		draw: () => entry(h, note, screen),
-		id: note.id,
-		items: () => noteActions(screen, note),
-		label: note.title
-	}))
-	return [
-		...Option.match(problem, {
-			onNone: Array.empty,
-			onSome: found => [Notice(h, {text: `${found.title}: ${found.cause}`, tone: 'error'}).key('failed')]
-		}),
-		!nothing &&
-			List(h, {
-				columns: TRACKS,
-				current: Option.map(screen.article, shown => shown.note.id),
-				groups: [
-					{count: results.tags.length, key: 'tags', rows: tags, title: TAGS},
-					{count: results.rows.length, key: 'notes', rows: notes, title: NOTES}
-				],
-				key: 'found',
-				label: RESULTS,
-				menu: found => ({choose: screen.rowChoice, items: found.items(), label: found.label}),
-				row: found => found.draw(),
-				rowHeight: ROW_HEIGHT
-			}),
-		Option.isNone(problem) &&
-			nothing &&
-			(loading
-				? Empty(h, {busy: true, symbol: NOTES_SECTION.symbol, title: SEARCHING})
-				: noNotes(h, Option.some(screen.searchText)))
-	]
+// A picture that would not load stands aside until it is tried again.
+function lostOf(screen: StashScreen, save: Save) {
+	return ((picture, event) =>
+		screen.pictureFailed(picture, event, Option.getOrElse(save.picture, Function.constant('')))) satisfies Press
 }
 
-// The tags over the notes, the most used first: `All`, then each a tap from narrowing the notes to it, the one shown in the app's tint.
-function tagRail(h: WebHost, screen: StashScreen) {
-	const rail = screen.home.rail
-	if (Array.isReadonlyArrayEmpty(rail.tags)) return undefined
-	return TagRail(h, TAGS)
-		.key('rail')
-		.children(
-			screen
-				.filter(
-					TagLink(h, {current: Option.isNone(rail.chosen), href: filterHref(Option.none()), label: ALL}),
-					ROW_OPEN,
-					Option.none()
+function wall(h: WebHost, screen: StashScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.saves)) {
+		return Empty(h, {
+			cause: 'Drop a link or photo anywhere on this page, or share one to Stash from your iPhone.',
+			symbol: SECTIONS[0].symbol,
+			title: noneYetOf('saves')
+		})
+	}
+	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
+	return Tiles(h, {
+		key: 'saves',
+		label: SECTIONS[0].label,
+		leads,
+		// The large one stands beside a third column.
+		narrow: leads ? 3 : 2,
+		rows: screen.saves,
+		shape: TILE_SHAPE,
+		tile: save => ({
+			badge: Option.getOrUndefined(Option.map(save.state, label => ({label}))),
+			content: Option.getOrUndefined(
+				Option.map(save.trouble, trouble =>
+					TroubleFace(h, trouble, {
+						leads: save === screen.saves[0],
+						lost: lostOf(screen, save),
+						picture: Option.getOrUndefined(pictureOf(screen, save))
+					})
 				)
-				.key('all'),
-			...Array.map(rail.tags, choice =>
-				screen
-					.filter(
-						TagLink(h, {
-							current: Option.contains(rail.chosen, choice.tag),
-							href: filterHref(Option.some(choice.tag)),
-							label: choice.tag,
-							spoken: filterBy(choice.tag)
-						}),
-						ROW_OPEN,
-						Option.some(choice.tag)
-					)
-					.key(`tag:${choice.tag}`)
-			)
-		)
+			),
+			dimmed: screen.isWaiting(save.id),
+			href: save.href,
+			label: save.spoken,
+			lost: lostOf(screen, save),
+			mark: saveMark(h, save),
+			open: link => screen.selection.select(link, ROW_OPEN, save.id),
+			src: pictureOf(screen, save),
+			title: save.title
+		})
+	})
 }
 
-// The notes beside the open note, which is the newest while none is chosen. Keeping one is a drop anywhere on the page; the bar's search finds notes by any word, `#tag` or `from:site`.
+// The whole of Stash: a wall of what was saved, and the save opened over it.
 export function Stash(h: WebHost, screen: StashScreen) {
 	return Option.getOrElse(shellProblem(h, components, screen), () =>
 		Screen(h).children(
 			Shell(h, {
-				account: {
-					...screen.accountSignOut,
-					pending: screen.pending || screen.accountSignOut.pending,
-					signIn: screen.authenticate
-				},
+				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'stash',
-				back: Option.map(screen.selection.id, () => ({
-					href: screen.parent,
-					label: NOTES_SECTION.label,
-					press: screen.selection.back,
-					symbol: NOTES_SECTION.symbol
-				})),
-				// The note stands beside the list from the first frame: while the notes load, and whenever one is shown; a search that finds none shows none.
-				beside: Predicate.isTagged(screen.notesRead, 'Loading') || Option.isSome(screen.article),
-				detail: article(h, screen),
-				// The note itself, so the one the home opens on keeps its scroll when it becomes the chosen one.
-				detailKey: pipe(
-					screen.article,
-					Option.map(shown => shown.note.id),
-					Option.orElse(() => screen.selection.id)
-				),
+				back: Option.none(),
 				list: {
-					// Its first read waits as rows led by their pictures.
-					bones: {mark: 'large'},
-					content: () => [
-						...Option.match(screen.home.results, {
-							onNone: () =>
-								Array.isReadonlyArrayEmpty(screen.home.notes)
-									? [noNotes(h, Option.none())]
-									: [notesList(h, screen.home.listed, screen)],
-							onSome: results => searchResults(h, screen, results)
-						})
-					],
-					filters: tagRail(h, screen),
-					read: screen.notesRead,
-					title: listTitle(NOTES_SECTION.label, screen.searchText)
+					bones: {rows: 120, tiles: {leads: false, shape: TILE_SHAPE}},
+					content: () => wall(h, screen),
+					read: screen.read,
+					title: 'Stash'
 				},
-				listAlone: true,
 				name: 'Stash',
-				notice: screen.saved,
+				notice: screen.notice,
 				retry: screen.retry,
-				// The bar's search finds notes by their words, their tags by #name and their sources by from:name.
-				search: screen
-					.searchInput(
-						screen.closeSearch(
-							screen.leaveSearch(
-								screen.searchField(SearchInput(h, {label: SEARCH_LABEL, placeholder: SEARCH_OR_JUMP})),
-								'blur'
-							),
-							'keydown'
-						),
-						'input'
-					)
-					.attr('name', 'search')
-					.value(screen.searchText)
+				searchless: true
 			}),
+			// A save opened: its pictures over everything, and at the foot its post, its delete and, while it is stuck, why and another try.
+			...Option.toArray(
+				Option.map(screen.opened, save =>
+					Lightbox(h, {
+						actions: [
+							...Option.toArray(
+								Option.map(save.retries, action =>
+									screen
+										.run(
+											LightboxButton(h, {
+												disabled: !screen.canWrite || screen.isWaiting(save.id),
+												label: SAVE_WORDS.retry
+											}),
+											'click',
+											action
+										)
+										.key('retry')
+								)
+							),
+							...Option.toArray(
+								Option.map(save.link, href =>
+									LightboxLink(h, {
+										href,
+										label: SAVE_WORDS.open,
+										leads: Option.isNone(save.retries),
+										symbol: 'arrow.up.right'
+									}).key('open')
+								)
+							),
+							...Option.toArray(
+								Option.map(save.deletes, action =>
+									screen
+										.ask(
+											IconButton(h, {
+												danger: true,
+												disabled: !screen.canWrite,
+												label: SAVE_WORDS.delete,
+												symbol: 'trash'
+											}),
+											'click',
+											action
+										)
+										.key('delete')
+								)
+							)
+						],
+						app: 'stash',
+						dismiss: screen.selection.back,
+						index: save.opens,
+						label: save.title,
+						mark: saveMark(h, save),
+						note: Option.getOrUndefined(save.reason),
+						pictures: save.pictures,
+						small: pictureOf(screen, save)
+					}).key(save.id)
+				)
+			),
 			Question(h, screen.question),
-			pipe(
-				screen.actionProblem,
-				Option.map(cause =>
+			...Option.toArray(
+				Option.map(screen.problemText, cause =>
 					failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED}))
-				),
-				Option.orElse(() => accountNotice(h, screen.accountSignOut)),
-				Option.getOrUndefined
-			)
+				)
+			),
+			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)
 	)
 }

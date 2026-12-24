@@ -13,7 +13,6 @@ const layerDevice = Layer.succeed(Device, {
 	activation: Stream.empty,
 	discardShare: Function.constant(Effect.void),
 	drop: Option.none(),
-	openLink: Function.constant(Effect.void),
 	savePhoto: Option.none(),
 	settleShares: Effect.succeed([]),
 	thumbnail: Option.some((key: string) =>

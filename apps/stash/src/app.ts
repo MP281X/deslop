@@ -1,204 +1,95 @@
-import {Array, Effect, Equal, Function, Option, Predicate, Record, Schema, Stream, String, pipe} from 'effect'
+import {Array, Layer, Option, Record, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-import {Command, Component, Mount, Router, Subscription} from 'effect/ui'
+import {Command, Component, Router, Subscription} from 'effect/ui'
+import type {View} from 'effect/ui'
 
-import {ownKey, pageKeys} from '@deslop/components/keys'
-import {chooseRow, chooseToolbar, lostPicture, searchEdit, wantPictures} from '@deslop/components/model'
+import {deleteQuestion} from '@deslop/components/components'
+import {lostPicture, wantPictures} from '@deslop/components/model'
+import {TileId} from '@deslop/components/wall'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
-import {paneNotice} from '@deslop/runtime/client/pane'
-import {observeRead, observeSearch} from '@deslop/runtime/client/shell'
-import {signedIn} from '@deslop/runtime/client/sign-out'
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {selection, slide} from '@deslop/runtime/client/workspace'
+import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
+import {observeRead} from '@deslop/runtime/client/shell'
+import {chooseTile, isTileOpen} from '@deslop/runtime/client/wall'
+import {goBack, openItem} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {
-	Action,
-	ReadDrop,
-	Run,
-	Settle,
-	StashReads,
-	StashRoute,
-	activated,
-	articleOf,
-	dropped,
-	navigation,
-	parentOf,
-	queryOf,
-	queryParam,
-	tagOf,
-	Pictures
-} from './reads.ts'
+import {Action, Pictures, ReadDrop, Run, Settle, StashReads, activated, dropped} from './reads.ts'
 
 import {
 	Message,
 	Model,
-	SearchField,
-	availableIcon,
-	availablePicture,
+	admittedToStash,
 	begin,
-	changeSearch,
 	fetchedPictures,
 	initialModel,
-	lostKey,
+	keptFile,
 	landed,
 	loadPictures,
-	paneOf,
+	lostKey,
 	retryPictures,
-	landedShares,
-	symbolOf,
-	valueOf,
-	rereadingNotes,
-	unseenRetries,
-	unstuck,
-	waitingNotes,
-	withTag,
-	writing
+	savesOf,
+	settle,
+	actedTile,
+	askedAction
 } from '#home/screen.ts'
-import {matchText} from '#home/shared.ts'
+import type {Asked, Step} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
-import type {TagName} from '#notes/contract.ts'
-import {RowChoice, admittedToStash, questionOf, rowMessage, tagMessage} from '#notes/screen.ts'
-import type {RowList, RowParts} from '#notes/screen.ts'
-import {captureId, openTarget} from '#notes/shared.ts'
-import {
-	back,
-	homeOf,
-	isDetail,
-	leftOpen,
-	noteRowId,
-	openArticle,
-	phoneRowsOf,
-	reading,
-	selected,
-	settled,
-	showInstead,
-	showing,
-	shownArticle
-} from '#saved/screen.ts'
+import {captureId} from '#notes/shared.ts'
 
-type Step = Component.Step<Model, Message, never>
+const WALL = WallRoute.Home({search: {tile: Option.none()}})
 
-// Sends a write; its note's row waits until the write fails or the note changes, and every other row stays usable.
+// A plain press, as the screen's message.
+function press(message: Message) {
+	return (el: View.ContainerBuilder<Message>, event: string) => el.on(event, message)
+}
+
+// Asked twice, as by a double click, it still goes back once.
+function close($: Step) {
+	return $.evolve({hasListBehind: false}).run(goBack($.model, WALL, {tile: Option.none()}))
+}
+
+function open($: Step, tile: TileId) {
+	return $.run(openItem($.model.route, isTileOpen, {tile: Option.some(tile)}))
+}
+
+// Sends a write; its tile waits until the write fails or the save changes, and every other tile stays usable.
 function start($: Step, action: Action) {
 	return Option.match(begin($.model, action), {
-		onNone: () => $.model,
-		onSome: next =>
-			$.set(showing($.model, next)).run(
-				Command.map(Run.make({action}), answer => Message.Settled({action, attempt: next.asked, ...answer}))
-			)
+		onNone: () => $,
+		onSome: next => $.set(next).run(Command.map(Run.make({action}), answer => Message.Settled({action, ...answer})))
 	})
 }
 
-// The route without its search's `q`, the only part typing changes.
-function withoutQuery(route: StashRoute) {
-	return StashRoute.match(route, {
-		Article: found => StashRoute.Article({params: found.params, search: {...found.search, q: Option.none()}}),
-		Home: found => StashRoute.Home({search: {...found.search, q: Option.none()}}),
-		NotFound: found => found
-	})
-}
-
-// The address keeps the search typed as `q`, replacing its entry so typing never fills Back. It patches on every keystroke: the route it holds can lag one still on its way.
-function keepQuery(step: Step, route: StashRoute, text: string) {
-	if (StashRoute.isAnyOf(['NotFound'])(route)) return step
-	return step.run(
-		Command.asNoop(
-			Router.patchSearch(
-				StashRoute,
-				route,
-				{q: Option.getOrUndefined(Option.map(queryParam(text), Option.some))},
-				{history: 'replace', scroll: false}
-			)
-		)
-	)
-}
-
-// A search typed or a tag applied on a note narrows the home's list, so a folded screen shows what it found. The note gives way to the list at once, so the next keystroke stays there, and stays shown beside it while it still matches. Back pops the note to the list it came from, whose address takes the search once it lands, so no list entry is left behind another. Clearing the search leaves the note open.
-function searchFor($: Step, text: string) {
-	const searched = changeSearch($.model, text)
-	if (!isDetail($.model.route) || String.isEmpty(String.trim(text))) {
-		return keepQuery($.set(showing($.model, searched)), $.model.route, text)
-	}
-	const home = StashRoute.Home({search: {q: queryParam(text), tag: tagOf($.model.route)}})
-	return $.set(showing($.model, {...searched, retyped: true, route: home})).run(
-		navigation.issue('back', $.model.route, home)
-	)
-}
-
-// The rail's choice, or a tag in the open note, narrows the home's notes to that tag, or shows them all; any search gives way, since a search looks through every note. The address's `q` and `tag` are replaced, so choosing never fills Back. Chosen beside an open note, the note gives way to the list, which keeps showing it while it carries the tag.
-function chooseTag($: Step, tag: Option.Option<TagName>) {
-	if (StashRoute.isAnyOf(['NotFound'])($.model.route)) return $.model
-	const cleared = $.set(showing($.model, changeSearch($.model, '')))
-	if (isDetail($.model.route)) {
-		return cleared.run(navigation.issue('select', $.model.route, StashRoute.Home({search: {q: Option.none(), tag}})))
-	}
-	return cleared.run(
-		Command.asNoop(
-			Router.patchSearch(
-				StashRoute,
-				$.model.route,
-				{q: undefined, tag: Option.getOrUndefined(Option.map(tag, Option.some))},
-				{history: 'replace', scroll: false}
-			)
-		)
-	)
-}
-
-// What the rows of each mounted screen last drew with, given again until the search or the tag their links carry changes.
-const rowLists = new WeakMap<object, RowList>()
-
-function rowListOf(mounted: object, search: RowList['search'], parts: () => RowParts) {
-	const last = rowLists.get(mounted)
-	if (Predicate.isNotUndefined(last) && Equal.equals(last.search, search)) return last
-	const list = {...(last ?? parts()), found: Option.map(search.q, matchText), search} satisfies RowList
-	rowLists.set(mounted, list)
-	return list
+// The shares the phone still holds, looked at again.
+function settleShares($: Step, options: {readonly recheck: boolean}) {
+	return $.run(Command.map(Settle.make({recheck: options.recheck}), refused => Message.Refused({refused})))
 }
 
 const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Stash',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: StashRoute})
+	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: WallRoute})
 }).make({
 	init: $ => $.set(initialModel($.props.route)),
 	parts: (p, model) => {
-		const notFound = StashRoute.isAnyOf(['NotFound'])(model.route)
-		const home = homeOf(model, p.props.now)
-		const rows = rowListOf(model.mounted, {q: queryParam(model.search.text), tag: home.rail.chosen}, () => ({
-			openArticle: p.part((el, event: string, id: NoteId) => el.on(event, Message.OpenArticle({id}))),
-			pictureFailed: p.part((el, event: string, key: string) =>
-				el.on(event, Message.Thumbnails({fetched: [{file: Option.none(), key}]}))
-			)
-		}))
+		const saves = savesOf(model, p.props.now)
+		const opened = Option.flatMap(model.route.search.tile, id => Array.findFirst(saves, save => save.id === id))
 		return {
-			...reading(model, p.props.now),
-			actionProblem: model.problem,
-			// A tag a search named or a note carries becomes the search's filter, on the home's list.
-			applyTag: p.part((el, event: string, tag: TagName) => el.on(event, Message.ApplyTag({tag}))),
-			canCapture: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			// The row a native list's selection opens, or none after Back.
-			chosen: p.part(chooseRow<Message>({back: Message.Back(), open: selected})),
-			// Escape in the web's search field closes it, as does leaving it empty.
-			closeSearch: p.part((el, event: string) =>
-				el.on(event, ownKey('Escape', Message.CloseSearch()), {preventDefault: true})
-			),
-			// The viewer's close, its ✕, a swipe down, Escape or a click outside the picture.
-			closeViewer: p.part((el, event: string) => el.on(event, Message.CloseViewer())),
-			// OK on the alert that says why an action failed.
-			dismissProblem: p.part((el, event: string) => el.on(event, Message.DismissedProblem())),
-			// The tag rail's choice: a tag narrows the notes to it, none shows them all.
-			filter: p.part((el, event: string, tag: Option.Option<TagName>) => el.on(event, Message.Filter({tag}))),
-			home,
-			icon: (note: Parameters<typeof availableIcon>[1]) => availableIcon(model.thumbnails, note),
-			leaveSearch: p.part((el, event: string) =>
-				el.on(event, () => (String.isEmpty(model.search.text) ? Message.CloseSearch() : undefined))
-			),
-			// A picture the sidebar could not draw stands aside.
+			// Asks before a save is deleted.
+			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
+			canWrite: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
+			// The tile a native wall opens.
+			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
+			dismissProblem: p.part(press(Message.DismissProblem())),
+			file: (key: string) => keptFile(model.thumbnails, key),
+			isLost: (key: string) => model.thumbnails[key] === 'failed',
+			isWaiting: (id: TileId) => Array.some(model.waiting, found => found.id === id),
+			// A picture the native wall could not draw stands aside.
 			lostPicture: p.part(
 				lostPicture(lost =>
 					Option.map(lostKey(model.thumbnails, lost.picture), key =>
@@ -206,260 +97,156 @@ const Screen = Component.define({
 					)
 				)
 			),
-			matchText: Option.getOrElse(rows.found, () => matchText('')),
-			notesRead: paneOf(model.notes),
-			parent: StashRoute.print(parentOf(model.route)),
-			pending: writing(model),
-			// The listed notes as the iPhone draws them.
-			phoneRows: () => phoneRowsOf(home.listed, model.thumbnails),
-			// The tag the iPhone's side bar narrows the notes to, or all of them.
-			pickTag: p.part(chooseRow<Message>({open: tagMessage})),
-			picture: (note: Parameters<typeof availablePicture>[1]) => availablePicture(model.thumbnails, note),
-			pictureFailed: rows.pictureFailed,
-			// What is asked before a note or a share is deleted.
-			question: questionOf(model, p.props.now, {
-				confirm: p.part((el, event: string) => el.on(event, Message.Confirm())),
-				dismiss: p.part((el, event: string) => el.on(event, Message.DismissQuestion()))
-			}),
-			reads: notFound ? Array.empty() : [model.account, model.notes],
-			// The notes being read again since Read again, which keep their place and their Read again, disabled.
-			rereading: rereadingNotes(model),
-			retryNote: p.part((el, event: string, id: NoteId) =>
-				el.on(event, Message.Run({action: Action.cases.Retry.make({id})}))
+			// Why the saves are not current: a saved copy of them, or a connection lost since they last answered. What was asked meanwhile, such as a link dropped, goes once it is back.
+			notice: pipe(
+				paneNotice([model.notes], 'Stash'),
+				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
+				Option.getOrUndefined
 			),
-			// Counts the taps on the row of the note already open.
-			returns: model.returns,
-			routeMissing: notFound,
-			rowChoice: p.part(chooseToolbar(RowChoice, chosen => rowMessage(chosen.id))),
-			rows,
-			// Why the notes are not current: a saved copy of them, or a connection lost since they last answered.
-			saved: Option.getOrUndefined(paneNotice([model.notes], 'Stash')),
-			searchField: p.part(el => el.ref(SearchField.ref)),
-			searchInput: p.part(searchEdit(text => Message.SearchText({text}))),
-			searchText: model.search.text,
-			selection: selection(p, {
-				back: Message.Back(),
-				id: Option.map(articleOf(model.route), noteRowId),
-				open: isDetail(model.route),
-				select: id => Option.getOrElse(selected(id), Message.Back)
-			}),
-			signedIn: signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut}),
-			// The symbol a tag wears.
-			symbolOf: (tag: TagName) => symbolOf(model, tag),
-			// The web viewer's turns, each the `src` of the picture it shows, so a new pane reopens on it.
-			turnedViewer: p.part((el, mount: Mount.Issued<string, never, unknown, never>) =>
-				el.onMount(Mount.map(mount, src => Message.ViewPicture({src})))
+			opened,
+			pictureFailed: p.part((el, event: string, key: string) =>
+				el.on(event, Message.Thumbnails({fetched: [{file: Option.none(), key}]}))
 			),
-			// A picture of the open note tapped, which the viewer shows over everything.
-			viewPicture: p.part((el, event: string, src: string) => el.on(event, Message.ViewPicture({src}))),
-			// The notes whose rows wait, dimmed, on a write.
-			waiting: waitingNotes(model),
-			// Each ended write, for its haptic.
+			problemText: model.problem,
+			// What is asked before a save is deleted, while it is still there to delete.
+			question: pipe(
+				model.asking,
+				Option.flatMap(action => Array.findFirst(saves, save => Option.contains(actedTile(action), save.id))),
+				Option.map(save =>
+					deleteQuestion(save.title, {
+						confirm: p.part(press(Message.Confirm())),
+						dismiss: p.part(press(Message.DismissQuestion()))
+					})
+				)
+			),
+			read: paneRead([model.notes], {app: 'Stash', noun: 'notes'}),
+			reads: [model.account, model.notes],
+			routeMissing: WallRoute.isAnyOf(['NotFound'])(model.route),
+			run: p.part((el, event: string, action: Action) => el.on(event, Message.Run({action}))),
+			// What a native viewer asks of the save it showed, which another may have replaced since.
+			runAsked: p.part((el, event: string, asked: (payload: unknown) => Option.Option<Asked>) =>
+				el.on(event, payload =>
+					pipe(
+						asked(payload),
+						Option.flatMap(found => askedAction(saves, found)),
+						Option.map(action => Message.Run({action})),
+						Option.getOrUndefined
+					)
+				)
+			),
+			saves,
+			selection: {
+				back: p.part(press(Message.Close())),
+				select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
+			},
 			wantPictures: p.part(wantPictures(keys => Message.LoadPictures({keys}))),
-			writes: model.writes
+			writes: model.writes,
+			writing: p.isRunning(Run)
 		}
 	},
-	subscriptions: $ => {
-		const admitted = admittedToStash($.model.account)
-		// A saved copy is read before Gateway answers and while it cannot be reached, so the articles it kept open offline.
-		const readable = admitted || isSavedRead($.model.notes)
-		const query = String.trim($.model.search.text)
-		// `/` opens the web's search over saved notes, or returns to it once open, such as after it found nothing.
-		const searchable = Array.isReadonlyArrayNonEmpty(valueOf($.model.notes))
-
-		// Escape leaves the open note, then the search its list still shows.
-		const leave = isDetail($.model.route)
-			? Option.some(Message.Back())
-			: Option.liftPredicate(Message.CloseSearch(), () => String.isNonEmpty(query))
-		return [
-			pageKeys<Message>({
-				'/': searchable ? Option.some(Message.OpenSearch()) : Option.none(),
-				// The viewer closes before the note does.
-				Escape: Option.isSome($.model.viewing) ? Option.some(Message.CloseViewer()) : leave
-			}),
-			Router.subscription(StashRoute, $.model.route, route => Message.Route({route})),
+	subscriptions: $ => [
+		Router.subscription(WallRoute, $.model.route, route => Message.Route({route})),
+		Subscription.make(
+			'account',
+			observeRead(
+				StashReads.useSync(reads => reads.account),
+				result => Message.Account({result})
+			)
+		),
+		Subscription.make(
+			'savedSignOut',
+			Stream.unwrap(StashReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
+		),
+		Subscription.make(
+			'notes',
+			observeRead(
+				StashReads.useSync(reads => reads.notes),
+				result => Message.Notes({result})
+			)
+		),
+		Subscription.make(
+			'arrivals',
+			Stream.unwrap(
+				Pictures.useSync(pictures => Stream.map(pictures.arrivals, fetched => Message.Thumbnails({fetched})))
+			)
+		),
+		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
+			Stream.map(dropped({available}), offer => Message.Dropped({offer}))
+		),
+		Subscription.make(
+			'activation',
+			Stream.map(activated, () => Message.Wake())
+		),
+		// A failed picture can recover while the notes stream stays connected.
+		Record.some($.model.thumbnails, result => result === 'failed') &&
 			Subscription.make(
-				'account',
-				observeRead(
-					StashReads.useSync(reads => reads.account),
-					result => Message.Account({result})
+				'pictures',
+				pipe(
+					Stream.tick('30 seconds'),
+					Stream.drop(1),
+					Stream.map(() => Message.RetryPictures())
 				)
 			),
+		// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
+		Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 			Subscription.make(
-				'savedSignOut',
-				Stream.unwrap(StashReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
-			),
-			Subscription.make(
-				'notes',
-				observeRead(
-					StashReads.useSync(reads => reads.notes),
-					result => Message.Notes({result})
-				)
-			),
-			Subscription.make(
-				'arrivals',
-				Stream.unwrap(
-					Pictures.useSync(pictures => Stream.map(pictures.arrivals, fetched => Message.Thumbnails({fetched})))
-				)
-			),
-			Subscription.make(
-				'symbols',
-				observeRead(
-					StashReads.useSync(reads => reads.symbols),
-					result => Message.Symbols({result})
-				)
-			),
-			...pipe(
-				shownArticle($.model),
-				Option.filter(() => readable),
-				Option.map(id =>
-					Subscription.make('article', id, found =>
-						observeRead(
-							StashReads.useSync(reads => reads.article(found)),
-							result => Message.Article({id: found, result})
-						)
-					)
-				),
-				Option.toArray
-			),
-			admitted &&
-				String.isNonEmpty(query) &&
-				Subscription.make('search', $.model.search.revision, revision =>
-					observeSearch(
-						StashReads.useSync(reads => reads.search(query)),
-						result => Message.Search({result, revision})
-					)
-				),
-			Subscription.make('drop', admitted && AsyncResult.isSuccess($.model.notes), available =>
-				Stream.map(dropped({available}), offer => Message.Dropped({offer}))
-			),
-			Subscription.make(
-				'activation',
-				Stream.map(activated, () => Message.Wake())
-			),
-			// A retried note the server answered but never showed being read gets 15 seconds for the read to show before it stops reading.
-			...Array.map(unseenRetries($.model), id =>
-				Subscription.make('unstick', id, found =>
-					Stream.fromEffect(Effect.as(Effect.sleep('15 seconds'), Message.Unstick({id: found})))
-				)
-			),
-			// A failed picture can recover while the notes stream stays connected.
-			Record.some($.model.thumbnails, result => result === 'failed') &&
-				Subscription.make(
-					'pictures',
-					pipe(
-						Stream.tick('30 seconds'),
-						Stream.drop(1),
-						Stream.map(() => Message.RetryPictures())
-					)
-				),
-			// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
-			Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
-				Subscription.make(
-					'resend',
-					Stream.map(Stream.tick('1 minute'), () => Message.Wake())
-				)
-		]
-	},
+				'resend',
+				Stream.map(Stream.tick('1 minute'), () => Message.Wake())
+			)
+	],
 	update: {
 		Account: ($, input) => $.evolve({account: input.result}),
-		ApplyTag: ($, input) => searchFor($, withTag($.model.search.text, input.tag)),
-		Article: ($, input) => {
-			if (!Option.contains(shownArticle($.model), input.id)) return $.model
-			return $.evolve({article: input.result})
-		},
 		Ask: ($, input) => $.evolve({asking: Option.some(input.action)}),
-		Back: back,
-		Choose: ($, input) =>
-			Option.match(articleOf($.model.route), {onNone: () => openArticle($, input.id), onSome: () => $.set($.model)}),
-		CloseSearch: $ => keepQuery($.set(showing($.model, changeSearch($.model, ''))), $.model.route, ''),
-		CloseViewer: $ => $.evolve({viewing: Option.none()}),
+		Close: close,
 		Confirm: $ =>
 			Option.match($.model.asking, {
-				onNone: () => $.model,
-				onSome: action => start($.evolve({asking: Option.none()}), action)
+				onNone: () => $,
+				onSome: action => close(start($.evolve({asking: Option.none()}), action))
 			}),
+		DismissProblem: $ => $.evolve({problem: Option.none()}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
-		DismissedProblem: $ => $.evolve({problem: Option.none()}),
 		DropRead: ($, input) =>
 			Option.match(input.input, {
 				onNone: () => $.evolve({problem: input.problem}),
-				onSome: droppedItem => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: droppedItem}))
+				onSome: item => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), input: item}))
 			}),
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
-		Filter: ($, input) => chooseTag($, input.tag),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
-			const read = landed($.model, input.result)
-			const next = Option.match(leftOpen($.model, input.result, $.props.now), {
-				onNone: () => $.set(showing($.model, read)),
-				onSome: instead => showInstead($, read, instead)
-			})
+			const next = $.set(landed($.model, {notes: input.result, refused: $.model.refused}))
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-				? retryPictures(next).run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
+				? settleShares(retryPictures(next), {recheck: false})
 				: next
 		},
-		OpenArticle: ($, input) => openArticle($, input.id),
-		OpenOriginal: ($, input) =>
-			pipe(
-				valueOf($.model.notes),
-				Array.findFirst(note => note.id === input.id),
-				Option.flatMap(openTarget),
-				Option.match({onNone: () => $.model, onSome: url => start($, Action.cases.OpenLink.make({url}))})
-			),
-		OpenSearch: $ => $.run(SearchField.focus),
+		Open: ($, input) => open($, input.tile),
 		Refused: ($, input) =>
-			Option.match(input.refused, {onNone: () => $.model, onSome: refused => $.set(landedShares($.model, refused))}),
+			Option.match(input.refused, {
+				onNone: () => $.model,
+				onSome: refused => $.set(landed($.model, {notes: $.model.notes, refused}))
+			}),
 		RetryPictures: retryPictures,
-		Route: ($, input) => {
-			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
-			const brought = Option.getOrElse(queryOf(input.route), Function.constant(''))
-			const adopted =
-				// Typing changes only the address's `q`, so an address that differs in more came from elsewhere.
-				StashRoute.print(withoutQuery($.model.route)) !== StashRoute.print(withoutQuery(input.route)) &&
-				brought !== String.trim($.model.search.text)
-					? changeSearch($.model, brought)
-					: $.model
-			const next = $.set(
-				showing($.model, {
-					...adopted,
-					capturing: Option.none(),
-					duplicate: Option.filter($.model.duplicate, id => Option.contains(articleOf(input.route), id)),
-					lastOpen: Option.orElse(articleOf(input.route), () => $.model.lastOpen),
-					retyped: false,
-					route: input.route,
-					// Another note, or the list, closes the viewer; choosing the note it already shows keeps it open.
-					viewing: Equal.equals(articleOf(input.route), shownArticle($.model)) ? $.model.viewing : Option.none()
-				})
-			)
-			// The list a search typed on a note went back to takes that search into its address.
-			if ($.model.retyped && !isDetail(input.route)) return keepQuery(next, input.route, $.model.search.text)
-			return slide(next, isDetail, $.model.route, input.route)
-		},
-		Run: ($, input) => start($, input.action),
+		Route: ($, input) =>
+			$.evolve({
+				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
+				route: input.route
+			}),
+		// Asked in the save's viewer, which closes: its tile on the wall then says what becomes of it.
+		Run: ($, input) => close(start($, input.action)),
 		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
-		Search: ($, input) => {
-			if (input.revision !== $.model.search.revision) return $.model
-			// A note being deleted stays among the matches until the notes drop it, so its neighbour there is the one to open.
-			const leaving = Array.intersection(waitingNotes($.model), valueOf($.model.search.result))
-			const result = AsyncResult.map(input.result, ids => Array.union(ids, leaving))
-			return $.set(showing($.model, {...$.model, search: {...$.model.search, result}}))
+		Settled: ($, input) => {
+			const next = $.set(settle($.model, input.action, input.problem))
+			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
+			if (Action.isAnyOf(['Delete', 'Discard'])(input.action)) return settleShares(next, {recheck: false})
+			// A drop Stash already kept opens the save it found.
+			return pipe(
+				input.saved,
+				Option.filter(id => Action.isAnyOf(['Capture'])(input.action) && id !== input.action.id),
+				Option.match({onNone: () => next, onSome: id => open(next, TileId.make(id))})
+			)
 		},
-		SearchText: ($, input) => searchFor($, input.text),
-		Settled: settled,
-		Symbols: ($, input) => $.evolve({symbols: input.result}),
-		Thumbnails: ($, input) => $.evolve(fetchedPictures($.model, input.fetched)),
-		Unstick: ($, input) => $.evolve({waiting: unstuck($.model, input.id)}),
-		ViewPicture: ($, input) => {
-			const viewed = $.evolve({viewing: Option.some(input.src)})
-			// The note the wide page opens on by itself becomes the chosen one, so a narrower window keeps it and its viewer.
-			return Option.match(Option.isSome(articleOf($.model.route)) ? Option.none() : shownArticle($.model), {
-				onNone: () => viewed,
-				onSome: id => openArticle(viewed, id)
-			})
-		},
-		Wake: $ => retryPictures($).run(Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused})))
+		Thumbnails: ($, input) => $.evolve({thumbnails: fetchedPictures($.model.thumbnails, input.fetched)}),
+		Wake: $ => settleShares(retryPictures($), {recheck: true})
 	}
 })
 
@@ -468,7 +255,7 @@ export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 export const StashApp = shellApp({
 	every: '1 minute',
 	name: 'Stash',
-	props: Schema.Struct({route: StashRoute}),
+	props: Schema.Struct({route: WallRoute}),
 	screen: Screen,
-	workspace: navigation.layer
+	workspace: Layer.empty
 })

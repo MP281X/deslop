@@ -1,47 +1,65 @@
-import {Option} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
-import type {ListColumnOptions} from '@deslop/components/web/list'
+import {STATUS, ageOf, noneFor, noneYetOf} from '@deslop/components/format'
+import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {AnswerRows} from '@deslop/components/web/answer'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark, Picture} from '@deslop/components/web/status'
 
-import type {StashScreen} from '#app'
-import {StashRoute} from '#reads'
+import type {NoteItem} from './contract.ts'
+import {openTarget} from './shared.ts'
 
-import type {noteRow} from '#home/screen.ts'
-import {withTag} from '#home/screen.ts'
-import type {TagName} from '#notes/contract.ts'
+import {reasonOf, sourceMark, titleOf} from '#tiles/shared.ts'
 
-// A row's picture is one square, so every row keeps one height and the figure one edge however its picture loads.
-const THUMBNAIL = {height: 36, width: 36}
-
-// A note's columns: its picture, or its kind's symbol where it has none, its title over where it is from, and when it was saved, as `2 h` or `13 Dec`.
-export const COLUMNS = {
-	figure: {end: true, label: 'Saved', width: '48px'},
-	name: {label: 'Note', width: 'minmax(0, 1fr)'},
-	picture: {label: 'Picture', width: '36px'}
-} satisfies Record<string, ListColumnOptions>
-
-// A note's row: its title over its line.
-export const ROW_HEIGHT = 53
-
-export const TRACKS = [COLUMNS.picture, COLUMNS.name, COLUMNS.figure]
-
-// What leads the row of a note without a picture: its kind's symbol.
-export function kindMark(h: WebHost, note: Pick<ReturnType<typeof noteRow>, 'mark'>) {
-	return Mark(h, {large: true, symbol: note.mark.symbol})
+// What a row says under its title: why a failed note could not be read, that one is being read, or who posted it and where.
+function lineOf(note: NoteItem, site: string) {
+	if (note.status === 'organizing') return `${STATUS.reading} · ${site}`
+	return pipe(
+		reasonOf(note),
+		Option.map(reason => `${Option.isSome(note.retryAt) ? STATUS.waiting : STATUS.failed} · ${reason}`),
+		Option.orElse(() =>
+			pipe(
+				note.author,
+				Option.map(String.trim),
+				// Older sites were saved with their address as the author.
+				Option.filter(name => String.isNonEmpty(name) && name !== site && !String.includes(name, '/')),
+				Option.map(name => `${name} on ${site}`)
+			)
+		),
+		Option.getOrElse(() => site)
+	)
 }
 
-// A note's picture in its row at one square size, its fill standing in while it loads.
-export function thumbnail(h: WebHost, src: string) {
-	return Picture(h, src, {size: THUMBNAIL})
-}
-
-// The home's address once the rail narrows its notes to one tag, or with none to all of them, as choosing it in place gives.
-export function filterHref(tag: Option.Option<TagName>) {
-	return StashRoute.Home.href({search: {q: Option.none(), tag}})
-}
-
-// The home's address once a tag filters its notes, as applying the tag in place gives.
-export function tagHref(screen: StashScreen, tag: TagName) {
-	return StashRoute.Home.href({search: {q: Option.some(withTag(screen.searchText, tag)), tag: Option.none()}})
+// The notes search_notes found, each its picture, title, where it is from or why it failed, and when it was saved. The view loads nothing itself, so each picture arrives inside it; a note without one leads with its kind's symbol.
+export function notesAnswer(
+	h: WebHost,
+	notes: readonly {readonly note: NoteItem; readonly picture: Option.Option<string>}[],
+	options: {readonly now: DateTime.Utc; readonly query: Option.Option<string>}
+) {
+	if (Array.isReadonlyArrayEmpty(notes)) {
+		return Option.match(options.query, {
+			onNone: () => Empty(h, {symbol: STATE_SYMBOLS.missing, title: noneYetOf('notes')}),
+			onSome: text => Empty(h, {symbol: STATE_SYMBOLS.search, title: noneFor('notes', text)})
+		})
+	}
+	return AnswerRows(
+		h,
+		Array.map(notes, found => {
+			const failedTone = Option.isSome(found.note.retryAt) ? 'warning' : 'error'
+			const mark = sourceMark(openTarget(found.note), {photo: Option.isSome(found.note.file)})
+			return {
+				end: ageOf(found.note.createdAt, options.now),
+				key: found.note.id,
+				lead: Option.match(found.picture, {
+					onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
+					onSome: src => Picture(h, src, {size: {height: 36, width: 36}})
+				}),
+				line: lineOf(found.note, mark.label),
+				title: titleOf(found.note),
+				tone: found.note.status === 'failed' ? failedTone : undefined
+			}
+		})
+	)
 }

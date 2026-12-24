@@ -216,8 +216,9 @@ async function seeded(journey, builds) {
 		if (!server.seed) continue
 		const stop = await serve(home, server, ports)
 		await stop()
-		const database = new DatabaseSync(join(home, '.deslop', server.app, 'data.sqlite'))
-		server.seed(database, Date.now())
+		const directory = join(home, '.deslop', server.app)
+		const database = new DatabaseSync(join(directory, 'data.sqlite'))
+		server.seed(database, Date.now(), directory)
 		database.close()
 	}
 	return home

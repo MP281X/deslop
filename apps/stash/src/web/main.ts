@@ -8,11 +8,12 @@ import {Router} from 'effect/ui'
 import {dropTarget} from '@deslop/components/web/drop'
 import {mountPage, mountWeb} from '@deslop/components/web/page'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
+import {WallRoute} from '@deslop/runtime/shared/wall'
 import {encodeJpeg} from '@deslop/runtime/web/image'
 import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {StashApp} from '#app'
-import {Device, StashRoute, layerStash} from '#reads'
+import {Device, layerStash} from '#reads'
 
 import {Stash} from '#home/web.ts'
 import {NotesError, NoteId, PHOTO_TOO_LARGE} from '#notes/contract.ts'
@@ -73,7 +74,7 @@ function dropped(input: string | Blob) {
 	return new CaptureInput(readImage(input))
 }
 
-// The page reads drops, opens posts in a new tab, and has no share extension whose saves it hands over.
+// The page reads drops, and has no share extension whose saves it hands over.
 const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 	Effect.map(client => ({
 		activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
@@ -81,10 +82,6 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 		drop: Option.some((available: boolean) =>
 			Stream.map(dropTarget('Drop a link or photo to save', {available}), dropped)
 		),
-		openLink: (url: string) =>
-			Effect.sync(() => {
-				open(url, '_blank', 'noreferrer')
-			}),
 		savePhoto: Option.some((id: NoteId, jpeg: Blob) => Effect.provideContext(savePhoto(id, jpeg), client)),
 		settleShares: Effect.succeed([]),
 		// The browser sends the session with every picture it draws.
@@ -94,12 +91,12 @@ const layerDevice = Effect.context<HttpClient.HttpClient>().pipe(
 	Layer.provide(FetchHttpClient.layer)
 )
 
-mountPage(StashRoute, root =>
+mountPage(WallRoute, root =>
 	Layer.provide(
-		mountWeb(elements => StashApp(elements, Stash), Router.props(StashRoute), root),
+		mountWeb(elements => StashApp(elements, Stash), Router.props(WallRoute), root),
 		Layer.provideMerge(
 			layerStash,
-			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/', '/notes/']}))
+			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
 		)
 	)
 )

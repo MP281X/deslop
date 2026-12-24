@@ -130,11 +130,10 @@ const NOTES = [
 		status: 'failed',
 		summary: 'The page answered 403.',
 		tags: ['web'],
-		title: 'A very long title that has to wrap or truncate when the host gives the reply a phone-sized width',
-		url: null
+		title: 'A very long title that has to wrap or truncate when the host gives the reply a phone-sized width'
 	}
 ]
-const quoted = value => (value === null ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
+const quoted = value => (value === null || value === undefined ? 'NULL' : `'${String(value).replaceAll("'", "''")}'`)
 const NOTE_IDS = NOTES.map(note => quoted(note.id)).join(', ')
 
 // Each view draws the model's result through its served `<tool>_view`, which mounts the page's own region: `args` calls the real tool on the scratch server, `result` stands in for what the model received, and `scratch` writes the app's scratch database for the captures, such as rows the view reads, and undoes it after.

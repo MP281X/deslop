@@ -1,10 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Exit, Option, String, Struct} from 'effect'
+import {Array, Effect, Exit, String, Struct} from 'effect'
 
 import {cited, normalizeOrganization, reconcileOrganization} from './tags.ts'
 
-import {NoteId, Organization, Rule, TagDefinition, TagName, tagSymbolOf} from '#notes/contract.ts'
+import {NoteId, Organization, Rule, TagDefinition, TagName} from '#notes/contract.ts'
 
 const ANSWER = {definitions: [], lessons: [], summary: '', title: 'Note'}
 
@@ -13,12 +13,12 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const normalized = yield* normalizeOrganization({
 			...ANSWER,
-			definitions: [{definition: '   Pages about design. ', symbol: Option.none(), tag: '#Web Design'}],
+			definitions: [{definition: '   Pages about design. ', tag: '#Web Design'}],
 			tags: ['#Web Design', 'web design', '  digital   marketing ']
 		})
 		assert.deepStrictEqual(normalized.tags, [TagName.make('web-design'), TagName.make('digital-marketing')])
 		assert.deepStrictEqual(normalized.definitions, [
-			TagDefinition.make({definition: 'Pages about design.', symbol: 'globe', tag: TagName.make('web-design')})
+			TagDefinition.make({definition: 'Pages about design.', tag: TagName.make('web-design')})
 		])
 		for (const tag of ['###', String.repeat('İ', 40)]) {
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(normalizeOrganization({...ANSWER, tags: [tag]}))))
@@ -75,44 +75,4 @@ it('keeps only the citations of notes the page knows and drops a rule left with 
 	assert.deepStrictEqual(rules, [
 		Rule.make({heading: 'Radius', notes: [known], rule: 'Inner radius is outer minus padding'})
 	])
-})
-
-it('marks a tag by the topic its name says, else its definition, else as a plain tag', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			[
-				'agent-steering',
-				'agent-tools',
-				'ai-models',
-				'color',
-				'design-trends',
-				'design-workflow',
-				'engineering',
-				'generative-art',
-				'growth',
-				'prompting',
-				'typography',
-				'ui-patterns',
-				'web-showcase'
-			],
-			name => tagSymbolOf(name)
-		),
-		[
-			'steeringwheel',
-			'wrench.and.screwdriver',
-			'cpu',
-			'paintpalette',
-			'sparkles',
-			'pencil.and.ruler',
-			'gearshape.2',
-			'wand.and.stars',
-			'chart.line.uptrend.xyaxis',
-			'text.bubble',
-			'textformat',
-			'square.grid.2x2',
-			'globe'
-		]
-	)
-	assert.strictEqual(tagSymbolOf('misc', 'Songs, albums and the music around them.'), 'music.note')
-	assert.strictEqual(tagSymbolOf('misc'), 'tag')
 })

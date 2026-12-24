@@ -250,11 +250,3 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 		})
 	)
 }
-
-// Replacing a keyed search subscription cancels its delay before it can acquire an observer.
-export function observeSearch<A extends AsyncResult.AsyncResult<unknown, unknown>, M, R>(
-	source: Effect.Effect<Atom.Atom<A>, never, R>,
-	toMessage: (value: A) => M
-) {
-	return observeRead(Effect.delay(source, '150 millis'), toMessage)
-}

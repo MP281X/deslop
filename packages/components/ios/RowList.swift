@@ -40,7 +40,6 @@ struct RowContent: Decodable, Equatable {
 
   let title: String
   var mark: ItemMark?
-  var markSize: Double?
   // A line under the title: a state in its tone, then a quiet rest.
   var line: String?
   var lineTone: String?
@@ -68,6 +67,8 @@ struct RowContent: Decodable, Equatable {
   // Leads out of the app.
   var leaves: Bool?
   var lines: Int?
+  // A tile whose trouble stands in the place of its picture.
+  var trouble: WallTile?
 }
 
 // A row by its id and its JSON, which stays the same text while nothing on the row changed.
@@ -154,7 +155,6 @@ final class RowListProps: UIBaseViewProps {
   @Field var place = ""
   @Field var refreshes = false
   // On the page itself, without cards or lines between its rows, each led by a large picture.
-  @Field var plain = false
   // More rows follow the last one, asked for as it nears.
   @Field var more = false
   @Field var accent = ""
@@ -291,7 +291,7 @@ struct RowListView: ExpoSwiftUI.View {
   var body: some View {
     List {
       if let lead {
-        Section { PageLead(lead: lead, inks: props.inks).padding(.horizontal, props.plain ? 8 : 0).bareRow() }
+        Section { PageLead(lead: lead, inks: props.inks).bareRow() }
       }
       ForEach(blocks.filter { isShown($0.section) }) { block in section(block) }
       if props.more {
@@ -304,7 +304,7 @@ struct RowListView: ExpoSwiftUI.View {
     }
     // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
     .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
-    .modifier(ListLook(plain: props.plain, alone: pose == nil))
+    .modifier(ListLook(alone: pose == nil))
     .modifier(PageMargins(tiles: hasTiles))
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
@@ -334,15 +334,6 @@ struct RowListView: ExpoSwiftUI.View {
             .padding(.bottom, TileLineView.gap).bareRow()
         }
         TilesEdge()
-      } else if props.plain {
-        // Each look has its own loop: a choice inside one makes the list build every row to count them.
-        ForEach(block.rows) { row in
-          let selected = row.id == props.selected
-          PlainRow(row: row, selected: selected, inks: props.inks, send: send).equatable()
-            .environment(\.itemId, row.id)
-            .listRowBackground(selected ? OpenRowFill().clipShape(.rect(cornerRadius: 16)).padding(.horizontal, 10) : nil)
-            .listRowInsets(EdgeInsets(top: 11, leading: 20, bottom: 11, trailing: 20)).listRowSeparator(.hidden)
-        }
       } else {
         ForEach(block.rows) { row in
           let selected = row.id == props.selected
@@ -462,15 +453,10 @@ private struct PageMargins: ViewModifier {
 }
 
 private struct ListLook: ViewModifier {
-  let plain: Bool
   let alone: Bool
 
   func body(content: Content) -> some View {
-    if plain {
-      content.listStyle(.plain).listSectionSpacing(0)
-    } else {
-      content.listStyle(.insetGrouped).listSectionSpacing(alone ? .compact : .custom(12))
-    }
+    content.listStyle(.insetGrouped).listSectionSpacing(alone ? .compact : .custom(12))
   }
 }
 
@@ -545,7 +531,7 @@ private struct RowCell: View, Equatable {
           if let fresh = content.fresh {
             Circle().fill(inks.accent).frame(width: 8, height: 8).opacity(fresh ? 1 : 0).accessibilityHidden(true)
           }
-          if let mark = content.mark { ItemMarkView(mark: mark, size: content.markSize ?? 28) }
+          if let mark = content.mark { ItemMarkView(mark: mark, size: 28) }
           VStack(alignment: .leading, spacing: 2) {
             Text(content.title).fontWeight(content.strong == true ? .semibold : nil)
               .lineLimit(stacks ? nil : content.lines ?? 1)
@@ -586,57 +572,6 @@ private struct RowCell: View, Equatable {
     }
   }
 
-}
-
-// A row of a plain list: its picture, then its title over one quiet line and a dot at the end while it is new.
-private struct PlainRow: View, Equatable {
-  let row: RowRef
-  let selected: Bool
-  let inks: AppInks
-  let send: RowSend
-  @Environment(\.dynamicTypeSize) private var typeSize
-
-  static func == (one: PlainRow, other: PlainRow) -> Bool {
-    one.row == other.row && one.selected == other.selected && one.inks == other.inks
-  }
-
-  var body: some View {
-    if let content = RowDecoder.row(row) {
-      HStack(alignment: .top, spacing: 12) {
-        if content.still == true {
-          words(content)
-        } else {
-          Button { send.open(row.id) } label: { words(content).contentShape(.rect) }.foregroundStyle(.primary)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-        }
-        ForEach((content.acts ?? []).filter { $0.place == .button }) { act in RowButton(act: act, inks: inks) { send.act(row.id, act.id) } }
-      }
-      .opacity(content.pending == true || content.dimmed == true ? 0.5 : 1)
-      .disabled(content.pending == true)
-    } else {
-      // Data this build cannot read: the row keeps its place and says nothing.
-      Color.clear.frame(height: 24)
-    }
-  }
-
-  private func words(_ content: RowContent) -> some View {
-    HStack(alignment: .top, spacing: 12) {
-      if let mark = content.mark { ItemMarkView(mark: mark, size: content.markSize ?? 54, radius: 11) }
-      VStack(alignment: .leading, spacing: 3) {
-        Text(content.title).font(.headline).lineLimit(typeSize.isAccessibilitySize ? nil : content.lines ?? 2)
-        HStack(spacing: 5) {
-          if let mark = content.lineMark { ItemMarkView(mark: mark, size: 11, radius: 2) }
-          Text("\(Text(content.line ?? "").foregroundStyle(inks.style(content.lineTone, else: .secondary)))\(Text(content.rest ?? "").foregroundStyle(.secondary))")
-            .lineLimit(typeSize.isAccessibilitySize ? nil : content.lineTone == nil ? 1 : 2)
-        }
-        .font(.subheadline)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      if content.fresh == true, !selected { Circle().fill(inks.accent).frame(width: 8, height: 8).padding(.top, 7).accessibilityHidden(true) }
-    }
-    .accessibilityElement(children: content.label == nil ? .combine : .ignore)
-    .accessibilityLabel(Text(content.label ?? ""), isEnabled: content.label != nil)
-  }
 }
 
 // Rows already decoded, by their JSON, so scrolling back decodes nothing.
@@ -813,7 +748,9 @@ private struct TileLineView: View, Equatable {
 
   var body: some View {
     TileLayout(columns: line.columns, leads: line.leads, shape: shape, gap: Self.gap) {
-      ForEach(line.tiles) { tile in TileView(row: tile, inks: inks, send: send).environment(\.itemId, tile.id) }
+      ForEach(line.tiles) { tile in
+        TileView(row: tile, leads: line.leads && tile.id == line.id, inks: inks, send: send).environment(\.itemId, tile.id)
+      }
     }
   }
 }
@@ -864,6 +801,7 @@ extension EnvironmentValues {
 
 private struct TileView: View {
   let row: RowRef
+  let leads: Bool
   let inks: AppInks
   let send: RowSend
 
@@ -872,7 +810,7 @@ private struct TileView: View {
   var body: some View {
     if let content = RowDecoder.row(row) {
       Button { send.open(row.id) } label: {
-        PictureFace(content: content, tint: inks.accent)
+        face(content)
           .clipShape(Self.shape)
           .contentShape([.interaction, .accessibility, .contextMenuPreview], Self.shape)
       }
@@ -881,6 +819,17 @@ private struct TileView: View {
       .modifier(RowMenu(acts: content.acts ?? []) { send.act(row.id, $0) })
       .modifier(TileSource(id: row.id, shape: Self.shape))
       .accessibilityLabel(content.label ?? content.title)
+    }
+  }
+
+  @ViewBuilder
+  private func face(_ content: RowContent) -> some View {
+    if let trouble = content.trouble {
+      TileFace(tile: trouble, leads: leads, picture: content.mark)
+        .opacity(content.pending == true ? 0.3 : 1)
+        .background(trouble.tone)
+    } else {
+      PictureFace(content: content, tint: inks.accent)
     }
   }
 }
@@ -965,6 +914,8 @@ private struct PictureFace: View {
     .foregroundStyle(faded ? .secondary : .primary)
     .multilineTextAlignment(.center)
     .padding(10)
+    // Under what stands in the corner.
+    .padding(.top, content.value == nil ? 0 : 20)
     .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

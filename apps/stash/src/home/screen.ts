@@ -3,14 +3,13 @@ import {
 	Cause,
 	DateTime,
 	Duration,
+	Filter,
 	Function,
-	HashSet,
 	Number,
 	Option,
 	Order,
 	Predicate,
 	Record,
-	Result,
 	Schema,
 	String,
 	Struct,
@@ -22,333 +21,212 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, UiSchema} from 'effect/ui'
 import type {Component} from 'effect/ui'
 
-import {ageOf, agoOf, dayOf, inZone} from '@deslop/components/format'
-import {focusTarget} from '@deslop/components/keys'
-import {paneRead} from '@deslop/runtime/client/pane'
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {DELETE} from '@deslop/components/components'
+import {STATUS} from '@deslop/components/format'
+import {sections} from '@deslop/components/sections'
+import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
+import {WallRoute, tilePath} from '@deslop/runtime/shared/wall'
 
-import {Action, Fetched, LoadPictures, Refused, ShareId, StashRoute, articleOf, queryOf} from '#reads'
+import {Action, Fetched, LoadPictures, Refused} from '#reads'
+import type {Run} from '#reads'
 
-import {savedMatches} from './shared.ts'
+import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
+import {CaptureOffer, DroppedItem, captureTarget} from '#notes/shared.ts'
+import {sourceMark, titleOf} from '#tiles/shared.ts'
+import type {SourceMark} from '#tiles/shared.ts'
 
-import {NoteId, NoteItem, NotesError, TagName, TagSymbols, tagSymbolOf} from '#notes/contract.ts'
-import {
-	CaptureOffer,
-	DroppedItem,
-	captureTarget,
-	isYouTube,
-	openTarget,
-	FROM,
-	Query,
-	siteOf,
-	sourceOf
-} from '#notes/shared.ts'
-import {tagLabel} from '#rules/shared.ts'
-
-export type ReadFailure = typeof ReadFailure.Type
-export const ReadFailure = Schema.Union([
-	AuthError,
-	NotesError,
-	RpcClientError.RpcClientError,
-	Schema.declare(Cause.isNoSuchElementError)
-])
 export type ReadNotes = typeof ReadNotes.Type
-export const ReadNotes = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteItem.json)})
-export type ReadMatches = typeof ReadMatches.Type
-export const ReadMatches = AsyncResult.Schema({error: ReadFailure, success: Schema.Array(NoteId)})
+export const ReadNotes = AsyncResult.Schema({
+	error: Schema.Union([
+		AuthError,
+		NotesError,
+		RpcClientError.RpcClientError,
+		Schema.declare(Cause.isNoSuchElementError)
+	]),
+	success: Schema.Array(NoteTile)
+})
 
-// The same revision can be visible in the list and the reader together.
 export type Thumbnail = typeof Thumbnail.Type
 export const Thumbnail = Schema.Union([Schema.Literal('failed'), Schema.Struct({file: Schema.String})])
 
-// A write on a note, and the note as it stood when asked: the note's row waits, dimmed, until the note changes or the write fails, so it never wakes for a moment before it goes.
+// What a tile stands for: a note, or a share the phone still holds.
+export type Saved = typeof Saved.Type
+export const Saved = Schema.Union([NoteTile, Refused])
+
+// A write on a save, and the save as it stood when asked: its tile waits, dimmed, until it changes or the write fails; one being deleted waits until it is gone.
 export class Waiting extends Schema.Class<Waiting, {readonly brand: unique symbol}>('stash/Waiting')({
-	// Which write this is, so only its own reply answers it: a late reply to an earlier write on the same note leaves it alone.
-	attempt: Schema.Int,
-	before: Schema.Option(NoteItem.json),
-	id: NoteId,
-	// Read again: its row reads Reading, undimmed, in the place it had, from the tap until the read it started lands, however soon the server answers.
-	retry: Schema.Boolean,
-	// A retried note was seen being read, so the next state that is not reading is where its read landed.
-	seen: Schema.Boolean,
-	settled: Schema.Boolean
+	before: Schema.Option(Saved),
+	deletes: Schema.Boolean,
+	id: TileId
 }) {}
 
-// What the screen keeps: the reads, the search typed, the pictures kept on the device, the saves the share extension could not hand over, the writes in flight, how many writes ended and how the last one did, and what the last failed action said.
 export type Model = typeof Model.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- an effect/ui Model, whose evolve updates drop a class prototype
 export const Model = Schema.Struct({
 	account: AsyncResult.Schema({error: AuthError, success: Account}),
-	article: AsyncResult.Schema({error: ReadFailure, success: Schema.String}),
-	// How many writes on notes were sent, each wait numbered by it.
-	asked: Schema.Int,
 	// The delete waiting for its question to be answered.
 	asking: Schema.Option(Action),
-	capturing: Schema.Option(NoteId),
-	// The shares whose delete is in flight, gone from the list until it fails.
-	discarding: Schema.Array(ShareId),
-	// A dropped link Stash already kept: its row says so in place, until the next drop or route.
-	duplicate: Schema.Option(NoteId),
-	// The note opened last, which the home keeps showing and marking after Back or a search while it is still there.
-	lastOpen: Schema.Option(NoteId),
-	// One object per screen mounted, which keeps what its rows draw with.
-	mounted: Schema.declare(Predicate.isObject),
+	// A save opened from the wall leaves it behind for Back; one opened by an alert has none.
+	hasListBehind: Schema.Boolean,
 	notes: ReadNotes,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
-	// Counts the taps on the row of the note already open, which lead it to its top.
-	returns: Schema.Int,
-	// A search typed on a note went back to the list, whose address takes the search once it lands.
-	retyped: Schema.Boolean,
-	route: StashRoute,
+	route: WallRoute,
 	savedSignOut: Schema.Boolean,
-	search: Schema.Struct({result: ReadMatches, revision: Schema.Int, text: Schema.String}),
-	// The symbol each tag wears, as the organizer chose it.
-	symbols: AsyncResult.Schema({error: ReadFailure, success: TagSymbols}),
-	// The tags in the order they first stood in, so none moves under a finger as notes come and go.
-	tags: Schema.Array(TagName),
-	// The rows' pictures this device keeps, by their picture's key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
+	// The pictures this device keeps, by their key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
-	// The open note's picture the viewer shows over everything, by its key, until it closes or the note goes.
-	viewing: Schema.Option(Schema.String),
 	waiting: Schema.Array(Waiting),
+	// Each ended write, for its haptic.
 	writes: Schema.Struct({count: Schema.Int, feedback: Schema.Literals(['error', 'success'])})
 })
 
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: Model.fields.account},
-	// A tag a search named or a note carries becomes the search's `#tag`.
-	ApplyTag: {tag: TagName},
-	Article: {id: NoteId, result: Model.fields.article},
-	// Asks before a note or a share is deleted.
+	// Asks before a save is deleted.
 	Ask: {action: Action},
-	Back: {},
-	// The note the open Duo shows by itself is being read, so it becomes the one chosen.
-	Choose: {id: NoteId},
-	// Escape in the web's search field, or leaving it empty.
-	CloseSearch: {},
-	// The viewer's close, a swipe down on the iPhone, Escape or a click outside the picture on the web.
-	CloseViewer: {},
+	Close: {},
 	// The question answered with Delete.
 	Confirm: {},
+	DismissProblem: {},
 	DismissQuestion: {},
-	DismissedProblem: {},
 	DropRead: {input: Schema.OptionFromOptional(DroppedItem), problem: Schema.OptionFromOptional(Schema.String)},
 	Dropped: {offer: CaptureOffer},
-	// The tag rail's choice: one tag narrows the notes to it, none shows them all.
-	Filter: {tag: Schema.Option(TagName)},
-	// The pictures of the rows on screen, asked for together.
+	// The pictures of the tiles on screen, asked for together.
 	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
-	OpenArticle: {id: NoteId},
-	// A note's original, opened outside Stash.
-	OpenOriginal: {id: NoteId},
-	// `/` on the web, which shows the search field and moves focus to it.
-	OpenSearch: {},
+	Open: {tile: TileId},
 	Refused: {refused: Schema.Option(Schema.Array(Refused))},
 	RetryPictures: {},
-	Route: {route: StashRoute},
+	Route: {route: WallRoute},
 	Run: {action: Action},
 	SavedSignOut: {value: Schema.Boolean},
-	Search: {result: ReadMatches, revision: Schema.Int},
-	SearchText: {text: Schema.String},
-	Settled: {
-		action: Action,
-		attempt: Schema.Int,
-		problem: Schema.OptionFromUndefinedOr(Schema.String),
-		saved: Schema.Option(NoteId)
-	},
-	Symbols: {result: Model.fields.symbols},
+	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	// Pictures that arrived, or could not be kept or drawn, since the last ones.
 	Thumbnails: {fetched: Schema.Array(Fetched)},
-	// A retried note never seen being read stops reading after a while: the server may have answered with the note as it was.
-	Unstick: {id: NoteId},
-	// A picture of the open note tapped, or turned to in the viewer, which shows it over everything.
-	ViewPicture: {src: Schema.String},
 	Wake: {}
 })
 
-// The web's search field, which `/` shows and focuses.
-export const SearchField = focusTarget('StashSearch')
+export type Step = Component.Step<Model, Message, never, LoadPictures | Run>
 
-export function initialModel(route: StashRoute): Model {
+export function initialModel(route: WallRoute): Model {
 	return {
 		account: AsyncResult.initial(),
-		article: AsyncResult.initial(),
-		asked: 0,
 		asking: Option.none(),
-		capturing: Option.none(),
-		discarding: [],
-		duplicate: Option.none(),
-		lastOpen: articleOf(route),
-		mounted: {},
+		hasListBehind: false,
 		notes: AsyncResult.initial(),
 		problem: Option.none(),
 		refused: [],
-		returns: 0,
-		retyped: false,
 		route,
 		savedSignOut: false,
-		// A reload or a link keeps the search its address carries.
-		search: {result: AsyncResult.initial(), revision: 0, text: Option.getOrElse(queryOf(route), Function.constant(''))},
-		symbols: AsyncResult.initial(),
-		tags: [],
 		thumbnails: {},
-		viewing: Option.none(),
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
 	}
 }
 
-export function changeSearch(model: Model, text: string): Model {
-	if (String.trim(text) === String.trim(model.search.text)) return {...model, search: {...model.search, text}}
-	return {
-		...model,
-		capturing: Option.none<NoteId>(),
-		search: {result: AsyncResult.initial(), revision: Number.increment(model.search.revision), text}
-	}
+// Writes and drops need the account admitted, not a saved copy of it.
+export function admittedToStash(account: Model['account']) {
+	return Option.isSome(AsyncResult.value(account)) && !(AsyncResult.isFailure(account) && isDeniedCause(account.cause))
 }
 
-export function valueOf<A>(read: AsyncResult.AsyncResult<readonly A[], unknown>) {
-	return Option.getOrElse(AsyncResult.value(read), Array.empty<A>)
+export function notesOf(notes: Model['notes']) {
+	return Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteTile>)
 }
 
-// The note a write acts on; opening a link writes nothing, and a share is not a note yet.
-function writtenNote(action: Action) {
+// The tile of a share the phone still holds, apart from every note's.
+function shareTile(share: Refused) {
+	return TileId.make(`share:${share.id}`)
+}
+
+// The tile an action waits on; saving a new post waits on none.
+export function actedTile(action: Action) {
 	return Action.match(action, {
-		Capture: input => Option.some(input.id),
-		Delete: input => Option.some(input.id),
-		Discard: () => Option.none<NoteId>(),
-		OpenLink: () => Option.none<NoteId>(),
-		Retry: input => Option.some(input.id)
+		Capture: () => Option.none<TileId>(),
+		Delete: input => Option.some(TileId.make(input.id)),
+		Discard: input => Option.some(TileId.make(`share:${input.id}`)),
+		Retry: input => Option.some(TileId.make(input.id))
 	})
 }
 
-// Whether two readings of a note left it read the same: a repeat share that only moves its original link, or tags rebalanced apart from any read, is no read.
-const sameRead = Schema.toEquivalence(
-	NoteItem.json.mapFields(Struct.pick(['failure', 'issue', 'picture', 'retryAt', 'status', 'summary', 'title']))
-)
-
-// Whether the server is reading a note now.
-export function isReading(note: NoteItem) {
-	return note.status === 'organizing'
+function isDelete(action: Action) {
+	return Action.isAnyOf(['Delete', 'Discard'])(action)
 }
 
-// Whether a retried note's read is over: gone, or no longer reading once it was seen reading or came back changed.
-function readLanded(waiting: Waiting, notes: readonly NoteItem[]) {
+// What was read last: the notes, and the shares the phone still holds.
+export type Read = {readonly notes: ReadNotes; readonly refused: readonly Refused[]}
+
+function savedNow(read: Read, id: TileId) {
 	return pipe(
-		notes,
-		Array.findFirst(note => note.id === waiting.id),
-		Option.match({
-			onNone: Function.constTrue,
-			onSome: now =>
-				!isReading(now) && (waiting.seen || !Option.exists(waiting.before, before => sameRead(before, now)))
-		})
+		notesOf(read.notes),
+		Array.findFirst(note => TileId.make(note.id) === id),
+		Option.orElse(() => Array.findFirst(read.refused, share => shareTile(share) === id))
 	)
 }
 
-// A write sent: its note's row waits from now. A second write on a note already waiting is not sent, but for the delete of one being read again.
-export function begin(model: Model, action: Action) {
-	const capturing = Action.isAnyOf(['Capture'])(action) ? Option.some(action.id) : model.capturing
-	// A new drop leaves the last one's mark on the note it found.
-	const duplicate = Action.isAnyOf(['Capture'])(action) ? Option.none<NoteId>() : model.duplicate
-	return Option.match(writtenNote(action), {
-		// A share being deleted leaves the list at once, and a second delete of it is not sent; a failed delete brings it back.
-		onNone: () => {
-			if (!Action.isAnyOf(['Discard'])(action)) return Option.some(model)
-			if (Array.contains(model.discarding, action.id)) return Option.none<Model>()
-			return Option.some({...model, discarding: [...model.discarding, action.id]} satisfies Model)
-		},
-		onSome: id =>
-			Array.some(model.waiting, found => found.id === id && !(found.retry && Action.isAnyOf(['Delete'])(action)))
-				? Option.none<Model>()
-				: Option.some({
-						...model,
-						asked: Number.increment(model.asked),
-						capturing,
-						duplicate,
-						waiting: [
-							...Array.filter(model.waiting, found => found.id !== id),
-							Waiting.make({
-								attempt: Number.increment(model.asked),
-								before: Array.findFirst(valueOf(model.notes), note => note.id === id),
-								id,
-								retry: Action.isAnyOf(['Retry'])(action),
-								seen: false,
-								settled: false
-							})
-						]
-					} satisfies Model)
+// A write sent: its tile waits from now. One already waiting takes no second write, but for the delete of one being read again.
+export function begin(model: Model, action: Action): Option.Option<Model> {
+	return Option.match(actedTile(action), {
+		onNone: () => Option.some(model),
+		onSome: id => {
+			const deletes = isDelete(action)
+			if (Array.some(model.waiting, found => found.id === id && (found.deletes || !deletes))) return Option.none()
+			return Option.some({
+				...model,
+				waiting: [
+					...Array.filter(model.waiting, found => found.id !== id),
+					Waiting.make({before: savedNow(model, id), deletes, id})
+				]
+			})
+		}
 	})
 }
 
-// A write answered: a failure says why and wakes its row at once; a capture has no row to wait in; a deleted note waits until the notes drop it, and a retry keeps reading until its read lands, either of which may already have happened.
-export function settle(
-	model: Model,
-	reply: {readonly action: Action; readonly attempt: number; readonly problem: Option.Option<string>}
-) {
-	const action = reply.action
-	const problem = reply.problem
-	const id = writtenNote(action)
-	const isWrite = !Action.isAnyOf(['OpenLink'])(action)
-	const feedback = Option.isSome(problem) ? 'error' : 'success'
-	// A deleted share leaves the shares once its file is gone, and `discarding` keeps it hidden until a read of the shares omits it too; a failed delete shows it again.
-	const gone = Action.isAnyOf(['Discard'])(action) && Option.isNone(problem) ? Option.some(action.id) : Option.none()
-	// A reply answers only the write that asked it: one whose note was deleted meanwhile, or an earlier one, answers nothing.
-	function answers(found: Waiting) {
-		return Option.contains(id, found.id) && found.attempt === reply.attempt
-	}
-	// Once the server was seen reading a retried note, the read's outcome is what its row shows, not a failed reply.
-	const heard =
-		Option.isNone(id) ||
-		Array.some(model.waiting, found => answers(found) && !(Option.isSome(problem) && found.retry && found.seen))
+// Saves read again: one that went stops waiting, and so does one that came anew, even just as it was, as after a try that failed the same way.
+export function landed(model: Model, read: Read): Model {
 	return {
 		...model,
-		discarding:
-			Action.isAnyOf(['Discard'])(action) && Option.isSome(problem)
-				? Array.filter(model.discarding, share => share !== action.id)
-				: model.discarding,
-		problem: heard ? Option.orElse(problem, () => model.problem) : model.problem,
-		refused: Array.filter(model.refused, share => !Option.contains(gone, share.id)),
-		waiting: Array.filterMap(model.waiting, found => {
-			if (!answers(found)) return Result.succeed(found)
-			const over = found.retry
-				? readLanded(found, valueOf(model.notes))
-				: !Action.isAnyOf(['Delete'])(action) || !Array.some(valueOf(model.notes), note => note.id === found.id)
-			if ((Option.isSome(problem) && !found.seen) || over) return Result.failVoid
-			return Result.succeed(
-				Waiting.make({
-					attempt: found.attempt,
-					before: found.before,
-					id: found.id,
-					retry: found.retry,
-					seen: found.seen,
-					settled: true
-				})
+		...read,
+		waiting: Array.filter(model.waiting, found =>
+			Option.exists(
+				savedNow(read, found.id),
+				save => found.deletes || Option.exists(found.before, before => before === save)
 			)
-		}),
-		writes: isWrite && heard ? {count: Number.increment(model.writes.count), feedback} : model.writes
-	} satisfies Model
+		)
+	}
 }
 
-// Asks again for every picture of the notes that failed, also those a scroll left behind, so on a bad connection all of them are kept in the end. Any other that failed is forgotten, so an article that still shows it draws it again.
-export function retryPictures<R>($: Component.Step<Model, Message, never, R>) {
+// A write answered: a failure says why and wakes its tile, unless a delete asked since still waits.
+export function settle(model: Model, action: Action, problem: Option.Option<string>): Model {
+	const failed = Option.isSome(problem)
+	return {
+		...model,
+		problem: Option.orElse(problem, () => model.problem),
+		waiting: failed
+			? Array.filter(
+					model.waiting,
+					found => !(Option.contains(actedTile(action), found.id) && found.deletes === isDelete(action))
+				)
+			: model.waiting,
+		writes: {count: Number.increment(model.writes.count), feedback: failed ? 'error' : 'success'}
+	}
+}
+
+// Asks again for every picture that failed and a note still shows, also those a scroll left behind, so on a bad connection all of them are kept in the end.
+export function retryPictures($: Step) {
 	const lost = pipe(
-		Option.getOrElse(AsyncResult.value($.model.notes), Array.empty<NoteItem>),
+		notesOf($.model.notes),
 		Array.flatMap(note => Array.getSomes([note.picture, note.icon])),
 		Array.dedupe,
 		Array.filter(key => $.model.thumbnails[key] === 'failed')
 	)
-	const next = $.evolve({
-		thumbnails: Record.filter($.model.thumbnails, (result, key) => result !== 'failed' || Array.contains(lost, key))
-	})
-	return Array.isReadonlyArrayEmpty(lost) ? next : next.run(Command.asNoop(LoadPictures.make({keys: lost})))
+	return Array.isReadonlyArrayEmpty(lost) ? $ : $.run(Command.asNoop(LoadPictures.make({keys: lost})))
 }
 
-export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {
+export function loadPictures($: Step, keys: readonly string[]) {
 	const missing = Array.filter(keys, key => !Record.has($.model.thumbnails, key))
 	return Array.isReadonlyArrayEmpty(missing) ? $.model : $.run(Command.asNoop(LoadPictures.make({keys: missing})))
 }
@@ -361,260 +239,14 @@ export function keptFile(thumbnails: Model['thumbnails'], key: string) {
 	)
 }
 
-// Keeps the pictures that arrived. One that fails while the viewer shows it closes the viewer for good, so a retry never reopens it unasked.
-export function fetchedPictures(model: Model, fetched: readonly Fetched[]) {
+export function fetchedPictures(thumbnails: Model['thumbnails'], fetched: readonly Fetched[]): Model['thumbnails'] {
 	return {
-		thumbnails: {
-			...model.thumbnails,
-			...Record.fromIterableWith(fetched, picture => [
-				picture.key,
-				Option.match(picture.file, {onNone: Function.constant('failed' as const), onSome: file => ({file})})
-			])
-		},
-		viewing: Option.filter(
-			model.viewing,
-			shown => !Array.some(fetched, picture => picture.key === shown && Option.isNone(picture.file))
-		)
+		...thumbnails,
+		...Record.fromIterableWith(fetched, picture => [
+			picture.key,
+			Option.match(picture.file, {onNone: Function.constant('failed' as const), onSome: file => ({file})})
+		])
 	}
-}
-
-// A tag of the rail and how many notes carry it.
-export type TagCount = {readonly count: number; readonly tag: TagName}
-
-// Every tag and how many notes carry it, the most used first, then by name, counted once per list.
-const counts = new WeakMap<readonly NoteItem[], readonly TagCount[]>()
-
-function tagCounts(notes: readonly NoteItem[]) {
-	const known = counts.get(notes)
-	if (Predicate.isNotUndefined(known)) return known
-	const counted = pipe(
-		notes,
-		Array.flatMap(Struct.get('tags')),
-		Array.groupBy(Function.identity),
-		Record.values,
-		Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)}) satisfies TagCount),
-		Array.sort(
-			Order.combine(
-				Order.flip(Order.mapInput(Order.Number, (entry: TagCount) => entry.count)),
-				Order.mapInput(Order.String, (entry: TagCount) => entry.tag)
-			)
-		)
-	)
-	counts.set(notes, counted)
-	return counted
-}
-
-// New notes arrived: a retried note stops waiting once its read landed, and a deleted one once the read drops it.
-export function landed(model: Model, notes: Model['notes']) {
-	const listed = Option.getOrElse(AsyncResult.value(notes), Array.empty<NoteItem>)
-	const ids = HashSet.fromIterable(Array.map(listed, Struct.get('id')))
-	const waiting = Array.filterMap(model.waiting, found => {
-		if (!found.retry) {
-			return found.settled && !HashSet.has(ids, found.id) ? Result.failVoid : Result.succeed(found)
-		}
-		const next = Waiting.make({
-			attempt: found.attempt,
-			before: found.before,
-			id: found.id,
-			retry: true,
-			seen: found.seen || Array.some(listed, note => note.id === found.id && isReading(note)),
-			settled: found.settled
-		})
-		return found.settled && readLanded(next, listed) ? Result.failVoid : Result.succeed(next)
-	})
-	return {
-		...model,
-		notes,
-		tags: Array.union(model.tags, Array.map(tagCounts(listed), Struct.get('tag'))),
-		waiting
-	} satisfies Model
-}
-
-// The notes whose rows wait, dimmed, on a write; a retried note reads Reading instead.
-export function waitingNotes(model: Model) {
-	return Array.filterMap(model.waiting, found => (found.retry ? Result.failVoid : Result.succeed(found.id)))
-}
-
-// The notes being read again since Read again, each keeping its place and its Read again, disabled, until the read lands.
-export function rereadingNotes(model: Model) {
-	return Array.filterMap(model.waiting, found => (found.retry ? Result.succeed(found.id) : Result.failVoid))
-}
-
-// The retried notes the server has answered but never shown being read, each given a while before it stops reading.
-export function unseenRetries(model: Model) {
-	return Array.filterMap(model.waiting, found =>
-		found.retry && found.settled && !found.seen ? Result.succeed(found.id) : Result.failVoid
-	)
-}
-
-// A retried note never seen being read stops reading: its row shows the note as the server last listed it.
-export function unstuck(model: Model, id: NoteId) {
-	return Array.filter(model.waiting, found => !(found.id === id && found.retry && found.settled && !found.seen))
-}
-
-// The notes a search matches among those listed, newest first: by the ids the server found, or offline by the kept summaries.
-export function searchMatches(model: Model): Model['notes'] {
-	const query = String.trim(model.search.text)
-	if (isSavedRead(model.notes)) return AsyncResult.success(savedMatches(valueOf(model.notes), query))
-	return AsyncResult.map(model.search.result, ids => {
-		const found = HashSet.fromIterable(ids)
-		return Array.filter(valueOf(model.notes), note => HashSet.has(found, note.id))
-	})
-}
-
-// New shares read: a deleted one stays hidden while a read started before its delete still lists it.
-export function landedShares(model: Model, refused: readonly Refused[]) {
-	const listed = HashSet.fromIterable(Array.map(refused, Struct.get('id')))
-	return {...model, discarding: Array.filter(model.discarding, id => HashSet.has(listed, id)), refused} satisfies Model
-}
-
-export function shownShares(model: Model) {
-	const discarding = HashSet.fromIterable(model.discarding)
-	return Array.filter(model.refused, share => !HashSet.has(discarding, share.id))
-}
-
-// Whether any write is still unanswered, which sign-out waits for.
-export function writing(model: Model) {
-	return Array.some(model.waiting, found => !found.settled)
-}
-
-// Where a link is from, in words, and the symbol that stands for it where it has no picture. The notes view names a save's source with the same words.
-export function sourceMark(link: Option.Option<string>, options: {readonly photo: boolean}) {
-	return Option.match(link, {
-		onNone: () => ({
-			label: options.photo ? 'Photo' : 'Note',
-			symbol: options.photo ? ('photo' as const) : ('doc.text' as const)
-		}),
-		onSome: href => {
-			const site = sourceOf(href)
-			if (site === 'X' || site === 'TikTok') return {label: site, symbol: 'link' as const}
-			return {label: isYouTube(href) ? 'YouTube' : siteOf(href), symbol: 'link' as const}
-		}
-	})
-}
-
-// Resolve the device zone and its day once per clock tick, including after a change of zone.
-const days = new WeakMap<DateTime.Utc, {readonly day: string; readonly zone: DateTime.TimeZone.Named}>()
-
-function localClock(now: DateTime.Utc) {
-	const known = days.get(now)
-	if (Predicate.isNotUndefined(known)) return known
-	const zone = DateTime.zoneMakeLocal()
-	const local = DateTime.setZone(now, zone)
-	const clock = {day: `${DateTime.zoneToString(zone)} ${DateTime.formatIsoDate(local)}`, zone}
-	days.set(now, clock)
-	return clock
-}
-
-// The device's day and zone, which every date a row shows depends on.
-export function localToday(now: DateTime.Utc) {
-	return localClock(now).day
-}
-
-// Saved within the last day: its row carries the new mark and ends on its age rather than its day.
-function isFresh(at: DateTime.Utc, now: DateTime.Utc) {
-	return Duration.toHours(DateTime.distance(at, now)) < 24
-}
-
-// When a note was saved, as the iPhone's list says it: `now`, `24 min` or `2 h` within a day, then `Yesterday`, else its `day`, as `20 Dec`.
-function savedSince(at: DateTime.Utc, now: DateTime.Utc, day: string) {
-	const distance = DateTime.distance(at, now)
-	const minutes = Math.floor(Duration.toMinutes(distance))
-	if (minutes < 1) return 'now'
-	if (minutes < 60) return `${minutes}\u00a0min`
-	if (isFresh(at, now)) return `${Math.floor(minutes / 60)}\u00a0h`
-	if (minutes >= 48 * 60) return day
-	const zone = localClock(now).zone
-	const yesterday = pipe(now, DateTime.setZone(zone), DateTime.subtract({days: 1}))
-	return DateTime.formatIsoDate(DateTime.setZone(at, zone)) === DateTime.formatIsoDate(yesterday) ? 'Yesterday' : day
-}
-
-export function noteRow(note: NoteItem, now: DateTime.Utc) {
-	const link = openTarget(note)
-	const photo = Option.isSome(note.file)
-	const day = dayOf(DateTime.setZone(note.createdAt, localClock(now).zone), now)
-	const fresh = isFresh(note.createdAt, now)
-	const mark = sourceMark(link, {photo})
-	// Only the listing's own saved, revisioned pictures (including generated video stills) can be requested.
-	const prefix = `/api/notes/${note.id}/pictures/`
-	const picture = Option.filter(
-		note.picture,
-		path =>
-			String.startsWith(path, prefix) &&
-			Option.isSome(String.match(String.slice(path, prefix.length), /^\d{1,4}(?:\?v=\.read-[a-zA-Z0-9]+)?$/u))
-	)
-	// Older sites were saved with their address as the author.
-	const author = pipe(
-		note.author,
-		Option.map(String.trim),
-		Option.filter(
-			name =>
-				String.isNonEmpty(name) &&
-				!Array.some(Array.getSomes([link, note.url]), href =>
-					String.includes(`${new URL(href).hostname}/`, `${name}/`)
-				) &&
-				Option.isNone(String.match(name, /^https?:\/\//iu))
-		)
-	)
-	// Only the listing's own kept icons can be requested, never an address a note brings.
-	const icon = Option.filter(note.icon, String.startsWith('/api/icons/'))
-	const from = pipe(
-		author,
-		Option.filter(name => name !== mark.label),
-		Option.match({
-			onNone: () => ({short: mark.label, whole: mark.label}),
-			onSome: name => ({short: name, whole: `${name} on ${mark.label}`})
-		})
-	)
-	return {
-		author,
-		// The day it was saved, as "13 Dec".
-		day,
-		description: note.summary,
-		// Who posted it, under its title, where its site's icon says the rest: `lena.makes`, else `lena.makes on X`, or the site alone, as `example.com`.
-		facts: Option.isSome(icon) ? from.short : from.whole,
-		// When it was saved as its row ends: `now`, `2 h`, or `13 Dec`.
-		figure: fresh ? ageOf(note.createdAt, now) : day,
-		// Saved within the last day, which its row marks as new.
-		fresh,
-		// Who posted it and where, in words, as `lena.makes on X`.
-		from: from.whole,
-		// Its site's own icon, by its key.
-		icon,
-		id: note.id,
-		link,
-		mark,
-		picture,
-		since: savedSince(note.createdAt, now, day),
-		title:
-			photo && note.status !== 'ready'
-				? `Photo · ${day} ${inZone(DateTime.setZone(note.createdAt, localClock(now).zone), 'second')}`
-				: pipe(
-						Option.some(String.trim(note.title)),
-						// New shares use the URL as the provisional title.
-						Option.filter(
-							text =>
-								String.isNonEmpty(text) &&
-								Option.isNone(String.match(text, /^(?:https?:\/\/|(?:[\w-]+\.)+[a-z]{2,}(?:[/?#:]|$))/iu))
-						),
-						Option.orElse(() =>
-							Option.map(link, href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, ''))
-						),
-						Option.getOrElse(Function.constant(mark.label))
-					),
-		// When it was saved, in words: `24m ago` within a day, else `13 Dec`.
-		when: fresh ? String.uncapitalize(agoOf(note.createdAt, now)) : day
-	}
-}
-
-// A note's picture, unless it would not load.
-export function availablePicture(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
-	return Option.filter(note.picture, key => thumbnails[key] !== 'failed')
-}
-
-// A note's site icon, unless it would not load.
-export function availableIcon(thumbnails: Model['thumbnails'], note: ReturnType<typeof noteRow>) {
-	return Option.filter(note.icon, key => thumbnails[key] !== 'failed')
 }
 
 // The picture a list says would not load, by its key: it names one the device never got by that, and one it keeps by its file.
@@ -625,97 +257,195 @@ export function lostKey(thumbnails: Model['thumbnails'], picture: string) {
 	)
 }
 
-export function shareRow(share: Refused) {
-	const sending = Option.isSome(share.sending)
-	const link = Option.fromUndefinedOr(captureTarget(share.text))
-	return {
-		id: share.id,
-		line: sending ? 'Sending' : Option.getOrElse(share.refusal, Function.constant('Not sent · retrying')),
-		mark: sourceMark(link, {photo: share.text === 'Photo'}),
-		sending,
-		title: Option.match(link, {
-			onNone: () => share.text,
-			onSome: href => String.replace(href, /^https?:\/\/(?:www\.)?|\/?(?:[?#].*)?$/giu, '')
-		})
-	}
+// How long a save has been stuck, in its largest whole unit.
+function stuckFor(minutes: number) {
+	if (minutes < 60) return {count: minutes, unit: 'minute'}
+	const hours = Math.floor(minutes / 60)
+	return hours < 48 ? {count: hours, unit: 'hour'} : {count: Math.floor(hours / 24), unit: 'day'}
 }
 
-// The word a search is being typed in: its last, a plain word or a `#tag` still being spelled, never a `from:` source.
-function typedWord(query: string) {
-	return pipe(
-		String.split(String.trim(query), /\s+/u),
-		Array.last,
-		Option.filter(word => String.isNonEmpty(word) && !String.startsWith(String.toLowerCase(word), FROM))
-	)
-}
-
-// The tags the word being typed names, which a search offers as filters ahead of its notes: `eng` finds engineering, and `c++` finds c++, the tag spelled as typed first, then the busiest; a tag the search already filters by is not offered again.
-export function tagMatches(notes: readonly NoteItem[], query: string) {
-	const chosen = HashSet.fromIterable(Query.parse(query).tags)
-	return Option.match(typedWord(query), {
-		onNone: Array.empty<TagName>,
-		onSome: word => {
-			const spelled = tagLabel(word)
-			// Lone punctuation such as `-` finds no tag, as it finds no note.
-			if (String.isEmpty(spelled) || Query.isBlank(Query.parse(word))) return []
-			return pipe(
-				notes,
-				Array.flatMap(Struct.get('tags')),
-				Array.filter(tag => String.includes(tag, spelled) && !HashSet.has(chosen, tag)),
-				Array.groupBy(Function.identity),
-				Record.values,
-				Array.map(found => ({count: found.length, tag: Array.headNonEmpty(found)})),
-				Array.sort(
-					pipe(
-						Order.Boolean,
-						Order.mapInput((match: {readonly count: number; readonly tag: TagName}) => match.tag === spelled),
-						Order.combine(
-							Order.mapInput(Order.Number, (match: {readonly count: number; readonly tag: TagName}) => match.count)
-						),
-						Order.flip
-					)
-				),
-				Array.map(Struct.get('tag'))
-			)
-		}
+// Why a save is red: how long it has been stuck, as a wall says trouble, its last 24 hours with the stuck ones raised.
+export function troubleOf(save: {readonly id: TileId; readonly title: string}, since: DateTime.Utc, now: DateTime.Utc) {
+	const minutes = Number.max(1, Math.floor(Duration.toMinutes(DateTime.distance(since, now))))
+	const stuck = stuckFor(minutes)
+	return Tile.make({
+		facts: [],
+		figure: `${stuck.count}`,
+		health: 'broken',
+		hours: Array.makeBy(HOURS, at =>
+			HOURS - at <= Math.ceil(minutes / 60)
+				? Hour.make({health: 'broken', much: 2.6})
+				: Hour.make({health: 'fine', much: 1})
+		),
+		id: save.id,
+		name: save.title,
+		words: `${stuck.unit}${stuck.count === 1 ? '' : 's'} stuck`
 	})
 }
 
-// The symbol a tag wears: the organizer's, or the one its name says until that is read.
-export function symbolOf(model: Model, tag: TagName) {
+export type SaveInput = {
+	// The delete its trash asks for; a share on its way to Stash has none, as it could still land.
+	readonly deletes: Option.Option<Action>
+	// Its site's own icon, by its key.
+	readonly icon: Option.Option<string>
+	readonly id: TileId
+	// The post itself, where it was shared from.
+	readonly link: Option.Option<string>
+	readonly mark: SourceMark
+	readonly picture: Option.Option<string>
+	// All of its pictures, for the viewer, which opens on the tile's own.
+	readonly pictures: readonly string[]
+	readonly reason: Option.Option<string>
+	// Reads it again, where only its owner can ask.
+	readonly retries: Option.Option<Action>
+	// What is under way with it, small on its tile.
+	readonly state: Option.Option<string>
+	readonly title: string
+	readonly trouble: Option.Option<Tile>
+}
+
+// A save as each surface draws it: a note, or a share the phone still holds.
+export type Save = SaveInput & {readonly href: string; readonly opens: number; readonly spoken: string}
+
+// What a native viewer asks, and of which save.
+export class Asked extends Schema.Class<Asked, {readonly brand: unique symbol}>('stash/Asked')({
+	act: Schema.Literals(['delete', 'retry']),
+	id: TileId
+}) {}
+
+export function askedAction(saves: readonly Save[], asked: Asked) {
 	return pipe(
-		AsyncResult.value(model.symbols),
-		Option.flatMap(symbols => Record.get(symbols, tag)),
-		Option.getOrElse(() => tagSymbolOf(tag))
+		saves,
+		Array.findFirst(save => save.id === asked.id),
+		Option.flatMap(save => (asked.act === 'delete' ? save.deletes : save.retries))
 	)
 }
 
-// The tags over the list, the most used first, then by name, as they stood when Stash opened: each a tap from narrowing the notes to it, the one chosen marked, chosen only while a note carries it. None while a search runs, which looks through every note, or with fewer than two tags to choose between and none chosen, so a chosen tag always keeps All in reach.
-export function tagRail(
-	notes: readonly NoteItem[],
-	options: {readonly order: readonly TagName[]; readonly query: string; readonly tag: Option.Option<TagName>}
-) {
-	const searching = String.isNonEmpty(String.trim(options.query))
-	const places = Record.fromEntries(Array.map(options.order, (tag, at) => [tag, at]))
-	// One not seen before stands after them.
-	const tags = Array.sortWith(tagCounts(notes), entry => places[entry.tag] ?? options.order.length, Order.Number)
-	const chosen = Option.filter(options.tag, tag => !searching && Array.some(tags, entry => entry.tag === tag))
-	return {chosen, tags: !searching && (tags.length > 1 || Option.isSome(chosen)) ? tags : Array.empty<TagCount>()}
+function saveOf(input: SaveInput) {
+	return {
+		...input,
+		href: tilePath(input.id),
+		opens: pipe(
+			input.pictures,
+			Array.findFirstIndex(picture => Option.contains(input.picture, picture)),
+			Option.getOrElse(Function.constant(0))
+		),
+		spoken: pipe(
+			input.trouble,
+			Option.map(tile => Tile.spoken(tile)),
+			Option.orElse(() => Option.map(input.state, word => `${input.title}, ${word}`)),
+			Option.getOrElse(Function.constant(input.title))
+		)
+	} satisfies Save
 }
 
-// The search once a tag becomes its filter: the word being typed gives way to `#tag`, a `#` word only to a tag that completes it, so `#eng` becomes `#engineering` while `#cooking` keeps its place beside `#design`; the rest of the search stays, and the tag is never named twice.
-export function withTag(query: string, tag: TagName) {
-	const words = String.split(String.trim(query), /\s+/u)
-	return pipe(
-		Option.exists(typedWord(query), word => !String.startsWith(word, '#') || String.includes(tag, tagLabel(word)))
-			? Array.dropRight(words, 1)
-			: words,
-		Array.filter(word => String.isNonEmpty(word) && String.toLowerCase(word) !== `#${tag}`),
-		Array.append(`#${tag}`),
-		Array.join(' ')
+// A save is worked out again only when it changes, or as a stuck one's hours go by, so a clock tick redraws no other tile.
+const saves = new WeakMap<Saved, {readonly now: DateTime.Utc; readonly save: Save}>()
+
+function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
+	const known = saves.get(from)
+	if (Predicate.isNotUndefined(known) && (known.now === now || Option.isNone(known.save.trouble))) return known.save
+	const save = make()
+	saves.set(from, {now, save})
+	return save
+}
+
+// Everything saved: what is stuck first, then the shares on their way, then the notes, newest first.
+export function savesOf(model: Model, now: DateTime.Utc) {
+	const notes = notesOf(model.notes)
+	const [stuck, fine] = Array.partition(
+		[
+			...pipe(
+				model.refused,
+				// One Stash has taken by now is a note already, by the same id.
+				Array.filter(share => !Array.some(notes, note => TileId.make(note.id) === TileId.make(share.id))),
+				Array.sortWith(Struct.get('queuedAt'), Order.flip(DateTime.Order)),
+				Array.map(share =>
+					kept(share, now, () => {
+						const id = shareTile(share)
+						const link = Option.fromUndefinedOr(captureTarget(share.text))
+						const title = titleOf({
+							file: Option.none(),
+							openUrl: Option.none(),
+							title: String.takeLeft(share.text, 200),
+							url: link
+						})
+						const refused = Option.isSome(share.refusal)
+						return saveOf({
+							deletes: Option.liftPredicate(Action.cases.Discard.make({id: share.id}), () =>
+								Option.isNone(share.sending)
+							),
+							icon: Option.none(),
+							id,
+							link,
+							mark: sourceMark(link, {photo: share.text === 'Photo'}),
+							picture: Option.none(),
+							pictures: [],
+							reason: share.refusal,
+							retries: Option.none(),
+							state: Option.liftPredicate(Option.isSome(share.sending) ? 'Sending' : 'Not sent', () => !refused),
+							title,
+							trouble: Option.liftPredicate(troubleOf({id, title}, share.queuedAt, now), () => refused)
+						})
+					})
+				)
+			),
+			...Array.map(notes, note =>
+				kept(note, now, () => {
+					const id = TileId.make(note.id)
+					const failed = NoteTile.isStuck(note)
+					return saveOf({
+						deletes: Option.some(Action.cases.Delete.make({id: note.id})),
+						icon: note.icon,
+						id,
+						link: note.link,
+						mark: sourceMark(note.link, {photo: note.photo}),
+						picture: note.picture,
+						// The viewer turns through them by their place in the note: each has the address of the tile's own but for that place.
+						pictures: Option.match(note.picture, {
+							onNone: Array.empty<string>,
+							onSome: own =>
+								Array.map(Array.range(1, Number.max(1, note.pictures)), place =>
+									String.replace(own, /\/pictures\/\d+/u, `/pictures/${Number.decrement(place)}`)
+								)
+						}),
+						reason: note.reason,
+						retries: Option.liftPredicate(Action.cases.Retry.make({id: note.id}), () => failed),
+						// One with a reason waits for something, such as an AI key.
+						state: Option.liftPredicate(
+							Option.isSome(note.reason) ? STATUS.waiting : STATUS.reading,
+							() => note.status !== 'ready' && !failed
+						),
+						title: note.title,
+						trouble: Option.liftPredicate(troubleOf({id, title: note.title}, note.createdAt, now), () => failed)
+					})
+				})
+			)
+		],
+		Filter.fromPredicate(save => Option.isSome(save.trouble))
 	)
+	return [
+		...Array.map(stuck, (save, at) =>
+			at === 0
+				? save
+				: {
+						...save,
+						// Beside a larger one it has room for its number alone, so its unit goes with it, as `3h`.
+						trouble: Option.map(save.trouble, tile =>
+							Tile.make({
+								...Struct.pick(tile, Struct.keys(Tile.fields)),
+								figure: `${tile.figure}${String.takeLeft(tile.words, 1)}`
+							})
+						)
+					}
+		),
+		...fine
+	]
 }
 
-export function paneOf(read: AsyncResult.AsyncResult<unknown, unknown>, noun = 'notes') {
-	return paneRead([read], {app: 'Stash', noun})
-}
+// The one section, and a tile's width over its height.
+export const SECTIONS = sections([{id: 'saves', label: 'Saves', symbol: 'photo'}])
+export const TILE_SHAPE = 0.91
+
+// What the viewer offers under a save, in the words of every surface.
+export const SAVE_WORDS = {delete: DELETE.label, open: 'Open post', retry: 'Try again'} as const

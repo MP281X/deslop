@@ -101,6 +101,9 @@
 .ui-tile[data-dimmed] .ui-tile-words {
 	color: var(--muted);
 }
+.ui-tile[data-dimmed] :is(.ui-wall-figure, .ui-wall-day) {
+	opacity: 0.5;
+}
 
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
 .ui-tile-cover > b {
@@ -117,6 +120,11 @@
 .ui-tile[data-fresh] .ui-tile-cover > b {
 	background: var(--accent);
 	color: var(--panel);
+}
+
+/* The words stand under it. */
+.ui-tile-cover:has(> b) > .ui-tile-words {
+	padding-top: calc(8px + 20px + 4px);
 }
 
 .ui-tile-cover > i {

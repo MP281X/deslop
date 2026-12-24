@@ -2,20 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Deferred,
-	Effect,
-	Fiber,
-	FileSystem,
-	Layer,
-	Option,
-	Predicate,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -24,7 +11,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 import {Listing} from './server.ts'
 
 import {Capture, ListVersion, NoteId} from '#notes/contract.ts'
-import type {NotesError} from '#notes/contract.ts'
+import type {NotesError, NotesEvent} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
@@ -47,14 +34,11 @@ const fixture = Layer.provide(
 )
 
 // The events of a stream up to the first that carries the note, once the stream has said what it starts from.
-const until = Effect.fnUntraced(function* <E extends {readonly upserted: readonly (NoteId | {readonly id: NoteId})[]}>(
-	stream: Stream.Stream<E, NotesError>,
-	id: NoteId
-) {
+const until = Effect.fnUntraced(function* (stream: Stream.Stream<NotesEvent, NotesError>, id: NoteId) {
 	const watching = yield* Deferred.make<void>()
 	const seen = yield* stream.pipe(
 		Stream.tap(() => Deferred.succeed(watching, undefined)),
-		Stream.takeUntil(event => Array.some(event.upserted, item => (Predicate.isString(item) ? item : item.id) === id)),
+		Stream.takeUntil(event => Array.some(event.upserted, item => item.id === id)),
 		Stream.runCollect,
 		Effect.forkChild
 	)
@@ -122,47 +106,49 @@ it.layer(fixture)(test =>
 			yield* sql`UPDATE notes SET createdAt = 1 WHERE id = ${FIRST}`
 			const listed = yield* Effect.flatMap(Stream.runHead(listing.events(Option.none())), Effect.fromOption)
 			assert.deepStrictEqual(Array.map(listed.upserted, Struct.get('id')), [FIRST, THIRD])
-			const page = yield* listing.list({cursor: Option.none(), limit: 2, query: ''})
+			const page = yield* listing.list({cursor: Option.none(), limit: 2, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(page.items, Struct.get('id')), [FIRST])
-			const rest = yield* listing.list({cursor: page.next, limit: 2, query: ''})
+			const rest = yield* listing.list({cursor: page.next, limit: 2, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [THIRD])
 			// An id that cannot be read hides no other note either.
 			yield* sql`UPDATE notes SET id = 'damaged' WHERE id = ${SECOND}`
-			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: ''})
+			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(first.items, Struct.get('id')), [FIRST])
-			const last = yield* listing.list({cursor: first.next, limit: 1, query: ''})
+			const last = yield* listing.list({cursor: first.next, limit: 1, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(last.items, Struct.get('id')), [THIRD])
 			const resumed = yield* Effect.flatMap(
 				Stream.runHead(listing.events(Option.some(listed.version))),
 				Effect.fromOption
 			)
 			assert.isFalse(resumed.reset)
-			const matching = yield* Effect.flatMap(Stream.runHead(listing.search('a')), Effect.fromOption)
-			assert.deepStrictEqual(matching.upserted, [])
 		})
 	)
 )
 
 it.layer(fixture)(test =>
 	test.effect(
-		'sends a search only the notes that match it',
+		'lists what is stuck, alone or among the notes a query matches',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
-			const events = yield* until((yield* Listing).search('grid'), THIRD)
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Colour pairs'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Grid layouts'}))
+			const listing = yield* Listing
+			const sql = yield* SqliteClient.SqliteClient
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
+			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
 			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
-			assert.deepStrictEqual(
-				pipe(yield* Fiber.join(events), Array.flatMap(Struct.get('upserted')), Array.sort(String.Order)),
-				[SECOND, THIRD]
-			)
+			yield* sql`UPDATE notes SET status = 'failed' WHERE id <> ${THIRD}`
+			const stuck = Effect.fnUntraced(function* (query: string) {
+				const page = yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.some('failed')})
+				return [page.total, pipe(page.items, Array.map(Struct.get('id')), Array.sort(String.Order))]
+			})
+			assert.deepStrictEqual(yield* stuck(''), [2, [FIRST, SECOND]])
+			assert.deepStrictEqual(yield* stuck('grid'), [1, [FIRST]])
 		})
 	)
 )
 
 it.layer(fixture)(test =>
 	test.effect(
-		'finds by from: the notes whose link comes from that site or kind, as the offline search does',
+		'finds by from: the notes whose link comes from that site or kind',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
@@ -170,7 +156,10 @@ it.layer(fixture)(test =>
 			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://twitter.com/lena/status/1'}))
 			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
 			const found = Effect.fnUntraced(function* (query: string) {
-				return Array.map((yield* listing.list({cursor: Option.none(), limit: 10, query})).items, Struct.get('id'))
+				return Array.map(
+					(yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.none()})).items,
+					Struct.get('id')
+				)
 			})
 			assert.deepStrictEqual(yield* found('from:youtube'), [FIRST])
 			assert.deepStrictEqual(yield* found('from:x'), [SECOND])

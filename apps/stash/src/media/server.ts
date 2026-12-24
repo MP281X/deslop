@@ -19,6 +19,7 @@ import {
 	Redacted,
 	Ref,
 	Schema,
+	Semaphore,
 	String,
 	Struct,
 	pipe
@@ -226,6 +227,51 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			'Media.budget'
 		)
 
+		// A wall asks for many at once, and each runs ffmpeg.
+		const drawing = yield* Semaphore.make(4)
+		const shrink = Effect.fnUntraced(
+			function* (picture: Image, drawn: {readonly graph: string; readonly output: readonly string[]}) {
+				const own = yield* allowance
+				const input = path.join(yield* workspace(own, 'deslop-picture-'), 'picture')
+				yield* fs.writeFile(input, picture.bytes)
+				const result = yield* run(
+					own,
+					'ffmpeg',
+					[
+						'-v',
+						'error',
+						...LOCAL_ONLY,
+						'-i',
+						input,
+						'-vf',
+						drawn.graph,
+						'-frames:v',
+						'1',
+						'-f',
+						'image2pipe',
+						...drawn.output,
+						'pipe:1'
+					],
+					{output: ByteSize.mebibytes(4), stdin: Option.none()}
+				)
+				if (result.exitCode !== 0) {
+					return yield* MediaError.make({
+						message: `ffmpeg cannot shrink the picture: ${result.stderr}`,
+						reason: Option.none()
+					})
+				}
+				return result.stdout
+			},
+			Effect.scoped,
+			Effect.timeoutOrElse({
+				duration: '30 seconds',
+				orElse: () =>
+					Effect.fail(MediaError.make({message: 'Shrinking the picture took too long.', reason: Option.none()}))
+			}),
+			withProcesses,
+			Semaphore.withPermit(drawing)
+		)
+
 		return {
 			budget: allowance,
 			fetch,
@@ -401,45 +447,18 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			probe,
 			run,
 			// A picture small enough to send inside a page that loads nothing itself: 72 × 72 for a 36 × 36 mark on a dense screen, cropped near its top, where a post's face or headline sits.
-			thumbnail: Effect.fn('Media.thumbnail')(
-				function* (picture: Image) {
-					const own = yield* allowance
-					const work = yield* workspace(own, 'deslop-thumbnail-')
-					const input = path.join(work, 'picture')
-					yield* fs.writeFile(input, picture.bytes)
-					const result = yield* run(
-						own,
-						'ffmpeg',
-						[
-							'-v',
-							'error',
-							...LOCAL_ONLY,
-							'-i',
-							input,
-							'-vf',
-							'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
-							'-frames:v',
-							'1',
-							'-q:v',
-							'5',
-							'-f',
-							'image2pipe',
-							'-c:v',
-							'mjpeg',
-							'pipe:1'
-						],
-						{output: ByteSize.kibibytes(256), stdin: Option.none()}
-					)
-					if (result.exitCode !== 0) {
-						return yield* MediaError.make({
-							message: `ffmpeg cannot shrink the picture: ${result.stderr}`,
-							reason: Option.none()
-						})
-					}
-					return result.stdout
-				},
-				Effect.scoped,
-				withProcesses
+			thumbnail: Effect.fn('Media.thumbnail')((picture: Image) =>
+				shrink(picture, {
+					graph: 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
+					output: ['-q:v', '5', '-c:v', 'mjpeg']
+				})
+			),
+			// A picture as a wall's tile draws it on a dense screen, whole, its shorter side at most 480.
+			tile: Effect.fn('Media.tile')((picture: Image) =>
+				shrink(picture, {
+					graph: "scale='if(gt(iw,ih),-2,min(480,iw))':'if(gt(iw,ih),min(480,ih),-2)'",
+					output: ['-quality', '75', '-c:v', 'libwebp']
+				})
 			),
 			withProcesses,
 			workspace

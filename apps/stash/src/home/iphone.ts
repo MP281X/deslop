@@ -1,77 +1,156 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, Schema, Struct, pipe} from 'effect'
 
-import {ACTION_FAILED, deleteItem, failureAlert} from '@deslop/components/components'
-import {overlay} from '@deslop/components/native'
-import {Beside} from '@deslop/components/native/beside'
+import {ACTION_FAILED, deleteTitle, failureAlert} from '@deslop/components/components'
+import {noneYetOf} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
+import {accountAlert} from '@deslop/components/native/confirmation'
+import {overlay} from '@deslop/components/native/design'
 import type {PhoneHost} from '@deslop/components/native/grouped'
+import {encodeJson, rowList, rowsOf, tileData} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
-import {system} from '@deslop/components/native/swift-ui'
+import {partView, unavailable} from '@deslop/components/native/states'
+import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
+import type {Theme} from '@deslop/components/native/theme'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {StashScreen} from '#app'
+import {Action} from '#reads'
 
-import {notePage, notesView} from '#notes/iphone.ts'
-import {chosenTag, notesList, tagItems} from '#saved/iphone.ts'
+import {Asked, SECTIONS, TILE_SHAPE} from './screen.ts'
+import type {Save} from './screen.ts'
 
-// The whole of Stash on the iPhone: the notes and the one being read, and in the Duo's sidebar the account, Delete and the tags.
+type SavesEncoded = {readonly accent: string; readonly opened: string}
+
+const savesView = packageView<SavesEncoded>(
+	'SavesView',
+	{
+		topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
+		topChoose: (node, payload: unknown, host) => host.fire(node, 'choose', payload)
+	},
+	'StashNative'
+)
+
+type Look = {readonly file: Option.Option<string>; readonly pending: boolean}
+
+// A save's own picture, else its site's icon or the symbol of what it is over its title.
+const tile = rowsOf((save: Save, look: Look) => {
+	const drawn = {source: Option.getOrUndefined(look.file), symbol: save.mark.symbol}
+	return {
+		id: save.id,
+		label: save.spoken,
+		mark: Option.match(save.picture, {
+			onNone: () => ({...drawn, kind: 'logo' as const, wants: Option.getOrUndefined(save.icon)}),
+			onSome: wants => ({...drawn, kind: 'picture' as const, wants})
+		}),
+		pending: look.pending,
+		title: save.title,
+		trouble: Option.getOrUndefined(Option.map(save.trouble, tileData)),
+		value: Option.getOrUndefined(save.state)
+	}
+})
+
+// The save opened, as its Swift viewer reads it.
+function openedSave(screen: StashScreen, save: Save) {
+	return encodeJson({
+		...Struct.pick(save, ['id', 'opens', 'pictures', 'title']),
+		deletes: Option.isSome(save.deletes),
+		link: Option.getOrUndefined(save.link),
+		question: deleteTitle(save.title),
+		reason: Option.getOrUndefined(save.reason),
+		retries: Option.isSome(save.retries),
+		symbol: save.mark.symbol,
+		// A share only the phone holds goes without Stash.
+		waits: (!screen.canWrite && !Option.exists(save.deletes, Action.isAnyOf(['Discard']))) || screen.isWaiting(save.id)
+	})
+}
+
+function wall(screen: StashScreen, theme: Theme) {
+	if (Array.isReadonlyArrayEmpty(screen.saves)) {
+		return unavailable<never>(system, {
+			cause: 'Share a post or photo to Stash.',
+			symbol: SECTIONS[0].symbol,
+			title: noneYetOf('saves')
+		})
+	}
+	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
+	return rowList<never>({
+		accent: APP_TINTS.stash[theme.scheme],
+		key: 'saves',
+		lost: screen.lostPicture,
+		open: screen.chosen,
+		sections: [
+			{
+				id: 'saves',
+				rows: Array.map(screen.saves, save =>
+					tile(save, {
+						file: pipe(
+							save.picture,
+							Option.orElse(() => save.icon),
+							Option.flatMap(screen.file)
+						),
+						pending: screen.isWaiting(save.id)
+					})
+				),
+				// The large one stands beside one more column, which also keeps it whole on the open screen.
+				tiles: {leads, narrow: leads ? 3 : 2, shape: TILE_SHAPE, wide: leads ? 5 : 4},
+				title: screen.notice
+			}
+		],
+		theme,
+		wants: screen.wantPictures
+	})
+}
+
+// The whole of Stash on the iPhone: a wall of what was saved, and the save opened over it.
 export function StashPhone(h: PhoneHost, screen: StashScreen) {
-	return NativeTheme(h, theme => {
-		const ui = nativeComponents<never>(theme.scheme)
-		return Option.getOrElse(shellProblem(h, ui, screen), () =>
+	return NativeTheme(h, theme =>
+		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), screen), () =>
 			h.view.style(frame(theme)).children(
-				Beside(h, {
-					key: 'stash',
-					view: layout =>
-						sidebarPage<never>(h, system, {
-							accent: APP_TINTS.stash[theme.scheme],
-							// Sign out waits for a pending write.
-							account: {...screen.accountSignOut, pending: screen.pending || screen.accountSignOut.pending},
-							// Delete stands there while a note is on show.
-							controls: {
-								actions: pipe(
-									screen.article,
-									Option.filter(() => screen.canCapture && (layout.beside || screen.articleOpen)),
-									Option.map(shown =>
-										deleteItem(`delete:${shown.note.id}`, {disabled: Array.contains(screen.waiting, shown.note.id)})
+				sidebarPage<never>(h, system, {
+					accent: APP_TINTS.stash[theme.scheme],
+					// Sign out waits for a pending write.
+					account: {...screen.accountSignOut, pending: screen.writing || screen.accountSignOut.pending},
+					items: [],
+					main: () =>
+						screen.chosen(
+							screen.runAsked(
+								savesView<never>()
+									.key('wall')
+									// The viewer is dark in both schemes.
+									.prop('accent', APP_TINTS.stash.dark)
+									.prop(
+										'opened',
+										Option.match(screen.opened, {
+											onNone: Function.constant(''),
+											onSome: save => openedSave(screen, save)
+										})
+									)
+									.children(
+										partView<never>(system, {
+											content: () => wall(screen, theme),
+											read: screen.read,
+											retry: screen.retry
+										})
 									),
-									Option.toArray
-								),
-								choose: screen.rowChoice
-							},
-							items: tagItems(screen),
-							main: () =>
-								notesView(screen, {
-									list: Option.liftPredicate(notesList(screen, {beside: layout.beside, theme}), () =>
-										Array.isReadonlyArrayNonEmpty([
-											...screen.home.listed,
-											...screen.home.refused,
-											...screen.home.sending
-										])
-									),
-									note: notePage(screen, theme)
-								}),
-							open: screen.pickTag,
-							over: Option.match(screen.question, {
-								onNone: () =>
-									overlay(h, system, {
-										sheet: Option.getOrUndefined(
-											Option.map(screen.actionProblem, cause =>
-												failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
-											)
-										)
-									}) ?? accountAlert<never>(system, screen.accountSignOut),
-								onSome: question => systemQuestion<never>(system, question)
-							}),
-							selected: chosenTag(screen),
-							theme,
-							writes: screen.writes
-						})
+								'act',
+								Schema.decodeUnknownOption(Asked)
+							),
+							'choose'
+						),
+					over:
+						overlay(h, system, {
+							sheet: Option.getOrUndefined(
+								Option.map(screen.problemText, cause =>
+									failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
+								)
+							)
+						}) ?? accountAlert<never>(system, screen.accountSignOut),
+					theme,
+					writes: screen.writes
 				})
 			)
 		)
-	})
+	)
 }

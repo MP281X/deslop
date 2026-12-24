@@ -7,7 +7,7 @@ import {Dns, NetAddress} from 'effect/net'
 import {fitPictures, fitText, hasVideo, publicUrl, webUrl} from './content.ts'
 import type {PublicUrl} from './content.ts'
 import {Picture} from './contract.ts'
-import {Query, captureUrl, fromSource} from './shared.ts'
+import {Query, captureUrl} from './shared.ts'
 
 it('maps every share of the same post to one canonical link', () => {
 	assert.deepStrictEqual(
@@ -56,17 +56,6 @@ it('reads a from: word as where a note comes from, by its kind or a whole part o
 	)
 	assert.isFalse(Query.isBlank(Query.parse('from:x')))
 	assert.isTrue(Query.isBlank(Query.parse('from:')))
-	assert.deepStrictEqual(
-		Array.map(['x', 'twitter', 'youtube', 'tube', 'website'], word =>
-			fromSource(word, 'https://twitter.com/lena/status/1')
-		),
-		[true, true, false, false, false]
-	)
-	assert.isTrue(fromSource('youtube', 'https://www.youtube.com/watch?v=abc'))
-	assert.isTrue(fromSource('youtube.com', 'https://www.youtube.com/watch?v=abc'))
-	assert.isFalse(fromSource('tube.com', 'https://www.youtube.com/watch?v=abc'))
-	assert.isTrue(fromSource('website', 'https://example.com/read'))
-	assert.isFalse(fromSource('example', 'not a link'))
 })
 
 it('cuts a long text to the budget and leaves a short one whole', () => {

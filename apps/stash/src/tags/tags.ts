@@ -1,6 +1,6 @@
 import {Array, HashSet, Option, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
-import {NamedTag, Organization, Rule, TagSymbol, tagSymbolOf} from '#notes/contract.ts'
+import {NamedTag, Organization, Rule} from '#notes/contract.ts'
 import type {NoteId, TagName} from '#notes/contract.ts'
 import {plainText} from '#notes/shared.ts'
 import {tagLabel} from '#rules/shared.ts'
@@ -20,9 +20,7 @@ export type ProviderOrganization = typeof ProviderOrganization.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const ProviderOrganization = Schema.Struct({
 	...Organization.fields,
-	definitions: Schema.Array(
-		Schema.Struct({definition: Schema.String, symbol: Schema.OptionFromUndefinedOr(Schema.String), tag: Schema.String})
-	),
+	definitions: Schema.Array(Schema.Struct({definition: Schema.String, tag: Schema.String})),
 	lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
 	tags: Schema.Array(Schema.String).check(Schema.isMinLength(1), Schema.isMaxLength(3))
 })
@@ -31,20 +29,7 @@ export function normalizeOrganization(found: ProviderOrganization) {
 	return Schema.decodeEffect(Organization)({
 		definitions: pipe(
 			found.definitions,
-			Array.map(item => {
-				const tag = tagLabel(item.tag)
-				const definition = plainText(item.definition)
-				return {
-					definition,
-					// The organizer's symbol when it is one the app draws, else the topic the name or definition says.
-					symbol: pipe(
-						item.symbol,
-						Option.filter(Schema.is(TagSymbol)),
-						Option.getOrElse(() => tagSymbolOf(tag, definition))
-					),
-					tag
-				}
-			}),
+			Array.map(item => ({definition: plainText(item.definition), tag: tagLabel(item.tag)})),
 			Array.filter(item => String.isNonEmpty(tagKey(item.tag)))
 		),
 		lessons: Array.take(found.lessons, 6),
@@ -79,11 +64,7 @@ export function reconcileOrganization(organization: Organization, inUse: readonl
 		organization: Struct.omit(organization, ['definitions', 'tags']),
 		tags: Array.map(Array.dedupe(Array.map(organization.tags, tag => spelled(byKey, tag))), name => {
 			const found = Option.flatten(Record.get(definitions, name))
-			return NamedTag.make({
-				definition: Option.map(found, Struct.get('definition')),
-				name,
-				symbol: Option.map(found, Struct.get('symbol'))
-			})
+			return NamedTag.make({definition: Option.map(found, Struct.get('definition')), name})
 		})
 	}
 }

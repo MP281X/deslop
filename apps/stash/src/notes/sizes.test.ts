@@ -2,7 +2,6 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Option} from 'effect'
 
-import {namedSize, sizeOfTitle, sizeTitle} from './shared.ts'
 import {pictureSize} from './sizes.ts'
 
 const PNG = Uint8Array.from([
@@ -25,28 +24,7 @@ it('reads a picture’s drawn shape from its header, turned as its EXIF orientat
 	assert.deepStrictEqual(pictureSize(Uint8Array.from([1, 2, 3])), Option.none())
 })
 
-it('carries a shape through a Markdown title and refuses any other title', () => {
-	assert.deepStrictEqual(sizeOfTitle(sizeTitle({height: 630, width: 1200})), Option.some({height: 630, width: 1200}))
-	assert.deepStrictEqual(sizeOfTitle('A map'), Option.none())
-	assert.deepStrictEqual(sizeOfTitle('0x10'), Option.none())
-})
-
 it('answers none for a header packed with short segments instead of exhausting the stack', () => {
 	const comments = Array.flatten(Array.makeBy(32_000, () => [0xff, 0xfe, 0x00, 0x02]))
 	assert.isTrue(Option.isNone(pictureSize(Uint8Array.from([0xff, 0xd8, ...comments]))))
-})
-
-it('finds the shape an article names for the picture at an address, and none for one it does not name', () => {
-	const markdown = '![A](picture:1 "300x400")\n\n![B](picture:12)'
-	assert.deepStrictEqual(
-		namedSize(markdown, '/api/notes/n/pictures/1?v=.read-ab'),
-		Option.some({height: 400, width: 300})
-	)
-	assert.deepStrictEqual(namedSize(markdown, '/api/notes/n/pictures/12'), Option.none())
-	assert.deepStrictEqual(namedSize(markdown, '/api/notes/n/cover'), Option.none())
-	// An example in code names no picture.
-	assert.deepStrictEqual(
-		namedSize(`\`\`\`\n![A](picture:1 "600x200")\n\`\`\`\n\n${markdown}`, '/api/notes/n/pictures/1'),
-		Option.some({height: 400, width: 300})
-	)
 })

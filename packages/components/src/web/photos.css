@@ -1,47 +1,3 @@
-/* Pictures standing together: equal tiles, two across, three once the column is wide; each tile keeps its box from the first frame, so nothing under the grid moves as they load. */
-.ui-photo-grid {
-	display: grid;
-	gap: 4px;
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	container-type: inline-size;
-}
-
-@container (min-width: 560px) {
-	.ui-photo-grid:not([data-count='2'], [data-count='4']) {
-		grid-template-columns: repeat(3, minmax(0, 1fr));
-	}
-}
-
-/* A picture that opens the viewer: no button chrome of its own, the zoom cursor on a pointer. */
-.ui-photo-open {
-	display: block;
-	position: relative;
-	min-width: 0;
-	margin: 0;
-	padding: 0;
-	border: 0;
-	background: none;
-	color: inherit;
-	cursor: zoom-in;
-}
-
-.ui-photo-open:focus-visible {
-	outline: 2px solid var(--ink);
-	outline-offset: 2px;
-}
-
-.ui-photo-grid > .ui-photo-open {
-	aspect-ratio: 4 / 3;
-	background: var(--fill);
-}
-
-.ui-photo-grid > .ui-photo-open > .ui-picture {
-	width: 100%;
-	height: 100%;
-	max-height: none;
-	object-fit: cover;
-}
-
 /* The viewer: black over everything in both appearances, one picture at its whole shape. A swipe turns the strip, a pinch zooms the page; the bar keeps its place along the top, inside the safe area. */
 .ui-lightbox {
 	--canvas: var(--reader-canvas);
@@ -61,7 +17,8 @@
 }
 
 .ui-lightbox[open] {
-	display: block;
+	display: grid;
+	grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 
 .ui-lightbox::backdrop {
@@ -75,9 +32,10 @@
 	z-index: 1;
 	align-items: center;
 	justify-content: space-between;
-	height: var(--bar);
-	padding: 0 calc(var(--gutter) - 8px) 0 var(--gutter);
+	height: calc(48px + 16px);
+	padding: 0 12px 0 var(--gutter);
 	font-variant-numeric: tabular-nums;
+	pointer-events: none;
 }
 
 .ui-lightbox-place {
@@ -107,9 +65,8 @@
 	width: 100%;
 	height: 100%;
 	margin: 0;
-	/* The bar's room above and below, so the picture stands in the middle of the window. */
-	padding-inline: 0;
-	padding-block: max(calc(var(--bar) + env(safe-area-inset-top)), env(safe-area-inset-bottom));
+	/* The room of the bar above. */
+	padding-block-start: calc(48px + 16px + env(safe-area-inset-top));
 	scroll-snap-align: start;
 	scroll-snap-stop: always;
 }
@@ -118,20 +75,29 @@
 	max-width: 100%;
 	max-height: 100%;
 	object-fit: contain;
-	cursor: zoom-in;
 	user-select: none;
 }
 
-/* Zoomed, a picture shows at its own size and its slide scrolls under the pointer or finger. */
+/* The small copy stands under the whole picture. */
+.ui-lightbox-slide > img {
+	grid-area: 1 / 1;
+}
+.ui-lightbox-slide[data-zoomed] > img[data-small] {
+	display: none;
+}
+
+/* Zoomed, a picture shows at its own size, in the middle where that is smaller than the slide, which scrolls under the pointer or finger. */
 .ui-lightbox-slide[data-zoomed] {
-	display: block;
+	position: relative;
+	grid-template: auto / auto;
+	place-content: safe center;
+	place-items: start;
 	overflow: auto;
 }
 
 .ui-lightbox-slide[data-zoomed] > img {
 	max-width: none;
 	max-height: none;
-	cursor: zoom-out;
 }
 
 /* Previous and next stand at the sides on a pointer; a finger swipes. */
@@ -157,4 +123,64 @@
 	.ui-lightbox-turns > :disabled {
 		opacity: 0;
 	}
+}
+
+/* What the save offers, at the foot in reach of a thumb. */
+.ui-lightbox-foot {
+	display: grid;
+	justify-items: center;
+	gap: 12px;
+	padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
+}
+
+.ui-lightbox-foot > p {
+	max-width: 48ch;
+	margin: 0;
+	font: 500 16px/24px var(--font);
+	text-align: center;
+	text-wrap: balance;
+}
+
+.ui-lightbox-foot > div {
+	display: flex;
+	gap: 8px;
+}
+
+:where(.ui-lightbox-bar, .ui-lightbox-foot > div) > .ui-icon-button {
+	width: 48px;
+	height: 48px;
+	border-radius: 24px;
+	background: var(--wall-tile);
+	color: var(--fg);
+	pointer-events: auto;
+}
+
+.ui-lightbox-action {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	box-sizing: border-box;
+	min-width: 176px;
+	height: 48px;
+	padding: 0 24px;
+	border: 0;
+	border-radius: 24px;
+	background: var(--accent);
+	color: var(--wall-on-action);
+	font: 600 16px/24px var(--font);
+	text-decoration: none;
+	cursor: pointer;
+}
+.ui-lightbox-action:disabled {
+	background: var(--press);
+	color: var(--muted);
+	cursor: default;
+}
+
+/* What a save without a picture is, in its picture's place. */
+.ui-lightbox-slide > .ui-tile-words {
+	max-width: 32ch;
+	color: var(--fg);
+	font: 600 16px/24px var(--font);
 }

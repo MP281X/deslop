@@ -2,7 +2,6 @@ import {Array, Option, Record, Schema, String, pipe} from 'effect'
 
 import {APP_TITLES} from '#src/shared/apps.gen.ts'
 import {appMarks} from '#src/shared/marks.ts'
-import {Control} from '#src/shared/model.ts'
 import type {
 	ButtonOptions,
 	FailureAlertOptions,
@@ -79,19 +78,13 @@ export const DELETE = {label: 'Delete', symbol: 'trash'} as const satisfies {
 	readonly symbol: SymbolName
 }
 
-export function deleteItem(id: string, options: {disabled: boolean}) {
-	return Control.cases.Command.make({
-		destructive: true,
-		disabled: options.disabled,
-		id,
-		label: DELETE.label,
-		symbol: Option.some(DELETE.symbol)
-	})
+// The question before a delete, worded alike in every app: `Delete “Milano to Udine”?`.
+export function deleteTitle(name: string) {
+	return `${DELETE.label} “${name}”?`
 }
 
-// The question before a delete, worded alike in every app: `Delete “Milano to Udine”?`.
 export function deleteQuestion(name: string, presses: QuestionPresses) {
-	return {...presses, act: DELETE, title: `${DELETE.label} “${name}”?`} satisfies QuestionOptions
+	return {...presses, act: DELETE, title: deleteTitle(name)} satisfies QuestionOptions
 }
 
 // The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron, the sort's chevrons, Share, the keyboard's Dismiss, Confirm's checkmark and Delete's trash. A toolbar draws an action with one of these as its symbol alone, where the system places it; `@deslop/lint`'s `action-symbol` allows a symbol alone only from the same list.
