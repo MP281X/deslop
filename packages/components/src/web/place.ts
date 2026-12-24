@@ -108,7 +108,8 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 			if (!state.covered) return
 			state.covered = false
 			const scroller = page.querySelector('[data-scroll]')
-			if (Predicate.isNotNull(scroller) && !scroller.contains(document.activeElement)) {
+			// Reading may have moved the chapter's tile to the top, and focus with it: the page still comes back where it was left.
+			if (Predicate.isNotNull(scroller) && (isAsLeft || !scroller.contains(document.activeElement))) {
 				scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
 			}
 			refocus(
