@@ -17,6 +17,8 @@ export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow
 // One time a route kept failing: what its alert opens and closes on, and the hours a tile shows red.
 export class Incident extends Schema.Class<Incident, {readonly brand: unique symbol}>('scope/Incident')({
 	chainEnd: Schema.DateTimeUtcFromMillis,
+	// What its notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
+	chainId: Schema.Finite,
 	chainStart: Schema.DateTimeUtcFromMillis,
 	name: Schema.String,
 	// The route's latest, the one its notice tells of.
@@ -28,9 +30,7 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 
 // One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
-	// What the incident's notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
 	chainId: Schema.OptionFromNullOr(Schema.Finite),
-	// The first failure of the route's latest incident.
 	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	error: Schema.OptionFromNullOr(Schema.String),
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
@@ -76,6 +76,7 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 				WINDOW within AS (PARTITION BY service, runtime, name, chain ORDER BY minute RANGE BETWEEN ${window} PRECEDING AND CURRENT ROW)
 			)
 			SELECT service, runtime, name, CAST(min(start) AS INTEGER) AS chainStart, CAST(max(start) AS INTEGER) AS chainEnd,
+				iif(max(start) - min(start) > ${Duration.toMillis(Duration.weeks(1))}, 0, CAST(min(start) AS INTEGER)) AS chainId,
 				${end} - max(start) < ${quiet} AS open,
 				row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) = 1 AS newest
 			FROM met GROUP BY service, runtime, name, chain
@@ -106,37 +107,41 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 				SELECT service, runtime, name, sum(runs >= 3 AND 2 * slowCount >= runs) = 3 AS slow,
 					sum(slowCount) AS slowRuns, sum(runs) AS slowWindowRuns
 				FROM minutes GROUP BY service, runtime, name
-			), chains AS MATERIALIZED (
+			), recent AS (
+				SELECT service, runtime, name, sum(start >= ${end - 3_600_000}) AS hourRuns,
+					sum(start >= ${end - 3_600_000} AND failed) AS hourFailures
+				FROM runs GROUP BY service, runtime, name
+			), chains AS (
 				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, value ->> 'name' AS name,
-					value ->> 'chainStart' AS chainStart, value ->> 'open' AS open,
-					iif(value ->> 'chainEnd' - value ->> 'chainStart' > ${Duration.toMillis(Duration.weeks(1))}, 0, value ->> 'chainStart') AS chainId
+					value ->> 'chainStart' AS chainStart, value ->> 'chainId' AS chainId, value ->> 'open' AS open
 				FROM json_each(${asked.incidents}) WHERE value ->> 'newest'
 			), newest AS (
-				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version,
-					row_number() OVER (PARTITION BY service, runtime, name ORDER BY start DESC) AS position
-				FROM runs WHERE failed
+				-- Beside a max, SQLite takes the other columns from its row.
+				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version, max(start)
+				FROM runs WHERE failed GROUP BY service, runtime, name
 			)
-			SELECT runs.service, runs.runtime, runs.name, chains.chainStart, chains.chainId,
-				coalesce(chains.open, 0) AS open,
+			SELECT service, runtime, name, chains.chainStart, chains.chainId, coalesce(chains.open, 0) AS open,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
-				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
-				sum(runs.start >= ${end - 3_600_000}) AS hourRuns, sum(runs.start >= ${end - 3_600_000} AND runs.failed) AS hourFailures,
+				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns, recent.hourRuns, recent.hourFailures,
 				newest.trace, newest.failingSpan, newest.error, newest.version
-			FROM runs
+			FROM recent
 			LEFT JOIN slowness USING (service, runtime, name)
-			LEFT JOIN chains ON chains.service = runs.service AND chains.runtime = runs.runtime AND chains.name = runs.name
-			LEFT JOIN newest ON newest.service = runs.service AND newest.runtime = runs.runtime
-				AND newest.name = runs.name AND newest.position = 1
-			GROUP BY runs.service, runs.runtime, runs.name
-			HAVING chains.chainStart IS NOT NULL OR coalesce(slowness.slow, 0)`
+			LEFT JOIN chains USING (service, runtime, name)
+			LEFT JOIN newest USING (service, runtime, name)
+			WHERE chains.chainStart IS NOT NULL OR slowness.slow`
 	})({incidents})
 })
 
-// The last day's incidents and the routes they are told of, both to the last whole minute.
+// The last day's incidents and the routes they are told of, both to the last whole minute and from one state of the store, whatever arrives meanwhile.
 export const readIncidents = Effect.gen(function* () {
+	const sql = yield* SqlClient.SqlClient
 	const end = Math.floor((yield* Clock.currentTimeMillis) / 60_000) * 60_000
-	const incidents = yield* listIncidents(end)
-	return {incidents, routes: yield* listRoutes(end, incidents)}
+	return yield* sql.withTransaction(
+		Effect.gen(function* () {
+			const incidents = yield* listIncidents(end)
+			return {incidents, routes: yield* listRoutes(end, incidents)}
+		})
+	)
 })
 
 function routeOf(route: RouteIncident) {

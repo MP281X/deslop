@@ -47,6 +47,7 @@ function stash(uses: readonly SlotUse[], told: Partial<Parameters<typeof appsOf>
 function incident(from: number, until: number, more: Partial<Incident> = {}) {
 	return Incident.make({
 		chainEnd: DateTime.makeUnsafe(until * SLOT),
+		chainId: 0,
 		chainStart: DateTime.makeUnsafe(from * SLOT),
 		name: 'notes.capture',
 		newest: true,
