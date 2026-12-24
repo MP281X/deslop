@@ -89,9 +89,16 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	}
 }
 
-// How a picture is asked for: the read it should be from, and how to draw it small where a tile asks.
+// Which small copy of a picture: the one a wall's tile draws, or the thumbnail in an agent's row.
+export type Drawing = typeof Drawing.Type
+export const Drawing = Schema.Literals(['row', 'wall'])
+
+// How a picture is asked for: the read it should be from, and how to draw it small where a tile or a row asks.
 export type Asked = {
-	readonly draw: Option.Option<(picture: Image) => Effect.Effect<Uint8Array, MediaError>>
+	readonly draw: Option.Option<{
+		readonly as: Drawing
+		readonly make: (picture: Image) => Effect.Effect<Uint8Array, MediaError>
+	}>
 	readonly revision: Option.Option<string>
 }
 
@@ -166,16 +173,16 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		Result: Schema.Struct({noteId: NoteId}),
 		execute: folder => sql`SELECT noteId FROM note_pictures WHERE folder = ${folder} LIMIT 1`
 	})
-	// The small copy a tile draws, made once beside its picture and gone with it.
+	// The small copy a tile or a row draws, made once beside its picture and gone with it.
 	const small = Effect.fnUntraced(function* (
 		file: string,
 		make: Effect.Effect<Uint8Array, MediaError | PlatformError.PlatformError>
 	) {
-		const drawn = yield* Effect.option(fs.readFile(`${file}-tile`))
+		const drawn = yield* Effect.option(fs.readFile(file))
 		if (Option.isSome(drawn)) return drawn.value
 		const bytes = yield* make
 		yield* fs.writeFile(`${file}-part`, bytes, {mode: 0o600})
-		yield* fs.rename(`${file}-part`, `${file}-tile`)
+		yield* fs.rename(`${file}-part`, file)
 		return bytes
 	})
 
@@ -193,7 +200,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			const shown = Effect.map(whole, image => ({image, small: false}))
 			if (Option.isNone(asked.draw)) return yield* shown
 			return yield* pipe(
-				small(file, Effect.flatMap(whole, asked.draw.value)),
+				small(`${file}-${asked.draw.value.as}`, Effect.flatMap(whole, asked.draw.value.make)),
 				Effect.map(bytes => ({image: Image.make({bytes, type: 'image/webp'}), small: true})),
 				// One that cannot be drawn small is shown whole.
 				Effect.catch(error => Effect.andThen(Effect.logWarning('A picture could not be drawn small', error), shown))

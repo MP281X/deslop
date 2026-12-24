@@ -48,7 +48,7 @@ private struct PictureRefused: LocalizedError {
 // once, sized for the wall and kept in the caches, where iOS may clear it; the tile draws the file. The viewer asks
 // for a larger rendition of the same picture, kept beside it, so a zoomed picture stays sharp.
 enum Thumbnails {
-  // What a tile draws, sharp at up to 320 pt at 3x.
+  // What a tile draws, its longer side: Stash sends it at most 640 on the shorter one, sharp at 213 pt at 3x up to 3:2 and at 180 pt at 9:16.
   static let tile = 960
   // The viewer's rendition: a full screen at 3x, zoomed in.
   static let viewer = 2880
@@ -120,7 +120,10 @@ enum Thumbnails {
     { return file.absoluteString }
     // A previous read can finish after this one. Only retire files that predate this request.
     let prior = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
-    let data = try await fetched(components)
+    // The wall asks for the small copy Stash keeps; the address stays the picture's own.
+    var asked = components
+    if pixels == tile { asked.queryItems = (asked.queryItems ?? []) + [URLQueryItem(name: "size", value: "wall")] }
+    let data = try await fetched(asked)
     let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data, pixels: pixels) }.value
     try manager.createDirectory(at: folder, withIntermediateDirectories: true)
     try jpeg.write(to: file, options: .atomic)

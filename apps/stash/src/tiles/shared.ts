@@ -2,15 +2,7 @@ import {Array, Function, Option, Schema, String, pipe} from 'effect'
 
 import {NoteTile, PHOTO_TOO_LARGE} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {
-	ORGANIZER_DENIED,
-	ORGANIZER_FAILED,
-	UNCONFIRMED,
-	isYouTube,
-	openTarget,
-	siteOf,
-	sourceOf
-} from '#notes/shared.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED, openTarget, siteOf, sourceOf} from '#notes/shared.ts'
 
 // Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
 const SHOWN_REASONS = [
@@ -64,8 +56,7 @@ export function sourceMark(link: Option.Option<string>, options: {readonly photo
 				: SourceMark.make({label: 'Note', symbol: 'doc.text'}),
 		onSome: href => {
 			const source = sourceOf(href)
-			const site = isYouTube(href) ? 'YouTube' : siteOf(href)
-			return SourceMark.make({label: source === 'Website' ? site : source, symbol: 'link'})
+			return SourceMark.make({label: source === 'Website' ? siteOf(href) : source, symbol: 'link'})
 		}
 	})
 }

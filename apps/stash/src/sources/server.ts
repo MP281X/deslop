@@ -33,7 +33,7 @@ import {sourceProxy} from '#media/proxy.ts'
 import {withoutPageChrome} from '#notes/chrome.ts'
 import {publicUrl, webUrl} from '#notes/content.ts'
 import {Extraction, Image, ImageType, NotesError} from '#notes/contract.ts'
-import {canonical, isYouTube, plainText, sourceOf} from '#notes/shared.ts'
+import {canonical, plainText, sourceOf} from '#notes/shared.ts'
 
 const CHALLENGE =
 	/Just a moment\.\.\.|Verify you are human|Attention Required! \| Cloudflare|Enable JavaScript and cookies to continue|Performing security verification/u
@@ -278,7 +278,7 @@ export class Sources extends Context.Service<
 						}
 						if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', () => xOEmbed(url))
 						// YouTube answers a datacenter address with a bot check, but its oEmbed still answers.
-						if (isYouTube(url.href)) {
+						if (source === 'YouTube') {
 							return yield* fetchOEmbed('https://www.youtube.com/oembed?format=json&url=', url, embed =>
 								plainText(Option.getOrElse(embed.title, Function.constant('A YouTube video')))
 							)

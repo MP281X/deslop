@@ -15,10 +15,13 @@ const FAILURE_WORDS = {
 	Unavailable: 'the page didn’t load'
 } as const satisfies Record<Failure, string>
 
-const SOURCE_WORDS = {Note: 'a note', TikTok: 'TikTok', Website: 'the web', X: 'X'} as const satisfies Record<
-	Source,
-	string
->
+const SOURCE_WORDS = {
+	Note: 'a note',
+	TikTok: 'TikTok',
+	Website: 'the web',
+	X: 'X',
+	YouTube: 'YouTube'
+} as const satisfies Record<Source, string>
 
 // Each note shared in the last day whose automatic retries ran out, as its own notification with Retry; they stack as failed saves, and older failures stay in the app. A permanent failure never had any, so it is never exhausted, even unscheduled at zero retries.
 export const exhaustedNotes = Effect.gen(function* () {

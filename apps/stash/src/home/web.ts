@@ -35,7 +35,7 @@ function pictureOf(screen: StashScreen, save: Save) {
 	return pipe(
 		save.picture,
 		Option.filter(key => !screen.isLost(key)),
-		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=tile`)
+		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=wall`)
 	)
 }
 
@@ -99,6 +99,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					read: screen.read,
 					title: 'Stash'
 				},
+				listKey: 'saves',
 				name: 'Stash',
 				notice: screen.notice,
 				retry: screen.retry,

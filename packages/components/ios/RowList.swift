@@ -606,13 +606,20 @@ private struct RowMenu: ViewModifier {
     if acts.isEmpty {
       content
     } else {
-      content.contextMenu {
-        ForEach(acts) { act in
-          Button(act.label, systemImage: act.symbol, role: act.destructive == true ? .destructive : nil) { send(act.id) }
-            .tint(act.destructive == true ? .red : nil)
-            .disabled(act.disabled == true)
-        }
-      }
+      content.contextMenu { ActButtons(acts: acts, send: send) }
+    }
+  }
+}
+
+private struct ActButtons: View {
+  let acts: [RowContent.Act]
+  let send: (String) -> Void
+
+  var body: some View {
+    ForEach(acts) { act in
+      Button(act.label, systemImage: act.symbol, role: act.destructive == true ? .destructive : nil) { send(act.id) }
+        .tint(act.destructive == true ? .red : nil)
+        .disabled(act.disabled == true)
     }
   }
 }
@@ -804,21 +811,35 @@ private struct TileView: View {
   let leads: Bool
   let inks: AppInks
   let send: RowSend
+  @State private var pressed = false
 
   private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
   var body: some View {
     if let content = RowDecoder.row(row) {
-      Button { send.open(row.id) } label: {
-        face(content)
-          .clipShape(Self.shape)
-          .contentShape([.interaction, .accessibility, .contextMenuPreview], Self.shape)
+      press(content)
+        .buttonStyle(TilePress())
+        .disabled(content.still == true || content.pending == true)
+        .modifier(TileSource(id: row.id, shape: Self.shape))
+    }
+  }
+
+  // Its acts are a menu of its own: a list gives a whole line of tiles one context menu, the first tile's. A menu grows out of its label, so the label is clear and the tile stays in sight under it.
+  @ViewBuilder
+  private func press(_ content: RowContent) -> some View {
+    let label = face(content).clipShape(Self.shape).contentShape([.interaction, .accessibility], Self.shape)
+    if let acts = content.acts, !acts.isEmpty {
+      label.accessibilityHidden(true).modifier(TilePressed(pressed: pressed)).overlay {
+        Menu { ActButtons(acts: acts) { send.act(row.id, $0) } } label: {
+          Color.clear.contentShape(Self.shape)
+        } primaryAction: { send.open(row.id) }
+        .menuStyle(.button)
+        .buttonStyle(PressSeen(pressed: $pressed))
+        .onDisappear { pressed = false }
+        .accessibilityLabel(content.label ?? content.title)
       }
-      .buttonStyle(TilePress())
-      .disabled(content.still == true || content.pending == true)
-      .modifier(RowMenu(acts: content.acts ?? []) { send.act(row.id, $0) })
-      .modifier(TileSource(id: row.id, shape: Self.shape))
-      .accessibilityLabel(content.label ?? content.title)
+    } else {
+      Button { send.open(row.id) } label: { label }.accessibilityLabel(content.label ?? content.title)
     }
   }
 
@@ -831,6 +852,15 @@ private struct TileView: View {
     } else {
       PictureFace(content: content, tint: inks.accent)
     }
+  }
+}
+
+// Tells of a press on a button drawn by another view.
+private struct PressSeen: ButtonStyle {
+  @Binding var pressed: Bool
+
+  func makeBody(configuration: Configuration) -> some View {
+    configuration.label.onChange(of: configuration.isPressed) { pressed = $1 }
   }
 }
 

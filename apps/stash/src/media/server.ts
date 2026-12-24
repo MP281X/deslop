@@ -37,12 +37,14 @@ import {sourceProxy} from './proxy.ts'
 import {publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 import type {Image} from '#notes/contract.ts'
-import {isYouTube} from '#notes/shared.ts'
+import {sourceOf} from '#notes/shared.ts'
 import {plateOf} from '#sources/icons.ts'
 import type {IconFormat, Plate} from '#sources/icons.ts'
 
 // An icon's side in pixels, sharp at the 11 points a row draws it on any screen, and the largest one opened.
 const ICON_SIDE = 48
+// How a picture is kept small beside its original.
+const SMALL = ['-quality', '75', '-c:v', 'libwebp']
 const PLATES = {dark: '0x1c1c1e', light: '0xf2f2f2'} as const satisfies Record<Plate, string>
 
 // An icon fitted whole into this many pixels, centred on a clear square.
@@ -370,7 +372,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								'--write-auto-subs',
 								'--simulate',
 								// The top comments hold corrections, answers and pushback; only YouTube can cap how many load.
-								...(isYouTube(link)
+								...(sourceOf(link) === 'YouTube'
 									? ['--write-comments', '--extractor-args', 'youtube:comment_sort=top;max_comments=60,60,0,0']
 									: [])
 							],
@@ -417,15 +419,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			thumbnail: Effect.fn('Media.thumbnail')((picture: Image) =>
 				shrink(picture, {
 					graph: 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
-					output: ['-q:v', '5', '-c:v', 'mjpeg']
+					output: SMALL
 				})
 			),
-			// A picture as a wall's tile draws it on a dense screen, whole, its shorter side at most 480.
+			// A picture as a wall's tile draws it on a dense screen, whole, its shorter side at most 640.
 			tile: Effect.fn('Media.tile')((picture: Image) =>
-				shrink(picture, {
-					graph: "scale='if(gt(iw,ih),-2,min(480,iw))':'if(gt(iw,ih),min(480,ih),-2)'",
-					output: ['-quality', '75', '-c:v', 'libwebp']
-				})
+				shrink(picture, {graph: "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'", output: SMALL})
 			),
 			withProcesses,
 			workspace

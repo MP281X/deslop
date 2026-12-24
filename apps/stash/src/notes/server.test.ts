@@ -189,7 +189,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			yield* readWith(notes, [new Uint8Array([1])], 'interface')
 			function drawn(draw: Effect.Effect<Uint8Array, MediaError>) {
-				return notes.picture(FIRST, 0, {...WHOLE, draw: Option.some(() => draw)})
+				return notes.picture(FIRST, 0, {...WHOLE, draw: Option.some({as: 'wall', make: () => draw})})
 			}
 			const broken = Effect.fail(MediaError.make({message: 'No picture.', reason: Option.none()}))
 			const small = {image: Image.make({bytes: new Uint8Array([9]), type: 'image/webp'}), small: true}

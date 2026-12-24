@@ -1,9 +1,9 @@
 import {Array, Function, Option, Schema, Struct, pipe} from 'effect'
 
-import {ACTION_FAILED, deleteTitle, failureAlert} from '@deslop/components/components'
+import {ACTION_FAILED, DELETE, deleteTitle, failureAlert} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert} from '@deslop/components/native/confirmation'
+import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
 import {overlay} from '@deslop/components/native/design'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {encodeJson, rowList, rowsOf, tileData} from '@deslop/components/native/rows'
@@ -32,12 +32,20 @@ const savesView = packageView<SavesEncoded>(
 	'StashNative'
 )
 
-type Look = {readonly file: Option.Option<string>; readonly pending: boolean}
+type Look = {readonly file: Option.Option<string>; readonly pending: boolean; readonly waits: boolean}
 
 // A save's own picture, else its site's icon or the symbol of what it is over its title.
 const tile = rowsOf((save: Save, look: Look) => {
 	const drawn = {source: Option.getOrUndefined(look.file), symbol: save.mark.symbol}
 	return {
+		// Behind a long press, as in Photos. It is the tile's only act, so it goes by the save's own id.
+		acts: Array.map(Option.toArray(save.deletes), () => ({
+			destructive: true,
+			disabled: look.waits,
+			id: save.id,
+			label: DELETE.label,
+			symbol: DELETE.symbol
+		})),
 		id: save.id,
 		label: save.spoken,
 		mark: Option.match(save.picture, {
@@ -51,19 +59,9 @@ const tile = rowsOf((save: Save, look: Look) => {
 	}
 })
 
-// The save opened, as its Swift viewer reads it.
-function openedSave(screen: StashScreen, save: Save) {
-	return encodeJson({
-		...Struct.pick(save, ['id', 'opens', 'pictures', 'title']),
-		deletes: Option.isSome(save.deletes),
-		link: Option.getOrUndefined(save.link),
-		question: deleteTitle(save.title),
-		reason: Option.getOrUndefined(save.reason),
-		retries: Option.isSome(save.retries),
-		symbol: save.mark.symbol,
-		// A share only the phone holds goes without Stash.
-		waits: (!screen.canWrite && !Option.exists(save.deletes, Action.isAnyOf(['Discard']))) || screen.isWaiting(save.id)
-	})
+// Another write on it runs, or Stash cannot be written to; a share only the phone holds goes without Stash.
+function waitsFor(screen: StashScreen, save: Save) {
+	return (!screen.canWrite && !Option.exists(save.deletes, Action.isAnyOf(['Discard']))) || screen.isWaiting(save.id)
 }
 
 function wall(screen: StashScreen, theme: Theme) {
@@ -77,6 +75,7 @@ function wall(screen: StashScreen, theme: Theme) {
 	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
 	return rowList<never>({
 		accent: APP_TINTS.stash[theme.scheme],
+		choose: screen.askNamed,
 		key: 'saves',
 		lost: screen.lostPicture,
 		open: screen.chosen,
@@ -90,7 +89,8 @@ function wall(screen: StashScreen, theme: Theme) {
 							Option.orElse(() => save.icon),
 							Option.flatMap(screen.file)
 						),
-						pending: screen.isWaiting(save.id)
+						pending: screen.isWaiting(save.id),
+						waits: waitsFor(screen, save)
 					})
 				),
 				// The large one stands beside one more column, which also keeps it whole on the open screen.
@@ -124,7 +124,18 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 										'opened',
 										Option.match(screen.opened, {
 											onNone: Function.constant(''),
-											onSome: save => openedSave(screen, save)
+											// As its Swift viewer reads it.
+											onSome: save =>
+												encodeJson({
+													...Struct.pick(save, ['id', 'opens', 'pictures', 'title']),
+													deletes: Option.isSome(save.deletes),
+													link: Option.getOrUndefined(save.link),
+													question: deleteTitle(save.title),
+													reason: Option.getOrUndefined(save.reason),
+													retries: Option.isSome(save.retries),
+													symbol: save.mark.symbol,
+													waits: waitsFor(screen, save)
+												})
 										})
 									)
 									.children(
@@ -146,7 +157,9 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 									failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED})
 								)
 							)
-						}) ?? accountAlert<never>(system, screen.accountSignOut),
+						}) ??
+						Option.getOrUndefined(Option.map(screen.question, question => systemQuestion<never>(system, question))) ??
+						accountAlert<never>(system, screen.accountSignOut),
 					theme,
 					writes: screen.writes
 				})
