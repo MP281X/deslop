@@ -19,11 +19,13 @@ import {
 } from 'effect'
 
 import {windowOf} from '@deslop/components/format'
+import {RANGE_DURATIONS} from '@deslop/components/range'
+import type {WallRange} from '@deslop/components/range'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {readReleases} from './releases.ts'
-import {standsOf} from './tiles.ts'
-import type {Stand} from './tiles.ts'
+import {pastOf, standsOf} from './tiles.ts'
+import type {Reads, Stand} from './tiles.ts'
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since, Trouble} from './trouble.ts'
 
@@ -138,16 +140,16 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				releases
 			}
 		})
-		const view = Effect.fnUntraced(function* (read: {
+		const look = Effect.fnUntraced(function* (read: {
 			readonly day: Effect.Success<typeof day>
 			readonly snapshot: Snapshot
 			readonly starts: AppStarts
 		}) {
 			const troubles = yield* check(read.snapshot.items, read.starts, yield* DateTime.now)
 			const causes = yield* readCauses(run => Cache.get(logs, run), read.snapshot, troubles)
-			return standsOf({...read.day, causes, snapshot: read.snapshot, troubles})
+			return {...read.day, causes, past: Option.none(), snapshot: read.snapshot, troubles} satisfies Reads
 		})
-		const stands = yield* pipe(
+		const reads = yield* pipe(
 			Stream.zipLatestAll(
 				machine.watch,
 				Stream.mapEffect(Stream.tick('1 minute'), () => starts),
@@ -158,15 +160,33 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 					Stream.mapEffect(() => day)
 				)
 			),
-			Stream.mapEffect(live => view({day: live[2], snapshot: live[0], starts: live[1]})),
+			Stream.mapEffect(live => look({day: live[2], snapshot: live[0], starts: live[1]})),
 			// Held only while someone watches: kept any longer, a read that failed would replay to whoever asks again.
 			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
+		const stands = Stream.map(reads, standsOf)
 		return {
 			check,
 			newest: Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>)),
 			pressure,
-			watch: watchTiles(stands, 'The resource history could not be read.')
+			// Over the range a page asks for, read anew as often as the day.
+			watch: (asked: Option.Option<WallRange>) =>
+				watchTiles(
+					Option.match(asked, {
+						onNone: () => stands,
+						onSome: name => {
+							const range = RANGE_DURATIONS[name]
+							return Stream.zipLatestWith(
+								reads,
+								Stream.mapEffect(Stream.tick('1 minute'), () =>
+									Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
+								),
+								(found, past) => standsOf({...found, past: Option.some(past)})
+							)
+						}
+					}),
+					'The resource history could not be read.'
+				)
 		}
 	})
 }) {

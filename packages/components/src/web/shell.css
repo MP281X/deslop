@@ -173,11 +173,9 @@
 	overscroll-behavior-x: contain;
 }
 
-.ui-bar-filters > .ui-tag-rail {
-	flex: none;
-	gap: 4px;
-	padding: 0;
-	overflow: visible;
+/* With no search after it, it stands at the end. */
+.ui-bar:not(:has(.ui-command)) .ui-bar-filters {
+	margin-inline-start: auto;
 }
 
 /* While filters are left past the edge, a chevron stands over the one it cuts and says so; where nothing scrolls it never shows. */
@@ -206,17 +204,6 @@
 	to {
 		visibility: hidden;
 	}
-}
-
-/* In the bar a filter is quiet, the one shown filled. */
-.ui-shell > .ui-bar .ui-tag {
-	border-color: transparent;
-	background: none;
-}
-
-.ui-shell > .ui-bar .ui-tag[aria-current='true'] {
-	background: var(--press);
-	color: var(--fg);
 }
 
 /* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. It keeps one width whatever it says, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */

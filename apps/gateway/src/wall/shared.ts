@@ -67,6 +67,32 @@ export function hoursSince(at: DateTime.Utc, now: DateTime.Utc) {
 	return Math.floor(DateTime.toEpochMillis(now) / HOUR) - Math.floor(DateTime.toEpochMillis(at) / HOUR)
 }
 
+// The most in one of the last day's hours, as `text` says it; none without a call.
+export function peakOf(
+	calls: readonly AiHour[],
+	amount: (call: AiHour) => number,
+	text: (hour: readonly AiHour[]) => string
+) {
+	return pipe(
+		calls,
+		Array.filter(isToday),
+		Array.groupBy(call => `${call.ago}`),
+		Record.values,
+		Array.match({
+			onEmpty: Option.none,
+			onNonEmpty: hours =>
+				Option.some(
+					text(
+						Array.max(
+							hours,
+							Order.mapInput(Order.Number, hour => Number.sumAll(Array.map(hour, amount)))
+						)
+					)
+				)
+		})
+	)
+}
+
 // The last day's hours, the oldest first, each against what an hour with calls usually comes to: before that day, or in it when there was nothing earlier.
 export function hoursOf(
 	calls: readonly AiHour[],

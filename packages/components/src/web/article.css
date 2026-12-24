@@ -1,30 +1,30 @@
-/* A rail of filters over a list: one line under the column's bar that scrolls sideways, flat tags on the panel, the one shown filled with the app's tint. Nothing divides it from the rows. */
+/* What narrows a page, in its bar: one square control of a piece for each choice, the one shown filled in ink. */
 .ui-tag-rail {
 	display: flex;
-	gap: 8px;
-	padding: 8px var(--gutter);
-	overflow-x: auto;
-	scrollbar-width: none;
-	overscroll-behavior-x: contain;
+	flex: none;
+	box-sizing: border-box;
+	height: 28px;
+	border: 1px solid var(--frame);
 }
 
 .ui-tag {
-	display: inline-flex;
-	flex: none;
+	position: relative;
+	display: flex;
 	align-items: center;
-	box-sizing: border-box;
-	height: 28px;
 	padding: 0 8px;
-	background: var(--fill);
 	color: var(--muted);
 	font: 500 0.75rem/1rem var(--font);
 	text-decoration: none;
 	white-space: nowrap;
+
+	+ .ui-tag {
+		border-inline-start: 1px solid var(--frame);
+	}
 }
 
 .ui-tag:focus-visible {
 	outline: 2px solid var(--ink);
-	outline-offset: -2px;
+	outline-offset: -4px;
 }
 
 .ui-tag:active {
@@ -32,8 +32,11 @@
 }
 
 .ui-tag[aria-current='true'] {
-	background: var(--accent);
+	background: var(--ink);
 	color: var(--panel);
+}
+.ui-tag[aria-current='true']:focus-visible {
+	outline-color: var(--panel);
 }
 
 @media (hover: hover) {
@@ -42,15 +45,8 @@
 	}
 }
 
-/* Under a finger each tag keeps its drawn 28 px and a hairline edge, so neighbours read apart, and reaches 44 px through an unseen margin. */
+/* Under a finger each reaches 44 px through an unseen margin. */
 @media (pointer: coarse) {
-	.ui-tag {
-		position: relative;
-		border: 1px solid var(--line);
-	}
-	.ui-tag[aria-current='true'] {
-		border-color: var(--accent);
-	}
 	.ui-tag::after {
 		content: '';
 		position: absolute;

@@ -79,7 +79,7 @@ const handlers = WallRpcs.toLayer(
 		WallRpcs.of({
 			// Its tiles only show how things stand.
 			'wall.act': Function.constant(Effect.void),
-			'wall.watch': () => health.watch
+			'wall.watch': input => health.watch(input.range)
 		})
 	)
 )

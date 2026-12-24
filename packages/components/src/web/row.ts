@@ -1,24 +1,31 @@
 import './system.css'
 
-import {Array, Number, Predicate, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import type {TextTone, Tone} from '#src/shared/tokens.ts'
 
-// One step of a graph: how high it reaches, from 0 to 1, and whether it stood out.
-export type StepOptions = {readonly reach: number; readonly tone?: Tone | undefined}
+// One step of a graph: how high it reaches, from 0 to 1, none where nothing was read, and whether it stood out.
+export type StepOptions = {readonly reach: Option.Option<number>; readonly tone?: Tone | undefined}
 
 // How something went, as a line that holds each reading until the next, in the colour around it; what stood out takes its state's. It holds still, as a card in a chat needs.
 export function Graph<M>(h: Html.H<M>, steps: readonly StepOptions[]) {
-	function heightOf(step: StepOptions) {
-		return Number.round(100 - 100 * step.reach, 1)
-	}
+	const heights = Array.map(steps, step => Option.map(step.reach, reach => Number.round(100 - 100 * reach, 1)))
 	// Each starts at the height of the one before it.
-	const lines = Array.map(
-		steps,
-		(step, at) => `M${at} ${heightOf(steps[Number.max(0, Number.decrement(at))] ?? step)}V${heightOf(step)}h1`
+	const lines = Array.map(heights, (height, at) =>
+		Option.match(height, {
+			onNone: Function.constant(''),
+			onSome: to => {
+				const from = pipe(
+					Array.get(heights, Number.decrement(at)),
+					Option.flatten,
+					Option.getOrElse(() => to)
+				)
+				return `M${at} ${from}V${to}h1`
+			}
+		})
 	)
 	return h
 		.el('svg')

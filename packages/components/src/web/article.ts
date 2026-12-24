@@ -4,12 +4,12 @@ import type {Html} from 'effect/ui/html'
 
 import {RowLink} from './menu.ts'
 
-// A rail of one-tap filters over a list, such as a saves app's tags: one line that scrolls sideways under the thumb, each a `TagLink`, the one shown in the app's tint.
+// What narrows a page, such as how far back it looks: one control in its bar, a `TagLink` for each choice.
 export function TagRail<M>(h: Html.H<M>, label: string) {
 	return h.nav.class('ui-tag-rail').attrs({'aria-label': label})
 }
 
-// A tag that narrows a list to it, as its address says, the one shown in the app's tint. A plain click opens it in place through `RowLink`'s open.
+// One choice, as its address says, the one shown filled in ink. A plain click opens it in place through `RowLink`'s open.
 export function TagLink<M>(
 	h: Html.H<M>,
 	options: {

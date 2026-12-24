@@ -4,7 +4,7 @@ import type {DateTime} from 'effect'
 import {countFormat, nounOf} from '@deslop/components/format'
 import {Tile, TileAction, TileActionId, TileMark, TileRemoval} from '@deslop/components/wall'
 
-import {hoursOf, hoursSince, isToday, spendText} from './shared.ts'
+import {hoursOf, hoursSince, isToday, peakOf, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -23,6 +23,12 @@ export function keyTiles(keys: readonly AiKeyEntry[], calls: readonly AiHour[], 
 		const refusing = Option.flatMap(row.key, Struct.get('refusedSince'))
 		const shared = {
 			action: paste,
+			counted: Option.some({
+				label: 'Calls',
+				peak: peakOf(made, Struct.get('calls'), hour =>
+					countFormat.format(Number.sumAll(Array.map(hour, Struct.get('calls'))))
+				)
+			}),
 			hours: hoursOf(made, Struct.get('calls'), hour =>
 				Option.exists(refusing, since => hour.ago <= hoursSince(since, now)) ? 'broken' : 'fine'
 			),

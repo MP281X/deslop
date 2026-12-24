@@ -297,9 +297,8 @@ else
 	}
 }
 
-// The last day of the scratch machine's use, a reading a quarter of an hour, with a few busy hours as on a real one.
+// The scratch machine's use as far back as Deploy looks, with a few busy hours as on a real one.
 function seedDeploy(db, now) {
-	const step = 900_000
 	const machine = db.prepare(
 		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, appsCoverage, cpuCoverage, memoryCoverage, storageCoverage)
 		VALUES (?, ?, ?, ?, 64e9, ?, ?, ?, ?, ?, ?)`
@@ -312,13 +311,21 @@ function seedDeploy(db, now) {
 		'service:user:deslop-deploy-caddy.service',
 		...SCRATCH_HELPERS.map((_, index) => `container:${scratchId(index)}`)
 	]
-	for (let quarter = 96; quarter >= 1; quarter--) {
+	// Each series a range reads: how far apart its points stand and how many there are. A quarter is one of its own points.
+	const points = [
+		[60_000, 60],
+		[900_000, 96],
+		[HOUR, 168],
+		[6 * HOUR, 120]
+	].flatMap(([step, count]) => Array.from({length: count}, (_, index) => ({quarter: count - index, step})))
+	db.exec('BEGIN')
+	for (const {quarter, step} of points) {
 		const since = (Math.floor(now / step) - quarter) * step
 		const hour = Math.floor(quarter / 4)
 		const busy = 18 + ((hour * 7) % 11) * 2
 		machine.run(step, since, since + step - 1000, busy, 38e9 + ((hour * 5) % 9) * 1e9, 300e9, step, step, step, step)
 		ids.forEach((id, index) => {
-			if (id.includes('trips') && quarter <= 9) return
+			if (id.includes('trips') && since > now - 2.5 * HOUR) return
 			const spike = (hour * 5 + index * 7) % 23
 			app.run(
 				step,
@@ -330,6 +337,7 @@ function seedDeploy(db, now) {
 			)
 		})
 	}
+	db.exec('COMMIT')
 }
 
 // OTLP/JSON traces from four services, posted once the server listens so they land in the current hour.

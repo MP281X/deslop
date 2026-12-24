@@ -137,10 +137,16 @@
 .ui-chart-foot {
 	position: relative;
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: space-between;
+	gap: 0 12px;
 	margin-top: 8px;
 	color: var(--muted);
 	font: 400 0.75rem/1rem var(--font);
+
+	> :last-child {
+		margin-inline-start: auto;
+	}
 
 	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
 	&:has(> [style]) {

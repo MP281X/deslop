@@ -94,6 +94,7 @@ function appOf(
 	}
 ) {
 	const byHour = Array.groupBy(read.uses, use => `${hourOf(use.at, read.frame)}`)
+	const paces = Array.makeBy(HOURS, at => paceOf(byHour[`${at}`] ?? [], read.frame))
 	const since = pipe(
 		read.failing,
 		Array.map(Struct.get('chainStart')),
@@ -109,8 +110,18 @@ function appOf(
 		minimum: hourAt(incident.chainStart)
 	}))
 	const shared = {
-		hours: Array.makeBy(HOURS, at => {
-			const pace = paceOf(byHour[`${at}`] ?? [], read.frame)
+		// Its line is how long they took, so its peak is against their usual.
+		counted: Option.some({
+			label: 'Time per run',
+			peak: pipe(
+				paces,
+				Array.map(Struct.get('much')),
+				Array.reduce(0, Number.max),
+				Option.liftPredicate(most => most > 0),
+				Option.map(most => `${Number.round(most, 1)}× usual`)
+			)
+		}),
+		hours: Array.map(paces, (pace, at) => {
 			// The hours of a failure reach high, however quick it is to fail, also once it is over.
 			if (Array.some(broken, hours => Number.between(at, hours))) {
 				return Hour.make({health: 'broken', much: Number.max(2.2, pace.much)})

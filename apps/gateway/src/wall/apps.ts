@@ -4,7 +4,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {HOURS, Tile, TileId, TileMark} from '@deslop/components/wall'
 
-import {byModel, hoursOf, isToday, spendText, byApp} from './shared.ts'
+import {byApp, byModel, hoursOf, isToday, peakOf, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import type {AiHour} from '#ai-metering/contract.ts'
@@ -34,6 +34,10 @@ export function appTiles(calls: readonly AiHour[]) {
 				onSome: found => found >= ODD.times && today.costUsd >= ODD.usd
 			})
 			const shared = {
+				counted: Option.some({
+					label: 'Cost',
+					peak: peakOf(app.calls, Struct.get('costUsd'), hour => spendText(UseSum.combineAll(hour)))
+				}),
 				facts: [
 					{label: '30 days', value: spendText(app.use)},
 					...Array.map(byModel(app.calls), model => ({label: model.name, value: spendText(model)}))

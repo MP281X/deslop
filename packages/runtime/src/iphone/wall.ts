@@ -11,7 +11,8 @@ import {WallRoute} from '#shared/wall.ts'
 
 // Registers the iPhone app whose screen is a wall.
 export function registerWall(options: {readonly app: string; readonly name: string}) {
-	const App = wallApp(options.name)
+	const looks = {ranges: false}
+	const App = wallApp(options.name, looks)
 	registerPhone(
 		elements => App(elements, (h, screen) => wallPage(h, {app: options.app, screen})),
 		Router.props(WallRoute),
@@ -19,7 +20,7 @@ export function registerWall(options: {readonly app: string; readonly name: stri
 			Layer.provide(
 				app,
 				Layer.provideMerge(
-					layerWall,
+					layerWall(looks),
 					layerIPhoneShell({name: options.app, notifications: true, replace: isTileOpen, route: WallRoute})
 				)
 			)

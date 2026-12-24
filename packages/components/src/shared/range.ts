@@ -4,6 +4,10 @@ import {Duration, Schema} from 'effect'
 export type Range = typeof Range.Type
 export const Range = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
 
+// Those a page of tiles offers.
+export type WallRange = typeof WallRange.Type
+export const WallRange = Range.pick(['1h', '24h', '7d', '30d'])
+
 export const RANGE_DURATIONS: Record<Range, Duration.Duration> = {
 	'1h': Duration.hours(1),
 	'7d': Duration.days(7),
