@@ -114,6 +114,22 @@
 	white-space: nowrap;
 }
 
+/* Before what narrows the page is cut, the name goes: it wraps out of a line that holds the mark alone. */
+.ui-home:has(+ .ui-bar-filters) {
+	flex-shrink: 100000;
+	flex-wrap: wrap;
+	align-content: start;
+	min-width: 20px;
+	overflow: clip;
+
+	> span {
+		line-height: var(--control);
+	}
+	> .ui-mark {
+		height: var(--control);
+	}
+}
+
 /* The bar: the app and what narrows its page at the start, search and the account at the end. */
 .ui-bar {
 	display: grid;

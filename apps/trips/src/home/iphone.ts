@@ -22,7 +22,8 @@ type Tile = typeof Tile.Type
 // A ride as its tile, closed or open.
 // oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
 export const Tile = Schema.Struct({
-	closed: Schema.Struct(said),
+	// Its note is what moved.
+	closed: Schema.Struct({...said, note: Told}),
 	id: RideId,
 	label: Schema.String,
 	open: Schema.OptionFromOptionalKey(
@@ -34,6 +35,8 @@ export const Tile = Schema.Struct({
 			booking: Told,
 			coach: Told,
 			codes: Schema.Array(Schema.String),
+			// A later arrival, in the ink of what needs a look.
+			late: Told,
 			// Where it goes, when and from where, under the time left.
 			line: Told,
 			// Opens the ticket itself, where no code of its own can be shown.
