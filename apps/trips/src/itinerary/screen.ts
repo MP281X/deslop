@@ -112,16 +112,17 @@ export function itinerary(
 	)
 	// A link can name a trip too old to be listed; it goes before the rest.
 	const old = Option.filter(selected, day => !Array.contains(listed, day))
-	// A flight nobody knows more of stands with the coming ones only when it is all there is.
-	const alone = Array.isReadonlyArrayEmpty(current)
+	// A flight nobody knows more of stands with the coming ones only until another trip comes or was travelled since.
+	const [adrift, gone] = Array.partition(
+		lost,
+		Filter.fromPredicate(
+			day => Array.isReadonlyArrayEmpty(current) && !Array.some(past, other => Order.isGreaterThan(BY_DAY)(other, day))
+		)
+	)
 	return {
 		// The days to come, soonest first, and the ones travelled, newest first.
-		ahead: alone ? lost : current,
-		behind: pipe(
-			alone ? past : Array.sort([...past, ...lost], BY_DAY),
-			Array.reverse,
-			Array.appendAll(Option.toArray(old))
-		),
+		ahead: [...adrift, ...current],
+		behind: pipe(Array.sort([...past, ...gone], BY_DAY), Array.reverse, Array.appendAll(Option.toArray(old))),
 		days: [...Option.toArray(old), ...listed],
 		// The trip Trips opens on: the first with a leg still to arrive, else the last one travelled.
 		next: pipe(
@@ -144,11 +145,16 @@ export function itinerary(
 	}
 }
 
-// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place. One last heard of in the air stands there when it is all there is.
+// Whether a ride stands with the trips travelled.
+export function travelled(board: Itinerary, id: RideId) {
+	return Array.some(board.behind, day => Array.some(day.legs, leg => leg.id === id))
+}
+
+// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place. With none to come, one last heard of in the air stands there, else the last one travelled.
 export function nextRide(board: Itinerary) {
 	return pipe(
 		Option.filter(board.next, Struct.get('coming')),
-		Option.orElse(() => Array.findLast(board.days, Struct.get('lost'))),
+		Option.orElse(() => Array.last(board.ahead)),
 		Option.orElse(() => board.next),
 		Option.flatMap(trip => {
 			const leg = Array.findFirst(trip.legs, found => found.id === trip.active)

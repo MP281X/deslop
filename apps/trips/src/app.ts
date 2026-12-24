@@ -26,7 +26,7 @@ import {queuedShares} from '#capture/screen.ts'
 import {rideCards, tripLines} from '#home/screen.ts'
 import type {RideCard, TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
+import {dayDocuments, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {ShareId, shownBoard} from '#rides/screen.ts'
@@ -94,21 +94,21 @@ const Screen = definition.make({
 			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale, target: id}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs.
-		const open = Option.flatMap(board, found =>
-			pipe(
-				rideIn(found, linked ? Option.none() : id),
-				Option.orElse(() => rideIn(found, model.held)),
-				Option.orElse(() => rideIn(found, nextRide(found)))
+		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
+		const looked = TripsRoute.isAnyOf(['Past'])(model.route)
+		const past = looked || Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until its trip is over. Among the trips travelled none stands open by itself.
+		const open = pipe(
+			board,
+			Option.filter(() => !looked),
+			Option.flatMap(found =>
+				pipe(
+					rideIn(found, linked ? Option.none() : id),
+					Option.orElse(() => Option.filter(rideIn(found, model.held), held => past || !travelled(found, held.id))),
+					Option.orElse(() => rideIn(found, nextRide(found)))
+				)
 			)
 		)
-		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
-		const past =
-			TripsRoute.isAnyOf(['Past'])(model.route) ||
-			(!linked &&
-				Option.exists(Option.all({board, id}), asked =>
-					Array.some(asked.board.behind, day => Array.some(day.legs, leg => leg.id === asked.id))
-				))
 		const tickets = Option.match(open, {
 			onNone: Array.empty<TripDocument>,
 			onSome: shown =>

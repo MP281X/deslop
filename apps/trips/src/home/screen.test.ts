@@ -315,6 +315,11 @@ it('leads with a flight last heard of in the air long ago only when it is all th
 	assert.deepStrictEqual(leads([lost, LATER], at('21:00')), Option.some(LATER.id))
 	assert.deepStrictEqual(leads([lost], at('21:00')), Option.some(lost.id))
 	assert.deepStrictEqual(itinerary([lost], at('21:00')).next, Option.none())
+	// It goes with the trips travelled once another one was travelled since.
+	assert.deepStrictEqual(leads([GONE, lost], at('21:00')), Option.some(lost.id))
+	const since = train('9', {arrives: at('13:00', 24), departs: at('11:00', 24), number: '2'})
+	assert.deepStrictEqual(leads([lost, since], at('21:00', 24)), Option.some(since.id))
+	assert.deepStrictEqual(itinerary([lost, since], at('21:00', 24)).ahead, [])
 })
 
 function facts(code: string, reservation = seated()) {
@@ -365,6 +370,18 @@ it('draws the days to come soonest first and the ones travelled newest first, ea
 		['Wed 18 Nov', 'R 9703']
 	])
 	assert.deepStrictEqual(lines([GONE], now), [])
+	// Travelled today, it has no time left to say so by.
+	assert.deepStrictEqual(Array.map(lines([ON_BOARD], at('12:00'), {past: true}), Struct.get('date')), [
+		Option.some('Mon 23 Nov')
+	])
+	// Travelled or not, one that did not run still says so.
+	const dropped = train('6', {
+		arrives: at('11:00', 18),
+		departs: at('09:00', 18),
+		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('08:00', 18)), state: 'cancelled'}),
+		number: '9703'
+	})
+	assert.strictEqual(words(lines([dropped], now, {past: true})[0]?.rides[0]?.left ?? Option.none()), 'Cancelled, error')
 })
 
 function timesLeft(rides: readonly Ride[], now: DateTime.Utc) {
@@ -394,18 +411,7 @@ it('says the change onto the next ride, where it is boarded, and what tells two 
 			['', '']
 		]
 	)
-	assert.deepStrictEqual(today?.rides[0]?.to, {
-		late: true,
-		name: 'Verona Porta Nuova',
-		time: '23:34',
-		was: Option.some('23:22')
-	})
-	const mestre = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Vescovo', timeZone: 'UTC'})
-	const elsewhere = train('4', {arrives: at('23:59'), departs: at('23:50'), from: mestre, number: '2'})
-	assert.strictEqual(
-		words(lines([first(), elsewhere], at('22:05'))[0]?.rides[0]?.change ?? Option.none()),
-		'16\u00a0min to change, from Verona Porta Vescovo'
-	)
+	assert.deepStrictEqual(today?.rides[0]?.to, {name: 'Verona Porta Nuova', time: '23:34', was: Option.some('23:22')})
 	const twins = Array.map(['12A', '14C'], (seat, index) =>
 		train(`${20 + index}`, {
 			arrives: at('20:40', 25),

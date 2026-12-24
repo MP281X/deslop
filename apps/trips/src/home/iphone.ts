@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, Struct} from 'effect'
+import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -20,7 +20,7 @@ const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, to
 
 // A station and its time, with the booked one it is later than.
 // oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
-const Stop = Schema.Struct({late: Schema.Boolean, name: Schema.String, time: Schema.String, was: Told})
+const Stop = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
 
 type LineRide = typeof LineRide.Type
 // A ride on its day's line, closed or open.
@@ -44,6 +44,8 @@ const LineRide = Schema.Struct({
 			codes: Schema.Array(Schema.String),
 			// Opens the ticket itself, where no code of its own can be shown.
 			opens: Schema.OptionFromOptionalKey(Schema.Struct({id: LegActionId, label: Schema.String})),
+			// Where to sit, under its code.
+			place: Told,
 			// Its ticket is still being read, so its button keeps its place.
 			reading: Schema.Boolean
 		})
@@ -113,9 +115,22 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 				ride =>
 					({
 						...ride,
+						label: Array.join(
+							[
+								...Option.toArray(
+									pipe(
+										ride.left,
+										Option.filter(() => Option.contains(screen.opened, ride.id)),
+										Option.map(Struct.get('spoken'))
+									)
+								),
+								ride.label
+							],
+							', '
+						),
 						open: Option.liftPredicate(
 							{
-								booking: ride.booking,
+								...Struct.pick(ride, ['booking', 'place']),
 								...boarding(ride, screen),
 								actions: Array.map(screen.actions, Struct.pick(['destructive', 'id', 'label', 'symbol']))
 							},

@@ -15,7 +15,6 @@ struct LineRide: Decodable, Equatable, Identifiable {
   }
 
   struct Stop: Decodable, Equatable {
-    var late: Bool
     var name: String
     var time: String
     // The booked time it is later than.
@@ -48,6 +47,8 @@ struct LineRide: Decodable, Equatable, Identifiable {
     // The pictures of the codes it is boarded with, in base64.
     var codes: [String]
     var opens: Opens?
+    // Where to sit.
+    var place: String?
     var reading: Bool
   }
 
@@ -63,8 +64,6 @@ struct LineRide: Decodable, Equatable, Identifiable {
   var open: Open?
   var over: Bool
   var to: Stop
-
-  var seat: String? { facts.last { $0.label == "Seat" }?.value }
 }
 
 // The line's own colours: the ride that stands open in ink, every other one in grey.
@@ -164,7 +163,11 @@ struct RideStretch: View {
   private var open: Bool { ride.open != nil }
   private var own: Track { .solid(open ? .primary : Ink.track) }
   // On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
-  private var waits: Bool { open && !ride.over && !ride.aboard }
+  private var waits: Bool { open && !ride.aboard && ride.left != nil }
+  // Its own station stands on the line where it opens the day, where it is open, and where the ride before it ends at another one.
+  private var stands: Bool { before == nil || open || before?.to.name != ride.from.name }
+  // Once it is reached, the station where the open ride leaves says it alone.
+  private var reached: Bool { open && before?.over == true && before?.to.name == ride.from.name }
   private var waiting: Track { .dashed(Ink.of(ride.left?.tone)) }
   // The height its bend takes at the foot of the ride.
   private var tail: CGFloat { lanes.step + (open ? 64 : 44) }
@@ -174,14 +177,13 @@ struct RideStretch: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
-      // Once it is reached, the station where the next ride leaves says it alone.
-      if let before, !(waits && before.over && before.to.name == ride.from.name) {
+      if let before, !reached {
         stop(before.to, change: before.change, lit: before.open != nil, above: .solid(before.open != nil ? .primary : Ink.track),
-          below: waits ? waiting : ride.aboard && open ? .solid(Ink.track) : own)
+          below: waits ? waiting : stands ? .dashed(Ink.track) : own)
       }
       if waits, let left = ride.left { timeLeft(left, bottom: 2).background { waiting.line(lanes.x(leg)) }.transition(Self.swap) }
-      if before == nil || waits {
-        stop(ride.from, change: nil, lit: open && !ride.aboard, above: waits ? waiting : .none, below: ride.aboard && open ? .solid(Ink.track) : own)
+      if stands {
+        stop(ride.from, change: nil, lit: open && !ride.aboard, above: waits ? waiting : before == nil ? .none : reached ? .solid(Ink.track) : .dashed(Ink.track), below: ride.aboard && open ? .solid(Ink.track) : own)
           .transition(Self.swap)
       }
       if open, ride.aboard, let left = ride.left { timeLeft(left, bottom: 0).padding(.top, 14).background { here }.transition(Self.swap) }
@@ -248,7 +250,7 @@ struct RideStretch: View {
     let ink = lit ? Color.primary : Ink.rest
     let clock = HStack(alignment: .firstTextBaseline, spacing: 6) {
       if let was = stop.was { Text(was).font(.system(size: size * 0.6, weight: .medium)).strikethrough().foregroundStyle(Ink.rest) }
-      Text(stop.time).foregroundStyle(stop.late ? Ink.of("error") : ink)
+      Text(stop.time).foregroundStyle(stop.was == nil ? ink : Ink.of("error"))
     }
     .monospacedDigit()
     .fixedSize()
@@ -302,8 +304,8 @@ struct RideStretch: View {
   private var closed: some View {
     VStack(alignment: .leading, spacing: 0) {
       timed(ride.number, Group {
-        // The day's first station already says it.
-        if before != nil { Text(ride.from.time).monospacedDigit().foregroundStyle(ride.from.late ? Ink.of("error") : Ink.rest).fixedSize() }
+        // Its own station already says it.
+        if !stands { Text(ride.from.time).monospacedDigit().foregroundStyle(ride.from.was == nil ? Ink.rest : Ink.of("error")).fixedSize() }
       })
       .font(.system(size: next, weight: .bold))
       if let note = ride.note { Text(note.text).font(.subheadline.weight(.medium)).foregroundStyle(Ink.of(note.tone, else: Ink.rest)) }

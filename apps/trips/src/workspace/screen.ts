@@ -22,7 +22,7 @@ import {
 } from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {itinerary, nextRide} from '#itinerary/screen.ts'
+import {itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
@@ -169,6 +169,11 @@ function heldRide(model: Model, props: Step['props']) {
 	})
 }
 
+// Whether a ride the board had stands with the trips travelled.
+function wasTravelled($: Step, id: RideId) {
+	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
+}
+
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
 function answeredAt(board: Model['board']) {
 	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
@@ -238,18 +243,19 @@ export const update = {
 	// Asked twice, as by a double press, it still goes back once.
 	Back: $ => $.evolve({hasListBehind: false}).run(goBack($.model, home, {})),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
-	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
+	// Goes home, where the next ride stands open, or to the trips travelled for one of them, once a new answer lacks the ride at the address.
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
 		const board = message.result
 		const target = targetOf($.model.route)
+		const list = Option.exists(target, id => wasTravelled($, id)) ? past : home
 		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
 			? next.evolve({error: Option.some(NOWHERE)})
 			: next
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
 			Option.exists(target, id => !hasRide(board.value.rides, id))
-			? shown.evolve({hasListBehind: false}).run(goBack($.model, home, {}))
+			? shown.evolve({hasListBehind: false}).run(goBack($.model, list, {}))
 			: shown
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
@@ -321,7 +327,7 @@ export const update = {
 	OpenedRide: ($, message) =>
 		$.evolve({document: Option.none()}).run(
 			// The next ride is home's own.
-			Option.contains($.model.held, message.id)
+			Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
 				? goBack($.model, home, {})
 				: navigateTo($.model.route, dayRoute(message.id))
 		),
@@ -358,7 +364,8 @@ export const update = {
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			hasListBehind:
-				Option.isSome(targetOf(message.route)) && ($.model.hasListBehind || Option.isNone(targetOf($.model.route))),
+				Option.isSome(targetOf(message.route)) &&
+				($.model.hasListBehind || TripsRoute.isAnyOf(['Home'])($.model.route)),
 			route: message.route
 		})
 		return (

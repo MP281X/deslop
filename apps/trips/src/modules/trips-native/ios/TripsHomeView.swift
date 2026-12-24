@@ -84,13 +84,13 @@ struct TripsHomeView: ExpoSwiftUI.View {
     SidebarPage(account: page?.account, accent: inks.accent, signOut: { props.onSignOut([:]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
-      if next.opened?.id != page?.opened?.id { scanning = false }
+      if next.opened?.id != page?.opened?.id || next.opened?.open?.codes.isEmpty != false { scanning = false }
       withAnimation(page == nil || reduceMotion ? nil : .smooth(duration: 0.35)) { page = next }
     }
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .fullScreenCover(isPresented: $scanning) {
-      if let ride = page?.opened, let open = ride.open {
-        BrightCodes(codes: open.codes, seat: ride.seat).navigationTransition(.zoom(sourceID: "codes", in: zoom))
+      if let open = page?.opened?.open {
+        BrightCodes(codes: open.codes, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
       }
     }
     .fullScreenCover(isPresented: Binding(get: { page?.ticket != nil }, set: { if !$0 { props.onCloseTicket([:]) } })) {
@@ -198,8 +198,8 @@ private struct LinesPage: View {
         .scrollBounceBehavior(.always)
         .contentMargins(.bottom, 96, for: .scrollContent)
         .refreshable { await reload() }
-        if beside, let ride = page.opened, let open = ride.open {
-          RideCodes(open: open, seat: ride.seat, zoom: zoom, scan: actions.board).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+        if beside, let open = page.opened?.open {
+          RideCodes(open: open, zoom: zoom, scan: actions.board).padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
       }
       .overlay(alignment: .bottomTrailing) {
@@ -226,14 +226,24 @@ private struct LinesPage: View {
           Text(date).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
             .accessibilityAddTraits(.isHeader)
             .padding(.leading, 24)
-            .padding(.top, line.id == page.lines.first?.id ? 8 : 48)
+            .padding(.top, 8)
             .padding(.bottom, 16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        if ride.open != nil { ToldCards(page: page, inks: inks, settle: settle).padding([.horizontal, .bottom], 16) }
+        if ride.id == (page.opened ?? page.lines.first?.rides.first)?.id { told }
         stretch(ride, RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, notice: page.notice))
       }
+      .padding(.top, at == 0 && line.id != page.lines.first?.id ? 40 : 0)
       .id(ride.id)
+    }
+  }
+
+  // What was shared, and what is wrong with the whole board where no time left says it.
+  @ViewBuilder
+  private var told: some View {
+    ToldCards(page: page, inks: inks, settle: settle).padding([.horizontal, .bottom], 16)
+    if let notice = page.notice, page.opened?.left == nil {
+      Text(notice).font(.footnote).foregroundStyle(.secondary).padding([.horizontal, .bottom], 24).frame(maxWidth: .infinity, alignment: .leading)
     }
   }
 
@@ -243,7 +253,9 @@ private struct LinesPage: View {
       .background(Color(light: "#ffffff", dark: "#000000"))
       .contentShape(.contextMenuPreview, .rect(cornerRadius: 26, style: .continuous))
       .contextMenu { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
-      .accessibilityLabel([ride.open == nil ? nil : ride.left?.text, ride.label, ride.open == nil ? nil : page.notice].compactMap(\.self).joined(separator: ", "))
+      .accessibilityLabel([ride.label, ride.open == nil || ride.left == nil ? nil : page.notice].compactMap(\.self).joined(separator: ", "))
+      .accessibilityAddTraits(ride.open == nil ? [] : .isHeader)
+      .accessibilityRemoveTraits(ride.open.map { $0.opens == nil && $0.codes.isEmpty } == true ? .isButton : [])
       .accessibilityActions { if let open = ride.open { RideMenu(open: open, act: actions.act) } }
   }
 }
@@ -277,7 +289,6 @@ private struct BoardButton: View {
 // The codes of the open ride beside its line, each on its own white.
 private struct RideCodes: View {
   let open: LineRide.Open
-  let seat: String?
   let zoom: Namespace.ID
   let scan: () -> Void
 
@@ -385,7 +396,7 @@ private struct ToldCards: View {
 // A ride's codes over the whole screen, one at a time so no scanner reads two, at full brightness.
 private struct BrightCodes: View {
   let codes: [String]
-  let seat: String?
+  let place: String?
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
   @State private var previous: CGFloat?
@@ -399,7 +410,7 @@ private struct BrightCodes: View {
               Image(uiImage: image).interpolation(.none).resizable().scaledToFit()
                 .accessibilityLabel(codes.count == 1 ? "Code" : "Code \(at + 1) of \(codes.count)")
             }
-            if let seat { Text(seat).font(.title.bold()) }
+            if let place { Text(place).font(.title.bold()) }
           }
           .padding(24)
           .padding(.bottom, codes.count > 1 ? 24 : 0)
