@@ -43,6 +43,17 @@ function denials<E>(cause: Cause.Cause<E>) {
 	return Option.some(Cause.fromReasons(reasons))
 }
 
+// Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
+export function isDropped(error: unknown) {
+	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
+	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
+}
+
+function isDroppedReason(reason: Cause.Reason<unknown>) {
+	return Cause.isFailReason(reason) && isDropped(reason.error)
+}
+
 // Whether a failure holds a refusal: a sign-in the server no longer accepts or access it does not grant.
 export function isDeniedCause(cause: Cause.Cause<unknown>) {
 	return Option.isSome(denials(cause))
@@ -99,11 +110,14 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	}
 	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.
 	const misses = MutableRef.make(0)
-	// The calls made since the last answer or miss; none once one has answered.
-	const calls = MutableRef.make(Option.some<readonly ReadCall[]>([]))
+	// The first call made since the last miss, and whether an answer came since.
+	const first = MutableRef.make(Option.none<ReadCall>())
+	const answered = MutableRef.make(false)
 	const observed = Stream.tapCause(source, cause =>
 		Effect.sync(() => {
-			MutableRef.set(calls, Option.some([]))
+			MutableRef.set(first, Option.none())
+			MutableRef.set(answered, false)
+			const missed = MutableRef.incrementAndGet(misses)
 			const refusals = denials(cause)
 			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
@@ -111,7 +125,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 				get.setSelf(AsyncResult.failure(failure))
 				return
 			}
-			if (MutableRef.incrementAndGet(misses) < 2) return
+			if (missed < 2) return
 			get.setSelf(AsyncResult.failureWithPrevious(failure, {previous: get.self()}))
 		})
 	)
@@ -125,9 +139,9 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			return observed.pipe(
 				Stream.tap(
 					Effect.fnUntraced(function* () {
-						const answered = pipe(calls, MutableRef.getAndSet(Option.none()), Option.getOrElse(Array.empty<ReadCall>))
+						MutableRef.set(answered, true)
 						if (sampled && !MutableRef.getAndSet(useful, true)) {
-							const call = Array.head(answered)
+							const call = MutableRef.get(first)
 							yield* sink({
 								call: Option.flatMap(call, Struct.get('span')),
 								end: yield* Clock.currentTimeNanos,
@@ -140,18 +154,25 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 				Stream.provideService(
 					NoteCall,
 					Option.some(call => {
-						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second. The refusal that ends one is recorded too, and the server records its own side.
+						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second. Any other failure, as a refusal or an answer it can't read, is recorded, and the server records its own side.
 						for (const span of MutableRef.get(misses) > 0 ? Option.toArray(call.span) : []) {
 							const sampling: {sampled: boolean} = span
 							const end = span.end.bind(span)
 							span.end = (at, exit) => {
-								if (Exit.isFailure(exit) && Option.isSome(MutableRef.get(calls)) && !isDeniedCause(exit.cause)) {
+								if (
+									Exit.isFailure(exit) &&
+									!MutableRef.get(answered) &&
+									Array.every(exit.cause.reasons, isDroppedReason)
+								) {
 									sampling.sampled = false
 								}
 								end(at, exit)
 							}
 						}
-						MutableRef.update(calls, Option.map(Array.append(call)))
+						MutableRef.update(
+							first,
+							Option.orElse(() => Option.some(call))
+						)
 					})
 				),
 				recover,
@@ -169,13 +190,6 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			Stream.suspend(() => Option.match(MutableRef.get(denied), {onNone: () => Stream.empty, onSome: Stream.failCause}))
 		)
 	)
-}
-
-// Whether a failure clears up on its own: a dropped or unanswered transport, or an authorization outage; never a refusal, a domain failure or a frame the client cannot read.
-// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read and stream fails with its own union; this narrows each to AuthError or RpcClientError before reading it.
-export function isDropped(error: unknown) {
-	if (Schema.is(AuthError)(error)) return Predicate.isTagged(error.reason, 'Unavailable')
-	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
 // Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Any other fault, in a handler or on the way, may pass, so it keeps its Retry.

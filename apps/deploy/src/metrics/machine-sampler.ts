@@ -24,16 +24,11 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		[
 			'-B1',
 			'--output=target,size,used',
-			'-x',
-			'tmpfs',
-			'-x',
-			'devtmpfs',
-			'-x',
-			'overlay',
-			'-x',
-			'squashfs',
-			'-x',
-			'efivarfs'
+			'--exclude-type=tmpfs',
+			'--exclude-type=devtmpfs',
+			'--exclude-type=overlay',
+			'--exclude-type=squashfs',
+			'--exclude-type=efivarfs'
 		],
 		{timeout: '10 seconds'}
 	).pipe(
