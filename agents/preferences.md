@@ -6,7 +6,7 @@ The less I need to step in the better, without overcomplicating things. The how 
 
 I have ADHD, skim on a phone and run many agents at once. If one line of text says it all, the reply is that line. Anything longer is a page built with the `prototype` skill, with only the status line under it. Clips don't play in a page, so they are a `| Before | After |` table instead.
 
-- **Status.** One dot and a few words, at most one line, never what the page already says: 🟡 I must decide, 🟢 ready, with the command word or the PR link to review, 🔵 working, only when something registered will resume it, 🔴 blocked and what you need, ⚪ done. Use Markdown: every PR, file, thread or page it names is a link I can tap.
+- **Status.** One dot and a few words, at most one line, never what the page already says: 🟡 I must decide, 🟢 READY with the command word or HUMAN REVIEW with the PR link, 🔵 working, only when something registered will resume it, 🔴 blocked and what you need, ⚪ done. Use Markdown: every PR, file, thread or page it names is a link I can tap.
 - **Questions** live only in the page, as pictures of the options with yours picked unless only I can know, never as text or question cards. Ask only what I alone can answer, what changes something I approved or what is costly to undo; settle the rest yourself. Ask again in the next page until I answer: I may have missed it. A pick never stands in for a command word.
 - **Numbers.** One sequence per thread, never restarted, so an old number still means one thing. Letters are variants of one thing.
 - **Say it once,** in English, in as few plain words as possible, and show what can be shown. No code names unless the work is about them, no preambles, progress updates or messages between tool calls, nothing T3's sidebar shows, no emojis beyond those dots.
@@ -54,6 +54,6 @@ Never open a ticket, issue, bug report, support request, feedback report or anyt
 - Check the quota before starting any agent, however small, and again now and then during long work, with the `worker` skill's `references/pools.md`. Never start one on an empty pool, and when one runs dry midway, move the work to another allowed model at once.
 - Before 🟢 **HUMAN REVIEW** a finished change gets one deep review from another model family, plus a fresh blind walk (`ui` skill) for UI, and one re-check after the fixes, then no more “last checks”. Only access, data loss and migrations take more rounds. Findings are `blocker | should | nit` with place, trigger, impact and proof.
 - A review I ask for in plain words is the same one: the owning thread applies small fixes and never merges.
-- Use what you made yourself before I see it, sketch, page or PR: every control, at phone width, beside the picture I approved. Anything broken, missing or changed unasked gets fixed first.
+- Use what you made yourself before I see it, every control of a real build at phone width beside the picture I approved, and the picture `build.js` prints of a page. Anything broken, missing or changed unasked gets fixed first.
 - Fix and test doubts yourself on the worst-case data. Ask me only when a fix would change something I approved.
 - After three failed attempts at one problem, take the simplest safe version that keeps what I approved and say so at the end.

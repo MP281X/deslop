@@ -39,8 +39,9 @@ Every `<h2>` opens a numbered block. Use the two or three a reply needs; plain H
 
 ## Rules
 
+- Everything visible at once: no tabs, toggles or folded parts. The build refuses a page over 2000px: say less, or send the rest next time.
 - Never change the page's layout, colours or tags while answering; only its content is yours.
-- As few words as possible: show it instead, a title is one to four words, and nothing is said twice.
+- As few words as possible: show it instead, a title is one to four words, and nothing is said twice: what Before and After share appears on neither.
 - Real, [hardest data](../ui/references/craft.md#prototypes) in sketches. Screenshots have the same task, data, viewport and crop on both sides.
 - A question is a picture of each answer that makes sense without the chat.
 - Theme variables only for your own HTML. No gradients, shadows, animations, big text or cards around the content.

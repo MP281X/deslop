@@ -229,7 +229,9 @@ function report() {
 	})
 	const found = wide.map(element => `Too wide: "${element.textContent.trim().slice(0, 40)}"`)
 	if (document.documentElement.scrollWidth > innerWidth) found.push('The page scrolls sideways')
-	return {faults: [...faults, ...found], height: document.documentElement.scrollHeight, next}
+	const height = document.documentElement.scrollHeight
+	if (height > 2000) found.push(`The page is ${height}px high: keep it under 2000`)
+	return {faults: [...faults, ...found], height, next}
 }
 
 function refresh() {
