@@ -52,7 +52,7 @@ export function noticeOf(id: RideId, alert: Alert) {
 
 // The first change the phone was not told, which its Live Activity carries as its own alert, and the phone as it stands once Apple took it. The others stay due for the next round.
 export function ridingOf(device: Registered, notices: readonly Notice[], now: DateTime.Utc) {
-	const plan = Registered.plan(device, notices, now, {cooldown: Duration.zero, muted: Function.constFalse})
+	const plan = Registered.plan(device, notices, now, {cooldown: Duration.zero})
 	return pipe(
 		plan.steps,
 		Array.findFirst(Step.isAnyOf(['Send'])),

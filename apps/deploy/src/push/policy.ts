@@ -144,7 +144,7 @@ export type Crash = {
 	readonly name: string
 	readonly reason: Option.Option<string>
 	readonly restarts: number
-	// Scope's name for the app, whose logs `Open in Scope` shows.
+	// The app's own name, whose tile a tap opens.
 	readonly source: Option.Option<string>
 	readonly steady: boolean
 }
@@ -182,13 +182,9 @@ export function deployNotices(state: {
 				Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
 			)
 			return Notice.make({
-				// Open in Scope only where Scope knows the app.
-				actions: Option.some(Option.isSome(crash.source) ? 'crash' : 'mute'),
 				body: Array.join([`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)], ', '),
 				id,
 				level: 'time-sensitive',
-				// Scope's iPhone app, at the app's page.
-				link: Option.map(crash.source, source => `scope://${Tile.address(source)}`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps restarting`

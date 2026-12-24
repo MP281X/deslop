@@ -59,7 +59,7 @@ it('projects the disks full within a day only from at least an hour of growth', 
 	assert.deepStrictEqual(Array.map(kept, Struct.get('used')), [1])
 })
 
-it('words a crash loop as time-sensitive with Open in Scope and Mute, and its all-clear as a passive replacement', () => {
+it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
 	const crash = {
 		item: ItemId.make('user:deslop-trips.service'),
 		memory: Option.some(390e6),
@@ -74,13 +74,11 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
 			alert: {body: '4 times this hour, killed at 390\u00a0MB', title: 'Trips keeps restarting'},
-			category: 'deslop.crash',
 			'interruption-level': 'time-sensitive',
 			sound: 'default',
 			'thread-id': 'crashes'
 		},
 		id: NoticeId.make('crash:user:deslop-trips.service'),
-		link: 'scope:///?tile=trips',
 		path: '/?tile=trips'
 	})
 	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})

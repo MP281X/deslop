@@ -11,7 +11,6 @@ import {AiMetering} from './server.ts'
 
 import {AiProvider, PROVIDERS, keyTile} from '#ai-proxy/contract.ts'
 import {ownerId} from '#github/server.ts'
-import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
 import {appTiles} from '#wall/apps.ts'
@@ -67,12 +66,10 @@ export function gatewayNotices(state: {
 			Array.filter(session => Option.exists(session.address, address => !isTailnetAddress(address))),
 			Array.map(session =>
 				Notice.make({
-					actions: Option.some('session'),
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
 					path: Option.some(Tile.address(session.id)),
-					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(
 						[browserOf(session.browser), ...Option.toArray(deviceOf(session.browser))],
@@ -101,17 +98,11 @@ export const readState = Effect.fn('Notifications.readState')(function* (owner: 
 	return {keys, sessions}
 })
 
-// Sign out on a notification ends the one session it tells of.
 export const gatewayNotifications = Layer.unwrap(
 	Effect.gen(function* () {
-		const sessions = yield* Sessions
 		const metering = yield* AiMetering
 		const owner = yield* ownerId
 		return layerNotifications({
-			act: Effect.fnUntraced(function* (request) {
-				if (request.action !== 'sign-out') return
-				yield* sessions.remove(yield* Effect.fromOption(request.notice.subject))
-			}),
 			cooldown: '15 minutes',
 			every: '30 seconds',
 			read: () =>
