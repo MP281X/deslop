@@ -80,11 +80,15 @@ function inks(tile: Tile) {
 	)
 }
 
-// While a tile is open as a sheet, the page under its scrim takes no focus.
+// While a tile is open as a sheet, the page under its scrim takes no focus. Its own tile stays marked once it closes, to shrink back above the rest.
 function coverPage() {
-	const opened = document.querySelector('[data-opened]')
+	const opened = document.querySelector<HTMLElement>('[data-opened]')
 	const covered = Predicate.isNotNull(opened) && getComputedStyle(opened).position === 'fixed'
 	for (const under of document.querySelectorAll('main > header, [data-tile]')) under.toggleAttribute('inert', covered)
+	if (Predicate.isNull(opened)) return
+	for (const tile of document.querySelectorAll<HTMLElement>('[data-tile]')) {
+		tile.toggleAttribute('data-front', tile.dataset['tile'] === opened.dataset['opened'])
+	}
 }
 
 // Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, unless another opened; Escape closes it, unless a menu or a sheet over it takes the key.

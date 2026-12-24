@@ -979,10 +979,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			open()
 			return Option.some(undefined)
 		},
-		'?': () => {
-			showShortcuts()
-			return Option.some(undefined)
-		},
+		// A page without the field has no rows either, so nothing to list.
+		'?': () => Option.map(first(document, FIELD), showShortcuts),
 		ArrowDown: () => stepRow(1),
 		ArrowLeft: () => (document.activeElement?.matches(ROW) === true ? back() : Option.none()),
 		ArrowUp: () => stepRow(-1),

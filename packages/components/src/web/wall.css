@@ -278,6 +278,7 @@ button.ui-wall-tile:active {
 		position: static;
 		grid-column: 1 / -1;
 		min-height: 0;
+		max-height: none;
 		border-radius: 24px;
 	}
 	> .ui-wall-tile[data-shown] {
@@ -331,9 +332,9 @@ button.ui-wall-tile:active {
 		view-transition-class: wall;
 		view-transition-name: var(--motion);
 	}
-	/* The tile that grows, or, as it closes and takes the focus back, shrinks, stays above the rest. */
+	/* The tile that grows, or shrinks back as it closes, stays above the rest. */
 	:active-view-transition-type(design-wall) .ui-wall-opened,
-	:active-view-transition-type(design-wall) .ui-wall > .ui-wall-tile:focus {
+	:active-view-transition-type(design-wall) .ui-wall > .ui-wall-tile[data-front] {
 		view-transition-class: wall wall-front;
 	}
 }

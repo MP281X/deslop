@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf} from '@deslop/components/format'
@@ -7,7 +7,7 @@ import {AppName} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
 
-import {appName} from '#telemetry/contract.ts'
+import {OperationKey, appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
 import {CHAIN_LOOKBACK, RULES} from '#telemetry/notifications.ts'
 import type {RouteIncident} from '#telemetry/notifications.ts'
@@ -105,8 +105,14 @@ function appOf(
 		hours: Array.makeBy(HOURS, at => {
 			const uses = byHour[`${at}`] ?? []
 			const pace = paceOf(uses, read.frame)
+			// One route failed as often as its alert asks for.
+			const failedOften = pipe(
+				Array.groupBy(uses, use => OperationKey.id(use.key)),
+				Record.map(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
+				Record.some(Number.isGreaterThanOrEqualTo(RULES.failures))
+			)
 			// The hours of a failure reach high, however quick it is to fail, also once it is over.
-			if (Option.exists(broke, from => at >= from) || Array.some(uses, use => use.failures >= RULES.failures)) {
+			if (Option.exists(broke, from => at >= from) || failedOften) {
 				return Hour.make({health: 'broken', much: Number.max(2.2, pace.much)})
 			}
 			return Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})

@@ -91,4 +91,10 @@ it('calls an app broken while a route keeps failing, with its cause and the hour
 	assert.deepStrictEqual([broken.tile.hours[22]?.health, broken.tile.hours[23]?.health], ['fine', 'broken'])
 	const recovered = RouteIncident.make({...Struct.pick(incident, Struct.keys(RouteIncident.fields)), open: false})
 	assert.strictEqual(stash([use('read', 58, 30, 1)], [recovered]).tile.health, 'fine')
+	// Once over, its hour stays red, also where its failures fell on two slots; those of two routes are not one failure.
+	function failed(name: string, at: number) {
+		return {...use(name, at, 9, 1), failures: 2}
+	}
+	assert.strictEqual(stash([failed('read', 10), failed('read', 11)]).tile.hours[4]?.health, 'broken')
+	assert.strictEqual(stash([failed('read', 10), failed('sync', 11)]).tile.hours[4]?.health, 'fine')
 })
