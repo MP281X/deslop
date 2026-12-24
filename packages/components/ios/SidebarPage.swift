@@ -109,7 +109,7 @@ public struct SidebarPage<Content: View>: View {
                 .frame(width: strip.width, height: strip.height, alignment: .bottom)
                 .position(x: strip.midX, y: strip.midY)
               if apart, hasAccount, let account {
-                menu(account).frame(width: 48, height: 48).glassEffect(.regular.interactive(), in: .circle)
+                menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
               }
             }
@@ -186,7 +186,8 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  private func menu(_ account: SidebarAccount) -> some View {
+  // All of `size` takes the tap; in a bar iOS sees to that.
+  private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
       if account.signsOut {
         Section(account.name.map { "@\($0)" } ?? "") {
@@ -198,7 +199,7 @@ public struct SidebarPage<Content: View>: View {
         Text(account.name.map { "@\($0)" } ?? "")
       }
     } label: {
-      AccountPicture(face: face, initial: account.initial)
+      AccountPicture(face: face, initial: account.initial).frame(width: size, height: size).contentShape(.rect)
     }
     .accessibilityLabel(account.name.map { "Account, @\($0)" } ?? "Account")
   }

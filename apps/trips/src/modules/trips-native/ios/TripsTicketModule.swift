@@ -1,5 +1,6 @@
 import CoreImage
 import ExpoModulesCore
+import ImageIO
 import PDFKit
 import SwiftUI
 
@@ -45,8 +46,14 @@ private final class TicketPDF: PDFView {
         guard let pages, let spot else { return }
         observation = observation ?? pages.observe(\.contentOffset) { [weak self] pages, _ in
             MainActor.assumeIsolated {
-                guard let self, pages.isTracking || pages.isDecelerating || pages.isZooming else { return }
-                self.kept = (self.middle(of: pages), self.scaleFactor / self.fit)
+                guard let self else { return }
+                let zoom = self.scaleFactor / self.fit
+                if pages.isTracking || pages.isDecelerating || pages.isZooming {
+                    self.kept = (self.middle(of: pages), zoom)
+                } else if self.bounds.size == self.fitted, let kept = self.kept, abs(kept.zoom - zoom) >= 0.01 {
+                    // A double tap left the spot, and the next one may zoom as far somewhere else.
+                    self.kept = nil
+                }
             }
         }
         guard zoom > 1 else { return }
