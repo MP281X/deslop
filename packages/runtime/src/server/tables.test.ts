@@ -26,6 +26,7 @@ import type {Migrator, SqlError} from 'effect/sql'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- this test reads every app's tables, which no service answer shows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {notificationMigrations} from './notification-migrations.ts'
 import {Registered} from './notifications.ts'
 import {layerDataStore} from './store.ts'
 
@@ -119,7 +120,7 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 }
 
 // Every service of the app migrates one database; then each table is compared with its model through SQLite's own description. A full-text index is a virtual table over shadow tables, which SQLite owns.
-const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], owned: readonly Model[]) {
+const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], models: readonly Model[]) {
 	const sql = yield* SqlClient.SqlClient
 	yield* Effect.forEach(migrations, Layer.build, {concurrency: 1, discard: true})
 
@@ -137,8 +138,6 @@ const checked = Effect.fnUntraced(function* (migrations: readonly Migrations[], 
 		Result: Schema.Struct({name: Schema.String, notnull: Schema.BooleanFromBit, type: Schema.String}),
 		execute: table => sql`SELECT name, type, "notnull" FROM pragma_table_xinfo(${table}) ORDER BY name`
 	})
-	// The runtime's ledger of phones is in every app whose own phones moved to it.
-	const models = Array.some(tables, table => table.name === Registered.table) ? [...owned, Registered] : owned
 	assert.deepStrictEqual(
 		Array.map(tables, Struct.get('name')),
 		pipe(models, Array.map(Struct.get('table')), Array.sort(Order.String)),
@@ -174,7 +173,8 @@ it.effect.each(apps)('$app: every table has one model, and every model matches i
 	Effect.scoped(
 		Effect.gen(function* () {
 			yield* Effect.provideContext(
-				checked(app.migrations, app.models),
+				// The runtime's table of phones stands beside an app's own.
+				checked([notificationMigrations, ...app.migrations], [Registered, ...app.models]),
 				yield* Layer.build(SqliteClient.layer({filename: ':memory:'}))
 			)
 		})

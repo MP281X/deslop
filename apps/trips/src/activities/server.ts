@@ -21,7 +21,6 @@ import {Digest} from 'effect/crypto'
 import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import {Apns} from '@deslop/runtime/server/apns'
-import {notificationMigrations} from '@deslop/runtime/server/notification-migrations'
 import {NotificationDevices} from '@deslop/runtime/server/notifications'
 import type {Notice, Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
@@ -419,10 +418,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		}
 	})
 }) {
-	// The phones move to the shared ledger, which runs first.
-	static readonly migrations = Layer.provide(
-		Layer.effectDiscard(Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})),
-		notificationMigrations
+	static readonly migrations = Layer.effectDiscard(
+		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'push_migrations'})
 	)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
