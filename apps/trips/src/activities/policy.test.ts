@@ -227,20 +227,8 @@ it('keeps a flight still at its gate after its departure where it boards, and sa
 	const gate = {departureGate: 'D5'}
 	const props = projection(day(fresh(now, gate)), stepOf(day(fresh(now, gate)), now), now)
 	assert.deepStrictEqual(
-		[
-			props.held,
-			props.phase,
-			props.done.verb,
-			Option.map(props.legs[0]?.ahead ?? Option.none(), Struct.get('text')),
-			posts(props)[0]
-		],
-		[
-			Option.some(0),
-			'boarding',
-			'Check departure',
-			Option.some('London, 2\u00a0h\u00a005\u00a0min to change'),
-			['FR 1234', Option.some('D5'), Option.none()]
-		]
+		[props.held, props.phase, props.done.verb, props.legs[0]?.paces.going, posts(props)[0]],
+		[Option.some(0), 'boarding', 'Check departure', 'warning', ['FR 1234', Option.some('D5'), Option.none()]]
 	)
 	// Nor does the arrival's hour land it.
 	const later = projection(
@@ -256,31 +244,48 @@ it('keeps a flight still at its gate after its departure where it boards, and sa
 	assert.deepStrictEqual(projection(moved, stepOf(moved, now), now).held, Option.none())
 })
 
-it('tells each leg what the phone shows on its own clock: the boarding, the moved time beside the booked one, and the change', () => {
-	const now = at('08:50')
-	const rides = day(fresh(now, {...LATE, ...LANDS}))
-	const props = projection(rides, stepOf(rides, now), now)
-	assert.deepStrictEqual(
-		Array.map(props.legs, leg => [
-			leg.departs,
-			leg.departsWas,
-			Option.map(leg.boards, Struct.get('clock')),
-			leg.places,
-			Option.map(leg.ahead, Struct.get('text')),
-			Option.map(leg.aboard, Struct.get('text'))
-		]),
-		[
-			[
-				'11:20',
-				Option.some('10:30'),
-				Option.some('10:50'),
-				Option.some('14C'),
-				Option.some('50\u00a0min late, leaves 11:20'),
-				Option.some('50\u00a0min late')
-			],
-			['13:40', Option.none(), Option.none(), Option.none(), Option.none(), Option.none()]
-		]
-	)
+function told(now: DateTime.Utc, fields: Partial<typeof RideTracking.Encoded>) {
+	const rides = day(fresh(now, fields))
+	return Array.map(projection(rides, stepOf(rides, now), now).legs, leg => [
+		Option.getOrUndefined(leg.departsWas),
+		Option.getOrUndefined(leg.arrivesWas),
+		Option.getOrUndefined(leg.late),
+		leg.goAt,
+		`${leg.paces.waiting}, ${leg.paces.going}`,
+		Option.getOrUndefined(Option.map(leg.onward, Struct.get('text')))
+	])
+}
+
+it('tells each leg what the phone turns to on its own clock: the minutes late, when to go, both colours and the change', () => {
+	const next = [undefined, undefined, undefined, at('13:10'), 'healthy, warning', undefined]
+	assert.deepStrictEqual(told(at('08:50'), {...LATE, ...LANDS}), [
+		['10:30', '11:35', 50, at('09:50'), 'error, error', '1\u00a0h\u00a015\u00a0min to change'],
+		next
+	])
+	// Back on time, nothing says it was late; leaving earlier strikes nothing either.
+	const punctual = [
+		undefined,
+		undefined,
+		undefined,
+		at('09:00'),
+		'healthy, warning',
+		'2\u00a0h\u00a005\u00a0min to change'
+	]
+	assert.deepStrictEqual(told(at('08:50'), {}), [punctual, next])
+	assert.deepStrictEqual(told(at('08:50'), {departureEstimated: DateTime.toEpochMillis(at('09:25'))}), [punctual, next])
+})
+
+it('lets only the report of a ride still to board go quiet on the phone', () => {
+	const now = at('09:40')
+	const flying = fresh(now, {
+		departureActual: DateTime.toEpochMillis(at('09:35')),
+		departureGate: 'D5',
+		state: 'airborne'
+	})
+	const alone = day(flying)
+	assert.deepStrictEqual(projection(alone, stepOf(alone, now), now).freshUntil, Option.none())
+	const followed = day(flying, fresh(now, {departureGate: 'D6'}))
+	assert.isTrue(Option.isSome(projection(followed, stepOf(followed, now), now).freshUntil))
 })
 
 it('covers every minute of a 28 hour day through repeated ActivityKit handovers', () => {
@@ -329,8 +334,8 @@ it('says a cancelled train and a connection that is cancelled as problems, never
 	const rides = day(fresh(now, {}), fresh(now, {state: 'cancelled'}))
 	const before = projection(rides, stepOf(rides, now), now)
 	assert.deepStrictEqual(
-		before.legs[0]?.ahead,
-		Option.some({text: 'Connection cancelled, FR 206', tone: Option.some('error' as const)})
+		before.legs[0]?.onward,
+		Option.some({text: 'Connection cancelled', tone: Option.some('error' as const)})
 	)
 	assert.deepStrictEqual(before.legs[1]?.problem, Option.some('Cancelled'))
 	const dropped = day(fresh(now, {state: 'cancelled'}))
