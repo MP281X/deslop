@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
 
 import {ActivityPropsJson} from './contract.ts'
-import {activeWindow} from './policy.ts'
+import {activeWindow, urgencyOf} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {journeysOf} from '#connections/shared.ts'
@@ -273,6 +273,21 @@ it('tells each leg what the phone turns to on its own clock: the minutes late, w
 	]
 	assert.deepStrictEqual(told(at('08:50'), {}), [punctual, next])
 	assert.deepStrictEqual(told(at('08:50'), {departureEstimated: DateTime.toEpochMillis(at('09:25'))}), [punctual, next])
+})
+
+it('tells the phone at once of every minute the departure moves, and lets the landing wait', () => {
+	const now = at('08:50')
+	function urgency(departs: string, lands: string) {
+		const rides = day(
+			fresh(now, {
+				arrivalEstimated: DateTime.toEpochMillis(at(lands)),
+				departureEstimated: DateTime.toEpochMillis(at(departs))
+			})
+		)
+		return urgencyOf(projection(rides, stepOf(rides, now), now))
+	}
+	assert.isFalse(Equal.equals(urgency('09:42', '11:47'), urgency('09:38', '11:47')))
+	assert.isTrue(Equal.equals(urgency('09:42', '11:47'), urgency('09:42', '11:49')))
 })
 
 it('lets only the report of a ride still to board go quiet on the phone', () => {
