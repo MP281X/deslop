@@ -24,3 +24,7 @@ import {rowsOf} from '#notes/screen.ts'
 
 export {Table} // reported
 export {rowsOf} // reported
+// file: apps/notes/vite.config.ts
+import preset from './base.config.ts'
+
+export default preset // reported

@@ -93,6 +93,13 @@ export const noBarrelModule = rule([
 		message: 'Import this name from its defining module; remove the indirect export.',
 		selector: 'ExportNamedDeclaration[source=null] > ExportSpecifier > .local',
 		when: (node, context) => Predicate.isNotUndefined(importOf(context, node))
+	},
+	{
+		// The only files that may have a default export.
+		files: /\.config\.ts$/u,
+		message: 'Import this name from its defining module; remove the indirect export.',
+		selector: 'ExportDefaultDeclaration > Identifier.declaration',
+		when: (node, context) => Predicate.isNotUndefined(importOf(context, node))
 	}
 ])
 

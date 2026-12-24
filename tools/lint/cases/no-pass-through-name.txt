@@ -229,6 +229,6 @@ import {Table} from '@deslop/components/web/table'
 
 export const Grid = Table // reported
 // file: apps/stash/src/notes/web.ts
-import {Table} from '@deslop/components/web/table'
+import {PRESSES} from '@deslop/components/web/menu'
 
-export let Grid = Table // reported
+export const [DOWN, CLICK] = PRESSES // reported

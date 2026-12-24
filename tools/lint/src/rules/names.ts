@@ -397,8 +397,7 @@ export const noPassThroughName = rule([
 	},
 	{
 		message: 'Export the value under one name; this second name is an alias.',
-		selector:
-			'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator[id.type="Identifier"][init.type="Identifier"]',
+		selector: 'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[init.type="Identifier"]',
 		when: (node, context) => {
 			const definition =
 				node.type === 'VariableDeclarator' && Predicate.isNotNull(node.init)
