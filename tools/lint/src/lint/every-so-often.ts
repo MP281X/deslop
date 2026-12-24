@@ -3,7 +3,7 @@ import {Array, Option, Struct, pipe} from 'effect'
 import {defineRule} from 'vite-plus/lint/plugins'
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {containsNode, memberName} from '#lib/ast.ts'
+import {containsNode, memberName, optionKeys} from '#lib/ast.ts'
 import {effectMethod, importedMember} from '#lib/imports.ts'
 import {pipelineOf} from '#lib/pipeline.ts'
 import {isTestFile} from '#lib/test-api.ts'
@@ -27,7 +27,7 @@ function repeats(context: Context, node: ESTree.Node) {
 	return Option.exists(
 		Array.last(node.arguments),
 		schedule =>
-			schedule.type !== 'ObjectExpression' &&
+			!Array.some(optionKeys(schedule), key => Array.contains(['times', 'until', 'while'], key)) &&
 			names({context, importedName: 'Schedule', names: ['cron', 'fixed', 'spaced', 'windowed'], node: schedule})
 	)
 }
@@ -48,7 +48,10 @@ export const everySoOften = defineRule({
 		if (isTestFile(context)) return {}
 		return {
 			MemberExpression(node) {
-				if (!importedMember({context, importedName: 'Effect', node, propertyName: 'forkScoped'})) return
+				if (!importedMember({context, importedName: 'Effect', node})) return
+				if (!Option.exists(memberName(node), name => Array.contains(['forkDetach', 'forkIn', 'forkScoped'], name))) {
+					return
+				}
 				const forked = pipe(
 					pipelineOf(context, node),
 					Option.map(Struct.get('node')),
@@ -60,6 +63,26 @@ export const everySoOften = defineRule({
 						'Run it through everySoOften of @deslop/runtime/server/rounds, which records a round only when it changed something, failed or was slow.',
 					node: forked
 				})
+			}
+		}
+	},
+	meta: {
+		docs: {
+			examples: {
+				accepted: [
+					{
+						'sample.ts': `import {Effect} from 'effect'
+declare const check: Effect.Effect<void>
+export const later = check.pipe(Effect.delay('1 minute'), Effect.forkScoped)`
+					}
+				],
+				rejected: [
+					{
+						'sample.ts': `import {Effect, Schedule} from 'effect'
+declare const check: Effect.Effect<void>
+export const checks = check.pipe(Effect.repeat(Schedule.spaced('1 minute')), Effect.forkScoped)`
+					}
+				]
 			}
 		}
 	}

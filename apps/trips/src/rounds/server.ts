@@ -44,9 +44,9 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 
 				const now = yield* DateTime.now
 				const journeys = flightIndex(latest.flights).journeys
+				const before = yield* activities.list
 				const starters = yield* activities.signedIn
-				const listed = yield* activities.list
-				const state = {activities: resumed(listed, journeys, yield* flights.returned), starters}
+				const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
 
 				const alerts = Record.fromIterableWith(latest.flights, flight =>
 					Tuple.make(flight.id, alertsOf(flight, now, latest))
@@ -84,7 +84,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 						days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
 					})
 				)
-				return !Equal.equals(listed, yield* activities.list)
+				return !Equal.equals(before, yield* activities.list)
 			})
 		)
 

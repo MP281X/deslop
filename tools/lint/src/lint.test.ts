@@ -5272,6 +5272,7 @@ export type Unknown = 'ready' | unknown`
 							"	yield* check.pipe(Effect.schedule(Schedule.fixed('1 hour')), Effect.forkScoped) // reported",
 							"	yield* check.pipe(Effect.delay('1 minute'), Effect.forever, Effect.forkScoped) // reported",
 							"	yield* Effect.forkScoped(Effect.forever(Effect.andThen(check, Effect.sleep('1 minute')))) // reported",
+							"	yield* check.pipe(Effect.repeat({schedule: Schedule.spaced('1 hour')}), Effect.forkDetach) // reported",
 							"	yield* check.pipe(Effect.retry(Schedule.spaced('1 second')), Effect.forkScoped)",
 							"	yield* check.pipe(Effect.repeat({schedule: Schedule.spaced('1 second'), times: 3}), Effect.forkScoped)",
 							'	yield* Queue.take(queue).pipe(Effect.andThen(check), Effect.forever, Effect.forkScoped)',

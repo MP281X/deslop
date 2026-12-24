@@ -8,6 +8,7 @@ import {
 	Layer,
 	MutableHashMap,
 	MutableList,
+	MutableRef,
 	Option,
 	Predicate,
 	Queue,
@@ -25,13 +26,24 @@ const SLOW = Duration.seconds(1)
 // Marks the span a round starts with.
 const Leads = Context.Reference<boolean>('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})
 
+// A round this long is kept without waiting for its end, so neither memory nor the exporter's queue holds more.
+const HELD = 1000
+
 // Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs and its SQL's durations count all the same, so this goes under what measures them.
 export const layerRounds = Layer.effect(
 	Tracer.Tracer,
 	Effect.map(Effect.tracer, inner => {
 		// `kept` is open until the round ends, and `worth` whether something in it already says to keep it.
-		type Trace = {readonly held: MutableList.MutableList<() => void>; kept: Option.Option<boolean>; worth: boolean}
+		type Trace = {
+			readonly held: MutableList.MutableList<() => void>
+			readonly kept: MutableRef.MutableRef<Option.Option<boolean>>
+			worth: boolean
+		}
 		const traces = MutableHashMap.empty<string, Trace>()
+		function decide(trace: Trace, options: {readonly kept: boolean}) {
+			MutableRef.set(trace.kept, Option.some(options.kept))
+			if (options.kept) Array.forEach(MutableList.takeAll(trace.held), release => release())
+		}
 		return Tracer.make({
 			context: inner.context,
 			span: options => {
@@ -40,12 +52,15 @@ export const layerRounds = Layer.effect(
 				if (leads) {
 					MutableHashMap.set(traces, span.traceId, {
 						held: MutableList.make<() => void>(),
-						kept: Option.none(),
+						kept: MutableRef.make(Option.none()),
 						worth: false
 					})
 				}
 				const trace = Option.getOrUndefined(MutableHashMap.get(traces, span.traceId))
 				if (Predicate.isUndefined(trace)) return span
+				// Unsampled until it is kept, so an app this round calls records no answer to a round that is let go.
+				const sampling: {sampled: boolean} = span
+				sampling.sampled = false
 				const end = span.end.bind(span)
 				const event = span.event.bind(span)
 				// A step that failed and was passed over leaves only its warning.
@@ -56,17 +71,23 @@ export const layerRounds = Layer.effect(
 				span.end = (endTime, exit) => {
 					if (Exit.isFailure(exit) && outcomeOf(exit) !== 'interrupted') trace.worth = true
 					if (leads) {
-						const slow = Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
-						const kept = trace.worth || slow || span.attributes.get('changed') === true
-						trace.kept = Option.some(kept)
 						MutableHashMap.remove(traces, span.traceId)
-						if (kept) Array.forEach(MutableList.takeAll(trace.held), release => release())
+						const slow = Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
+						const changed = span.attributes.get('changed') === true
+						if (Option.isNone(MutableRef.get(trace.kept))) decide(trace, {kept: trace.worth || slow || changed})
+					}
+					function release() {
+						sampling.sampled = true
+						end(endTime, exit)
 					}
 					// What outlives its round goes the way the round went.
-					Option.match(trace.kept, {
-						onNone: () => MutableList.append(trace.held, () => end(endTime, exit)),
+					Option.match(MutableRef.get(trace.kept), {
+						onNone: () => {
+							MutableList.append(trace.held, release)
+							if (trace.held.length >= HELD) decide(trace, {kept: true})
+						},
 						onSome: kept => {
-							if (kept) end(endTime, exit)
+							if (kept) release()
 						}
 					})
 				}

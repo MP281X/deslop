@@ -11,6 +11,7 @@ import {
 	HashSet,
 	Layer,
 	MutableRef,
+	MutableHashSet,
 	Option,
 	Order,
 	Predicate,
@@ -330,6 +331,8 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 		const slots = yield* Semaphore.make(3)
 		const asked = yield* Ref.make<readonly string[]>([])
 		const fetched = yield* Queue.unbounded<Fetched>()
+		// The pictures whose failure was told: one gone for good fails at every retry.
+		const told = MutableHashSet.empty<string>()
 		// Coalesce list and reader requests only while one is running. An interrupted read leaves no pending flag on the row.
 		const loading = yield* Cache.make({
 			capacity: 128,
@@ -338,7 +341,11 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 					onNone: () => Effect.succeedNone,
 					onSome: thumbnail =>
 						thumbnail(key).pipe(
-							Effect.tapError(error => Effect.logWarning('A picture was not kept, and is asked for again', error)),
+							Effect.tapError(error => {
+								if (MutableHashSet.has(told, key)) return Effect.void
+								MutableHashSet.add(told, key)
+								return Effect.logWarning('A picture was not kept, and is asked for again', error)
+							}),
 							Effect.option
 						)
 				}),
@@ -356,7 +363,8 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 		return {
 			arrivals: Stream.fromEffectRepeat(Effect.andThen(Effect.sleep(ARRIVALS), Queue.takeAll(fetched))),
 			fetch: Effect.fn('Pictures.fetch')(function* (key: string) {
-				yield* Ref.update(asked, Array.append(key))
+				// Asked for again while it still waits, it only moves to the front.
+				yield* Ref.update(asked, keys => pipe(keys, Array.difference([key]), Array.append(key)))
 				yield* Fiber.join(yield* Effect.forkIn(turn, scope, {startImmediately: true}))
 			})
 		}

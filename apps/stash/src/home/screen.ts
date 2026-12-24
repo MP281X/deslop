@@ -349,8 +349,7 @@ export function retryPictures($: Component.Step<Model, Message, never>) {
 		Array.dedupe,
 		Array.filter(key => $.model.thumbnails[key] === 'failed')
 	)
-	const next = $.evolve({thumbnails: Record.filter($.model.thumbnails, result => result !== 'failed')})
-	return Array.isReadonlyArrayEmpty(lost) ? next : next.run(Command.asNoop(LoadPictures.make({keys: lost})))
+	return Array.isReadonlyArrayEmpty(lost) ? $ : $.run(Command.asNoop(LoadPictures.make({keys: lost})))
 }
 
 export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {

@@ -457,6 +457,8 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 				reached.delete(event.target)
 				place.list = false
 				place.inPage = event.target.scrollTop
+				// Reading the page is where they are now, not the row focus was left on.
+				MutableRef.set(focused, Option.none())
 				return
 			} else {
 				return

@@ -19,7 +19,7 @@ import {TestClock} from 'effect/testing'
 
 import {everySoOften, layerRounds, round} from './rounds.ts'
 
-// The spans an exporter under the rounds would send, in the order they ended.
+// The sampled spans an exporter under the rounds would send, in the order they ended.
 function exported() {
 	const names = MutableList.make<string>()
 	const layer = Layer.provide(
@@ -32,7 +32,7 @@ function exported() {
 					const end = span.end.bind(span)
 					span.end = (endTime, exit) => {
 						end(endTime, exit)
-						MutableList.append(names, span.name)
+						if (span.sampled) MutableList.append(names, span.name)
 					}
 					return span
 				}
@@ -87,6 +87,26 @@ it.effect('keeps the whole trace of a round that changed something, failed, warn
 				'Spec.step',
 				'Spec.request'
 			])
+		})
+	)
+})
+
+it.effect('tells an app it calls to record nothing, and stops holding a round that grows long', () => {
+	const spans = exported()
+	return spans.watched(
+		Effect.gen(function* () {
+			yield* round(
+				'Spec.long',
+				{changed: Function.constFalse},
+				Effect.gen(function* () {
+					assert.isFalse((yield* Effect.currentSpan).sampled)
+					yield* pipe(step, Array.replicate(999), Effect.forEach(Function.identity, {concurrency: 1, discard: true}))
+					assert.strictEqual(spans.names().length, 0)
+					yield* step
+					assert.strictEqual(spans.names().length, 1000)
+				})
+			)
+			assert.strictEqual(spans.names().length, 1001)
 		})
 	)
 })
