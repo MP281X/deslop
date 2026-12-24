@@ -1,6 +1,8 @@
 # Trips intent
 
-- **The next ride fills the screen.** Minutes to leave, platform, codes, coach and seat, nothing else; a changed platform or a delay is orange. Every other ride is a small tile with its day and place, or the time to change onto it, in the order travelled: past ones above, quiet. Tapping one makes it the large one where it stands. A ticket with several codes shows them all.
+- **The line.** At first glance: the time left, where to go next, the seat and the train or flight number. A travel day is one thick metro line that bends at every change. It opens on the ride ahead: the time left (green there is time, amber go now, red late, one rule in `journey/shared.ts` for every screen of Trips), the station and its time, the number, then platform or gate, coach and seat. The other rides stand on the line in grey with the time to change, and the next days follow below with their date. Only what changed is coloured. Tapping a ride opens it where it stands.
+- **The code.** One tap away under the thumb, over the whole screen and one at a time; open wide it stands beside the line.
+- **The past.** Behind an icon, never a text switch: the same line in grey, newest first.
 - **Adding.** Sharing a booking into the app is the only way in; there is no add button.
 - **Updates.** Keep platforms and delays up to date from Trenitalia and Italo. FlixBus rides and flights stay supported; flights track through FlightAware.
 - **Live Activity.** Closed, the island holds only the icon and the minutes in their ring; held open and on the Lock Screen, the line between the two stations. Green while there is time and on board, amber when it is time to go, red when late, turned by the phone's own clock without a push. Never a code. Start, update and end it automatically.

@@ -16,10 +16,13 @@ export const TripsRoute = Route.union({
 		search: {ticket: Schema.OptionFromOptionalKey(Schema.Literal('open'))}
 	}),
 	Home: Route.make('/'),
-	NotFound: Route.make('/*')
+	NotFound: Route.make('/*'),
+	// The trips travelled, newest first.
+	Past: Route.make('/past')
 })
 
 export const home = TripsRoute.Home()
+export const past = TripsRoute.Past()
 
 export function dayRoute(id: RideId) {
 	return TripsRoute.Day({params: {id}, search: {ticket: Option.none()}})

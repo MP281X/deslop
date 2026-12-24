@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, Struct} from 'effect'
+import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -7,7 +7,7 @@ import {APP_TINTS, iphonePalettes} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
-import {Ink, TRIPS_WORDS, Told, boarding} from './screen.ts'
+import {Ink, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
 
 import {sendingLabel} from '#capture/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
@@ -15,42 +15,44 @@ import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
 import {ShareId} from '#rides/screen.ts'
 
-// A tile's figure and the words under it.
-const said = {figure: Schema.String, tone: Ink, words: Schema.String}
+// Words, in the ink of what needs a look.
+const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
 
-type Tile = typeof Tile.Type
-// A ride as its tile, closed or open.
+// A station and its time, with the booked one it is later than.
 // oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
-export const Tile = Schema.Struct({
-	// Its note is what moved.
-	closed: Schema.Struct({...said, note: Told}),
+const Stop = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
+
+type LineRide = typeof LineRide.Type
+// A ride on its day's line, closed or open.
+// oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
+const LineRide = Schema.Struct({
+	aboard: Schema.Boolean,
+	change: Said,
+	elsewhere: Schema.Boolean,
+	facts: Schema.Array(Schema.Struct({label: Schema.String, quiet: Schema.Boolean, tone: Ink, value: Schema.String})),
+	from: Stop,
 	id: RideId,
 	label: Schema.String,
+	left: Said,
+	note: Said,
+	number: Schema.String,
 	open: Schema.OptionFromOptionalKey(
 		Schema.Struct({
-			...said,
 			actions: Schema.Array(
 				Schema.Struct({destructive: Schema.Boolean, id: LegActionId, label: Schema.String, symbol: Schema.String})
 			),
 			booking: Told,
-			coach: Told,
 			codes: Schema.Array(Schema.String),
-			// A later arrival, in the ink of what needs a look.
-			late: Told,
-			// Where it goes, when and from where, under the time left.
-			line: Told,
 			// Opens the ticket itself, where no code of its own can be shown.
 			opens: Schema.OptionFromOptionalKey(Schema.Struct({id: LegActionId, label: Schema.String})),
-			post: Schema.OptionFromOptionalKey(
-				Schema.Struct({label: Schema.String, seen: Schema.Boolean, tone: Ink, value: Schema.String})
-			),
-			// Its ticket is still being read, so its code keeps its room.
-			reading: Schema.Boolean,
-			seat: Told
+			// Where to sit, under its code.
+			place: Told,
+			// Its ticket is still being read, so its button keeps its place.
+			reading: Schema.Boolean
 		})
 	),
-	past: Schema.Boolean,
-	symbol: Schema.String
+	over: Schema.Boolean,
+	to: Stop
 })
 
 // Everything the page shows, as one value its Swift view decodes: a change redraws only what it changed.
@@ -63,14 +65,15 @@ export const Page = Schema.fromJsonString(
 			signingOut: Schema.Boolean,
 			signsOut: Schema.Boolean
 		}),
+		// Every travel day on show, a line each.
+		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRide)})),
 		notice: Told,
+		past: Schema.Struct({any: Schema.Boolean, shown: Schema.Boolean}),
 		// In the rides' place when there is none to show.
 		problem: Schema.OptionFromOptionalKey(
 			Schema.Struct({cause: Schema.String, retry: Schema.Boolean, title: Schema.String})
 		),
 		reading: Told,
-		// Every ride in the order it is travelled.
-		rides: Schema.Array(Tile),
 		shares: Schema.Array(
 			Schema.Struct({cause: Schema.String, id: ShareId, retry: Schema.Boolean, title: Schema.String})
 		),
@@ -87,15 +90,17 @@ type TripsHomeEncoded = {
 	readonly writeFeedback: string
 }
 
-// The whole of Trips on the iPhone, drawn by its own Swift view from Apple's scrolling, menus, gestures and transitions: every ride as a tile, the open one large, and the account in the Duo's sidebar.
+// The whole of Trips on the iPhone, drawn by its own Swift view from Apple's scrolling, menus, gestures and transitions: every travel day as a line that bends at each change, and the account in the Duo's sidebar.
 const tripsHome = packageView<TripsHomeEncoded>(
 	'TripsHomeView',
-	['act', 'closeTicket', 'openRide', 'reload', 'settleShare', 'signOut'],
+	['act', 'closeTicket', 'look', 'openRide', 'reload', 'settleShare', 'signOut'],
 	'TripsTicket'
 )
 
 export function homeView(screen: TripsScreen, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
+	// Among the trips travelled a ride stands open only once it is chosen.
+	const opened = Option.filter(screen.opened, () => !screen.past.shown || screen.selection.open)
 	const profile = Option.flatMap(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -106,31 +111,47 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			signingOut: screen.accountSignOut.pending,
 			signsOut: Option.exists(screen.accountSignOut.account, Struct.get('signOut'))
 		},
+		lines: Array.map(screen.lines, line => ({
+			...line,
+			rides: Array.map(
+				line.rides,
+				ride =>
+					({
+						...ride,
+						label: Array.join(
+							[
+								...Option.toArray(
+									pipe(
+										ride.left,
+										Option.filter(() => Option.contains(opened, ride.id)),
+										Option.map(Struct.get('spoken'))
+									)
+								),
+								ride.label
+							],
+							', '
+						),
+						open: Option.liftPredicate(
+							{
+								...Struct.pick(ride, ['booking', 'place']),
+								...boarding(ride, screen),
+								actions: Array.map(screen.actions, Struct.pick(['destructive', 'id', 'label', 'symbol']))
+							},
+							() => Option.contains(opened, ride.id)
+						)
+					}) satisfies LineRide
+			)
+		})),
 		notice: screen.notice,
+		past: Struct.pick(screen.past, ['any', 'shown']),
 		problem: PaneRead.match(screen.listRead, {
 			Failed: () => paneProblem(screen.listRead),
 			Loading: () => Option.none(),
 			Outdated: () => paneProblem(screen.listRead),
 			Ready: () =>
-				Option.liftPredicate({...TRIPS_WORDS.noTrips, retry: false}, () => Array.isReadonlyArrayEmpty(screen.rides))
+				Option.liftPredicate({...noLines(screen.past), retry: false}, () => Array.isReadonlyArrayEmpty(screen.lines))
 		}),
 		reading: Option.liftPredicate(sendingLabel(screen.shares.sending), () => screen.shares.sending > 0),
-		rides: Array.map(
-			screen.rides,
-			ride =>
-				({
-					...Struct.pick(ride, ['closed', 'id', 'label', 'past', 'symbol']),
-					open: Option.liftPredicate(
-						{
-							...ride.open,
-							...Struct.pick(ride, ['booking', 'coach', 'post', 'seat']),
-							...boarding(ride, screen),
-							actions: Array.map(screen.actions, Struct.pick(['destructive', 'id', 'label', 'symbol']))
-						},
-						() => Option.contains(screen.opened, ride.id)
-					)
-				}) satisfies Tile
-		),
 		shares: Array.map(screen.shares.answered, share => ({
 			...Struct.pick(share, ['cause', 'id', 'title']),
 			retry: share.state === 'failed'
@@ -161,8 +182,9 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	const opening = screen.open(acting, 'openRide', payload =>
 		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: RideId}))(payload), Struct.get('id'))
 	)
+	const looking = screen.past.look(opening, 'look')
 	const settling = screen.settleShare(
-		screen.reload(screen.closeTicket(opening, 'closeTicket'), 'reload'),
+		screen.reload(screen.closeTicket(looking, 'closeTicket'), 'reload'),
 		'settleShare'
 	)
 	return screen.accountSignOut.press(settling, 'signOut')

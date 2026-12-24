@@ -23,10 +23,10 @@ import type {TicketCode} from './tickets/shared.ts'
 import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
-import {rideCards} from '#home/screen.ts'
-import type {RideCard} from '#home/screen.ts'
+import {rideCards, tripLines} from '#home/screen.ts'
+import type {RideCard, TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
+import {dayDocuments, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {ShareId, shownBoard} from '#rides/screen.ts'
@@ -94,11 +94,15 @@ const Screen = definition.make({
 			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale, target: id}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
-		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs.
+		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
+		const past =
+			TripsRoute.isAnyOf(['Past'])(model.route) ||
+			Option.exists(Option.all({board, id}), asked => travelled(asked.board, asked.id))
+		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs, until its trip is over.
 		const open = Option.flatMap(board, found =>
 			pipe(
 				rideIn(found, linked ? Option.none() : id),
-				Option.orElse(() => rideIn(found, model.held)),
+				Option.orElse(() => Option.filter(rideIn(found, model.held), held => linked || !travelled(found, held.id))),
 				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
@@ -192,6 +196,7 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			error: model.error,
 			failure: model.failure,
+			lines: Option.match(board, {onNone: Array.empty<TripLine>, onSome: found => tripLines(found, now, {past})}),
 			// Waiting for the board, or it failed with nothing saved to show.
 			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
 			local: read.local,
@@ -208,6 +213,12 @@ const Screen = definition.make({
 			// The ride on show.
 			opened: Option.map(open, Struct.get('id')),
 			openingDocument: model.openingDocument,
+			// The page of the trips travelled, whether there is one, and the way there and back.
+			past: {
+				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
+				look: p.part((el, event: string) => el.on(event, Message.Looked({past: !past}))),
+				shown: past
+			},
 			previewIds,
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), ride =>
