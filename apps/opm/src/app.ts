@@ -19,7 +19,7 @@ import {
 	followed,
 	forgetChapters,
 	isChapter,
-	liveness,
+	live,
 	manifested,
 	opened,
 	readerFor,
@@ -156,7 +156,7 @@ const Screen = Component.define({
 			if (!Option.contains(coverOf($.model, next.id), next.src)) return $.model
 			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
 			// Out of reach, every cover not kept fails, and none of them is broken.
-			if (!liveness($.model.catalogue).live) return failed
+			if (!live($.model.catalogue)) return failed
 			const entry = Option.getOrUndefined(HashMap.get($.model.library.entries, next.id))
 			if (Predicate.isUndefined(entry)) return failed
 			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))

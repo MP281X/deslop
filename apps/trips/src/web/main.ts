@@ -75,7 +75,6 @@ const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 // The web host reads each ticket from the server as its trip opens and keeps none; it opens Apple Maps links directly.
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('visible'),
-	clearDocuments: Effect.void,
 	keepDocuments() {
 		return Effect.void
 	},

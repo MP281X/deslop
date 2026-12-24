@@ -228,10 +228,9 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
 	const snapshot = shell.snapshot(schema, options)
-	const loaded = Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))
-	const copyAtom = Atom.keepAlive(Atom.make(loaded))
-	// The copy on disk, which trails the one shown while a write waits or after it failed.
-	const written = MutableRef.make(Option.map(loaded, Struct.pick(['generation', 'value'])))
+	const copyAtom = Atom.keepAlive(Atom.make(Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))))
+	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
+	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {

@@ -3,6 +3,7 @@ import {Array, Cause, DateTime, Duration, Equal, Number, Option, Schema, Struct,
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -19,16 +20,7 @@ import {
 	writeProblem
 } from '#reads.ts'
 
-import {
-	LocalBoard,
-	TripsRoute,
-	dayRoute,
-	hasRide,
-	home,
-	navigateTo,
-	targetOf,
-	ticketLinkOf
-} from '#itinerary/contract.ts'
+import {TripsRoute, dayRoute, hasRide, home, navigateTo, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
@@ -67,9 +59,9 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
+	// Nothing is shown until the server names the account again.
+	blocked: Schema.Boolean,
 	board: BoardRead,
-	copy: Schema.OptionFromUndefinedOr(LocalBoard),
-	copyReady: Schema.Boolean,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
@@ -86,10 +78,10 @@ export const Model = Schema.Struct({
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
+	// Whether a sign-out can end the session the saved board was kept under.
+	savedSignOut: Schema.Boolean,
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
-	// The first moments after launch passed, so a saved board says it is saved even while the server still answers.
-	waited: Schema.Boolean,
 	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
@@ -99,6 +91,7 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
+	Blocked: {blocked: Schema.Boolean},
 	Board: {result: BoardRead},
 	ClosedFailure: {},
 	// The iPhone's way back from a ticket to its leg's page.
@@ -118,16 +111,15 @@ export const Message = UiSchema.TaggedEnum({
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
 	Reachable: {reachable: Schema.Boolean},
-	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
 	RetryShare: {id: ShareId},
 	Route: {route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
+	SavedSignOut: {value: Schema.Boolean},
 	// Opens a ticket over the trip, as it was sent.
 	Select: {id: DocumentId},
-	Shares: {settled: SettledShares},
-	Waited: {}
+	Shares: {settled: SettledShares}
 })
 
 export function ownerOf(account: Model['account']) {
@@ -139,18 +131,8 @@ export const definition = Component.define({
 	model: Model,
 	name: 'Trips',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: TripsRoute}),
-	restore: model =>
-		({
-			...model,
-			asking: Option.none(),
-			copy: Option.none(),
-			copyReady: false,
-			document: Option.none(),
-			failure: Option.none(),
-			held: Option.none(),
-			openingDocument: Option.none(),
-			reachable: true
-		}) satisfies Model
+	// The browser's history would keep the rides after a sign-out; the saved board opens as fast.
+	restore: false
 })
 
 type Step = Component.Step<Model, Message, never> & {readonly props: {readonly now: DateTime.Utc}}
@@ -193,15 +175,15 @@ function newlyAnswered(before: Model, after: Model) {
 }
 
 // A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
-function withBoard($: Step, changed: Partial<Model>) {
-	const next = $.evolve(changed)
+function withBoard($: Step, board: BoardRead) {
+	const next = $.evolve({board})
 	const answered = next.model.returned && newlyAnswered($.model, next.model)
 	const same = Option.exists(
 		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
 		found =>
 			found.before.length === found.after.length && Array.every(found.before, ride => hasRide(found.after, ride.id))
 	)
-	const live = Option.isSome(AsyncResult.value($.model.board)) === Option.isSome(AsyncResult.value(next.model.board))
+	const live = isSavedRead($.model.board) === isSavedRead(board)
 	if (same && live && !answered) return next
 	const settled = next.evolve({held: heldRide(next.model, $.props), returned: next.model.returned && !answered})
 	// The first rides simply stand there, and so do the same ones.
@@ -244,16 +226,16 @@ export const update = {
 		return $.evolve({
 			account: message.result,
 			asking: Option.none(),
-			board: AsyncResult.initial(),
 			document: Option.none(),
 			failure: Option.none(),
 			openingDocument: Option.none()
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
+	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
 	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
 	Board: ($, message) => {
-		const next = withBoard($, {board: message.result})
+		const next = withBoard($, message.result)
 		const board = message.result
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
@@ -333,7 +315,6 @@ export const update = {
 				: navigateTo($.model.route, dayRoute(message.id))
 		),
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
-	Reopened: ($, message) => withBoard($, {copy: message.copy, copyReady: true}),
 	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
 	Reread: ($, message) => {
 		const now = DateTime.nowUnsafe()
@@ -374,6 +355,7 @@ export const update = {
 		).viewTransition(['design-rides'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
+	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),
 	// A share the server took is a finished write, and so is one that newly failed.
 	Shares: ($, message) => {
@@ -390,6 +372,5 @@ export const update = {
 			return $.evolve({shares: message.settled.queued, writes: Writes.after($.model.writes, 'error')})
 		}
 		return $.evolve({shares: message.settled.queued})
-	},
-	Waited: $ => $.evolve({waited: true})
+	}
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

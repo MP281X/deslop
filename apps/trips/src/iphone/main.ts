@@ -105,7 +105,6 @@ const layerShell = layerIPhoneShell({
 
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('active'),
-	clearDocuments: Effect.ignore(tickets.clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
 	keepDocuments: tickets.keep,
 	leaving: turned('background'),
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {

@@ -1,78 +1,36 @@
-import {Array, Cause, DateTime, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, String, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
-import {paneNotice, readCause} from '@deslop/runtime/client/pane'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {paneNotice} from '@deslop/runtime/client/pane'
+import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import {RidesError} from './contract.ts'
 import type {Board} from './contract.ts'
-
-import type {LocalBoard} from '#itinerary/contract.ts'
 
 // The most of a server message a share's cause repeats.
 const CAUSE_LENGTH = 240
 
 const UNCONFIRMED = 'Booking unconfirmed'
 
-// Board timestamps come from the successful read or saved snapshot, never the failed refresh.
-export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.Option<string> = Option.none()) {
-	if (read.settling) return undefined
-	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
-	// How old the times are says more than that the server is away, so only a failure stands beside it.
-	return Array.match(Array.getSomes([Option.fromUndefinedOr(read.failureReason), overdue]), {
-		onEmpty: () => Option.getOrElse(read.notice, Function.constant('Showing saved trips.')),
-		onNonEmpty: Array.join(' ')
-	})
-}
-
-// The saved board shows at once in place of a live one not yet read, through a pending sign-in, a stall and an outage, but never after a refusal; the reads layer withholds the copy once credentials change or the account is blocked. It takes no writes, and it says it is saved only once the live read failed, the server is out of reach or the first moments passed.
+// The board shown, live or saved: it stands through an outage, of the sign-in too, never through a refusal. Only a live one in reach is current and takes writes.
 export function shownBoard(model: {
 	account: AsyncResult.AsyncResult<unknown, unknown>
 	board: AsyncResult.AsyncResult<Board, unknown>
-	copy: Option.Option<LocalBoard>
 	reachable: boolean
-	waited: boolean
 }) {
-	const problem = Option.orElse(blockingFailure(model.account), () => blockingFailure(model.board))
-	const live = AsyncResult.value(model.board)
-	const previous = AsyncResult.isFailure(model.board) ? model.board.previousSuccess : Option.none()
-	const success = AsyncResult.isSuccess(model.board) ? Option.some(model.board) : previous
-	const local = Option.filter(
-		model.copy,
-		() => Option.isNone(live) && !isDeniedCause(Option.getOrElse(problem, () => Cause.empty))
-	)
+	const local = isSavedRead(model.board)
+	const refused = AsyncResult.isFailure(model.account) && isDeniedCause(model.account.cause)
+	const snapshot = Option.filter(AsyncResult.value(model.board), () => !refused)
 	return {
-		failureReason: AsyncResult.isFailure(model.board)
-			? pipe(
-					Cause.findErrorOption(model.board.cause),
-					Option.filter(Schema.is(RidesError)),
-					Option.map(Struct.get('message')),
-					Option.getOrUndefined
-				)
-			: undefined,
-		local: Option.isSome(local),
-		notice: Option.isSome(local)
-			? Option.map(problem, cause => readCause(cause, 'Trips'))
-			: paneNotice([model.board, model.account], 'Trips'),
-		problem: Option.filter(problem, () => Option.isNone(local)),
-		settling: Option.isSome(local) && model.reachable && !model.waited && Option.isNone(problem),
-		signOut: Option.exists(local, Struct.get('signOut')),
-		// The live board kept through an outage: its legs stay, but it may not be current and takes no writes.
-		snapshot: pipe(
-			local,
-			Option.map(Struct.get('board')),
-			Option.orElse(() => live)
-		),
+		local,
+		notice: paneNotice([model.board, model.account], 'Trips'),
+		snapshot,
+		// The live board kept through an outage: its legs stay, but it may not be current.
 		stale:
-			Option.isSome(live) &&
-			(!model.reachable || AsyncResult.isFailure(model.board) || AsyncResult.isFailure(model.account)) &&
-			Option.isNone(problem),
-		updatedAt: pipe(
-			local,
-			Option.map(Struct.get('savedAt')),
-			Option.orElse(() => Option.map(success, result => DateTime.makeUnsafe(result.timestamp)))
-		)
+			!local &&
+			Option.isSome(snapshot) &&
+			(!model.reachable || AsyncResult.isFailure(model.board) || AsyncResult.isFailure(model.account))
 	}
 }
 

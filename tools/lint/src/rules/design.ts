@@ -169,7 +169,7 @@ export const stateWords = rule([
 			},
 			{
 				message:
-					'Say how current the figures are with `headLine`, or `updatedAt(clock)` for a clock of its own: `Updated 06:10` reads alike on every surface.',
+					'Give the shell `paneNotice`, which says when what is shown was saved: “Saved 24 Dec, 09:00” reads alike on every surface.',
 				start: /^(?:Last updated\b|Updated \S)/u
 			}
 		],

@@ -1,8 +1,6 @@
-import {DateTime, Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Effect, Predicate, Struct, Array, Equal, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
-
-import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads.ts'
 
@@ -206,24 +204,16 @@ export function forgetChapters<Model extends ChaptersModel>(model: Model): Model
 	}
 }
 
-// The catalogue's freshness: live while it streams or before its first answer, the time of the copy shown while it is away, else offline.
-export function liveness(read: ChaptersModel['catalogue']) {
-	if (AsyncResult.isInitial(read) || (AsyncResult.isSuccess(read) && !isSavedRead(read))) {
-		return {live: true, updated: Option.none<DateTime.Utc>()}
-	}
-	return {
-		live: false,
-		updated: AsyncResult.isFailure(read)
-			? Option.map(read.previousSuccess, success => DateTime.makeUnsafe(success.timestamp))
-			: Option.none<DateTime.Utc>()
-	}
+// Whether the catalogue streams, or its first answer is still on its way.
+export function live(read: ChaptersModel['catalogue']) {
+	return AsyncResult.isInitial(read) || AsyncResult.isSuccess(read)
 }
 
 export function catalogued<Model extends ChaptersModel>(model: Model, catalogue: ChaptersModel['catalogue']): Model {
 	if (denied(catalogue)) return forgetChapters({...model, catalogue, library: emptyLibrary})
 	const entries = Option.getOrUndefined(AsyncResult.value(catalogue))
 	// Out of reach every picture not kept fails, and none of them is broken: back in reach, each is asked for again.
-	const failed = !liveness(model.catalogue).live && liveness(catalogue).live ? HashSet.empty<string>() : model.failed
+	const failed = !live(model.catalogue) && live(catalogue) ? HashSet.empty<string>() : model.failed
 	if (Predicate.isUndefined(entries) || entries === Option.getOrUndefined(AsyncResult.value(model.catalogue))) {
 		return {...model, catalogue, failed}
 	}

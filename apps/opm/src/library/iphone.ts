@@ -57,7 +57,7 @@ export function chapterGrid(screen: OpmScreen, theme: Theme) {
 						id: 'chapters',
 						rows: Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
 						tiles: {...TILES, leads: Option.isSome(screen.shelf.pinned)},
-						title: screen.staleLine
+						title: screen.notice
 					}
 				],
 				theme
