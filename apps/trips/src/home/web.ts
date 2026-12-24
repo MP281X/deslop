@@ -75,9 +75,9 @@ function codesOf(h: WebHost, ride: LineRide, screen: TripsScreen) {
 }
 
 // Escape closes a ride its address opened, then the trips travelled.
-function leaving(screen: TripsScreen, lines: ReturnType<typeof Lines<never>>) {
-	if (screen.selection.open) return screen.selection.back(lines.attr('data-leaves', ''), LEAVE)
-	return screen.past.shown ? screen.past.look(lines.attr('data-leaves', ''), LEAVE) : lines
+function leaving(screen: TripsScreen, page: ReturnType<typeof Empty<never>>) {
+	if (screen.selection.open) return screen.selection.back(page.attr('data-leaves', ''), LEAVE)
+	return screen.past.shown ? screen.past.look(page.attr('data-leaves', ''), LEAVE) : page
 }
 
 // The way to the trips travelled, and back.
@@ -99,7 +99,7 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 		)
 	)
 	if (Array.isReadonlyArrayEmpty(screen.lines)) {
-		return [Empty(h, {...noLines(screen.past), symbol: TRIPS_SYMBOL}), others]
+		return [leaving(screen, Empty(h, {...noLines(screen.past), symbol: TRIPS_SYMBOL})), others]
 	}
 	const opened = pipe(
 		screen.lines,

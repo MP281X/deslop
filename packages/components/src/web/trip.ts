@@ -61,6 +61,10 @@ function hold(ride: Option.Option<HTMLElement>) {
 	if (document.activeElement === document.body) Option.map(ride, found => found.focus({preventScroll: true}))
 }
 
+function rideOf(shown: Option.Option<HTMLElement>) {
+	return Option.flatMapNullishOr(shown, ride => ride.dataset['ride'])
+}
+
 // Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
 const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
 	function opened() {
@@ -71,6 +75,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const width = MutableRef.make(innerWidth)
 	const looked = MutableRef.make(opened())
 	const focused = MutableRef.make(Option.none<HTMLElement>())
+	const frame = MutableRef.make(0)
 	// The first of its day under the day's date.
 	function show(ride: HTMLElement) {
 		const start = ride.matches('h2 + *') ? ride.parentElement : ride
@@ -91,7 +96,8 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const changes = new MutationObserver(() => {
 		const found = opened()
 		const before = MutableRef.getAndSet(shown, found)
-		const same = Option.getOrUndefined(before) === Option.getOrUndefined(found)
+		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
+		const same = Option.getOrUndefined(rideOf(before)) === Option.getOrUndefined(rideOf(found))
 		// Such as a deleted ride's row.
 		const lost = Option.exists(MutableRef.get(focused), kept => !kept.isConnected)
 		if (same && !lost) return
@@ -112,7 +118,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 	const folds = new ResizeObserver(() => {
 		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
 		pipe(MutableRef.get(looked), Option.filter(Struct.get('isConnected')), Option.map(show))
-		hold(opened())
+		// What a fold hides keeps the focus until the frame is drawn.
+		cancelAnimationFrame(MutableRef.get(frame))
+		MutableRef.set(
+			frame,
+			requestAnimationFrame(() => hold(opened()))
+		)
 	})
 	function focusIn(event: FocusEvent) {
 		if (event.target instanceof HTMLElement) MutableRef.set(focused, Option.some(event.target))
@@ -147,6 +158,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) =
 					MutableRef.set(TURNED, true)
 					changes.disconnect()
 					folds.disconnect()
+					cancelAnimationFrame(MutableRef.get(frame))
 					lines.removeEventListener('contextmenu', menu)
 					lines.removeEventListener('focusin', focusIn)
 					scrollerOf(lines).removeEventListener('scroll', scrolled)
@@ -205,16 +217,16 @@ function stopRow<M>(
 		readonly above?: View.Input<M>
 		readonly below?: View.Input<M>
 		readonly change?: RideWords
-		readonly leaves?: boolean
 		readonly lit: boolean
+		readonly starts?: boolean
 		readonly walks?: boolean
 	}
 ) {
 	return h.div
 		.class('ui-stop')
 		.attrs({
-			'data-leaves': options.leaves === true ? '' : undefined,
 			'data-lit': options.lit ? '' : undefined,
+			'data-start': options.starts === true ? '' : undefined,
 			'data-walks': options.walks === true ? '' : undefined
 		})
 		.children(
@@ -323,8 +335,8 @@ export function openStretch<M>(
 		stopRow(h, ride.from, {
 			above: Option.getOrUndefined(Option.map(above, way => track(h, way))),
 			below: track(h, ride.aboard ? REST : {ink: 'ink'}),
-			leaves: true,
-			lit: !ride.aboard
+			lit: !ride.aboard,
+			starts: true
 		}),
 		ride.aboard &&
 			h.div

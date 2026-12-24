@@ -59,18 +59,20 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
+	// The pages the browser's Back goes through, the last one first to come.
+	behind: Schema.Array(TripsRoute),
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
 	board: BoardRead,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
+	// The browser was asked for the page before and is not there yet.
+	goingBack: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.OptionFromUndefinedOr(RideId),
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
-	// The list the page before is: home, or the trips travelled.
-	listBehind: Schema.OptionFromUndefinedOr(TripsRoute),
 	// Ticket currently being opened, so its menu shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Whether the latest attempt to reach the server got an answer.
@@ -181,14 +183,23 @@ function listOf($: Step) {
 	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
 }
 
-function isBehind(model: Model, list: TripsRoute) {
-	return Option.exists(model.listBehind, behind => behind._tag === list._tag)
+// To the list, through the browser's own Back where the page before is that list, or a ride that stands open on it.
+function backTo($: Component.Step<Model, Message, never>, list: TripsRoute) {
+	if ($.model.goingBack) return $
+	const isBehind = Option.exists(
+		Array.last($.model.behind),
+		page => TripsRoute.isAnyOf(['Past'])(page) === TripsRoute.isAnyOf(['Past'])(list)
+	)
+	return $.evolve({goingBack: isBehind}).run(goBack({hasListBehind: isBehind, route: $.model.route}, list, {}))
 }
 
-// To the list, through the browser's own Back where it is the page before.
-function backTo($: Component.Step<Model, Message, never>, list: TripsRoute) {
-	return $.evolve({listBehind: Option.none()}).run(
-		goBack({hasListBehind: isBehind($.model, list), route: $.model.route}, list, {})
+// What is behind a page once it is shown: a ride opened from another takes its place, and a page gone back to has only what was behind it.
+function behindOf(model: Model, route: TripsRoute) {
+	if (TripsRoute.isAnyOf(['Home'])(route)) return []
+	return pipe(
+		model.behind,
+		Array.appendAll(Option.isSome(targetOf(model.route)) && Option.isSome(targetOf(route)) ? [] : [model.route]),
+		Array.takeWhile(page => !Equal.equals(page, route))
 	)
 }
 
@@ -344,7 +355,14 @@ export const update = {
 		$.evolve({document: Option.none()}).run(
 			// The next ride is home's own.
 			Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
-				? goBack({hasListBehind: isBehind($.model, home), route: $.model.route}, home, {})
+				? goBack(
+						{
+							hasListBehind: Option.exists(Array.last($.model.behind), TripsRoute.isAnyOf(['Home'])),
+							route: $.model.route
+						},
+						home,
+						{}
+					)
 				: navigateTo($.model.route, dayRoute(message.id))
 		),
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
@@ -376,15 +394,11 @@ export const update = {
 		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) => {
 		const next = $.evolve({
+			behind: behindOf($.model, message.route),
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
-			listBehind: pipe(
-				Option.liftPredicate($.model.route, TripsRoute.isAnyOf(['Home', 'Past'])),
-				// Another ride opened in its place keeps what is behind.
-				Option.orElse(() => $.model.listBehind),
-				Option.filter(() => !Equal.equals(message.route, home))
-			),
+			goingBack: false,
 			route: message.route
 		})
 		return (

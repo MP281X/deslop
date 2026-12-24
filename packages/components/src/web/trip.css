@@ -9,8 +9,7 @@
 
 .ui-line {
 	scroll-margin-top: 16px;
-	/* How far apart the lanes are, and where the first one runs. */
-	/* The widest lane still leaves the minutes to change on one row. */
+	/* How far apart the lanes are, the widest still leaving the minutes to change on one row, and where the first one runs. */
 	--step: round(min(15cqi, 72px, calc((100cqi - 36px - 32px - var(--gutter) - 176px) / 2)), 1px);
 	--edge: 36px;
 
@@ -188,7 +187,7 @@
 	}
 }
 /* Only where the open ride leaves: any other keeps its size and its rows as rides open and close. */
-.ui-stop[data-leaves] > .ui-stop-name {
+.ui-stop[data-start] > .ui-stop-name {
 	font-size: 1.5rem;
 }
 
