@@ -148,6 +148,8 @@ private struct Day {
             }
             .lineLimit(1)
             .minimumScaleFactor(0.6)
+            // A text gives way to a long one beside it, never to the rows above and below.
+            .fixedSize(horizontal: false, vertical: true)
         }
         // The card keeps its layout up to the largest standard text size.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -182,6 +184,9 @@ private struct Day {
                 .progressViewStyle(.linear)
                 .tint(.white)
                 .scaleEffect(y: 2)
+                // The system's bar thickens with larger text.
+                .frame(height: 8)
+                .clipped()
                 .padding(.horizontal, -1)
             } else {
                 Rectangle().frame(height: 8).padding(.horizontal, -1)
@@ -209,7 +214,7 @@ private struct Day {
 
     // Where to stand and sit; on board, the train to change onto and where it leaves.
     private func facts(_ leg: Leg, _ window: Window) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
             if window.moment == .aboard, props.legs.indices.contains(window.leg + 1), let onward = leg.onward {
                 let next = props.legs[window.leg + 1]
                 Text(next.title).font(.system(size: 20, weight: .bold))
@@ -220,9 +225,10 @@ private struct Day {
                     self.post(post)
                 }
             } else {
-                if window.moment == .waiting, let post = leg.post { self.post(post) }
+                let post = window.moment == .waiting ? leg.post : nil
+                if let post { self.post(post).layoutPriority(1) }
                 ForEach([("Coach", leg.coach), ("Seat", leg.seat)].filter { $0.1 != nil }, id: \.0) { label, value in
-                    if label == "Seat" || leg.post != nil { Spacer(minLength: 0) }
+                    if label == "Seat" || post != nil { Spacer(minLength: 0) }
                     fact(label, value ?? "")
                 }
             }
