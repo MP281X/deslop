@@ -86,7 +86,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 				UNION SELECT (SELECT id FROM spans WHERE trace = m.id AND kind <> 1 ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
 				UNION SELECT s.id FROM json_each(${query.pins}) p CROSS JOIN members m ON m.traceId = unhex(p.value ->> 'traceId')
 					CROSS JOIN spans s ON s.trace = m.id AND s.span = unhex(p.value ->> 'spanId')
-				-- The longest steps of the whole run, as many as are shown of a long one.
+				-- The longest steps of the whole run, which say where its time went.
 				UNION SELECT id FROM (
 					SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id
 					CROSS JOIN spans parent ON parent.trace = s.trace AND parent.span = s.parent

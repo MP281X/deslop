@@ -139,7 +139,6 @@ it.layer(layer)(test =>
 				),
 				[['root', 2, 170, Option.some('root')]]
 			)
-			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, id)).durationMs), 170)
 			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('traceId')), [ID, id, id])
 		})
 	)
@@ -288,7 +287,6 @@ it.layer(layer)(test =>
 					]
 				)
 			}
-			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, screen)).durationMs), 400)
 			const found = yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({route: 'Screen'}))
 			assert.deepStrictEqual(Array.map(found.traces, Struct.get('ms')), [Duration.millis(400)])
 		})

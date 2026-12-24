@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Reco
 
 import {SpanLink, SpanLocator, TraceSpan, TraceTree} from './contract.ts'
 import type {SpanMetadata, TraceId} from './contract.ts'
-import {brokenSpans, lengthOf, publicText, workOf} from './shared.ts'
+import {brokenSpans, publicText} from './shared.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -141,7 +141,6 @@ export function traceTree(
 		span => span.traceId === id && !Option.exists(SpanLocator.parentOf(span), parent => HashMap.has(byId, parent))
 	)
 	return TraceTree.make({
-		durationMs: lengthOf(Array.every(own, Struct.get('streamed')) ? walked : workOf(walked), Duration.zero),
 		// Where the trace itself broke, as its row says it, before where one joined to it did.
 		failure: Option.orElse(firstBroken(own), () => firstBroken(walked)),
 		id,

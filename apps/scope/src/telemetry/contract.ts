@@ -50,7 +50,7 @@ export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: uniq
 		that: {readonly spanId: SpanId; readonly traceId: TraceId}
 	) => self.spanId === that.spanId && self.traceId === that.traceId
 
-	// The text a DOM attribute, a row id or a share button carries; `trace:span`, split again by the MCP App.
+	// The place as one text, `trace:span`, to key records and sets.
 	static readonly key = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) => `${span.traceId}:${span.spanId}`
 }
 
@@ -172,7 +172,7 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 	static readonly table = 'span_links'
 }
 
-// Waterfall geometry and failure messages, without attributes or log bodies.
+// Timings and failure messages, without attributes or log bodies.
 export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	// None while the span is still open.
@@ -186,7 +186,7 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 	spanId: SpanId,
 	// Fractional epoch milliseconds, retained by the public DateTime epoch mapping operation.
 	start: StoredSpan.fields.start,
-	// A denied span failed only on a sign-in it lacked: no count, dot or error filter includes it.
+	// A denied span was refused a sign-in or a permission: no count, dot or error filter includes it.
 	status: Schema.Literals(['ok', 'failed', 'denied']),
 	traceId: TraceId
 }) {}
@@ -209,17 +209,6 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	traceId: Schema.OptionFromNullOr(TraceId)
 }) {}
 
-export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand: unique symbol}>(
-	'scope/OperationTrace'
-)({
-	duration: Schema.DurationFromMillis,
-	failure: Schema.OptionFromOptionalKey(
-		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String})
-	),
-	id: TraceId,
-	start: DateTimeUtcFromFiniteMillis
-}) {}
-
 export type OperationState = typeof OperationState.Type
 export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
 
@@ -236,7 +225,6 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 }) {}
 
 export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
-	durationMs: DurationFromFiniteMillis,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
@@ -340,7 +328,7 @@ export class OperationKey extends Schema.Class<OperationKey, {readonly brand: un
 	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
 
-	// The id a list row and its selection carry.
+	// The operation as one text, to key records.
 	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		`operation:${key.app}:${key.runtime}:${key.name}` as const
 }
@@ -365,5 +353,5 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
-// The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
+// The lowest OTLP severity that reads as each level, shared by the answers and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>

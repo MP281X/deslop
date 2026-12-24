@@ -9,7 +9,7 @@
 }
 
 /* What holds for the whole block sits at its end. */
-.ui-block-label > :last-child:not(:first-child, .ui-count) {
+.ui-block-label > :last-child:not(:first-child) {
 	margin-inline-start: auto;
 }
 
@@ -36,11 +36,4 @@
 	min-width: 0;
 	margin: 0;
 	overflow-wrap: anywhere;
-}
-
-/* A link inside prose or facts reads as the text it sits in, underlined. */
-.ui-facts a {
-	color: inherit;
-	text-decoration-color: var(--faint);
-	text-underline-offset: 4px;
 }

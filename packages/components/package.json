@@ -47,7 +47,6 @@
 		"./web/split": "./src/web/split.ts",
 		"./web/status": "./src/web/status.ts",
 		"./web/system.css": "./src/web/system.css",
-		"./web/table": "./src/web/table.ts",
 		"./web/tiles": "./src/web/tiles.ts",
 		"./web/trip": "./src/web/trip.ts",
 		"./web/wall": "./src/web/wall.ts",

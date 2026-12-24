@@ -6,16 +6,6 @@
 	overflow-wrap: anywhere;
 }
 
-/* What an answer rests on starts at the page's own edge, under its headline, in a chat too. */
-.ui-mcp:has(> .ui-answer-lead) :is(.ui-table, .ui-waterfall) {
-	--gutter: 0px;
-}
-
-/* Its spans stand back, so the one that failed is the one to read. */
-.ui-mcp:has(> .ui-answer-lead) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
-	background: var(--quiet);
-}
-
 .ui-answer-lead > h1 {
 	margin: 0;
 	color: var(--fg);
