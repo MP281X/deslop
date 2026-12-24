@@ -8,7 +8,6 @@ import {
 	Function,
 	HashMap,
 	Option,
-	Predicate,
 	Result,
 	String,
 	Struct,
@@ -23,7 +22,7 @@ import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {InventoryItem, ItemId} from './contract.ts'
 import type {ProcessId, ServiceScope, UnitId} from './contract.ts'
 import {executableName} from './labels.ts'
-import {probeSocket, readRows, socketLine, socketUnit, wholeRead} from './parse.ts'
+import {probeSocket, readRows, socketLine, socketUnit} from './parse.ts'
 import type {Command} from './sources.ts'
 
 type Probe = (port: number, socket: string) => Effect.Effect<Option.Option<{http: boolean; ui: boolean}>>
@@ -45,22 +44,17 @@ export const lastAnswers = Effect.fn('Listeners.lastAnswers')(function* <A>(
 	})
 })
 
-export type ReadSocket = {
-	readonly identities: readonly Option.Option<{owner: string; stamp: string}>[]
-	readonly item: InventoryItem
-}
-
 type SocketProcess = {
 	readonly cwd: Option.Option<string>
 	readonly executable: Option.Option<string>
-	readonly identity: Option.Option<{owner: string; stamp: string}>
+	readonly stamp: Option.Option<string>
 	readonly unit: Option.Option<{scope: ServiceScope; unit: UnitId}>
 }
 
 const UNREADABLE_SOCKET_PROCESS: SocketProcess = {
 	cwd: Option.none(),
 	executable: Option.none(),
-	identity: Option.none(),
+	stamp: Option.none(),
 	unit: Option.none()
 }
 
@@ -79,25 +73,29 @@ function socketStart(fs: FileSystem.FileSystem, pid: ProcessId) {
 	)
 }
 
-// The listening sockets `ss` lists, with each one's owner read from /proc.
-export function makeListeners(
-	command: Command,
-	fs: FileSystem.FileSystem,
-	http: Context.Context<HttpClient.HttpClient>,
-	uid: number
-) {
-	const read = Effect.fnUntraced(function* (probe: Probe, wanted: (port: number) => boolean) {
-		const sockets = yield* pipe(
-			yield* command('ss', ['-H', '-lntupe']),
+// The listening sockets `ss` lists.
+export function readSockets(command: Command) {
+	return Effect.flatMap(command('ss', ['-H', '-lntupe']), text =>
+		pipe(
+			text,
 			String.trim,
 			String.split('\n'),
 			Array.filter(String.isNonEmpty),
 			Array.map(line => Result.fromOption(socketLine(line), Function.constant(line))),
 			readRows,
-			Effect.fromResult,
-			// A line that cannot be read may be any port's, so it still counts.
-			Effect.map(found => ({...found, rows: Array.filter(found.rows, socket => wanted(socket.port))}))
+			Effect.fromResult
 		)
+	)
+}
+
+// Those sockets with each one's owner read from /proc.
+export function makeListeners(
+	command: Command,
+	fs: FileSystem.FileSystem,
+	http: Context.Context<HttpClient.HttpClient>
+) {
+	const read = Effect.fnUntraced(function* (probe: Probe) {
+		const sockets = yield* readSockets(command)
 		const metadata = yield* pipe(
 			sockets.rows,
 			Array.flatMap(Struct.get('processes')),
@@ -115,18 +113,7 @@ export function makeListeners(
 						if (!String.startsWith(cgroup, '0::') || start !== (yield* socketStart(fs, process.pid))) {
 							return UNREADABLE_SOCKET_PROCESS
 						}
-						const stamp = `${process.pid}:${start}`
-
-						const owned = Option.getOrUndefined(unit)
-						if (Predicate.isUndefined(owned)) {
-							const path = Option.getOrUndefined(executable)
-							if (Predicate.isUndefined(path)) return {cwd, executable, identity: Option.none(), unit}
-							return {cwd, executable, identity: Option.some({owner: `process:${path}:${stamp}`, stamp}), unit}
-						}
-						if (owned.scope === 'user' && !String.includes(cgroup, `/user@${uid}.service/`)) {
-							return {cwd, executable, identity: Option.none(), unit}
-						}
-						return {cwd, executable, identity: Option.some({owner: `${owned.scope}:${owned.unit}`, stamp}), unit}
+						return {cwd, executable, stamp: Option.some(`${process.pid}:${start}`), unit}
 					}).pipe(
 						Effect.option,
 						Effect.map(found =>
@@ -160,32 +147,29 @@ export function makeListeners(
 							socket.port,
 							pipe(
 								origins,
-								Array.map(holder => Option.map(holder.identity, Struct.get('stamp'))),
+								Array.map(Struct.get('stamp')),
 								Array.getSomes,
 								Array.prepend(socket.cookie),
 								Array.join(' ')
 							)
 						)
 					: Effect.succeedNone
-				return {
-					identities: Array.map(origins, Struct.get('identity')),
-					item: InventoryItem.make({
-						address: Option.some(socket.address),
-						detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
-						http: Option.some(Option.exists(response, Struct.get('http'))),
-						id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
-						kind: 'port',
-						name: socket.address,
-						port: Option.some(socket.port),
-						process,
-						protocol: Option.some(socket.protocol),
-						scope: Option.map(origin.unit, Struct.get('scope')),
-						state: socket.state,
-						ui: Option.some(Option.exists(response, Struct.get('ui'))),
-						unit: Option.map(origin.unit, Struct.get('unit')),
-						url: Option.none()
-					})
-				} satisfies ReadSocket
+				return InventoryItem.make({
+					address: Option.some(socket.address),
+					detail: `${socket.address} · ${Option.getOrElse(process, Function.constant('process unavailable'))}`,
+					http: Option.some(Option.exists(response, Struct.get('http'))),
+					id: ItemId.make(`port:${socket.protocol}:${socket.address}`),
+					kind: 'port',
+					name: socket.address,
+					port: Option.some(socket.port),
+					process,
+					protocol: Option.some(socket.protocol),
+					scope: Option.map(origin.unit, Struct.get('scope')),
+					state: socket.state,
+					ui: Option.some(Option.exists(response, Struct.get('ui'))),
+					unit: Option.map(origin.unit, Struct.get('unit')),
+					url: Option.none()
+				})
 			}),
 			{concurrency: 8}
 		)
@@ -214,20 +198,6 @@ export function makeListeners(
 				)
 			)
 		),
-		probe => ({
-			all: Effect.map(read(probe, Function.constTrue), found => ({
-				...found,
-				rows: Array.map(found.rows, Struct.get('item'))
-			})),
-			// Who owns the sockets on these ports alone, without asking what they serve.
-			owners: (ports: readonly number[]) =>
-				Effect.flatMap(
-					read(
-						() => Effect.succeedNone,
-						port => Array.contains(ports, port)
-					),
-					found => Effect.fromResult(wholeRead(found))
-				)
-		})
+		read
 	)
 }

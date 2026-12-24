@@ -2,7 +2,7 @@
 
 Run the Deploy server on the Linux x64 machine it shows. Inventory and metrics read systemd, the journal, `ss`, `/proc`, cgroup v2 and `df`, plus Docker where available.
 
-Exposures use the [bundled Caddy](src/proxies/caddy.md) for public access, which adds no authentication to the backend.
+Exposures use the [bundled Caddy](src/proxies/caddy.md) for public access, which adds no authentication to the backend. Caddy itself checks every five seconds that the app of that name answers on its port, and holds a visitor's request for up to ten seconds while it restarts. Every 30 seconds Deploy brings Caddy in line with its table of public apps and closes one whose port is not held by the main process of its own service.
 
 Only an installed server (`~/.deslop/deploy`, port outside 20000–29999) manages exposures or reconciles proxies; previews are read-only and send no alerts.
 

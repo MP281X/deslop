@@ -29,7 +29,6 @@ const layerServices = Layer.unwrap(
 		const directory = yield* dataDirectory
 		return MachineHealth.layer.pipe(
 			Layer.provideMerge(Machine.layer),
-			// Live exposures read port owners from the inventory.
 			Layer.provideMerge((yield* Installed) ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.mergeAll(Metrics.layer, Inventory.layer)),
 			Layer.provide(ToolPath.layer)

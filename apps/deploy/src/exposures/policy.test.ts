@@ -1,106 +1,143 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Option, String, pipe} from 'effect'
+import {Array, Effect, Function, Option, Result, Schema, String, pipe} from 'effect'
 
 import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
-import {Exposure} from './contract.ts'
-import {Listener, ownedConflict, publicHost, publishable, refusal, restoreRefusal} from './policy.ts'
+import {ExposeInput, Exposure} from './contract.ts'
+import {admit, publicHost, seenOf, siteOf, trouble} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
+import {socketLine, unitProperties} from '#inventory/parse.ts'
 
-function app(name: string, domain: Option.Option<string>) {
-	// Checks stay off so a name the runtime schema would refuse still reaches the hostname guard.
-	return Option.some(
-		RuntimeConfig.make(
-			{
-				gateway: Option.map(domain, value => `https://gateway.${value}`),
-				name,
-				traces: Option.none(),
-				version: AppVersion.make('0.1.1')
-			},
-			{disableChecks: true}
-		)
-	)
+const STASH = Exposure.make({hostname: 'stash.example.com', name: ExposureName.make('stash'), port: 5108})
+
+// One line of `ss` for a listener on Stash's port, with the processes behind it.
+function line(address: string, ...pids: readonly number[]) {
+	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${pipe(
+		pids,
+		Array.map(pid => `("node",pid=${pid},fd=21)`),
+		Array.join(',')
+	)}`
 }
 
-function exposure(name: string, hostname: string, port = 5104) {
-	return Exposure.make({hostname, name: ExposureName.make(name), owner: `user:${name}.service`, port, state: 'active'})
+function runtime(name: string, domain = Option.some('example.com')) {
+	return RuntimeConfig.make({
+		gateway: Option.map(domain, value => `https://gateway.${value}`),
+		name,
+		traces: Option.none(),
+		version: AppVersion.make('0.1.1')
+	})
 }
 
-function found(owner: string, runtime: Option.Option<RuntimeConfig> = Option.none()) {
-	return Listener.cases.Found.make({owner, runtime, stamp: 'fixture'})
+// What a look at `app` finds with these lines of `ss` while Stash's service runs as process 41.
+function seen(lines: readonly string[], answer: Option.Option<RuntimeConfig>, main = 41) {
+	return seenOf(STASH, answer, {
+		sockets: Array.getSomes(Array.map(lines, socketLine)),
+		units: unitProperties(`MainPID=7\nId=deslop-trips.service\n\nMainPID=${main}\nId=deslop-stash.service\n`)
+	})
 }
-
-const STASH = found('user:deslop-stash.service', app('stash', Option.some('example.com')))
 
 it.each([
-	['its own name and hostname', exposure('stash', 'stash.example.com'), STASH, 'published'],
-	['Caddy’s admin port', exposure('stash', 'stash.example.com', 20_219), STASH, 'admin port'],
-	['another name', exposure('notes', 'stash.example.com'), STASH, 'only under the name stash'],
-	['another hostname', exposure('stash', 'notes.example.com'), STASH, 'only at stash.example.com'],
+	['its service answers', seen([line('127.0.0.1', 41)], Option.some(runtime('stash'))), 'served'],
 	[
-		'a runtime that is not its service’s',
-		exposure('stash', 'stash.example.com'),
-		found('user:deslop-trips.service', app('stash', Option.some('example.com'))),
-		'does not match its service'
+		'another program elsewhere on the port',
+		seen([line('127.0.0.1', 41), line('[::1]', 42)], Option.some(runtime('stash'))),
+		'served'
+	],
+	['it restarts', seen([], Option.none(), 0), 'waits: Nothing listens'],
+	['it is busy', seen([line('127.0.0.1', 41)], Option.none()), 'waits: stash does not answer'],
+	[
+		'another program that claims its name',
+		seen([line('127.0.0.1', 42)], Option.some(runtime('stash'))),
+		'closed: Port 5108 is not held'
+	],
+	['another program that says nothing', seen([line('127.0.0.1', 42)], Option.none()), 'closed: Port 5108 is not held'],
+	[
+		'a second program that shares the port',
+		seen([line('127.0.0.1', 41, 42)], Option.some(runtime('stash'))),
+		'closed: Port 5108 is not'
 	],
 	[
-		'an app without a domain',
-		exposure('stash', 'stash.example.com'),
-		found('user:deslop-stash.service', app('stash', Option.none())),
-		'runs with a domain'
+		'any program while its service is stopped',
+		seen([line('127.0.0.1', 42)], Option.none(), 0),
+		'closed: Port 5108 is not held'
 	],
 	[
-		'a service that does not say how it runs',
-		exposure('grafana', 'grafana.example.com'),
-		found('container:grafana'),
-		'runs with a domain'
+		'a container on the port',
+		seen([line('127.0.0.1')], Option.some(runtime('stash'))),
+		'closed: Port 5108 is not held'
+	],
+	['an answer nothing here listens for', seen([], Option.some(runtime('stash'))), 'closed: Port 5108 is not held'],
+	[
+		'its service without a domain',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.none()))),
+		'closed: Port 5108 no'
+	],
+	[
+		'its service on another domain',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('b.com')))),
+		'closed: Port'
 	]
-] as const)('publishes an app only at its own name on its domain: %s', (_, wanted, listener, answer) => {
-	assert.include(Option.getOrElse(refusal(wanted, listener), Function.constant('published')), answer)
+] as const)('keeps a public app open only over its own service: %s', (_, look, answer) => {
+	assert.include(
+		Option.match(trouble(STASH, look), {
+			onNone: Function.constant('served'),
+			onSome: found => `${found.passes ? 'waits' : 'closed'}: ${found.reason}`
+		}),
+		answer
+	)
 })
+
+it.each([
+	['the app itself', 'stash', seen([line('127.0.0.1', 41)], Option.some(runtime('stash'))), 'stash.example.com'],
+	['another name', 'notes', seen([line('127.0.0.1', 41)], Option.some(runtime('stash'))), 'only under the name stash'],
+	['a second copy', 'stash', seen([line('127.0.0.1', 42)], Option.some(runtime('stash'))), 'only an installed app'],
+	['a container', 'stash', seen([line('127.0.0.1')], Option.some(runtime('stash'))), 'only an installed app'],
+	[
+		'no domain',
+		'stash',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.none()))),
+		'runs with a domain'
+	],
+	[
+		'a domain with a port',
+		'stash',
+		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.some('a.com:1')))),
+		'DNS'
+	],
+	['an empty port', 'stash', seen([], Option.none()), 'Nothing listens'],
+	['a silent port', 'stash', seen([line('127.0.0.1', 41)], Option.none()), 'Could not verify']
+] as const)('publishes only an installed app at its own name: %s', (_, name, look, answer) => {
+	assert.include(
+		Result.match(admit(ExposeInput.make({name: ExposureName.make(name), port: 5108}), look), {
+			onFailure: error => error.message,
+			onSuccess: row => row.hostname
+		}),
+		answer
+	)
+})
+
+it.effect(
+	'Caddy finds an app’s name in what the app really answers, and no other’s',
+	Effect.fnUntraced(function* () {
+		const looked = new RegExp(
+			Option.getOrThrow(String.match(siteOf(STASH), /health_body `(?<pattern>[^`]+)`/u)).groups?.['pattern'] ?? '',
+			'u'
+		)
+		const found = yield* Effect.forEach(
+			['stash', 'stash-two', 'my-stash'],
+			name =>
+				Effect.map(Schema.encodeEffect(Schema.fromJsonString(RuntimeConfig))(runtime(name)), answer =>
+					looked.test(answer)
+				),
+			{concurrency: 1}
+		)
+		assert.deepStrictEqual(found, [true, false, false])
+	})
+)
 
 it('serves a public app at its own name on its domain, and an app without one nowhere', () => {
-	assert.deepStrictEqual(
-		publicHost(Option.getOrThrow(app('stash', Option.some('example.com')))),
-		Option.some('stash.example.com')
-	)
-	assert.deepStrictEqual(publicHost(Option.getOrThrow(app('stash', Option.none()))), Option.none())
-})
-
-function publishes(name: string) {
-	const hostname = app(name, Option.some('example.com')).pipe(Option.getOrThrow, publicHost, Option.getOrThrow)
-	return Option.isSome(
-		publishable({hostname, name: ExposureName.make(name), owner: 'user:web.service', port: 5104, state: 'active'})
-	)
-}
-
-it('refuses a hostname DNS cannot carry without throwing, and keeps a valid app unchanged', () => {
-	assert.isTrue(publishes('stash'))
-	assert.isTrue(publishes(String.repeat('a', 63)))
-	assert.isFalse(publishes(String.repeat('a', 64)))
-	assert.isFalse(publishes('Bad_App'))
-	assert.isFalse(publishes(pipe(String.repeat('a', 63), Array.replicate(4), Array.join('.'))))
-})
-
-it('does not restore a row whose port is empty or now belongs to another owner', () => {
-	const row = exposure('web', 'web.example.com')
-	assert.isTrue(Option.isSome(restoreRefusal(row, found('user:other.service'))))
-	assert.isTrue(Option.isNone(restoreRefusal(row, found('user:web.service'))))
-	assert.isTrue(Option.isSome(restoreRefusal(row, Listener.cases.Absent.make({}))))
-})
-
-it('saves an exposure only under a free name, on a hostname no other holds', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			[
-				exposure('web', 'other.example.com'),
-				exposure('admin', 'web.example.com', 8443),
-				exposure('grafana', 'grafana.example.com', 9443)
-			],
-			candidate => Option.isSome(ownedConflict([exposure('web', 'web.example.com')], candidate))
-		),
-		[true, true, false]
-	)
+	assert.deepStrictEqual(publicHost(runtime('stash')), Option.some('stash.example.com'))
+	assert.deepStrictEqual(publicHost(runtime('stash', Option.none())), Option.none())
 })

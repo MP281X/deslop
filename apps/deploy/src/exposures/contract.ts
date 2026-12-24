@@ -17,11 +17,7 @@ export class Exposure extends Model.Class<Exposure>('Exposure')({
 		Schema.isPattern(/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/u)
 	),
 	name: ExposeInput.fields.name,
-	// Who listened on the port when it was published; Deploy withdraws the site from a new owner of the port and publishes it again when this owner listens again.
-	owner: Schema.String,
-	port: ExposeInput.fields.port,
-	// What should be true on the machine: `removing` is saved before any external change and never published again.
-	state: Schema.Literals(['active', 'removing'])
+	port: ExposeInput.fields.port
 }) {
 	static readonly table = 'exposures'
 }
