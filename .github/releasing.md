@@ -74,12 +74,12 @@ The default scratch copy uses `xyz.mp281x.scratch.*` ids without entitlements:
 - **`--release`** re-signs with the app's own ids and entitlements, as `<app>dev.app`, like a full CI build.
 - **`--origin <url>`** points the bundle and `DeslopServer` at a tailnet-only preview with a scratch data copy (admits the simulator as the local developer without sign-in). Afterwards, stop the preview and remove its exposure.
 
-A share needs the app and its extension in one app group, which no scratch copy above has. Build it whole on the Mac:
+A share needs the app and its extension in one app group, which no scratch copy above has. Build it whole on the Mac, in one shell so every step knows the server:
 
 1. `export EXPO_PUBLIC_APP_URL=http://127.0.0.1:<port>`: a scratch server without `--domain`, which lets everyone in and never asks Gateway, brought to the Mac with `ssh -R`. Stash takes plain HTTP from that address only.
-2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` turn the `com.apple.security.application-groups` entry, and nothing else, into `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `CODE_SIGN_IDENTITY=-`.
+2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` turn the `com.apple.security.application-groups` entry, and nothing else, into `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `xcodebuild … CODE_SIGN_IDENTITY=-`, not from Xcode's window.
 3. In the built app, extensions first, turn `xyz.mp281x.` into `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
-4. Install it. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` names the scratch group and `DeslopServer` in the app's `Info.plist` is your server.
+4. Install it. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` names the scratch group, and both `DeslopServer` in the app's `Info.plist` and its `main.jsbundle` name your server.
 
 ## Native tools
 
