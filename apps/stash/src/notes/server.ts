@@ -79,7 +79,8 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			const bytes = yield* input.body.pipe(
 				Stream.mapError(cause => NotesError.make({cause: Option.some(cause), message: 'The upload broke off.'})),
 				Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
-				Stream.mkUint8Array
+				Stream.mkUint8Array,
+				Effect.withSpan('Notes.receiveUpload')
 			)
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
