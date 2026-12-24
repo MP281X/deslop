@@ -43,7 +43,6 @@ it.effect(
 		yield* TestClock.adjust('1 hour')
 		assert.strictEqual((yield* Fiber.join(batch)).message, '2 of 5 apps failed: deploy, opm')
 		assert.deepStrictEqual(yield* Ref.get(log), [
-			'0 - atlas already in TestFlight\n',
 			'0 - deploy failed: archive_iphone exited with 65\n',
 			'5 archived opm',
 			'10 archived scope',

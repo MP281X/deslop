@@ -227,14 +227,14 @@ jobs:
         with:
           node-version: '26'
           run-install: true
-      # Once: carries over the uploads recorded as artifacts, so no app uploads twice. After the first run, delete this step and let the job only read deployments.
+      # Once: carries over the uploads recorded as artifacts, so no app uploads twice. After the first run, delete this step, let the job only read deployments and drop its `actions: read`.
       - name: Carry over the last TestFlight receipts
         if: env.UPLOAD == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
-            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == '"$GITHUB_REPOSITORY_ID"')
+            --jq '.artifacts[] | select(.expired == false and (.created_at | fromdate) > now - 5 * 86400 and .workflow_run.head_repository_id == '"$GITHUB_REPOSITORY_ID"')
               | (.name | capture("^(?<app>[a-z-]+)-testflight-(?<fingerprint>[0-9a-f]{64})$")) + .workflow_run | [.app, .id, .fingerprint, .head_sha] | @tsv' |
             sort -k1,1 -k2,2nr | sort -s -u -k1,1 > "$RUNNER_TEMP/receipts"
           while read -r app run fingerprint commit; do

@@ -38,7 +38,7 @@ function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>) {
 }
 
 // Both streams captured: the caller decides what reaches the log.
-export const capture = Effect.fn('ReleaseSteps.capture')(function* (command: string, args: string[], cwd: string) {
+const capture = Effect.fnUntraced(function* (command: string, args: string[], cwd: string) {
 	const process = yield* ChildProcess.make(command, args, {
 		cwd,
 		forceKillAfter: '5 seconds',
@@ -277,7 +277,7 @@ const deployments = Effect.fnUntraced(function* (options: string[]) {
 export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
 	const release = yield* Config.Int('RELEASE_NUMBER')
 	const since = DateTime.subtract(yield* DateTime.now, {days: 85})
-	return Array.some(
+	const held = Array.findFirst(
 		yield* Schema.decodeEffect(Uploads)(
 			yield* deployments(['--method', 'GET', '-f', `environment=testflight-${build.app}`, '-f', 'per_page=1'])
 		),
@@ -285,6 +285,14 @@ export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (bu
 			upload.payload.release >= release ||
 			(upload.payload.fingerprint === build.fingerprint && DateTime.isGreaterThan(upload.created_at, since))
 	)
+	if (Option.isNone(held)) return false
+	yield* appendTo(
+		'GITHUB_STEP_SUMMARY',
+		held.value.payload.fingerprint === build.fingerprint
+			? `- ${build.app} already in TestFlight`
+			: `- ${build.app} skipped: run ${held.value.payload.release} uploaded another build`
+	)
+	return true
 })
 
 // Written the moment Apple accepts a build, so a cancelled job still keeps it.

@@ -193,9 +193,16 @@ const held = Effect.fnUntraced(function* (
 })
 
 it.layer(
-	Layer.merge(
+	Layer.mergeAll(
 		Path.layer,
-		ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_REPOSITORY: 'owner/repo', RELEASE_NUMBER: '10'}))
+		FileSystem.layerNoop({writeFileString: () => Effect.void}),
+		ConfigProvider.layer(
+			ConfigProvider.fromUnknown({
+				GITHUB_REPOSITORY: 'owner/repo',
+				GITHUB_STEP_SUMMARY: '/summary',
+				RELEASE_NUMBER: '10'
+			})
+		)
 	)
 )(test =>
 	test.effect(

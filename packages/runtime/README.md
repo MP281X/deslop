@@ -17,7 +17,7 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 ## iPhone builds
 
-On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode; the build embeds the JavaScript, so every change reaches a phone only as a new signed build. `vp exec deslop-iphone` bundles that JavaScript and writes `.expo/iphone-fingerprint`, which Release compares with its TestFlight receipts.
+On the Mac, in the app: `vp exec deslop-iphone prepare`, `pod install` in the generated `ios/`, then build its Release scheme in Xcode; the build embeds the JavaScript, so every change reaches a phone only as a new signed build. `vp exec deslop-iphone` bundles that JavaScript and writes `.expo/iphone-fingerprint`, which Release compares with the last TestFlight upload.
 
 ## APNs
 

@@ -17,18 +17,20 @@ export type Steps<B, R> = {
 	readonly done: string
 	// What overlaps the next app's build.
 	readonly finish: (build: B) => Effect.Effect<void, Failure, R>
-	// Whether the build is no longer needed, asked at the app's turn.
+	// Whether the build is no longer needed, asked at the app's turn; the answer writes its own summary line.
 	readonly held: (build: B) => Effect.Effect<boolean, Failure, R>
 }
 
 // An app that failed is named by its own line; its name is what the batch still has to report.
 const runApp = Effect.fnUntraced(
 	function* <B extends {readonly app: string}, R>(mac: Semaphore.Semaphore, build: B, steps: Steps<B, R>) {
-		const held = yield* mac.withPermits(1)(
-			Effect.tap(steps.held(build), already => (already ? Effect.void : steps.build(build)))
-		)
-		if (!held) yield* steps.finish(build)
-		yield* appendTo('GITHUB_STEP_SUMMARY', `- ${build.app} ${held ? 'already ' : ''}${steps.done}`)
+		if (
+			yield* mac.withPermits(1)(Effect.tap(steps.held(build), already => (already ? Effect.void : steps.build(build))))
+		) {
+			return
+		}
+		yield* steps.finish(build)
+		yield* appendTo('GITHUB_STEP_SUMMARY', `- ${build.app} ${steps.done}`)
 	},
 	(effect, _mac, build) =>
 		effect.pipe(

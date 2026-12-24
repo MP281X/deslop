@@ -94,7 +94,7 @@ const native = Effect.gen(function* () {
 const embed = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	// A failed export leaves no receipt key or assets from an older bundle.
+	// A failed export leaves no fingerprint or assets from an older bundle.
 	yield* fs.remove(IPHONE_FINGERPRINT, {force: true})
 	yield* fs.remove(IPHONE_EMBED, {force: true, recursive: true})
 	yield* fs.makeDirectory(IPHONE_EMBED, {recursive: true})
