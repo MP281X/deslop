@@ -1,8 +1,6 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
 import {
-	Array,
-	Cache,
 	Config,
 	Context,
 	DateTime,
@@ -14,13 +12,11 @@ import {
 	Option,
 	Predicate,
 	Redacted,
-	Ref,
 	Schema,
 	String,
 	Struct,
 	pipe
 } from 'effect'
-import type {Scope} from 'effect'
 
 import {Signature} from 'effect/crypto'
 import {Base64} from 'effect/encoding'
@@ -29,9 +25,8 @@ import {Jwk, Jws} from 'effect/jose'
 
 import {Origins} from '#server/origins.ts'
 import {Installed} from '#server/scratch.ts'
-import {ApnsAnswer, ApnsError, apnsAnswer, deviceHeaders, tooLargeAnswer} from '#shared/apns.ts'
+import {ApnsError, apnsAnswer, deviceHeaders, tooLargeAnswer} from '#shared/apns.ts'
 import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
-import {keyedLock} from '#shared/keyed-lock.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
 export const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
@@ -66,21 +61,6 @@ function hostsOf(bundle: string) {
 	}
 }
 
-function deviceUrl(target: Target) {
-	return `${hostsOf(target.bundle).devices}/3/device/${Redacted.value(target.token)}`
-}
-
-// What makes a push the same one again: where it goes, what Apple reads beside it and its bytes, but not the expiry a broadcast stamps from the clock.
-function pushId(request: HttpClientRequest.HttpClientRequest) {
-	const headers = pipe(
-		['apns-channel-id', 'apns-collapse-id', 'apns-priority', 'apns-push-type', 'apns-topic'],
-		Array.map(name => `${name}: ${request.headers[name] ?? ''}`),
-		Array.join('\n')
-	)
-	const body = Predicate.isTagged(request.body, 'Uint8Array') ? new TextDecoder().decode(request.body.body) : ''
-	return `${request.method} ${request.url}\n${headers}\n\n${body}`
-}
-
 export const layerApnsClient = Layer.effect(
 	HttpClient.HttpClient,
 	Effect.gen(function* () {
@@ -103,35 +83,13 @@ function asApnsError(message: string) {
 		)
 }
 
-const readReply = Effect.fnUntraced(
-	function* (
-		exchange: Effect.Effect<
-			{channel: Option.Option<string>; reason: Effect.Effect<Option.Option<string>>; status: number},
-			HttpClientError.HttpClientError,
-			Scope.Scope
-		>
-	) {
-		// Keep the headers if APNs answers but stalls before sending the optional reason.
-		const received = yield* Ref.make(Option.none<Effect.Success<typeof exchange>>())
-		const reason = yield* exchange.pipe(
-			Effect.tap(reply => Ref.set(received, Option.some(reply))),
-			Effect.flatMap(reply => (reply.status < 300 ? Effect.succeedNone : reply.reason)),
-			Effect.timeoutOrElse({duration: '20 seconds', orElse: () => Effect.succeedNone})
-		)
-		const reply = yield* Effect.flatMap(Ref.get(received), Effect.fromOption)
-		return {channel: reply.channel, reason, status: reply.status}
-	},
-	Effect.scoped,
-	asApnsError('APNs did not answer.')
-)
-
 // Only the server owns signing and transport; the shared token schema has no native dependencies.
 export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns', {
 	make: Effect.gen(function* () {
 		const keyId = yield* Config.option(Config.String('APNS_KEY_ID'))
 		const teamId = yield* Config.option(Config.String('APNS_TEAM_ID'))
 		const privateKey = yield* Config.option(Config.Redacted('APNS_KEY'))
-		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- readReply keeps APNs' status when only the reason stalls, inside its own 20-second deadline
+		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- exchange keeps Apple's status when only the reason stalls, under deadlines of its own
 		const client = HttpClient.withScope(yield* HttpClient.HttpClient)
 		const withSignature = Effect.provideService(Signature.Signature, yield* Signature.Signature)
 		// Only the installed app under its domain reaches phones: any other server holds test data or a copy of the live one.
@@ -154,17 +112,8 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				return yield* Jwk.importPkcs8(Redacted.make(der), 'ES256', {kid: found.keyId})
 			})
 		)
-		// A retryable answer is replayed for the same push until Apple can take it again; only Apple's 429, its limit on one device token or channel, holds every push to that destination.
-		const retrying = yield* Cache.makeWith<string, ApnsAnswer>(() => Effect.never, {
-			capacity: 1024,
-			timeToLive: exit =>
-				Exit.match(exit, {
-					onFailure: Function.constant(0),
-					onSuccess: answer => (answer.status >= 500 ? Duration.minutes(15) : Duration.seconds(30))
-				})
-		})
 		// Apple accepts a provider token for an hour and refuses one renewed more than every twenty minutes.
-		const [providerToken, renewProviderToken] = yield* pipe(
+		const [providerToken] = yield* pipe(
 			Effect.gen(function* () {
 				const now = yield* DateTime.now
 				const found = yield* Effect.fromOption(signer)
@@ -187,80 +136,61 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			}
 			return answer
 		})
-		// One destination's sends take turns, so a 429 one meets is seen by the next.
-		const destinationLock = yield* keyedLock<string>()
-		const exchange = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest, token: string) {
-			return yield* client.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`)).pipe(
-				// Apple is not a caller of ours: its request carries no trace context.
-				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-				Effect.provideService(HttpClient.TracerDisabledWhen, outgoing => String.includes(outgoing.url, '/3/device/')),
-				Effect.map(response => ({
+		const exchange = Effect.fnUntraced(
+			function* (request: HttpClientRequest.HttpClientRequest, token: string) {
+				const response = yield* client
+					.execute(HttpClientRequest.setHeader(request, 'authorization', `bearer ${token}`))
+					.pipe(
+						// Apple is not a caller of ours: its request carries no trace context.
+						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+						Effect.provideService(HttpClient.TracerDisabledWhen, outgoing =>
+							String.includes(outgoing.url, '/3/device/')
+						),
+						Effect.timeout('20 seconds')
+					)
+				// Only a refusal has a reason, and one that stalls never costs the status.
+				const refusal = yield* response.status < 300
+					? Effect.succeedNone
+					: HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response).pipe(
+							Effect.timeout('5 seconds'),
+							Effect.option
+						)
+				return {
 					channel: Option.fromNullishOr(response.headers['apns-channel-id']),
-					reason: HttpClientResponse.schemaBodyJson(Schema.Struct({reason: Schema.String}))(response).pipe(
-						Effect.map(Struct.get('reason')),
-						Effect.option
-					),
+					reason: Option.map(refusal, Struct.get('reason')),
 					status: response.status
-				})),
-				readReply
-			)
-		})
-		// An expired provider token is refused before Apple delivers anything, so the push is sent once more on a renewed one; concurrent sends that met it renew it once.
-		const signedExchange = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
-			const token = Redacted.value(yield* providerToken)
-			const reply = yield* exchange(request, token)
-			if (!Option.contains(reply.reason, 'ExpiredProviderToken')) return reply
-			if (Redacted.value(yield* providerToken) === token) yield* renewProviderToken
-			return yield* exchange(request, Redacted.value(yield* providerToken))
-		})
-		const held = Effect.fnUntraced(function* (destination: string, identity: string) {
-			const throttled = yield* Cache.getOption(retrying, destination)
-			return yield* Option.isSome(throttled) ? Effect.succeed(throttled) : Cache.getOption(retrying, identity)
-		})
-		// `identity` names the push a failed answer is held for; `destination` the device or channel Apple's rate limit is held for.
-		const send = Effect.fnUntraced(function* (
-			request: HttpClientRequest.HttpClientRequest,
-			destination: string,
-			identity: string
-		) {
-			// A payload past Apple's limit is the payload's fault, answered before any hold.
+				}
+			},
+			Effect.scoped,
+			asApnsError('APNs did not answer.')
+		)
+		const send = Effect.fnUntraced(function* (request: HttpClientRequest.HttpClientRequest) {
 			const tooLarge = Option.getOrUndefined(yield* oversized(request))
 			if (Predicate.isNotUndefined(tooLarge)) return tooLarge
-			return yield* destinationLock(
-				destination,
-				Effect.gen(function* () {
-					const pending = Option.getOrUndefined(yield* held(destination, identity))
-					if (Predicate.isNotUndefined(pending)) return pending
-					const reply = yield* signedExchange(request)
-					if (reply.status >= 300) {
-						yield* Effect.logWarning(
-							`APNs refused a push: ${reply.status} ${Option.getOrElse(reply.reason, Function.constant(''))}`
-						)
-					}
-					const answer = apnsAnswer(reply)
-					const key = answer.status === 429 ? destination : identity
-					yield* ApnsAnswer.isAnyOf(['Retry'])(answer)
-						? Cache.set(retrying, key, answer)
-						: Cache.invalidate(retrying, identity)
-					return answer
-				})
-			)
+			const reply = yield* exchange(request, Redacted.value(yield* providerToken))
+			if (reply.status >= 300) {
+				yield* Effect.logWarning(
+					`APNs refused a push: ${reply.status} ${Option.getOrElse(reply.reason, Function.constant(''))}`
+				)
+			}
+			return apnsAnswer(reply)
 		})
 		const createChannel = Effect.fn('Apns.createChannel')(function* (bundle: string) {
 			const answer = yield* pipe(
 				HttpClientRequest.post(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`),
 				HttpClientRequest.bodyJson({'message-storage-policy': 1, 'push-type': 'LiveActivity'}),
 				asApnsError('The channel request could not be written.'),
-				Effect.flatMap(request => send(request, request.url, request.url))
+				Effect.flatMap(send)
 			)
 			return yield* pipe(answer.channel, Effect.fromOption, asApnsError(`APNs created no channel: ${answer.status}`))
 		}, withSignature)
 		// Only `Retry` leaves the channel to delete again; Apple's other answers are final.
 		const deleteChannel = Effect.fn('Apns.deleteChannel')(function* (bundle: string, channel: string) {
-			const request = HttpClientRequest.delete(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`, {
-				headers: {'apns-channel-id': channel}
-			})
-			return yield* send(request, `${request.url} ${channel}`, `${request.url} ${channel}`)
+			return yield* send(
+				HttpClientRequest.delete(`${hostsOf(bundle).channels}/1/apps/${hostsOf(bundle).app}/channels`, {
+					headers: {'apns-channel-id': channel}
+				})
+			)
 		}, withSignature)
 		function deviceRequest(
 			target: Target,
@@ -271,7 +201,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		) {
 			return pipe(
 				HttpClientRequest.bodyJson(
-					HttpClientRequest.post(deviceUrl(target), {
+					HttpClientRequest.post(`${hostsOf(target.bundle).devices}/3/device/${Redacted.value(target.token)}`, {
 						headers: deviceHeaders(hostsOf(target.bundle).app, type, priority, collapseId)
 					}),
 					body
@@ -286,37 +216,9 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 				body: AlertPayload | BackgroundPayload,
 				priority: ApnsPriority,
 				collapseId: Option.Option<string>
-			) =>
-				Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), request =>
-					send(request, deviceUrl(target), pushId(request))
-				),
+			) => Effect.flatMap(deviceRequest(target, type, body, priority, collapseId), send),
 			withSignature
 		)
-		// Attributes identify the booking, while the leg distinguishes its departure and arrival activities.
-		const startKey = Effect.fnUntraced(function* (target: Target, leg: string, body: ActivityStart) {
-			const attributes = yield* pipe(
-				Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown))(body.aps.attributes),
-				asApnsError('The activity attributes could not be written.')
-			)
-			return `start ${target.bundle} ${Redacted.value(target.token)} ${attributes} ${leg}`
-		})
-		function startRequest(target: Target, body: ActivityStart, channel: string) {
-			return deviceRequest(
-				target,
-				'liveactivity',
-				{
-					...body,
-					aps: {
-						...Struct.omit(body.aps, ['relevance-score', 'timestamp']),
-						'input-push-channel': channel,
-						'relevance-score': body.aps['relevance-score'],
-						timestamp: body.aps.timestamp
-					}
-				},
-				10,
-				Option.none()
-			)
-		}
 		return {
 			broadcast: Effect.fn('Apns.broadcast')(function* (
 				bundle: string,
@@ -336,7 +238,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 					}),
 					HttpClientRequest.bodyJson({aps}),
 					asApnsError('The broadcast request could not be written.'),
-					Effect.flatMap(request => send(request, `${request.url} ${channel}`, pushId(request)))
+					Effect.flatMap(send)
 				)
 			}, withSignature),
 			createChannel,
@@ -344,28 +246,27 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 			enabled: Option.isSome(signer),
 			sendToDevice,
 			// Starts the activity on a channel the caller created and wrote down; deleting the channel is the caller's.
-			startActivity: Effect.fn('Apns.startActivity')(function* (
-				target: Target,
-				leg: string,
-				channel: string,
-				body: ActivityStart
-			) {
+			startActivity: Effect.fn('Apns.startActivity')(function* (target: Target, channel: string, body: ActivityStart) {
 				return yield* send(
-					yield* startRequest(target, body, channel),
-					deviceUrl(target),
-					yield* startKey(target, leg, body)
+					yield* deviceRequest(
+						target,
+						'liveactivity',
+						{
+							...body,
+							aps: {
+								...Struct.omit(body.aps, ['relevance-score', 'timestamp']),
+								'input-push-channel': channel,
+								'relevance-score': body.aps['relevance-score'],
+								timestamp: body.aps.timestamp
+							}
+						},
+						10,
+						Option.none()
+					)
 				)
-			}, withSignature),
-			// The answer a start gets without asking Apple: too large, for which no channel is created, or the retry it, or its device's rate limit, was given a moment ago.
-			startHeld: Effect.fn('Apns.startHeld')(function* (target: Target, leg: string, body: ActivityStart) {
-				// Without its channel id, which is all a start has before its channel exists.
-				const tooLarge = yield* oversized(yield* startRequest(target, body, ''))
-				if (Option.isSome(tooLarge)) return tooLarge
-				return yield* held(deviceUrl(target), yield* startKey(target, leg, body))
-			})
+			}, withSignature)
 		}
 	})
 }) {
-	static readonly readReply = readReply
 	static readonly layer = Layer.effect(this, this.make)
 }

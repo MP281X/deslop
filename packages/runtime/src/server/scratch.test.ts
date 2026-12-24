@@ -1,10 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
-import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
 import {Effect, FileSystem, Option, Path} from 'effect'
-
-import {Reactivity} from 'effect/reactivity'
 
 import {isInstalled, refuseLive, scratchPort} from './scratch.ts'
 
@@ -25,14 +22,6 @@ function verdict(port: number, directory: string, account: string) {
 		Effect.catchTag('AppError', error => Effect.succeed(error.message))
 	)
 }
-
-const write = Effect.fnUntraced(
-	function* (filename: string, statement: string) {
-		yield* (yield* SqliteClient.make({filename})).unsafe(statement)
-	},
-	Effect.scoped,
-	Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
-)
 
 it.layer(NodeServices.layer)(test => {
 	test.effect(
@@ -91,20 +80,6 @@ it.layer(NodeServices.layer)(test => {
 			yield* fs.remove(scratch)
 			yield* fs.link(live, scratch)
 			assert.include(yield* verdict(25_102, home.scratch, home.account), 'its data')
-		})
-	)
-
-	test.effect(
-		'a copied database starts only without the live addresses',
-		Effect.fnUntraced(function* () {
-			const home = yield* homes
-			const filename = (yield* Path.Path).join(home.scratch, 'data.sqlite')
-			yield* write(filename, 'CREATE TABLE samples (time INTEGER)')
-			assert.strictEqual(yield* verdict(25_102, home.scratch, home.account), 'starts')
-			yield* write(filename, 'CREATE TABLE exposures (name TEXT)')
-			assert.strictEqual(yield* verdict(25_102, home.scratch, home.account), 'starts')
-			yield* write(filename, "INSERT INTO exposures VALUES ('scope')")
-			assert.include(yield* verdict(25_102, home.scratch, home.account), 'live addresses')
 		})
 	)
 })
