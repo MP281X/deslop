@@ -166,8 +166,6 @@ it.effect(
 		assert.isTrue(yield* Effect.isFailure(unavailable.save(OWNER, 'C4')))
 		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'B12')
 		const large = String.repeat('x', 1_500_001)
-		yield* device.snapshot(Schema.String, {compact: String.takeLeft(2)}).save(OWNER, `C4${large}`)
-		assert.strictEqual(Option.getOrThrow(yield* board.load).value, 'C4')
 		assert.isTrue(yield* Effect.isFailure(board.save(OWNER, large)))
 		assert.isTrue(Option.isNone(yield* board.load))
 		assert.strictEqual(yield* Ref.get(cleared), 0)

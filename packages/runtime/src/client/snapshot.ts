@@ -105,7 +105,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					)
 			}
 		},
-		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: {readonly compact?: (value: A) => A} = {}) => {
+		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
 			const Text = Schema.fromJsonString(Schema.Struct({key: Binding, value: schema}))
 
 			return {
@@ -146,10 +146,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 						signOut: account.signOut,
 						version: 1
 					})
-					const full = yield* Schema.encodeEffect(Text)({key, value})
-					const text = yield* String.length(full) > LIMIT && Predicate.isNotUndefined(options.compact)
-						? Schema.encodeEffect(Text)({key, value: options.compact(value)})
-						: Effect.succeed(full)
+					const text = yield* Schema.encodeEffect(Text)({key, value})
 					if (String.length(text) > LIMIT) {
 						// A newer list may have withdrawn items. Retire only the view, never its independently kept files.
 						yield* storage.remove('copy')
