@@ -12,7 +12,7 @@ catalog:
   vitest: 5.1.2
   # Expo SDK 58's native template builds against React Native 0.88; move it with the Expo SDK (deslop-lint manifests fails when they part).
   react-native: ~0.88.2
-  '@expo/ui': ~58.2.0
+  '@expo/ui': ~58.2.1
 
 overrides:
   # Use Vite+'s core for plugins and peers as well as direct imports.

@@ -91,7 +91,7 @@
 		"coverage": {"requireAllFiles": true}
 	},
 	// Extract shared logic at this size; mark imports, schema fields and modifier/prop lists inline as shape-only clones.
-	"duplicates": {
+	"duplication": {
 		"minTokens": 48,
 		"minLines": 5,
 		// A screen's web and iPhone views draw the same model with the same drawings until a platform needs its own.
@@ -100,8 +100,12 @@
 			"tools/create/*/template/**",
 			"apps/*/src/*/{iphone,web}.ts",
 			// Each font family repeats the package's Latin unicode ranges, which CSS cannot share.
-			"packages/components/src/web/fonts.css"
-		]
+			"packages/components/src/web/fonts.css",
+			"**/*.test.ts"
+		],
+		// Of the test files only the tests themselves may repeat: helpers and fixtures are read like any other code, links included.
+		"tests": {"ignore": false},
+		"ignoreSymlinks": false
 	},
 	"health": {
 		"maxCognitive": 14,
@@ -141,32 +145,32 @@
 	],
 	"ignorePatterns": ["**/*.gen.ts", "agents/**", "tools/proof/**", "!tools/build/**"],
 	"rules": {
-		"deprecated-exports-in-use": "error",
-		"dev-dependencies-in-production": "error",
-		"duplicate-export-aliases": "error",
-		"empty-catalog-groups": "error",
+		"deprecated-export-in-use": "error",
+		"dev-dependency-in-production": "error",
+		"duplicate-export-alias": "error",
+		"empty-catalog-group": "error",
 		// The runtime's app shell builds on components, never the reverse.
 		"package-cycle": "error",
 		"policy-violation": "off",
-		"private-type-leaks": "error",
+		"private-type-leak": "error",
 		"prop-drilling": "error",
 		"re-export-cycle": "error",
-		"require-suppression-reason": "error",
-		"stale-suppressions": "error",
-		"test-only-dependencies": "error",
+		"missing-suppression-reason": "error",
+		"stale-suppression": "error",
+		"test-only-dependency": "error",
 		"thin-wrapper": "error",
-		"type-only-dependencies": "error",
-		"unlisted-binaries": "error",
-		"unlisted-dependencies": "error",
-		"unproduced-catch-tags": "error",
-		"unused-component-props": "error",
-		"unused-effect-layers": "error",
-		"unused-store-members": "error",
-		"unused-tagged-errors": "error",
-		"unused-catalog-entries": "error",
-		"unused-dependency-overrides": "error",
-		"unused-dev-dependencies": "error",
-		"unused-namespace-members": "error",
-		"unused-optional-dependencies": "error"
+		"type-only-dependency": "error",
+		"unlisted-binary": "error",
+		"unlisted-dependency": "error",
+		"unproduced-catch-tag": "error",
+		"unused-component-prop": "error",
+		"unused-effect-layer": "error",
+		"unused-store-member": "error",
+		"unused-tagged-error": "error",
+		"unused-catalog-entry": "error",
+		"unused-dependency-override": "error",
+		"unused-dev-dependency": "error",
+		"unused-namespace-member": "error",
+		"unused-optional-dependency": "error"
 	}
 }
