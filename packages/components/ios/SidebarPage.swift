@@ -35,6 +35,7 @@ public struct SidebarPage<Content: View>: View {
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
+  @Environment(\.accessibilityReduceTransparency) private var solid
   @State private var face = AccountFace()
   // The item the person chose last, lit at once while its page is on the way.
   @State private var wanted: String?
@@ -67,18 +68,22 @@ public struct SidebarPage<Content: View>: View {
   public var body: some View {
     GeometryReader { bounds in
       let pose = PagePose(bounds, open: width == .regular)
+      // With Reduce Transparency iOS lays a solid strip over the items as soon as its bar holds a button there, so the account stands with them.
+      let apart = solid && !pose.across && items.count > 1
       ZStack {
         NavigationStack {
           content(pose)
             .environment(\.pagePose, pose)
+            // What an empty bar leaves above the page.
+            .safeAreaPadding(.top, apart ? 24 : 0)
             .navigationBarTitleDisplayMode(.inline)
             // Rows fade out under the bar rather than end at a line.
             .scrollEdgeEffectStyle(.soft, for: .top)
             .toolbar {
               along(pose)
-              profile(pose.window)
+              if !apart { profile(pose.window) }
               // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
-              if !hasAccount {
+              if !hasAccount, !apart {
                 ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
                   .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
@@ -103,6 +108,10 @@ public struct SidebarPage<Content: View>: View {
               rail(pose, free: strip.height, open: choose)
                 .frame(width: strip.width, height: strip.height, alignment: .bottom)
                 .position(x: strip.midX, y: strip.midY)
+              if apart, hasAccount, let account {
+                menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
+                  .position(x: strip.midX, y: strip.minY - 40)
+              }
             }
           }
           .ignoresSafeArea()
@@ -173,24 +182,26 @@ public struct SidebarPage<Content: View>: View {
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
     ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
-      let account = drawn.shown
-      ToolbarItem(placement: .topBarTrailing) {
-        Menu {
-          if account.signsOut {
-            Section(account.name.map { "@\($0)" } ?? "") {
-              Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
-                .disabled(account.signingOut)
-            }
-          } else {
-            // Known by its device, it has no session to end; a menu with no row would never open.
-            Text(account.name.map { "@\($0)" } ?? "")
-          }
-        } label: {
-          AccountPicture(face: face, initial: account.initial)
-        }
-        .accessibilityLabel(account.name.map { "Account, @\($0)" } ?? "Account")
-      }
+      ToolbarItem(placement: .topBarTrailing) { menu(drawn.shown) }
     }
+  }
+
+  // All of `size` takes the tap; in a bar iOS sees to that.
+  private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
+    Menu {
+      if account.signsOut {
+        Section(account.name.map { "@\($0)" } ?? "") {
+          Button("Sign Out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive, action: signOut)
+            .disabled(account.signingOut)
+        }
+      } else {
+        // Known by its device, it has no session to end; a menu with no row would never open.
+        Text(account.name.map { "@\($0)" } ?? "")
+      }
+    } label: {
+      AccountPicture(face: face, initial: account.initial).frame(width: size, height: size).contentShape(.rect)
+    }
+    .accessibilityLabel(account.name.map { "Account, @\($0)" } ?? "Account")
   }
 }
 
