@@ -150,8 +150,8 @@ const Screen = definition.make({
 			Array.groupBy(Struct.get('id')),
 			Record.map(links => Array.getSomes(Array.map(links, link => HashMap.get(byId, link.rideId))))
 		)
-		// How old the times are says more than that the server is away, so it comes first; a saved board tells its own age.
-		const overdue = read.local ? Option.none<string>() : Option.flatMap(board, Struct.get('notice'))
+		// The oldest report of a ride still to come that no newer one followed.
+		const overdue = Option.flatMap(board, Struct.get('notice'))
 		const previewIds = pipe(
 			readable,
 			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
@@ -194,7 +194,10 @@ const Screen = definition.make({
 			// Waiting for the board, or it failed with nothing saved to show.
 			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
 			local: read.local,
-			notice: pipe(Array.getSomes([overdue, read.notice]), Array.join('. '), Option.liftPredicate(String.isNonEmpty)),
+			// How old the times are says more than when they were saved or that the server is away.
+			notice: read.local
+				? Option.map(read.notice, saved => Option.getOrElse(overdue, () => saved))
+				: pipe(Array.getSomes([overdue, read.notice]), Array.join('. '), Option.liftPredicate(String.isNonEmpty)),
 			// Opens a ride where it stands, by its id.
 			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<RideId>) =>
 				el.on(event, payload =>
