@@ -315,7 +315,13 @@ export function wallApp(name: string) {
 							onSuccess: () => Message.Close()
 						})
 					),
-				Route: ($, message) => $.evolve({asking: Option.none(), route: message.route}),
+				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
+				Route: ($, message) =>
+					$.evolve({
+						asking: Option.none(),
+						failure: Option.filter($.model.failure, text => text === NOWHERE),
+						route: message.route
+					}),
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({

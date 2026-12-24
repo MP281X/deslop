@@ -121,7 +121,8 @@ function typing(event: KeyboardEvent) {
 }
 
 function rowsOf(pane: HTMLElement) {
-	return Array.filter(elements(pane, ROW), row => row.checkVisibility())
+	// A list under an open item keeps its place unseen.
+	return Array.filter(elements(pane, ROW), row => row.checkVisibility({visibilityProperty: true}))
 }
 
 // Where the keyboard starts on the list: the open row, else the first.

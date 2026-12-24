@@ -5,7 +5,7 @@
 	grid-template-columns: var(--list) minmax(0, 1fr);
 	height: 100%;
 }
-.ui-pane-body:has(> .ui-split) {
+.ui-shell > .ui-pane > .ui-pane-body:has(> .ui-split) {
 	padding: 0;
 	overflow: hidden;
 	scrollbar-gutter: auto;
@@ -26,7 +26,7 @@
 }
 
 /* The open item's row stands out, and its graph takes the app's colour. */
-.ui-row[aria-current='true'] {
+.ui-row:is([aria-current='true'], [data-shown]) {
 	background: var(--selected);
 
 	> .ui-row-end:not([data-tone]) {
@@ -42,9 +42,12 @@
 	> :is(.ui-mark, .ui-graph) {
 		opacity: 0.5;
 	}
+	> .ui-row-end:not([data-tone]) {
+		color: inherit;
+	}
 }
 @media (hover: hover) {
-	a.ui-row:hover:not([aria-current='true']) {
+	a.ui-row:hover:not([aria-current='true'], [data-shown]) {
 		background: var(--fill);
 	}
 }
@@ -139,12 +142,15 @@
 	color: var(--muted);
 	font: 400 0.75rem/1rem var(--font);
 
+	/* What happened stands on a line of its own right under the graph, within its ends however early or late it was. */
+	&:has(> [style]) {
+		padding-top: 16px;
+	}
 	> [style] {
 		position: absolute;
+		top: 0;
 		left: calc(100% * var(--along));
-		translate: -50%;
-		padding-inline: 4px;
-		background: var(--panel);
+		translate: calc(-100% * var(--along));
 	}
 }
 
@@ -188,7 +194,7 @@
 		animation: ui-held 300ms;
 	}
 	/* The first is only shown open beside the list. */
-	.ui-split:not([data-open]) .ui-row[aria-current='true'] {
+	.ui-row[data-shown] {
 		background: none;
 
 		> .ui-row-end:not([data-tone]) {

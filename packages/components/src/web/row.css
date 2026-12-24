@@ -3,6 +3,8 @@
 .ui-rows {
 	display: grid;
 	grid-template-columns: [lead] max-content [name] auto [graph] minmax(32px, var(--graph)) [end] fit-content(50%);
+	/* A row that holds more than its least height keeps all of it, however short the page. */
+	grid-auto-rows: max-content;
 	align-content: start;
 	column-gap: 12px;
 	margin: 0;
@@ -103,9 +105,13 @@
 	border-top: 1px solid var(--line);
 	border-bottom: 0;
 
-	> .ui-row-end:not([data-tone]) {
+	&:not([data-dimmed]) > .ui-row-end:not([data-tone]) {
 		color: var(--fg);
 	}
+}
+/* A line only divides: none stands over the first where nothing does. */
+.ui-mcp .ui-rows:first-child > .ui-row:first-child {
+	border-top: 0;
 }
 .ui-mcp :is(.ui-row, .ui-opened > header) > .ui-mark:not([data-large]) {
 	width: 28px;

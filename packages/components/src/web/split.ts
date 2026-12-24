@@ -12,8 +12,19 @@ import {ListPlace} from './place.ts'
 import type {Press} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
+function rowOf(opened: HTMLElement) {
+	return `[data-row-link][href="${CSS.escape(opened.dataset['opened'] ?? '')}"]`
+}
+
 // Over a phone's whole page the open item takes the focus, and gives it back to its row once it is gone, unless it went elsewhere. ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
+	// Folded while its row held the focus, it takes that over as the list goes under it.
+	function hold() {
+		if (getComputedStyle(node).position !== 'absolute' || node.contains(document.activeElement)) return
+		if (document.activeElement === document.body || node.parentElement?.contains(document.activeElement) === true) {
+			node.focus({preventScroll: true})
+		}
+	}
 	function paste(event: ClipboardEvent) {
 		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
 		if (event.target instanceof Node && node.contains(event.target)) return
@@ -22,17 +33,24 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				if (getComputedStyle(node).position === 'absolute') node.focus({preventScroll: true})
+				hold()
 				document.addEventListener('paste', paste)
+				addEventListener('resize', hold)
 			}),
 			() => Effect.never,
 			Effect.fnUntraced(function* () {
 				document.removeEventListener('paste', paste)
+				removeEventListener('resize', hold)
 				yield* Effect.yieldNow
 				if (document.activeElement?.matches('body, [data-opened]') !== true) return
-				document
-					.querySelector<HTMLElement>(`[data-row-link][href="${CSS.escape(node.dataset['opened'] ?? '')}"]`)
-					?.focus({preventScroll: true})
+				// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
+				const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
+				const row =
+					opened.querySelector<HTMLElement>(rowOf(node)) ??
+					document.querySelector<HTMLElement>(rowOf(opened)) ??
+					document.querySelector<HTMLElement>(rowOf(node))
+				row?.focus({preventScroll: true})
+				row?.scrollIntoView({block: 'nearest'})
 			})
 		),
 		Component.noop

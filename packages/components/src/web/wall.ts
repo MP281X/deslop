@@ -124,7 +124,13 @@ function ink(tile: Tile, app: string) {
 function links<M>(
 	h: Html.H<M>,
 	tiles: readonly Tile[],
-	options: {readonly app: string; readonly open: Selection['select']; readonly shown: Option.Option<Tile>}
+	options: {
+		readonly app: string
+		// Whether what is shown was opened, or is only the first of the list.
+		readonly chosen: boolean
+		readonly open: Selection['select']
+		readonly shown: Option.Option<Tile>
+	}
 ) {
 	return Array.map(tiles, tile =>
 		options
@@ -132,10 +138,11 @@ function links<M>(
 			.key(tile.id)
 			.class('ui-row')
 			.attrs({
-				'aria-current': Option.contains(options.shown, tile) ? 'true' : undefined,
+				'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
 				'aria-label': `${tile.health === 'fine' && !tile.dimmed ? `${tile.name}, fine` : tile.name}, ${endOf(tile)}`,
 				'data-dimmed': tile.dimmed ? '' : undefined,
-				'data-row-link': ''
+				'data-row-link': '',
+				'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined
 			})
 			.style(ink(tile, options.app))
 			.children(...tileRow(h, tile))
@@ -230,7 +237,7 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 		...Option.toArray(Option.map(tile.cause, cause => h.p.class('ui-opened-cause').children(cause))),
 		Array.isReadonlyArrayNonEmpty(tile.hours) && dayChart(h, tile.hours, {label: 'Last 24 hours'}),
 		...Array.map(tile.measures, measure =>
-			dayChart(h, measure.hours, {label: measure.words, trailing: measure.figure})
+			dayChart(h, measure.hours, {label: String.capitalize(measure.words), trailing: measure.figure})
 		),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
 		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
@@ -291,7 +298,14 @@ function openedTile<M>(
 			? [
 					h.div
 						.class('ui-opened-held ui-rows')
-						.children(...links(h, options.held, {app: options.app, open: options.presses.open, shown: Option.none()}))
+						.children(
+							...links(h, options.held, {
+								app: options.app,
+								chosen: false,
+								open: options.presses.open,
+								shown: Option.none()
+							})
+						)
 				]
 			: openedParts(h, opened.tile, Option.some(options.presses)))
 	)
@@ -327,7 +341,12 @@ export function WallView<M>(
 				})
 			)
 		),
-		rows: links(h, tiles, {app: options.app, open: options.presses.open, shown: Option.map(shown, Struct.get('on'))})
+		rows: links(h, tiles, {
+			app: options.app,
+			chosen: Option.isSome(chosen),
+			open: options.presses.open,
+			shown: Option.map(shown, Struct.get('on'))
+		})
 	})
 }
 
@@ -343,6 +362,7 @@ function verdict(tiles: readonly Tile[], options: {readonly count: number; reado
 		Array.join(', ')
 	)
 	if (!String.isEmpty(wrong)) return wrong
+	if (Array.every(tiles, Struct.get('dimmed'))) return noneOf(options.noun)
 	return options.count > 1 ? `All ${options.count} ${options.noun} fine` : 'All fine'
 }
 

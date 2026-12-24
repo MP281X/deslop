@@ -48,7 +48,7 @@
 	--bar: 48px;
 	--row: 40px;
 	--gutter: 16px;
-	--list: 350px;
+	--list: clamp(350px, 30vw, 440px);
 	/* Every chart's height on a page. */
 	--chart: 220px;
 }
