@@ -27,7 +27,6 @@ import {Tailnet, machineCaller} from '#tailnet/server.ts'
 const OWN = '9007199254740993'
 const ELSE = '9007199254740992'
 const SIGN_IN = ['SignIn', 'Sign in first']
-const NO_ACCESS = ['Refused', 'This account has no access']
 
 const OWNER = UserId.make('github:1')
 const PROFILES = {
@@ -121,9 +120,9 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			assert.deepStrictEqual(yield* named({address: '100.64.0.1'}), [OWNER, 'owner-login', false])
 			assert.deepStrictEqual(yield* named({address: '127.0.0.1'}), [OWNER, 'owner-login', false])
 
-			assert.deepStrictEqual(yield* named({session: theirs}), NO_ACCESS)
+			assert.deepStrictEqual(yield* named({session: theirs}), SIGN_IN)
 			// Not even from the owner's own device: the browser says who it is.
-			assert.deepStrictEqual(yield* named({address: '100.64.0.1', session: theirs}), NO_ACCESS)
+			assert.deepStrictEqual(yield* named({address: '100.64.0.1', session: theirs}), SIGN_IN)
 			// Another account of the tailnet, a tagged device, one shared in, one it is shared with, and a profile that is not the device's.
 			for (const address of ['100.64.0.2', '100.64.0.3', '100.64.0.4', '100.64.0.5', '100.64.0.6']) {
 				assert.deepStrictEqual(yield* named({address}), SIGN_IN, address)

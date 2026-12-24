@@ -37,7 +37,6 @@ export function readAccount(origin: string, headers: Headers.Input) {
 export type AccountHost<R = never> = {
 	readonly acceptSignIn: Effect.Effect<Option.Option<Effect.Effect<void, AuthError>>, AuthError>
 	readonly endSession: Effect.Effect<SignOutOutcome, never, R>
-	readonly hasSession: Effect.Effect<boolean, AuthError>
 	readonly leavesForSignIn: boolean
 	readonly read: Effect.Effect<Account, AuthError, R>
 	readonly recordFirstValue: (value: FirstValue) => Effect.Effect<void>
@@ -52,11 +51,7 @@ const signedOut = AsyncResult.failure<Account, AuthError>(
 export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomRegistry, forgetReads: () => void) {
 	const state = accountState(host, registry, forgetReads)
 
-	const refuse = Effect.fnUntraced(function* (
-		error: AuthError,
-		kept: Option.Option<Account>,
-		options: {readonly saved: boolean}
-	) {
+	const refuse = Effect.fnUntraced(function* (error: AuthError, kept: Option.Option<Account>) {
 		const failed = AsyncResult.failure<Account, AuthError>(Cause.fail(error))
 		if (!isDenied(error)) {
 			if (Option.contains(MutableRef.get(state.locallySignedOut), true)) {
@@ -80,7 +75,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		}
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
-			registry.set(state.savedSessionAtom, options.saved)
 			registry.set(state.verifyingAtom, false)
 			if (error.reason === 'SignIn') registry.set(state.sealedAtom, false)
 			registry.set(state.currentAtom, failed)
@@ -101,7 +95,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			MutableRef.set(state.confirmed, Option.some(answer))
 			MutableRef.set(state.copiedFrom, Option.some(answer.id))
 			registry.set(state.currentAtom, AsyncResult.success(answer))
-			registry.set(state.savedSessionAtom, false)
 			registry.set(state.sealedAtom, false)
 			registry.set(state.verifyingAtom, false)
 		})
@@ -114,14 +107,13 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	const settle = Effect.fnUntraced(function* (
 		expected: number,
 		answer: Result.Result<Account, AuthError>,
-		options: {readonly saved: boolean},
 		timing: FirstValue
 	) {
 		if (!state.isCurrent(expected)) return
 		const kept = yield* state.keptAccount
 		if (!state.isCurrent(expected)) return
 		yield* Result.match(answer, {
-			onFailure: error => refuse(error, kept, options),
+			onFailure: error => refuse(error, kept),
 			onSuccess: account => approve(account, kept, timing)
 		})
 	})
@@ -157,16 +149,14 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (state.isCurrent(expected)) {
 			registry.set(state.reachableAtom, !(Result.isFailure(answer) && isOutOfReach(answer.failure)))
 		}
-		const saved = yield* Result.isFailure(answer) && isDenied(answer.failure) && answer.failure.reason !== 'SignIn'
-			? state.refusedSession
-			: Effect.succeed(false)
 		yield* state.commits.withPermit(
-			settle(
-				expected,
-				answer,
-				{saved},
-				{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
-			)
+			settle(expected, answer, {
+				call: Option.none(),
+				end,
+				method: Option.some('account.read'),
+				name: 'Read.firstValue',
+				start
+			})
 		)
 		return state.isCurrent(expected) && Result.isFailure(answer) && !isDenied(answer.failure)
 	}, Effect.uninterruptible)
@@ -311,7 +301,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 					message: 'The credential epoch changed during refusal'
 				})
 			}),
-		savedSession: state.savedSessionAtom,
 		signOut: Effect.uninterruptible(
 			Effect.gen(function* () {
 				if (registry.get(state.changingAtom)) return yield* unavailable

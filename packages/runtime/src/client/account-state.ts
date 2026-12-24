@@ -1,4 +1,4 @@
-import {Number, Clock, Effect, Equal, Function, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
+import {Number, Clock, Effect, Equal, MutableRef, Option, Predicate, Semaphore, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -27,7 +27,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	)
 	const signingOutAtom = Atom.keepAlive(Atom.make(false))
 	const outcomeAtom = Atom.keepAlive(Atom.make(Option.none<SignOutOutcome>()))
-	const savedSessionAtom = Atom.keepAlive(Atom.make(false))
 	// A browser may still carry an HttpOnly cookie. Do not send private calls while its removal is uncertain.
 	const sealedAtom = Atom.keepAlive(Atom.make(false))
 	const verifyingAtom = Atom.keepAlive(Atom.make(false))
@@ -70,7 +69,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 			// Emptied before the credentials move on, which opens them again: emptied after, a read in the middle of an answer would count as read.
 			forgetReads()
 			registry.set(currentAtom, AsyncResult.initial(true))
-			registry.set(savedSessionAtom, false)
 			registry.update(credentialsAtom, version => Number.increment(version))
 		})
 	}
@@ -81,13 +79,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const clearSignOut = Effect.ignore(forgetSignOut, {log: 'Warn', message: 'Could not clear the local sign-out'})
 
 	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
-
-	const refusedSession = host.hasSession.pipe(
-		// A refusal waits for this, so a device store that never answers cannot hold it back.
-		Effect.timeout('2 seconds'),
-		Effect.option,
-		Effect.map(Option.getOrElse(Function.constFalse))
-	)
 
 	// A read does not hold the permit while waiting on the network. A write which already started must finish before the wipe.
 	function commit<A, E, R>(expected: number, write: Effect.Effect<A, E, R>) {
@@ -122,13 +113,11 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		measured,
 		outcomeAtom,
 		reachableAtom,
-		refusedSession,
 		rememberSignOut: (outcome: SignOutOutcome, options: {readonly sealed: boolean}) =>
 			Effect.match(localSignOut.write(LocalSignOut.make({outcome, sealed: options.sealed})), {
 				onFailure: () => Option.some('Could not remember sign-out on this device.'),
 				onSuccess: Option.none
 			}),
-		savedSessionAtom,
 		sealedAtom,
 		signingOutAtom,
 		// The device copy of a view, which only the account that saved it may reopen.

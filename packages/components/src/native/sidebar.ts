@@ -1,4 +1,4 @@
-import {Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Function, Option, Predicate, pipe} from 'effect'
 
 import type {WriteFeedback} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
@@ -67,9 +67,9 @@ export function sidebarPage<M>(options: {
 			pipe(
 				options.account.account,
 				Option.map(signedIn => ({
-					avatar: Option.getOrUndefined(Option.flatMap(signedIn.profile, Struct.get('avatar'))),
-					initial: Option.getOrUndefined(Option.map(signedIn.profile, Profile.initial)),
-					name: Option.getOrUndefined(Option.map(signedIn.profile, Struct.get('name'))),
+					avatar: Option.getOrUndefined(signedIn.profile.avatar),
+					initial: Profile.initial(signedIn.profile),
+					name: signedIn.profile.name,
 					signingOut: options.account.pending,
 					signsOut: signedIn.signOut
 				})),

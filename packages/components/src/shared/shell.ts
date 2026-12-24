@@ -1,6 +1,5 @@
 import {Option, pipe} from 'effect'
 
-import {SIGN_OUT} from '#src/shared/components.ts'
 import type {Components} from '#src/shared/components.ts'
 import {NOT_FOUND} from '#src/shared/format.ts'
 import type {AccountSignOut, Press, Selection} from '#src/shared/model.ts'
@@ -48,15 +47,6 @@ export function shellProblem<H, C, S>(
 				[
 					...(problem.back
 						? [ui.button(host, {label: 'Back', press: screen.back ?? screen.selection.back, symbol: 'chevron.left'})]
-						: []),
-					...(!problem.back && screen.accountSignOut.canEndRefusedSession
-						? [
-								ui.button(host, {
-									...SIGN_OUT,
-									disabled: screen.accountSignOut.pending,
-									press: screen.accountSignOut.press
-								})
-							]
 						: []),
 					...pipe(
 						signOutProblem,

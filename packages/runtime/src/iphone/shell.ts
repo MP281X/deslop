@@ -99,7 +99,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket), {
 				acceptSignIn: session.acceptSignIn,
 				endSession: session.signOut(fetch),
-				hasSession: session.hasSession,
 				leavesForSignIn: false,
 				read: session.readIPhoneAccount(fetch),
 				recordFirstValue: Context.get(telemetry, FirstValueSink),

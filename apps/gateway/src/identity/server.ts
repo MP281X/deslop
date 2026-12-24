@@ -9,7 +9,7 @@ import type {IdentifyPurpose, IdentifyRequest} from '@deslop/runtime/shared/auth
 import {Account} from '@deslop/runtime/shared/schema'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {noAccess, ownerId} from '#github/server.ts'
+import {ownerId} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Profile, isOwn, isTrusted} from '#tailnet/contract.ts'
 import {Tailnet, isMachine, isTailnetAddress} from '#tailnet/server.ts'
@@ -62,8 +62,8 @@ export class Identity extends Context.Service<Identity>()('@deslop/gateway/ident
 				})
 			)
 			if (Predicate.isNotUndefined(session)) {
-				// A session from before another account was refused still names it.
-				if (session.userId !== owner) return yield* noAccess
+				// A session of any other account, from before, opens nothing: its browser signs in again.
+				if (session.userId !== owner) return yield* signInFirst
 				yield* Effect.annotateCurrentSpan('result', 'allowed')
 				return Account.make({id: owner, name: String.isNonEmpty(session.name) ? session.name : owner, signOut: true})
 			}
