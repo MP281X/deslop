@@ -502,7 +502,8 @@ private struct SidebarRail: View {
             .foregroundStyle(.white)
             .padding(.horizontal, 4.5)
             .frame(minWidth: 16, minHeight: 16)
-            .background(Color(uiColor: .systemRed), in: .capsule)
+            // As a style of any kind: the glass along the top makes a bare system colour see-through, and the symbol shows.
+            .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             .offset(x: 7, y: -5)
         }
