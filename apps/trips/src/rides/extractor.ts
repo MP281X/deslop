@@ -28,14 +28,20 @@ import {withoutLinks} from './links.ts'
 // The AI's answers about the ticket itself, which the same ticket gets again.
 const TICKET_REFUSALS = ['ContentPolicyError', 'InvalidUserInputError']
 
-// An hour as any ticket prints it. Every ride has one, so words left of a link without any hold no ticket.
-const HOUR = /\d{1,2}\s?[:.h]\s?\d{2}|\d{1,2}\s?(?:[ap]\.?m|h|uhr)\b|\b(?!20[23]\d\b)[0-2]\d[0-5]\d\b|\dt\d{4}/iu
+// A ride has a number, a day and an hour, so words left of a link with fewer numbers, such as a page title, hold none.
+const THREE_NUMBERS = /\d\D+\d+\D+\d/u
 
-// The provider's refusal of the ticket's file, always the first part of a request, told by the part it names or by its code: damaged, locked with a password, too long.
+// The provider's refusal of the ticket's file, always the first part of a request, told by the part it names or by its code: damaged, locked with a password, too long. A part we sent out of shape is named the same way and is our fault.
 const FileRefusal = Schema.fromJsonString(
 	Schema.Struct({
 		error: Schema.Union([
-			Schema.Struct({message: Schema.String.check(Schema.isPattern(/^messages\.0\.content\.0\.\w+\.source\.base64/u))}),
+			Schema.Struct({
+				message: Schema.String.check(
+					Schema.isPattern(
+						/^prompt is too long|^messages\.0\.content\.0\.\w+\.source\.base64(?:\.data)?: (?!Field required|Input should)/u
+					)
+				)
+			}),
 			Schema.Struct({details: Schema.Struct({error_code: Schema.Literal('media_processing_failed')})})
 		])
 	})
@@ -46,9 +52,10 @@ export function extractionFailure(cause: AiError.AiError | AiUnavailableError | 
 	if (
 		Predicate.isTagged(cause, 'AiError') &&
 		(Array.contains(TICKET_REFUSALS, cause.reason._tag) ||
-			Option.isSome(
-				Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: FileRefusal})}))(cause.reason)
-			))
+			(Predicate.isTagged(cause.reason, 'InvalidRequestError') &&
+				Option.isSome(
+					Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: FileRefusal})}))(cause.reason)
+				)))
 	) {
 		return RidesError.make({cause: Option.some(Redacted.make(cause)), message: 'Trips could not read this ticket.'})
 	}
@@ -68,12 +75,9 @@ export class Extractor extends Context.Service<Extractor>()('@deslop/trips/rides
 			read: Effect.fn('Extractor.read')(
 				function* (booking: typeof BookingSource.cases.read.Type) {
 					// A link may sign its holder in, so the AI reads the words around it alone.
-					if (
-						TicketSource.isAnyOf(['text'])(booking.source) &&
-						withoutLinks(booking.source.text) !== booking.source.text &&
-						Option.isNone(String.match(withoutLinks(booking.source.text), HOUR))
-					) {
-						return yield* noRide
+					if (TicketSource.isAnyOf(['text'])(booking.source)) {
+						const words = withoutLinks(booking.source.text)
+						if (words !== booking.source.text && Option.isNone(String.match(words, THREE_NUMBERS))) return yield* noRide
 					}
 					const model = yield* Effect.provideContext(
 						// The three ticket types together produce a large grammar. Request one tool result

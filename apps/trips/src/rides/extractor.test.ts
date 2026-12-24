@@ -91,13 +91,47 @@ it.layer(extractorLayer)(test =>
 					`<a href='${link}'>BA 553</a><a href="HTTPS://example.test/?a=1&amp;token=secret">15:40</a>`,
 					`<a href=''>BA 553</a><a href="">15:40</a>`
 				],
-				['{"url":"https:\\/\\/example.test\\/m?token=secret","at":"15:40"}', '{"url":"","at":"15:40"}'],
+				['{"url":"https:\\/\\/example.test\\/m?token=secret","at":"BA 553, 15:40"}', '{"url":"","at":"BA 553, 15:40"}'],
 				['https://example.test/a,BA 553,15:40', ',BA 553,15:40'],
-				['www.example.test/m?token=secret 15:40 http://example.test/a_(b)?c[]=1,2&token=secret', ' 15:40 '],
 				[
-					'BEGIN:VCALENDAR\r\nDTSTART:20261123T154000\r\nURL:https://example.test/m?booking=1&tok\r\n en=secret\r\nEND:VCALENDAR',
-					'BEGIN:VCALENDAR\r\nDTSTART:20261123T154000\r\nURL:\r\nEND:VCALENDAR'
+					'www.example.test/m?token=secret BA 553, 15:40 http://example.test/a_(b)?c[]=1,2&token=secret',
+					' BA 553, 15:40 '
 				],
+				[
+					'BEGIN:VCALENDAR\r\nSUMMARY:BA553\r\nDTSTART:20261123T154000\r\nURL:https://example.test/m?booking=1&tok\r\n en=secret\r\nEND:VCALENDAR',
+					'BEGIN:VCALENDAR\r\nSUMMARY:BA553\r\nDTSTART:20261123T154000\r\nURL:\r\nEND:VCALENDAR'
+				],
+				[
+					'BA 553, 15:40\n  Seat 4A\nBEGIN:VCALENDAR\r\nURL:https://example.test/m?booking=1&tok\r\n en=secret\r\nEND:VCALENDAR',
+					'BA 553, 15:40\n  Seat 4A\nBEGIN:VCALENDAR\r\nURL:\r\nEND:VCALENDAR'
+				],
+				// Written as HTML, JSON or part of another address.
+				[
+					'<a href="https:&#x2F;&#x2F;example.test/m?booking&#x3D;1&amp;token&#x3D;secret">BA 553, 15:40</a>',
+					'<a href="">BA 553, 15:40</a>'
+				],
+				[
+					String.String.raw`{"url":"https:\u002F\u002Fexample.test\u002Fm?token=secret","at":"BA 553, 15:40"}`,
+					'{"url":"","at":"BA 553, 15:40"}'
+				],
+				[
+					String.String.raw`{\"url\":\"https:\\/\\/example.test\\/m?token=secret\",\"at\":\"BA 553, 15:40\"}`,
+					String.String.raw`{\"url\":\"\",\"at\":\"BA 553, 15:40\"}`
+				],
+				[
+					String.String.raw`Manage:\nwww.example.test/m?token=secret\nBA 553, 15:40`,
+					String.String.raw`Manage:\n\nBA 553, 15:40`
+				],
+				['BA 553, 15:40 mailto:?body=https%3A%2F%2Fexample.test%2Fm%3Ftoken%3Dsecret', 'BA 553, 15:40 mailto:?body='],
+				// Broken over lines, or by a mark of the text around it.
+				['https://example.test/m?booking=1&\ntoken=secret BA 553, 15:40', ' BA 553, 15:40'],
+				['<https://example.test/m?booking=1\n&token=secret> BA 553, 15:40', '<> BA 553, 15:40'],
+				[String.String.raw`https://example.test/my\_trip?a=1\,2\;token=secret BA 553, 15:40`, ' BA 553, 15:40'],
+				['https://example.test/m?a|token=secret|BA 553, 15:40', '|BA 553, 15:40'],
+				// Words right behind it.
+				["(https://example.test/a)BA 553 'https://example.test/a'15:40", "()BA 553 ''15:40"],
+				['**https://example.test/a**BA 553, “https://example.test/a”15:40', '****BA 553, “”15:40'],
+				['https://example.test/a&nbsp;BA 553&nbsp;15:40', '&nbsp;BA 553&nbsp;15:40'],
 				['Departs 15:40 from www, gate 4', 'Departs 15:40 from www, gate 4']
 			] as const
 			assert.deepStrictEqual(
@@ -125,8 +159,15 @@ it.layer(extractorLayer)(test =>
 				const failure = yield* read(TicketSource.cases.text.make({text}))
 				assert.deepStrictEqual([Schema.is(RidesError)(failure), MutableRef.get(asked)], [true, []])
 			}
-			// The same words without a link are read as ever.
-			assert.lengthOf(yield* wordsOf('Manage my booking ABC123'), 1)
+			// The same words without a link are read as ever, and so is a ride beside one, however it prints its hour.
+			const rides = [
+				'Manage my booking ABC123',
+				...Array.map(
+					['15:40', '15.40', '15h40', '1540', '3 pm', '15 Uhr', 'klo 15'],
+					hour => `BA553 on 23 Nov, ${hour} https://example.test/manage`
+				)
+			]
+			for (const text of rides) assert.lengthOf(yield* wordsOf(text), 1)
 		})
 	)
 )
@@ -138,6 +179,9 @@ it.layer(extractorLayer)(test =>
 			const pdf = TicketSource.cases.pdf.make({pdf: new Uint8Array([1])})
 			// As the provider answered to made-up files.
 			const refusals = [
+				'"message":"prompt is too long: 3446336 tokens > 1000000 maximum"',
+				'"message":"messages.0.content.0.pdf.source.base64.data: A maximum of 600 PDF pages may be provided."',
+				'"message":"messages.0.content.0.image.source.base64.data: At least one of the image dimensions exceed max allowed size: 8000 pixels"',
 				'"message":"messages.0.content.0.pdf.source.base64.data: The PDF specified is password protected."',
 				'"message":"messages.0.content.0.pdf.source.base64.data: The PDF specified was not valid.","details":{"error_code":"media_processing_failed","paths":["messages.0.content.0"]}',
 				'"message":"Could not process image","details":{"error_code":"media_processing_failed","paths":["messages.0.content.0"]}'
@@ -145,6 +189,8 @@ it.layer(extractorLayer)(test =>
 			const outages = [
 				[400, '"message":"Your credit balance is too low to access the Anthropic API."'],
 				[400, '"message":"messages.0.content.0.pdf.source.type: Input should be \'base64\'","details":null'],
+				[400, '"message":"messages.0.content.0.pdf.source.base64.data: Field required"'],
+				[500, '"message":"Could not process image","details":{"error_code":"media_processing_failed"}'],
 				[400, '"message":"tools.0.input_schema: Field required"'],
 				[429, '"message":"This request would exceed your rate limit."'],
 				[529, '"message":"Overloaded"']
