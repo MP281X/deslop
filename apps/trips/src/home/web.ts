@@ -177,42 +177,52 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextLine>) {
 	return Option.match(next, {
 		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
 		onSome: found => {
+			const ride = found.ride
 			const last = Array.lastNonEmpty(found.line.rides)
-			const stops = pipe(
-				[found.ride, ...(last.id === found.ride.id ? [] : [last])],
-				Array.map(ride => `${ride.to.name}, ${ride.to.time}`),
-				Array.join(', then ')
-			)
+			// The time beside the time left is the one it counts to.
+			const way = ride.aboard
+				? `to ${ride.to.name}, ${ride.to.time}`
+				: `from ${ride.from.name}, ${ride.from.time}, to ${ride.to.name}`
 			return [
 				...Option.toArray(
-					Option.map(found.ride.left, left =>
+					Option.map(ride.left, left =>
 						AnswerLead(h, {
 							note: {
-								text: Array.join([...Option.toArray(found.line.date), `${found.ride.number} to ${stops}`], ', '),
+								text: Array.join(
+									[
+										...Option.toArray(found.line.date),
+										`${ride.number} ${way}`,
+										...(last.id === ride.id ? [] : [`then ${last.to.name}`])
+									],
+									', '
+								),
 								tone: Option.none()
 							},
-							// What the rows only state, and not what is large already.
-							trouble: Option.filter(found.ride.note, note => Option.isSome(note.tone) && note.text !== left.text),
-							value: left
+							trouble: pipe(
+								ride.facts,
+								Array.findFirst(fact => Option.isSome(fact.tone)),
+								Option.map(fact => ({text: `${fact.label} changed to ${fact.value}`, tone: fact.tone}))
+							),
+							value: {text: left.spoken, tone: left.tone}
 						})
 					)
 				),
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
 				AnswerRows(
 					h,
-					Array.map(found.line.rides, ride => {
+					Array.map(found.line.rides, each => {
 						const end = pipe(
-							ride.note,
+							each.note,
 							Option.filter(note => Option.contains(note.tone, 'error')),
-							Option.orElse(() => ride.change)
+							Option.orElse(() => each.change)
 						)
 						return {
 							end: Option.getOrUndefined(Option.map(end, Struct.get('text'))),
 							endTone: Option.getOrUndefined(Option.flatMap(end, Struct.get('tone'))),
-							key: ride.id,
-							line: Array.join([...ride.stand, ...Option.toArray(ride.place)], ', '),
-							note: `${Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')} – ${ride.to.time}`,
-							title: ride.number
+							key: each.id,
+							line: Array.join([...each.stand, ...Option.toArray(each.place)], ', '),
+							note: `${Array.join([...Option.toArray(each.from.was), each.from.time], ' → ')} – ${each.to.time}`,
+							title: each.number
 						}
 					})
 				)
