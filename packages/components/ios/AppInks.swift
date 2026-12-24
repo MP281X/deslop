@@ -32,6 +32,10 @@ public struct AppInks: Equatable, Sendable {
 }
 
 extension Color {
+  // What a wall's tile says is broken, and what is unlike its usual.
+  public static let broken = Color(light: "#e5252a", dark: "#ff453a")
+  public static let odd = Color(light: "#b45f00", dark: "#ffb52e")
+
   public init(light: String, dark: String) {
     let pair = (light: UIColor(Color(token: light) ?? .primary), dark: UIColor(Color(token: dark) ?? .primary))
     self.init(uiColor: UIColor { $0.userInterfaceStyle == .dark ? pair.dark : pair.light })

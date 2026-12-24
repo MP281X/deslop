@@ -10,8 +10,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
     // Nothing of its own while all is fine.
     var tone: Color? {
       switch self {
-      case .broken: Color(light: "#e5252a", dark: "#ff453a")
-      case .odd: Color(light: "#b45f00", dark: "#ffb52e")
+      case .broken: .broken
+      case .odd: .odd
       case .fine: nil
       }
     }

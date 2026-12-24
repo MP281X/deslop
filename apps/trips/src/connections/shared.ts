@@ -139,16 +139,15 @@ export function journeyOf(flights: FlightList, flight: Flight) {
 	return HashMap.get(flightIndex(flights).members, flight.id)
 }
 
-// Whether Trips still lists a flight: every one ahead, and those that landed in the last thirty days.
-export function onBoard(flight: Flight, now: DateTime.Utc) {
-	return DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
-}
-
 // Flights that landed and are still listed, latest first.
 export function pastOf(flights: FlightList, now: DateTime.Utc) {
 	return pipe(
 		flightIndex(flights).ordered,
-		Array.filter(flight => afterArrival(flight, now) && onBoard(flight, now)),
+		Array.filter(
+			flight =>
+				afterArrival(flight, now) &&
+				DateTime.isGreaterThan(arrivalOf(flight), DateTime.subtractDuration(now, Duration.days(30)))
+		),
 		Array.reverse
 	)
 }

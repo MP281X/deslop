@@ -1,13 +1,12 @@
-import {Array, DateTime, HashMap, HashSet, Number, Option, Order, String, Struct, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
 
 import {legOf} from './shared.ts'
-import type {Leg, LegState, UpdateOptions} from './shared.ts'
+import type {UpdateOptions} from './shared.ts'
 
 import {comingOf, flightIndex, journeyOf, pastOf} from '#connections/shared.ts'
-import {MODE_GLYPHS} from '#day/shared.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId, FlightList} from '#flights/contract.ts'
 import {airborneReportExpired, byDeparture, titleOf} from '#flights/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
@@ -30,40 +29,18 @@ export type TripDocument = {
 	readonly symbol: SymbolName
 }
 
-// A change too short to make safely, in the words the sidebar and the leg's row share.
-export const TIGHT_CHANGE = 'Tight change'
-
-// Short sidebar status indicator, only when a coming trip needs attention or is currently under way.
-function sidebarBadge(legs: readonly Leg[]) {
-	const failed = Array.findFirst(legs, leg => leg.state.state === 'error')
-	if (Option.isSome(failed)) return Option.map(failed, Struct.get('state'))
-	if (Array.some(legs, leg => Option.exists(leg.onward, change => change.state === 'broken'))) {
-		return Option.some<LegState>({state: 'error', text: 'Connection at risk'})
-	}
-	if (Array.some(legs, leg => Option.exists(leg.onward, change => change.state === 'tight'))) {
-		return Option.some<LegState>({state: 'warning', text: TIGHT_CHANGE})
-	}
-	return pipe(
-		legs,
-		Array.findFirst(leg => String.isNonEmpty(leg.state.text)),
-		Option.map(Struct.get('state'))
-	)
-}
-
-// One travel day (trip): the leg it is at, its mode symbol, what needs a look, and all legs in order.
+// One travel day (trip): the leg it is at and all legs in order.
 function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
 	const legs = Array.map(day, (_flight, index) => legOf(day, index, now, options))
 	const activeFlight = day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)
 	return {
 		active: activeFlight.id,
-		badge: options.coming ? sidebarBadge(legs) : Option.none<LegState>(),
 		coming: options.coming,
 		id: Array.headNonEmpty(day).id,
 		journey: day,
 		legs,
 		// Last heard of in the air long ago, so nobody knows more: it leads nothing.
-		lost: airborneReportExpired(activeFlight, now),
-		symbol: MODE_GLYPHS[activeFlight.mode]
+		lost: airborneReportExpired(activeFlight, now)
 	}
 }
 
@@ -162,4 +139,28 @@ export function itinerary(
 		// Only a chosen train opens its day: the clock never picks one under the person.
 		selected
 	}
+}
+
+// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place.
+export function nextRide(board: Itinerary) {
+	return Option.flatMap(board.next, trip => {
+		const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
+		return pipe(
+			leg,
+			Option.filter(found => found.state.state === 'error'),
+			Option.flatMap(failed =>
+				pipe(
+					board.days,
+					Array.filter(day => day.coming && !day.lost),
+					Array.flatMap(Struct.get('legs')),
+					Array.findFirst(
+						other =>
+							!other.past && other.state.state !== 'error' && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
+					)
+				)
+			),
+			Option.orElse(() => leg),
+			Option.map(Struct.get('id'))
+		)
+	})
 }

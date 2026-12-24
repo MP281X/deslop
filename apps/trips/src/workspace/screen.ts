@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Duration, Equal, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
@@ -19,9 +19,7 @@ import {
 	writeProblem
 } from '#reads'
 
-import {journeyOf, onBoard} from '#connections/shared.ts'
 import {DocumentId, FlightId, ReadBoard} from '#flights/contract.ts'
-import type {FlightList} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
 import {titleOf} from '#flights/shared.ts'
 import {
@@ -35,6 +33,10 @@ import {
 	targetOf,
 	ticketLinkOf
 } from '#itinerary/contract.ts'
+import {itinerary, nextRide} from '#itinerary/screen.ts'
+
+// Away for longer than this, the next ride is wanted again, not the one last looked at.
+const GLANCED = Duration.minutes(10)
 
 export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
@@ -72,12 +74,16 @@ export const Model = Schema.Struct({
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
-	// The trips opened where they stand on the line, by any of their trains, besides the one on show.
-	opened: Schema.Array(FlightId),
+	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
+	held: Schema.OptionFromUndefinedOr(FlightId),
+	// When the person left the screen, until they are back.
+	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	// Ticket currently being opened, so its menu shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
+	// The person is back and the board has not answered since.
+	returned: Schema.Boolean,
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
@@ -106,13 +112,12 @@ export const Message = UiSchema.TaggedEnum({
 	DismissQuestion: {},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
 	DropShare: {id: ShareId},
-	// Folds a trip opened on the line back to its row.
-	FoldedTrip: {id: FlightId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
+	Left: {},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
-	// Puts a trip on show: where it stands, beside those already open, or `alone`, as a date in the iPhone's sidebar goes from trip to trip.
-	OpenedTrip: {alone: Schema.Boolean, id: FlightId},
+	// Opens a ride where it stands.
+	OpenedRide: {id: FlightId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
@@ -125,16 +130,6 @@ export const Message = UiSchema.TaggedEnum({
 	Shares: {settled: SettledShares},
 	Waited: {}
 })
-
-// Where an open trip goes once the train it was opened by is gone: to another train of the same trip still on the board, else home, where the next trip stands open.
-export function afterLoss(before: FlightList, after: FlightList, id: FlightId, now: DateTime.Utc) {
-	return pipe(
-		Array.findFirst(before, flight => flight.id === id),
-		Option.flatMap(lost => journeyOf(before, lost)),
-		Option.flatMap(Array.findFirst(flight => flight.id !== id && onBoard(flight, now) && hasFlight(after, flight.id))),
-		Option.match({onNone: () => home, onSome: flight => dayRoute(flight.id)})
-	)
-}
 
 export function ownerOf(account: Model['account']) {
 	return Option.map(AsyncResult.value(account), Struct.get('id'))
@@ -153,31 +148,66 @@ export const definition = Component.define({
 			copyReady: false,
 			document: Option.none(),
 			failure: Option.none(),
-			opened: [],
+			held: Option.none(),
 			openingDocument: Option.none(),
 			reachable: true
 		}) satisfies Model
 })
 
-type Step = Component.Step<Model, Message, never>
+type Step = Component.Step<Model, Message, never> & {readonly props: {readonly now: DateTime.Utc}}
+
+// The time as the page knows it: the shell's clock, or a wake it has not caught up with.
+export function clockOf(model: Pick<Model, 'woke'>, now: DateTime.Utc) {
+	return DateTime.max(
+		now,
+		Option.getOrElse(model.woke, () => now)
+	)
+}
 
 function shownFlights(model: Model) {
 	return Option.map(shownBoard(model).snapshot, Struct.get('flights'))
 }
 
-// Every train of the trip one of them belongs to.
-function trainsWith(model: Model, id: FlightId) {
-	return pipe(
-		shownFlights(model),
-		Option.flatMap(flights =>
-			pipe(
-				flights,
-				Array.findFirst(flight => flight.id === id),
-				Option.flatMap(flight => journeyOf(flights, flight))
-			)
-		),
-		Option.match({onNone: Array.empty<FlightId>, onSome: Array.map(Struct.get('id'))})
+// The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
+function heldRide(model: Model, props: Step['props']) {
+	const read = shownBoard(model)
+	return Option.flatMap(read.snapshot, board => {
+		const found = itinerary(board.flights, clockOf(model, props.now), {
+			current: !read.local && !read.stale,
+			target: ticketLinkOf(model.route)
+		})
+		return pipe(
+			found.selected,
+			Option.map(Struct.get('active')),
+			Option.orElse(() => nextRide(found))
+		)
+	})
+}
+
+// When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
+function answeredAt(board: Model['board']) {
+	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
+}
+
+// A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
+function withBoard($: Step, changed: Partial<Model>) {
+	const next = $.evolve(changed)
+	const answered =
+		next.model.returned &&
+		Option.exists(answeredAt(next.model.board), at => !Option.contains(answeredAt($.model.board), at))
+	const same = Option.exists(
+		Option.all({after: shownFlights(next.model), before: shownFlights($.model)}),
+		found =>
+			found.before.length === found.after.length &&
+			Array.every(found.before, flight => hasFlight(found.after, flight.id))
 	)
+	const live = Option.isSome(AsyncResult.value($.model.board)) === Option.isSome(AsyncResult.value(next.model.board))
+	if (same && live && !answered) return next
+	const settled = next.evolve({held: heldRide(next.model, $.props), returned: next.model.returned && !answered})
+	// The first rides simply stand there, and so do the same ones.
+	return Option.isNone(shownFlights($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
+		? settled
+		: settled.viewTransition(['design-wall'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -185,7 +215,9 @@ function showTicket($: Step, document: Model['document']) {
 	const next = $.evolve({document})
 	return Option.match(ticketLinkOf($.model.route), {
 		onNone: () => next,
-		onSome: id => next.run(Command.asNoop(Router.replace(TripsRoute, dayRoute(id))))
+		// The link names a trip by one of its rides, and shows the one it was at.
+		onSome: id =>
+			next.run(Command.asNoop(Router.replace(TripsRoute, dayRoute(Option.getOrElse($.model.held, () => id)))))
 	})
 }
 
@@ -219,20 +251,16 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
-	// Leaves the open trip once its train is no longer on the board, which only a read that arrived can tell.
+	// Goes home, where the next ride stands open, once the open one is no longer on the board, which only a read that arrived can tell.
 	Board: ($, message) => {
-		if (!AsyncResult.isSuccess(message.result)) return $.evolve({board: message.result})
-		const next = $.evolve({board: message.result})
+		const next = withBoard($, {board: message.result})
+		if (!AsyncResult.isSuccess(message.result)) return next
 		const before = shownFlights($.model)
 		const after = message.result.value.flights
 		return pipe(
 			Option.all({before, id: targetOf($.model.route)}),
 			Option.filter(lost => flightDisappeared(after, before, Option.some(lost.id))),
-			Option.match({
-				onNone: () => next,
-				onSome: lost =>
-					next.run(Command.asNoop(Router.replace(TripsRoute, afterLoss(lost.before, after, lost.id, $.props.now))))
-			})
+			Option.match({onNone: () => next, onSome: () => next.run(Command.asNoop(Router.replace(TripsRoute, home)))})
 		)
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
@@ -254,7 +282,7 @@ export const update = {
 		})
 	},
 	DeleteLeg: ($, message) => $.evolve({asking: Option.some(message.id), failure: Option.none()}),
-	// The train stays on the line until the board drops it, so one that failed is still there.
+	// The train stays until the board drops it, so one that failed is still there.
 	Deleted: ($, message) =>
 		Option.match(message.error, {
 			onNone: () => $.evolve({writes: Writes.after($.model.writes, 'success')}),
@@ -275,13 +303,6 @@ export const update = {
 		})
 	},
 	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
-	FoldedTrip: ($, message) => {
-		const legs = trainsWith($.model, message.id)
-		const folded = $.evolve({opened: Array.difference($.model.opened, legs)})
-		return Option.exists(targetOf($.model.route), id => Array.contains(legs, id))
-			? folded.run(Command.asNoop(Router.replace(TripsRoute, home)))
-			: folded
-	},
 	GateExpired: ($, message) =>
 		$.evolve({
 			woke: Option.some(
@@ -291,6 +312,7 @@ export const update = {
 				)
 			)
 		}),
+	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
@@ -305,29 +327,34 @@ export const update = {
 				onSuccess: () => Component.noop
 			})
 		),
-	OpenedTrip: ($, message) => {
-		const page = $.evolve({
-			document: Option.none(),
-			// By every train of each, so a trip stays open when one of them is deleted.
-			opened: message.alone
-				? []
-				: pipe(
-						[...Option.toArray(targetOf($.model.route)), message.id],
-						Array.flatMap(id => trainsWith($.model, id)),
-						Array.union($.model.opened)
-					)
-		})
-		return Option.contains(targetOf($.model.route), message.id)
-			? page
-			: page.run(navigateTo($.model.route, dayRoute(message.id)))
-	},
+	OpenedRide: ($, message) =>
+		$.evolve({document: Option.none()}).run(
+			// The next ride is home's own.
+			Option.contains($.model.held, message.id)
+				? Command.asNoop(Router.replace(TripsRoute, home))
+				: navigateTo($.model.route, dayRoute(message.id))
+		),
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
-	Reopened: ($, message) => $.evolve({copy: message.copy, copyReady: true}),
+	Reopened: ($, message) => withBoard($, {copy: message.copy, copyReady: true}),
 	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
 	Reread: ($, message) => {
-		const step = $.evolve({error: Option.none(), woke: Option.some(DateTime.nowUnsafe())})
-		if (message.foreground) return step.run(Command.asNoop(Reload.make({})))
-		return step
+		const now = DateTime.nowUnsafe()
+		const step = $.evolve({error: Option.none(), woke: Option.some(now)})
+		if (!message.foreground) return step
+		const asked = step.run(Command.asNoop(Reload.make({})))
+		return Option.match($.model.left, {
+			// Control Centre or a call came over the screen: nobody left it.
+			onNone: () => asked,
+			onSome: left => {
+				const settled = asked.evolve({held: heldRide(asked.model, $.props), left: Option.none(), returned: true})
+				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-wall'])
+				// The Live Activity's link may be what brought them back.
+				return Option.isNone(ticketLinkOf($.model.route)) &&
+					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
+					? back.run(Command.asNoop(Router.replace(TripsRoute, home)))
+					: back
+			}
+		})
 	},
 	RetryShare: ($, message) =>
 		$.evolve({
@@ -335,13 +362,19 @@ export const update = {
 				share.id === message.id ? QueuedShare.make(Struct.assign(share, {cause: '', state: 'sending' as const})) : share
 			)
 		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
-	Route: ($, message) =>
-		$.evolve({
+	Route: ($, message) => {
+		const next = $.evolve({
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			route: message.route
-		}),
+		})
+		return (
+			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
+				? next
+				: next.evolve({held: heldRide(next.model, $.props)})
+		).viewTransition(['design-wall'])
+	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),
 	// A share the server took is a finished write, and so is one that newly failed.

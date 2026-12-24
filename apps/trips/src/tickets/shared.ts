@@ -28,13 +28,12 @@ function legCodes(ticket: ScannedTicket, flight: Flight) {
 	return ticket.codes
 }
 
-// The code a leg is boarded with: that of the first of its tickets holding exactly one for it. Any other count is never guessed at: the ticket itself opens instead.
-export function boardingCode(tickets: readonly ScannedTicket[], flight: Flight) {
+// The codes a leg is boarded with: those of the first of its tickets holding any for it, in the order it prints them.
+export function boardingCodes(tickets: readonly ScannedTicket[], flight: Flight) {
 	return pipe(
 		tickets,
 		Array.map(ticket => legCodes(ticket, flight)),
-		Array.findFirst(codes => isBooked(flight.reservation) && codes.length === 1),
-		Option.flatMap(Array.head),
-		Option.map(Struct.get('src'))
+		Array.findFirst(codes => isBooked(flight.reservation) && Array.isReadonlyArrayNonEmpty(codes)),
+		Option.match({onNone: Array.empty<string>, onSome: Array.map(Struct.get('src'))})
 	)
 }

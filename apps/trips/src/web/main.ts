@@ -1,4 +1,4 @@
-import {Array, Effect, Layer, Option, Stream} from 'effect'
+import {Array, Effect, Function, Layer, Option, Stream, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -55,6 +55,14 @@ function scanTicket(ticket: {pages: readonly TicketCode[]; uri: string}) {
 	return ticketCodes(Array.isReadonlyArrayEmpty(ticket.pages) ? [{src: ticket.uri, text: ''}] : ticket.pages)
 }
 
+function turned(to: DocumentVisibilityState) {
+	return pipe(
+		Stream.fromEventListener(document, 'visibilitychange'),
+		Stream.filter(() => document.visibilityState === to),
+		Stream.map(Function.constVoid)
+	)
+}
+
 const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
 	const url = URL.createObjectURL(blobOf(yield* read))
 	const link = document.createElement('a')
@@ -66,11 +74,12 @@ const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 
 // The web host reads each ticket from the server as its trip opens and keeps none; it opens Apple Maps links directly.
 const layerActions = Layer.succeed(Handset, {
-	activation: Stream.empty,
+	activation: turned('visible'),
 	clearDocuments: Effect.void,
 	keepDocuments() {
 		return Effect.void
 	},
+	leaving: turned('hidden'),
 	openDocument: openWallet,
 	openUrl(url) {
 		return Effect.sync(() => location.assign(url))
