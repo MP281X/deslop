@@ -1,4 +1,17 @@
-import {Number, Array, Cause, Context, Effect, Function, Layer, MutableHashMap, Option, Schema, Stream} from 'effect'
+import {
+	Number,
+	Array,
+	Cause,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	MutableHashMap,
+	Option,
+	Schema,
+	Stream,
+	pipe
+} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
@@ -9,7 +22,14 @@ import {Command} from 'effect/ui'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {refreshFailed} from '#client/atom.ts'
-import {isDeniedCause, isDropped, isReadmittedCause, needsSignInCause} from '#client/live-stream.ts'
+import {
+	isDeniedCause,
+	isDropped,
+	isReadmittedCause,
+	keepValueThroughOutages,
+	needsSignInCause
+} from '#client/live-stream.ts'
+import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
@@ -25,6 +45,9 @@ export type SignInMode = typeof SignInMode.Type
 export const SignInMode = Schema.Literals(['automatic', 'manual'])
 
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
+
+// An app's RPC client, made with `AtomRpc.Service` on the shell's protocol.
+type Client<Self, Call> = Pick<Context.Service<Self, Call>, 'useSync'> & {readonly runtime: Atom.AtomRuntime<Self>}
 
 function makeShell(
 	transport: ReturnType<typeof layerSocketProtocol>,
@@ -62,20 +85,25 @@ function makeShell(
 
 	const lifecycle = accountLifecycle(host, registry, reads.forget)
 
-	const writeContext = Effect.fnUntraced(function* <A, E>(runtime: Atom.Atom<AsyncResult.AsyncResult<A, E>>) {
+	// Asks as the account signed in now, never as the one that comes after it.
+	const ask = Effect.fnUntraced(function* <Self, Call, A, E, R>(
+		client: Client<Self, Call>,
+		request: (call: Call) => Effect.Effect<A, E, R>
+	) {
 		const generation = registry.get(lifecycle.credentials)
-		const context = yield* AtomRegistry.getResult(registry, runtime, {suspendOnWaiting: true})
+		const context = yield* AtomRegistry.getResult(registry, client.runtime, {suspendOnWaiting: true})
 		if (registry.get(lifecycle.blocked) || generation !== registry.get(lifecycle.credentials)) {
 			return yield* AuthError.make({
 				message: 'The account changed. Try again.',
 				reason: AuthReason.cases.Refused.make({})
 			})
 		}
-		return context
+		return yield* Effect.provideContext(Effect.flatten(client.useSync(request)), context)
 	})
 
 	return {
 		...lifecycle,
+		ask,
 		protocol: (get: Atom.AtomContext) => {
 			const generation = get(lifecycle.credentials)
 			const blocked = get(lifecycle.blocked)
@@ -108,16 +136,18 @@ function makeShell(
 			reads.refresh()
 		},
 		signIn,
-		// Isolate each atom's previous success even when a saved view wraps the stream.
-		stream<A, E, R, ER>(
-			runtime: Atom.AtomRuntime<R, ER>,
-			open: (get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, R>
+		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream.
+		stream<Self, Call, A, E>(
+			client: Client<Self, Call>,
+			open: (call: Call, get: Atom.AtomContext, generation: number) => Stream.Stream<A, E, Self>
 		) {
 			const generationAtoms = Atom.family((generation: number) =>
-				runtime.atom(get => {
+				client.runtime.atom(get => {
 					if (generation !== get(lifecycle.credentials)) return Stream.never
-					return Stream.tapCause(open(get, generation), cause =>
-						isReadmittedCause(cause) ? lifecycle.readmit(generation) : Effect.void
+					return pipe(
+						client.useSync(call => keepValueThroughOutages(get, open(call, get, generation))),
+						Stream.unwrap,
+						Stream.tapCause(cause => (isReadmittedCause(cause) ? lifecycle.readmit(generation) : Effect.void))
 					)
 				})
 			)
@@ -127,7 +157,9 @@ function makeShell(
 			)
 		},
 		trackRead: reads.track,
-		writeContext
+		// Asks for a change and says of one that failed whether it may have been made.
+		write: <Self, Call, A, E, R>(client: Client<Self, Call>, request: (call: Call) => Effect.Effect<A, E, R>) =>
+			writeOutcome(ask(client, request))
 	}
 }
 

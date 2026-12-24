@@ -19,14 +19,13 @@ import {
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Subscription} from 'effect/ui'
 
-import {isDeniedCause, isDropped, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {unsent, writeOutcome} from '@deslop/runtime/client/protocol'
+import {isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
+import {unsent} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts'
-import type {FlightsReadFailure} from '#reads'
 
 import type {RunningActivities} from '#activities/contract.ts'
 import {Board} from '#flights/contract.ts'
@@ -105,29 +104,21 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		// The saved board on hand, from disk at launch and from each live board saved since, and the sign-in whose board was refused.
 		const copyAtom = Atom.keepAlive(Atom.make(Option.none<LocalBoard>()))
 		const refusedAtom = Atom.keepAlive(Atom.make(-1))
-		const boards = Stream.unwrap(Effect.map(Client, call => call('flights.watch', undefined)))
 		const boardAtoms = Atom.family((account: Account['id']) =>
-			shell.stream(Client.runtime, (get, generation) => {
+			shell.stream(Client, (call, get, generation) => {
 				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
-				return keepValueThroughOutages(
-					get,
-					boards,
+				return Stream.tapCause(
+					call('flights.watch', undefined),
+					// A refused board withdraws the saved one and any cached tickets for this sign-in.
 					Function.flow(
-						Stream.tapCause(
-							Function.flow(
-								Function.identity<Cause.Cause<FlightsReadFailure>>,
-								Option.liftPredicate(isDeniedCause),
-								// A refused board withdraws the saved one and any cached tickets for this sign-in.
-								Option.match({
-									onNone: () => Effect.void,
-									onSome: () => {
-										get.set(refusedAtom, generation)
-										return Effect.andThen(shell.refuseSnapshot(generation), device.clearDocuments)
-									}
-								})
-							)
-						),
-						reconnectOnDrop
+						Option.liftPredicate(isDeniedCause),
+						Option.match({
+							onNone: () => Effect.void,
+							onSome: () => {
+								get.set(refusedAtom, generation)
+								return Effect.andThen(shell.refuseSnapshot(generation), device.clearDocuments)
+							}
+						})
 					)
 				)
 			})
@@ -212,34 +203,21 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				restoreActivities(
 					Atom.toStream(signedInAtom),
 					Stream.merge(device.activation, recovered),
-					Effect.gen(function* () {
-						const registry = yield* AtomRegistry.AtomRegistry
-						return yield* Client.pipe(
-							Effect.flatMap(call => call('activities.running', {bundle: activities.bundle})),
-							Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
-						)
-					}),
+					shell.ask(Client, call => call('activities.running', {bundle: activities.bundle})),
 					activities.show
 				)
 		})
 		const sessions = yield* AtomRegistry.AtomRegistry
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
-		const rendered = Effect.fn('TripsReads.rendered')(function* (id: DocumentId) {
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Client.pipe(
-				Effect.flatMap(call => call('flights.pages', {id})),
-				Effect.provideContext(context)
-			)
-		})
+		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) =>
+			shell.ask(Client, call => call('flights.pages', {id}))
+		)
 		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
 			const generation = sessions.get(shell.credentials)
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* pipe(
-				Client,
-				Effect.flatMap(call => call('flights.document', {id})),
-				Effect.provideContext(context),
-				resumeTicketRead(() => generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked))
+			const resume = resumeTicketRead(
+				() => generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked)
 			)
+			return yield* shell.ask(Client, call => resume(call('flights.document', {id})))
 		})
 
 		return {
@@ -329,17 +307,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					})
 				)
 			),
-			remove: Effect.fn('TripsReads.remove')(function* (id: FlightId) {
+			remove: Effect.fn('TripsReads.remove')((id: FlightId) =>
 				// Offline it is refused at once, never held to run later unseen.
-				if (!sessions.get(shell.reachable)) return yield* unsent('offline')
-				const context = yield* shell.writeContext(Client.runtime)
-				return yield* pipe(
-					Client,
-					Effect.flatMap(call => call('flights.remove', {id})),
-					Effect.provideContext(context),
-					writeOutcome
-				)
-			}),
+				sessions.get(shell.reachable) ? shell.write(Client, call => call('flights.remove', {id})) : unsent('offline')
+			),
 			rendered,
 			reopen
 		}

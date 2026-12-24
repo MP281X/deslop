@@ -1,27 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Cause,
-	Effect,
-	MutableRef,
-	Number,
-	Option,
-	Ref,
-	Result,
-	Schedule,
-	Schema,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Result, Schema, Stream, Struct, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
-import {blockingFailure, isDeniedCause, isOutdated, keepValueThroughOutages, reconnectOnDrop} from './live-stream.ts'
+import {blockingFailure, isDeniedCause, isOutdated, keepValueThroughOutages} from './live-stream.ts'
 
 import {AuthError, AuthReason} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
@@ -36,9 +22,9 @@ const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (
 	attempts: readonly Read[],
-	recover: (stream: Read) => Read = reconnectOnDrop
+	before: AsyncResult.AsyncResult<string, AuthError> = AsyncResult.initial()
 ) {
-	const current = MutableRef.make<AsyncResult.AsyncResult<string, AuthError>>(AsyncResult.initial())
+	const current = MutableRef.make(before)
 	const state = {
 		self: () => Option.some(MutableRef.get(current)),
 		setSelf: (result: AsyncResult.AsyncResult<string, AuthError>) => MutableRef.set(current, result)
@@ -51,8 +37,7 @@ const openRead = Effect.fnUntraced(function* (
 				Ref.getAndUpdate(Number.increment),
 				Effect.map(index => Option.getOrThrow(Array.get(attempts, index)))
 			)
-		),
-		recover
+		)
 	).pipe(
 		Stream.runForEach(value => Effect.sync(() => state.setSelf(AsyncResult.success(value)))),
 		Effect.forkChild({startImmediately: true})
@@ -183,31 +168,18 @@ it.effect(
 )
 
 it.effect(
-	'a refusal clears kept data and stays blocking through three failed retries until the stream answers',
+	'a refusal clears kept data and, asked again, stays blocking through three failed tries until the stream answers',
 	Effect.fnUntraced(function* () {
-		const read = yield* openRead(
-			[
-				Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect)),
-				dropped,
-				dropped,
-				dropped,
-				Stream.concat(Stream.make('fresh'), dropped)
-			],
-			Stream.retry($ =>
-				Schedule.while(
-					$(Schedule.upTo(Schedule.spaced('1 second'), {times: 4})),
-					metadata => metadata.input === denied || metadata.input === unavailable
-				)
-			)
-		)
-		assert.strictEqual(Option.getOrThrow(AsyncResult.value(read())), 'kept')
-
+		const refused = yield* openRead([
+			Stream.concat(Stream.make('kept'), denied.pipe(Effect.fail, Effect.delay('1 second'), Stream.fromEffect))
+		])
+		assert.strictEqual(Option.getOrThrow(AsyncResult.value(refused())), 'kept')
 		yield* TestClock.adjust('1 second')
-		const refused = read()
-		assert.isTrue(Option.isNone(AsyncResult.value(refused)))
-		assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
+		assert.isTrue(Option.isNone(AsyncResult.value(refused())))
+		assert.isTrue(refused().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
-		yield* TestClock.adjust('3 seconds')
+		const read = yield* openRead([dropped, dropped, dropped, Stream.make('fresh')], refused())
+		yield* TestClock.adjust('2 seconds')
 		assert.isTrue(read().pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 
 		yield* TestClock.adjust('1 second')

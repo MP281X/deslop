@@ -23,7 +23,6 @@ import {chooseRow} from '@deslop/components/model'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
-import {liveAtom} from '#client/live-stream.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
@@ -60,16 +59,14 @@ const makeReads = Effect.fnUntraced(function* () {
 		protocol: shell.protocol
 	}) {}
 
-	const live = liveAtom(shell, Client, 'wall.watch')
+	const live = shell.stream(Client, call => call('wall.watch', undefined))
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {
 		account: shell.account,
-		act: Effect.fnUntraced(function* (input: Schema.Struct.Type<typeof PRESS>) {
-			return yield* Context.get(yield* shell.writeContext(Client.runtime), Client)('wall.act', {
-				...Struct.pick(input.press, ['action', 'pasted']),
-				tile: input.tile
-			})
-		}),
+		act: (input: Schema.Struct.Type<typeof PRESS>) =>
+			shell.ask(Client, call =>
+				call('wall.act', {...Struct.pick(input.press, ['action', 'pasted']), tile: input.tile})
+			),
 		wall: saved.read(live, Option.some)
 	}
 })

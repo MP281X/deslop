@@ -4,7 +4,7 @@ import type {Record} from 'effect'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 
 import type {CommitPlace} from '@deslop/components/web/portfolio'
-import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
 
 import type {CommitApp} from './contract.ts'
 import {commitTrails} from './shared.ts'
@@ -24,15 +24,7 @@ export const COMMIT_PLACES = {
 
 const commitsAtom = Atom.keepAlive(
 	RpcClient.runtime.atom(get =>
-		Stream.unwrap(
-			Effect.map(RpcClient, call =>
-				keepValueThroughOutages(
-					get,
-					Stream.suspend(() => call('commits.watch', undefined)),
-					reconnectOnDrop
-				)
-			)
-		)
+		Stream.unwrap(Effect.map(RpcClient, call => keepValueThroughOutages(get, call('commits.watch', undefined))))
 	)
 )
 
