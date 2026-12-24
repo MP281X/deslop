@@ -5,9 +5,11 @@ import {
 	Context,
 	DateTime,
 	Effect,
+	Equal,
 	Equivalence,
 	Function,
 	Layer,
+	MutableRef,
 	Option,
 	Stream,
 	Struct,
@@ -268,31 +270,29 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 						onSome: session => {
 							// An outage keeps the last board; a refusal leaves none.
 							const held = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
+							// The board on disk; none after a refusal or a write that failed, so whatever comes next is written.
+							const written = MutableRef.make(Option.none<Board>())
 							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
 							return held.pipe(
-								// Compared before a refusal is dropped, so the same board let in again is saved again.
-								Stream.changes,
-								Stream.filter(Option.isSome),
-								Stream.map(Struct.get('value')),
 								Stream.mapEffect(
-									Effect.fnUntraced(
-										function* (board) {
-											const registry = yield* AtomRegistry.AtomRegistry
-											const savedAt = yield* DateTime.now
-											const saved = savedTrips(board, savedAt)
+									Effect.fnUntraced(function* (shown) {
+										if (Equal.equals(shown, MutableRef.get(written))) return
+										MutableRef.set(written, Option.none())
+										if (Option.isNone(shown)) return
+										const registry = yield* AtomRegistry.AtomRegistry
+										const savedAt = yield* DateTime.now
+										const saved = savedTrips(shown.value, savedAt)
 
-											if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
-												registry.set(
-													copyAtom,
-													Option.some(
-														LocalBoard.make({board: Board.make(saved), savedAt, signOut: session.account.signOut})
-													)
+										if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
+											registry.set(
+												copyAtom,
+												Option.some(
+													LocalBoard.make({board: Board.make(saved), savedAt, signOut: session.account.signOut})
 												)
-											}
-											yield* snapshot.save(session.generation, saved)
-										},
-										Effect.ignore({log: 'Warn', message: 'The board could not be saved on this device'})
-									)
+											)
+										}
+										if (yield* snapshot.save(session.generation, saved)) MutableRef.set(written, shown)
+									})
 								),
 								Stream.merge(
 									held.pipe(
