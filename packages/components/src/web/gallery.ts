@@ -572,6 +572,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				tile: note => ({
 					badge: {label: '211', symbol: note.id === 'note-2' ? ('scroll' as const) : undefined},
 					dimmed: note.id === 'note-9',
+					fresh: note.id === 'note-2' || note.id === 'note-3',
 					href: `#${note.id}`,
 					label: note.title,
 					lost: still,

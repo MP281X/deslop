@@ -916,6 +916,8 @@ private struct PictureFace: View {
             Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
           }
           .font(.caption.weight(.semibold))
+          // Past this size a symbol and three digits no longer fit a tile.
+          .dynamicTypeSize(...DynamicTypeSize.accessibility2)
           .padding(.horizontal, 7).padding(.vertical, 2)
           .foregroundStyle(content.fresh == true ? Color(uiColor: .systemBackground) : .primary)
           .background(content.fresh == true ? tint : Self.ground, in: .capsule)
