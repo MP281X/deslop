@@ -24,13 +24,13 @@ import {HOURS, Hour, Tile, TileId, TileMark} from '#src/shared/wall.ts'
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
 
 const MARKS: Record.ReadonlyRecord<string, TileMark> = {
-	openai: TileMark.cases.Brand.make({brand: 'openai'}),
+	anthropic: TileMark.cases.Brand.make({brand: 'anthropic'}),
 	opencode: TileMark.cases.Brand.make({brand: 'opencode'}),
 	phone: TileMark.cases.Symbol.make({symbol: 'iphone'})
 }
 
 // One tile failing, as a wall leads with it, beside a company's logo and a tile that holds two others.
-const WALL = Array.map(['stash', 'opm', 'trips', 'openai', 'helpers', 'opencode', 'phone'], app => {
+const WALL = Array.map(['stash', 'opm', 'trips', 'anthropic', 'helpers', 'opencode', 'phone'], app => {
 	const isBroken = app === 'stash'
 	return Tile.make({
 		facts: [{label: 'Route', value: 'GET /pictures'}],

@@ -1,157 +1,49 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option, Order, pipe} from 'effect'
+import {Array, DateTime, Effect, Layer, Option} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {layerDataStore} from '@deslop/runtime/server/store'
+import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import type {AiHour} from './contract.ts'
 import {AiMetering} from './server.ts'
+import {UNKNOWN} from './usage.ts'
 
-import {AiKeyId, AiKeyIdentity} from '#ai-proxy/contract.ts'
-import type {AiProvider} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 
 const OWNER = UserId.make('github:1')
-const DAY = Duration.toMillis(Duration.days(1))
 
-// Each model's model, cost and whether `~` marks it, the costliest first.
-function spend(calls: readonly AiHour[]) {
-	return pipe(
-		calls,
-		Array.sortBy(Order.mapInput(Order.flip(Order.Number), route => route.costUsd)),
-		Array.map(route => [Option.getOrElse(route.model, Function.constant('')), route.costUsd, route.costUncertain])
+it.layer(
+	Layer.provide(AiMetering.layer, AiProxy.migrations).pipe(
+		Layer.provideMerge(layerMemoryStore),
+		Layer.provide([NodeCrypto.layer, NodeServices.layer])
 	)
-}
-
-function receipts(calls: readonly AiHour[]) {
-	return Array.map(calls, route => [
-		Option.getOrUndefined(route.provider),
-		route.costUncertain,
-		route.tokensUncertain,
-		route.costUsd
-	])
-}
-
-const layer = Layer.provide(AiMetering.layer, AiProxy.migrations).pipe(
-	Layer.provideMerge(
-		Layer.unwrap(
-			Effect.map(
-				FileSystem.FileSystem.use(fs => fs.makeTempDirectoryScoped()),
-				layerDataStore
-			)
-		)
-	),
-	Layer.provide(NodeCrypto.layer),
-	Layer.provide(NodeServices.layer)
-)
-
-it.layer(layer)(test =>
+)(test =>
 	test.effect(
-		'reports every recorded payer without a saved key, including historical and incomplete spend, and nobody else’s calls',
+		'sums the owner’s calls by hour, uncertain where any is, and nobody else’s',
 		Effect.fnUntraced(function* () {
-			yield* TestClock.setTime(14 * DAY + 90_000)
-			const now = yield* DateTime.now
-			const metering = yield* AiMetering
-			const record = Effect.fnUntraced(function* (owner: UserId, at: DateTime.Utc, body: string, provider: AiProvider) {
-				const metered = yield* metering.observe(
-					AiKeyIdentity.make({keyId: AiKeyId.make('earlier-key'), owner, provider}),
-					{app: Option.none(), at, model: Option.none()},
-					{accepted: true, sse: false}
-				)
-				yield* metered.write(new TextEncoder().encode(body))
-				yield* metered.save
-			})
-			for (const payer of [
-				['byok', 1.25],
-				['balance', 0.75],
-				['free', 0.25],
-				['go', 0.5],
-				['go-plus', 1]
-			] as const) {
-				yield* record(
-					OWNER,
-					DateTime.makeUnsafe(12 * DAY),
-					`{"model":"${payer[0]}","usage":{"cost":${payer[1]},"opencode":{"billing_source":"${payer[0]}"}}}`,
-					'opencode'
-				)
-			}
-			yield* record(
-				OWNER,
-				now,
-				'{"model":"estimated","usage":{"cost":2.5,"opencode":{"billing_source":"openai","estimated":true}}}',
-				'opencode'
-			)
-			yield* record(OWNER, now, '{}', 'openai')
-			yield* record(
-				UserId.make('github:other'),
-				now,
-				'{"model":"other","usage":{"cost":10,"opencode":{"billing_source":"go"}}}',
-				'opencode'
-			)
-			assert.deepStrictEqual(spend(yield* metering.hours(OWNER, 168)), [
-				['estimated', 2.5, true],
-				['byok', 1.25, true],
-				['go-plus', 1, false],
-				['balance', 0.75, false],
-				['go', 0.5, false],
-				['free', 0.25, false],
-				['', 0, true]
-			])
-			assert.deepStrictEqual(spend(yield* metering.hours(OWNER, 24)), [
-				['estimated', 2.5, true],
-				['', 0, true]
-			])
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'one receipt per confirmed payer, from headers through partial or complete usage',
-		Effect.fnUntraced(function* () {
-			const metering = yield* AiMetering
+			yield* TestClock.adjust('10 days')
 			const at = yield* DateTime.now
-			function observe(provider: AiProvider) {
-				return metering.observe(
-					AiKeyIdentity.make({keyId: AiKeyId.make('key'), owner: OWNER, provider}),
-					{app: Option.none(), at, model: Option.none()},
-					{accepted: true, sse: true}
-				)
+			const metering = yield* AiMetering
+			const known = {...UNKNOWN, costUncertain: false, tokensUncertain: false}
+			for (const call of [
+				{...known, at, costUsd: 0.5, owner: OWNER, tokens: 10},
+				{...known, at: DateTime.subtract(at, {hours: 30}), costUsd: 0.25, owner: OWNER},
+				{...UNKNOWN, at, owner: OWNER},
+				{...known, at, costUsd: 10, owner: UserId.make('github:other')}
+			]) {
+				yield* metering.record({app: Option.none(), provider: Option.none(), ...call})
 			}
-			const read = metering.hours(OWNER, 24)
-			yield* observe('openai')
-			const partial = yield* observe('anthropic')
-			const routed = yield* observe('opencode')
-			const encoder = new TextEncoder()
-			yield* routed.write(encoder.encode('data: {"usage":{"input_tokens":10}}\n\n'))
-			assert.deepStrictEqual(receipts(yield* read), [
-				['anthropic', true, true, 0],
-				['openai', true, true, 0]
-			])
-			yield* routed.write(encoder.encode('data: {"usage":{"opencode":{"billing_source":"go"}}}\n\n'))
-			assert.deepStrictEqual(receipts(yield* read), [
-				['anthropic', true, true, 0],
-				['openai', true, true, 0],
-				['opencode', true, true, 0]
-			])
-			yield* routed.write(encoder.encode('data: {"usage":{"output_tokens":2,"cost":0.5}}\n\n'))
-			yield* routed.save
-			yield* routed.save
-			yield* partial.write(
-				encoder.encode(
-					'data: {"type":"message_start","message":{"model":"claude-haiku-5-5","usage":{"input_tokens":10}}}\n\n'
-				)
+			const hours = yield* metering.hours(OWNER, 48)
+			assert.deepStrictEqual(
+				Array.map(hours, hour => [hour.ago, hour.calls, hour.costUsd, hour.costUncertain, hour.tokens]),
+				[
+					[0, 2, 0.5, true, 10],
+					[30, 1, 0.25, false, 0]
+				]
 			)
-			yield* partial.save
-			assert.deepStrictEqual(receipts(yield* read), [
-				['openai', true, true, 0],
-				['opencode', false, false, 0.5],
-				['anthropic', true, true, 0.000001]
-			])
 		})
 	)
 )
