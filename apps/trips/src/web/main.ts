@@ -11,7 +11,6 @@ import {layerTrips} from '#reads.ts'
 import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
-import {RidesError} from '#rides/contract.ts'
 import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 import {TripsPage} from '#workspace/web.ts'
@@ -72,7 +71,7 @@ const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 	yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
 })
 
-// The web host reads each ticket from the server as its trip opens and keeps none; it opens Apple Maps links directly.
+// The web host reads each ticket from the server as its trip opens and keeps none.
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('visible'),
 	keepDocuments() {
@@ -80,9 +79,6 @@ const layerActions = Layer.succeed(Handset, {
 	},
 	leaving: turned('hidden'),
 	openDocument: openWallet,
-	openUrl(url) {
-		return Effect.sync(() => location.assign(url))
-	},
 	previewDocument,
 	restoreActivities: Option.none(),
 	savedDocuments: Stream.empty,
@@ -90,23 +86,12 @@ const layerActions = Layer.succeed(Handset, {
 	ticketCodes: scanTicket
 })
 
-// Tickets an earlier version kept in the browser go with it.
-const forgetTickets = Layer.effectDiscard(
-	Effect.ignore(
-		Effect.tryPromise({
-			catch: cause => RidesError.make({cause: Option.some(cause), message: 'Old tickets could not be removed.'}),
-			try: () => caches.delete('trips-tickets-v1')
-		}),
-		{log: 'Warn', message: 'Old tickets could not be removed'}
-	)
-)
-
 mountPage(TripsRoute, root =>
 	Layer.provide(
 		mountWeb(elements => TripsApp(elements, TripsPage), Router.props(TripsRoute), root),
 		Layer.provideMerge(
 			layerTrips,
-			Layer.mergeAll(layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/']}), layerActions, forgetTickets)
+			Layer.mergeAll(layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/']}), layerActions)
 		)
 	)
 )

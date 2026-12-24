@@ -34,6 +34,7 @@ struct LineRide: Decodable, Equatable, Identifiable {
 
   struct Act: Decodable, Equatable, Identifiable {
     var destructive: Bool
+    var href: String?
     var id: String
     var label: String
     var symbol: String
@@ -348,11 +349,14 @@ struct RideStretch: View {
 struct RideMenu: View {
   let open: LineRide.Open
   let act: (String) -> Void
+  @Environment(\.openURL) private var openURL
 
   var body: some View {
     Section(open.booking ?? "") {
       ForEach(open.actions.filter { !$0.destructive }) { action in
-        Button(action.label, systemImage: action.symbol) { act(action.id) }
+        Button(action.label, systemImage: action.symbol) {
+          if let link = action.href.flatMap(URL.init(string:)) { openURL(link) } else { act(action.id) }
+        }
       }
     }
     ForEach(open.actions.filter(\.destructive)) { action in

@@ -299,7 +299,6 @@ export function lastKnownGate(ride: Ride, now: DateTime.Utc, options: {readonly 
 	if (options.current !== false && !gate.stale) return Option.none()
 	return Option.map(Option.all({checked: gate.checkedAt, value: gate.lastKnown}), found => ({
 		checked: clockIn(found.checked, ride.from.timeZone),
-		label: `Last known ${String.toLowerCase(postOf(ride))}`,
 		value: found.value
 	}))
 }

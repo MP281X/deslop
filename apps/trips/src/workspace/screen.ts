@@ -14,7 +14,6 @@ import {
 	Delete,
 	RidesReadFailure,
 	OpenDocument,
-	OpenUrl,
 	Reload,
 	ShareAction,
 	WriteCause,
@@ -35,10 +34,10 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})
 
-// A delete that failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
+// What failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
 export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
-	text: Schema.String,
-	title: Schema.String
+	cause: Schema.String,
+	title: Schema.OptionFromOptionalKey(Schema.String)
 }) {}
 
 // How many writes have finished, a delete or a shared booking taken or refused, and how the last one ended: the iPhone plays one haptic for each.
@@ -65,7 +64,6 @@ export const Model = Schema.Struct({
 	blocked: Schema.Boolean,
 	board: BoardRead,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
-	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
 	// The page before was asked for and is not here yet.
 	goingBack: Schema.Boolean,
@@ -75,8 +73,6 @@ export const Model = Schema.Struct({
 	index: Schema.Finite,
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
-	// Ticket currently being opened, so its menu shows in-flight state.
-	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Whether the latest attempt to reach the server got an answer.
 	reachable: Schema.Boolean,
 	// The person is back and the board has not answered since.
@@ -88,7 +84,7 @@ export const Model = Schema.Struct({
 	savedSignOut: Schema.Boolean,
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
-	// A foreground wake or an exact gate cutover; the shell clock catches up within a minute.
+	// A foreground wake; the shell clock catches up within a minute.
 	woke: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	writes: Writes
 })
@@ -108,14 +104,11 @@ export const Message = UiSchema.TaggedEnum({
 	DeleteLeg: {id: RideId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), name: Schema.String},
 	DismissQuestion: {},
-	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
 	DropShare: {id: ShareId},
-	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
 	Looked: {past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
-	OpenUrl: {url: Schema.String},
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
 	Reachable: {reachable: Schema.Boolean},
@@ -251,13 +244,7 @@ export const update = {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
 			return $.evolve({account: message.result})
 		}
-		return $.evolve({
-			account: message.result,
-			asking: Option.none(),
-			document: Option.none(),
-			failure: Option.none(),
-			openingDocument: Option.none()
-		})
+		return $.evolve({account: message.result, asking: Option.none(), document: Option.none(), failure: Option.none()})
 	},
 	// Asked twice, as by a double press, it still goes back once.
 	Back: $ => backTo($, listOf($)),
@@ -268,7 +255,7 @@ export const update = {
 		const board = message.result
 		const target = targetOf($.model.route)
 		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
-			? next.evolve({error: Option.some(NOWHERE)})
+			? next.evolve({failure: Option.some(Failure.make({cause: NOWHERE, title: Option.none()}))})
 			: next
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
@@ -301,30 +288,14 @@ export const update = {
 			onNone: () => $.evolve({writes: Writes.after($.model.writes, 'success')}),
 			onSome: error =>
 				$.evolve({
-					failure: Option.some(Failure.make({text: writeProblem(error), title: `Couldn’t delete ${message.name}`})),
+					failure: Option.some(
+						Failure.make({cause: writeProblem(error), title: Option.some(`Couldn’t delete ${message.name}`)})
+					),
 					writes: Writes.after($.model.writes, 'error')
 				})
 		}),
 	DismissQuestion: $ => $.evolve({asking: Option.none()}),
-	DocumentOpened: ($, message) => {
-		const cleared = Option.contains($.model.openingDocument, message.id)
-			? Option.none<DocumentId>()
-			: $.model.openingDocument
-		return Option.match(message.error, {
-			onNone: () => $.evolve({openingDocument: cleared}),
-			onSome: error => $.evolve({error: Option.some(writeProblem(error)), openingDocument: cleared})
-		})
-	},
 	DropShare: ($, message) => $.run(actOnShare(ShareAction.cases.Drop.make({id: message.id}))),
-	GateExpired: ($, message) =>
-		$.evolve({
-			woke: Option.some(
-				DateTime.max(
-					message.now,
-					Option.getOrElse($.model.woke, () => message.now)
-				)
-			)
-		}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
 	Looked: ($, message) =>
@@ -339,15 +310,8 @@ export const update = {
 					)
 				),
 	OpenDocument: ($, message) =>
-		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
+		$.evolve({failure: Option.none()}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
-				onFailure: error => Message.DocumentOpened({error: Option.some(Cause.fail(error)), id: message.id}),
-				onSuccess: () => Message.DocumentOpened({error: Option.none(), id: message.id})
-			})
-		),
-	OpenUrl: ($, message) =>
-		$.run(
-			Command.match(OpenUrl.make({url: message.url}), {
 				onFailure: error => Message.Reported({error: Cause.fail(error)}),
 				onSuccess: () => Component.noop
 			})
@@ -360,10 +324,11 @@ export const update = {
 			: next.run(navigateTo($.model.route, dayRoute(message.id)))
 	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
-	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
+	Reported: ($, message) =>
+		$.evolve({failure: Option.some(Failure.make({cause: writeProblem(message.error), title: Option.none()}))}),
 	Reread: ($, message) => {
 		const now = DateTime.nowUnsafe()
-		const step = $.evolve({error: Option.none(), woke: Option.some(now)})
+		const step = $.evolve({woke: Option.some(now)})
 		if (!message.foreground) return step
 		const asked = step.run(Command.asNoop(Reload.make({})))
 		return Option.match($.model.left, {
@@ -392,7 +357,6 @@ export const update = {
 				message.index > $.model.index
 					? Array.append($.model.behind, $.model.route)
 					: Array.dropRight($.model.behind, $.model.index - message.index),
-			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			goingBack: false,

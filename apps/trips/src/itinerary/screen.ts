@@ -1,7 +1,6 @@
-import {Array, DateTime, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, DateTime, Option, Order, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
-import type {SymbolName} from '@deslop/components/model'
 
 import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
@@ -9,25 +8,10 @@ import type {UpdateOptions} from './shared.ts'
 import {journeyOf, journeysOf, pastOf} from '#connections/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
-import type {DocumentId, Ride, RideDocument, RideId, RideList} from '#rides/contract.ts'
-import {afterArrival, byDeparture, titleOf} from '#rides/shared.ts'
-
-const DOCUMENT_KINDS = {
-	'application/pdf': {label: 'Ticket PDF', symbol: 'doc.text'},
-	'application/vnd.apple.pkpass': {label: 'Wallet pass', symbol: 'ticket'},
-	'image/jpeg': {label: 'Ticket image', symbol: 'photo'}
-} as const
+import type {RideId, RideList} from '#rides/contract.ts'
+import {afterArrival, byDeparture} from '#rides/shared.ts'
 
 export type TripDay = ReturnType<typeof daySection>
-export type TripDocument = {
-	readonly id: DocumentId
-	readonly label: string
-	readonly mime: RideDocument['mime']
-	// The leg it was shared for, so a day of several legs opens each one's own.
-	readonly rideId: RideId
-	readonly saved: boolean
-	readonly symbol: SymbolName
-}
 
 // One travel day (trip): the leg it is at and all legs in order.
 function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
@@ -39,40 +23,6 @@ function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {r
 		journey: day,
 		legs
 	}
-}
-
-// A file can be linked to more than one leg. Only a link to this leg makes it a choice; on a day of several legs each names its train.
-function legDocuments(
-	documents: readonly RideDocument[],
-	ride: Ride,
-	saved: readonly DocumentId[],
-	options: {readonly named: boolean}
-) {
-	const tickets = Array.filter(documents, doc => doc.rideId === ride.id)
-	if (Array.isReadonlyArrayEmpty(tickets)) return []
-	const kept = HashSet.fromIterable(saved)
-	const pass = ride.mode === 'flight' && ride.reservation.boardingPass
-	const prefix = options.named ? `${titleOf(ride)} · ` : ''
-	return Array.map(tickets, (doc, index) => {
-		const meta = DOCUMENT_KINDS[doc.mime]
-		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
-		const kind = tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`
-		return {
-			id: doc.id,
-			label: `${prefix}${kind}`,
-			mime: doc.mime,
-			rideId: ride.id,
-			saved: HashSet.has(kept, doc.id),
-			symbol: meta.symbol
-		} satisfies TripDocument
-	})
-}
-
-// Every ticket of a travel day, its legs in order; on a day of several with tickets each names its train.
-export function dayDocuments(day: TripDay, documents: readonly RideDocument[], saved: readonly DocumentId[]) {
-	const shared = HashSet.fromIterable(Array.map(documents, Struct.get('rideId')))
-	const named = Array.countBy(day.journey, ride => HashSet.has(shared, ride.id)) > 1
-	return Array.flatMap(day.journey, ride => legDocuments(documents, ride, saved, {named}))
 }
 
 const BY_DAY = Order.mapInput(byDeparture, (day: TripDay) => Array.headNonEmpty(day.journey))
@@ -142,14 +92,14 @@ export function nextRide(board: Itinerary) {
 		const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
 		return pipe(
 			leg,
-			Option.filter(found => found.state.state === 'error' && !found.boards),
+			Option.filter(found => Option.isSome(found.failed) && !found.boards),
 			Option.flatMap(failed =>
 				pipe(
 					board.ahead,
 					Array.flatMap(Struct.get('legs')),
 					Array.findFirst(
 						other =>
-							!other.past && other.state.state !== 'error' && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
+							!other.past && Option.isNone(other.failed) && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
 					)
 				)
 			),

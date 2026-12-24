@@ -10,6 +10,8 @@ import type {TripsScreen} from '#app.ts'
 import {boarding} from '#home/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 
+const TICKET = 'Ticket'
+
 // What opens over the trip: a code as large as the window allows, or the ticket as it was sent.
 export function openedTicket(h: WebHost, screen: TripsScreen) {
 	return Option.getOrUndefined(
@@ -32,17 +34,17 @@ export function openedTicket(h: WebHost, screen: TripsScreen) {
 					screen.ticket,
 					Option.filter(doc => doc.mime !== 'application/vnd.apple.pkpass'),
 					Option.map(doc => {
-						const viewer = TicketViewer(h, doc.label, screen.closeTicket)
+						const viewer = TicketViewer(h, TICKET, screen.closeTicket)
 						return Preview.match(screen.preview.result(doc.id), {
 							Failed: failure => viewer.children(failure.message),
 							Loading: () => viewer.children(OPENING_TICKET),
 							Ready: ready => {
-								if (doc.mime === 'image/jpeg') return viewer.children(PreviewImage(h, {alt: doc.label, src: ready.uri}))
+								if (doc.mime === 'image/jpeg') return viewer.children(PreviewImage(h, {alt: TICKET, src: ready.uri}))
 								if (Array.isReadonlyArrayEmpty(ready.pages) && navigator.pdfViewerEnabled) {
-									return viewer.children(PreviewFrame(h, {src: `${ready.uri}#view=Fit`, title: doc.label}))
+									return viewer.children(PreviewFrame(h, {src: `${ready.uri}#view=Fit`, title: TICKET}))
 								}
 								return viewer.children(
-									Array.map(ready.pages, page => PreviewImage(h, {alt: doc.label, src: page.src}).key(page.src)),
+									Array.map(ready.pages, page => PreviewImage(h, {alt: TICKET, src: page.src}).key(page.src)),
 									LinkButton(h, {href: ready.uri}).attr('download', 'ticket.pdf').children('Download ticket PDF')
 								)
 							}

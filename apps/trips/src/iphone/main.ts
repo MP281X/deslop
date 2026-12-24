@@ -4,7 +4,7 @@ import {Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
-import {AppState, Linking} from 'react-native'
+import {AppState} from 'react-native'
 import type {AppStateStatus} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
@@ -110,9 +110,6 @@ const layerActions = Layer.succeed(Handset, {
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
 		const uri = yield* tickets.open(id, read)
 		yield* nativeCall(() => trips.openDocument(uri), 'The booking file could not be opened.')
-	}),
-	openUrl: Effect.fnUntraced(function* (url: string) {
-		yield* nativeCall(() => Linking.openURL(url), 'The link could not be opened.')
 	}),
 	previewDocument: Effect.fnUntraced(function* <E>(
 		id: DocumentId,

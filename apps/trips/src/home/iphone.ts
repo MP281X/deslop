@@ -39,7 +39,13 @@ const LineRide = Schema.Struct({
 	open: Schema.OptionFromOptionalKey(
 		Schema.Struct({
 			actions: Schema.Array(
-				Schema.Struct({destructive: Schema.Boolean, id: LegActionId, label: Schema.String, symbol: Schema.String})
+				Schema.Struct({
+					destructive: Schema.Boolean,
+					href: Told,
+					id: LegActionId,
+					label: Schema.String,
+					symbol: Schema.String
+				})
 			),
 			booking: Told,
 			codes: Schema.Array(Schema.String),
@@ -133,7 +139,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 							{
 								...Struct.pick(ride, ['booking', 'place']),
 								...boarding(ride, screen),
-								actions: Array.map(screen.actions, Struct.pick(['destructive', 'id', 'label', 'symbol']))
+								actions: Array.map(screen.actions, Struct.pick(['destructive', 'href', 'id', 'label', 'symbol']))
 							},
 							() => Option.contains(screen.opened, ride.id)
 						)
@@ -156,7 +162,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		})),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {
-			const shown = {error: Option.none<string>(), id: doc.id, label: doc.label, uri: Option.none<string>()}
+			const shown = {error: Option.none<string>(), id: doc.id, label: 'Ticket', uri: Option.none<string>()}
 			if (screen.local && !doc.saved) return {...shown, error: Option.some<string>(TRIPS_WORDS.reconnect)}
 			return Preview.match(screen.preview.result(doc.id), {
 				Failed: failure => ({...shown, error: Option.some(failure.message)}),
