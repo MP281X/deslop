@@ -32,9 +32,9 @@
 		"#organizing/*": "./src/organizing/*",
 		"#rules/*": "./src/rules/*",
 		"#reads": "./src/reads.ts",
-		"#saved/*": "./src/saved/*",
 		"#sources/*": "./src/sources/*",
 		"#tags/*": "./src/tags/*",
+		"#tiles/*": "./src/tiles/*",
 		"#transcripts/*": "./src/transcripts/*"
 	},
 	"publishConfig": {

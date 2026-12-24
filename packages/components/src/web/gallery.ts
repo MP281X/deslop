@@ -9,7 +9,7 @@ import {Answer, AnswerLead, AnswerRows} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {Bars, Plot, Spark, Waterfall} from './chart.ts'
 import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
-import {BlockLabel, Columns, Facts, Prose, Stack} from './detail.ts'
+import {BlockLabel, Facts, Prose, Stack} from './detail.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {List} from './list.ts'
@@ -21,7 +21,7 @@ import {Tiles} from './tiles.ts'
 import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from './trip.ts'
 import {WallView} from './wall.ts'
 
-import {deleteItem} from '#src/shared/components.ts'
+import {DELETE} from '#src/shared/components.ts'
 import {percentFigure} from '#src/shared/format.ts'
 import {Control, Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press, ToolbarOptions} from '#src/shared/model.ts'
@@ -56,6 +56,15 @@ const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, t
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
+
+function remove(id: string) {
+	return Control.cases.Command.make({
+		destructive: true,
+		id: `remove:${id}`,
+		label: DELETE.label,
+		symbol: Option.some(DELETE.symbol)
+	})
+}
 
 const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 	openai: TileMark.cases.Brand.make({brand: 'openai'}),
@@ -322,7 +331,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				{
 					always: true,
 					key: 'ada',
-					menu: {choose, items: [deleteItem('remove:ada', {disabled: false})], label: 'ada'},
+					menu: {choose, items: [remove('ada')], label: 'ada'},
 					rows: [],
 					title: 'ada',
 					trailing: '~$8.70'
@@ -335,7 +344,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 				choose,
 				items: [
 					Control.cases.Command.make({id: `copy:${note.id}`, label: 'Copy link', symbol: Option.some('link')}),
-					deleteItem(`remove:${note.id}`, {disabled: false})
+					remove(note.id)
 				],
 				label: note.title
 			}),
@@ -408,7 +417,8 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 			note: {text: 'Restarted 4 times this hour', tone: Option.some('error')},
 			value: {text: 'Trips', tone: Option.none()}
 		}),
-		Columns(h, {main: plot('page'), side: answers, sideLabel: 'Chapters'})
+		plot('page'),
+		answers
 	)
 	return h.section
 		.key(scheme)

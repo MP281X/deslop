@@ -47,7 +47,7 @@ export const APP_TINTS = {
 	gateway: {dark: '#ee8aa2', light: '#b0476b'},
 	opm: {dark: '#c2a06a', light: '#6f5220'},
 	scope: {dark: '#9be4df', light: '#1f7f7c'},
-	stash: {dark: '#9fae84', light: '#4b5a32'},
+	stash: {dark: '#e8c06e', light: '#8a6210'},
 	trips: {dark: '#8fb39b', light: '#3c6a4d'}
 } as const satisfies Record<string, Record<Scheme, string>>
 

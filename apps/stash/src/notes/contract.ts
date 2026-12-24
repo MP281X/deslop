@@ -1,46 +1,10 @@
-import {Result, Array, Function, HashSet, Schema, String, Struct, pipe, Option} from 'effect'
+import {Result, Array, Function, Schema, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
-
-// The words that name a topic, most specific first, so `agent-steering` wears the wheel and `design-trends` the sparkles before a broader word decides.
-const TOPIC_WORDS: readonly (readonly [TagSymbol, readonly string[]])[] = [
-	['textformat', ['font', 'fonts', 'lettering', 'type', 'typeface', 'typefaces', 'typography']],
-	['paintpalette', ['color', 'colors', 'colour', 'colours', 'palette', 'palettes']],
-	['steeringwheel', ['guardrails', 'steer', 'steering']],
-	['text.bubble', ['prompt', 'prompting', 'prompts']],
-	['wrench.and.screwdriver', ['integrations', 'mcp', 'plugin', 'plugins', 'tool', 'tooling', 'tools']],
-	['sparkles', ['fashion', 'trend', 'trending', 'trends']],
-	['pencil.and.ruler', ['figma', 'handoff', 'mockup', 'mockups', 'process', 'workflow', 'workflows']],
-	['wand.and.stars', ['art', 'generative', 'illustration', 'illustrations']],
-	[
-		'square.grid.2x2',
-		['component', 'components', 'interface', 'interfaces', 'layout', 'pattern', 'patterns', 'ui', 'ux']
-	],
-	['globe', ['browser', 'inspiration', 'showcase', 'sites', 'web', 'website', 'websites']],
-	['chart.line.uptrend.xyaxis', ['business', 'growth', 'income', 'marketing', 'revenue', 'sales', 'seo', 'startup']],
-	['checklist', ['effort', 'focus', 'habit', 'habits', 'motivation', 'productivity']],
-	['graduationcap', ['course', 'courses', 'education', 'learn', 'learning', 'tutorial', 'tutorials']],
-	['book.closed', ['book', 'books', 'reading', 'writing']],
-	['swift', ['apple', 'ios', 'iphone', 'swift', 'swiftui']],
-	['terminal', ['code', 'coding', 'programming', 'terminal']],
-	['gearshape.2', ['backend', 'databases', 'engineering', 'hosting', 'performance', 'security', 'software', 'testing']],
-	['brain.head.profile', ['agent', 'agents', 'thinking']],
-	['cpu', ['ai', 'llm', 'llms', 'ml', 'model', 'models']],
-	['cube', ['3d', 'webgl', 'webgpu']],
-	['desktopcomputer', ['computer', 'computers', 'devices', 'hardware', 'mac']],
-	['film', ['film', 'films', 'movie', 'movies', 'video', 'videos']],
-	['music.note', ['audio', 'music', 'podcast', 'podcasts', 'sound']],
-	['gamecontroller', ['game', 'games', 'gaming']],
-	['photo', ['camera', 'image', 'images', 'photo', 'photography', 'photos']],
-	['paintbrush.pointed', ['brand', 'branding', 'design', 'visual']],
-	['lightbulb', ['idea', 'ideas', 'insight', 'insights', 'tips']],
-	['link', ['links', 'resources']],
-	['theatermasks', ['culture', 'entertainment', 'fun', 'humor', 'humour']]
-]
 
 export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
 	cause: LocalCause,
@@ -181,11 +145,36 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	icon: Model.FieldOption(Schema.String),
 	// The first picture of the document, or the photo saved; a new read gives it a new address.
 	picture: Model.FieldOption(Schema.String),
+	// How many pictures it has, each at its place in the document.
+	pictures: Schema.Int,
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
+
+// A note as the wall shows it: its picture, or its title where it has none, and why it failed, in Stash's own words.
+export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique symbol}>('stash/NoteTile')({
+	...Struct.pick(NoteItem.json.fields, [
+		'createdAt',
+		'icon',
+		'id',
+		'picture',
+		'pictures',
+		'retryAt',
+		'status',
+		'title'
+	]),
+	// The post as it was shared, which Open post opens.
+	link: Schema.OptionFromOptionalKey(Schema.String),
+	photo: Schema.Boolean,
+	reason: Schema.OptionFromOptionalKey(Schema.String)
+}) {
+	// Whether it waits for its owner: it could not be read, and Stash does not read it again by itself.
+	static isStuck(tile: NoteTile) {
+		return tile.status === 'failed' && Option.isNone(tile.retryAt)
+	}
+}
 
 export type NoteDestination = typeof NoteDestination.Type
 export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
@@ -200,15 +189,8 @@ export class ListVersion extends Schema.Class<ListVersion, {readonly brand: uniq
 export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
 	removed: Schema.Array(NoteId),
 	reset: Schema.Boolean,
-	upserted: Schema.Array(NoteItem.json),
+	upserted: Schema.Array(NoteTile),
 	version: ListVersion
-}) {}
-
-// The notes a search matches, by id alone: the reader already holds every note, and shows these of them.
-export class MatchesEvent extends Schema.Class<MatchesEvent, {readonly brand: unique symbol}>('stash/MatchesEvent')({
-	removed: Schema.Array(NoteId),
-	reset: Schema.Boolean,
-	upserted: Schema.Array(NoteId)
 }) {}
 
 export class Capture extends Schema.Class<Capture, {readonly brand: unique symbol}>('stash/Capture')({
@@ -242,68 +224,9 @@ export class RetiredNote extends Model.Class<RetiredNote>('RetiredNote')({
 	static readonly table = 'retired_notes'
 }
 
-// The SF Symbols a tag may wear, the one mark the app draws for it in every list.
-export const TAG_SYMBOLS = [
-	'book.closed',
-	'brain.head.profile',
-	'bubble.left.and.bubble.right',
-	'chart.line.uptrend.xyaxis',
-	'checklist',
-	'cpu',
-	'cube',
-	'desktopcomputer',
-	'film',
-	'gamecontroller',
-	'gearshape.2',
-	'globe',
-	'graduationcap',
-	'hammer',
-	'lightbulb',
-	'link',
-	'music.note',
-	'paintbrush.pointed',
-	'paintpalette',
-	'pencil.and.ruler',
-	'photo',
-	'puzzlepiece.extension',
-	'shippingbox',
-	'sparkles',
-	'square.grid.2x2',
-	'steeringwheel',
-	'swift',
-	'tag',
-	'terminal',
-	'text.bubble',
-	'textformat',
-	'theatermasks',
-	'wand.and.stars',
-	'wrench.and.screwdriver'
-] as const
-
-export type TagSymbol = typeof TagSymbol.Type
-export const TagSymbol = Schema.Literals(TAG_SYMBOLS)
-
-function topicOf(text: string) {
-	const words = pipe(text, String.toLowerCase, String.split(/[^\p{L}\p{N}]+/u), HashSet.fromIterable)
-	return Array.findFirst(TOPIC_WORDS, entry => Array.some(entry[1], word => HashSet.has(words, word)))
-}
-
-export type TagSymbols = typeof TagSymbols.Type
-export const TagSymbols = Schema.Record(TagName, TagSymbol)
-
-// A tag's mark when the organizer named none it can draw: the topic its name says, else the one its definition says, else a plain tag.
-export function tagSymbolOf(name: string, definition = ''): TagSymbol {
-	return pipe(
-		topicOf(name),
-		Option.orElse(() => topicOf(definition)),
-		Option.match({onNone: Function.constant('tag' as const), onSome: entry => entry[0]})
-	)
-}
-
-// A tag and what belongs under it, as the AI defines it, and the symbol it wears.
+// A tag and what belongs under it, as the AI defines it.
 export class TagDefinition extends Schema.Class<TagDefinition, {readonly brand: unique symbol}>('stash/TagDefinition')({
 	definition: Schema.NonEmptyString.check(Schema.isMaxLength(240)),
-	symbol: TagSymbol,
 	tag: TagName
 }) {}
 
@@ -327,9 +250,9 @@ export class Tag extends Model.Class<Tag>('Tag')({
 	createdAt: Schema.DateTimeUtcFromMillis,
 	definition: Model.FieldOption(TagDefinition.fields.definition),
 	name: TagName,
-	// The one symbol the organizer chose for it; a tag made before symbols has none and the app derives one.
-	symbol: Model.FieldOption(TagDefinition.fields.symbol),
 	// The read time of the newest note its page has taken.
+	// Drawn by nothing now. The column stays while a release that still reads it can come back.
+	symbol: Model.FieldOption(Schema.String),
 	writtenAt: Model.FieldOption(Schema.DateTimeUtcFromMillis)
 }) {
 	static readonly table = 'tags'
@@ -337,7 +260,7 @@ export class Tag extends Model.Class<Tag>('Tag')({
 
 // A tag as the organizer names and defines it.
 export class NamedTag extends Schema.Class<NamedTag, {readonly brand: unique symbol}>('stash/NamedTag')(
-	Struct.pick(Tag.fields, ['definition', 'name', 'symbol'])
+	Struct.pick(Tag.fields, ['definition', 'name'])
 ) {}
 
 // A picture of a note's document, by its place there.
@@ -424,16 +347,12 @@ export class WrittenPage extends Model.Class<WrittenPage>('WrittenPage')({
 }
 
 export const NotesRpcs = RpcGroup.make(
-	Rpc.make('notes.article', {error: NotesError, payload: {id: NoteId}, stream: true, success: Schema.String}),
 	Rpc.make('notes.events', {
 		error: NotesError,
 		payload: {version: Schema.OptionFromOptional(ListVersion)},
 		stream: true,
 		success: NotesEvent
 	}),
-	Rpc.make('notes.search', {error: NotesError, payload: {query: Schema.String}, stream: true, success: MatchesEvent}),
-	// The symbol each tag wears, by its name.
-	Rpc.make('notes.symbols', {error: NotesError, stream: true, success: TagSymbols}),
 	Rpc.make('notes.capture', {error: NotesError, payload: Capture, success: NoteId}),
 	Rpc.make('notes.retry', {error: NotesError, payload: {id: NoteId}, success: Schema.Void}),
 	// Deletes the note for good; one already gone fails.

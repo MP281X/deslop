@@ -319,13 +319,6 @@
 	}
 }
 
-/* A pointer has the right click for these, and the keys. */
-@media (hover: hover) {
-	.ui-bar [data-touch] {
-		display: none;
-	}
-}
-
 /* A finger has no key to ask with, so its glass stands in the bar and a tap opens it. */
 @media (hover: none) {
 	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
@@ -607,12 +600,12 @@
 		display: none;
 	}
 	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) {
+	.ui-shell[data-beside]:not([data-open]) {
 		grid-template-rows: var(--bar) max-content max-content;
 		align-content: start;
 		overflow-y: auto;
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-bar {
+	.ui-shell[data-beside]:not([data-open]) > .ui-bar {
 		position: sticky;
 		z-index: 3;
 		top: 0;
@@ -622,38 +615,38 @@
 		z-index: 30;
 	}
 	/* What stays on top of its rows stays under the bar. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-tr[data-head] {
+	.ui-shell[data-beside]:not([data-open]) .ui-tr[data-head] {
 		top: var(--bar);
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) .ui-table[data-list] {
+	.ui-shell[data-beside]:not([data-open]) .ui-table[data-list] {
 		--over: var(--bar);
 		scroll-margin-top: var(--bar);
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane {
+	.ui-shell[data-beside]:not([data-open]) > .ui-pane {
 		display: flex;
 		grid-row: 3;
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > [data-pane='detail'] {
+	.ui-shell[data-beside]:not([data-open]) > [data-pane='detail'] {
 		grid-row: 2;
 	}
 	/* A list that opens on no heading of its own stands under one line. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > [data-pane='list']:not(:has(.ui-group)) {
+	.ui-shell[data-beside]:not([data-open]) > [data-pane='list']:not(:has(.ui-group)) {
 		border-top: 1px solid var(--line);
 	}
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) > .ui-pane > .ui-pane-body {
+	.ui-shell[data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
 		overflow: visible;
 	}
 	/* What is only shown beside the list, such as every route, waits until an item is opened. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]) [data-beside-list] {
+	.ui-shell[data-beside]:not([data-open]) [data-beside-list] {
 		display: none;
 	}
 	/* A search is about the list, so its matches take the page's place until it is cleared. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
+	.ui-shell[data-beside]:not([data-open]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
 		> [data-pane='detail'] {
 		display: none;
 	}
 	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
-	.ui-shell[data-beside]:not([data-open], [data-list-alone]):has(> [data-pane='detail'][aria-busy='true'])
+	.ui-shell[data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
 		> .ui-pane:not([data-pane='detail']) {
 		visibility: hidden;
 	}

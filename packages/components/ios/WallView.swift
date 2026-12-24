@@ -300,10 +300,11 @@ struct TilePress: ButtonStyle {
   }
 }
 
-// A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look. One that holds others shows their icons.
-private struct TileFace: View {
+// A tile on the wall: its icon, or the picture it stands in for on another screen, over its 24 hours, and its number between them once it needs a look. One that holds others shows their icons.
+struct TileFace: View {
   let tile: WallTile
   let leads: Bool
+  var picture: ItemMark?
 
   var body: some View {
     Group {
@@ -343,7 +344,14 @@ private struct TileFace: View {
       let side = min(size.width * (leads ? 0.24 : 0.38), size.height * (leads ? 0.24 : tile.health == .fine ? 0.4 : 0.32), 88)
       VStack(spacing: 0) {
         Spacer(minLength: 0)
-        TileIcon(tile: tile, side: side).opacity(tile.dimmed ? 0.35 : 1)
+        Group {
+          if let picture {
+            ItemMarkView(mark: picture, size: side, radius: side * 0.235)
+          } else {
+            TileIcon(tile: tile, side: side)
+          }
+        }
+        .opacity(tile.dimmed ? 0.35 : 1)
         Spacer(minLength: 0)
         if tile.health != .fine {
           TileFigure(tile: tile, height: leads ? size.height * 0.3 : 24, words: leads)
@@ -402,7 +410,8 @@ private struct TileFigure: View {
 
   var body: some View {
     layout {
-      Text(tile.figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.04)
+      // Any tighter and the last digit loses its edge.
+      Text(tile.figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.02)
         .contentTransition(.numericText())
       if words {
         Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.health == .broken ? .white : .primary)

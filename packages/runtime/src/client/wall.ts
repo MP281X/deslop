@@ -91,6 +91,11 @@ export function isTileOpen(route: WallRoute) {
 	return WallRoute.isAnyOf(['Home'])(route) && Option.isSome(route.search.tile)
 }
 
+// A native wall's choice: a tile opens, and none closes the one opened.
+export function chooseTile<M>(choice: {readonly close: M; readonly open: (tile: TileId) => M}) {
+	return chooseRow<M>({back: choice.close, open: tile => Option.some(choice.open(TileId.make(tile)))})
+}
+
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
@@ -150,12 +155,7 @@ export function wallApp(name: string) {
 						)
 					),
 					ask: p.part((el, event: string) => el.on(event, Message.Ask({asking: true}))),
-					chosen: p.part(
-						chooseRow<Message>({
-							back: Message.Close(),
-							open: tile => Option.some(Message.Open({tile: TileId.make(tile)}))
-						})
-					),
+					chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
 					failure: model.failure,
 					failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 					notice: paneNotice([model.wall], name),
@@ -221,7 +221,11 @@ export function wallApp(name: string) {
 							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 				Ask: ($, message) => $.evolve({asking: message.asking}),
-				Close: $ => $.run(goBack($.model, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})),
+				// Asked twice, as by a double click, it still goes back once.
+				Close: $ =>
+					$.evolve({hasListBehind: false}).run(
+						goBack($.model, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
+					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
 				Open: ($, message) => $.run(openItem($.model.route, isTileOpen, {tile: Option.some(message.tile)})),
 				// What is gone leaves nothing to look at.

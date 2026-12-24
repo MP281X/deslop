@@ -1,3 +1,4 @@
+import type {PlatformError} from 'effect'
 import {Array, Effect, Equal, FileSystem, HashSet, Option, Path, Schema, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
@@ -6,7 +7,8 @@ import {SqlSchema} from 'effect/sql'
 
 import {Image, ImageType, NoteId, NotePicture, NotesError} from './contract.ts'
 import type {Note} from './contract.ts'
-import {HEADER_BYTES, pictureSize} from './sizes.ts'
+
+import type {MediaError} from '#media/contract.ts'
 
 // Old documents own their note id's directory. New ones own a fresh directory per read.
 export type Folder = typeof Folder.Type
@@ -87,6 +89,15 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 	}
 }
 
+// How a picture is asked for: the read it should be from, and how to draw it small where a tile asks.
+export type Asked = {
+	readonly draw: Option.Option<(picture: Image) => Effect.Effect<Uint8Array, MediaError>>
+	readonly revision: Option.Option<string>
+}
+
+// The picture as it was kept, whichever read it is from.
+export const WHOLE: Asked = {draw: Option.none(), revision: Option.none()}
+
 export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	sql: SqlClient.SqlClient,
 	directories: {images: string; pictures: string; root: string}
@@ -112,7 +123,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		)
 	)
 	// Every folder any picture names, not only the first's, so a damaged first one never costs the rest.
-	const kept = HashSet.fromIterable(
+	const folders = HashSet.fromIterable(
 		Array.map(yield* sql`SELECT DISTINCT coalesce(folder, noteId) AS folder FROM note_pictures`, row => row['folder'])
 	)
 	const sweep = Effect.fnUntraced(function* (folder: string, keep: (name: string) => boolean) {
@@ -129,7 +140,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 	// This runs before the workflow layer starts, including its automatic resumes.
 	if (owners.length === ownerRows.length && documents.length === documentRows.length) {
 		yield* sweep(directories.images, name => HashSet.has(photos, name))
-		yield* sweep(directories.pictures, name => HashSet.has(kept, name))
+		yield* sweep(directories.pictures, name => HashSet.has(folders, name))
 	} else {
 		yield* Effect.logWarning('A saved note could not be read, so unused files stay until it can')
 	}
@@ -150,27 +161,39 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			message: 'An unused picture folder stays until the next start'
 		})
 	}
+	// The small copy a tile draws, made once beside its picture and gone with it.
+	const small = Effect.fnUntraced(function* (
+		file: string,
+		make: Effect.Effect<Uint8Array, MediaError | PlatformError.PlatformError>
+	) {
+		const drawn = yield* Effect.option(fs.readFile(`${file}-tile`))
+		if (Option.isSome(drawn)) return drawn.value
+		const bytes = yield* make
+		yield* fs.writeFile(`${file}-part`, bytes, {mode: 0o600})
+		yield* fs.rename(`${file}-part`, `${file}-tile`)
+		return bytes
+	})
+
 	return {
 		discard,
 		// A late request must never cache new bytes under the discarded read's revision.
-		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, revision: Option.Option<string>) {
-			if (Option.isNone(row) || (Option.isSome(revision) && !Option.contains(revision, row.value.folder))) {
-				return yield* NotesError.make({message: 'This note has no such picture.', reason: Option.none()})
-			}
-			return Image.make({
-				bytes: yield* fs.readFile(path.join(directories.pictures, row.value.folder, `${position}`)),
-				type: row.value.type
-			})
+		read: Effect.fnUntraced(function* (row: Option.Option<Stored>, position: number, asked: Asked) {
+			const kept = yield* pipe(
+				row,
+				Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
+				Effect.fromOption(() => NotesError.make({message: 'This note has no such picture.', reason: Option.none()}))
+			)
+			const file = path.join(directories.pictures, kept.folder, `${position}`)
+			const whole = Effect.map(fs.readFile(file), bytes => Image.make({bytes, type: kept.type}))
+			const shown = Effect.map(whole, image => ({image, small: false}))
+			if (Option.isNone(asked.draw)) return yield* shown
+			return yield* pipe(
+				small(file, Effect.flatMap(whole, asked.draw.value)),
+				Effect.map(bytes => ({image: Image.make({bytes, type: 'image/webp'}), small: true})),
+				// One that cannot be drawn small is shown whole.
+				Effect.catch(error => Effect.andThen(Effect.logWarning('A picture could not be drawn small', error), shown))
+			)
 		}),
-		// A picture's shape from its first bytes, by its file under the pictures, as `folder/position`; none when it is missing or of a kind not read here.
-		size: (name: string) =>
-			Effect.scoped(
-				Effect.flatMap(fs.open(path.join(directories.pictures, name)), file => file.readAlloc(HEADER_BYTES))
-			).pipe(
-				// A picture without a readable header is drawn at its own shape once it loads.
-				Effect.option,
-				Effect.map(read => Option.flatMap(Option.flatten(read), pictureSize))
-			),
 		stage: Effect.fnUntraced(function* (input: readonly Image[]) {
 			if (!Array.isReadonlyArrayNonEmpty(input)) return Option.none<Staged>()
 			const directory = yield* fs.makeTempDirectory({directory: directories.pictures, prefix: '.read-'})

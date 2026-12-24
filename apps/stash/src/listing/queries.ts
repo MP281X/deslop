@@ -1,36 +1,39 @@
-import {Array, Effect, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {NoteChangeVersion, NoteId, NoteItem, NotesCursor, Tag, TagName, TagSymbol} from '#notes/contract.ts'
+import {NoteChangeVersion, NoteId, NoteItem, NoteStatus, NotesCursor} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
 export function listingQueries(sql: SqlClient.SqlClient) {
 	// Repeated TikTok title slides use the next image when available. Documents keep their original order.
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture'])))},
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture', 'pictures'])))},
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' ||
 				CASE WHEN first.fingerprint IS NOT NULL AND EXISTS (
 					SELECT 1 FROM note_pictures peer
 					WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
 				) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
-				THEN '1' ELSE '0' END || coalesce('?v=' || first.folder, '')
+				THEN '1' ELSE '0' END || '?v=' || coalesce(first.folder, first.noteId)
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
+			(SELECT count(*) FROM note_pictures WHERE noteId = notes.id) AS pictures,
 			(SELECT json_group_array(tag) FROM (SELECT tag FROM note_tags WHERE noteId = notes.id ORDER BY position)
 		) AS tags`
 
-	// No query is every note.
-	const Search = Schema.Option(Query)
+	// No query is every note, and no status notes of any.
+	const Search = Schema.Struct({query: Schema.Option(Query), status: Schema.Option(NoteStatus)})
 
 	// Every #tag is one of the note's tags, every from:word its kind or a part of its link's site, and every other word is in its texts or tags. A query with no word search can use matches nothing, for agents and people alike.
-	function searchCondition(query: Option.Option<typeof Query.Encoded>) {
-		return Option.match(query, {
-			onNone: () => sql`1`,
+	function searchCondition(search: typeof Search.Encoded) {
+		const status = Option.match(search.status, {onNone: () => sql`1`, onSome: found => sql`status = ${found}`})
+		return Option.match(search.query, {
+			onNone: () => status,
 			onSome: found => {
 				if (Query.isBlank(found)) return sql`0`
 				return sql.and([
+					status,
 					...Array.map(
 						found.tags,
 						name => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${name})`
@@ -80,20 +83,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: Row,
 		execute: () => sql`SELECT ${itemColumns} FROM notes ORDER BY createdAt DESC, id DESC`
 	})
-	const matchingRows = SqlSchema.findAll({
-		Request: Schema.Struct({ids: Schema.Option(Schema.Array(NoteId)), query: Search}),
-		Result: Row,
-		execute: request =>
-			sql`SELECT id FROM notes WHERE ${sql.and([
-				searchCondition(request.query),
-				...Array.map(Option.toArray(request.ids), ids => sql`id IN ${sql.in(ids)}`)
-			])}`
-	})
-	const symbolRows = SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Schema.Struct({name: TagName, symbol: TagSymbol}),
-		execute: () => sql`SELECT name, symbol FROM ${sql(Tag.table)} WHERE symbol IS NOT NULL`
-	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
 		Result: Schema.Struct({version: Schema.Int}),
@@ -113,14 +102,14 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				ORDER BY createdAt DESC, id DESC
 			`
 	})
-	const PageRequest = Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, query: Search})
+	const PageRequest = Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, ...Search.fields})
 	const placeRows = SqlSchema.findAll({
 		Request: Schema.Struct({...PageRequest.fields, skip: Schema.Int}),
 		Result: Row,
 		execute: request => sql`
 				SELECT createdAt, id FROM notes
 				WHERE ${sql.and([
-					searchCondition(request.query),
+					searchCondition(request),
 					...Array.map(
 						Option.toArray(request.cursor),
 						// One row-value bound lets SQLite seek the index instead of scanning the newer notes again.
@@ -149,7 +138,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		countMatching: SqlSchema.findOne({
 			Request: Search,
 			Result: Schema.Struct({count: Schema.Int}),
-			execute: query => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(query)}`
+			execute: search => sql`SELECT count(*) AS count FROM notes WHERE ${searchCondition(search)}`
 		}),
 		// The notes with these ids, newest first.
 		itemsOf: (ids: readonly NoteId[]) => Effect.flatMap(rowsOf(ids), rows => readable(NoteItem, rows)),
@@ -157,9 +146,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		// The notes changed since a version.
 		listChanges: (version: number) => Effect.flatMap(changeRows(version), rows => readable(NoteChangeVersion, rows)),
 		listItems: Effect.flatMap(itemRows(), rows => readable(NoteItem, rows)),
-		matchingIds: (request: {readonly ids: Option.Option<readonly NoteId[]>; readonly query: Option.Option<Query>}) =>
-			Effect.flatMap(matchingRows(request), rows => readable(Schema.Struct({id: NoteId}), rows)),
-		page: (request: typeof PageRequest.Type) => pageFrom(request, 0),
-		symbols: Effect.map(symbolRows(), rows => Record.fromIterableWith(rows, row => [row.name, row.symbol]))
+		page: (request: typeof PageRequest.Type) => pageFrom(request, 0)
 	}
 }

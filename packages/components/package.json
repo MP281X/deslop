@@ -13,7 +13,6 @@
 		"./board": "./src/shared/board.ts",
 		"./components": "./src/shared/components.ts",
 		"./format": "./src/shared/format.ts",
-		"./keys": "./src/shared/keys.ts",
 		"./marks": "./src/shared/marks.ts",
 		"./model": "./src/shared/model.ts",
 		"./native": "./src/native/design.ts",

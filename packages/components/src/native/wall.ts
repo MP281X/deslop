@@ -4,7 +4,7 @@ import {nativeComponents} from './components.ts'
 import {accountAlert} from './confirmation.ts'
 import {overlay} from './design.ts'
 import type {PhoneHost} from './grouped.ts'
-import {chosenAct, encodeJson} from './rows.ts'
+import {chosenAct, encodeJson, tileData} from './rows.ts'
 import {sidebarPage} from './sidebar.ts'
 import {partView} from './states.ts'
 import {packageView, system} from './swift-ui.ts'
@@ -14,8 +14,8 @@ import type {Theme} from './theme.ts'
 import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {Hour, Tile, TilePress, TileRemoval, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
-import type {WallScreenOptions} from '#src/shared/wall.ts'
+import {TilePress, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
+import type {Tile, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#06201f', light: '#ffffff'} as const
@@ -60,39 +60,15 @@ function standing(screen: WallScreenOptions) {
 	)
 }
 
-// The last 24 hours of a tile or of one of its numbers.
-function dayOf(hours: Tile['hours']) {
-	return Array.map(hours, hour => ({
-		health: hour.health,
-		label: Option.getOrUndefined(hour.label),
-		none: hour.much === 0,
-		reach: Hour.reach(hour)
-	}))
-}
-
 // A tile as the Swift view reads it, its colour already chosen.
 function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
+	const plain = tileData(tile)
+	const color = tileColor(tile, options.app)
 	return {
-		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'words']),
-		action: Option.getOrUndefined(tile.action),
-		cause: Option.getOrUndefined(tile.cause),
-		color: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get(theme.scheme))),
-		hours: dayOf(tile.hours),
-		icon: {
-			...Option.getOrUndefined(Tile.picture(tile)),
-			symbol: Option.getOrUndefined(Tile.symbol(tile)),
-			// Its square is dark in both schemes.
-			tint: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get('dark')))
-		},
-		measures: Array.map(tile.measures, measure => ({
-			...Struct.pick(measure, ['figure', 'words']),
-			hours: dayOf(measure.hours)
-		})),
-		removal: Option.getOrUndefined(
-			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
-		),
-		spoken: Tile.spoken(tile),
-		url: Option.getOrUndefined(tile.url)
+		...plain,
+		color: Option.getOrUndefined(Option.map(color, Struct.get(theme.scheme))),
+		// Its square is dark in both schemes.
+		icon: {...plain.icon, tint: Option.getOrUndefined(Option.map(color, Struct.get('dark')))}
 	}
 }
 
@@ -104,7 +80,7 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 	const plans = plansOf(wall, {opened: Option.isSome(opened)})
 	const tiles = Array.map(Wall.drawn(wall), tile => ({
 		...tileOf(tile, options, theme),
-		held: Array.map(Wall.held(wall, tile.id), held => ({...tileOf(held, options, theme), held: []}))
+		held: Array.map(Wall.held(wall, tile.id), held => tileOf(held, options, theme))
 	}))
 	const view = wallView<never>()
 		.key('wall')

@@ -9,10 +9,12 @@ import {Reactivity} from 'effect/reactivity'
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Capture, Image, NoteChange, NoteId, NotesError, Organization, TagName} from './contract.ts'
+import {WHOLE} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {Notes} from './server.ts'
 
 import {Listing} from '#listing/server.ts'
+import {MediaError} from '#media/contract.ts'
 import {exhaustedNotes} from '#organizing/notifications.ts'
 
 const USER = UserId.make('github:1')
@@ -36,7 +38,10 @@ const notesLayer = Layer.provideMerge(
 )
 
 const found = Effect.fnUntraced(function* (query: string) {
-	return Array.map((yield* (yield* Listing).list({cursor: Option.none(), limit: 10, query})).items, Struct.get('id'))
+	return Array.map(
+		(yield* (yield* Listing).list({cursor: Option.none(), limit: 10, query, status: Option.none()})).items,
+		Struct.get('id')
+	)
 })
 
 // A note read whole with these pictures, filed under the tag.
@@ -74,10 +79,13 @@ it.layer(notesLayer)(test =>
 			const listing = yield* Listing
 			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Lentils with cumin'}))
 			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Cumin history'}))
-			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: 'CUMIN'})
+			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: 'CUMIN', status: Option.none()})
 			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[SECOND], 2])
 			assert.deepStrictEqual(
-				Array.map((yield* listing.list({cursor: first.next, limit: 1, query: 'cumin'})).items, Struct.get('id')),
+				Array.map(
+					(yield* listing.list({cursor: first.next, limit: 1, query: 'cumin', status: Option.none()})).items,
+					Struct.get('id')
+				),
 				[FIRST]
 			)
 			assert.deepStrictEqual(yield* found('cumin lentils !'), [FIRST])
@@ -153,13 +161,37 @@ it.layer(notesLayer)(test =>
 			const notes = yield* Notes
 			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
 			yield* readWith(notes, [new Uint8Array([1]), new Uint8Array([2])], 'interface')
-			assert.deepStrictEqual((yield* notes.picture(FIRST, 1)).bytes, new Uint8Array([2]))
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 1)).image.bytes, new Uint8Array([2]))
 			yield* readWith(notes, [new Uint8Array([3])], 'color')
-			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).bytes, new Uint8Array([3]))
-			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0, Option.some('.read-stale'))), NotesError)
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, new Uint8Array([3]))
+			assert.instanceOf(
+				yield* Effect.flip(notes.picture(FIRST, 0, {...WHOLE, revision: Option.some('.read-stale')})),
+				NotesError
+			)
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 1)), NotesError)
 			assert.deepStrictEqual(Array.map(yield* notes.tagEntries(), Struct.get('name')), ['color'])
 			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'draws a picture small once, and shows it whole when it cannot be drawn',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://example.com/post'}))
+			yield* readWith(notes, [new Uint8Array([1])], 'interface')
+			function drawn(draw: Effect.Effect<Uint8Array, MediaError>) {
+				return notes.picture(FIRST, 0, {...WHOLE, draw: Option.some(() => draw)})
+			}
+			const broken = Effect.fail(MediaError.make({message: 'No picture.', reason: Option.none()}))
+			const small = {image: Image.make({bytes: new Uint8Array([9]), type: 'image/webp'}), small: true}
+			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([1]))
+			assert.deepStrictEqual(yield* drawn(Effect.succeed(small.image.bytes)), small)
+			assert.deepStrictEqual(yield* drawn(broken), small)
+			yield* readWith(notes, [new Uint8Array([2])], 'interface')
+			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([2]))
 		})
 	)
 )
@@ -500,7 +532,7 @@ it.layer(notesLayer)(test =>
 			})
 			const jpeg = new Uint8Array([0xff, 0xd8, 9, 0xff, 0xd9])
 			yield* notes.captureFile(USER, {body: Stream.make(jpeg), id: FIRST, type: 'image/jpeg'})
-			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).bytes, jpeg)
+			assert.deepStrictEqual((yield* notes.picture(FIRST, 0)).image.bytes, jpeg)
 			yield* readWith(notes, [jpeg], 'interface')
 			assert.deepStrictEqual(yield* files(), [1, 1])
 			yield* notes.remove(FIRST)

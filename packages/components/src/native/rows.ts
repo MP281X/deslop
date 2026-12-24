@@ -9,6 +9,7 @@ import {asciiJson} from '#src/shared/format.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import type {State} from '#src/shared/tokens.ts'
 import {iphonePalettes} from '#src/shared/tokens.ts'
+import {Hour, Tile, TileRemoval} from '#src/shared/wall.ts'
 
 // The names of the pictures drawn lately, so one shared by thousands of rows is read once.
 const PICTURE_NAMES = MutableRef.make<Readonly<Record<string, string>>>({})
@@ -22,6 +23,39 @@ export const ActPlace = Schema.Literals(['button', 'menu', 'swipe'])
 // Where a section stands: only where the page has one column, or only where something stands beside it.
 export type SectionShown = typeof SectionShown.Type
 export const SectionShown = Schema.Literals(['narrow', 'wide'])
+
+// The last 24 hours of a tile or of one of its numbers.
+function dayOf(hours: Tile['hours']) {
+	return Array.map(hours, hour => ({
+		health: hour.health,
+		label: Option.getOrUndefined(hour.label),
+		none: hour.much === 0,
+		reach: Hour.reach(hour)
+	}))
+}
+
+// A wall's tile as its Swift view reads it.
+export function tileData(tile: Tile) {
+	return {
+		...Struct.pick(tile, ['dimmed', 'facts', 'figure', 'health', 'id', 'name', 'words']),
+		action: Option.getOrUndefined(tile.action),
+		cause: Option.getOrUndefined(tile.cause),
+		held: [],
+		hours: dayOf(tile.hours),
+		icon: {...Option.getOrUndefined(Tile.picture(tile)), symbol: Option.getOrUndefined(Tile.symbol(tile))},
+		measures: Array.map(tile.measures, measure => ({
+			...Struct.pick(measure, ['figure', 'words']),
+			hours: dayOf(measure.hours)
+		})),
+		removal: Option.getOrUndefined(
+			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
+		),
+		spoken: Tile.spoken(tile),
+		url: Option.getOrUndefined(tile.url)
+	}
+}
+
+export type TileData = ReturnType<typeof tileData>
 
 // Something a row can do, heard by the list's `choose` with this id.
 export type RowActOptions = {
@@ -73,8 +107,6 @@ export type RowOptions = {
 	// How many lines the title may take; one by default.
 	readonly lines?: number | undefined
 	readonly mark?: ItemMarkOptions | undefined
-	// How wide the mark stands, in points; 28 by default.
-	readonly markSize?: number | undefined
 	// A write on the row is in flight: it waits, dimmed.
 	readonly pending?: boolean | undefined
 	// How far a tile was read, from 0 to 1.
@@ -85,6 +117,8 @@ export type RowOptions = {
 	readonly still?: boolean | undefined
 	readonly strong?: boolean | undefined
 	readonly title: string
+	// A tile whose trouble stands in the place of its picture, made with `tileData`.
+	readonly trouble?: TileData | undefined
 	readonly value?: string | undefined
 	readonly valueTone?: State | undefined
 }
@@ -130,7 +164,6 @@ type RowListEncoded = {
 	readonly more: boolean
 	readonly pictures: string
 	readonly place: string
-	readonly plain: boolean
 	readonly refreshes: boolean
 	readonly rows: string
 	readonly sections: string
@@ -248,8 +281,6 @@ export function rowList<M>(options: {
 	readonly open: Press
 	// What the list shows, such as one app's runs: another place starts at its own top.
 	readonly place?: string | undefined
-	// Its rows stand on the page itself, each a large picture beside its words, without cards or lines between them.
-	readonly plain?: boolean | undefined
 	// A pull asks again; without it the list does not pull.
 	readonly refresh?: Press | undefined
 	readonly sections: readonly RowSectionOptions<M>[]
@@ -287,7 +318,6 @@ export function rowList<M>(options: {
 		.prop('lead', Predicate.isUndefined(options.lead) ? '' : encodeJson(options.lead))
 		.prop('selected', options.selected ?? '')
 		.prop('place', options.place ?? '')
-		.prop('plain', options.plain === true)
 		.prop('refreshes', Predicate.isNotUndefined(options.refresh))
 		.prop('more', Predicate.isNotUndefined(options.more))
 		.children(...pipe(options.sections, Array.map(Struct.get('content')), Array.filter(Predicate.isNotUndefined)))

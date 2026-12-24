@@ -70,6 +70,7 @@ button.ui-wall-tile:active {
 	width: min(38cqi, 40cqb, 88px);
 	aspect-ratio: 1;
 	border-radius: 24%;
+	object-fit: cover;
 	/* A white logo keeps its square on a white tile. */
 	outline: 1px solid color-mix(in srgb, var(--ink) 8%, transparent);
 	outline-offset: -1px;
@@ -95,6 +96,13 @@ button.ui-wall-tile:active {
 }
 .ui-wall-tile[data-lead] > .ui-wall-icon {
 	width: min(24cqi, 26cqb, 88px);
+}
+
+/* Over a whole picture tile, in the picture's place. Out of the flow, so its container is sized once: in it, every press laid the day's bars out several times. */
+.ui-tile-cover > .ui-wall-tile {
+	position: absolute;
+	inset: 0;
+	border-radius: 0;
 }
 
 /* The figure takes the width its digits need, so 7 and 1,204 both fill their tile. */

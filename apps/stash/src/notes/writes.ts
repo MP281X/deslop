@@ -44,6 +44,8 @@ import type {Runs} from './runs.ts'
 
 import {reconcileOrganization} from '#tags/tags.ts'
 
+const CHANGED = {notes: []}
+
 export function asStorageNotesError(
 	cause:
 		| SqlError.SqlError
@@ -63,10 +65,6 @@ export function asStorageNotesError(
 }
 
 export const asNotesError = Effect.mapError(asStorageNotesError)
-
-function detailKeys(id: NoteId) {
-	return {noteDetail: [id], notes: []}
-}
 
 // SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
 function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
@@ -91,11 +89,7 @@ function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.Schema
 }
 
 // The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the state that lets a run and a request take turns.
-export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
-	sql: SqlClient.SqlClient,
-	runs: Runs['Service'],
-	reactivity: Reactivity.Reactivity
-) {
+export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClient.SqlClient, runs: Runs['Service']) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
 	}
@@ -143,7 +137,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.Void,
 		Result: TagEntry,
 		execute: () => sql`
-				SELECT tags.name, tags.definition, tags.symbol, count(*) AS count
+				SELECT tags.name, tags.definition, count(*) AS count
 				FROM note_tags JOIN tags ON tags.name = note_tags.tag JOIN notes ON notes.id = note_tags.noteId
 				GROUP BY tags.name
 				ORDER BY count DESC, tags.name
@@ -154,8 +148,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 		Request: Schema.Struct({createdAt: Schema.DateTimeUtcFromMillis, tags: Schema.NonEmptyArray(NamedTag)}),
 		execute: request => sql`
 				INSERT INTO ${sql(Tag.table)} ${sql.insert(Array.map(request.tags, tag => ({...tag, createdAt: request.createdAt})))}
-				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition),
-				symbol = coalesce(symbol, excluded.symbol)
+				ON CONFLICT (name) DO UPDATE SET definition = coalesce(definition, excluded.definition)
 			`
 	})
 	const pictures = pictureRows(sql)
@@ -237,14 +230,14 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 							)
 						})
 					),
-					Reactivity.mutation(detailKeys(note.id)),
+					Reactivity.mutation(CHANGED),
 					Effect.as(true)
 				)
 			),
 			Match.tag('Changed', changed =>
 				pipe(
 					updateNote(note, Struct.pick(changed.note, Struct.keys(Note.update.fields)), update),
-					Reactivity.mutation(detailKeys(note.id)),
+					Reactivity.mutation(CHANGED),
 					Effect.as(true)
 				)
 			),
@@ -261,9 +254,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 
 	// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
 	function organizeLater(id: NoteId) {
-		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
-			sql.afterCommit(Effect.andThen(runs.requested(id, request), reactivity.invalidate({noteDetail: [id]})))
-		)
+		return Effect.flatMap(Effect.option(Effect.currentSpan), request => sql.afterCommit(runs.requested(id, request)))
 	}
 
 	// An unchanged share must never restart work. Explicit Retry can still reopen a failed read.
@@ -337,7 +328,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				Effect.flatMap(notes.insert),
 				Effect.tap(() => reindex(note.id)),
 				Effect.tap(() => organizeLater(note.id)),
-				Reactivity.mutation(detailKeys(note.id))
+				Reactivity.mutation(CHANGED)
 			)
 		}),
 		listTagEntries,
@@ -349,7 +340,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				// A share must see an unrecorded run as soon as its final write fails for good.
 				Effect.tapError(error => {
 					if (!NoteChange.isAnyOf(['stop'])(update) || busy(error)) return Effect.void
-					return Effect.andThen(runs.unrecord(id), reactivity.invalidate({noteDetail: [id]}))
+					return runs.unrecord(id)
 				}),
 				runs.exclusive,
 				untilStored,
@@ -372,7 +363,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (
 				yield* Reactivity.mutation(
 					sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, retries = retries + 1, retryAt = NULL
 						WHERE id = ${id}`,
-					detailKeys(id)
+					CHANGED
 				)
 			}
 			yield* organizeLater(id)

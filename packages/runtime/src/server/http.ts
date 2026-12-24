@@ -178,8 +178,9 @@ const signOutAtGateway = Effect.fnUntraced(function* (gateway: string, app: stri
 	}
 	if (!result.success.confirmed) return HttpServerResponse.empty({status: 503})
 	// Fetch masks redirects, including their status. The proxy has seen Gateway's answer and can attest to it.
+	// What the browser kept of the app, such as pictures it need not ask for again, goes with the session.
 	return HttpServerResponse.mergeCookies(
-		HttpServerResponse.empty({headers: {'cache-control': 'no-store'}, status: 204}),
+		HttpServerResponse.empty({headers: {'cache-control': 'no-store', 'clear-site-data': '"cache"'}, status: 204}),
 		result.success.cookies
 	)
 })

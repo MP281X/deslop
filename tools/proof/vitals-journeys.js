@@ -1,6 +1,9 @@
 // Each app's main web journey for vitals.js, with the scratch data it runs on. Every run starts from the same seed; only timestamps follow the clock, so "this hour" and "upcoming" stay true.
-// A journey lists its servers, the last of which the page opens; a server may seed its stopped database and ingest over HTTP once listening.
+// A journey lists its servers, the last of which the page opens; a server may seed its stopped database and files and ingest over HTTP once listening.
 import {randomUUID} from 'node:crypto'
+import {mkdirSync, writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {crc32, deflateSync} from 'node:zlib'
 
 const DAY = 86_400_000
 const HOUR = 3_600_000
@@ -12,23 +15,63 @@ function uuid(n) {
 
 const TOPICS = ['design', 'typography', 'agents', 'swift', 'performance', 'web']
 
-function seedStash(db, now) {
+// A stand-in picture as heavy as a saved one, about 85 KB: a flat colour of its own over a band of grain, 720 by 900.
+function picture(index) {
+	const width = 720
+	const rows = Buffer.alloc((width + 1) * 900, 0)
+	let grain = index + 1
+	for (let at = (width + 1) * 640; at < (width + 1) * 760; at++) {
+		if (at % (width + 1) === 0) continue
+		grain = (grain * 48271) % 2147483647
+		rows[at] = grain % 256
+	}
+	const palette = Buffer.from(
+		Array.from({length: 256}, (_, shade) =>
+			[0, 1, 2].map(part => (((index * (part + 3) * 41) % 160) + 40 + shade) % 256)
+		).flat()
+	)
+	const header = Buffer.alloc(13)
+	header.writeUInt32BE(width, 0)
+	header.writeUInt32BE(900, 4)
+	header.set([8, 3, 0, 0, 0], 8)
+	const parts = [
+		['IHDR', header],
+		['PLTE', palette],
+		['IDAT', deflateSync(rows)],
+		['IEND', Buffer.alloc(0)]
+	].map(([type, data]) => {
+		const body = Buffer.concat([Buffer.from(type), data])
+		const part = Buffer.alloc(body.length + 8)
+		part.writeUInt32BE(data.length, 0)
+		part.set(body, 4)
+		part.writeUInt32BE(crc32(body), body.length + 4)
+		return part
+	})
+	return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ...parts])
+}
+
+// As many saves as Stash really holds, one in twenty-four without a picture and one stuck.
+function seedStash(db, now, directory) {
 	const tag = db.prepare('INSERT OR IGNORE INTO tags (name, definition, createdAt) VALUES (?, NULL, ?)')
 	for (const name of TOPICS) tag.run(name, now - 40 * DAY)
 	const note = db.prepare(
-		`INSERT INTO notes (id, createdAt, requester, source, status, title, summary, text, url, identity, readAt, document)
-		VALUES (?, ?, 'github:0', 'Website', 'ready', ?, ?, ?, ?, ?, ?, ?)`
+		`INSERT INTO notes (id, createdAt, requester, source, status, issue, title, summary, text, url, identity, readAt, document)
+		VALUES (?, ?, 'github:0', 'Website', ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	)
 	const tagged = db.prepare('INSERT INTO note_tags (noteId, tag, position) VALUES (?, ?, ?)')
-	for (let index = 0; index < 40; index++) {
+	const shown = db.prepare("INSERT INTO note_pictures (noteId, position, type) VALUES (?, 0, 'image/png')")
+	for (let index = 0; index < 242; index++) {
 		const id = uuid(index + 1)
 		const topic = TOPICS[index % TOPICS.length]
-		const title = `Scratch save ${String(index + 1).padStart(2, '0')}: ${topic} notes worth keeping`
+		const title = `Scratch save ${String(index + 1).padStart(3, '0')}: ${topic} notes worth keeping`
 		const summary = `A synthetic ${topic} article saved for measurement. It has a summary long enough to wrap onto a second line in the detail pane.`
 		const text = `${summary}\n\n${'Paragraph of scratch body text. '.repeat(30)}`
+		const stuck = index === 5
 		note.run(
 			id,
 			now - index * 5 * HOUR,
+			stuck ? 'failed' : 'ready',
+			stuck ? 'The site answered with a bot check.' : null,
 			title,
 			summary,
 			text,
@@ -39,6 +82,10 @@ function seedStash(db, now) {
 		)
 		tagged.run(id, topic, 0)
 		tagged.run(id, TOPICS[(index + 2) % TOPICS.length], 1)
+		if (index % 24 === 7) continue
+		shown.run(id)
+		mkdirSync(join(directory, 'pictures', id), {recursive: true})
+		writeFileSync(join(directory, 'pictures', id, '0'), picture(index))
 	}
 }
 
@@ -420,10 +467,10 @@ export const journeys = {
 		name: 'Open a save and delete it',
 		servers: [{app: 'stash', seed: seedStash}],
 		steps: [
-			{label: 'list', wait: 'Scratch save 01: design notes worth keeping'},
-			{click: 'Scratch save 02: typography notes worth keeping', idle: 600, label: 'open'},
-			{label: 'ask', press: 'Delete', until: CONFIRM},
-			{click: CONFIRM, gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', result: true}
+			{label: 'wall', wait: 'Scratch save 001: design notes worth keeping'},
+			{click: 'Scratch save 002: typography notes worth keeping', idle: 600, label: 'open'},
+			{click: 'Delete', label: 'ask', until: CONFIRM},
+			{click: CONFIRM, gone: 'Scratch save 002: typography notes worth keeping', label: 'delete', result: true}
 		]
 	},
 	trips: {

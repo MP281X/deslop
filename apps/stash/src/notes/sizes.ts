@@ -1,9 +1,6 @@
 import {Array, Number, Option, pipe} from 'effect'
 
-import type {PictureSize} from './shared.ts'
-
-// How many leading bytes hold every header read here, an EXIF block before a JPEG's frame included.
-export const HEADER_BYTES = 128 * 1024
+export type PictureSize = {readonly height: number; readonly width: number}
 
 // How many JPEG segments are walked before the frame at most: real files hold a few dozen, and a header packed with short ones is answered none instead of exhausting the stack.
 const JPEG_SEGMENTS = 256

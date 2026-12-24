@@ -3,7 +3,6 @@ import {DateTime, Effect, Record, Schema} from 'effect'
 import {SqlClient, SqlSchema} from 'effect/sql'
 import type {Statement} from 'effect/sql'
 
-import {tagSymbolOf} from './contract.ts'
 import {searchable} from './shared.ts'
 
 // The tags every note starts from, each with what belongs under it.
@@ -141,9 +140,7 @@ export const migrations = {
 		const now = DateTime.toEpochMillis(yield* DateTime.now)
 		yield* Effect.forEach(
 			Record.toEntries(SEEDED),
-			entry =>
-				sql`INSERT INTO tags (name, definition, createdAt, symbol)
-					VALUES (${entry[0]}, ${entry[1]}, ${now}, ${tagSymbolOf(entry[0], entry[1])})`,
+			entry => sql`INSERT INTO tags (name, definition, createdAt) VALUES (${entry[0]}, ${entry[1]}, ${now})`,
 			{concurrency: 1, discard: true}
 		)
 		yield* sql`

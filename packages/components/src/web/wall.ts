@@ -91,6 +91,29 @@ function figure<M>(h: Html.H<M>, tile: {readonly figure: string; readonly words:
 		)
 }
 
+// A trouble in the place of a picture on another screen's tile, such as a save that is stuck: its own small picture, its number and its last 24 hours.
+export function TroubleFace<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	options: {readonly leads: boolean; readonly lost: Press; readonly picture?: string | undefined}
+) {
+	return h.div
+		.class('ui-wall-tile')
+		.attrs({'data-health': tile.health, 'data-lead': options.leads ? '' : undefined})
+		.children(
+			Predicate.isNotUndefined(options.picture) &&
+				options.lost(
+					h.img
+						.key(options.picture)
+						.class('ui-wall-icon')
+						.attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: options.picture}),
+					'error'
+				),
+			figure(h, tile),
+			day(h, tile.hours)
+		)
+}
+
 // The colour of its day, which on red is white, and of a symbol, whose square is dark in both schemes.
 function inks(tile: Tile, app: string) {
 	return Option.match(tileColor(tile, app), {

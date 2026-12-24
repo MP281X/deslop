@@ -7,8 +7,6 @@ import {
 	Duration,
 	Effect,
 	Fiber,
-	Function,
-	HashSet,
 	Layer,
 	MutableRef,
 	MutableHashSet,
@@ -20,72 +18,27 @@ import {
 	Semaphore,
 	Schema,
 	Stream,
-	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
-import {Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Command, Route} from 'effect/ui'
+import {AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Command} from 'effect/ui'
 
-import {foldDeltas, keepValueThroughOutages, liveAtom, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
 import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
-import {workspaceNavigation} from '@deslop/runtime/client/workspace'
 import {listReducer} from '@deslop/runtime/shared/list'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
+import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NotesError, NotesRpcs, NoteItem, TagName} from '#notes/contract.ts'
+import {NoteId, NoteTile, NotesError, NotesRpcs} from '#notes/contract.ts'
 import type {ListVersion} from '#notes/contract.ts'
 import {CaptureOffer, DroppedItem} from '#notes/shared.ts'
 
-// How many notes open offline: with the articles kept beside them, their copy stays inside what a device saves.
+// How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
-
-export type SearchQuery = typeof SearchQuery.Type
-// The search typed travels in every route as `q`, so a reload or a shared link keeps it.
-export const SearchQuery = Schema.OptionFromOptional(Schema.NonEmptyString)
-
-export type TagFilter = typeof TagFilter.Type
-// The tag the rail narrows the notes to travels beside the search as `tag`, apart from it, so the bar's search stays closed while a tag is chosen.
-export const TagFilter = Schema.OptionFromOptional(TagName)
-
-export type StashRoute = typeof StashRoute.Type
-export const StashRoute = Route.union({
-	Article: Route.make('/notes/:id', {params: {id: NoteId}, search: {q: SearchQuery, tag: TagFilter}}),
-	Home: Route.make('/', {search: {q: SearchQuery, tag: TagFilter}}),
-	NotFound: Route.make('/*')
-})
-
-// The search a route carries, none on a page that has no list.
-export function queryOf(route: StashRoute) {
-	return StashRoute.isAnyOf(['NotFound'])(route) ? Option.none<string>() : route.search.q
-}
-
-// The tag a route narrows the notes to, none on a page that has no list.
-export function tagOf(route: StashRoute) {
-	return StashRoute.isAnyOf(['NotFound'])(route) ? Option.none<TagName>() : route.search.tag
-}
-
-// A search as a route keeps it: none for an empty one.
-export function queryParam(text: string) {
-	return Option.liftPredicate(String.trim(text), String.isNonEmpty)
-}
-
-// The note the home opens on: the newest ready one the rail's tag keeps, any while no note carries the tag.
-function openedOn(notes: readonly NoteItem[], tag: Option.Option<TagName>) {
-	const tagged = Option.match(tag, {
-		onNone: () => notes,
-		onSome: chosen => Array.filter(notes, note => Array.contains(note.tags, chosen))
-	})
-	return Array.findFirst(Array.isReadonlyArrayEmpty(tagged) ? notes : tagged, note => note.status === 'ready')
-}
-
-export function articleOf(route: StashRoute) {
-	return StashRoute.isAnyOf(['Article'])(route) ? Option.some(route.params.id) : Option.none<NoteId>()
-}
 
 // A save the share extension queued, named by the file it waits in.
 export type ShareId = typeof ShareId.Type
@@ -94,6 +47,8 @@ export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 // A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or couldn’t be taken and is sent again each minute until it is or is deleted; one Stash refused for good says why and waits to be deleted.
 export class Refused extends Schema.Class<Refused, {readonly brand: unique symbol}>('stash/Refused')({
 	id: ShareId,
+	// When it was shared.
+	queuedAt: Schema.DateTimeUtcFromString,
 	refusal: Schema.OptionFromOptionalKey(Schema.String),
 	sending: Schema.OptionFromOptionalKey(Schema.Literal('true')),
 	text: Schema.String
@@ -101,84 +56,18 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 
 const newestFirst = listReducer(
 	pipe(
-		Order.mapInput(DateTime.Order, (item: NoteItem) => item.createdAt),
-		Order.combine(Order.mapInput(Order.String, (item: NoteItem) => item.id)),
+		Order.mapInput(DateTime.Order, (item: NoteTile) => item.createdAt),
+		Order.combine(Order.mapInput(Order.String, (item: NoteTile) => item.id)),
 		Order.flip
 	),
-	(note: NoteItem) => note.id,
+	(note: NoteTile) => note.id,
 	Order.String
 )
 
-// A search's ids, in no order of their own: the list they pick from has one.
-const matches = listReducer(Order.String, Function.identity<NoteId>, Order.String)
-
-// The newest notes the offline copy keeps, the same list for the same notes, so opening a note writes a bounded copy instead of weighing the whole library again.
-const offline = new WeakMap<readonly NoteItem[], readonly NoteItem[]>()
-
-function newestOf(notes: readonly NoteItem[]) {
-	if (notes.length <= OFFLINE_NOTES) return notes
-	const known = offline.get(notes)
-	if (Predicate.isNotUndefined(known)) return known
-	const kept = Array.take(notes, OFFLINE_NOTES)
-	offline.set(notes, kept)
-	return kept
-}
-
-export class SavedArticle extends Schema.Class<SavedArticle, {readonly brand: unique symbol}>('stash/SavedArticle')({
-	body: Schema.String,
-	id: NoteId
-}) {}
-
-// What this device shows offline: the list, and the articles read last, newest first.
+// What this device shows offline: the newest notes, their pictures kept apart from them.
 export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
-	articles: Schema.Array(SavedArticle),
-	notes: Schema.Array(NoteItem.json)
-}) {
-	// The copy to save from what is read now and what the last copy kept: a detail still loading keeps the last one, and a deleted note lets go of its body. Bound the bodies so that the list has room.
-	static keep(
-		current: {readonly article: Option.Option<SavedArticle>; readonly notes: SavedStash['notes']},
-		previous: Option.Option<SavedStash>
-	) {
-		// The one just read first, then the ones read before that still exist, at most twenty.
-		const articles = pipe(
-			Option.toArray(current.article),
-			Array.appendAll(Option.match(previous, {onNone: Array.empty<SavedArticle>, onSome: Struct.get('articles')})),
-			Array.dedupeWith((one, other) => one.id === other.id),
-			Array.filter(saved => Array.some(current.notes, note => note.id === saved.id && note.status === 'ready')),
-			Array.take(20),
-			Array.mapAccum(0, (used, article) => {
-				const next = used + String.length(article.body)
-				return Tuple.make(
-					next,
-					Option.liftPredicate(article, () => next <= 400_000)
-				)
-			}),
-			Tuple.get(1),
-			Array.getSomes
-		)
-		const opened = HashSet.fromIterable(Array.map(articles, Struct.get('id')))
-		const newest = newestOf(current.notes)
-		// An older note opened lately stays listed too, or its article could not be reached.
-		const older = pipe(
-			current.notes,
-			Array.drop(OFFLINE_NOTES),
-			Array.filter(note => HashSet.has(opened, note.id))
-		)
-		return SavedStash.make({
-			articles,
-			notes: Array.isReadonlyArrayEmpty(older) ? newest : Array.appendAll(newest, older)
-		})
-	}
-
-	static body(id: NoteId) {
-		return (copy: SavedStash) =>
-			pipe(
-				copy.articles,
-				Array.findFirst(found => found.id === id),
-				Option.map(Struct.get('body'))
-			)
-	}
-}
+	notes: Schema.Array(NoteTile)
+}) {}
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
@@ -190,12 +79,12 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	// The list outlives a dropped connection: opened again, it asks only for what changed since the version it holds. Another account starts over.
 	const notes = shell.stream(Client.runtime, get => {
-		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteItem[]; readonly version: ListVersion}>())
+		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteTile[]; readonly version: ListVersion}>())
 		const listed = Client.pipe(
 			Effect.map(call => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
 			Stream.unwrap,
 			Stream.map(event => {
-				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteItem>, onSome: Struct.get('notes')})
+				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 				// Nothing missed keeps the very list on screen, so nothing is worked out again.
 				const after =
 					!event.reset && Array.isReadonlyArrayEmpty(event.removed) && Array.isReadonlyArrayEmpty(event.upserted)
@@ -207,33 +96,17 @@ const makeReads = Effect.fnUntraced(function* () {
 		)
 		return keepValueThroughOutages(get, listed, reconnectOnDrop)
 	})
-	const articleAtoms = Atom.family((id: NoteId) => liveAtom(shell, Client, 'notes.article', {id}))
-	// The note open now joins what the copy kept: on the home, the newest ready one its detail opens on.
 	const saved = yield* deviceView(
 		shell,
 		SavedStash,
-		StashRoute,
-		(read, route, previous) => {
-			const listed = read(notes)
-			const newest = Option.flatMap(listed, found => openedOn(found, tagOf(route)))
-			const shownId = Option.orElse(articleOf(route), () =>
-				StashRoute.isAnyOf(['Home'])(route) ? Option.map(newest, Struct.get('id')) : Option.none()
-			)
-			const article = Option.map(
-				Option.all({body: Option.flatMap(shownId, id => read(articleAtoms(id))), id: shownId}),
-				found => SavedArticle.make(found)
-			)
-			return Option.map(listed, found => SavedStash.keep({article, notes: found}, previous))
-		},
-		{
-			// If long articles or a large library overflow the copy, still reopen the newest summaries.
-			compact: copy => SavedStash.make({articles: [], notes: Array.take(copy.notes, 250)})
-		}
+		WallRoute,
+		read => Option.map(read(notes), found => SavedStash.make({notes: Array.take(found, OFFLINE_NOTES)})),
+		// If a large library overflows the copy, still reopen the newest notes.
+		{compact: copy => SavedStash.make({notes: Array.take(copy.notes, 250)})}
 	)
 
 	return {
 		account: shell.account,
-		article: Atom.family((id: NoteId) => saved.read(articleAtoms(id), SavedStash.body(id))),
 		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
 			const context = yield* shell.writeContext(Client.runtime)
 			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
@@ -258,14 +131,7 @@ const makeReads = Effect.fnUntraced(function* () {
 				writeOutcome
 			)
 		}),
-		savedSignOut: saved.signOut,
-		// The ids of the notes a search matches, which the list already holds.
-		search: Atom.family((query: string) => {
-			const events = Stream.unwrap(Effect.map(Client, call => call('notes.search', {query})))
-			const found = foldDeltas(events, matches)
-			return shell.stream(Client.runtime, get => keepValueThroughOutages(get, found, reconnectOnDrop))
-		}),
-		symbols: liveAtom(shell, Client, 'notes.symbols')
+		savedSignOut: saved.signOut
 	}
 })
 
@@ -275,7 +141,7 @@ export class StashReads extends Context.Service<StashReads, Effect.Success<Retur
 	static readonly layer = Layer.effect(this, makeReads())
 }
 
-// What each host does on its own: open a post, take a drop and save its photo, and hand over, resend or drop the saves the share extension queued.
+// What each host does on its own: take a drop and save its photo, and hand over, resend or drop the saves the share extension queued.
 export class Device extends Context.Service<
 	Device,
 	{
@@ -283,7 +149,6 @@ export class Device extends Context.Service<
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
 		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
-		readonly openLink: (url: string) => Effect.Effect<void, NotesError>
 		// Only a host that takes drops has photos to save.
 		readonly savePhoto: Option.Option<(id: NoteId, jpeg: Blob) => Effect.Effect<NoteId, NotesError>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
@@ -380,7 +245,6 @@ export const Action = Schema.TaggedUnion({
 	Capture: {id: NoteId, input: DroppedItem},
 	Delete: {id: NoteId},
 	Discard: {id: ShareId},
-	OpenLink: {url: Schema.String},
 	Retry: {id: NoteId}
 })
 
@@ -414,7 +278,6 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						}),
 					Delete: input => use.reads.remove(input.id),
 					Discard: input => use.device.discardShare(input.id),
-					OpenLink: input => use.device.openLink(input.url),
 					Retry: input => use.reads.retry(input.id)
 				}).pipe(
 					// A write not answered in its time says it could not be confirmed.
@@ -485,16 +348,6 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 		)
 	)
 }
-
-export function parentOf(route: StashRoute) {
-	return StashRoute.Home({search: {q: queryOf(route), tag: tagOf(route)}})
-}
-
-function depthOf(route: StashRoute) {
-	return Option.some(StashRoute.isAnyOf(['Home'])(route) ? 0 : 1)
-}
-
-export const navigation = workspaceNavigation(StashRoute, depthOf, (previous, target) => previous._tag === target._tag)
 
 export const layerStash = Layer.provideMerge(
 	Layer.mergeAll(LoadPictures.layer, Run.layer, ReadDrop.layer, Settle.layer),

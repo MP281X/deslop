@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option} from 'effect'
+import {DateTime, Option} from 'effect'
 
 import {UserId} from '@deslop/runtime/shared/auth'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {articleOf, documentOf} from './document.ts'
+import {documentOf} from './document.ts'
 
 const READ = {
 	...newNote(
@@ -34,49 +34,5 @@ it('shows words shared after the read once each, and none the document already h
 			})
 		),
 		'# Post\n\n> worth a look\n\nThe body.\n\n> see pricing'
-	)
-})
-
-it('shows a note’s own Markdown without its title, source metadata, duplicate description or agent transcript', () => {
-	const note = Note.make({
-		...READ,
-		document: Option.some(
-			Array.join(
-				[
-					'# Post',
-					'https://example.com/post',
-					'Lena Ruiz · https://example.com/lena',
-					'A short summary.',
-					'## The short version',
-					'Some **bold** text.',
-					'- One\n- Two',
-					'> A quote',
-					'### Transcript',
-					'The agent’s transcript.',
-					'![cover](https://example.com/cover.jpg)'
-				],
-				'\n\n'
-			)
-		),
-		summary: 'A short summary.'
-	})
-	assert.strictEqual(articleOf(note), '## The short version\n\nSome **bold** text.\n\n- One\n- Two\n\n> A quote')
-})
-
-it('drops a Description heading that only opens the post’s words', () => {
-	const note = Note.make({
-		...READ,
-		document: Option.some(
-			'# A clip\n\nlena, 2026-11-21, 00:52\nhttps://example.com/clip\n\n## Description\n\nThe caption.\n\n## Chapters\n\n- [00:00] Start'
-		)
-	})
-	assert.strictEqual(articleOf(note), 'The caption.\n\n## Chapters\n\n- [00:00] Start')
-})
-
-it('keeps inline pictures and fenced text through transcript filtering', () => {
-	const article = '## Sketches\n\n![Map](picture:0)\n\n```\nline one\n\n## Transcript\n```'
-	assert.strictEqual(
-		articleOf(Note.make({...READ, document: Option.some(`# Post\n\n${article}\n\n## Transcript\n\nSpoken words`)})),
-		article
 	)
 })

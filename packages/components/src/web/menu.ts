@@ -55,6 +55,8 @@ const OpenRowLink = Mount.make('OpenDesignRowLink', {}, (link: HTMLElement) =>
 					if (link.hasAttribute('data-follows') && link.checkVisibility()) return
 					if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
 					event.preventDefault()
+					// The second click of a double one was meant for what the first closed over it, or opened from it.
+					if (event.detail > 1) return
 					link.dispatchEvent(new CustomEvent(ROW_OPEN))
 				}
 				link.addEventListener('click', open)
