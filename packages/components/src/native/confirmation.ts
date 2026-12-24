@@ -47,7 +47,7 @@ export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 	})
 }
 
-// A sign-out Gateway did not confirm can leave an admitted account usable: the system's alert says so, and OK keeps it closed until the problem changes.
+// A sign-out Gateway did not confirm can leave an admitted account usable: the system's alert says so, until he presses OK.
 export function accountAlert<M>(
 	ui: SwiftUI,
 	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}

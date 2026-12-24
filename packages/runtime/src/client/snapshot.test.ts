@@ -28,7 +28,6 @@ import {Router} from 'effect/ui'
 import {Tile} from '@deslop/components/wall'
 
 import {Shell, layerShell} from './shell.ts'
-import {SignOutOutcome} from './sign-out.ts'
 import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
@@ -124,22 +123,6 @@ it.effect(
 )
 
 it.effect(
-	'a local sign-out marker hides a copy even if erasing the old bytes did not finish',
-	Effect.fnUntraced(function* () {
-		const device = deviceSnapshots({
-			app: 'trips',
-			hasSession: Effect.succeed(true),
-			origin: 'https://one.example',
-			storage: snapshotFixture()
-		})
-		const copy = device.snapshot(Schema.String)
-		yield* copy.save(OWNER, 'Last flight')
-		yield* device.signOut(Schema.Boolean).write(true)
-		assert.deepStrictEqual(yield* copy.load, Option.none())
-	})
-)
-
-it.effect(
 	'a failed refresh or temporarily locked phone leaves the last whole copy and its files intact',
 	Effect.fnUntraced(function* () {
 		const storage = snapshotFixture()
@@ -162,7 +145,7 @@ it.effect(
 			...host,
 			storage: {
 				...storage,
-				read: entry => (entry === 'signOut' ? Effect.fail(SnapshotError.make({cause: 'locked'})) : storage.read(entry))
+				read: entry => (entry === 'epoch' ? Effect.fail(SnapshotError.make({cause: 'locked'})) : storage.read(entry))
 			}
 		}).snapshot(Schema.String)
 		assert.isTrue(Option.isNone(yield* unavailable.load))
@@ -205,7 +188,7 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 				),
 				{
 					acceptSignIn: Effect.succeedNone,
-					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+					endSession: Effect.void,
 					leavesForSignIn: false,
 					read: Effect.succeed(OWNER),
 					recordFirstValue: Function.constant(Effect.void),

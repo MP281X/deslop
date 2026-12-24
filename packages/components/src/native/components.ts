@@ -149,14 +149,6 @@ export function nativeComponents<M>(
 					Array.map(actions, action => hosted(h, system, action))
 				)
 			),
-		// A notice reads in the secondary colour, as on the web.
-		notice: (_h, text) =>
-			mount(
-				system
-					.Text<M>()
-					.prop('text', text)
-					.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('callout')}), SECONDARY])
-			),
 		signIn: (_h, options) => signInView<M>(options)
 	}
 }

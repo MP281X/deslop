@@ -31,7 +31,6 @@ import {TestClock} from 'effect/testing'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
-import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
@@ -60,7 +59,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 	return Layer.provide(
 		layerShell(transport, {
 			acceptSignIn: Effect.succeedNone,
-			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+			endSession: Effect.void,
 			leavesForSignIn: false,
 			read,
 			recordFirstValue: Function.constant(Effect.void),

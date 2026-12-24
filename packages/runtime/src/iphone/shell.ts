@@ -88,7 +88,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	} satisfies SnapshotStorage
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const session = yield* iphoneSession(
+			const session = iphoneSession(
 				origins,
 				options.store ??
 					secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY),

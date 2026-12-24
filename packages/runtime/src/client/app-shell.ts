@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Equal, Function, Option, Schema, Stream, pipe} from 'effect'
+import {Array, DateTime, Effect, Equal, Function, Match, Option, Predicate, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
@@ -9,24 +9,28 @@ import {SignedIn} from '@deslop/components/model'
 import {observe} from '#client/atom.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
-import {signOutPresentation, signedIn} from '#client/sign-out.ts'
+import {signedIn, unconfirmed} from '#client/sign-out.ts'
 import {NOWHERE} from '#client/workspace.ts'
+import type {AuthError} from '#shared/auth.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
+// What the account's check says so far: nothing yet, who it is, that the server is away or refuses, that a sign-in is needed, or that one is because this browser's sign-out was not confirmed.
+const Access = Schema.Literals(['asking', 'away', 'held', 'open', 'signIn'])
+
+function accessOf(account: AsyncResult.AsyncResult<unknown, AuthError>) {
+	if (AsyncResult.isInitial(account)) return 'asking'
+	const error = Option.getOrUndefined(AsyncResult.error(account))
+	if (Predicate.isUndefined(error)) return 'open'
+	if (error.reason !== 'SignIn') return 'away'
+	return Equal.equals(error, unconfirmed) ? 'held' : 'signIn'
+}
+
 class SessionView extends Schema.Class<SessionView, {readonly brand: unique symbol}>('runtime/SessionView')({
+	access: Access,
 	account: Schema.OptionFromUndefinedOr(SignedIn),
-	generation: Schema.Int,
-	problem: Schema.OptionFromUndefinedOr(Schema.String),
-	signOutGate: Schema.OptionFromUndefinedOr(Schema.String),
-	signingOut: Schema.Boolean
+	generation: Schema.Int
 }) {
-	static readonly initial = SessionView.make({
-		account: Option.none(),
-		generation: 0,
-		problem: Option.none(),
-		signOutGate: Option.none(),
-		signingOut: false
-	})
+	static readonly initial = SessionView.make({access: 'asking', account: Option.none(), generation: 0})
 }
 
 export const ShellMessage = UiSchema.TaggedEnum({
@@ -36,7 +40,8 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	Session: {session: SessionView},
 	SignIn: {},
 	SignInFailed: {text: Schema.String},
-	SignOut: {}
+	SignOut: {},
+	SignOutFailed: {text: Schema.String}
 })
 
 // The part of every app's screen that is not its own: the clock, the sign-in, the retry and the refusals. `view` draws the app and gets the parts to put in its screen.
@@ -44,50 +49,49 @@ function appShell(options: {readonly name: string}) {
 	return Component.define({
 		message: ShellMessage,
 		model: Schema.Struct({
-			// The sign-out problem he closed on the iPhone, so its alert stays closed until the problem changes or he signs out again.
-			acknowledged: Schema.Option(Schema.String),
-			authError: Schema.Option(Schema.String),
+			// Why the last sign-in or sign-out failed, until the next one or until someone is let in.
+			failure: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
-			session: SessionView
+			session: SessionView,
+			// Whether the sign-in screen stood last, which an outage does not change.
+			signedOut: Schema.Boolean
 		}),
 		name: `${options.name}Shell`
 	}).make({
-		init: () => ({
-			acknowledged: Option.none(),
-			authError: Option.none(),
-			now: DateTime.nowUnsafe(),
-			session: SessionView.initial
-		}),
+		init: () => ({failure: Option.none(), now: DateTime.nowUnsafe(), session: SessionView.initial, signedOut: false}),
 		parts: (p, model) => ({
 			accountGeneration: model.session.generation,
 			accountSignOut: {
 				account: model.session.account,
 				acknowledge: p.part((el, event: string) => el.on(event, ShellMessage.AcknowledgeSignOutProblem())),
-				pending: model.session.signingOut,
+				pending: p.isRunning(SignOut),
 				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
-				problem: Option.filter(model.session.problem, text => !Option.contains(model.acknowledged, text))
+				// Said once it is known whether it goes over the app or on the sign-in screen.
+				problem: Option.filter(model.failure, () => !model.signedOut && model.session.access !== 'asking')
 			},
 			appName: options.name,
 			authenticate: p.part((el, event: string) => el.on(event, ShellMessage.SignIn())),
 			now: model.now,
-			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in failed, its reason then the text.
-			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) =>
-				Option.match(model.session.signOutGate, {
-					onNone: () => {
-						if (Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))) {
-							return Option.some({
-								signIn: true,
-								signInFailed: Option.isSome(model.authError),
-								text: Option.getOrElse(model.authError, Function.constant(`Sign in to ${options.name}`))
-							})
-						}
-						if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
-							return Option.some({signIn: false, signInFailed: false, text: 'This account has no access'})
-						}
-						return Option.none()
-					},
-					onSome: text => Option.some({signIn: true, signInFailed: true, text})
-				}),
+			// The problem that replaces the screen: a sign-in the server asks for, or an account it refuses. `signInFailed` is whether the last sign-in, or the sign-out before it, failed, its reason then the text.
+			problem: (reads: readonly AsyncResult.AsyncResult<unknown, unknown>[]) => {
+				const held = Option.liftPredicate(unconfirmed.message, () => model.session.access === 'held')
+				if (
+					Option.isSome(held) ||
+					model.session.access === 'signIn' ||
+					Array.some(reads, read => AsyncResult.isFailure(read) && needsSignInCause(read.cause))
+				) {
+					const failure = Option.orElse(model.failure, Function.constant(held))
+					return Option.some({
+						signIn: true,
+						signInFailed: Option.isSome(failure),
+						text: Option.getOrElse(failure, Function.constant(`Sign in to ${options.name}`))
+					})
+				}
+				if (Array.some(reads, read => AsyncResult.isFailure(read) && isDeniedCause(read.cause))) {
+					return Option.some({signIn: false, signInFailed: false, text: 'This account has no access'})
+				}
+				return Option.none()
+			},
 			retry: p.part((el, event: string) => el.on(event, ShellMessage.Retry())),
 			signingIn: p.isRunning(Authenticate)
 		}),
@@ -103,10 +107,9 @@ function appShell(options: {readonly name: string}) {
 						observe(
 							Atom.readable(get =>
 								SessionView.make({
+									access: accessOf(get(shell.account)),
 									account: Option.map(AsyncResult.value(get(shell.account)), signedIn),
-									generation: get(shell.credentials),
-									...signOutPresentation(get(shell.account), get(shell.outcome)),
-									signingOut: get(shell.signingOut)
+									generation: get(shell.credentials)
 								})
 							),
 							session => ShellMessage.Session({session})
@@ -116,22 +119,27 @@ function appShell(options: {readonly name: string}) {
 			)
 		],
 		update: {
-			AcknowledgeSignOutProblem: $ => $.evolve({acknowledged: $.model.session.problem}),
+			AcknowledgeSignOutProblem: $ => $.evolve({failure: Option.none()}),
 			Clock: ($, message) => $.evolve({now: message.now}),
 			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
 			// Signing in or out swaps the whole page for the problem or back, so the page fades through it.
 			Session: ($, message) => {
-				const step = $.evolve({session: message.session})
-				if (
-					$.model.session.generation === message.session.generation &&
-					Equal.equals($.model.session.signOutGate, message.session.signOutGate)
-				) {
-					return step
-				}
+				const signedOut = Match.value(message.session.access).pipe(
+					Match.whenOr('held', 'signIn', Function.constTrue),
+					Match.when('open', Function.constFalse),
+					Match.whenOr('asking', 'away', Function.constant($.model.signedOut)),
+					Match.exhaustive
+				)
+				const step = $.evolve({
+					failure: $.model.signedOut && !signedOut ? Option.none() : $.model.failure,
+					session: message.session,
+					signedOut
+				})
+				if ($.model.session.generation === message.session.generation) return step
 				return step.viewTransition(['design-page'])
 			},
 			SignIn: $ =>
-				$.evolve({authError: Option.none()}).run(
+				$.evolve({failure: Option.none()}).run(
 					pipe(
 						Authenticate.make({}),
 						Command.match({
@@ -140,17 +148,15 @@ function appShell(options: {readonly name: string}) {
 						})
 					)
 				),
-			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
-			// A new attempt forgets the problem he closed, so the same problem from this attempt is said again.
-			SignOut: $ => {
-				if ($.model.session.signingOut) return $.model
-				return $.evolve({acknowledged: Option.none()}).run(
+			SignInFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
+			SignOut: $ =>
+				$.evolve({failure: Option.none()}).run(
 					Command.match(SignOut.make({}), {
-						onFailure: Function.constant(Component.noop),
+						onFailure: error => ShellMessage.SignOutFailed({text: error.message}),
 						onSuccess: Function.constant(Component.noop)
 					})
-				)
-			}
+				),
+			SignOutFailed: ($, message) => $.evolve({failure: Option.some(message.text)})
 		}
 	})
 }

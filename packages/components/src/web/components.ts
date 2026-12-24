@@ -62,10 +62,6 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				title: options.title,
 				tone: options.kind === 'refused' ? 'error' : undefined
 			}),
-		notice: (h, text) =>
-			h.div
-				.class('ui-notice')
-				.children(Icon(h, 'exclamationmark.triangle', 14), h.p.attr('role', 'status').children(text)),
 		signIn: signInView
 	}
 }

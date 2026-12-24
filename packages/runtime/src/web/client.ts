@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate} from 'effect'
+import {DateTime, Effect, Layer, Option, Predicate, Ref, Schema} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Atom} from 'effect/reactivity'
@@ -8,61 +8,95 @@ import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
-import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
-import {SnapshotError} from '#client/snapshot.ts'
-import type {SnapshotEntry, SnapshotHostOptions, SnapshotStorage} from '#client/snapshot.ts'
-import {isSignOutConfirmed} from '#shared/auth.ts'
-import {fetchDecoded} from '#shared/fetch.ts'
+import {endSession, unconfirmed} from '#client/sign-out.ts'
+import {SnapshotEntry, SnapshotError} from '#client/snapshot.ts'
+import type {SnapshotHostOptions} from '#client/snapshot.ts'
+import {signInUrl} from '#shared/auth.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
 // Without an issuer the account is the developer, who cannot sign out.
-export const readPageAccount = readAccount('', Headers.empty)
+const readPageAccount = readAccount('', Headers.empty)
 
-export const endPageSession = askAgainUnanswered(
-	fetchDecoded(
-		HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}),
-		response => Effect.succeed(isSignOutConfirmed(response.status)),
-		'10 seconds'
+const endPageSession = Effect.provideService(
+	endSession(HttpClientRequest.post(SIGN_OUT_PATH, {headers: {accept: 'application/json'}}), unconfirmed.message),
+	FetchHttpClient.RequestInit,
+	{credentials: 'same-origin', redirect: 'error'}
+)
+
+function layerProtocolAfter(ready: Effect.Effect<void>) {
+	return Socket.layerWebSocket(Effect.map(ready, () => `${location.origin}${RPC_PATH}`)).pipe(
+		Layer.provide(Socket.layerWebSocketConstructorGlobal),
+		layerSocketProtocol
 	)
-).pipe(
-	Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'same-origin', redirect: 'error'}),
-	Effect.interruptible,
-	Effect.catch(error => Effect.as(Effect.logWarning('Gateway did not confirm sign-out', error), false)),
-	Effect.map(confirmed => {
-		if (confirmed) return SignOutOutcome.make({local: 'ended', remote: 'confirmed'})
-		return SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})
-	})
-)
+}
 
-export const layerPageProtocol = Socket.layerWebSocket(Effect.sync(() => `${location.origin}${RPC_PATH}`)).pipe(
-	Layer.provide(Socket.layerWebSocketConstructorGlobal),
-	layerSocketProtocol
-)
+export const layerPageProtocol = layerProtocolAfter(Effect.void)
 
 // Scope's page skips telemetry so it never traces itself.
 export function addPageTelemetry(applicationName: string) {
 	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
 }
 
-export function pageSnapshots(name: string) {
-	function key(entry: SnapshotEntry) {
+// What this browser keeps for an app: its copy, and the mark of a sign-out Gateway did not confirm.
+type PageEntry = typeof PageEntry.Type
+const PageEntry = Schema.Literals([...SnapshotEntry.literals, 'held'])
+
+// A page's session, its cookie shared by every app. Once a sign-out begins the page draws nothing and opens no connection until Gateway confirms it or someone signs in: the mark outlives a reload, and only an address back from a sign-in names it.
+export const pageSession = Effect.fn('Client.pageSession')(function* (name: string) {
+	function key(entry: PageEntry) {
 		return `deslop.${name}.snapshot.${entry}`
 	}
 	const storage = {
-		read: entry =>
+		read: (entry: PageEntry) =>
 			Effect.map(
 				Effect.option(
 					Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.getItem(key(entry))})
 				),
 				Option.flatMap(Option.fromNullishOr)
 			),
-		remove: entry =>
+		remove: (entry: PageEntry) =>
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.removeItem(key(entry))}),
-		write: (entry, text) =>
+		write: (entry: PageEntry, text: string) =>
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
-	} satisfies SnapshotStorage
-	return {app: name, hasSession: Effect.succeed(true), origin: location.origin, storage} satisfies SnapshotHostOptions
-}
+	}
+	const unsaved = yield* Ref.make(false)
+	const mark = storage.read('held')
+	const forget = Effect.ignore(storage.remove('held'), {log: 'Warn', message: 'The sign-out mark could not be removed'})
+	if (Option.exists(yield* mark, id => location.hash === `#${id}`)) {
+		yield* forget
+		history.replaceState(history.state, '', `${location.pathname}${location.search}`)
+	}
+	const held = Effect.zipWith(Ref.get(unsaved), mark, (here, saved) => here || Option.isSome(saved))
+	return {
+		end: Effect.gen(function* () {
+			const id = `${DateTime.toEpochMillis(yield* DateTime.now)}`
+			yield* storage.write('held', id).pipe(
+				Effect.tapError(cause => Effect.logWarning('The sign-out mark could not be saved', cause)),
+				Effect.catch(() => Ref.set(unsaved, true))
+			)
+			const ended = yield* Effect.result(endPageSession)
+			// The mark gone by now: another tab had it confirmed or signed in, and there is nothing left to say.
+			if (yield* held) yield* Effect.fromResult(ended)
+			yield* Ref.set(unsaved, false)
+			// Another tab's sign-out may have marked it since.
+			if (Option.contains(yield* mark, id)) yield* forget
+		}),
+		// Whether another tab signed out, or in again.
+		isMarked: (event: StorageEvent) => event.key === key('held'),
+		leave: Effect.map(mark, id => {
+			const next = Option.map(id, value => new URL(`#${value}`, location.href).href)
+			location.assign(signInUrl(Option.getOrElse(next, () => location.href)))
+		}),
+		protocol: layerProtocolAfter(Effect.flatMap(held, is => (is ? Effect.never : Effect.void))),
+		read: Effect.flatMap(held, is => (is ? unconfirmed : readPageAccount)),
+		snapshot: {
+			app: name,
+			hasSession: Effect.succeed(true),
+			origin: location.origin,
+			storage
+		} satisfies SnapshotHostOptions
+	}
+})
 
 export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {
 	if (!Predicate.hasProperty(navigator, 'serviceWorker')) return

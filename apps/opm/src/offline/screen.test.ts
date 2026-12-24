@@ -7,7 +7,6 @@ import {AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcSerialization} from 'effect/rpc'
 
 import {Shell, layerShell} from '@deslop/runtime/client/shell'
-import {SignOutOutcome} from '@deslop/runtime/client/sign-out'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'
 import type {SnapshotEntry} from '@deslop/runtime/client/snapshot'
 import {UserId} from '@deslop/runtime/shared/auth'
@@ -37,7 +36,7 @@ it.effect(
 					),
 					{
 						acceptSignIn: Effect.succeedNone,
-						endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+						endSession: Effect.void,
 						leavesForSignIn: false,
 						read: Effect.succeed(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
 						recordFirstValue: () => Effect.void,

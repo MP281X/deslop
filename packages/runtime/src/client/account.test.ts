@@ -26,7 +26,6 @@ import {TestClock} from 'effect/testing'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {SignOutOutcome, signOutPresentation} from '#client/sign-out.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {AuthError, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
@@ -80,7 +79,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
@@ -123,7 +122,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: false,
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
 				recordFirstValue: Function.constant(Effect.void),
@@ -152,11 +151,7 @@ it.effect(
 		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
 		yield* Deferred.succeed(write, undefined)
 		yield* Fiber.join(writing)
-		const ended = yield* Fiber.join(signingOut)
-		assert.deepStrictEqual(
-			SignOutOutcome.problem(ended),
-			Option.some('Signed out on this iPhone. Gateway did not confirm ending the shared session.')
-		)
+		yield* Fiber.join(signingOut)
 		yield* Queue.offer(answers, Effect.succeed(tailnet))
 		yield* Deferred.succeed(late, github)
 		const admitted = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
@@ -164,8 +159,8 @@ it.effect(
 			Stream.runHead
 		)
 		assert.deepStrictEqual(Option.flatMap(admitted, AsyncResult.value), Option.some(tailnet))
-		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 2)
-		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined, undefined])
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
+		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
 		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
 		assert.instanceOf(yield* Effect.flip(app.lifecycle.commit(generation, Effect.void)), AuthError)
 	})
@@ -179,7 +174,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: false,
 				read: Effect.succeed(tailnet),
 				recordFirstValue: Function.constant(Effect.void),
@@ -195,45 +190,35 @@ it.effect(
 )
 
 it.effect(
-	'an unconfirmed browser sign-out cannot reuse its cookie even when Gateway still accepts it',
+	'a sign-out empties the screen and its copy before Gateway is asked, and says what Gateway did not confirm',
 	Effect.fnUntraced(function* () {
-		const identity = yield* Ref.make(github)
-		const readAccounts = yield* Queue.unbounded<typeof github>()
+		const fixture = snapshotFixture()
+		const asked = yield* Deferred.make<void>()
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})),
-				leavesForSignIn: false,
-				read: pipe(
-					identity,
-					Ref.get,
-					Effect.tap(found => Queue.offer(readAccounts, found))
+				endSession: Effect.andThen(
+					Deferred.await(asked),
+					AuthError.make({message: 'Gateway did not hear it', reason: 'Unavailable'})
 				),
+				leavesForSignIn: false,
+				read: Effect.succeed(github),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: snapshotFixture().host
+				snapshot: fixture.host
 			})
 		)
-		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
-		assert.deepStrictEqual(yield* Queue.take(readAccounts), github)
-		const ended = yield* app.lifecycle.signOut
-		assert.deepStrictEqual(yield* Queue.take(readAccounts), github)
+		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+		yield* app.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
+		assert.isTrue(MutableHashMap.has(fixture.entries, 'copy'))
+		const signingOut = yield* Effect.forkChild(app.lifecycle.signOut, {startImmediately: true})
 		yield* Effect.yieldNow
-		assert.deepStrictEqual(
-			SignOutOutcome.problem(ended),
-			Option.some('Gateway did not confirm ending the shared session.')
-		)
+		assert.isFalse(MutableHashMap.has(fixture.entries, 'copy'))
+		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
 		assert.isTrue(app.registry.get(app.lifecycle.blocked))
-		assert.isTrue(AsyncResult.isFailure(app.registry.get(app.lifecycle.account)))
-
-		yield* Ref.set(identity, tailnet)
-		yield* Effect.yieldNow
-		app.lifecycle.check()
-		yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
-			Stream.filter(AsyncResult.isSuccess),
-			Stream.runHead
-		)
-		assert.isFalse(app.registry.get(app.lifecycle.blocked))
-		assert.deepStrictEqual(app.registry.get(app.lifecycle.outcome), Option.some(ended))
+		yield* Deferred.succeed(asked, undefined)
+		assert.strictEqual((yield* Effect.flip(Fiber.join(signingOut))).reason, 'Unavailable')
+		// Only the server knows whether the session ended, so it is asked anew.
+		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
 	})
 )
 
@@ -245,7 +230,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
@@ -268,53 +253,12 @@ it.effect(
 )
 
 it.effect(
-	'an offline sign-out replaces unsigned content but becomes a notice if the tailnet account is admitted',
-	Effect.fnUntraced(function* () {
-		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
-		const app = yield* mount(
-			Layer.succeed(Host, {
-				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				leavesForSignIn: false,
-				read: Effect.flatten(Queue.take(replies)),
-				recordFirstValue: Function.constant(Effect.void),
-				snapshot: snapshotFixture().host
-			})
-		)
-		yield* Queue.offer(replies, Effect.succeed(github))
-		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
-
-		yield* app.lifecycle.signOut
-		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'})))
-		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
-		assert.isFalse(app.registry.get(app.lifecycle.blocked))
-		const text = 'Signed out on this iPhone. Gateway did not confirm ending the shared session.'
-		assert.deepStrictEqual(
-			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
-			{problem: Option.none(), signOutGate: Option.some(text)}
-		)
-
-		app.lifecycle.check()
-		yield* Queue.offer(replies, Effect.succeed(tailnet))
-		const admitted = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
-			Stream.filter(AsyncResult.isSuccess),
-			Stream.runHead
-		)
-		assert.deepStrictEqual(Option.flatMap(admitted, AsyncResult.value), Option.some(tailnet))
-		assert.deepStrictEqual(
-			signOutPresentation(app.registry.get(app.lifecycle.account), app.registry.get(app.lifecycle.outcome)),
-			{problem: Option.some(text), signOutGate: Option.none()}
-		)
-	})
-)
-
-it.effect(
 	'a saved view can appear before Gateway but never admits a caller and is erased when Gateway names another owner',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const host = {
 			acceptSignIn: Effect.succeedNone,
-			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+			endSession: Effect.void,
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
@@ -342,50 +286,13 @@ it.effect(
 )
 
 it.effect(
-	'a local sign-out remains a request to sign in on a cold launch with no account answer',
-	Effect.fnUntraced(function* () {
-		const fixture = snapshotFixture()
-		const revoked = yield* Ref.make(false)
-		const host = {
-			acceptSignIn: Effect.succeedNone,
-			endSession: pipe(revoked, Ref.set(true), Effect.as(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))),
-			leavesForSignIn: false,
-			read: Effect.flatMap(Ref.get(revoked), out => {
-				if (out) {
-					return Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
-				}
-				return Effect.succeed(github)
-			}),
-			recordFirstValue: Function.constant(Effect.void),
-			snapshot: fixture.host
-		} satisfies AccountHost
-		const active = yield* mount(Layer.succeed(Host, host))
-		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
-		yield* active.lifecycle.snapshot(Schema.String).save(0, 'Own flight')
-		yield* active.lifecycle.signOut
-		const disconnected = yield* mount(
-			Layer.succeed(Host, {...host, read: Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))})
-		)
-		assert.strictEqual(
-			(yield* Effect.flip(AtomRegistry.getResult(disconnected.registry, disconnected.lifecycle.account))).reason,
-			'SignIn'
-		)
-		assert.deepStrictEqual(
-			disconnected.registry.get(disconnected.lifecycle.outcome),
-			Option.some(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))
-		)
-		assert.deepStrictEqual(yield* disconnected.lifecycle.snapshot(Schema.String).load, Option.none())
-	})
-)
-
-it.effect(
 	'a browser sign-in leaves for Gateway only after retiring the previous copy',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
 		const departing = yield* Deferred.make<void>()
 		const host = {
 			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
-			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+			endSession: Effect.void,
 			leavesForSignIn: true,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
@@ -403,45 +310,12 @@ it.effect(
 	})
 )
 
-it.effect(
-	'a browser reopening during sign-out does not reuse the cookie that Gateway has not cleared yet',
-	Effect.fnUntraced(function* () {
-		const fixture = snapshotFixture()
-		const started = yield* Deferred.make<void>()
-		const ended = yield* Deferred.make<void>()
-		const host = {
-			acceptSignIn: Effect.succeedNone,
-			endSession: Deferred.succeed(started, undefined).pipe(
-				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
-				Effect.as(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'}))
-			),
-			leavesForSignIn: false,
-			read: Effect.succeed(github),
-			recordFirstValue: Function.constant(Effect.void),
-			snapshot: fixture.host
-		} satisfies AccountHost
-		const active = yield* mount(Layer.succeed(Host, host))
-		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
-		const signOut = yield* Effect.forkChild(active.lifecycle.signOut, {startImmediately: true})
-		yield* Deferred.await(started)
-
-		const reopened = yield* mount(Layer.succeed(Host, host))
-		assert.strictEqual(
-			(yield* Effect.flip(AtomRegistry.getResult(reopened.registry, reopened.lifecycle.account))).reason,
-			'SignIn'
-		)
-		assert.isTrue(reopened.registry.get(reopened.lifecycle.blocked))
-		yield* Deferred.succeed(ended, undefined)
-		yield* Fiber.join(signOut)
-	})
-)
-
 // Alice's copy on a phone that relaunches out of reach: her account has not answered, and the next write to disk waits until it is let through.
 const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSignIn: boolean}) {
 	const fixture = snapshotFixture()
 	const host = {
 		acceptSignIn: Effect.succeedNone,
-		endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+		endSession: Effect.void,
 		leavesForSignIn: options.leavesForSignIn,
 		read: Effect.succeed(github),
 		recordFirstValue: Function.constant(Effect.void),
@@ -547,7 +421,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: false,
 				read: Queue.take(answers),
 				recordFirstValue: Function.constant(Effect.void),
@@ -619,7 +493,7 @@ it.effect(
 			const app = yield* mount(
 				Layer.succeed(Host, {
 					acceptSignIn: Effect.succeedNone,
-					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+					endSession: Effect.void,
 					leavesForSignIn: false,
 					read: Effect.flatten(Queue.take(answers)),
 					recordFirstValue: Function.constant(Effect.void),
@@ -658,7 +532,7 @@ it.effect(
 		const app = yield* mount(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+				endSession: Effect.void,
 				leavesForSignIn: true,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
