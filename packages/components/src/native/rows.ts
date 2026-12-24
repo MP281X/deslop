@@ -59,7 +59,7 @@ export type RowOptions = {
 	readonly chart?: RowChartOptions | undefined
 	readonly dimmed?: boolean | undefined
 	readonly end?: ItemMarkOptions | undefined
-	// A dot in the app's tint before the title. Given at all, even as false, the row keeps the dot's room, so a list's titles start on one edge.
+	// A dot in the app's tint before the title. Given at all, even as false, the row keeps the dot's room, so a list's titles start on one edge. On a tile, its `value` stands in that tint.
 	readonly fresh?: boolean | undefined
 	readonly id: string
 	// What VoiceOver reads instead of the row's words.

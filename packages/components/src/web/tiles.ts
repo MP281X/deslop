@@ -33,6 +33,8 @@ export type TileOptions<M> = Target<M> & {
 	readonly content?: View.Input<M>
 	// Done with, such as a chapter read.
 	readonly dimmed?: boolean | undefined
+	// New to the person: its badge stands in the app's colour.
+	readonly fresh?: boolean | undefined
 	// What a screen reader says for the whole tile.
 	readonly label: string
 	// A picture that failed answers here, so the caller drops its `src` and the title stands in its place.
@@ -387,6 +389,7 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 		.class('ui-tile')
 		.attrs({
 			'data-dimmed': tile.dimmed === true ? '' : undefined,
+			'data-fresh': tile.fresh === true ? '' : undefined,
 			'data-id': place.id,
 			'data-tile': `${place.index}`,
 			role: 'listitem'
@@ -409,7 +412,7 @@ function drawTile<M>(h: Html.H<M>, tile: TileOptions<M>, place: {readonly id: st
 								}),
 							Predicate.isNotUndefined(tile.badge) &&
 								h.b.children(
-									Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 12),
+									Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
 									tile.badge.label
 								),
 							Predicate.isNotUndefined(tile.progress) && h.i.style({'--amount': `${tile.progress * 100}%`})

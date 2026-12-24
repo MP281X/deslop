@@ -111,8 +111,12 @@
 	gap: 4px;
 	padding: 0 8px;
 	border-radius: 24px;
-	background: color-mix(in srgb, var(--panel) 80%, transparent);
+	background: color-mix(in srgb, var(--panel) 92%, transparent);
 	font: 600 12px/20px var(--mono);
+}
+.ui-tile[data-fresh] .ui-tile-cover > b {
+	background: var(--accent);
+	color: var(--panel);
 }
 
 .ui-tile-cover > i {
