@@ -3,8 +3,6 @@
 import './setup.ts' // reported
 // file: packages/components/src/native/design.ts
 import './base.css' // reported
-// file: tools/create/package/template/src/shared/schema.ts
-import './base.css' // reported
 // file: tools/create/app/template/src/items/web.ts
 import './theme.css' // reported
 // file: apps/notes/src/notes/screen.ts
@@ -32,12 +30,6 @@ declare const window: {WebSocket: new () => object}
 export const local = new window.WebSocket()
 declare function fetch(): string
 export const label = fetch()
-// file: tools/create/app/template/src/items/web.ts
-declare function start(): void
-start() // reported
-// file: tools/create/package/template/src/shared/schema.ts
-declare function start(): void
-start() // reported
 // file: tools/create/src/dispatch.ts
 declare function start(): void
 start() // reported

@@ -9,7 +9,7 @@ export const APP_FOLDER = '(?:apps/[^/]+|tools/create/app/template)'
 const ENTRIES = {
 	[APP_FOLDER]: ['iphone/main', 'server', 'web/main'],
 	'tools/build': ['iphone', 'release', 'server'],
-	'tools/create': ['app.cli', 'package.cli'],
+	'tools/create': ['app.cli'],
 	'tools/lint': ['main.cli']
 }
 

@@ -153,8 +153,7 @@ const RESTRICTED_SYNTAX = [...lint.rules['@deslop/lint/no-restricted-syntax'], .
 export default defineConfig({
 	create: {
 		templates: [
-			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create/app'},
-			{description: 'Create a standard Deslop package', name: 'package', template: './tools/create/package'}
+			{description: 'Create a Deslop server with web and iPhone clients', name: 'app', template: './tools/create/app'}
 		]
 	},
 	fmt: {

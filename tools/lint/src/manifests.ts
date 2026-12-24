@@ -10,7 +10,7 @@ import {PHONE_ENTRY, appWorkspace, entryPoints} from '#lib/side-effects.ts'
 const BANNED = /^(?:eas-cli|expo-updates|ai|@ai-sdk\/.+|langchain|@langchain\/.+|mcp-remote|mcp-proxy|supergateway)$/u
 
 // Bin locators under tools/create and native module metadata do not own any JavaScript.
-const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/(?:app|package)\/template)$/u
+const WORKSPACE = /^(?:(?:apps|packages|tools)\/[^/]+|tools\/create\/app\/template)$/u
 
 export type Workspace = typeof Workspace.Type
 export const Workspace = Schema.fromJsonString(
