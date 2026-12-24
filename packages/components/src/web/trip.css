@@ -399,6 +399,11 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
+/* Inside its own white, which the page's dark would hide at the edge. */
+.ui-code:focus-visible {
+	outline-color: var(--print);
+	outline-offset: -8px;
+}
 .ui-code[disabled] {
 	cursor: default;
 }
