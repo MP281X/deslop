@@ -166,6 +166,19 @@ const machine = Effect.fnUntraced(function* (options: {
 			})
 		)
 	)
+	const stepped: FileSystem.FileSystem = {
+		...disk,
+		copy: (...args) => step(disk.copy(...args)),
+		makeTempDirectory: (...args) => step(disk.makeTempDirectory(...args)),
+		// A folder is emptied in one step and deleted in the next, so a kill can leave an empty one.
+		remove: (...args) =>
+			step(disk.remove(path.join(args[0], 'node_modules'), {force: true, recursive: true})).pipe(
+				Effect.when(Effect.succeed(args[1]?.recursive === true)),
+				Effect.andThen(step(disk.remove(...args)))
+			),
+		rename: (...args) => step(disk.rename(...args)),
+		symlink: (...args) => step(disk.symlink(...args))
+	}
 	const run = Effect.fnUntraced(
 		function* (...urls: Addresses) {
 			// The timer runs the updater of the release that is linked, so that one has to load.
@@ -173,18 +186,7 @@ const machine = Effect.fnUntraced(function* (options: {
 			if (Option.isNone(updater) || Array.contains(options.unloadable, updater.value)) return yield* Effect.die(updater)
 			return yield* updateRelease('app', urls)
 		},
-		Effect.provideService(FileSystem.FileSystem, {
-			...disk,
-			makeTempDirectory: (...args) => step(disk.makeTempDirectory(...args)),
-			// A folder is emptied in one step and deleted in the next, so a kill can leave an empty one.
-			remove: (...args) =>
-				step(disk.remove(path.join(args[0], 'node_modules'), {force: true, recursive: true})).pipe(
-					Effect.when(Effect.succeed(args[1]?.recursive === true)),
-					Effect.andThen(step(disk.remove(...args)))
-				),
-			rename: (...args) => step(disk.rename(...args)),
-			symlink: (...args) => step(disk.symlink(...args))
-		}),
+		Effect.provideService(FileSystem.FileSystem, stepped),
 		Effect.provideService(HttpClient.HttpClient, network),
 		Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
 		Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({HOME: home})),
@@ -201,10 +203,9 @@ const machine = Effect.fnUntraced(function* (options: {
 		home,
 		install,
 		place: (version: string, from: string) =>
-			Effect.provideService(
-				installRelease('app', version, from),
-				ConfigProvider.ConfigProvider,
-				ConfigProvider.fromUnknown({HOME: home})
+			installRelease('app', version, from).pipe(
+				Effect.provideService(FileSystem.FileSystem, stepped),
+				Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({HOME: home}))
 			),
 		published,
 		releases: disk.readDirectory(path.join(root, 'releases')),
@@ -290,6 +291,57 @@ it.layer(NodeServices.layer)(test => {
 			assert.isTrue(yield* fs.exists(path.join(release, 'v0.1.1')))
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
 			assert.deepStrictEqual(yield* app.releases, ['0.1.1', '0.1.2'])
+		})
+	)
+
+	for (const release of [
+		{is: 'that serves', said: /0\.1\.2 is current/u, silent: []},
+		{is: 'that does not answer', said: /0\.1\.2 (?:did|does) not serve/u, silent: ['0.1.2']}
+	]) {
+		test.effect(
+			`an install of a release ${release.is}, killed at any step, leaves one the service can start and the timer goes on from there`,
+			Effect.fnUntraced(function* () {
+				const fs = yield* FileSystem.FileSystem
+				const path = yield* Path.Path
+				const seen = yield* Ref.make(0)
+				for (const steps of Array.range(1, 40)) {
+					const app = yield* machine({published: ['0.1.2'], silent: release.silent, unloadable: []})
+					const original = path.join(app.home, 'global/app')
+					yield* app.install(original, '0.1.2')
+					yield* Ref.set(app.cut, steps)
+					yield* Effect.exit(app.place('0.1.2', original))
+					const killed = (yield* Ref.get(app.cut)) <= 0
+					yield* Ref.set(app.cut, Infinity)
+					assert.isTrue(yield* fs.exists(path.join(app.root, 'current', 'dist')), `step ${steps}`)
+					yield* Effect.exit(app.run(LOOPBACK))
+					const last = yield* Effect.catchTag(app.run(LOOPBACK), 'AppError', error => Effect.succeed(error.message))
+					assert.isTrue(yield* fs.exists(path.join(app.root, 'current', 'dist')), `step ${steps}`)
+					assert.match(last, release.said, `step ${steps}`)
+					if (!killed) break
+					yield* Ref.set(seen, steps)
+				}
+				assert.isAbove(yield* Ref.get(seen), 5)
+			})
+		)
+	}
+
+	test.effect(
+		'installing the release that runs again leaves it where it is and mends its link',
+		Effect.fnUntraced(function* () {
+			const fs = yield* FileSystem.FileSystem
+			const path = yield* Path.Path
+			const app = yield* machine({published: ['0.1.1'], silent: [], unloadable: []})
+			const original = path.join(app.home, 'global/app')
+			yield* app.install(original, '0.1.1')
+			// Installed through a link to its folder, which the updater cannot read a version from.
+			const current = path.join(app.root, 'current')
+			yield* fs.symlink(app.root, path.join(app.home, 'linked'))
+			yield* fs.remove(current)
+			yield* fs.symlink(path.join(app.home, 'linked/releases/0.1.1/node_modules/@deslop/app'), current)
+			const before = yield* fs.stat(path.join(app.root, 'releases/0.1.1'))
+			yield* app.place('0.1.1', original)
+			assert.deepStrictEqual((yield* fs.stat(path.join(app.root, 'releases/0.1.1'))).ino, before.ino)
+			assert.include(yield* app.run(LOOPBACK), '0.1.1 is current')
 		})
 	)
 

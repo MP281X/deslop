@@ -135,25 +135,21 @@ const replaceLink = Effect.fnUntraced(function* (link: string, target: string) {
 
 // Makes the release what the unit runs.
 const linkRelease = Effect.fnUntraced(function* (name: string, version: AppVersion) {
-	const current = (yield* Path.Path).join(yield* serviceDirectory(name), 'current')
-	yield* replaceLink(current, yield* releaseAt(name, version))
-	return current
+	yield* replaceLink((yield* Path.Path).join(yield* serviceDirectory(name), 'current'), yield* releaseAt(name, version))
 })
 
-// Leaves `keep` and what `staging` holds, which becomes the release `version` only once everything else is gone.
-const placeRelease = Effect.fnUntraced(function* (staging: string, version: AppVersion, keep: readonly AppVersion[]) {
+// Clears every release and staging folder but `keep`.
+const pruneReleases = Effect.fnUntraced(function* (releases: string, keep: readonly string[]) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const releases = path.dirname(staging)
 	yield* pipe(
 		yield* fs.readDirectory(releases),
-		Array.difference([...keep, path.basename(staging)]),
+		Array.difference(keep),
 		Effect.forEach(entry => fs.remove(path.join(releases, entry), {recursive: true}), {concurrency: 1})
 	)
-	yield* fs.rename(staging, path.join(releases, version))
 })
 
-// The unit runs a copy of the package it is installed from, since npm may replace or remove the original at any time.
+// The unit runs a copy of the package it is installed from, since npm may replace or remove the original at any time. What runs now stays until the link has moved, and the release is on trial until then, so an install killed at any step leaves one to start.
 export const installRelease = Effect.fn('Update.installRelease')(function* (
 	name: string,
 	version: AppVersion,
@@ -161,16 +157,26 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 ) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const root = yield* fs.realPath(packageRoot)
-	const installed = yield* Effect.option(fs.realPath(yield* releaseAt(name, version)))
-	if (!Option.contains(installed, root)) {
-		const releases = path.join(yield* serviceDirectory(name), 'releases')
+	const root = yield* serviceDirectory(name)
+	const current = path.join(root, 'current')
+	const releases = path.join(root, 'releases')
+	const trial = yield* trialLink(name)
+	const placed = yield* Effect.option(fs.realPath(yield* releaseAt(name, version)))
+	const running = yield* Effect.option(fs.realPath(current))
+	// Only the release that runs is known to be whole; any other folder may be half cleared.
+	if (Option.isNone(placed) || !Option.contains(running, placed.value)) {
 		yield* fs.makeDirectory(releases, {recursive: true})
 		const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
-		yield* fs.copy(root, path.join(staging, 'node_modules', '@deslop', name))
-		yield* placeRelease(staging, version, [])
+		yield* fs.copy(yield* fs.realPath(packageRoot), path.join(staging, 'node_modules', '@deslop', name))
+		yield* replaceLink(trial, version)
+		yield* fs.remove(path.join(releases, version), {force: true, recursive: true})
+		yield* fs.rename(staging, path.join(releases, version))
 	}
-	return yield* linkRelease(name, version)
+	yield* linkRelease(name, version)
+	// Before the others are cleared: the timer must not go back to one that is half gone.
+	yield* fs.remove(trial, {force: true})
+	yield* pruneReleases(releases, [version])
+	return current
 })
 
 // Waits for the running service to answer as this release.
@@ -311,7 +317,9 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 				{timeout: '5 minutes'}
 			)
 			yield* replaceLink(trial, latest)
-			yield* placeRelease(staging, latest, [running])
+			// It becomes the release only once everything else is gone.
+			yield* pruneReleases(releases, [running, path.basename(staging)])
+			yield* fs.rename(staging, path.join(releases, latest))
 		}),
 		Effect.ignore(fs.remove(staging, {force: true, recursive: true}), {
 			log: 'Warn',
