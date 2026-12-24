@@ -111,7 +111,7 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 				SELECT service, runtime, name, sum(start >= ${end - 3_600_000}) AS hourRuns,
 					sum(start >= ${end - 3_600_000} AND failed) AS hourFailures
 				FROM runs GROUP BY service, runtime, name
-			), chains AS (
+			), chains AS MATERIALIZED (
 				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, value ->> 'name' AS name,
 					value ->> 'chainStart' AS chainStart, value ->> 'chainId' AS chainId, value ->> 'open' AS open
 				FROM json_each(${asked.incidents}) WHERE value ->> 'newest'
