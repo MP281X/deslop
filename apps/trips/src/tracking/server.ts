@@ -1,11 +1,10 @@
-import {Array, Context, DateTime, Effect, Layer, Metric, MutableHashMap, Option, Schema, String, Struct} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, MutableHashMap, Option, Schema, String, Struct} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
-import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Lookups} from './contract.ts'
@@ -20,10 +19,6 @@ import {Flights} from '#flights/server.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
-// Live lookups by the provider asked and how they ended.
-const trackingLookups = Metric.counter('trips.tracking.lookups', {
-	description: 'Tracking lookups by provider and outcome'
-})
 
 function trainRequest(url: string) {
 	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
@@ -92,9 +87,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			function* (ride: Flight, now: DateTime.Utc) {
 				const provider = providerOf(ride)
 				yield* Effect.annotateCurrentSpan({flightId: ride.id, provider})
-				const live = yield* withOutcome(
-					counted(trackingLookups, outcome => ({outcome, provider}), providers[provider](ride, now))
-				)
+				const live = yield* withOutcome(providers[provider](ride, now))
 				if (Option.isSome(live)) yield* flights.replace(ride, Flight.make(Struct.assign(ride, {live})))
 			},
 			// The operators are not callers of ours: their requests carry no trace context.
@@ -114,6 +107,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			yield* check(ride, now)
 			return true
 		})
+		// A round that asked anyone is kept, whatever the answer: its spans are the only count of the lookups.
 		yield* everySoOften(
 			'Tracking.round',
 			{every: '30 seconds', failed: 'The rides to track were not read', when: flights.changed},
