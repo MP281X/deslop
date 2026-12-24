@@ -53,7 +53,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
 			logs.time, logs.severity, logs.message
 		`
-	const logColumns = sql`${logFacts}, logs.attributes, traces.receivedAt, resources.service, resources.runtime, resources.run, resources.version`
+	const logColumns = sql`${logFacts}, logs.attributes, traces.receivedAt, resources.service, resources.runtime, resources.version`
 	const logFrom = sql`FROM logs JOIN traces ON traces.id = logs.trace JOIN resources ON resources.id = logs.resource`
 	function traceIds(ids: string) {
 		return sql`(SELECT unhex(value) FROM json_each(${ids}))`

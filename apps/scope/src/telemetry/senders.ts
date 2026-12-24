@@ -26,10 +26,10 @@ export function appOf(sql: SqlClient.SqlClient, service: Statement.Fragment) {
 		ELSE (${bare}) END`
 }
 
-// The stored sender an arriving row names; an absent run or release matches only another absence.
+// The stored sender an arriving row names; an absent release matches only another absence.
 export function arrivingSender(sql: SqlClient.SqlClient) {
 	return sql`
 		resources.service = arriving.value ->> 'service' AND resources.runtime = arriving.value ->> 'runtime'
-		AND resources.run IS arriving.value ->> 'run' AND resources.version IS arriving.value ->> 'version'
+		AND resources.run IS NULL AND resources.version IS arriving.value ->> 'version'
 	`
 }

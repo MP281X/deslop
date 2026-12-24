@@ -12,7 +12,6 @@ import icon from './icon.svg'
 import {healthToolHandlers, healthTools} from '#health/mcp.ts'
 import {Health} from '#health/server.ts'
 import {ingestionHttp} from '#ingestion/handlers.ts'
-import {ingestionToolHandlers, ingestionTools} from '#ingestion/mcp.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {searchToolHandlers, searchTools} from '#search/mcp.ts'
 import {Search} from '#search/server.ts'
@@ -20,7 +19,7 @@ import {scopeNotifications} from '#telemetry/notifications.ts'
 import {Telemetry} from '#telemetry/server.ts'
 import {traceAppHandlers, traceAppTools} from '#traces/mcp.ts'
 
-const toolkit = Toolkit.merge(healthTools, searchTools, ingestionTools, traceAppTools)
+const toolkit = Toolkit.merge(healthTools, searchTools, traceAppTools)
 
 const layerServices = Layer.provideMerge(Layer.mergeAll(Health.layer, Search.layer, Ingestion.layer), Telemetry.layer)
 
@@ -45,10 +44,10 @@ runApp({
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:
-					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does. The routine ones older releases sent go after a day and the rest after thirty, so over 7d or 30d they count low.',
+					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs log lines, also those outside a trace. Counts are of what is kept: a round an app runs for itself and a handshake between apps are sent only when they changed something, warned, failed, or were slow or large, as is everything Scope’s server does.',
 				registrations: Layer.provide(
 					McpServer.toolkit(toolkit),
-					Layer.mergeAll(healthToolHandlers, searchToolHandlers, ingestionToolHandlers, traceAppHandlers)
+					Layer.mergeAll(healthToolHandlers, searchToolHandlers, traceAppHandlers)
 				)
 			})
 		),

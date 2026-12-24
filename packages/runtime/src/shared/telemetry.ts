@@ -1,6 +1,5 @@
 import {
 	Array,
-	Clock,
 	Context,
 	Effect,
 	Exit,
@@ -130,7 +129,6 @@ export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* 
 	readonly runtime: Exclude<Runtime, 'server'>
 	readonly service: string
 }) {
-	const started = yield* Clock.currentTimeNanos
 	const localTracer = yield* Effect.tracer
 	const localLoggers = yield* Logger.CurrentLoggers
 	const remote = MutableRef.make(Option.none<Tracer.Tracer>())
@@ -146,7 +144,7 @@ export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* 
 				const url = Option.getOrUndefined(loaded.config.traces)
 				if (Predicate.isUndefined(url)) return
 				const exported = yield* loaded.exporter
-					.layerOtlp(options.service, url, options.runtime, loaded.config.version, Option.some(started))
+					.layerOtlp(options.service, url, options.runtime, loaded.config.version)
 					.pipe(Layer.provide(options.layerFetch), Layer.build)
 				const tracer = Context.getOrUndefined(exported, Tracer.Tracer)
 				if (Predicate.isUndefined(tracer)) return

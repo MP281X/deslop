@@ -19,7 +19,6 @@ const OPEN_SPAN = Schema.encodeSync(Span)(
 		exception: Option.none(),
 		name: '',
 		parentSpanId: Option.none(),
-		run: Option.none(),
 		runtime: 'server',
 		service: SERVICE,
 		spanId: SpanId.make('0000000000000001'),

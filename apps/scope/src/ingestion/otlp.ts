@@ -16,7 +16,6 @@ import {
 
 import {Runtime} from '@deslop/runtime/shared/activity'
 
-import {Nano} from './contract.ts'
 import type {Attribute, LogsRequest, Resource, TracesRequest} from './contract.ts'
 
 import {ArrivingLog, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
@@ -65,7 +64,7 @@ function instantOf(nanos: Duration.Duration, receivedAt: DateTime.Utc) {
 	)
 }
 
-// Who sent a record: its service, the side it runs on, the run its process started and the release it built.
+// Who sent a record: its service, the side it runs on and the release it built.
 export function senderOf(resource: Option.Option<Resource>) {
 	const attributes = pipe(
 		resource,
@@ -74,11 +73,6 @@ export function senderOf(resource: Option.Option<Resource>) {
 		Option.getOrElse(() => ({}))
 	)
 	return {
-		run: pipe(
-			textOf(attributes, 'scope.run.started_unix_nano'),
-			Option.flatMap(Schema.decodeOption(Nano)),
-			Option.map(started => DateTime.makeUnsafe(Math.floor(Duration.toMillis(started))))
-		),
 		runtime: pipe(
 			textOf(attributes, 'scope.runtime'),
 			Option.filter(Schema.is(Runtime)),

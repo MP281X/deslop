@@ -1,12 +1,15 @@
-import {Context, DateTime, Effect, Layer, Stream} from 'effect'
+import {Array, Context, DateTime, Effect, HashMap, Layer, Schema, Stream, Tuple} from 'effect'
 
-import {SqlClient} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {appsOf} from './apps.ts'
+import {AppChoice} from './contract.ts'
 
 import {readIncidents} from '#telemetry/notifications.ts'
+import {appOf} from '#telemetry/senders.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // How every app stands, worked out once for the web, the iPhone and the tool.
@@ -18,8 +21,27 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			const found = yield* Effect.provideService(readIncidents, SqlClient.SqlClient, sql)
 			return appsOf(yield* telemetry.day, found, yield* DateTime.now)
 		})
+		// The newest step or log line kept of each app, whichever of its sides sent it.
+		const findLastEvents = SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({app: AppChoice, lastEvent: DateTimeUtcFromFiniteMillis}),
+			execute: () => sql`
+				SELECT ${appOf(sql, sql`service`)} AS app, max(max(
+					coalesce((SELECT start FROM spans WHERE resource = resources.id ORDER BY start DESC LIMIT 1), 0),
+					coalesce((SELECT time FROM logs WHERE resource = resources.id ORDER BY time DESC LIMIT 1), 0)
+				)) AS lastEvent
+				FROM resources WHERE app IN ${sql.in(AppChoice.literals)} GROUP BY app HAVING lastEvent > 0
+			`
+		})
 		return {
-			newest: asTelemetryError(apps),
+			newest: asTelemetryError(
+				Effect.gen(function* () {
+					const lastEvents = HashMap.fromIterable(
+						Array.map(yield* findLastEvents(), event => Tuple.make(event.app, event.lastEvent))
+					)
+					return Array.map(yield* apps, found => ({...found, lastEvent: HashMap.get(lastEvents, found.app)}))
+				})
+			),
 			watch: watchTiles(
 				Stream.mapEffect(Stream.tick('24 seconds'), () => apps),
 				'The telemetry storage could not be read.'

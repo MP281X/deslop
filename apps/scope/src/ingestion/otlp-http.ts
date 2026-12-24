@@ -1,11 +1,9 @@
-import {Array, ByteSize, Effect, Option, Schema, String, pipe} from 'effect'
+import type {Schema} from 'effect'
+import {Array, ByteSize, Effect, Option, String, pipe} from 'effect'
 
 import {HttpIncomingMessage, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import type {TelemetryError} from '@deslop/runtime/shared/activity'
-
-export type IngestRoute = typeof IngestRoute.Type
-export const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
 
 // The receiver accepts OTLP/HTTP JSON, uncompressed. An exporter reads the status alone.
 function refused(status: number) {

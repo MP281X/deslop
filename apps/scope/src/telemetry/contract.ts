@@ -11,7 +11,7 @@ export const SLOTS = 60
 
 // What a read of a trace the store keeps nothing of says.
 export const MISSING =
-	'No kept telemetry has this trace id: check the id, check ingestion with check_ingestion, or reproduce it: a routine success is kept for a day, the rest for thirty.'
+	'No kept telemetry has this trace id: check the id, or reproduce it: a trace is kept for thirty days.'
 
 // OTLP, URLs and agents may spell hex ids in either case; decoding lowercases them once, so every id in memory compares as stored.
 export type TraceId = typeof TraceId.Type
@@ -72,9 +72,10 @@ export const StoredAttributes = Schema.fromJsonString(Attributes).pipe(
 
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
 
-// One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
+// One sender; UNIQUE keeps NULLs apart, so its index compares an absent release as a marker no real one takes.
 export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
 	id: Schema.Int,
+	// No longer written, and only rows without one are matched: when the sender's process started, which older rows carry.
 	run: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	// A runtime we do not know reads as unknown, so one such sender never fails a list.
 	runtime: Runtime.pipe(Schema.catchDecoding(() => Effect.succeedSome('unknown' as const))),
@@ -99,7 +100,7 @@ export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	// Neither written nor read: dropping it rewrites every trace, which outlasts the time an update has to answer.
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
-	// Whether it was kept when it turned a day old; until then it may still be dropped as routine.
+	// Neither written nor read, like `end`.
 	judged: Model.BooleanSqlite,
 	name: Schema.String,
 	receivedAt: Schema.DateTimeUtcFromMillis,
@@ -191,13 +192,13 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 
 // One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
 export class Span extends SpanMetadata.extend<Span>('scope/Span')({
-	...Struct.pick(StoredResource.fields, ['run', 'version']),
+	...Struct.pick(StoredResource.fields, ['version']),
 	attributes: StoredAttributes
 }) {}
 
 // One log record.
 export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('scope/Log')({
-	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
+	...Struct.pick(StoredResource.fields, ['runtime', 'service', 'version']),
 	attributes: StoredAttributes,
 	id: StoredLog.fields.id,
 	message: StoredLog.fields.message,
@@ -268,7 +269,7 @@ export class SpanLink extends Schema.Class<SpanLink, {readonly brand: unique sym
 
 // What every list reads of a trace, judged again whenever one of its spans arrives; the sender and name are its root's.
 export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>('scope/Trace')({
-	...Struct.pick(Span.fields, ['run', 'runtime', 'service', 'version']),
+	...Struct.pick(Span.fields, ['runtime', 'service', 'version']),
 	// Where the failure broke: the earliest failed span without a failed child.
 	broken: Schema.OptionFromNullOr(SpanId),
 	duration: Schema.DurationFromMillis,

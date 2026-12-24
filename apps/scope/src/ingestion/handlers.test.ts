@@ -35,8 +35,7 @@ const layer = ingestionHttp.pipe(
 	),
 	Layer.provide(
 		Layer.mock(Ingestion, {
-			ingestTraces: (_, origin) => Effect.asVoid(Effect.sync(() => MutableRef.update(saved, Array.append(origin)))),
-			reject: () => Effect.void
+			ingestTraces: (_, origin) => Effect.asVoid(Effect.sync(() => MutableRef.update(saved, Array.append(origin))))
 		})
 	)
 )
