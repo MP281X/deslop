@@ -73,9 +73,9 @@ export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: 
 	yield* fs.writeFileString(file, `${line}\n`, {flag: 'a'})
 })
 
-export type Manifest = typeof Manifest.Type
 // npm
 
+export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
 // The newest version on npm. A package's first publish by hand has no fingerprint.

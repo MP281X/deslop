@@ -238,6 +238,7 @@ jobs:
               | (.name | capture("^(?<app>[a-z-]+)-testflight-(?<fingerprint>[0-9a-f]{64})$")) + .workflow_run | [.app, .id, .fingerprint, .head_sha] | @tsv' |
             sort -k1,1 -k2,2nr | sort -s -u -k1,1 > "$RUNNER_TEMP/receipts"
           while read -r app run fingerprint commit; do
+            if [[ ! -d apps/$app/src/iphone ]]; then continue; fi
             known=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=testflight-$app&per_page=1" --jq length)
             if ((known > 0)); then continue; fi
             release=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
