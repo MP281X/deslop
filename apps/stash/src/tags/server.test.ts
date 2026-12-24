@@ -1,12 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Effect, Function, Layer} from 'effect'
+import {Effect, Function, Layer, pipe} from 'effect'
 
-import {FetchHttpClient} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientError} from 'effect/http'
 
 import {AiGateway, AiUnavailableError} from '@deslop/runtime/server/ai'
 
 import {Organizer} from './server.ts'
+
+import {failureOf} from '#notes/contract.ts'
 
 const UNAVAILABLE = AiUnavailableError.make({message: 'AI processing is unavailable.'})
 
@@ -31,6 +33,40 @@ it.layer(
 				),
 				{issue: 'AI processing is unavailable.', tag: 'NotesError'}
 			)
+		})
+	)
+})
+
+it.layer(
+	Layer.provide(
+		Organizer.layer,
+		Layer.merge(
+			Layer.succeed(
+				AiGateway,
+				AiGateway.of({apiUrl: Effect.succeed('http://localhost'), authorize: Function.identity})
+			),
+			Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make(request =>
+					Effect.fail(
+						new HttpClientError.HttpClientError({
+							reason: new HttpClientError.TransportError({cause: 'Cut off', request})
+						})
+					)
+				)
+			)
+		)
+	)
+)(test => {
+	test.effect(
+		'leaves an answer lost on the way to be asked for again',
+		Effect.fnUntraced(function* () {
+			const lost = yield* pipe(
+				Organizer,
+				Effect.flatMap(organizer => organizer.organize({document: '# Saved words', pictures: [], tags: []})),
+				Effect.flip
+			)
+			assert.strictEqual(failureOf(lost), 'Transient')
 		})
 	)
 })

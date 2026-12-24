@@ -11,15 +11,7 @@ export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: 
 	message: Schema.String,
 	// Invalid and Removed are final answers to a capture, so a sender never queues it again. Unavailable is the AI's setup.
 	reason: Schema.OptionFromOptional(
-		Schema.Literals([
-			'Unreachable',
-			'UnreadablePhoto',
-			'Invalid',
-			'Removed',
-			'ReaderPrivate',
-			'Unconfirmed',
-			'Unavailable'
-		])
+		Schema.Literals(['Unreachable', 'UnreadablePhoto', 'Invalid', 'Removed', 'ReaderPrivate', 'Unavailable'])
 	).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
 
@@ -33,10 +25,7 @@ export function failureOf(error: NotesError): Failure {
 		onSome: reason => {
 			if (reason === 'Unavailable') return 'Unavailable'
 			// A private-looking link only stays unread while its site does not answer directly, and a photo may load on the next try.
-			if (reason === 'Invalid' || reason === 'Removed' || reason === 'Unconfirmed') {
-				return 'Permanent'
-			}
-			return 'Transient'
+			return reason === 'Invalid' || reason === 'Removed' ? 'Permanent' : 'Transient'
 		}
 	})
 }

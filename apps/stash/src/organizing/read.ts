@@ -36,7 +36,7 @@ import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.t
 import {Extraction, NoteAnswer, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
-import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
+import {canonical, captureTarget, sourceOf} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
@@ -117,13 +117,6 @@ function* makeReader() {
 				transcripts.read(url, Option.some(video)).pipe(
 					Effect.mapBoth({
 						onFailure: cause => {
-							if (Option.contains(cause.reason, 'Unconfirmed')) {
-								return NotesError.make({
-									cause: Option.some(cause),
-									message: UNCONFIRMED,
-									reason: Option.some('Unconfirmed')
-								})
-							}
 							const refused = Option.contains(cause.reason, 'Refused')
 							return NotesError.make({
 								cause: Option.some(cause),
@@ -201,7 +194,7 @@ function* makeReader() {
 		const links = pipe(
 			linksOf(state.last),
 			Array.filter(link => Option.isSome(parseUrl(link.url)) && !HashSet.has(state.seen, canonicalOf(link.url))),
-			Array.take(150)
+			Array.take(400)
 		)
 		const asked = yield* chosen.step(
 			chosen.name,

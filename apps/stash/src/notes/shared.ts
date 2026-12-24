@@ -22,7 +22,6 @@ const TRACKING_PARAMETERS = [
 // A post's address, under its author's handle or without one.
 const X_POST = /^\/(?:i\/web|i|\w+)\/status\/(?<id>\d+)(?:\/|$)/u
 
-export const UNCONFIRMED = 'Stash could not confirm the AI response. Reading again may incur another charge.'
 export const ORGANIZER_DENIED = 'The organizer was denied access.'
 export const ORGANIZER_FAILED = 'Stash could not organize this note.'
 

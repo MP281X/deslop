@@ -1,7 +1,6 @@
 import {
 	Number,
 	Array,
-	Cause,
 	Context,
 	Effect,
 	Function,
@@ -14,6 +13,7 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {Cause} from 'effect'
 
 import type {AiError, Prompt} from 'effect/ai'
 import type {HttpClient} from 'effect/http'
@@ -27,7 +27,7 @@ import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
 import {fitText} from '#notes/content.ts'
 import {NoteId, NotesError, Rule} from '#notes/contract.ts'
 import type {Lesson, Picture, TagEntry} from '#notes/contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from '#notes/shared.ts'
+import {ORGANIZER_DENIED, ORGANIZER_FAILED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
 
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
@@ -64,21 +64,6 @@ export const Lessons = Schema.fromJsonString(
 // A provider response can contain headers and URLs. Keep it in the redacted cause.
 function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError | NotesError | Schema.SchemaError) {
 	if (Predicate.isTagged(cause, 'NotesError')) return cause
-	// A missing response cannot tell us whether the provider billed the request.
-	if (
-		Cause.isTimeoutError(cause) ||
-		(Predicate.isTagged(cause, 'AiError') &&
-			(Predicate.isTagged(cause.reason, 'NetworkError') ||
-				Predicate.isTagged(cause.reason, 'UnknownError') ||
-				Predicate.isTagged(cause.reason, 'InternalProviderError') ||
-				Predicate.isTagged(cause.reason, 'InvalidResponseError')))
-	) {
-		return NotesError.make({
-			cause: Option.some(Redacted.make(cause)),
-			message: UNCONFIRMED,
-			reason: Option.some('Unconfirmed')
-		})
-	}
 	const message =
 		Predicate.isTagged(cause, 'AiError') && Predicate.isTagged(cause.reason, 'AuthenticationError')
 			? ORGANIZER_DENIED
@@ -156,7 +141,7 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 							}
 						],
 						instructions: `A saved post names links. Choose the ones whose pages hold what the post is about or builds on: the article, repository, documentation, paper, tool or post it points at, and links inside replies that add evidence or an answer. Never choose site navigation, sign-in, legal, profile, share, tracking, shop or social links, nor a link to the post's own site home. Answer the numbers of the links to read, most useful first, at most as many as the budget allows; none when nothing is worth reading.`,
-						maxTokens: 2000,
+						maxTokens: 8000,
 						schema: Chosen
 					})).links,
 					Array.dedupe,

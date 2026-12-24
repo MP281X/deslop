@@ -1,4 +1,4 @@
-import {Array, DateTime, Function, Match, Number, Option, Order, Predicate, Result, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Match, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {load} from 'cheerio'
 import type {CheerioAPI} from 'cheerio'
@@ -21,8 +21,6 @@ const BLOCK_TAGS = [
 	'section',
 	'table'
 ]
-
-const BY_SIZE = Order.mapInput(Order.Number, (icon: {href: string; size: number}) => icon.size)
 
 // An icon or tracking pixel names its size in a few pixels.
 function tiny(size: Option.Option<string>) {
@@ -147,45 +145,9 @@ export function pageText(html: string, url: URL) {
 			Option.filter(String.isNonEmpty),
 			Option.orElseSome(() => url.hostname)
 		),
-		// Without a preview, the site's largest PNG or touch icon (ICO and SVG do not decode), only from its own origin.
 		image: pipe(
-			Option.fromNullishOr(
-				$('meta[property="og:image"]').attr('content') ?? $('meta[name="twitter:image"]').attr('content')
-			),
-			Option.orElse(() =>
-				pipe(
-					$('link[rel~="apple-touch-icon"], link[rel~="icon"]').toArray(),
-					Array.map(link => $(link)),
-					Array.filter(
-						link =>
-							link.attr('type') === 'image/png' ||
-							Option.isSome(String.match(link.attr('href') ?? '', /\.png(?:$|\?)/iu)) ||
-							Option.isSome(String.match(link.attr('rel') ?? '', /apple-touch-icon/iu))
-					),
-					Array.filterMap(link =>
-						pipe(
-							Option.fromUndefinedOr(link.attr('href')),
-							Option.flatMap(Option.liftThrowable(href => new URL(href, url))),
-							Option.filter(
-								icon => icon.origin === url.origin && String.isEmpty(icon.username) && String.isEmpty(icon.password)
-							),
-							Option.map(icon => ({
-								href: icon.href,
-								size: pipe(
-									String.match(link.attr('sizes') ?? '', /(?<width>\d+)x\d+/u),
-									Option.flatMap(Array.get(1)),
-									Option.flatMap(Number.parse),
-									Option.getOrElse(Function.constant(0))
-								)
-							})),
-							Result.fromOption(Function.constUndefined)
-						)
-					),
-					Option.liftPredicate(Array.isArrayNonEmpty),
-					Option.map(Array.max(BY_SIZE)),
-					Option.map(Struct.get('href'))
-				)
-			),
+			$('meta[property="og:image"]').attr('content') ?? $('meta[name="twitter:image"]').attr('content'),
+			Option.fromNullishOr,
 			Option.flatMap(Option.liftThrowable(image => new URL(image, url).href))
 		),
 		text: pipe(
