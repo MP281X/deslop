@@ -97,7 +97,9 @@ const machine = Effect.fnUntraced(function* (options: {
 			if (String.includes(request.url, 'registry.npmjs.org')) {
 				return HttpClientResponse.fromWeb(
 					request,
-					HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({version: yield* Ref.get(latest)}))
+					HttpServerResponse.toWeb(
+						HttpServerResponse.jsonUnsafe({versions: {[yield* Ref.get(latest)]: {}, '0.0.0-stage': {}, '0.1.1': {}}})
+					)
 				)
 			}
 			const running = yield* Ref.get(started)
