@@ -40,6 +40,13 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 	// How wide the window is, where the list last came to rest at the open ride, and the ride the person scrolled to since.
 	const place = {rest: 0, width: innerWidth}
 	const looked = MutableRef.make(Option.none<HTMLElement>())
+	// How far down the list stood as a ride in it was pressed, for the way back, and whether that press is still to open it.
+	const way = {left: Option.none<number>(), pressed: false}
+	function press(event: MouseEvent) {
+		if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('a[data-row-link]'))) return
+		way.pressed = true
+		way.left = Option.some(scrollerOf(rides.firstElementChild ?? rides).scrollTop)
+	}
 	function rest(open: HTMLElement) {
 		show(open)
 		place.rest = scrollerOf(rides.firstElementChild ?? rides).scrollTop
@@ -65,6 +72,14 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 		if (Option.getOrUndefined(before) === Option.getOrUndefined(found)) return
 		Option.map(found, open => {
 			rest(open)
+			// Back, the list stands where it was left.
+			if (!way.pressed) {
+				Option.map(way.left, top => {
+					scrollerOf(open).scrollTop = top
+				})
+				way.left = Option.none()
+			}
+			way.pressed = false
 			// The tile that was pressed is gone, and its focus with it.
 			if (Option.isSome(before) && document.activeElement === document.body) open.focus({preventScroll: true})
 		})
@@ -73,6 +88,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 	const folds = new ResizeObserver(() => {
 		if (place.width === innerWidth) return
 		place.width = innerWidth
+		way.left = Option.none()
 		pipe(
 			MutableRef.get(looked),
 			Option.filter(ride => ride.isConnected && !ride.hasAttribute('data-open')),
@@ -96,6 +112,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 				Option.map(MutableRef.get(shown), rest)
 				changes.observe(rides, {childList: true, subtree: true})
 				folds.observe(rides)
+				rides.addEventListener('click', press)
 				rides.addEventListener('contextmenu', menu)
 				rides.parentElement?.addEventListener('scroll', scrolled, {capture: true, passive: true})
 			}),
@@ -104,6 +121,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 				Effect.sync(() => {
 					changes.disconnect()
 					folds.disconnect()
+					rides.removeEventListener('click', press)
 					rides.removeEventListener('contextmenu', menu)
 					rides.parentElement?.removeEventListener('scroll', scrolled, {capture: true})
 				})

@@ -20,7 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame, scrollerOf} from './layout.ts'
 import {addressKey, appHref} from './links.ts'
-import {DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
+import {DESTRUCTIVE, LEAVE, PRESSES, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_TITLES, WEB_APPS} from '#src/shared/apps.gen.ts'
@@ -820,7 +820,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		'?': () => Option.map(first(document, FIELD), showShortcuts),
 		ArrowDown: () => stepRow(1),
 		ArrowUp: () => stepRow(-1),
-		// Out of a reader first, else it clears the query a list is still narrowed by.
+		// Out of a reader first, else it clears the query a list is still narrowed by, else it leaves what the page opened in place.
 		Escape: event =>
 			typing(event) || event.defaultPrevented
 				? Option.none()
@@ -834,6 +834,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 									if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
 									returnTo(from)
 								})
+							})
+						),
+						Option.orElse(() =>
+							Option.map(first(document, '[data-leaves]'), page => {
+								settleBack(new URL(document.URL), 30)
+								page.dispatchEvent(new CustomEvent(LEAVE))
 							})
 						)
 					),

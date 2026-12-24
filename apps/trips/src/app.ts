@@ -221,8 +221,8 @@ const Screen = definition.make({
 			// Every ride, in the order it is travelled.
 			rides: Option.match(board, {onNone: Array.empty<RideCard>, onSome: found => rideCards(found, now)}),
 			routeMissing: notFound,
-			// The way out of a link to nothing.
-			selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
+			// The way out of a link to nothing, and of the ride an address opened.
+			selection: {back: p.part((el, event: string) => el.on(event, Message.Back())), open: Option.isSome(id)},
 			// What is asked of a share that needs a look: send it again, or let it go.
 			settleShare: p.part((el, event: string) =>
 				el.on(event, payload =>

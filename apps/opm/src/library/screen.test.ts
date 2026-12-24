@@ -255,6 +255,24 @@ it('finds chapters by number, written alone or as the title, and lists every cha
 		['245', '244', '243', '242']
 	)
 	assert.strictEqual(matchingChapters(rows, ''), rows)
+	// The very number asked for comes before those that only hold it.
+	const numbered = indexLibrary(
+		Array.map([246, 124, 24], number =>
+			ChapterEntry.make({
+				cover: Option.none<string>(),
+				number: ChapterNumber.make(number),
+				pageCount: 10,
+				postedAt: Option.none<DateTime.Utc>(),
+				series: 'manga' as const,
+				title: ''
+			})
+		)
+	)
+	const found = matchingChapters(libraryRows(numbered, 'manga', DateTime.makeUnsafe(2), HashMap.empty()), '24')
+	assert.deepStrictEqual(
+		Array.map(found, row => row.badge.label),
+		['24', '246', '124']
+	)
 	assert.deepStrictEqual(matchingChapters(rows, 'zoro'), [])
 })
 

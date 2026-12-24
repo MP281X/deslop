@@ -434,8 +434,8 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 					turn < 0 &&
 					(!options.viewer ||
 						// The pages can be there before the place to open them at.
-						((!AsyncResult.isFailure(model.manifest) || Option.isSome(AsyncResult.value(model.manifest))) &&
-							Option.exists(model.reader, reader => !reader.expired)))
+						!AsyncResult.isFailure(model.manifest) ||
+						Option.isSome(AsyncResult.value(model.manifest)))
 			}))
 		),
 		section,

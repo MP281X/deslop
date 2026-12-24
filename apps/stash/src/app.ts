@@ -13,7 +13,7 @@ import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {chooseTile, isTileOpen} from '@deslop/runtime/client/wall'
-import {goBack, openItem} from '@deslop/runtime/client/workspace'
+import {NOWHERE, goBack, leadsNowhere, openItem} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
@@ -225,11 +225,17 @@ const Screen = Component.define({
 		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
-			const next = $.set(landed($.model, {notes: input.result, refused: $.model.refused}))
+			const model = landed($.model, {notes: input.result, refused: $.model.refused})
+			const isLost = leadsNowhere($.model.route.search.tile, {after: input.result, before: $.model.notes}, (_, id) =>
+				Array.some(savesOf(model, $.props.now), save => save.id === id)
+			)
+			const landing = $.set(isLost ? {...model, problem: Option.some(NOWHERE)} : model)
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
-			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-				? settleShares(retryPictures(next), {recheck: false})
-				: next
+			const next =
+				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
+					? settleShares(retryPictures(landing), {recheck: false})
+					: landing
+			return isLost ? next.run(goBack($.model, WALL, {tile: Option.none()})) : next
 		},
 		Open: ($, input) => open($, input.tile),
 		Refused: ($, input) =>

@@ -154,15 +154,22 @@ function rowOf(
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
-// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name; every chapter for an empty search.
+// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name, the very number asked for first; every chapter for an empty search.
 export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 	const words = String.toLowerCase(String.trim(query))
 	if (String.isEmpty(words)) return rows
-	return Array.filter(rows, row =>
-		Array.some([row.data.title, row.name, row.badge.label, SERIES_NAMES[row.series]], text =>
-			String.includes(String.toLowerCase(text), words)
+	const [exact, others] = pipe(
+		rows,
+		Array.filter(row =>
+			Array.some([row.data.title, row.name, row.badge.label, SERIES_NAMES[row.series]], text =>
+				String.includes(String.toLowerCase(text), words)
+			)
+		),
+		Array.partition(
+			Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.data.title) === words)
 		)
 	)
+	return [...exact, ...others]
 }
 
 // When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.

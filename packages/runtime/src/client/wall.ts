@@ -27,7 +27,7 @@ import {shellApp} from '#client/app-shell.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
-import {goBack, openItem} from '#client/workspace.ts'
+import {NOWHERE, goBack, leadsNowhere, openItem} from '#client/workspace.ts'
 import {AuthError} from '#shared/auth.ts'
 import {RpcStream} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
@@ -102,6 +102,11 @@ class PageBehind extends Schema.Class<PageBehind, {readonly brand: unique symbol
 // Straight to it: Safari takes two steps back in a row for one.
 function goTo(page: PageBehind) {
 	return Command.asNoop(Router.Retry.make({attempt: Router.Attempt.members[2].make({index: page.index})}))
+}
+
+// The wall itself, in place of what the address names.
+function toWall(route: WallRoute) {
+	return goBack({hasListBehind: false, route}, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
 }
 
 export type Message = typeof Message.Type
@@ -265,15 +270,7 @@ export function wallApp(name: string) {
 						pipe(
 							$.model.behind,
 							Array.findLast(page => Option.isNone(page.tile)),
-							Option.match({
-								onNone: () =>
-									goBack(
-										{hasListBehind: false, route: $.model.route},
-										WallRoute.Home({search: {tile: Option.none()}}),
-										{tile: Option.none()}
-									),
-								onSome: goTo
-							})
+							Option.match({onNone: () => toWall($.model.route), onSome: goTo})
 						)
 					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
@@ -316,6 +313,13 @@ export function wallApp(name: string) {
 						asking: stillAsked($.model.asking, removalOf(message.result, $.model.route)),
 						wall: message.result
 					})
+					if (
+						leadsNowhere($.model.route.search.tile, {after: message.result, before: $.model.wall}, (wall, id) =>
+							Array.some(wall.tiles, tile => tile.id === id)
+						)
+					) {
+						return step.evolve({failure: Option.some(NOWHERE)}).run(toWall($.model.route))
+					}
 					return Option.isNone(AsyncResult.value($.model.wall)) ||
 						Equal.equals(layoutOf($.model.wall), layoutOf(message.result))
 						? step

@@ -161,11 +161,6 @@ const Screen = Component.define({
 			if (Predicate.isUndefined(entry)) return failed
 			return failed.run(Command.asNoop(RepairChapter.make({chapter: keyOf(entry), src: next.src})))
 		},
-		Expired: ($, next) => {
-			const reader = Option.getOrUndefined($.model.reader)
-			if (Predicate.isUndefined(reader) || !Equal.equals(next.chapter, reader.opened)) return $.model
-			return $.evolve({reader: Option.some(ReadingState.make(Struct.assign(reader, {expired: true})))})
-		},
 		Image: ($, message) => {
 			const file = Option.flatMap(nativeFile($.model, message.index, message.src), Struct.get('uri'))
 			if (message.renderer !== $.model.renderer || !Equal.equals(message.uri, file)) {

@@ -1,8 +1,28 @@
 import {Option, Predicate} from 'effect'
 import type {Types} from 'effect'
 
+import {AsyncResult} from 'effect/reactivity'
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
+
+// What an address says whose page or item is not there.
+export const NOWHERE = 'Nothing is at this link.'
+
+// Whether the server's first answer shows that an address leads nowhere: neither it nor a copy shown before holds the item. One that goes while it is open does not.
+export function leadsNowhere<A, Id>(
+	item: Option.Option<Id>,
+	read: {readonly after: AsyncResult.AsyncResult<A, unknown>; readonly before: AsyncResult.AsyncResult<A, unknown>},
+	holds: (found: A, id: Id) => boolean
+) {
+	return Option.exists(
+		item,
+		id =>
+			AsyncResult.isSuccess(read.after) &&
+			!AsyncResult.isSuccess(read.before) &&
+			!holds(read.after.value, id) &&
+			!Option.exists(AsyncResult.value(read.before), found => holds(found, id))
+	)
+}
 
 export type RouteValue = {readonly _tag: string}
 

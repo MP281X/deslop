@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Option, Predicate, Struct} from 'effect'
+import {Function, Option, Predicate, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -40,12 +40,11 @@ export type PaneOptions<M> = {
 	readonly waiting: BonesOptions | (() => View.Input<M>)
 }
 
-// The signed-in account as the shell's account menu draws it, and its way to sign in or out: the screen's `accountSignOut` and `authenticate`.
+// The signed-in account as the shell's account menu draws it, and its way out: the screen's `accountSignOut`.
 export type AccountOptions = {
 	readonly account: Option.Option<SignedIn>
 	readonly pending: boolean
 	readonly press: Press
-	readonly signIn: Press
 }
 
 // An attribute that is there or not.
@@ -53,7 +52,7 @@ function present(options: {readonly on: boolean}) {
 	return options.on ? '' : undefined
 }
 
-// The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts and Sign out last. Signed out, it offers Sign in with GitHub.
+// The account's door, the bar's last control: its picture, or a person until the server says who it is, opening its name, the shortcuts and Sign out last. Signed out, the sign-in stands in place of the whole shell.
 function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonly shortcuts: boolean}) {
 	const profile = Option.flatMap(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
@@ -68,9 +67,11 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 				.attrs({
 					'aria-controls': 'ui-account-menu',
 					'aria-label': Option.match(profile, {
-						onNone: () => (Option.isSome(account.account) ? 'Account' : 'Sign in'),
+						onNone: Function.constant('Account'),
 						onSome: found => `Account, ${accountLabel(found.name)}`
 					}),
+					// Nobody to name yet, and nothing else to offer.
+					disabled: present({on: Option.isNone(account.account) && !options.shortcuts}),
 					popovertarget: 'ui-account-menu',
 					title: 'Account',
 					type: 'button'
@@ -103,23 +104,16 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 							.class('ui-menu-item')
 							.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
 							.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
-					Option.isSome(account.account)
-						? signsOut &&
-								account
-									.press(
-										h.button
-											.key('sign-out')
-											.class('ui-menu-item')
-											.attrs({'data-menu-item': '', disabled: pendingFlag, type: 'button'}),
-										'click'
-									)
-									.children(Icon(h, 'rectangle.portrait.and.arrow.right'), h.span.children('Sign out'))
-						: account
-								.signIn(
-									h.button.key('sign-in').class('ui-menu-item').attrs({'data-menu-item': '', type: 'button'}),
-									'click'
-								)
-								.children(Icon(h, 'github'), h.span.children('Sign in with GitHub'))
+					signsOut &&
+						account
+							.press(
+								h.button
+									.key('sign-out')
+									.class('ui-menu-item')
+									.attrs({'data-menu-item': '', disabled: pendingFlag, type: 'button'}),
+								'click'
+							)
+							.children(Icon(h, 'rectangle.portrait.and.arrow.right'), h.span.children('Sign out'))
 				)
 		)
 }

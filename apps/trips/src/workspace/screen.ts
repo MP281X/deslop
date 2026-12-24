@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
+import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -237,11 +238,15 @@ export const update = {
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
 		const board = message.result
+		const target = targetOf($.model.route)
+		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
+			? next.evolve({error: Option.some(NOWHERE)})
+			: next
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
-			Option.exists(targetOf($.model.route), id => !hasRide(board.value.rides, id))
-			? next.run(Command.asNoop(Router.replace(TripsRoute, home)))
-			: next
+			Option.exists(target, id => !hasRide(board.value.rides, id))
+			? shown.run(Command.asNoop(Router.replace(TripsRoute, home)))
+			: shown
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg.

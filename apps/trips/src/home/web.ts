@@ -3,7 +3,7 @@ import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
 import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
-import {ROW_OPEN} from '@deslop/components/web/menu'
+import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from '@deslop/components/web/trip'
 
@@ -55,7 +55,8 @@ export function ridesPage(h: WebHost, screen: TripsScreen) {
 			Option.flatMap(Struct.get('booking'))
 		)
 	})
-	return Rides(h).children(
+	const rides = Rides(h)
+	return (screen.selection.open ? screen.selection.back(rides.attr('data-leaves', ''), LEAVE) : rides).children(
 		...Array.map(screen.rides, ride =>
 			Option.contains(screen.opened, ride.id)
 				? OpenRide(h, {...ride, ...ride.open, codes: codesOf(h, ride, screen), menu})

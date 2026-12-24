@@ -451,7 +451,7 @@ export function WallPage(
 	return Option.getOrElse(shellProblem(h, webComponents<never>(), screen), () =>
 		Screen(h).children(
 			Shell(h, {
-				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				account: screen.accountSignOut,
 				app: options.app,
 				list: {
 					content: () =>
