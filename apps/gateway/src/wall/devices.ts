@@ -7,7 +7,7 @@ import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@d
 
 import {hoursSince} from './shared.ts'
 
-import type {ListedSession} from '#sessions/contract.ts'
+import type {CookieSession} from '#sessions/contract.ts'
 import {UNKNOWN_BROWSER, browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
 
@@ -43,33 +43,36 @@ function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
 }
 
 // A tile for each browser signed in, the newest sign-in first, so using one moves nothing. The one asking signs out from its account instead.
-export function deviceTiles(sessions: readonly ListedSession[], now: DateTime.Utc) {
-	return Array.map(sessions, session => {
-		const browser = browserOf(session.browser)
-		const device = deviceOf(session.browser)
+export function deviceTiles(
+	rows: readonly {readonly current: boolean; readonly host: Option.Option<string>; readonly session: CookieSession}[],
+	now: DateTime.Utc
+) {
+	return Array.map(rows, row => {
+		const browser = browserOf(row.session.browser)
+		const device = deviceOf(row.session.browser)
 		// With where it runs, so two of the same browser read apart.
-		const name = session.current
+		const name = row.current
 			? `This ${Option.getOrElse(device, Function.constant('browser'))}`
 			: pipe(
-					session.host,
+					row.host,
 					Option.orElse(() => device),
 					Option.match({
 						onNone: Function.constant(browser),
 						onSome: found => (browser === UNKNOWN_BROWSER ? found : `${browser} on ${found}`)
 					})
 				)
-		const at = Option.getOrElse(session.lastActivityAt, () => session.createdAt)
+		const at = Option.getOrElse(row.session.lastActivityAt, () => row.session.createdAt)
 		const idle = hoursSince(at, now)
 		return Tile.make({
 			counted: Option.some({label: 'Used', peak: Option.none()}),
-			...(session.current ? {figure: 'Now', words: ''} : sinceOf(at, now)),
+			...(row.current ? {figure: 'Now', words: ''} : sinceOf(at, now)),
 			facts: [
-				{label: 'Signed in', value: agoOf(session.createdAt, now)},
+				{label: 'Signed in', value: agoOf(row.session.createdAt, now)},
 				...Option.toArray(
-					Option.map(session.address, address => ({
+					Option.map(row.session.address, address => ({
 						label: 'From',
 						value: isTailnetAddress(address)
-							? Option.getOrElse(session.host, Function.constant('The tailnet'))
+							? Option.getOrElse(row.host, Function.constant('The tailnet'))
 							: 'Outside the tailnet'
 					}))
 				)
@@ -78,10 +81,10 @@ export function deviceTiles(sessions: readonly ListedSession[], now: DateTime.Ut
 			hours: Array.makeBy(HOURS, hour => {
 				// Hours before its last activity's own, a bit each.
 				const before = Number.decrement(HOURS) - hour - idle
-				const used = before >= 0 && Number.remainder(Math.floor(session.activeHours / 2 ** before), 2) === 1
+				const used = before >= 0 && Number.remainder(Math.floor(row.session.activeHours / 2 ** before), 2) === 1
 				return Hour.make({health: 'fine', much: used ? 1.8 : 0})
 			}),
-			id: TileId.make(session.id),
+			id: TileId.make(row.session.id),
 			mark: Option.some(
 				TileMark.cases.Symbol.make({
 					symbol: Option.match(device, {onNone: Function.constant('globe'), onSome: found => SYMBOLS[found] ?? 'globe'})
@@ -90,7 +93,7 @@ export function deviceTiles(sessions: readonly ListedSession[], now: DateTime.Ut
 			name,
 			removal: Option.liftPredicate(
 				TileRemoval.make({id: TileActionId.make('sign-out'), kind: 'signOut', question: `${SIGN_OUT.label} ${name}?`}),
-				() => !session.current
+				() => !row.current
 			)
 		})
 	})

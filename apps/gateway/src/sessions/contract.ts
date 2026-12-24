@@ -1,4 +1,4 @@
-import {Effect, Schema} from 'effect'
+import {Schema} from 'effect'
 
 import {Model} from 'effect/schema'
 
@@ -24,17 +24,3 @@ export class CookieSession extends Model.Class<CookieSession>('CookieSession')({
 }) {
 	static readonly table = 'cookie_sessions'
 }
-
-// A browser as its tile shows it; `current` marks the one asking.
-export class ListedSession extends Schema.Class<ListedSession, {readonly brand: unique symbol}>(
-	'gateway/ListedSession'
-)({
-	activeHours: Schema.Int,
-	address: Schema.OptionFromNullOr(Schema.String),
-	browser: Schema.String,
-	createdAt: Schema.DateTimeUtcFromMillis,
-	current: Schema.Boolean,
-	host: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	id: SessionId,
-	lastActivityAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
-}) {}
