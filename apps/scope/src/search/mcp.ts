@@ -36,7 +36,7 @@ class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/Se
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
+		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	// The window searched as well, which the view's line for no runs names.
@@ -47,7 +47,7 @@ const searchTraces = Tool.make('search_traces', {
 
 const listOperations = Tool.make('list_operations', {
 	description:
-		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Scope itself keeps only its slow or failed runs, so its own counts are those. Use a failure or slowest trace id with show_trace, or continue with nextCursor; the list is live, so a route that grew between two pages can be missed.',
+		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue with nextCursor; the list is live, so a route that grew between two pages can be missed.',
 	failure: TelemetryError,
 	parameters: ListRoutesParams,
 	// The window read as well, which the view's line for no runs names.

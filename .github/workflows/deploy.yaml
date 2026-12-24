@@ -154,18 +154,32 @@ jobs:
             Check) vp run check ;;
             Build) vp run build ;;
             Test) vp test ;;
-            # The generated projects, again after name substitution and workspace installation.
+            # The generated projects: a whole app and a package through the full check, as their author meets it, then an app of each part alone.
             Generate)
               vp create app -- --name smoke-app
-              vp create app -- --name smoke-web --part web
-              vp create app -- --name smoke-tools --part mcp
-              vp create app -- --name smoke-site --part web --part mcp
               vp create package -- --name smoke-package
               # CI installs frozen by default; the generated manifests join the lockfile.
               vp install --no-frozen-lockfile
+              vp run check
+              for part in web iphone mcp; do vp create app -- --name "smoke-$part" --part "$part"; done
+              vp install --no-frozen-lockfile
+              vp check apps/smoke-web apps/smoke-iphone apps/smoke-mcp
               vp run --filter '@deslop/smoke-*' build
               (cd packages/smoke-package && vp pack src/shared/schema.ts)
-              vp check apps/smoke-app apps/smoke-web apps/smoke-tools apps/smoke-site packages/smoke-package
+              # Each built server starts and answers for the parts it has: its page and its tools, or neither.
+              port=23000
+              hello='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{},"clientInfo":{"name":"smoke","version":"1"},"protocolVersion":"2025-11-25"}}'
+              status() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
+              for expected in 'app 200 200' 'web 200 404' 'iphone 404 404' 'mcp 404 200'; do
+                port=$((port + 1))
+                at=http://127.0.0.1:$port
+                node "apps/smoke-${expected%% *}/dist/server.js" --port "$port" &
+                curl -fsS -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "$at/icon"
+                served="${expected%% *} $(status "$at/") $(status -H 'accept: application/json, text/event-stream' -H 'content-type: application/json' -d "$hello" "$at/mcp")"
+                kill $!
+                wait $!
+                [[ $served == "$expected" ]] || { echo "::error::A generated app served '$served' for its page and tools, not '$expected'."; exit 1; }
+              done
               ;;
             Docs)
               vp run check

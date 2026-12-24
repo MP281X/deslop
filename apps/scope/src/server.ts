@@ -45,7 +45,7 @@ runApp({
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:
-					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does. For every route use list_operations; if you have a trace id, show_trace directly. measure_latency counts one step and how it ended, such as the sign-in checks of Identity.caller and Identity.resolve. search_traces finds individual requests and search_logs finds uncorrelated causes.',
+					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does; list_operations has every route and show_trace opens one run by its trace id. measure_latency counts one step and how it ended, search_traces finds single requests and search_logs causes outside a trace. Counts are of what is kept: a round an app runs for itself is sent only when it changed something, warned, failed or was slow, as is everything Scope’s server does. Successful rounds and handshakes between apps go after a day, the rest after thirty, so over 7d or 30d those two count low.',
 				registrations: Layer.provide(
 					McpServer.toolkit(toolkit),
 					Layer.mergeAll(healthToolHandlers, searchToolHandlers, ingestionToolHandlers, traceAppHandlers)

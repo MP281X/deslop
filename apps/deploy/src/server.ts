@@ -93,7 +93,7 @@ runApp({
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:
-					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU, RAM and disk comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
+					'list_apps says what runs on the machine, what is down and why; read_resource_history says what used its CPU and RAM over a window and how full its disk was. create_exposure opens an app to the internet and remove_exposure closes it again.',
 				registrations: Layer.provide(
 					McpServer.toolkit(toolkit),
 					Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)

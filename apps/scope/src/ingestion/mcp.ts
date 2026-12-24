@@ -10,7 +10,7 @@ import {Ingestion} from './server.ts'
 export const ingestionTools = Toolkit.make(
 	Tool.make('check_ingestion', {
 		description:
-			'Check missing or stale exporters by app, release, run start and last event; each service shows the run with the newest stored span or log time, with its start as the process reported it, and an absent service has no span or log stored: routine successes go after a day, the rest after thirty. Rejections are global because unauthenticated exports cannot be assigned to an app; use list_operations after ingestion resumes.',
+			'Which apps report to Scope: of each service the run heard from last, with its release, its start as the process reported it and its last event. A quiet app sends nothing, so an old last event alone is no fault; an absent service has nothing stored. Rejections are counted since Scope started and are global, because an unauthenticated export cannot be assigned to an app.',
 		failure: TelemetryError,
 		parameters: Schema.Struct({app: Schema.OptionFromOptionalKey(AppName)}),
 		success: Schema.Struct({

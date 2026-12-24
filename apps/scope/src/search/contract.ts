@@ -206,7 +206,7 @@ export class MeasureLatencyParams extends Schema.Class<MeasureLatencyParams, {re
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
 	name: Schema.annotateEncoded<Schema.NonEmptyString>({
-		description: 'Exact span name, such as "notes.search" or "GET /api/notes".'
+		description: 'Exact span name: a route, or a step such as "Identity.caller", which checks a sign-in.'
 	})(Schema.NonEmptyString),
 	since: Since
 }) {}
