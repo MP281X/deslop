@@ -244,7 +244,13 @@ export const update = {
 		if (Equal.equals(ownerOf($.model.account), ownerOf(message.result))) {
 			return $.evolve({account: message.result})
 		}
-		return $.evolve({account: message.result, asking: Option.none(), document: Option.none(), failure: Option.none()})
+		return $.evolve({
+			account: message.result,
+			asking: Option.none(),
+			document: Option.none(),
+			// The board can answer before the account does, and may have found nothing at the link.
+			failure: Option.filter($.model.failure, () => Option.isNone(ownerOf($.model.account)))
+		})
 	},
 	// Asked twice, as by a double press, it still goes back once.
 	Back: $ => backTo($, listOf($)),
@@ -317,7 +323,7 @@ export const update = {
 			})
 		),
 	OpenedRide: ($, message) => {
-		const next = $.evolve({document: Option.none(), failure: Option.none()})
+		const next = $.evolve({document: Option.none()})
 		// The next ride is home's own.
 		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
 			? backTo(next, home)
@@ -357,6 +363,8 @@ export const update = {
 				message.index > $.model.index
 					? Array.append($.model.behind, $.model.route)
 					: Array.dropRight($.model.behind, $.model.index - message.index),
+			// A link to nothing says so on the page it goes back to.
+			failure: Option.filter($.model.failure, failed => failed.cause === NOWHERE),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			goingBack: false,

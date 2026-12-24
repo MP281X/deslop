@@ -31,7 +31,7 @@ import {nativeWorkspace} from '#workspace/iphone.ts'
 const scanner = requireNativeModule<{codes: (uri: string) => PromiseLike<unknown>}>('TripsTicket')
 const trips = requireNativeModule<ActivityModule>('TripsActivity')
 
-// The tickets of the rides ahead, kept whole in the app's own files.
+// The tickets of the board, kept whole in the app's own files.
 const folder = new Directory(Paths.document, 'tickets')
 
 const tickets = makeTickets({
