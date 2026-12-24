@@ -2,31 +2,35 @@
 set -eu
 r=~/deslop/agents
 n=~/.t3/userdata/fireworks-nexus-claude
-mkdir -p ~/.claude ~/.codex/skills ~/.gemini/config "$n"
-ln -sfn $r/claude/settings.json ~/.claude/settings.json
-ln -sfn $r/preferences.md ~/.claude/CLAUDE.md
-link_with_backup() {
+# A real file or folder in a link's place moves out of every harness's reach first, under its path from home.
+link() {
+  if [ "$1" -ef "$2" ]; then return; fi
   if [ -e "$2" ] && [ ! -L "$2" ]; then
-    backup=$(mktemp -d "$2.old.XXXXXXXX")
-    mv -T "$2" "$backup/${2##*/}"
+    kept=${kept:-$(mktemp -d ~/.agents-replaced.XXXXXXXX)}
+    mkdir -p "$kept/$(dirname "${2#"$HOME"/}")"
+    mv -T "$2" "$kept/${2#"$HOME"/}"
+    echo "Kept $2 in $kept" >&2
   fi
+  mkdir -p "$(dirname "$2")"
   ln -sfnT "$1" "$2"
 }
-link_with_backup "$r/skills" ~/.claude/skills
-link_with_backup "$r/preferences.md" "$n/CLAUDE.md"
-link_with_backup "$r/claude/settings.json" "$n/settings.json"
-link_with_backup "$r/skills" "$n/skills"
+for home in ~/.claude "$n"; do
+  link "$r/claude/settings.json" "$home/settings.json"
+  link "$r/preferences.md" "$home/CLAUDE.md"
+  link "$r/skills" "$home/skills"
+done
+mkdir -p ~/.codex/skills
 find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
-ln -sfn $r/skills/* ~/.codex/skills/
-ln -sfn $r/preferences.md ~/.codex/AGENTS.md
-ln -sfn $r/codex/config.toml ~/.codex/config.toml
+for skill in "$r"/skills/*; do link "$skill" ~/.codex/skills/"${skill##*/}"; done
+link "$r/preferences.md" ~/.codex/AGENTS.md
+link "$r/codex/config.toml" ~/.codex/config.toml
 if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
   unlink ~/.codex/instructions.md
 fi
-ln -sfn $r/preferences.md ~/.gemini/AGENTS.md
-link_with_backup "$r/skills" ~/.gemini/config/skills
-ln -sfn $r/gemini/config.json ~/.gemini/config/config.json
-ln -sfn $r/gemini/hooks.json ~/.gemini/config/hooks.json
+link "$r/preferences.md" ~/.gemini/AGENTS.md
+link "$r/skills" ~/.gemini/config/skills
+link "$r/gemini/config.json" ~/.gemini/config/config.json
+link "$r/gemini/hooks.json" ~/.gemini/config/hooks.json
 for d in ~/.t3/userdata/providers/antigravity/*; do
   [ -d "$d/config" ] || continue
   for file in config.json hooks.json; do

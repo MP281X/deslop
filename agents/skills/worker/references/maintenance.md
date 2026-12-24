@@ -59,6 +59,6 @@ Recreatable state that belongs to no thread. Check that nothing uses it first.
 
 ## Agent links
 
-Run `~/deslop/agents/link.sh` after adding or removing a skill, or if a harness replaces a symlink with a file. It links the preferences, settings and skills for Claude, Codex, Gemini and T3's Nexus profile; `~/.codex/skills` stays a real folder for `.system`.
+Run `~/deslop/agents/link.sh` after adding or removing a skill, or if a harness replaces a symlink with a file: that file is kept in `~/.agents-replaced.*`. It links the preferences, settings and skills for Claude, Codex, Gemini and T3's Nexus profile; `~/.codex/skills` stays a real folder for `.system`.
 
 T3's Antigravity **Binary path** is `~/deslop/agents/gemini/agy`, which links missing settings into new profiles. T3's Claude launch args are `--thinking-display omitted --exclude-dynamic-system-prompt-sections`, with no custom `--tools` list.
