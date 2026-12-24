@@ -218,7 +218,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						'-v',
 						'error',
 						...LOCAL_ONLY,
-						// Over any camera's photo, and little enough to decode a few at once.
+						// Over any iPhone's photo, and little enough to decode a few at once.
 						'-max_pixels',
 						`${8192 * 8192}`,
 						'-i',
