@@ -12,10 +12,9 @@ import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
 
 import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
-import {appIcons} from '#src/shared/icons.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
-import {Hour, TILE_COLORS, Tile, Wall, plansOf} from '#src/shared/wall.ts'
+import {Hour, Tile, Wall, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {WallScreenOptions} from '#src/shared/wall.ts'
 
 // What stands on the accent, as on the web.
@@ -49,24 +48,48 @@ function accentOf(app: string, theme: Theme) {
 // What the page is drawn from.
 export type WallPageOptions = {readonly app: string; readonly screen: WallScreenOptions}
 
+// The last 24 hours of a tile or of one of its numbers.
+function dayOf(hours: Tile['hours']) {
+	return Array.map(hours, hour => ({
+		health: hour.health,
+		label: Option.getOrUndefined(hour.label),
+		none: hour.much === 0,
+		reach: Hour.reach(hour)
+	}))
+}
+
+// A tile as the Swift view reads it, its colour already chosen.
+function tileOf(tile: Tile, options: WallPageOptions, theme: Theme) {
+	return {
+		...Struct.pick(tile, ['facts', 'figure', 'health', 'id', 'name', 'words']),
+		action: Option.getOrUndefined(tile.action),
+		cause: Option.getOrUndefined(tile.cause),
+		color: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get(theme.scheme))),
+		hours: dayOf(tile.hours),
+		icon: {
+			...Option.getOrUndefined(Tile.picture(tile)),
+			symbol: Option.getOrUndefined(Tile.symbol(tile)),
+			// Its square is dark in both schemes.
+			tint: Option.getOrUndefined(Option.map(tileColor(tile, options.app), Struct.get('dark')))
+		},
+		measures: Array.map(tile.measures, measure => ({
+			...Struct.pick(measure, ['figure', 'words']),
+			hours: dayOf(measure.hours)
+		})),
+		spoken: Tile.spoken(tile),
+		url: Option.getOrUndefined(tile.url)
+	}
+}
+
 // The wall as its Swift view reads it.
 function wallTiles(options: WallPageOptions, theme: Theme) {
 	const wall = Option.getOrUndefined(options.screen.wall)
 	if (Predicate.isUndefined(wall)) return system.Progress<never>()
-	const opened = Option.filter(options.screen.opened, id => Array.some(wall.tiles, tile => tile.id === id))
+	const opened = Option.map(Wall.opened(wall, options.screen.opened), found => found.tile.id)
 	const plans = plansOf(wall, {opened: Option.isSome(opened)})
 	const tiles = Array.map(Wall.drawn(wall), tile => ({
-		...Struct.pick(tile, ['facts', 'figure', 'health', 'id', 'name', 'words']),
-		action: Option.getOrUndefined(tile.action),
-		cause: Option.getOrUndefined(tile.cause),
-		color: pipe(
-			Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
-			Option.map(Struct.get(theme.scheme)),
-			Option.getOrUndefined
-		),
-		hours: Array.map(tile.hours, hour => ({health: hour.health, none: hour.much === 0, reach: Hour.reach(hour)})),
-		icon: Option.getOrUndefined(Record.get<string, string>(appIcons, tile.id)),
-		spoken: Tile.spoken(tile)
+		...tileOf(tile, options, theme),
+		held: Array.map(Wall.held(wall, tile.id), held => ({...tileOf(held, options, theme), held: []}))
 	}))
 	const view = wallView<never>()
 		.key('wall')

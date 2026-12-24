@@ -36,10 +36,12 @@
 	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
 	--inactive: var(--muted);
 
-	/* A wall, in the iPhone's own colours: the ground, a tile on it or in a card in T3, a broken tile and what stands on it, an unusual number, and the words on a tile's action. */
+	/* A wall, in the iPhone's own colours: the ground, a tile on it or in a card in T3, the dark square under a symbol as under an app's icon, a broken tile and what stands on it, an unusual number, and the words on a tile's action. */
 	--wall-ground: light-dark(#f2f2f7, #000);
 	--wall-tile: light-dark(#fff, #1c1c1e);
 	--wall-card: light-dark(#f2f2f7, #1c1c1e);
+	--wall-held: light-dark(#f2f2f7, #2c2c2e);
+	--wall-icon: #0d0d0d;
 	--wall-broken: light-dark(#e5252a, #ff453a);
 	--wall-on-broken: #fff;
 	--wall-odd: light-dark(#b45f00, #ffb52e);

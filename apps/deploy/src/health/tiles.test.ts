@@ -1,0 +1,206 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, DateTime, Duration, HashMap, Option, Struct, pipe} from 'effect'
+
+import {inZone} from '@deslop/components/format'
+
+import {standsOf} from './tiles.ts'
+import type {Reads} from './tiles.ts'
+
+import {AppId, InventoryItem, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
+import {AppSample, Disk, HistoryRead, Sample} from '#metrics/contract.ts'
+
+const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
+const SECOND = Duration.seconds(1)
+
+function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {}) {
+	const isJob = Option.fromUndefinedOr(fields.scheduled)
+	return InventoryItem.make({
+		active: true,
+		detail: '',
+		id: ItemId.make(`user:${name}.service`),
+		kind: 'service',
+		name: UnitId.make(`${name}.service`),
+		next: isJob,
+		owned: Option.some(true),
+		running: Option.isNone(isJob),
+		scheduled: Option.as(isJob, true),
+		scope: Option.some('user'),
+		started: Option.some(DateTime.subtract(NOW, {days: 3})),
+		state: 'running',
+		url: Option.none()
+	})
+}
+
+function container(name: string, index: number) {
+	return InventoryItem.make({
+		active: true,
+		detail: '',
+		id: ItemId.make(`docker:${index}`),
+		kind: 'container',
+		name,
+		running: true,
+		started: Option.some(DateTime.subtract(NOW, {hours: 5})),
+		state: 'running',
+		url: Option.none()
+	})
+}
+
+// An hour of the machine, so many hours ago, in which Trips used this share of the processor.
+function hour(back: number, cpu: number, trips: number) {
+	return Sample.make({
+		appStorage: Option.none(),
+		apps: Option.some([
+			AppSample.make({
+				cpu: Option.some(trips),
+				cpuCoverage: Option.some(SECOND),
+				id: AppId.make('service:user:deslop-trips.service'),
+				memory: 50e6
+			})
+		]),
+		appsCoverage: SECOND,
+		cpu: Option.some(cpu),
+		cpuCoverage: SECOND,
+		memoryCoverage: SECOND,
+		memoryTotal: 100,
+		memoryUsed: 60,
+		since: DateTime.subtract(NOW, {hours: back, minutes: 30}),
+		step: Duration.minutes(15),
+		storageCoverage: SECOND,
+		storageUsed: Option.some(700),
+		time: DateTime.subtract(NOW, {hours: back, minutes: 10})
+	})
+}
+
+function screen(
+	items: readonly InventoryItem[],
+	reads: Partial<Reads> = {},
+	samples = [hour(2, 10, 1), hour(0, 20, 1)]
+) {
+	return Array.map(
+		standsOf({
+			causes: {},
+			history: HistoryRead.make({
+				disks: [Disk.make({mount: '/', total: 1000, used: 720})],
+				error: Option.none(),
+				latestCpu: Option.none(),
+				load: [],
+				slots: Array.map(samples, Option.some),
+				stale: false,
+				time: NOW
+			}),
+			pressure: {disk: Option.none(), memory: Option.none()},
+			releases: {},
+			snapshot: Snapshot.make({host: 'orion', items, sources: [], time: NOW}),
+			troubles: HashMap.empty(),
+			...reads
+		}),
+		Struct.get('tile')
+	)
+}
+
+it('stands the machine and each app beside one tile of the helpers, the ones of a kind together', () => {
+	const tiles = screen([
+		service('deslop-trips'),
+		service('deslop-deploy-caddy'),
+		service('deslop-trips-update', {scheduled: DateTime.add(NOW, {hours: 2})}),
+		service('deslop-stash-update', {scheduled: DateTime.add(NOW, {hours: 1})}),
+		container('sandbox-3f1c2a90-5a47-49fa-a4e6-3df5c6912345', 1),
+		container('sandbox-8cc302d1-07a1-45e8-b1a6-10d545f12345', 2),
+		container('dual1025-up024', 3)
+	])
+	assert.deepStrictEqual(
+		pipe(
+			tiles,
+			Array.filter(tile => Option.isNone(tile.within)),
+			Array.map(tile => [tile.name, tile.figure, tile.words])
+		),
+		[
+			['Machine', '15\u00a0%', 'processor'],
+			['Trips', '3', 'days up'],
+			['Helpers', '4', 'helpers']
+		]
+	)
+	assert.deepStrictEqual(
+		pipe(
+			tiles,
+			Array.filter(tile => Option.isSome(tile.within)),
+			Array.map(tile => [tile.name, tile.figure, tile.health])
+		),
+		[
+			['dual1025-up024', '5', 'fine'],
+			['Proxy', '3', 'fine'],
+			['sandbox', '2', 'fine'],
+			['Updates', inZone(DateTime.add(NOW, {hours: 1}), 'minute'), 'fine']
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(tiles[0]?.measures ?? [], measure => [measure.figure, measure.words]),
+		[
+			['60\u00a0%', 'memory'],
+			['72\u00a0%', 'disk']
+		]
+	)
+})
+
+it('reddens a broken app from the hour it went down, marks its release, and takes a broken helper out of its tile', () => {
+	const trips = service('deslop-trips')
+	const backup = service('backup')
+	const down = {reason: 'Exited with code 1', restarts: Option.none(), since: DateTime.subtract(NOW, {minutes: 130})}
+	const tiles = screen([trips, backup, service('deslop-stash')], {
+		causes: {[trips.id]: 'The disk is full'},
+		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 190}), version: '0.1.7'}},
+		troubles: HashMap.make([trips.id, down], [backup.id, down])
+	})
+	const app = pipe(
+		tiles,
+		Array.findFirst(tile => tile.name === 'Trips'),
+		Option.getOrThrow
+	)
+	assert.deepStrictEqual(
+		[app.health, app.figure, app.words, app.cause],
+		['broken', '2', 'hours down', Option.some('The disk is full')]
+	)
+	assert.deepStrictEqual(
+		pipe(
+			app.hours,
+			Array.takeRight(4),
+			Array.map(found => [found.health, Option.isSome(found.label)])
+		),
+		[
+			['fine', true],
+			['broken', false],
+			['broken', false],
+			['broken', false]
+		]
+	)
+	assert.deepStrictEqual(
+		Array.map(tiles, tile => [tile.name, tile.health]),
+		[
+			['Machine', 'fine'],
+			['Stash', 'fine'],
+			['Trips', 'broken'],
+			['backup', 'odd']
+		]
+	)
+})
+
+it('draws an app’s hours against its own usual one and leaves an hour nobody measured empty', () => {
+	const tiles = screen([service('deslop-trips')], {}, [
+		...Array.map([5, 4, 3, 2], back => hour(back, 10, 1)),
+		hour(0, 10, 3)
+	])
+	assert.deepStrictEqual(
+		pipe(tiles[1]?.hours ?? [], Array.takeRight(6), Array.map(Struct.get('much'))),
+		[1, 1, 1, 1, 0, 2.9]
+	)
+})
+
+it('puts what the machine runs out of before the rest, with why', () => {
+	const [machine] = screen([], {pressure: {disk: Option.some('Full in about 5h'), memory: Option.none()}})
+	assert.deepStrictEqual(
+		[machine?.health, machine?.words, machine?.cause],
+		['odd', 'disk', Option.some('Full in about 5h')]
+	)
+	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['processor', 'memory'])
+})

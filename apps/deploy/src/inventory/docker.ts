@@ -2,6 +2,7 @@ import {Array, DateTime, Effect, Function, Number, Option, Record, Result, Schem
 
 import {InventoryItem, ItemId} from './contract.ts'
 import {readRows} from './parse.ts'
+import {failureReason} from './runs.ts'
 import type {Command} from './sources.ts'
 
 // A row of `docker ps`, as Docker names its fields.
@@ -65,21 +66,32 @@ function bindingsOf(row: Container) {
 	return {published: Array.flatten(published), whole: Array.isArrayEmpty(unread)}
 }
 
-// When each container's current run began, by the ID `docker ps` shows, from one `docker inspect --format '{{.Id}} {{.State.StartedAt}}'` line per container. Docker's full ID starts with the short one.
-export function containerStarts(text: string, ids: readonly string[]) {
+// Docker writes a time that never came as the year 1.
+function momentOf(text: string) {
+	return pipe(
+		DateTime.make(text),
+		Option.map(DateTime.toUtc),
+		Option.filter(at => DateTime.toEpochMillis(at) > 0)
+	)
+}
+
+// When each container's last run began and ended, by the ID `docker ps` shows, from one line per container. Docker's full ID starts with the short one.
+export function containerRuns(text: string, ids: readonly string[]) {
 	return pipe(
 		text,
 		String.split('\n'),
 		Array.flatMap(line =>
 			pipe(
-				String.match(String.trim(line), /^(?<full>[0-9a-f]+) (?<at>\S+)$/u),
+				String.match(String.trim(line), /^(?<full>[0-9a-f]+) (?<began>\S+) (?<ended>\S+)$/u),
 				Option.flatMap(found =>
 					Option.all([
 						Array.findFirst(ids, id => String.isNonEmpty(id) && String.startsWith(found.groups?.['full'] ?? '', id)),
-						Option.map(DateTime.make(found.groups?.['at'] ?? ''), DateTime.toUtc)
+						Option.some({
+							began: momentOf(found.groups?.['began'] ?? ''),
+							ended: momentOf(found.groups?.['ended'] ?? '')
+						})
 					])
 				),
-				Option.filter(entry => DateTime.toEpochMillis(entry[1]) > 0),
 				Option.toArray
 			)
 		),
@@ -87,7 +99,7 @@ export function containerStarts(text: string, ids: readonly string[]) {
 	)
 }
 
-// One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started; unread, no start is known.
+// One JSON container per line of `docker ps --format '{{json .}}'`, then when each running one started and each failed one ended; unread, neither is known.
 export function dockerSource(command: Command) {
 	return command('docker', ['ps', '--all', '--format', '{{json .}}']).pipe(
 		Effect.flatMap((listing: string) =>
@@ -104,20 +116,21 @@ export function dockerSource(command: Command) {
 			Array.match(
 				pipe(
 					containers.rows,
-					Array.filter(row => row.State === 'running'),
+					Array.filter(row => row.State === 'running' || healthOf(row) === 'error'),
 					Array.map(Struct.get('ID'))
 				),
 				{
-					onEmpty: () => Effect.succeed({containers, starts: Record.empty<string, DateTime.Utc>()}),
+					onEmpty: () => Effect.succeed({containers, runs: containerRuns('', [])}),
 					onNonEmpty: ids =>
-						command('docker', ['inspect', '--format', '{{.Id}} {{.State.StartedAt}}', ...ids], '3 seconds').pipe(
+						command(
+							'docker',
+							['inspect', '--format', '{{.Id}} {{.State.StartedAt}} {{.State.FinishedAt}}', ...ids],
+							'3 seconds'
+						).pipe(
 							Effect.option,
 							Effect.map(text => ({
 								containers,
-								starts: Option.match(text, {
-									onNone: () => Record.empty<string, DateTime.Utc>(),
-									onSome: found => containerStarts(found, ids)
-								})
+								runs: containerRuns(Option.getOrElse(text, Function.constant('')), ids)
 							}))
 						)
 				}
@@ -150,6 +163,14 @@ export function dockerSource(command: Command) {
 						)
 					),
 					detail: row.Status,
+					failure: pipe(
+						row.Status,
+						String.match(/^Exited \((?<code>[1-9][0-9]*)\)/u),
+						Option.map(found => ({
+							at: pipe(read.runs, Record.get(row.ID), Option.flatMap(Struct.get('ended'))),
+							reason: failureReason('exit-code', Number.parse(found.groups?.['code'] ?? ''), {ran: true})
+						}))
+					),
 					health: healthOf(row),
 					id: ItemId.make(`docker:${row.ID}`),
 					kind: 'container',
@@ -157,14 +178,19 @@ export function dockerSource(command: Command) {
 						Option.getOrElse(Function.constant('')),
 						String.matchAll(/Host\(`(?<host>[^`]+)`\)/gu),
 						Array.fromIterable,
-						Array.map(match => `https://${match.groups?.['host']}`),
+						Array.flatMap(match => Option.toArray(Option.fromUndefinedOr(match.groups?.['host']))),
+						Array.map(host => `https://${host}`),
 						Array.dedupe,
 						Option.some
 					),
 					name: row.Names,
 					// A restarting container is between runs, as an activating unit is.
 					running: Array.contains(['running', 'restarting'], row.State),
-					started: Record.get(read.starts, row.ID),
+					started: pipe(
+						Record.get(read.runs, row.ID),
+						Option.filter(() => row.State === 'running'),
+						Option.flatMap(Struct.get('began'))
+					),
 					state: String.includes(row.Status, 'unhealthy') ? 'unhealthy' : row.State,
 					url: Option.none()
 				})

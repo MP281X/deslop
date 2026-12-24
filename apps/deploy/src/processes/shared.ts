@@ -1,16 +1,7 @@
 import {Array, Function, MutableHashSet, Number, Option, Order, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import {countFormat} from '@deslop/components/format'
-
-import {AppId, Program} from '#inventory/contract.ts'
+import {AppId} from '#inventory/contract.ts'
 import type {ProcessTrack} from '#inventory/contract.ts'
-
-// The bands memory is shown in, each with the finest change its figure tells.
-const SHOWN_STEPS = [
-	{below: 999.5e6, step: 1e6},
-	{below: 99.95e9, step: 1e8},
-	{below: 999.5e9, step: 1e9}
-] as const
 
 export const NAMES: Readonly<Record<string, string>> = {
 	chrome: 'Chrome',
@@ -40,45 +31,6 @@ export function processName(program: string) {
 		Record.get(program),
 		Option.getOrElse(() => program)
 	)
-}
-
-// Memory as finely as it is shown, so a figure that reads the same is the same: "<1 MB", then a megabyte, from a gigabyte a tenth of one, from a hundred a whole one and from a terabyte a tenth of one.
-function shownMemory(bytes: number) {
-	if (bytes < 1e6) return Number.min(bytes, 1)
-	const step = pipe(
-		SHOWN_STEPS,
-		Array.findFirst(band => bytes < band.below),
-		Option.match({onNone: Function.constant(1e11), onSome: Struct.get('step')})
-	)
-	return Number.round(bytes / step, 0) * step
-}
-
-// Processes by program: one entry for the twelve of Claude Code, with the memory they hold together, the most first.
-export function programsOf(processes: readonly ProcessTrack[]) {
-	return pipe(
-		processes,
-		Array.groupBy(process => processName(process.name)),
-		Record.values,
-		Array.map(group =>
-			Program.make({
-				count: group.length,
-				memory: shownMemory(Number.sumAll(Array.map(group, Struct.get('memory')))),
-				name: group[0].name
-			})
-		),
-		Array.sort(
-			Order.combineAll<Program>([
-				Order.mapInput(Order.flip(Order.Number), Struct.get('memory')),
-				Order.mapInput(Order.String, Struct.get('name'))
-			])
-		)
-	)
-}
-
-// A program as a page names it, with how many of it run: "Claude Code × 12".
-export function programLabel(program: Program) {
-	const name = processName(program.name)
-	return program.count > 1 ? `${name} × ${countFormat.format(program.count)}` : name
 }
 
 type Branch<A> = {readonly children: readonly Branch<A>[]; readonly row: A; readonly title: string}

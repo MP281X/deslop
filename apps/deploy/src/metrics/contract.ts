@@ -1,16 +1,11 @@
-import {Duration, Number, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Duration, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, DurationFromSeconds} from '@deslop/runtime/shared/time'
 
 import {AppId, TextFromEmpty} from '#inventory/contract.ts'
-import {DeployError} from '#machine/contract.ts'
-
-export type BandId = typeof BandId.Type
-export const BandId = Schema.Union([AppId, Schema.Literals(['other', 'system'])])
 
 export type HistoryMinutes = typeof HistoryMinutes.Type
 // The shared time frames, and the ten days read_resource_history also answers, in minutes.
@@ -93,41 +88,16 @@ export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('d
 	used: Schema.Finite
 }) {}
 
-// What an app used in a point: its share of the machine's CPU, none while unread, and its memory in bytes.
-export class AppUse extends Schema.Class<AppUse, {readonly brand: unique symbol}>('deploy/AppUse')(
-	Struct.pick(AppMeasurement.fields, ['cpu', 'memory'])
-) {}
-
-// One moment of the machine as a chart draws it: only what was measured then, so an unread value is absent and never zero.
-export class HistoryPoint extends Schema.Class<HistoryPoint, {readonly brand: unique symbol}>('deploy/HistoryPoint')({
-	apps: Schema.Record(AppId, AppUse),
-	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	memory: Schema.OptionFromOptionalKey(Schema.Finite),
-	memoryTotal: Schema.Finite,
-	// The space used on the machine's disks, in bytes.
-	storage: Schema.OptionFromOptionalKey(Schema.Finite),
-	// The space each workload owns, which only a tool's ranking reads.
-	time: DateTimeUtcFromFiniteMillis
-}) {}
-
-export class MachineHistory extends Schema.Class<MachineHistory, {readonly brand: unique symbol}>(
-	'deploy/MachineHistory'
-)({
+// A history read once: the averages of the range's 60 slots with how long each was measured, none where nothing was read.
+export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: unique symbol}>('deploy/HistoryRead')({
 	disks: Schema.Array(Disk),
 	error: TextFromEmpty,
-	points: Schema.Array(HistoryPoint),
-	stale: Schema.Boolean,
-	time: DateTimeUtcFromFiniteMillis
-}) {}
-
-// A history read once for a tool: its averages with how long each was measured, and those samples aligned to the range's 60 slots.
-export class HistoryRead extends Schema.Class<HistoryRead, {readonly brand: unique symbol}>('deploy/HistoryRead')({
-	...Struct.omit(MachineHistory.fields, ['points']),
 	// The newest measurement, independent of the range's accumulated samples.
 	latestCpu: Schema.OptionFromOptionalKey(Schema.Finite),
 	load: Schema.Array(Schema.Finite),
-	samples: Schema.Array(Sample.json),
-	slots: Schema.Array(Schema.Option(Sample.json))
+	slots: Schema.Array(Schema.Option(Sample.json)),
+	stale: Schema.Boolean,
+	time: DateTimeUtcFromFiniteMillis
 }) {}
 
 // A run that ended: when, why, the most memory it held and how long it ran, as far as systemd recorded them.
@@ -139,60 +109,11 @@ export class AppStop extends Schema.Class<AppStop, {readonly brand: unique symbo
 }) {}
 
 // The starts recorded in the last hour of every app Deploy owns, and how its runs ended, the newest first, read together so the list marks each at first glance. An app with neither is absent.
-export class AppStarts extends Schema.Class<AppStarts, {readonly brand: unique symbol}>('deploy/AppStarts')({
-	apps: Schema.Array(
-		Schema.Struct({at: Schema.Array(DateTimeUtcFromFiniteMillis), id: AppId, stops: Schema.Array(AppStop)})
-	),
-	error: TextFromEmpty,
-	time: DateTimeUtcFromFiniteMillis
-}) {}
-
-// Whole numbers travel in a few bytes where a fraction takes eight; a chart draws no finer.
-export type ThousandthsFromInt = typeof ThousandthsFromInt.Type
-export const ThousandthsFromInt = pipe(
-	Schema.Int,
-	Schema.decodeTo(Schema.Finite, {
-		decode: SchemaGetter.transform(value => value / 1000),
-		encode: SchemaGetter.transform(value => Number.round(value * 1000, 0))
-	})
-)
-export type BytesFromKiB = typeof BytesFromKiB.Type
-export const BytesFromKiB = pipe(
-	Schema.Int,
-	Schema.decodeTo(Schema.Finite, {
-		decode: SchemaGetter.transform(value => value * 1024),
-		encode: SchemaGetter.transform(value => Number.round(value / 1024, 0))
-	})
-)
-
-// Revision zero is an atomic reset; subsequent revisions contain only changed or expired rows.
-
-export class MachineHistoryFrame extends Schema.Class<MachineHistoryFrame, {readonly brand: unique symbol}>(
-	'deploy/MachineHistoryFrame'
-)({
-	// Each app once, its readings beside the points they belong to: a name costs more than the numbers it repeats with.
-	apps: Schema.Array(
-		Schema.Struct({
-			cpu: Schema.Array(Schema.OptionFromNullOr(ThousandthsFromInt)),
-			id: AppId,
-			memory: Schema.Array(Schema.OptionFromNullOr(BytesFromKiB))
-		})
-	),
-	remove: Schema.Array(Schema.Int),
-	revision: Schema.Int,
-	status: MachineHistory.mapFields(Struct.omit(['points'])),
-	upsert: Schema.Array(Schema.Tuple([Schema.Int, HistoryPoint.mapFields(Struct.omit(['apps']))]))
-}) {}
-
-export const MetricsRpcs = RpcGroup.make(
-	Rpc.make('metrics.watch', {
-		error: Schema.Union([AuthError, DeployError]),
-		payload: HistoryQuery,
-		stream: true,
-		success: MachineHistoryFrame
-	}),
-	Rpc.make('metrics.starts', {error: Schema.Union([AuthError, DeployError]), stream: true, success: AppStarts})
-)
+export type AppStarts = readonly {
+	readonly at: readonly DateTime.Utc[]
+	readonly id: AppId
+	readonly stops: readonly AppStop[]
+}[]
 
 export type CpuCounters = typeof CpuCounters.Type
 export const CpuCounters = Schema.TupleWithRest(
@@ -288,7 +209,6 @@ export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>(
 	apps: Schema.Option(Schema.Array(AppMeasurement))
 }) {}
 
-// One app's processes in one clock minute, numbered as the hour's chart numbers its slots.
 // What the history reads or writes, each failing on its own.
 export type MetricSource = typeof MetricSource.Type
 export const MetricSource = Schema.Literals(['apps', 'disks', 'sample', 'save'])

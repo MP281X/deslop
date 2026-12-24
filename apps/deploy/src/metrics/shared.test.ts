@@ -1,33 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	HashMap,
-	HashSet,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Option} from 'effect'
 
-import type {HistoryPoint} from './contract.ts'
-import {AppSample, MachineHistoryFrame, Sample} from './contract.ts'
-import {
-	historyFrames,
-	listedPoints,
-	packMachineHistory,
-	machineHistoryFrames,
-	processTrackUsage,
-	roundedPercent
-} from './shared.ts'
+import {AppSample, Sample} from './contract.ts'
+import {bytesLabel, meansOf, processTrackUsage, roundedPercent} from './shared.ts'
 
 import {AppId, Process, ProcessId} from '#inventory/contract.ts'
-import {DeployError} from '#machine/contract.ts'
 
 it('counts flat role totals from the original rows, not their subtrees', () => {
 	const tracks = processTrackUsage([
@@ -45,85 +23,47 @@ it('counts flat role totals from the original rows, not their subtrees', () => {
 	assert.strictEqual(roundedPercent(0.014), 0.014)
 })
 
-it.effect(
-	'keeps independent subscribers consecutive and rejects a missed delta before rebuilding',
-	Effect.fnUntraced(function* () {
-		const status = {disks: [], error: Option.none<string>(), stale: false, time: DateTime.makeUnsafe(0)}
-		const snapshot = {rows: HashMap.empty<number, string>(), status}
-		assert.deepStrictEqual(
-			yield* Stream.runCollect(historyFrames(Stream.make(snapshot, snapshot), {sameStatus: Function.constTrue})),
-			[{remove: [], revision: 0, status, upsert: []}]
-		)
-		const gap = yield* pipe(
-			Stream.succeed(MachineHistoryFrame.make({apps: [], remove: [], revision: 2, status, upsert: []})),
-			machineHistoryFrames,
-			Stream.runHead,
-			Effect.flip
-		)
-		assert.instanceOf(gap, DeployError)
-	})
-)
+it('words bytes in decimal MB under a gigabyte and GB from one', () => {
+	assert.strictEqual(bytesLabel(154e6), '154\u00a0MB')
+	assert.strictEqual(bytesLabel(7.43e9), '7.4\u00a0GB')
+	assert.strictEqual(bytesLabel(32e9), '32.0\u00a0GB')
+	assert.strictEqual(bytesLabel(1), '<1\u00a0MB')
+})
 
-it.effect(
-	'sends a listed app its readings and gaps, never a passing unit, and starts over when the list changes',
-	Effect.fnUntraced(function* () {
-		const [web, build] = [AppId.make('service:user:web.service'), AppId.make('service:system:build-1.service')]
-		const second = Duration.seconds(1)
-		function sample(minute: number, apps: readonly AppId[]) {
-			const time = DateTime.makeUnsafe(minute * 60_000)
-			return Sample.make({
-				appStorage: Option.none(),
-				apps: Option.some(
-					Array.map(apps, id =>
-						AppSample.make({cpu: Option.some(5), cpuCoverage: Option.some(second), id, memory: 1024})
-					)
-				),
-				appsCoverage: second,
-				cpu: Option.some(20),
-				cpuCoverage: second,
-				memoryCoverage: Duration.zero,
-				memoryTotal: 4096,
-				memoryUsed: 0,
-				since: time,
-				step: second,
-				storageCoverage: Duration.zero,
-				storageUsed: Option.none(),
-				time
-			})
-		}
-		const status = {disks: [], error: Option.none<string>(), stale: false, time: DateTime.makeUnsafe(0)}
-		const snapshot = {rows: HashMap.make([1, sample(1, [web, build])], [2, sample(2, [build])]), status}
-		const empty = {listed: HashSet.empty<AppId>(), points: new WeakMap<Sample, HistoryPoint>()}
-		const [held, first] = listedPoints(empty, snapshot, HashSet.make(web))
-		const [, again] = listedPoints(held, snapshot, HashSet.make(web))
-		const [, both] = listedPoints(held, snapshot, HashSet.make(web, build))
-		const frames = yield* pipe(
-			historyFrames(Stream.make(first, again, both), {sameStatus: Function.constTrue}),
-			Stream.map(packMachineHistory),
-			Stream.runCollect
-		)
-		assert.deepStrictEqual(
-			Array.map(frames, frame => [frame.apps.length, frame.upsert.length]),
-			[
-				[1, 2],
-				[2, 2]
-			]
-		)
-		const Wire = Schema.fromJsonString(MachineHistoryFrame)
-		const read = yield* pipe(
-			Stream.fromIterable(frames),
-			Stream.mapEffect(frame => Effect.flatMap(Schema.encodeEffect(Wire)(frame), Schema.decodeEffect(Wire))),
-			machineHistoryFrames,
-			Stream.runCollect
-		)
-		assert.deepStrictEqual(
-			Array.map(read, history => Array.map(history.points, point => Record.keys(point.apps).length)),
-			[
-				[1, 0],
-				[2, 1]
-			]
-		)
-		// Memory that was never read is absent, not zero.
-		assert.deepStrictEqual(read[0]?.points[0]?.memory, Option.none())
+const APP = AppId.make('service:user:app.service')
+const NEW = AppId.make('container:0123456789ab')
+
+function sample(seconds: number, cpu: number, apps: readonly AppSample[]) {
+	return Sample.make({
+		appStorage: Option.none(),
+		apps: Option.some(apps),
+		appsCoverage: Duration.seconds(seconds),
+		cpu: Option.some(cpu),
+		cpuCoverage: Duration.seconds(seconds),
+		memoryCoverage: Duration.seconds(seconds),
+		memoryTotal: 1000,
+		memoryUsed: cpu * 10,
+		since: DateTime.makeUnsafe(0),
+		step: Duration.minutes(1),
+		storageCoverage: Duration.zero,
+		storageUsed: Option.none(),
+		time: DateTime.makeUnsafe(60_000)
 	})
-)
+}
+
+it('weighs each reading by the time it was measured, and an app missing from a sample as idle', () => {
+	const means = meansOf([
+		sample(30, 10, [
+			AppSample.make({cpu: Option.some(4), cpuCoverage: Option.some(Duration.seconds(30)), id: APP, memory: 100})
+		]),
+		sample(10, 50, [
+			AppSample.make({cpu: Option.some(8), cpuCoverage: Option.some(Duration.seconds(10)), id: APP, memory: 300}),
+			AppSample.make({cpu: Option.none(), cpuCoverage: Option.some(Duration.zero), id: NEW, memory: 40})
+		]),
+		// A sample the sampler never measured weighs nothing.
+		sample(0, 90, [])
+	])
+	assert.deepStrictEqual(means.machine, {cpu: Option.some(20), memory: Option.some(200)})
+	assert.deepStrictEqual(means.apps[APP], {cpu: Option.some(5), memory: Option.some(150)})
+	assert.deepStrictEqual(means.apps[NEW], {cpu: Option.some(0), memory: Option.some(10)})
+})

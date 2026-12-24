@@ -173,13 +173,6 @@ export function RowTarget<M>(
 	return target.open(RowLink(h, Option.some(target.href)).class('ui-tr-link').attrs(attrs))
 }
 
-// The row's link to a page elsewhere, which the browser opens in a new tab.
-export function RowExternal<M>(h: Html.H<M>, options: {readonly href: string; readonly label?: string | undefined}) {
-	return h.a
-		.class('ui-tr-link')
-		.attrs({'aria-label': options.label, 'data-row-link': '', href: options.href, rel: 'noreferrer', target: '_blank'})
-}
-
 // A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.
 export function Ends<M>(h: Html.H<M>, text: string) {
 	// Its last part starts after its last separator, when that part is short enough to always show, such as the `-20001` of `stash-preview-20001`.

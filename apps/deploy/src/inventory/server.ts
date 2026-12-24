@@ -46,6 +46,9 @@ export class Inventory extends Context.Service<
 	{
 		readonly changes: Stream.Stream<Snapshot>
 		readonly ensureFresh: Effect.Effect<void>
+		// The last words of a user unit, for the server alone.
+		// The last words of a unit's last run, or of the one before it.
+		readonly log: (of: {readonly previous: boolean; readonly unit: string}) => Effect.Effect<string, DeployError>
 		readonly portOwnership: Effect.Effect<PortSources, DeployError>
 		readonly serviceSnapshot: Effect.Effect<Snapshot>
 		readonly snapshot: Effect.Effect<Snapshot>
@@ -157,6 +160,20 @@ export class Inventory extends Context.Service<
 			return {
 				changes: SubscriptionRef.changes(snapshot),
 				ensureFresh,
+				log: Effect.fn('Inventory.log')(of =>
+					command(
+						'journalctl',
+						[
+							'--quiet',
+							'--no-pager',
+							'--output=cat',
+							'--lines=80',
+							`--invocation=${of.previous ? -1 : 0}`,
+							`--user-unit=${of.unit}`
+						],
+						'3 seconds'
+					)
+				),
 				portOwnership,
 				serviceSnapshot: Effect.gen(function* () {
 					const sources = yield* services

@@ -30,10 +30,8 @@ import {DeployError} from '#machine/contract.ts'
 export const CADDY_ADMIN_PORT = 20_219
 
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
-export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
-	http: Context.Context<HttpClient.HttpClient>,
-	port: number
-) {
+const readRuntime = Effect.fnUntraced(function* (port: number) {
+	yield* Effect.annotateCurrentSpan({port})
 	return yield* fetchDecoded(
 		HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
 		Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
@@ -49,7 +47,9 @@ export const readRuntime = Effect.fn('Proxies.readRuntime')(function* (
 	).pipe(
 		Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
 		Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-		Effect.provideContext(http),
+		Effect.tap(
+			Option.match({onNone: () => Effect.void, onSome: found => Effect.annotateCurrentSpan({app: found.name})})
+		),
 		Effect.mapError(cause =>
 			DeployError.make({cause: Option.some(cause), message: 'Could not verify what answers on the local port'})
 		)
@@ -160,7 +160,7 @@ export class Proxies extends Context.Service<
 							DeployError.make({cause: Option.some(cause), message: 'Caddy did not load the owned public exposures'})
 						)
 					),
-					runtime: Effect.fn('Proxies.runtime')(port => readRuntime(http, port)),
+					runtime: Effect.fn('Proxies.runtime')(port => Effect.provideContext(readRuntime(port), http)),
 					validate: Effect.fn('Proxies.validate')(
 						function* (rows) {
 							yield* written(rows)

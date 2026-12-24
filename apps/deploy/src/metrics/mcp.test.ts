@@ -133,7 +133,6 @@ const history = HistoryRead.make({
 	error: Option.none(),
 	latestCpu: Option.some(20),
 	load: [1.2, 0.8, 0.5],
-	samples: [earlier, latest],
 	slots,
 	stale: false,
 	time: NOW
@@ -212,7 +211,6 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 		error: Option.some('Partial sample'),
 		latestCpu: Option.some(1),
 		load: [],
-		samples: [zeroCpuSample],
 		slots: [...Array.makeBy(59, () => Option.none<Sample>()), Option.some(zeroCpuSample)],
 		stale: true,
 		time: NOW
@@ -230,11 +228,7 @@ it('weights partial machine slots by measured time and keeps current CPU separat
 	const full = Sample.make(Struct.assign(earlier, {cpu: Option.some(1)}))
 	const partial = Sample.make(Struct.assign(latest, {cpu: Option.some(61), cpuCoverage: Duration.seconds(1)}))
 	const read = HistoryRead.make(
-		Struct.assign(history, {
-			latestCpu: Option.some(90),
-			samples: [full, partial],
-			slots: [Option.some(full), Option.some(partial)]
-		})
+		Struct.assign(history, {latestCpu: Option.some(90), slots: [Option.some(full), Option.some(partial)]})
 	)
 	const result = focusedResourceHistory({history: read, snapshot}, Schema.decodeSync(ResourceHistoryInput)({}))
 	assert.deepEqual(result.cpuPct.mean, Option.some(2))
@@ -250,7 +244,7 @@ it('breaks apparent ties on unrounded readings before limiting the result', () =
 			])
 		})
 	)
-	const window = HistoryRead.make(Struct.assign(history, {samples: [close], slots: [Option.some(close)]}))
+	const window = HistoryRead.make(Struct.assign(history, {slots: [Option.some(close)]}))
 	const input = Schema.decodeSync(ResourceHistoryInput)({limit: 1, minutes: 60, sort: 'cpu'})
 	assert.strictEqual(focusedResourceHistory({history: window, snapshot}, input).apps[0]?.name, 'gateway')
 })
@@ -266,9 +260,7 @@ function diskReading(t3: number) {
 it('ranks by the newest disk reading, including a workload that held no memory, with its disk series', () => {
 	const before = Sample.make(Struct.assign(earlier, {appStorage: diskReading(90 * GIB)}))
 	const after = Sample.make(Struct.assign(latest, {appStorage: diskReading(100 * GIB)}))
-	const read = HistoryRead.make(
-		Struct.assign(history, {samples: [before, after], slots: [Option.some(before), Option.some(after)]})
-	)
+	const read = HistoryRead.make(Struct.assign(history, {slots: [Option.some(before), Option.some(after)]}))
 	const ranked = focusedResourceHistory(
 		{history: read, snapshot},
 		Schema.decodeSync(ResourceHistoryInput)({limit: 4, sort: 'disk'})

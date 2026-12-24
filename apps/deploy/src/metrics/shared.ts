@@ -1,217 +1,18 @@
-import {
-	Predicate,
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Equal,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Record,
-	Stream,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import {AppUse, HistoryPoint, MachineHistory, MachineHistoryFrame} from './contract.ts'
-import type {AppSample, BandId, Sample} from './contract.ts'
+import {figureText, memoryFigure} from '@deslop/components/format'
+
+import type {Sample} from './contract.ts'
 
 import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessTrack} from '#inventory/contract.ts'
 import type {AppId, Process} from '#inventory/contract.ts'
-import {DeployError} from '#machine/contract.ts'
-
-export type HistoryRows<K, A> = HashMap.HashMap<K, A>
-
-export type HistorySnapshot<K, A, S> = {readonly rows: HistoryRows<K, A>; readonly status: S}
-export type HistoryFrame<K, A, S> = {
-	readonly remove: readonly K[]
-	readonly revision: number
-	readonly status: S
-	readonly upsert: readonly (readonly [K, A])[]
-}
-
-// Only complete snapshots may slide in a shared stream. Each subscriber gets its own reset and consecutive revisions.
-export function historyFrames<K, A, S, E, R>(
-	source: Stream.Stream<HistorySnapshot<K, A, S>, E, R>,
-	options: {readonly sameStatus: (before: S, after: S) => boolean}
-) {
-	type State = HistorySnapshot<K, A, S> & {readonly revision: number}
-	return Stream.mapAccum(source, Option.none<State>, (previous, snapshot) => {
-		const last = Option.getOrUndefined(previous)
-		const same = Predicate.isNotUndefined(last) && options.sameStatus(last.status, snapshot.status)
-		if (same && last.rows === snapshot.rows) return Tuple.make(previous, [])
-		const saved = last?.rows ?? HashMap.empty<K, A>()
-		const upsert = Array.flatMap(HashMap.toEntries(snapshot.rows), entry => {
-			const [key, row] = entry
-			return pipe(
-				saved,
-				HashMap.get(key),
-				Option.match({
-					onNone: () => [Tuple.make(key, row)],
-					onSome: sent => (sent === row ? [] : [Tuple.make(key, row)])
-				})
-			)
-		})
-		const remove = pipe(
-			saved,
-			HashMap.keys,
-			Array.fromIterable,
-			Array.filter(key => !HashMap.has(snapshot.rows, key))
-		)
-
-		if (same && Array.isArrayEmpty(upsert) && Array.isArrayEmpty(remove)) return Tuple.make(previous, [])
-		const revision = Number.increment(last?.revision ?? -1)
-		return Tuple.make(Option.some({...snapshot, revision}), [
-			{remove, revision, status: snapshot.status, upsert} satisfies HistoryFrame<K, A, S>
-		])
-	})
-}
-
-// Folds frames into what their subscriber holds. Revision zero starts over; a missed one fails, so the reader subscribes again.
-export function applyFrames<F extends {readonly revision: number}, P, B, E, R>(
-	source: Stream.Stream<F, E, R>,
-	fold: {readonly empty: () => P; readonly update: (held: P, frame: F) => P; readonly value: (held: P, frame: F) => B}
-) {
-	type State = {readonly held: P; readonly revision: number}
-	return Stream.mapAccumEffect(source, Option.none<State>, (previous, frame) => {
-		const last = Option.getOrUndefined(previous)
-		const reset = frame.revision === 0
-		if (!reset && (Predicate.isUndefined(last) || frame.revision !== Number.increment(last.revision))) {
-			return Effect.fail(DeployError.make({message: 'History updates were interrupted.'}))
-		}
-		const held = fold.update(reset ? fold.empty() : (last?.held ?? fold.empty()), frame)
-		return Effect.succeed([Option.some({held, revision: frame.revision}), [fold.value(held, frame)]] as const)
-	})
-}
-
-const byKey = Order.mapInput(Order.Number, (entry: readonly [number, unknown]) => entry[0])
-
-// A stored sample as a chart draws it: a value measured for no time wasn't read.
-export function pointOf(sample: Sample) {
-	return HistoryPoint.make({
-		apps: pipe(
-			sample.apps,
-			Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-			Option.getOrElse(Array.empty<AppSample>),
-			Record.fromIterableWith(app =>
-				Tuple.make(
-					app.id,
-					AppUse.make({
-						cpu: Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero)),
-						memory: app.memory
-					})
-				)
-			)
-		),
-		cpu: Option.filter(sample.cpu, () => Duration.isPositive(sample.cpuCoverage)),
-		memory: Option.liftPredicate(
-			sample.memoryUsed,
-			() => Duration.isPositive(sample.memoryCoverage) && sample.memoryTotal > 0
-		),
-		memoryTotal: sample.memoryTotal,
-		storage: Option.filter(sample.storageUsed, () => Duration.isPositive(sample.storageCoverage)),
-		time: sample.time
-	})
-}
-
-// The points a list draws. A machine starts thousands of units that live for minutes, so of the apps only the `listed` ones are sent; a list that changes sends every point again.
-export function listedPoints<S>(
-	previous: {readonly listed: HashSet.HashSet<AppId>; readonly points: WeakMap<Sample, HistoryPoint>},
-	snapshot: HistorySnapshot<number, Sample, S>,
-	listed: HashSet.HashSet<AppId>
-) {
-	const state = Equal.equals(previous.listed, listed) ? previous : {listed, points: new WeakMap<Sample, HistoryPoint>()}
-	return Tuple.make(state, {
-		rows: HashMap.map(snapshot.rows, sample => {
-			const known = state.points.get(sample)
-			if (Predicate.isNotUndefined(known)) return known
-			const point = pointOf(
-				Struct.assign(sample, {
-					apps: Option.map(
-						sample.apps,
-						Array.filter(app => HashSet.has(listed, app.id))
-					)
-				})
-			)
-			state.points.set(sample, point)
-			return point
-		}),
-		status: snapshot.status
-	})
-}
-
-export function packMachineHistory(frame: HistoryFrame<number, HistoryPoint, MachineHistoryFrame['status']>) {
-	return MachineHistoryFrame.make({
-		...frame,
-		apps: pipe(
-			Array.flatMap(frame.upsert, row => Record.keys(row[1].apps)),
-			HashSet.fromIterable,
-			Array.fromIterable,
-			Array.map(id => {
-				const uses = Array.map(frame.upsert, row => Record.get(row[1].apps, id))
-				return {
-					cpu: Array.map(uses, Option.flatMap(Struct.get('cpu'))),
-					id,
-					memory: Array.map(uses, Option.map(Struct.get('memory')))
-				}
-			})
-		)
-	})
-}
-
-export function machineHistoryFrames<E, R>(source: Stream.Stream<MachineHistoryFrame, E, R>) {
-	return applyFrames(source, {
-		empty: HashMap.empty<number, HistoryPoint>,
-		update: (rows, frame) =>
-			pipe(
-				rows,
-				HashMap.removeMany(frame.remove),
-				HashMap.setMany(
-					Array.map(frame.upsert, (row, index) =>
-						Tuple.make(
-							row[0],
-							HistoryPoint.make({
-								...row[1],
-								apps: pipe(
-									frame.apps,
-									Array.map(app =>
-										Option.map(Option.flatten(Array.get(app.memory, index)), memory =>
-											Tuple.make(app.id, AppUse.make({cpu: Option.flatten(Array.get(app.cpu, index)), memory}))
-										)
-									),
-									Array.getSomes,
-									Record.fromEntries
-								)
-							})
-						)
-					)
-				)
-			),
-		value: (rows, frame) =>
-			MachineHistory.make({
-				...frame.status,
-				points: pipe(
-					HashMap.toEntries(rows),
-					Array.sort(byKey),
-					Array.map(entry => entry[1])
-				)
-			})
-	})
-}
 
 export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
 	return {end: now, start: DateTime.subtractDuration(now, range)}
 }
 
 // A band's label: the page's name for the app when it has a row, else the unit or container the id names.
-export function bandName(id: BandId, labels: Record<AppId, string>) {
-	if (id === 'other') return 'Low impact'
-	if (id === 'system') return 'System'
+export function bandName(id: AppId, labels: Record<AppId, string>) {
 	return pipe(
 		labels,
 		Record.get(id),
@@ -230,11 +31,6 @@ export function roundedPercent(value: number) {
 	const rounded = Number.round(value, 1)
 	if (rounded === 0) return value
 	return rounded
-}
-
-export function sameHistoryInfo<S extends {readonly time: DateTime.Utc}>(before: S, after: S) {
-	const earlier = Struct.omit(before, ['time'])
-	return pipe(after, Struct.omit(['time']), Equal.equals(earlier))
 }
 
 // An instance keeps its key through exec and reparenting. A snapshot without identity
@@ -268,4 +64,91 @@ export function processTrackUsage(rows: readonly Process[]) {
 			})
 		})
 	)
+}
+
+// Bytes in decimal units, as Apple's platforms count them: MB under a gigabyte, GB from one.
+export function bytesLabel(bytes: number) {
+	return figureText(memoryFigure(bytes / 1e6))
+}
+
+// A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.
+export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}
+
+type Reading = {readonly value: number; readonly weight: Duration.Duration}
+
+// Each reading counts for as long as it was measured, so an hour the sampler was down weighs nothing.
+function weighted(readings: readonly Reading[]) {
+	const total = Number.sumAll(Array.map(readings, reading => Duration.toMillis(reading.weight)))
+	if (total <= 0) return Option.none<number>()
+	return Option.some(
+		Number.sumAll(Array.map(readings, reading => reading.value * Duration.toMillis(reading.weight))) / total
+	)
+}
+
+function known(value: Option.Option<number>, weight: Duration.Duration) {
+	return pipe(
+		value,
+		Option.filter(() => Duration.isPositive(weight)),
+		Option.map(found => ({value: found, weight}) satisfies Reading),
+		Option.toArray
+	)
+}
+
+// The machine's and every app's mean CPU and memory over the samples of a range, which is what the list's columns say. As in a rollup, an app a measured sample doesn't hold used nothing then.
+export function meansOf(samples: readonly Sample[]) {
+	const measuredApps = Array.flatMap(samples, sample =>
+		pipe(
+			sample.apps,
+			Option.filter(() => Duration.isPositive(sample.appsCoverage)),
+			Option.map(apps => ({apps: Record.fromIterableBy(apps, Struct.get('id')), coverage: sample.appsCoverage})),
+			Option.toArray
+		)
+	)
+	return {
+		apps: pipe(
+			measuredApps,
+			Array.flatMap(sample => Record.keys(sample.apps)),
+			Array.dedupe,
+			Array.map(id => {
+				const readings = Array.map(measuredApps, sample => ({
+					app: Record.get(sample.apps, id),
+					coverage: sample.coverage
+				}))
+				return Tuple.make(id, {
+					cpu: weighted(
+						Array.flatMap(readings, reading =>
+							Option.match(reading.app, {
+								onNone: () => known(Option.some(0), reading.coverage),
+								onSome: app =>
+									known(
+										app.cpu,
+										Option.getOrElse(app.cpuCoverage, () => reading.coverage)
+									)
+							})
+						)
+					),
+					memory: weighted(
+						Array.flatMap(readings, reading =>
+							known(
+								Option.some(Option.match(reading.app, {onNone: Function.constant(0), onSome: Struct.get('memory')})),
+								reading.coverage
+							)
+						)
+					)
+				} satisfies Usage)
+			}),
+			Record.fromEntries
+		),
+		machine: {
+			cpu: weighted(Array.flatMap(samples, sample => known(sample.cpu, sample.cpuCoverage))),
+			memory: weighted(
+				Array.flatMap(samples, sample =>
+					known(
+						Option.liftPredicate(sample.memoryUsed, () => sample.memoryTotal > 0),
+						sample.memoryCoverage
+					)
+				)
+			)
+		} satisfies Usage
+	}
 }

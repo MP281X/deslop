@@ -75,10 +75,10 @@ export function ramSince(
 	)
 }
 
-export type Usage = {readonly at: DateTime.Utc; readonly used: number}
+export type DiskReading = {readonly at: DateTime.Utc; readonly used: number}
 
 // When the disks fill at the pace they grew over the last day, if that is within a day; from at least an hour of readings.
-export function diskOutlook(history: readonly Usage[], disks: readonly Disk[], now: DateTime.Utc) {
+export function diskOutlook(history: readonly DiskReading[], disks: readonly Disk[], now: DateTime.Utc) {
 	const total = pipe(disks, Array.map(Struct.get('total')), Number.sumAll)
 	const used = pipe(disks, Array.map(Struct.get('used')), Number.sumAll)
 	return pipe(
@@ -101,7 +101,7 @@ export function diskOutlook(history: readonly Usage[], disks: readonly Disk[], n
 }
 
 // Keeps a reading every five minutes for a day, so a restart forgets the growth and a new outlook waits an hour.
-export function keepUsage(history: readonly Usage[], reading: Usage) {
+export function keepUsage(history: readonly DiskReading[], reading: DiskReading) {
 	const fresh = Array.filter(history, kept =>
 		DateTime.isGreaterThanOrEqualTo(kept.at, DateTime.subtractDuration(reading.at, GROWTH.most))
 	)
@@ -115,12 +115,12 @@ export function keepUsage(history: readonly Usage[], reading: Usage) {
 }
 
 // The newest run something went wrong in.
-function crashed(app: AppStarts['apps'][number]) {
+function crashed(app: AppStarts[number]) {
 	return Array.findFirst(app.stops, stop => stop.reason !== STOPPED_CLEAN)
 }
 
 // Each app in a crash loop, named as its row is, with how often it started this hour, why its last run crashed and the most memory that run held.
-export function crashesOf(starts: AppStarts['apps'], items: readonly InventoryItem[], now: DateTime.Utc) {
+export function crashesOf(starts: AppStarts, items: readonly InventoryItem[], now: DateTime.Utc) {
 	const owners = Record.fromIterableBy(items, itemOwner)
 	return Array.filterMap(starts, app =>
 		Option.all({item: Option.fromUndefinedOr(owners[app.id]), loop: crashLoop(app.at, now)}).pipe(
@@ -162,7 +162,12 @@ export function deployNotices(state: {
 	return [
 		...Array.map(state.crashes, crash => {
 			const id = NoticeId.make(`crash:${crash.item}`)
-			const path = Option.some(`/?app=${encodeURIComponent(crash.item)}`)
+			const path = pipe(
+				crash.source,
+				Option.getOrElse(() => crash.item),
+				tilePath,
+				Option.some
+			)
 			if (crash.steady) {
 				return Notice.make({
 					body: `No restart for ${spanOf(LOOP.steady)}.`,
@@ -199,7 +204,7 @@ export function deployNotices(state: {
 				Notice.make({
 					body: `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`,
 					id: NoticeId.make('machine:ram'),
-					path: Option.some(`/?app=${MACHINE}`),
+					path: Option.some(tilePath(MACHINE)),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					title: `RAM above ${percentOf(PRESSURE.ram)}`
@@ -211,7 +216,7 @@ export function deployNotices(state: {
 				Notice.make({
 					body: `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
 					id: NoticeId.make('machine:disk'),
-					path: Option.some(`/?app=${MACHINE}`),
+					path: Option.some(tilePath(MACHINE)),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					// The hours left count down in the body, which never sounds again.

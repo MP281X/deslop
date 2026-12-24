@@ -1,9 +1,10 @@
-import {Schema} from 'effect'
+import {Array, Option, Schema, Stream, Struct} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
 import {TileActionId, TileId, Wall} from '@deslop/components/wall'
+import type {Tile} from '@deslop/components/wall'
 
 import {RpcMember} from './auth.ts'
 import {LocalCause} from './cause.ts'
@@ -22,6 +23,16 @@ export const WallRpcs = RpcGroup.make(
 	// Does what an opened tile offers.
 	Rpc.make('wall.act', {error: WallError, payload: {action: TileActionId, tile: TileId}})
 ).middleware(RpcMember)
+
+// What `wall.watch` answers: a wall of the tiles a server works out, each time one changes, `message` said where they cannot be read.
+export function watchTiles<E, R>(stands: Stream.Stream<readonly {readonly tile: Tile}[], E, R>, message: string) {
+	return stands.pipe(
+		Stream.map(found => Wall.make({tiles: Array.map(found, Struct.get('tile'))})),
+		Stream.changesWith(Schema.toEquivalence(Wall)),
+		Stream.mapError(cause => WallError.make({cause: Option.some(cause), message})),
+		Stream.withSpan('Health.watch', {attributes: {'rpc.stream': true}})
+	)
+}
 
 const search = {tile: Schema.OptionFromOptionalKey(TileId)}
 
