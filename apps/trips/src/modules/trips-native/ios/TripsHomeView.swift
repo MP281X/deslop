@@ -58,7 +58,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   // Its codes stand over the whole screen.
   @State private var scanning = false
   @State private var bookings = SharedBookings()
-  @Environment(\.scenePhase) private var phase
+  @State private var returns = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Namespace private var zoom
 
@@ -83,9 +83,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .sensoryFeedback(.success, trigger: bookings.landed)
     .sensoryFeedback(.error, trigger: bookings.failed)
     // On opening signed in and on each return.
-    .task(id: phase == .active && page?.account.name != nil) {
-      if phase == .active, page?.account.name != nil { await bookings.watch() }
+    .task(id: page?.account.name == nil ? nil : returns) {
+      if page?.account.name != nil { await bookings.watch() }
     }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
     .fullScreenCover(isPresented: $scanning) {
       if let ride = page?.opened, let open = ride.open {
         BrightCodes(codes: open.codes, number: ride.number, place: open.place).navigationTransition(.zoom(sourceID: "codes", in: zoom))
@@ -418,7 +419,6 @@ private struct BrightCodes: View {
   let number: String
   let place: String?
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var phase
   @State private var previous: CGFloat?
 
   var body: some View {
@@ -450,7 +450,9 @@ private struct BrightCodes: View {
     }
     .environment(\.colorScheme, .light)
     .tint(.black)
-    .onChange(of: phase, initial: true) { _, value in brighten(value == .active) }
+    .onAppear { brighten(true) }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in brighten(true) }
+    .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in brighten(false) }
     .onDisappear { brighten(false) }
   }
 

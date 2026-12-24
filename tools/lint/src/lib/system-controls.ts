@@ -267,3 +267,16 @@ export function swiftSymbolOnly(file: string, text: string) {
 		...Array.map(loose, at => `${file}:${lineOf(source, at)}: ${LOOSE_STYLE_MESSAGE}`)
 	]
 }
+
+// Expo hosts every view, and there SwiftUI's scene phase stays "background" while the app is open.
+export function swiftScenePhase(file: string, text: string) {
+	return pipe(
+		String.split(text, '\n'),
+		Array.map((line, at) => ({at: Number.increment(at), line})),
+		Array.filter(found => String.includes(found.line, '\\.scenePhase')),
+		Array.map(
+			found =>
+				`${file}:${found.at}: Hear UIApplication's didBecomeActiveNotification and willResignActiveNotification: in a view Expo hosts, scenePhase never says active.`
+		)
+	)
+}
