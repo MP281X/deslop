@@ -105,17 +105,6 @@ export const nativeFirst = rule([
 	}
 ])
 
-// Nothing asks before it acts, since Undo takes it back.
-export const confirmQuestion = rule([
-	{
-		files: APP,
-		message:
-			'Do this at once, and offer Undo with `offeredUndo` from `@deslop/components/undo` where it can be taken back.',
-		selector: ':matches(Literal, TemplateLiteral)',
-		when: node => matches(/^(?:Delete|Deny|Discard|End|Remove|Revoke|Sign out)\b.*\?$/su)(textOf(node))
-	}
-])
-
 export const oneRange = rule([
 	{
 		files: APP,
