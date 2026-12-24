@@ -499,15 +499,29 @@ export const noPassThroughName = rule([
 	}
 ])
 
-function isWrite(node: ESTree.Node, root: string) {
+// Whether other code may change `this` while a node runs: a wait, a method of the same object or a call that is given it.
+function lendsThis(node: ESTree.Node) {
+	return (
+		matches(/^(?:Await|Yield)Expression$/u)(node.type) ||
+		(node.type === 'CallExpression' &&
+			(matches(/^this\./u)(called(node)) ||
+				(node.callee.type === 'MemberExpression' && node.callee.object.type === 'Super') ||
+				Array.some(node.arguments, argument => argument.type === 'ThisExpression')))
+	)
+}
+
+function isWrite(context: Context, node: ESTree.Node, root: string) {
 	const changed =
 		node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')
 			? node.argument
 			: undefined
+	const target = node.type === 'AssignmentExpression' ? node.left : changed
 	return (
-		// A method of the same object may change it too.
-		(root === 'this' && matches(/^this\./u)(called(node))) ||
-		String.startsWith(`${nameOf(node.type === 'AssignmentExpression' ? node.left : changed)}.`, `${root}.`)
+		(root === 'this' && lendsThis(node)) ||
+		(Predicate.isNotUndefined(target) &&
+			Array.some(matches(/Pattern$/u)(target.type) ? within(context, target) : [target], part =>
+				String.startsWith(`${nameOf(part)}.`, `${root}.`)
+			))
 	)
 }
 
@@ -574,7 +588,7 @@ export const noPropertyAlias = visitRule(context => ({
 			) {
 				return
 			}
-			const writes = Array.filter(within(context, node.parent.parent), part => isWrite(part, root))
+			const writes = Array.filter(within(context, node.parent.parent), part => isWrite(context, part, root))
 			const required = needsAlias(context, node.parent, reads)
 			if (
 				Array.every(reads, identifier => {

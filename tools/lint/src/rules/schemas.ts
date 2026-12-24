@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, Struct, pipe, type Record} from 'effect'
+import {Array, Option, Predicate, String, pipe, type Record} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -7,6 +7,7 @@ import {
 	ancestors,
 	called,
 	importOf,
+	inside,
 	lastOf,
 	matches,
 	nameOf,
@@ -16,8 +17,7 @@ import {
 	readsOf,
 	resolve,
 	rootOf,
-	variableOf,
-	within
+	variableOf
 } from '#lib/node.ts'
 import type {Slot} from '#lib/node.ts'
 import {rule, visitRule} from '#lib/rule.ts'
@@ -415,35 +415,28 @@ function declarationOf(statement: Slot) {
 	return statement?.type === 'ExportNamedDeclaration' ? statement.declaration : statement
 }
 
-// The module's own values that these are built from, directly or through one another.
-function builtFrom(
+// Whether a value is built from itself, directly or through the values built from it.
+function isCyclic(
 	context: Context,
-	values: readonly ESTree.Node[],
+	value: ESTree.VariableDeclarator,
+	from: readonly ESTree.VariableDeclarator[] = [value],
 	seen: readonly ESTree.Node[] = []
-): readonly ESTree.Node[] {
-	const read = pipe(
-		values,
-		Array.flatMap(value => within(context, value)),
-		Array.flatMap(part => {
-			const variable = part.type === 'Identifier' ? variableOf(context, part) : undefined
-			return among(readsOf(variable), part)
-				? pipe(
-						variable?.defs ?? [],
-						Array.map(Struct.get('node')),
-						Array.filter(declared => declared.type === 'VariableDeclarator')
-					)
-				: []
-		}),
-		Array.dedupeWith((left, right) => left === right),
-		Array.filter(declared => !among(seen, declared))
-	)
-	return Array.isArrayEmpty(read)
-		? seen
-		: builtFrom(
-				context,
-				Array.flatMap(read, declared => Array.fromNullishOr(declared.init)),
-				[...seen, ...read]
+): boolean {
+	const users = pipe(
+		from,
+		Array.flatMap(declared => context.sourceCode.scopeManager.getDeclaredVariables(declared)),
+		Array.flatMap(readsOf),
+		Array.flatMap(read =>
+			pipe(
+				ancestors(read),
+				Array.filter(around => around.type === 'VariableDeclarator'),
+				Array.filter(around => Predicate.isNotNull(around.init) && inside(read, around.init))
 			)
+		),
+		Array.dedupeWith((left, right) => left === right),
+		Array.filter(user => !among(seen, user))
+	)
+	return among(users, value) || (Array.isArrayNonEmpty(users) && isCyclic(context, value, users, [...seen, ...users]))
 }
 
 // What is wrong with a schema and the type before it, which share one name: `inferred` is `typeof Name.Type`, and `paired` any type under it.
@@ -480,7 +473,7 @@ export const schemaTypePair = visitRule(context => ({
 			if (Predicate.isNull(variable.init) || !(inferred || definesSchema(context, variable.init))) return
 			const message = pairProblem(name, {
 				annotated: Predicate.isNotNullish(variable.id.typeAnnotation),
-				cyclic: among(builtFrom(context, [variable.init]), variable),
+				cyclic: isCyclic(context, variable),
 				exported: exported && before?.type === 'ExportNamedDeclaration',
 				inferred,
 				paired

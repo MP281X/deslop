@@ -9,10 +9,12 @@ const STOP = /(?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
 const WORD = /(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
 // Any type or shape style named for a gradient, such as LinearGradient(…), CAGradientLayer or .gradient, or else a comment or a string.
 const SWIFT_GRADIENT =
-	/\/\/.*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|(?<swift>\b(?:[A-Z]\w*)?Gradient\w*|\.\w*[gG]radient\b)/gu
+	/\/\/.*|\/\*[\s\S]*?\*\/|"""[\s\S]*?"""|"(?:[^"\\\n]|\\.)*"|(?<swift>\b(?:[A-Z]\w*)?Gradient\w*|\.\w*[gG]radient\b)/gu
 // How a gradient's first part starts when it says where the gradient runs, and a hint between two stops.
 const PLACEMENT =
 	/^(?:to|from|at|in|circle|ellipse|(?:farthest|closest)-\w+|-?[\d.]+[a-z%]*|calc\(.*|var\(--[\w-]*angle\))$/u
+// Where a colour starts or ends, as a number and its unit.
+const EDGE = /^(?<size>-?[\d.]+)(?<unit>%|[a-z]*)$/u
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -76,10 +78,32 @@ function firstOff(scale: readonly number[], found: readonly number[]) {
 export const FADE_MESSAGE =
 	'Nothing fades from one colour into another: fill it with one colour role from @deslop/components/tokens.'
 
+function edgeOf(text: string) {
+	return pipe(
+		text,
+		String.match(EDGE),
+		Option.flatMap(found =>
+			Option.map(Number.parse(found.groups?.['size'] ?? ''), size => ({size, unit: found.groups?.['unit']}))
+		)
+	)
+}
+
+// Whether a colour starts no later than the one before it ends, which leaves a hard stop between them.
+function meets(end: string, start: string) {
+	return (
+		end === start ||
+		Option.exists(
+			edgeOf(start),
+			from => from.size === 0 || Option.exists(edgeOf(end), to => to.unit === from.unit && from.size <= to.size)
+		)
+	)
+}
+
 // Whether a gradient's colours blend. One whose neighbours are one colour or meet at a hard stop, such as a meter's fill or a dashed rule, draws solid colours; a template's hole, `·`, may be any colour.
 function blends(stops: string) {
 	return pipe(
 		stops,
+		String.toLowerCase,
 		String.matchAll(STOP),
 		Array.fromIterable,
 		Array.map(stop => Array.map(Array.fromIterable(String.matchAll(stop[0], WORD)), word => word[0])),
@@ -88,7 +112,7 @@ function blends(stops: string) {
 		Array.some(
 			pair =>
 				(pair[0][0] !== pair[1][0] || pair[0][0] === '·') &&
-				!Option.exists(Array.last(Array.drop(pair[0], 1)), edge => Array.contains([edge, '0'], pair[1][1] ?? ''))
+				!Option.exists(Array.last(Array.drop(pair[0], 1)), edge => meets(edge, pair[1][1] ?? ''))
 		)
 	)
 }

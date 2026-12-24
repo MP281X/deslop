@@ -596,7 +596,9 @@ export const everySoOften = visitRule(context => ({
 	) => {
 		// The step is the fork itself, or a call of it with its scope or options.
 		const step = node.parent.type === 'CallExpression' && node.parent.callee === node ? node.parent : node
-		const forked = among(pipeline(step.parent), step) ? step.parent : step
+		// A fork passed on by name, as in `Effect.forEach(checks, Effect.forkScoped)`, runs what the call around it holds.
+		const forked =
+			among(flow(step.parent), step) || (step === node && node.parent.type === 'CallExpression') ? step.parent : step
 		if (
 			!matches(/\.test\.ts$/u)(context.filename) &&
 			(mentions(context, forked, /^Stream\.tick$/u) ||

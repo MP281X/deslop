@@ -71,7 +71,8 @@ it('finds gradients over several lines and by any Swift name, outside comments a
 		'let two: AnyGradient = Color.red.gradient',
 		'let three = CAGradientLayer()',
 		'let four = 1 // no .gradient here',
-		'let five = "a .gradient"'
+		'let five = "a .gradient"',
+		'let six = """\n"a" .gradient\n"""'
 	]
 	assert.deepStrictEqual(Array.map(colourFindings('Sheen.swift', Array.join(swift, '\n')), String.slice(0, 14)), [
 		'Sheen.swift:1:',

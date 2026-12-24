@@ -107,4 +107,11 @@ export class Counter {
 	next() { const total = this.total; this.total += 1; return total }
 	swap(other: number) { const count = this.count; this.reset(); return count + other }
 	twice() { const count = this.count; return count + count } // reported
+	async waited() { const before = this.count; await flush(); return before === this.count }
+	*yielded() { const before = this.count; yield* flush(); return before === this.count }
+	lent() { const before = this.count; reset(this); return before }
+	inherited() { const before = this.count; super.reset(); return before }
+	spread() { const before = this.count; [this.count] = [3]; return before }
+	keyed() { const before = this.count; other[this.count] = 3; return before } // reported
+	unrelated() { const before = this.count; [other.count] = [3]; reset(other); return before } // reported
 }

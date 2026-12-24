@@ -74,6 +74,7 @@ export const DECLINED = {
 	"It cannot tell Effect's Array, String and Number modules from the native methods it tunes, which the compiler's prefer-effect rules already replace.":
 		[
 			'eslint/array-callback-return',
+			'typescript/prefer-includes',
 			'typescript/prefer-string-starts-ends-with',
 			'unicorn/no-array-callback-reference',
 			'unicorn/no-array-for-each',
@@ -81,7 +82,9 @@ export const DECLINED = {
 			'unicorn/no-array-reduce',
 			'unicorn/no-array-sort',
 			'unicorn/prefer-code-point',
-			'unicorn/prefer-native-coercion-functions'
+			'unicorn/prefer-includes',
+			'unicorn/prefer-native-coercion-functions',
+			'unicorn/prefer-string-starts-ends-with'
 		],
 	'It rewrites working DOM calls in the web host, with no failure it prevents.': [
 		'unicorn/prefer-dom-node-dataset',
@@ -94,9 +97,8 @@ export const DECLINED = {
 		'node/callback-return',
 		'node/no-sync'
 	],
-	'Its automatic fix moves the calls in an object, so they run in another order; our own sort-keys only reports.': [
-		'eslint/sort-keys'
-	],
+	'Its automatic fix changes what runs: calls move or merge, or a value made on each call is made once. Our own sort-keys only reports.':
+		['eslint/sort-keys', 'unicorn/prefer-single-call', 'vitest/prefer-mock-promise-shorthand'],
 	'Tests import it and assert from @effect/vitest, and keep fixtures and conditions in Effect.': [
 		'vitest/no-conditional-in-test',
 		'vitest/no-importing-vitest-globals',
