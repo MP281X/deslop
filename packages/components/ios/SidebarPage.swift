@@ -3,82 +3,11 @@ import SwiftUI
 // One item of the sidebar and what it opens.
 struct SidebarItem: Decodable, Equatable, Identifiable {
   let id: String
-  let mark: ItemMark
+  let symbol: String
+  // What VoiceOver reads.
   let title: String
-  // What VoiceOver reads; the title by default.
-  var label: String?
-  // How many of something wait here, such as failures.
-  var count: Int?
-  var dimmed: Bool?
-  // A state that needs a look, as a dot in its ink; it colours the count where there is one.
-  var tone: String?
-
-  // What VoiceOver adds to the item: how many wait, and the state its dot shows.
-  var waiting: String {
-    let state = switch tone {
-    case "error": "Failed"
-    case "warning": "Needs a look"
-    default: tone?.capitalized
-    }
-    return [count.flatMap { $0 > 0 ? "\($0)" : nil }, state].compactMap { $0 }.joined(separator: ", ")
-  }
-}
-
-// The sidebar's items, each decoded only once it is on screen, so thousands cost what the few in view do.
-@MainActor
-final class SidebarItems: @MainActor Equatable {
-  let ids: [String]
-  private let rows: [RowRef]
-  private var decoded: [String: SidebarItem]
-  private let places: [String: Int]
-  private static let decoder = JSONDecoder()
-
-  init(rows: [RowRef]) {
-    self.rows = rows
-    ids = rows.map(\.id)
-    decoded = [:]
-    places = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-  }
-
-  static func == (one: SidebarItems, other: SidebarItems) -> Bool {
-    one === other || one.rows == other.rows
-  }
-
-  func place(_ id: String) -> Int? { places[id] }
-
-  func item(_ id: String) -> SidebarItem? {
-    if let known = decoded[id] { return known }
-    guard let at = places[id], rows.indices.contains(at),
-      let item = try? Self.decoder.decode(SidebarItem.self, from: Data(rows[at].source.utf8))
-    else { return nil }
-    decoded[id] = item
-    return item
-  }
-}
-
-// A control of the page in the sidebar, under the account: a button such as Delete, or a menu such as the range or a filter.
-public struct SidebarControl: Decodable, Hashable, Identifiable, Sendable {
-  struct Choice: Decodable, Hashable, Identifiable, Sendable {
-    let id: String
-    let label: String
-    var symbol: String?
-    // One of the menu's exclusive choices, and whether it is the one chosen; none on a command.
-    var checked: Bool?
-    var destructive: Bool?
-    var disabled: Bool?
-  }
-
-  public let id: String
-  let label: String
-  var symbol: String?
-  // A few letters drawn instead of a symbol, such as the range shown.
-  var text: String?
-  // Narrowed to something, so its symbol takes the app's tint.
-  var active: Bool?
-  var destructive: Bool?
-  var disabled: Bool?
-  // A menu's choices; a button has none.
-  var items: [Choice]?
+  // How many of something wait here, such as new chapters.
+  let count: Int
 }
 
 extension EnvironmentValues {
@@ -99,12 +28,10 @@ public struct SidebarAccount: Decodable, Hashable {
 // An app of one page on the iPhone: the page itself, and in the Duo's sidebar the account and the items it opens. With no sidebar at the side, the items lie along the top, beside the account.
 public struct SidebarPage<Content: View>: View {
   let account: SidebarAccount?
-  let controls: [SidebarControl]
-  let items: SidebarItems
+  let items: [SidebarItem]
   let selected: String?
-  let inks: AppInks
+  let accent: Color
   let open: (String) -> Void
-  let act: (String) -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -114,31 +41,23 @@ public struct SidebarPage<Content: View>: View {
   // The items asked of the app for it and not answered yet. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
   @State private var asked: [String] = []
   @State private var top = TopRail()
-  @Environment(\.itemPictures) private var pictures
-  @Environment(\.itemWants) private var wants
-  @Environment(\.itemLost) private var lost
 
   // A page with nothing to choose beside it but the account.
   public init(
-    account: SidebarAccount?, inks: AppInks, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    account: SidebarAccount?, accent: Color, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
-    self.init(
-      account: account, controls: [], items: SidebarItems(rows: []), selected: nil, inks: inks, open: { _ in }, act: { _ in },
-      signOut: signOut, content: content)
+    self.init(account: account, items: [], selected: nil, accent: accent, open: { _ in }, signOut: signOut, content: content)
   }
 
   init(
-    account: SidebarAccount?, controls: [SidebarControl], items: SidebarItems, selected: String?, inks: AppInks,
-    open: @escaping (String) -> Void, act: @escaping (String) -> Void,
+    account: SidebarAccount?, items: [SidebarItem], selected: String?, accent: Color, open: @escaping (String) -> Void,
     signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
-    self.controls = controls
     self.items = items
     self.selected = selected
-    self.inks = inks
+    self.accent = accent
     self.open = open
-    self.act = act
     self.signOut = signOut
     self.content = content
   }
@@ -158,29 +77,26 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               profile(pose.window)
-              actions(pose.window)
               // With no button at all the bar goes and the page moves up, to jump down when the account arrives.
-              if !hasAccount, controls.isEmpty {
+              if !hasAccount {
                 ToolbarItem(placement: .topBarTrailing) { Button {} label: { Image(systemName: "circle").opacity(0) }.disabled(true).accessibilityHidden(true) }
                   .sharedBackgroundVisibility(.hidden)
               }
             }
         }
-        if items.ids.count > 1 {
+        if items.count > 1 {
           // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
           GeometryReader { screen in
-            let strip = pose.strip(screen, controls: controls.count + (hasAccount ? 1 : 0))
+            let strip = pose.strip(screen, account: hasAccount)
             if pose.across {
               // They stand in the top bar itself, and only this view can tell their room.
               Color.clear.onChange(
                 of: TopRail.Shown(
-                  items: items, free: strip.width, selected: wanted ?? selected, accent: inks.accent, pictures: pictures, window: pose.window),
+                  items: items, free: strip.width, selected: wanted ?? selected, accent: accent, window: pose.window),
                 initial: true
               ) {
-                top.rail = SidebarRail.room(items.ids.count, in: strip.width, most: 1) == nil ? nil : AnyView(
-                  rail(pose, free: strip.width) { [weak top] in top?.choose($0) }
-                    .environment(\.itemPictures, pictures).environment(\.itemWants, wants).environment(\.itemLost, lost)
-                )
+                top.rail = SidebarRail.room(items.count, in: strip.width, most: 1) == nil
+                  ? nil : AnyView(rail(pose, free: strip.width) { [weak top] in top?.choose($0) })
               }
             } else {
               rail(pose, free: strip.height, open: choose)
@@ -192,7 +108,7 @@ public struct SidebarPage<Content: View>: View {
         }
       }
     }
-    .tint(inks.accent)
+    .tint(accent)
     .task(id: account?.avatar) { await face.load(account?.avatar) }
     // An answer leads on to the last item chosen; any other page shown meanwhile, such as by Back or a link, is newer than the choice.
     .onChange(of: selected) {
@@ -210,24 +126,24 @@ public struct SidebarPage<Content: View>: View {
 
   @ViewBuilder
   private func rail(_ pose: PagePose, free: CGFloat, open: @escaping (String) -> Void) -> some View {
-    if let room = SidebarRail.room(items.ids.count, in: free, most: pose.open ? 9 : 7) {
+    if let room = SidebarRail.room(items.count, in: free, most: pose.open ? 9 : 7) {
       SidebarRail(
         now: .init(items: items, room: room), free: free, selected: wanted ?? selected ?? "", window: pose.window,
-        across: pose.across, inks: inks, open: open)
+        across: pose.across, accent: accent, open: open)
     }
   }
 
   // Along the top the items are the bar's own, since a bar lies over the page and takes the touches of all it covers.
   private func along(_ pose: PagePose) -> some ToolbarContent {
     // One that comes to the bar with nothing to show can stay empty there, so it comes with its items.
-    ForEach(pose.across && items.ids.count > 1 && top.rail != nil ? [pose.window] : [], id: \.self) { _ in
+    ForEach(pose.across && items.count > 1 && top.rail != nil ? [pose.window] : [], id: \.self) { _ in
       ToolbarItem(placement: .topBarLeading) { TopRailView(top: top) }.sharedBackgroundVisibility(.hidden)
     }
   }
 
   private func choose(_ id: String) {
     // One that left the list while a slide still held it opens nothing.
-    guard items.place(id) != nil else { return }
+    guard items.contains(where: { $0.id == id }) else { return }
     // The item already open leads back to its top; one still on its way needs no second ask.
     if wanted == nil, id == selected { return open(id) }
     wanted = id
@@ -240,7 +156,7 @@ public struct SidebarPage<Content: View>: View {
   }
 
   private func settle(on: Bool) {
-    if on, let wanted, items.place(wanted) != nil { return ask(wanted) }
+    if on, let wanted, items.contains(where: { $0.id == wanted }) { return ask(wanted) }
     wanted = nil
     asked = []
   }
@@ -253,62 +169,9 @@ public struct SidebarPage<Content: View>: View {
     let window: String
   }
 
-  // Each an image alone, for the same reason as the account's.
-  private func actions(_ window: String) -> some ToolbarContent {
-    ForEach(controls.map { Drawn(shown: $0, ink: ink($0), window: window) }, id: \.self) { drawn in
-      let control = drawn.shown
-      ToolbarItem(placement: .topBarTrailing) {
-        if let items = control.items {
-          Menu {
-            ForEach(items) { item in choice(item) }
-          } label: {
-            face(control)
-          }
-          .accessibilityLabel(control.label)
-          .tint(ink(control))
-          .disabled(control.disabled == true)
-        } else {
-          Button(role: control.destructive == true ? .destructive : nil) { act(control.id) } label: { face(control) }
-            .accessibilityLabel(control.label)
-            .tint(ink(control))
-            .disabled(control.disabled == true)
-        }
-      }
-    }
-  }
-
-  @ViewBuilder
-  private func choice(_ item: SidebarControl.Choice) -> some View {
-    if let checked = item.checked {
-      Toggle(isOn: Binding(get: { checked }, set: { _ in act(item.id) })) { named(item) }.disabled(item.disabled == true)
-    } else {
-      Button(role: item.destructive == true ? .destructive : nil) { act(item.id) } label: { named(item) }
-        .disabled(item.disabled == true)
-    }
-  }
-
-  @ViewBuilder
-  private func named(_ item: SidebarControl.Choice) -> some View {
-    if let symbol = item.symbol { Label(item.label, systemImage: symbol) } else { Text(item.label) }
-  }
-
-  @ViewBuilder
-  private func face(_ control: SidebarControl) -> some View {
-    if let text = control.text {
-      Image(uiImage: SidebarLetters.picture(text)).foregroundStyle(ink(control))
-    } else {
-      Image(systemName: control.symbol ?? "ellipsis").foregroundStyle(ink(control))
-    }
-  }
-
-  // The app's tint says a filter is on; what only offers something stays in the words' ink.
-  private func ink(_ control: SidebarControl) -> Color {
-    control.destructive == true ? inks.error : control.active == true ? inks.accent : Color(uiColor: .label)
-  }
-
   // An image alone, so on the Duo iOS stands it in the sidebar with the system's own buttons.
   private func profile(_ window: String) -> some ToolbarContent {
-    ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: inks.accent, window: window) }, id: \.self) { drawn in
+    ForEach((hasAccount ? [account].compactMap(\.self) : []).map { Drawn(shown: $0, ink: accent, window: window) }, id: \.self) { drawn in
       let account = drawn.shown
       ToolbarItem(placement: .topBarTrailing) {
         Menu {
@@ -335,8 +198,6 @@ public struct PagePose {
   public let open: Bool
   // Open and wider than tall.
   public let wide: Bool
-  // How much a page keeps clear under its last line.
-  public let foot: CGFloat = 20
   // The window's shape, and the side its strip is on.
   let window: String
   // How wide the page is beside its strip.
@@ -362,24 +223,24 @@ public struct PagePose {
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 
-  // Where the items may lie on the whole screen: what the system and the controls it stands beside the account leave of the strip.
-  func strip(_ screen: GeometryProxy, controls: Int) -> CGRect {
+  // Where the items may lie on the whole screen: what the system and the account leave of the strip.
+  func strip(_ screen: GeometryProxy, account: Bool) -> CGRect {
     let gap: CGFloat = 12
     // What the system draws there: its clock, the camera and a Live Activity, which pushes the controls along. Only a view that reaches under them is told.
     let taken = screen.reservedRegions(kind: .occlusion).map(\.frame)
     if across {
-      // The bar is 58 points tall, its controls 48 and at most 60 apart, and they end where the clock begins.
+      // The bar is 58 points tall, the account 48 and at most 60 with its gap, and it ends where the clock begins.
       let end = taken.filter { $0.minY < insets.top && $0.midX > size.width / 2 }.map(\.minX).min() ?? size.width - 16
-      // With less than 28 between them the bar puts the last control away in a menu.
-      let room = end - CGFloat(controls) * 60 - 28 - 20
+      // With less than 28 between them the bar puts the account away in a menu.
+      let room = end - (account ? 60 : 0) - 28 - 20
       return CGRect(x: 20, y: max(insets.top - 58, 0), width: max(room, 0), height: 48)
     }
-    // The controls stand 52 apart from under the clock, or from the top with the clock and the camera at the foot.
+    // The account takes 52 from under the clock, or from the top with the clock and the camera at the foot.
     let middle = size.height / 2
     let beside = taken.filter { leading ? $0.minX < insets.leading : $0.maxX > size.width - insets.trailing }
     let top = beside.filter { $0.midY < middle }.map(\.maxY).max() ?? 24
     let foot = beside.filter { $0.midY >= middle }.map(\.minY).min() ?? size.height - 20
-    let start = top + CGFloat(controls) * 52 + gap
+    let start = top + (account ? 52 : 0) + gap
     let center = max(insets.leading, insets.trailing) - 36
     return CGRect(
       x: (leading ? center : size.width - center) - SidebarRail.breadth / 2, y: start, width: SidebarRail.breadth,
@@ -391,13 +252,11 @@ public struct PagePose {
 @MainActor
 @Observable
 private final class TopRail {
-  @MainActor
-  struct Shown: @MainActor Equatable {
-    let items: SidebarItems
+  struct Shown: Equatable {
+    let items: [SidebarItem]
     let free: CGFloat
     let selected: String?
     let accent: Color
-    let pictures: [String: String]
     let window: String
   }
 
@@ -428,7 +287,7 @@ private struct SidebarRail: View {
   private static let margin: CGFloat = 4
 
   struct List {
-    let items: SidebarItems
+    let items: [SidebarItem]
     let room: CGFloat
   }
 
@@ -438,7 +297,7 @@ private struct SidebarRail: View {
   let selected: String
   let window: String
   let across: Bool
-  let inks: AppInks
+  let accent: Color
   let open: (String) -> Void
   // The list as a slide began on it, kept until the thumb lifts: the pages it opens may bring other controls or items.
   @State private var held: List?
@@ -461,10 +320,10 @@ private struct SidebarRail: View {
     return stops < 1 ? nil : length(count <= stops ? count : min(stops, most))
   }
 
-  private var items: SidebarItems { (held ?? now).items }
+  private var items: [SidebarItem] { (held ?? now).items }
   private var room: CGFloat { (held ?? now).room }
-  private var scrolls: Bool { Self.length(items.ids.count) > room }
-  private var length: CGFloat { min(Self.length(items.ids.count), room) }
+  private var scrolls: Bool { Self.length(items.count) > room }
+  private var length: CGFloat { min(Self.length(items.count), room) }
   private var visible: CGFloat { min(length, free) }
 
   // How many whole stops the bar holds.
@@ -477,15 +336,17 @@ private struct SidebarRail: View {
     return first...max(first, last)
   }
 
+  private func index(of id: String) -> Int? { items.firstIndex { $0.id == id } }
+
   // The item under a point along the list.
-  private func at(_ point: CGFloat) -> Int { min(max(Int(point / Self.step), 0), items.ids.count - 1) }
+  private func at(_ point: CGFloat) -> Int { min(max(Int(point / Self.step), 0), items.count - 1) }
 
   // The item in the light: the one under the thumb, else the one on show.
-  private var lit: String { thumb.map { items.ids[at($0)] } ?? selected }
+  private var lit: String { thumb.map { items[at($0)].id } ?? selected }
 
   private func closeness(_ id: String) -> CGFloat {
-    guard let thumb, !reduceMotion, let index = items.place(id) else { return 0 }
-    return max(0, 1 - abs(thumb / Self.step - CGFloat(index) - 0.5) / 2.2)
+    guard let thumb, !reduceMotion, let found = index(of: id) else { return 0 }
+    return max(0, 1 - abs(thumb / Self.step - CGFloat(found) - 0.5) / 2.2)
   }
 
   var body: some View {
@@ -519,7 +380,7 @@ private struct SidebarRail: View {
     .scrollTargetBehavior(WholeStops(step: Self.step, across: across))
     // Up to two stops before the one on show, so the next ones have the room.
     .onAppear {
-      let start = CGFloat((items.place(selected) ?? 0) - min(2, holds - 1)) * Self.step
+      let start = CGFloat((index(of: selected) ?? 0) - min(2, holds - 1)) * Self.step
       scroll(to: revealing(selected, from: start))
     }
     .onChange(of: Shown(items: items, selected: selected)) { before, _ in follow(before) }
@@ -542,7 +403,7 @@ private struct SidebarRail: View {
     guard seen.contains(along), (-Self.reach...(48 + Self.reach)).contains(beside) else { return thumb = nil }
     thumb = along
     if held == nil { held = now }
-    let id = items.ids[self.at(along)]
+    let id = items[self.at(along)].id
     guard id != slid ?? selected else { return }
     slid = id
     open(id)
@@ -560,7 +421,7 @@ private struct SidebarRail: View {
     held = nil
   }
 
-  private func limited(_ start: CGFloat) -> CGFloat { min(max(start, 0), max(Self.length(items.ids.count) - length, 0)) }
+  private func limited(_ start: CGFloat) -> CGFloat { min(max(start, 0), max(Self.length(items.count) - length, 0)) }
 
   private func scroll(to start: CGFloat, gliding: Bool = false) {
     let start = limited(start)
@@ -568,26 +429,23 @@ private struct SidebarRail: View {
     withAnimation(gliding ? .snappy : nil) { if across { place.scrollTo(x: start) } else { place.scrollTo(y: start) } }
   }
 
-  @MainActor
-  private struct Shown: @MainActor Equatable {
-    let items: SidebarItems
+  private struct Shown: Equatable {
+    let items: [SidebarItem]
     let selected: String
-
-    static func == (one: Shown, other: Shown) -> Bool { one.selected == other.selected && one.items == other.items }
   }
 
   // Items that come or go above leave the ones in view where they are. The one on show is brought in view when it was just chosen or was in view before it moved; one the reader scrolled away from is left there.
   private func follow(_ before: Shown) {
     let from = bound ?? scrolled
     var start = from
-    let first = min(max(Int((from / Self.step).rounded()), 0), before.items.ids.count - 1)
+    let first = min(max(Int((from / Self.step).rounded()), 0), before.items.count - 1)
     if before.items != items,
-      let still = before.items.ids[max(first, 0)...].first(where: { items.place($0) != nil }),
-      let was = before.items.place(still), let now = items.place(still)
+      let still = before.items[max(first, 0)...].first(where: { index(of: $0.id) != nil })?.id,
+      let was = before.items.firstIndex(where: { $0.id == still }), let now = index(of: still)
     {
       start += CGFloat(now - was) * Self.step
     }
-    let seen = before.items.place(selected).map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
+    let seen = before.items.firstIndex { $0.id == selected }.map { (from - Self.step...from + length).contains(CGFloat($0) * Self.step) }
     if thumb == nil, before.selected != selected || seen != false { start = revealing(selected, from: start) }
     guard start != from else { return }
     scroll(to: start, gliding: before.items == items && !reduceMotion)
@@ -596,30 +454,22 @@ private struct SidebarRail: View {
   // No further than it takes to have the item in view, with the one before or after it where there is room for two.
   private func revealing(_ id: String, from start: CGFloat) -> CGFloat {
     let seen = shown(at: start)
-    guard let index = items.place(id), !seen.contains(index) else { return start }
-    let toward = index < seen.lowerBound ? -1 : 1
-    let next = min(max(index + toward, 0), items.ids.count - 1)
-    let shows = holds > 1 ? next : index
+    guard let found = index(of: id), !seen.contains(found) else { return start }
+    let toward = found < seen.lowerBound ? -1 : 1
+    let next = min(max(found + toward, 0), items.count - 1)
+    let shows = holds > 1 ? next : found
     return CGFloat(toward < 0 ? shows : shows - holds + 1) * Self.step
   }
 
   private func tapped(_ point: CGPoint) {
-    let id = items.ids[at(across ? point.x : point.y)]
-    if items.item(id) != nil { open(id) }
+    open(items[at(across ? point.x : point.y)].id)
   }
 
   private var list: some View {
     let stack = across ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-    return Group {
-      if items.ids.count > 24 {
-        // Only the stops in view exist, however many there are.
-        if across { LazyHStack(spacing: 0) { stops } } else { LazyVStack(spacing: 0) { stops } }
-      } else {
-        stack { stops }
-      }
-    }
+    return stack { ForEach(items) { stop($0) } }
     .background(alignment: across ? .leading : .top) {
-      if let at = items.place(lit) {
+      if let at = index(of: lit) {
         let start = CGFloat(at) * Self.step + (Self.step - 42) / 2
         Capsule().fill(.fill).frame(width: 42, height: 42)
           .offset(x: across ? start : 0, y: across ? 0 : start)
@@ -629,47 +479,33 @@ private struct SidebarRail: View {
     .onTapGesture { tapped($0) }
   }
 
-  private var stops: some View {
-    ForEach(items.ids, id: \.self) { stop($0) }
-  }
-
-  @ViewBuilder
-  private func stop(_ id: String) -> some View {
-    if let item = items.item(id) {
-      face(item)
-        .environment(\.itemId, id)
-        .scaleEffect(1 + closeness(id) * 0.3)
-        .frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(item.label ?? item.title)
-        .accessibilityValue(item.waiting)
-        .accessibilityAddTraits(id == selected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityAction { open(id) }
-        // A thumb that rests on it at the largest text sizes reads its name in the middle of the screen, as on the system's own bars.
-        .accessibilityShowsLargeContentViewer { Label { Text(item.title) } icon: { face(item) } }
-    } else {
-      // Data this build cannot read keeps its place.
-      Color.clear.frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)
-    }
+  private func stop(_ item: SidebarItem) -> some View {
+    face(item)
+      .scaleEffect(1 + closeness(item.id) * 0.3)
+      .frame(width: across ? Self.step : 48, height: across ? 48 : Self.step)
+      .accessibilityElement(children: .ignore)
+      .accessibilityLabel(item.title)
+      .accessibilityValue(item.count > 0 ? "\(item.count)" : "")
+      .accessibilityAddTraits(item.id == selected ? [.isButton, .isSelected] : .isButton)
+      .accessibilityAction { open(item.id) }
+      // A thumb that rests on it at the largest text sizes reads its name in the middle of the screen, as on the system's own bars.
+      .accessibilityShowsLargeContentViewer { Label { Text(item.title) } icon: { face(item) } }
   }
 
   private func face(_ item: SidebarItem) -> some View {
-    let marked = item.id == lit
-    return ItemMarkView(mark: item.mark, size: item.mark.kind == .logo ? 28 : 26)
-      .foregroundStyle(marked ? AnyShapeStyle(inks.accent) : AnyShapeStyle(.primary))
-      .opacity(item.dimmed == true && !marked ? 0.45 : 1)
+    Image(systemName: item.symbol).font(.system(size: 26 * 0.68, weight: .medium)).frame(width: 26, height: 26)
+      .foregroundStyle(item.id == lit ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
       .overlay(alignment: .topTrailing) {
-        if let count = item.count, count > 0 {
-          Text(count > 99 ? "99+" : "\(count)")
+        if item.count > 0 {
+          Text(item.count > 99 ? "99+" : "\(item.count)")
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 4.5)
             .frame(minWidth: 16, minHeight: 16)
-            .background(item.tone.map { inks.style($0) } ?? AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
+            // As a style of any kind: the glass along the top makes a bare system colour see-through, and the symbol shows.
+            .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
             .offset(x: 7, y: -5)
-        } else if let tone = item.tone {
-          Circle().fill(inks.style(tone)).frame(width: 8, height: 8).offset(x: 3, y: -2)
         }
       }
   }
@@ -687,26 +523,6 @@ private struct WholeStops: ScrollTargetBehavior {
     guard start > 0, start < end - step / 2 else { return }
     let whole = (start / step).rounded() * step
     if across { target.rect.origin.x = whole } else { target.rect.origin.y = whole }
-  }
-}
-
-// A few letters as the image the Duo's sidebar takes, such as the range on show.
-@MainActor
-private enum SidebarLetters {
-  private static var drawn: [String: UIImage] = [:]
-
-  static func picture(_ text: String) -> UIImage {
-    if let known = drawn[text] { return known }
-    let words = NSAttributedString(
-      string: text, attributes: [.font: UIFont.systemFont(ofSize: 17, weight: .semibold), .foregroundColor: UIColor.black])
-    let size = CGSize(width: max(ceil(words.size().width), 32), height: 32)
-    let format = UIGraphicsImageRendererFormat()
-    format.scale = 3
-    let picture = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-      words.draw(at: CGPoint(x: (size.width - words.size().width) / 2, y: (size.height - words.size().height) / 2))
-    }.withRenderingMode(.alwaysTemplate)
-    drawn[text] = picture
-    return picture
   }
 }
 

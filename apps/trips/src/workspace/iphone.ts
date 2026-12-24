@@ -1,9 +1,8 @@
 import {Function, Option} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
-import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
+import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -33,7 +32,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							homeView(screen, theme),
 							Option.match(screen.question, {
 								onNone: () =>
-									overlay(host, system, {sheet: Option.getOrUndefined(failed)}) ??
+									Option.getOrUndefined(Option.map(failed, alert => systemFailure<never>(system, alert))) ??
 									accountAlert<never>(system, screen.accountSignOut),
 								onSome: question => systemQuestion<never>(system, question)
 							})

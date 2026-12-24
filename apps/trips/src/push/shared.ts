@@ -19,8 +19,5 @@ export function schemeOf(bundle: string) {
 	return 'trips'
 }
 
-// One bundle id on the Simulator and the iPhone; the Simulator tells its sandbox tokens apart itself.
-export const bundle = bundleIds('trips').release
 export const sessionService = 'trips-auth'
 export const sessionKey = 'auth.session'
-export const keychainGroup = `99K7MQUK7F.group.${bundle}`

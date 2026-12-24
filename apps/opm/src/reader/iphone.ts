@@ -68,7 +68,7 @@ const pagerView = packageView<{
 	placed: number
 	renderer: number
 	selection: string
-}>('ChapterPagerView', {topSettled: (node, payload: unknown, host) => host.fire(node, 'settled', payload)}, 'OpmReader')
+}>('ChapterPagerView', ['settled'], 'OpmReader')
 
 // Only nearby turns cross the bridge, a child per page in reading order with its slot and shape; every other slot shows the system's spinner.
 function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {

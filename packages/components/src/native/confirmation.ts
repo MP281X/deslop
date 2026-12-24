@@ -3,8 +3,8 @@ import {Option, Predicate} from 'effect'
 import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
-import {SIGN_OUT_FAILED} from '#src/shared/components.ts'
-import type {FailureOptions, Press, QuestionOptions} from '#src/shared/model.ts'
+import {SIGN_OUT_FAILED, failureAlert} from '#src/shared/components.ts'
+import type {FailureAlertOptions, Press, QuestionOptions} from '#src/shared/model.ts'
 
 // The system's alert over the whole screen, in Liquid Glass.
 function systemAlert<M>(
@@ -33,22 +33,22 @@ function systemAlert<M>(
 }
 
 // A failed action: what failed as its title, the cause under it, OK, and Retry when asking again can help.
-export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
+export function systemFailure<M>(ui: SwiftUI, alert: FailureAlertOptions) {
 	return systemAlert<M>(ui, {
 		actions: [
-			dismiss(
+			alert.dismiss(
 				ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK').prop('systemImage', 'checkmark'),
 				'buttonPress'
 			),
 			...Option.toArray(
-				Option.map(Option.fromUndefinedOr(failure.retry), retry =>
+				Option.map(Option.fromUndefinedOr(alert.failure.retry), retry =>
 					retry(ui.Button<M>().prop('label', 'Retry').prop('systemImage', 'arrow.clockwise'), 'buttonPress')
 				)
 			)
 		],
 		key: 'alert',
-		message: failure.cause,
-		title
+		message: alert.failure.cause,
+		title: alert.label
 	})
 }
 
@@ -58,7 +58,9 @@ export function accountAlert<M>(
 	account: {readonly acknowledge: Press; readonly problem: Option.Option<string>}
 ) {
 	return Option.getOrUndefined(
-		Option.map(account.problem, cause => systemFailure<M>(ui, SIGN_OUT_FAILED, account.acknowledge, {cause}))
+		Option.map(account.problem, cause =>
+			systemFailure<M>(ui, failureAlert({cause, dismiss: account.acknowledge, title: SIGN_OUT_FAILED}))
+		)
 	)
 }
 

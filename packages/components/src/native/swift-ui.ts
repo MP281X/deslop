@@ -6,127 +6,86 @@ import {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 import type {ColorValue} from 'react-native'
 
-import {expoView, registeredView} from './expo-ui.ts'
-import {Color, Modifier} from './modifiers.ts'
+import {expoView, heard, registeredView} from './expo-ui.ts'
+import {Modifier} from './modifiers.ts'
 
 import type {SFSymbol} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 
-// What a prop a view does not name carries to Swift: plain data, so an Option, a Schema or a function does not compile.
-export type PropValueEncoded = Schema.Json | undefined
-
-// A SwiftUI view's own props with their types, its modifiers, and plain data under any other name.
-export type SwiftUIPropsEncoded<Known extends object> = Known & {
-	readonly modifiers?: readonly Modifier[] | undefined
-} & Readonly<Record<string, PropValueEncoded>>
-
-export type ColumnAlignment = typeof ColumnAlignment.Type
-export const ColumnAlignment = Schema.Literals(['center', 'leading', 'trailing'])
-export type RowAlignment = typeof RowAlignment.Type
-export const RowAlignment = Schema.Literals(['bottom', 'center', 'firstTextBaseline', 'top'])
-export type ButtonRole = typeof ButtonRole.Type
-export const ButtonRole = Schema.Literals(['cancel', 'destructive'])
-
-// This package's own picture view: a remote URL, optionally cropping to fill.
-type RemoteImageEncoded = {
-	readonly fill?: boolean
-	readonly progress?: boolean
-	readonly scan?: boolean
-	readonly url?: string
-}
-
-// The props of each SwiftUI view, by the names Swift reads, so `.prop` with another type does not compile.
-export type SwiftUIViewsEncoded = {
-	Alert: {readonly isPresented?: boolean; readonly title?: string}
-	// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
-	Button: {readonly buttonRole?: ButtonRole | undefined; readonly label?: string; readonly systemImage?: SFSymbol}
-	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
-	// The host hands Swift its content's size split by axis.
-	Host: {
-		readonly colorScheme?: Scheme | undefined
-		readonly matchContentsHorizontal?: boolean
-		readonly matchContentsVertical?: boolean
-		readonly seedColor?: ColorValue
-	}
-	// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
-	Image: {readonly systemName?: SFSymbol; readonly uiImage?: string}
-	// The React Native host inside SwiftUI sizes itself from its content.
-	RNHost: {
-		readonly expoInternalBoundedByHost?: boolean
-		readonly expoInternalSizeFromChildren?: boolean
-		readonly matchContentsHorizontal?: boolean
-		readonly matchContentsVertical?: boolean
-	}
-	Section: {readonly title?: string | undefined}
-	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
-	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
-	Stack: {readonly alignment?: RowAlignment; readonly spacing?: number}
-	Text: {readonly text?: string}
-	Toggle: {readonly isOn?: boolean; readonly label?: string; readonly systemImage?: SFSymbol | undefined}
-	Unavailable: {
-		readonly description?: string | undefined
-		readonly systemImage?: SFSymbol | undefined
-		readonly title?: string
-	}
-}
-export type SwiftUIViewEncoded<Name extends keyof SwiftUIViewsEncoded> = SwiftUIPropsEncoded<SwiftUIViewsEncoded[Name]>
-
-// A view of a SwiftUI module, ours or the app's own; `events` maps each native event to the names Effect hears.
+// A view of a SwiftUI module, ours or the app's own, and the events it tells.
 export function packageView<Known extends object>(
 	name: string,
-	events: NonNullable<Native.ViewKind['events']>,
+	events: readonly string[],
 	module = 'DeslopComponents'
 ) {
-	return registeredView<SwiftUIPropsEncoded<Known>>(module, name, {events})
+	return registeredView<Known>(module, name, {events: heard(...events)})
 }
 
-// A picture reports `load` with its size once it is ready to draw, or `error`.
-const remoteImage = packageView<RemoteImageEncoded>('RemoteImageView', {
-	topError: (node, payload: unknown, host) => host.fire(node, 'error', payload),
-	topLoad: (node, payload: unknown, host) => host.fire(node, 'load', payload)
-})
-const image = expoView<SwiftUIViewEncoded<'Image'>>('Image')
-const hostView = expoView<SwiftUIViewEncoded<'Host'>>('Host')
+// This package's own picture view: a remote URL, drawn whole. It tells `load` with its size once it is ready to draw, or `error`.
+const remoteImage = packageView<{readonly progress: boolean; readonly scan: boolean; readonly url: string}>(
+	'RemoteImageView',
+	['error', 'load']
+)
+// Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
+const image = expoView<{readonly systemName: SFSymbol; readonly uiImage: string}>('ImageView')
+const hostView = expoView<{
+	readonly colorScheme: Scheme
+	readonly matchContentsVertical: boolean
+	readonly seedColor: ColorValue
+}>('HostView')
 
-// Every host draws its controls in the label colour, white in the dark theme,: colour belongs to state and identity, whose marks set it themselves; a row seeds its swipe tint. A hierarchical tint falls back to the system's blue.
+export type ButtonRole = typeof ButtonRole.Type
+export const ButtonRole = Schema.Literals(['cancel', 'destructive'])
+// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
+export type ButtonEncoded = {
+	readonly buttonRole?: ButtonRole | undefined
+	readonly label: string
+	readonly systemImage: SFSymbol
+}
+
+export type UnavailableEncoded = {
+	readonly description?: string | undefined
+	readonly systemImage?: SFSymbol | undefined
+	readonly title: string
+}
+
+// Every host draws its controls in the label colour, white in the dark theme: colour belongs to state and identity, whose marks set it themselves. A hierarchical tint falls back to the system's blue.
 const CONTROL_TINT = PlatformColor('label')
-export const neutralTint = Modifier.cases.tint.make({tint: CONTROL_TINT})
 
-// The SwiftUI views every Deslop iPhone screen draws with.
+// The SwiftUI views every Deslop iPhone screen draws with, each by its Expo UI name and with the props Swift reads, so `.prop` with another type does not compile.
 export const system = {
-	Alert: expoView<SwiftUIViewEncoded<'Alert'>>('Alert'),
-	Button: expoView<SwiftUIViewEncoded<'Button'>>('Button'),
-	Column: expoView<SwiftUIViewEncoded<'Column'>>('Column'),
-	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),
+	Alert: expoView<{readonly isPresented: boolean; readonly title: string}>('AlertView'),
+	Button: expoView<ButtonEncoded>('Button', {
+		events: heard('buttonPress'),
+		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
+	}),
+	Column: expoView<{readonly alignment: 'center'; readonly spacing: number}>('VStackView'),
+	Group: expoView('GroupView', {events: heard('globalEvent')}),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 	Image: image,
-	List: expoView<SwiftUIPropsEncoded<object>>('List'),
-	Menu: expoView<SwiftUIPropsEncoded<object>>('Menu'),
 	// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
-	Navigation: expoView<SwiftUIPropsEncoded<object>>('Navigation'),
-	Progress: expoView<SwiftUIPropsEncoded<object>>('Progress'),
-	RNHost: expoView<SwiftUIViewEncoded<'RNHost'>>('RNHost'),
-	Scroll: expoView<SwiftUIPropsEncoded<object>>('Scroll'),
-	Section: expoView<SwiftUIViewEncoded<'Section'>>('Section'),
-	Sheet: expoView<SwiftUIPropsEncoded<object>>('Sheet'),
-	Slot: expoView<SwiftUIViewEncoded<'Slot'>>('Slot'),
-	Spacer: expoView<SwiftUIPropsEncoded<object>>('Spacer'),
-	Stack: expoView<SwiftUIViewEncoded<'Stack'>>('Stack'),
-	Text: expoView<SwiftUIViewEncoded<'Text'>>('Text'),
-	Toggle: expoView<SwiftUIViewEncoded<'Toggle'>>('Toggle'),
-	Toolbar: expoView<SwiftUIPropsEncoded<object>>('Toolbar'),
-	Unavailable: expoView<SwiftUIViewEncoded<'Unavailable'>>('Unavailable'),
+	Navigation: expoView<{readonly path: readonly string[]}>('NavigationStackView', {events: heard('pathChange')}),
+	Progress: expoView('ProgressView'),
+	// The React Native host inside SwiftUI sizes itself from its content.
+	RNHost: expoView<{
+		readonly expoInternalBoundedByHost: boolean
+		readonly expoInternalSizeFromChildren: boolean
+		readonly matchContentsVertical: boolean
+	}>('RNHostView'),
+	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
+	Slot: expoView<{readonly extraProps: Readonly<Record<string, Schema.Json>>; readonly name: string}>('SlotView'),
+	Stack: expoView('HStackView'),
+	Text: expoView<{readonly text: string}>('TextView'),
+	Unavailable: expoView<UnavailableEncoded>('ContentUnavailableView'),
 	// A picture from the network or a file reports `load` and `error`; inline data is drawn at once.
 	sourceImage<M>(
 		source: string,
 		modifiers: readonly Modifier[],
-		options: {readonly fill?: boolean; readonly progress?: boolean; readonly scan?: boolean} = {}
+		options: {readonly progress?: boolean; readonly scan?: boolean} = {}
 	) {
-		const fill = options.fill === true
 		if (Option.isNone(String.match(source, /^data:/iu))) {
 			return remoteImage<M>()
 				.prop('url', source)
-				.prop('fill', fill)
 				.prop('progress', options.progress === true)
 				.prop('scan', options.scan === true)
 				.prop('modifiers', modifiers)
@@ -134,26 +93,19 @@ export const system = {
 		return image<M>()
 			.prop('uiImage', source)
 			.prop('modifiers', [
-				// A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
+				// A picture keeps its own proportions inside whatever frame it is given.
 				Modifier.cases.resizable.make({}),
-				Modifier.cases.aspectRatio.make({contentMode: fill ? 'fill' : 'fit'}),
-				...(fill ? [Modifier.cases.clipped.make({})] : Array.empty()),
+				Modifier.cases.aspectRatio.make({contentMode: 'fit'}),
 				...modifiers
 			])
 	}
 }
 export type SwiftUI = typeof system
 
-// The approved look has plain rows: no system divider between them.
-export const NO_SEPARATOR = Modifier.cases.listRowSeparator.make({visibility: 'hidden'})
-
 // A drawing already in SwiftUI, which needs no second hosting controller inside a pane.
 export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 	return View.isElementBuilder(child) && String.startsWith(child.tag, 'swiftUI:')
 }
-
-export type HostedModifiers = typeof HostedModifiers.Type
-export const HostedModifiers = Schema.Array(Modifier)
 
 // Size the hosted row from its Effect content, at the width SwiftUI gives it. An absent child (`cond && view`) hosts nothing, not an empty row.
 export function hosted<M, R>(h: Native.H<M>, ui: SwiftUI, child: Native.NoTextInput<M, R>) {
@@ -161,21 +113,10 @@ export function hosted<M, R>(h: Native.H<M>, ui: SwiftUI, child: Native.NoTextIn
 	if (View.isElementBuilder(child) && isSwiftUI(child)) {
 		const element = View.build<M, R, []>(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
+		// A host inside another draws its controls in the same colour.
 		return ui
 			.Group<M>()
-			.prop('modifiers', [
-				NO_SEPARATOR,
-				...(Schema.is(HostedModifiers)(element.props['modifiers']) ? element.props['modifiers'] : Array.empty()),
-				Modifier.cases.frame.make({
-					height: Schema.decodeUnknownOption(Schema.Finite)(element.props['height']),
-					width: Schema.decodeUnknownOption(Schema.Finite)(element.props['width'])
-				}),
-				...Option.toArray(
-					Option.map(Schema.decodeUnknownOption(Color)(element.props['seedColor']), seed =>
-						Modifier.cases.tint.make({tint: seed})
-					)
-				)
-			])
+			.prop('modifiers', [Modifier.cases.tint.make({tint: CONTROL_TINT})])
 			.children(Array.filter(element.children, node => !Predicate.isTagged(node, 'Text')))
 	}
 	return ui

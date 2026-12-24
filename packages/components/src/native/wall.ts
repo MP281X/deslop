@@ -1,15 +1,14 @@
 import {Array, Function, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {nativeComponents} from './components.ts'
-import {accountAlert} from './confirmation.ts'
-import {overlay} from './design.ts'
+import {accountAlert, systemFailure} from './confirmation.ts'
 import type {PhoneHost} from './grouped.ts'
-import {chosenAct, encodeJson, tileData} from './rows.ts'
 import {sidebarPage} from './sidebar.ts'
 import {partView} from './states.ts'
 import {packageView, system} from './swift-ui.ts'
 import {NativeTheme, frame} from './theme.ts'
 import type {Theme} from './theme.ts'
+import {chosenAct, encodeJson, tileData} from './tiles.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
 import {shellProblem} from '#src/shared/shell.ts'
@@ -32,13 +31,7 @@ type WallViewEncoded = {
 	readonly wide: string
 }
 
-const wallView = packageView<WallViewEncoded>('WallView', {
-	topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
-	topChoose: (node, payload: unknown, host) => host.fire(node, 'choose', payload),
-	topDismiss: (node, payload: unknown, host) => host.fire(node, 'dismiss', payload),
-	topRemove: (node, payload: unknown, host) => host.fire(node, 'remove', payload),
-	topRetry: (node, payload: unknown, host) => host.fire(node, 'retry', payload)
-})
+const wallView = packageView<WallViewEncoded>('WallView', ['act', 'choose', 'dismiss', 'remove', 'retry'])
 
 function accentOf(app: string, theme: Theme) {
 	return pipe(
@@ -109,28 +102,25 @@ export function wallPage(h: PhoneHost, options: WallPageOptions) {
 	return NativeTheme(h, theme =>
 		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), options.screen), () =>
 			h.view.style(frame(theme)).children(
-				sidebarPage<never>(h, system, {
+				sidebarPage<never>({
 					accent: accentOf(options.app, theme),
 					account: options.screen.accountSignOut,
-					items: [],
-					main: () =>
-						partView<never>(system, {
-							content: () => wallTiles(options, theme),
-							read: options.screen.read,
-							retry: options.screen.retry
-						}),
+					main: partView<never>(system, {
+						content: () => wallTiles(options, theme),
+						read: options.screen.read,
+						retry: options.screen.retry
+					}),
 					over:
-						overlay(h, system, {
-							// An opened tile says its own, over the sheet it stands in.
-							sheet: Option.getOrUndefined(
-								pipe(
-									options.screen.failure,
-									Option.filter(() => Option.isNone(standing(options.screen))),
-									Option.map(cause => failureAlert({cause, dismiss: options.screen.failureDismiss}))
+						// An opened tile says its own, over the sheet it stands in.
+						Option.getOrUndefined(
+							pipe(
+								options.screen.failure,
+								Option.filter(() => Option.isNone(standing(options.screen))),
+								Option.map(cause =>
+									systemFailure<never>(system, failureAlert({cause, dismiss: options.screen.failureDismiss}))
 								)
 							)
-						}) ?? accountAlert<never>(system, options.screen.accountSignOut),
-					theme
+						) ?? accountAlert<never>(system, options.screen.accountSignOut)
 				})
 			)
 		)

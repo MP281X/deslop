@@ -30,25 +30,6 @@
 	"config": {
 		"heap": 1024,
 		"iphone": {
-			"ios": {
-				"appleTeamId": "99K7MQUK7F",
-				"entitlements": {
-					"aps-environment": "production",
-					"com.apple.security.application-groups": [
-						"group.xyz.mp281x.stash"
-					],
-					"keychain-access-groups": [
-						"$(AppIdentifierPrefix)group.xyz.mp281x.stash"
-					]
-				},
-				"infoPlist": {
-					"DeslopKeychainGroup": "$(AppIdentifierPrefix)group.xyz.mp281x.stash",
-					"UIBackgroundModes": [
-						"remote-notification"
-					]
-				}
-			},
-			"serverPlist": true,
 			"sharedSwift": {
 				"share": [
 					"@deslop/components/ios/ShareAndForget.swift",

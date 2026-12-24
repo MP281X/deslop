@@ -5,11 +5,9 @@ import {Array, Option} from 'effect'
 import type {View} from 'effect/ui'
 import {PlatformColor} from 'react-native'
 
-import {Layout} from './design.ts'
 import {Modifier, SECONDARY} from './modifiers.ts'
-import {systemText} from './recycled.ts'
 import {unavailableView} from './states.ts'
-import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
+import {hosted, isSwiftUI, system} from './swift-ui.ts'
 
 import {MESSAGE_SYMBOLS, SIGN_IN, appMarkOf} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
@@ -18,7 +16,7 @@ import type {Scheme} from '#src/shared/tokens.ts'
 
 // A SwiftUI drawing sized to its content inside the screen's host.
 function mount<M>(child: Native.NoTextInput<M>) {
-	return system.Host<M>().prop('matchContentsVertical', true).prop('modifiers', [NO_SEPARATOR]).children(child)
+	return system.Host<M>().prop('matchContentsVertical', true).children(child)
 }
 
 // How wide the sign-in's column reads on an open Duo, so its button stays a thumb's reach wide.
@@ -126,7 +124,23 @@ export function nativeComponents<M>(
 						Modifier.cases.accessibilityLabel.make({label: options.label})
 					])
 			),
-		layout: (h, options) => Layout<M, never>(h, options, scheme),
+		layout: (h, options) =>
+			h.view.style({flex: 1}).children(
+				system
+					.Host<M>()
+					.style({flex: 1})
+					.prop('colorScheme', scheme)
+					.children(
+						system.Navigation<M>().children(
+							// A SwiftUI message, such as a sign-in or a failure, fills the screen and centres itself.
+							isSwiftUI(options.content)
+								? hosted(h, system, options.content)
+								: system
+										.RNHost<M>()
+										.children(h.view.style({flex: 1}).prop('collapsable', false).children(options.content))
+						)
+					)
+			),
 		message: (h, options, actions) =>
 			mount(
 				unavailableView<M>(
@@ -136,7 +150,13 @@ export function nativeComponents<M>(
 				)
 			),
 		// A notice reads in the secondary colour, as on the web.
-		notice: (_h, text) => mount(system.Column<M>().children(systemText<M>(system, text, 'callout', [SECONDARY]))),
+		notice: (_h, text) =>
+			mount(
+				system
+					.Text<M>()
+					.prop('text', text)
+					.prop('modifiers', [Modifier.cases.font.make({textStyle: Option.some('callout')}), SECONDARY])
+			),
 		signIn: (_h, options) => signInView<M>(options)
 	}
 }

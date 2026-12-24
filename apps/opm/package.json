@@ -27,15 +27,7 @@
 		"react-native": "catalog:"
 	},
 	"config": {
-		"iphone": {
-			"ios": {
-				"appleTeamId": "99K7MQUK7F",
-				"entitlements": {
-					"aps-environment": "production"
-				}
-			},
-			"inlineModule": true
-		},
+		"iphone": {},
 		"port": 5104,
 		"title": "OPM"
 	},

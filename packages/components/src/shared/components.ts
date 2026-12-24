@@ -84,19 +84,6 @@ export function deleteQuestion(name: string, presses: QuestionPresses) {
 	return {...presses, act: DELETE, title: deleteTitle(name)} satisfies QuestionOptions
 }
 
-// The standard system controls whose symbol alone says what they do, as iOS draws them: Close, Back, a disclosure's chevron, the sort's chevrons, Share, the keyboard's Dismiss, Confirm's checkmark and Delete's trash. A toolbar draws an action with one of these as its symbol alone, where the system places it; `@deslop/lint`'s `action-symbol` allows a symbol alone only from the same list.
-export const SYSTEM_CONTROL_SYMBOLS: readonly string[] = [
-	'checkmark',
-	'chevron.backward',
-	'chevron.down',
-	'chevron.right',
-	'chevron.up',
-	'keyboard.chevron.compact.down',
-	'square.and.arrow.up',
-	'trash',
-	'xmark'
-]
-
 // What a sign-out the server did not confirm is titled, on every surface.
 export const SIGN_OUT_FAILED = 'Couldn’t finish signing out'
 

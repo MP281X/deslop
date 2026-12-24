@@ -1,6 +1,6 @@
 import {Native} from '@effect/ui-native'
 
-import {Array, Function, Match, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Function, Match, Option, Predicate, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- the adapter names the Expo UI release it needs
 import expoUiPackage from '@expo/ui/package.json' with {type: 'json'}
@@ -21,11 +21,23 @@ class ExpoViewRegistrationError extends Schema.TaggedError<
 >()('ExpoViewRegistrationError', {message: Schema.String}) {}
 
 export type Events = NonNullable<Native.ViewKind['events']>
-export type ExpoViewOptions = {
-	readonly events?: Events
-	readonly name?: string
-	readonly props?: NonNullable<Native.ViewKind['props']>
+export type ExpoViewOptions = {readonly events?: Events; readonly props?: NonNullable<Native.ViewKind['props']>}
+
+// Each event a view tells, by the name Effect hears it under; Swift calls `opened` `onOpened`.
+export function heard(...names: readonly string[]): Events {
+	return Record.fromIterableWith(names, name =>
+		Tuple.make(`top${String.capitalize(name)}`, ((node, payload: unknown, host) =>
+			host.fire(node, name, payload)) satisfies Events[string])
+	)
 }
+
+// What a prop a view does not name carries to Swift: plain data, so an Option, a Schema or a function does not compile.
+export type PropValueEncoded = Schema.Json | undefined
+
+// A SwiftUI view's own props with their types, its modifiers, and plain data under any other name.
+export type SwiftUIPropsEncoded<Known extends object> = Known & {
+	readonly modifiers?: readonly Modifier[] | undefined
+} & Readonly<Record<string, PropValueEncoded>>
 
 // Expo registers each view once per app context, under a name suffixed with that context's identifier.
 const suffix = Option.match(Option.fromUndefinedOr(expo.__expo_app_identifier__), {
@@ -38,17 +50,11 @@ function isModifiers(value: unknown): value is readonly Modifier[] {
 	return Array.isArray(value) && Array.every(value, modifier => Predicate.hasProperty(modifier, '_tag'))
 }
 
-// Expo UI takes a fill as `{type, color}` or `{type, hierarchical}`.
-function expoStyle(style: Extract<Modifier, {readonly _tag: 'tint'}>['tint']) {
-	if (Predicate.hasProperty(style, 'hierarchical')) return {hierarchical: style.hierarchical, type: 'hierarchical'}
-	return {color: style, type: 'color'}
-}
-
-// Build the matcher once, not once per modifier in every row.
+// Expo UI takes a fill as `{type, color}`. Build the matcher once, not once per modifier in every row.
 const styleFields = pipe(
 	Match.type<Modifier>(),
-	Match.tag('tint', tinted => ({tint: expoStyle(tinted.tint)})),
-	Match.tag('foregroundStyle', 'background', styled => ({style: expoStyle(styled.style)})),
+	Match.tag('tint', tinted => ({tint: {color: tinted.tint, type: 'color'}})),
+	Match.tag('foregroundStyle', 'background', styled => ({style: {color: styled.style, type: 'color'}})),
 	Match.orElse(Function.constUndefined)
 )
 
@@ -57,14 +63,17 @@ export function registeredView<Known extends object>(
 	module: string,
 	name: string,
 	kind: ExpoViewOptions
-): <M>() => Native.ViewElement<M, never, Record<string, unknown>, string, Known> {
+): <M>() => Native.ViewElement<M, never, Record<string, unknown>, string, SwiftUIPropsEncoded<Known>> {
 	if (module === 'DeslopComponents' && !Predicate.isObject(expo.modules.DeslopComponents)) {
 		throw ExpoViewRegistrationError.make({message: 'DeslopComponents did not register its SwiftUI views'})
 	}
 	// The registered builder has no handlers until a component adds its own.
 	return Function.constant(
 		Native.defineView(
-			() => new Native.ViewElement<never, never, Record<string, unknown>, string, Known>(`swiftUI:${name}`),
+			() =>
+				new Native.ViewElement<never, never, Record<string, unknown>, string, SwiftUIPropsEncoded<Known>>(
+					`swiftUI:${name}`
+				),
 			{
 				events: kind.events,
 				props: {
@@ -91,80 +100,10 @@ export function registeredView<Known extends object>(
 	)
 }
 
-const contentEvents: Events = {
-	topGlobalEvent: (node, payload: unknown, host) => host.fire(node, 'globalEvent', payload)
-}
-
-// Each Deslop view's Expo UI name, and how its native events reach Effect: a press as `press` and `buttonPress`.
-export type ExpoView = typeof ExpoView.Type
-export const ExpoView = Schema.Literals([
-	'Alert',
-	'Button',
-	'Column',
-	'Group',
-	'Host',
-	'Image',
-	'List',
-	'Menu',
-	'Navigation',
-	'Progress',
-	'RNHost',
-	'Scroll',
-	'Section',
-	'Sheet',
-	'Slot',
-	'Spacer',
-	'Stack',
-	'Text',
-	'Toggle',
-	'Toolbar',
-	'Unavailable'
-])
-
-const EXPO_VIEWS = {
-	Alert: {name: 'AlertView'},
-	Button: {
-		events: {
-			topButtonPress: (node, payload, host) => {
-				host.fire(node, 'press', payload)
-				host.fire(node, 'buttonPress', payload)
-			}
-		},
-		name: 'Button',
-		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
-	},
-	Column: {events: contentEvents, name: 'VStackView'},
-	Group: {events: contentEvents, name: 'GroupView'},
-	Host: {name: 'HostView'},
-	Image: {name: 'ImageView'},
-	List: {events: contentEvents, name: 'ListView'},
-	Menu: {name: 'MenuView'},
-	Navigation: {
-		events: {topPathChange: (node, payload: unknown, host) => host.fire(node, 'pathChange', payload)},
-		name: 'NavigationStackView'
-	},
-	Progress: {name: 'ProgressView'},
-	RNHost: {name: 'RNHostView'},
-	Scroll: {events: contentEvents, name: 'ScrollViewComponent'},
-	Section: {name: 'SectionView'},
-	Sheet: {name: 'BottomSheetView'},
-	Slot: {name: 'SlotView'},
-	Spacer: {name: 'SpacerView'},
-	Stack: {name: 'HStackView'},
-	Text: {name: 'TextView'},
-	Toggle: {
-		events: {topIsOnChange: (node, payload, host) => host.fire(node, 'isOnChange', payload)},
-		name: 'ToggleView'
-	},
-	Toolbar: {name: 'ToolbarView'},
-	Unavailable: {name: 'ContentUnavailableView'}
-} satisfies Record<ExpoView, ExpoViewOptions & {readonly name: string}>
-
-// One of Expo UI's SwiftUI views by its Deslop name.
-export function expoView<Known extends object>(view: ExpoView) {
-	const found: ExpoViewOptions & {readonly name: string} = EXPO_VIEWS[view]
-	if (!Predicate.isObject(expo.getViewConfig('ExpoUI', found.name))) {
-		throw ExpoViewRegistrationError.make({message: `Expo UI ${expoUiPackage.version} did not register ${found.name}`})
+// One of Expo UI's own SwiftUI views; a name this release does not have fails at start.
+export function expoView<Known extends object = object>(name: string, kind: ExpoViewOptions = {}) {
+	if (!Predicate.isObject(expo.getViewConfig('ExpoUI', name))) {
+		throw ExpoViewRegistrationError.make({message: `Expo UI ${expoUiPackage.version} did not register ${name}`})
 	}
-	return registeredView<Known>('ExpoUI', found.name, found)
+	return registeredView<Known>('ExpoUI', name, kind)
 }
