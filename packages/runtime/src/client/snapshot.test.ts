@@ -1,14 +1,37 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Struct, Deferred, Effect, Fiber, MutableHashMap, Option, Schema, String, Ref, DateTime} from 'effect'
+import {
+	Number,
+	Struct,
+	Context,
+	Deferred,
+	Effect,
+	Fiber,
+	Layer,
+	MutableHashMap,
+	Option,
+	Queue,
+	Schema,
+	String,
+	Ref,
+	DateTime
+} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
+import {HttpClient} from 'effect/http'
+import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {RpcClient, RpcSerialization} from 'effect/rpc'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the address shown is an input of this logic, and nothing is drawn
+import {Router} from 'effect/ui'
 
-import {deviceSnapshots, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
+import {Shell, layerShell} from './shell.ts'
+import {SignOutOutcome} from './sign-out.ts'
+import {deviceSnapshots, deviceView, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
+import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
+import {WallRoute, tilePath} from '#shared/wall.ts'
 
 const OWNER = Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})
 
@@ -157,5 +180,115 @@ it.effect(
 		assert.isTrue(isSavedRead(read))
 		assert.isFalse(AsyncResult.isSuccess(read))
 		assert.deepStrictEqual(AsyncResult.value(read), Option.some('B12'))
+	})
+)
+
+// A phone signed in, showing one tile per address: what it asked for, and where it goes next. A tile answers `figure`, whatever that is by then.
+const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
+	const figure = yield* Ref.make('a figure')
+	const services = yield* Layer.build(
+		Layer.provide(
+			layerShell(
+				Layer.mergeAll(
+					Layer.mock(RpcClient.Protocol, {
+						codecFor: () => assert.fail('No call expected'),
+						supportsAck: false,
+						supportsTransferables: false
+					}),
+					RpcSerialization.layerSchemaBinary(),
+					layerRpcStreamClient
+				),
+				{
+					acceptSignIn: Effect.succeedNone,
+					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+					hasSession: Option.none(),
+					leavesForSignIn: false,
+					read: Effect.succeed(OWNER),
+					recordFirstValue: Option.none(),
+					snapshot: Option.some({app: 'stash', hasSession: Option.none(), origin: 'https://one.example', storage})
+				},
+				'manual'
+			),
+			Layer.succeed(
+				HttpClient.HttpClient,
+				HttpClient.make(() => Effect.die('No HTTP expected'))
+			)
+		)
+	)
+	const shell = Context.get(services, Shell)
+	const router = yield* Layer.build(Router.memory({routes: WallRoute}))
+	const asked = yield* Queue.unbounded<string>()
+	const tileAtoms = Atom.family((tile: string) =>
+		Atom.make(
+			Effect.gen(function* () {
+				yield* Queue.offer(asked, tile)
+				if (String.startsWith(tile, 'broken')) return yield* Effect.fail(tile)
+				return yield* Ref.get(figure)
+			})
+		)
+	)
+	yield* Effect.provideContext(
+		deviceView(shell, Schema.String, WallRoute, (read, route) =>
+			Option.flatMap(route.search.tile, tile => read(tileAtoms(tile)))
+		),
+		Context.merge(services, router)
+	)
+	return {
+		asked,
+		figure,
+		refresh: (tile: string) =>
+			Effect.sync(() => Context.get(services, AtomRegistry.AtomRegistry).refresh(tileAtoms(tile))),
+		retry: Effect.sync(shell.retry),
+		show: Effect.fnUntraced(function* (tile: string) {
+			yield* Context.get(router, Router.Router).navigate(tilePath(tile))
+			return yield* Queue.take(asked)
+		})
+	}
+})
+
+it.effect(
+	'a copy the phone could not write is written with the next live answer, even one equal to it or to the copy before it',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const writes = yield* Queue.unbounded<string>()
+		const locked = yield* Ref.make(true)
+		const app = yield* phone({
+			...fixture,
+			write: Effect.fnUntraced(function* (entry: SnapshotEntry, text: string) {
+				if (entry !== 'copy') return yield* fixture.write(entry, text)
+				const isLocked = yield* Ref.getAndSet(locked, false)
+				yield* Queue.offer(writes, isLocked ? 'locked' : text)
+				if (isLocked) return yield* SnapshotError.make({cause: 'locked'})
+				yield* fixture.write(entry, text)
+			})
+		})
+		yield* app.show('one')
+		assert.strictEqual(yield* Queue.take(writes), 'locked')
+		yield* app.refresh('one')
+		assert.include(yield* Queue.take(writes), '"a figure"')
+		// A newer figure is refused by the disk, then the first one is back.
+		yield* Ref.set(locked, true)
+		yield* Ref.set(app.figure, 'another figure')
+		yield* app.refresh('one')
+		assert.strictEqual(yield* Queue.take(writes), 'locked')
+		yield* Ref.set(app.figure, 'a figure')
+		yield* app.show('two')
+		assert.include(yield* Queue.take(writes), '"a figure"')
+		// Once on disk, an equal answer writes nothing more.
+		yield* app.show('three')
+		yield* Ref.set(app.figure, 'another figure')
+		yield* app.show('four')
+		assert.include(yield* Queue.take(writes), '"another figure"')
+	})
+)
+
+it.effect(
+	'Retry asks again only for what is shown, not for everything opened since the start',
+	Effect.fnUntraced(function* () {
+		const app = yield* phone(snapshotFixture())
+		yield* Effect.forEach(['broken-1', 'broken-2', 'broken-3'], app.show, {concurrency: 1, discard: true})
+		yield* app.retry
+		assert.strictEqual(yield* Queue.take(app.asked), 'broken-3')
+		assert.deepStrictEqual(yield* Queue.clear(app.asked), [])
 	})
 )

@@ -179,22 +179,23 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 					})
 					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})
 				}),
-				save: Effect.fnUntraced(function* (expected: number, value: A) {
+				// Answers whether the value is on disk now, so a caller asks again for one that is not.
+				save(expected: number, value: A) {
 					const asked = MutableRef.get(clears)
-					yield* Effect.ignore(
+					return Effect.catch(
 						commit(
 							expected,
 							Effect.gen(function* () {
-								if (MutableRef.get(clears) !== asked) return
+								if (MutableRef.get(clears) !== asked) return false
 								const account = Option.getOrUndefined(yield* writer)
 								const cache = Option.getOrUndefined(codec)
-								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return
-								yield* cache.save(account, value)
+								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return false
+								return yield* cache.save(account, value)
 							})
 						),
-						{log: 'Warn', message: 'The offline copy could not be saved'}
+						cause => Effect.as(Effect.logWarning('The offline copy could not be saved', cause), false)
 					)
-				})
+				}
 			}
 		},
 		snapshots,

@@ -134,7 +134,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					return Option.none()
 				}).pipe(Effect.option, Effect.map(Option.flatten)),
 				save: Effect.fnUntraced(function* (account: Account, value: A) {
-					if (Option.isSome(yield* signedOut)) return
+					if (Option.isSome(yield* signedOut)) return false
 					const epoch = yield* Effect.map(storage.read('epoch'), Option.getOrUndefined)
 					const stamp = epoch ?? `${DateTime.formatIso(yield* DateTime.now)}:${yield* Random.next}`
 					const key = Binding.make({
@@ -156,7 +156,9 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 						return yield* SnapshotError.make({cause: 'The offline view is too large'})
 					}
 					if (Predicate.isUndefined(epoch)) yield* storage.write('epoch', stamp)
-					if (Option.contains(yield* storage.read('epoch'), stamp)) yield* storage.write('copy', text)
+					if (!Option.contains(yield* storage.read('epoch'), stamp)) return false
+					yield* storage.write('copy', text)
+					return true
 				})
 			}
 		}
@@ -209,6 +211,8 @@ export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
 	)
 }
 
+type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
+
 // One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
 export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R extends {readonly _tag: string}>(
 	shell: Context.Service.Shape<typeof Shell>,
@@ -223,10 +227,11 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
-	const scope = yield* Scope.Scope
-	const tracked = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
 	const snapshot = shell.snapshot(schema, options)
-	const copyAtom = Atom.keepAlive(Atom.make(Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))))
+	const loaded = Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))
+	const copyAtom = Atom.keepAlive(Atom.make(loaded))
+	// The copy on disk, which trails the one shown while a write waits or after it failed.
+	const written = MutableRef.make(Option.map(loaded, Struct.pick(['generation', 'value'])))
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
 	const refusedAtom = Atom.keepAlive(Atom.make(-1))
 	const availableAtom = Atom.readable(get => {
@@ -235,6 +240,23 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 			return undefined
 		}
 		return Option.getOrUndefined(Option.filter(get(copyAtom), copy => copy.generation === generation))
+	})
+
+	// Retry asks again for what the address shown reads, not for what an earlier one did.
+	const tracker = Effect.gen(function* () {
+		const scope = yield* Scope.Scope
+		const seen = MutableHashSet.empty<LiveRead>()
+		const track = Effect.fnUntraced(function* (atom: LiveRead) {
+			if (MutableHashSet.has(seen, atom)) return
+			MutableHashSet.add(seen, atom)
+			yield* Effect.provideService(shell.trackRead(atom), Scope.Scope, scope)
+		})
+		return (view: Option.Option<{readonly atoms: MutableHashSet.MutableHashSet<LiveRead>}>) =>
+			pipe(
+				Option.toArray(view),
+				Array.flatMap(found => Array.fromIterable(found.atoms)),
+				Effect.forEach(track, {concurrency: 1, discard: true})
+			)
 	})
 
 	yield* router.changes.pipe(
@@ -248,7 +270,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					if (Predicate.isUndefined(route)) return undefined
 					const denied = MutableRef.make(false)
 					const liveValue = MutableRef.make(false)
-					const atoms = MutableHashSet.empty<Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>>()
+					const atoms = MutableHashSet.empty<LiveRead>()
 					const value = select(
 						atom => {
 							MutableHashSet.add(atoms, atom)
@@ -264,30 +286,24 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						Option.map(Option.fromUndefinedOr(get.once(availableAtom)), Struct.get('value'))
 					)
 					if (MutableRef.get(denied)) return {atoms, denied: true, generation, value: Option.none()} as const
-					return {
+					// Never equal to the view before it: the same answer again is still news after a write that failed.
+					return Equal.byReference({
 						atoms,
 						denied: false,
 						generation,
 						value: Option.filter(value, () => MutableRef.get(liveValue) && generation !== get(refusedAtom))
-					} as const
+					} as const)
 				},
 				Atom.readable,
-				Atom.toStream
+				Atom.toStream,
+				Stream.map(Option.fromUndefinedOr),
+				views => Stream.unwrap(Effect.map(tracker, track => Stream.tap(views, track)))
 			)
 		),
-		Stream.changes,
 		Stream.runForEach(
-			Effect.fnUntraced(function* (current) {
+			Effect.fnUntraced(function* (view) {
+				const current = Option.getOrUndefined(view)
 				if (Predicate.isUndefined(current) || current.generation !== registry.get(shell.credentials)) return
-				yield* Effect.forEach(
-					current.atoms,
-					atom => {
-						if (MutableHashSet.has(tracked, atom)) return Effect.void
-						MutableHashSet.add(tracked, atom)
-						return Effect.provideService(shell.trackRead(atom), Scope.Scope, scope)
-					},
-					{concurrency: 1, discard: true}
-				)
 				if (current.denied) {
 					if (registry.get(refusedAtom) === current.generation) return
 					registry.set(refusedAtom, current.generation)
@@ -298,7 +314,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 				if (Predicate.isUndefined(value)) return
 				if (
 					Option.exists(
-						registry.get(copyAtom),
+						MutableRef.get(written),
 						saved => saved.generation === current.generation && Equal.equals(saved.value, value)
 					)
 				) {
@@ -322,7 +338,13 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						})
 					)
 				}
-				yield* snapshot.save(current.generation, value)
+				// After a write that failed the disk may hold any copy or none, so whatever comes next is written.
+				MutableRef.set(
+					written,
+					(yield* snapshot.save(current.generation, value))
+						? Option.some({generation: current.generation, value})
+						: Option.none()
+				)
 			})
 		),
 		Effect.forkScoped

@@ -3,6 +3,7 @@ import {Effect, Option, Schema, Stream} from 'effect'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
+import {untilStop} from '@deslop/runtime/server/held-open'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {ACTIVE_SESSIONS_PATH, AccessChange, CHANGES_PATH, CHANGES_TYPE, SessionIds} from '@deslop/runtime/shared/auth'
 
@@ -45,7 +46,8 @@ export const sessionsHttp = layerHttp(
 								})
 							),
 							Stream.map(line => `${line}\n`),
-							Stream.encodeText
+							Stream.encodeText,
+							untilStop
 						),
 						{contentType: CHANGES_TYPE}
 					)
