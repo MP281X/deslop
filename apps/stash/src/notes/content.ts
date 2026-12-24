@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Redacted, Result, String, pipe} from 'effect'
+import {Array, Effect, Option, Redacted, Result, String, pipe} from 'effect'
 
 import {Dns, NetAddress} from 'effect/net'
 
@@ -8,7 +8,6 @@ import {answered} from '@deslop/runtime/shared/spans'
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
 import {URL_PATTERN, plainText, sourceOf} from './shared.ts'
-import {pictureSize} from './sizes.ts'
 
 function isWebHost(url: URL) {
 	return (
@@ -61,27 +60,13 @@ export function fitText(text: string) {
 	return `${String.slice(text, 0, Math.floor((String.length(text) * tokens) / estimate))}\n[cut here]`
 }
 
-// Anthropic refuses a request of many images when one is wider or taller than this.
-const MODEL_IMAGE_SIDE = 2000
-
-// Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills, and Anthropic takes at most 5 MB and 100 of them.
-const ModelImageBytes = 5_000_000
-
+// Pictures travel as base64 inside Gateway's 10 MiB request: they share 6 MiB in the order given, which puts the preview and the post's own images before video stills.
 export function fitPictures(images: readonly Picture[]) {
 	return pipe(
 		images,
-		Array.mapAccum({bytes: 0, count: 0}, (used, image) => {
-			const bytes = used.bytes + image.bytes.byteLength
-			if (
-				image.bytes.byteLength === 0 ||
-				image.bytes.byteLength > ModelImageBytes ||
-				!Option.exists(pictureSize(image.bytes), found => Number.max(found.width, found.height) <= MODEL_IMAGE_SIDE) ||
-				bytes > 6 * 1024 * 1024 ||
-				used.count >= 100
-			) {
-				return [used, Option.none<Picture>()]
-			}
-			return [{bytes, count: Number.increment(used.count)}, Option.some(image)]
+		Array.mapAccum(0, (used, image) => {
+			const bytes = used + image.bytes.byteLength
+			return bytes > 6 * 1024 * 1024 ? [used, Option.none<Picture>()] : [bytes, Option.some(image)]
 		}),
 		result => Array.getSomes(result[1])
 	)

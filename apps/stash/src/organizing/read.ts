@@ -34,7 +34,7 @@ import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
 import {Extraction, NoteAnswer, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
-import type {Note} from '#notes/contract.ts'
+import type {Image, Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
@@ -47,6 +47,8 @@ import {Transcripts} from '#transcripts/server.ts'
 
 // A note reads at most this many pages: its own and the ones it leads to.
 const READS = 30
+// The AI sees at most this many of a note's pictures: a long video's cover and all 48 of its stills.
+const MODEL_PICTURES = 49
 
 // A step a read pays for, and all it asks. A note's read keeps the step's last answer until the note is saved, so one a restart or a failure cut short takes it again instead of paying; a link read for an agent pays as it goes.
 type Step = <A, I>(
@@ -241,6 +243,38 @@ function* makeReader() {
 
 	const fetchPictures = yield* pictureReader(sources)
 
+	// A document's pictures as the AI sees them, each with its words; one that can't be drawn is left out.
+	const viewsOf = Effect.fnUntraced(function* (document: {
+		readonly markdown: string
+		readonly pictures: readonly Image[]
+	}) {
+		const labels = pipe(
+			Array.fromIterable(String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)),
+			Array.reverse,
+			Record.fromIterableWith(match => [match.groups?.['position'] ?? '', match.groups?.['label'] ?? ''])
+		)
+		const views = yield* pipe(
+			document.pictures,
+			Array.take(MODEL_PICTURES),
+			Effect.forEach(
+				Effect.fnUntraced(
+					function* (picture, position) {
+						const label = pipe(
+							Record.get(labels, `${position}`),
+							Option.filter(String.isNonEmpty),
+							Option.getOrElse(() => `Picture ${Number.increment(position)}`)
+						)
+						return Picture.make({bytes: yield* media.view(picture), label, type: 'image/webp'})
+					},
+					Effect.tapError(error => Effect.logWarning('The AI was not shown a picture', error)),
+					Effect.option
+				),
+				{concurrency: 4}
+			)
+		)
+		return fitPictures(Array.getSomes(views))
+	})
+
 	// The note's own words and saved photo, or its link read whole with the pages it leads to.
 	const documentOf = Effect.fnUntraced(function* (note: Note, step: Step) {
 		const comment = String.trim(note.text)
@@ -362,24 +396,7 @@ function* makeReader() {
 					reason: Option.none()
 				})
 			)
-			const labels = pipe(
-				Array.fromIterable(String.matchAll(document.markdown, /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu)),
-				Array.reverse,
-				Record.fromIterableWith(match => [match.groups?.['position'] ?? '', match.groups?.['label'] ?? ''])
-			)
-			const pictures = fitPictures(
-				Array.map(document.pictures, (picture, position) =>
-					Picture.make({
-						bytes: picture.bytes,
-						label: pipe(
-							Record.get(labels, `${position}`),
-							Option.filter(String.isNonEmpty),
-							Option.getOrElse(() => `Picture ${Number.increment(position)}`)
-						),
-						type: picture.type
-					})
-				)
-			)
+			const pictures = yield* viewsOf(document)
 			const hashes = yield* Effect.forEach(pictures, picture => digest.digestHex(Digest.sha256, picture.bytes), {
 				concurrency: 1
 			})

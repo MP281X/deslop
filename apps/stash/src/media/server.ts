@@ -426,6 +426,13 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			tile: Effect.fn('Media.tile')((picture: Image) =>
 				shrink(picture, {graph: "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'", output: SMALL})
 			),
+			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at.
+			view: Effect.fn('Media.view')((picture: Image) =>
+				shrink(picture, {
+					graph: "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease",
+					output: SMALL
+				})
+			),
 			withProcesses,
 			workspace
 		}

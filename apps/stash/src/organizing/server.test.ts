@@ -120,7 +120,10 @@ const start = Effect.fnUntraced(function* (
 						}
 					})
 				}),
-				Layer.mock(Media, {frames: options.frames ?? (() => Effect.succeed([]))}),
+				Layer.mock(Media, {
+					frames: options.frames ?? (() => Effect.succeed([])),
+					view: image => Effect.succeed(new Uint8Array(image.bytes))
+				}),
 				Layer.mock(Transcripts, {
 					read: () =>
 						Predicate.isNotUndefined(options.transcriptFailure)

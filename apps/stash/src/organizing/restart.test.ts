@@ -96,7 +96,7 @@ const serve = Effect.fnUntraced(function* (
 							})
 						)
 				}),
-				Layer.mock(Media, {}),
+				Layer.mock(Media, {view: image => Effect.succeed(new Uint8Array(image.bytes))}),
 				Layer.mock(Transcripts, {})
 			])
 		),
