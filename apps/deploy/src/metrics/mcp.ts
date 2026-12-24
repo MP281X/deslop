@@ -10,7 +10,7 @@ import {Metrics} from './server.ts'
 import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import {appsView} from '#health/web.ts'
+import {apart, appsView} from '#health/web.ts'
 import {MACHINE} from '#inventory/contract.ts'
 import type {AppId, Snapshot} from '#inventory/contract.ts'
 import {ownerNames, workloadName} from '#inventory/shared.ts'
@@ -239,7 +239,7 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					(history, snapshot) => focusedResourceHistory({history, snapshot}, input),
 					{concurrent: true}
 				),
-			// The tiles of the apps the model was given, over the window it read.
+			// The page's own tiles of the apps the model was given, over the window it read.
 			read_resource_history_view: Effect.fnUntraced(function* (input) {
 				const [snapshot, stands] = yield* Effect.all([machine.snapshot, health.newestOver(input.result.minutes)], {
 					concurrency: 'unbounded'
@@ -254,7 +254,8 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					Array.appendAll(Option.isNone(input.result.app) ? [MACHINE] : [])
 				)
 				const found = Array.filter(stands, stand => Array.isArrayNonEmpty(Array.intersection(stand.items, ids)))
-				return yield* renderMcp(h => appsView(h, Array.map(found, Struct.get('tile')), {alone: ids.length === 1}))
+				const tiles = apart(Array.map(found, Struct.get('tile')))
+				return yield* renderMcp(h => appsView(h, tiles, {alone: false}))
 			})
 		})
 	})

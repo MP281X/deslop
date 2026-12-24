@@ -97,6 +97,10 @@ const readCauses = Effect.fnUntraced(function* (
 	return Record.getSomes(Record.fromIterableWith(found, read => Tuple.make(read.id, read.cause)))
 })
 
+function newestOf<E>(stands: Stream.Stream<readonly Stand[], E>) {
+	return Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>))
+}
+
 // How the machine, its apps and its helpers stand, worked out once for the web, the iPhone, the tools and the alerts.
 export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/deploy/health/server/MachineHealth', {
 	make: Effect.gen(function* () {
@@ -174,9 +178,6 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 				),
 				(found, past) => standsOf({...found, past: Option.some(past)})
 			)
-		}
-		function newestOf(found: typeof stands) {
-			return Effect.map(Stream.runHead(found), Option.getOrElse(Array.empty<Stand>))
 		}
 		return {
 			check,
