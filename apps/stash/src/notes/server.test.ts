@@ -196,7 +196,7 @@ it.layer(notesLayer)(test =>
 			function drawn(draw: Effect.Effect<Uint8Array, MediaError>) {
 				return notes.picture(FIRST, 0, {...WHOLE, draw: Option.some({as: 'wall', make: () => draw})})
 			}
-			const broken = Effect.fail(MediaError.make({message: 'No picture.', reason: Option.none()}))
+			const broken = Effect.fail(MediaError.make({message: 'No picture.'}))
 			const small = {image: Image.make({bytes: new Uint8Array([9]), type: 'image/webp'}), small: true}
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([1]))
 			assert.deepStrictEqual(yield* drawn(Effect.succeed(small.image.bytes)), small)

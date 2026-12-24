@@ -43,7 +43,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		// A caption file is read whole, so one larger than any real track is refused.
 		const readCaption = Effect.fnUntraced(function* (file: string) {
 			if (ByteSize.isGreaterThan((yield* fs.stat(file)).size, ByteSize.mebibytes(16))) {
-				return yield* MediaError.make({message: 'The caption file is too large to read.', reason: Option.none()})
+				return yield* MediaError.make({message: 'The caption file is too large to read.'})
 			}
 			return yield* fs.readFileString(file)
 		})
@@ -58,7 +58,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				const transcript = captionTranscript({authored: options.authored, vtt})
 				// A site that blocks can answer a page of its own in the file's place.
 				if (String.isEmpty(String.trim(transcript)) && !String.startsWith(vtt, 'WEBVTT')) {
-					return yield* MediaError.make({message: 'yt-dlp downloaded no captions', reason: Option.none()})
+					return yield* MediaError.make({message: 'yt-dlp downloaded no captions'})
 				}
 				return transcript
 			}
@@ -93,14 +93,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			])
 			if (result.exitCode !== 0) {
 				if (isBlocked(result.stderr)) return {kind: 'blocked' as const}
-				return yield* MediaError.make({
-					message: `yt-dlp cannot download captions: ${result.stderr}`,
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: `yt-dlp cannot download captions: ${result.stderr}`})
 			}
 			const files = yield* fs.readDirectory(work)
 			if (Array.isReadonlyArrayEmpty(files)) {
-				return yield* MediaError.make({message: 'yt-dlp downloaded no captions', reason: Option.none()})
+				return yield* MediaError.make({message: 'yt-dlp downloaded no captions'})
 			}
 			for (const file of files) {
 				const text = yield* trackTranscript(work, file, {authored: track.authored})
@@ -134,10 +131,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				})
 			)
 			if (download.exitCode !== 0) {
-				return yield* MediaError.make({
-					message: `yt-dlp cannot download the audio: ${download.stderr}`,
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: `yt-dlp cannot download the audio: ${download.stderr}`})
 			}
 			return path.join(
 				work,
@@ -148,9 +142,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 							String.startsWith(file, 'audio.') && !String.endsWith(file, '.part') && !String.endsWith(file, '.ytdl')
 					),
 					Effect.fromOption,
-					Effect.mapError(cause =>
-						MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no audio', reason: Option.none()})
-					)
+					Effect.mapError(cause => MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no audio'}))
 				)
 			)
 		})
@@ -189,11 +181,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				onNone: () => tools.lengthOf(audio),
 				onSome: Effect.succeedSome
 			})
-			if (!Option.exists(seconds, length => Duration.isLessThanOrEqualTo(length, MAX_TRANSCRIPTION_DURATION))) {
+			if (Option.isNone(seconds) || Duration.isGreaterThan(seconds.value, MAX_TRANSCRIPTION_DURATION)) {
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
-			return yield* listen({file: audio, seconds})
+			return yield* listen({file: audio, seconds: seconds.value})
 		})
 
 		const transcribe = Effect.fnUntraced(function* <E, R>(
@@ -205,10 +197,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			const heard = yield* hearing
 			// A listed caption track proves someone speaks, so hearing nothing after one could not be had, also because the audio is too long, is not silence.
 			if (captions.missed && Option.isNone(heard)) {
-				return yield* MediaError.make({
-					message: 'Captions exist but could not be downloaded, and no speech was heard.',
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: 'Captions exist but could not be downloaded, and no speech was heard.'})
 			}
 			return heard
 		})
@@ -226,8 +215,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				tools.withProcesses,
 				Effect.timeoutOrElse({
 					duration: '1 hour',
-					orElse: () =>
-						Effect.fail(MediaError.make({message: 'Hearing the video ran past its hour.', reason: Option.none()}))
+					orElse: () => Effect.fail(MediaError.make({message: 'Hearing the video ran past its hour.'}))
 				})
 			)
 		}

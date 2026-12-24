@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Deferred, Effect, Layer, Option} from 'effect'
+import {Array, Context, Deferred, Effect, Layer} from 'effect'
 
 import {pictureReader} from './pictures.ts'
 
@@ -18,7 +18,7 @@ it.effect(
 					// The first waits for the last, so it only answers when they load together.
 					if (url === 'first') yield* Deferred.await(slow)
 					if (url === 'last') yield* Deferred.succeed(slow, undefined)
-					if (url === 'gone') return yield* NotesError.make({message: 'Gone.', reason: Option.none()})
+					if (url === 'gone') return yield* NotesError.make({message: 'Gone.'})
 					return Image.make({bytes: new Uint8Array((url === 'large' ? 12 : 9) * 1024 * 1024), type: 'image/png'})
 				})
 			})

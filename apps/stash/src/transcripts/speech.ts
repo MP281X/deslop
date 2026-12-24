@@ -38,7 +38,7 @@ export const filterSpeech = Effect.fn('Speech.filterSpeech')(function* (
 		})
 	)
 	if (Array.isReadonlyArrayEmpty(segments)) {
-		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech', reason: Option.none()})
+		return yield* MediaError.make({message: 'Audio chunk did not contain usable speech'})
 	}
 	return {kind: 'speech' as const, segments}
 })
@@ -106,8 +106,7 @@ export const recoverSpeech = Effect.fn('Speech.recoverSpeech')(function* <R>(
 			message:
 				failures.length === answers.length
 					? 'Every audio chunk failed or was refused; no transcript was recovered.'
-					: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.',
-			reason: Option.none()
+					: 'Audio chunks failed and no speech was recovered; silence could not be confirmed.'
 		})
 	}
 	return yield* refusal.value

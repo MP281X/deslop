@@ -99,7 +99,7 @@ it.effect(
 		const run = yield* fixture(() => Effect.succeed(`${BLOCKED} secret`))
 		assert.deepStrictEqual(
 			yield* Effect.flip(run.inspect),
-			MediaError.make({message: `yt-dlp cannot read the video: ${BLOCKED} <proxy>`, reason: Option.none()})
+			MediaError.make({message: `yt-dlp cannot read the video: ${BLOCKED} <proxy>`})
 		)
 		assert.lengthOf(yield* run.inputs, 3)
 	})
@@ -133,7 +133,7 @@ it.effect(
 		assert.isTrue(yield* Deferred.isDone(stopped))
 		assert.deepStrictEqual(
 			yield* Fiber.join(download),
-			MediaError.make({message: 'yt-dlp took too long to download the video for stills.', reason: Option.none()})
+			MediaError.make({message: 'yt-dlp took too long to download the video for stills.'})
 		)
 	})
 )

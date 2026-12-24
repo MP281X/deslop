@@ -128,7 +128,7 @@ const reader = Effect.fnUntraced(function* (url: URL, captured: URL) {
 		timeLimit('30 seconds', 'The reader took too long.', Option.none())(decode(Reader, target))
 	)
 	if (CHALLENGE.test(answer.data.content) || String.isEmpty(String.trim(answer.data.content))) {
-		return yield* answered(NotesError.make({message: 'The site blocks automated reading.', reason: Option.none()}))
+		return yield* answered(NotesError.make({message: 'The site blocks automated reading.'}))
 	}
 	return Extraction.make({
 		author: Option.some(url.hostname),
@@ -146,7 +146,7 @@ const readPage = Effect.fnUntraced(function* (url: URL, captured: URL = url) {
 	const loaded = yield* follow(url, page, 0, {visit: target => Ref.set(last, target)}).pipe(
 		Effect.filterOrFail(
 			found => !CHALLENGE.test(found.body),
-			() => answered(NotesError.make({message: 'The site answered with a bot check.', reason: Option.none()}))
+			() => answered(NotesError.make({message: 'The site answered with a bot check.'}))
 		),
 		Effect.result
 	)
@@ -195,7 +195,7 @@ const xPlan = Effect.fnUntraced(function* (url: URL) {
 		String.match(url.pathname, /\/status\/(?<id>\d+)/u),
 		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['id'])),
 		Effect.fromOption,
-		Effect.mapError(() => answered(NotesError.make({message: 'The link names no post.', reason: Option.none()})))
+		Effect.mapError(() => answered(NotesError.make({message: 'The link names no post.'})))
 	)
 	const conversation = yield* fx(FxConversation, `conversation/${id}`)
 	const status = yield* whole(conversation.status)
@@ -224,7 +224,7 @@ const fetchIcon = Effect.fnUntraced(function* (url: URL) {
 	const format = yield* pipe(
 		iconFormat(bytes),
 		Effect.fromOption,
-		Effect.mapError(() => answered(NotesError.make({message: 'The icon is no picture.', reason: Option.none()})))
+		Effect.mapError(() => answered(NotesError.make({message: 'The icon is no picture.'})))
 	)
 	return {bytes, format}
 })
@@ -306,12 +306,7 @@ export class Sources extends Context.Service<
 							Option.filter(Schema.is(ImageType)),
 							Effect.fromOption,
 							Effect.mapError(() =>
-								answered(
-									NotesError.make({
-										message: 'The picture is not a JPEG, PNG, WebP or GIF image.',
-										reason: Option.none()
-									})
-								)
+								answered(NotesError.make({message: 'The picture is not a JPEG, PNG, WebP or GIF image.'}))
 							)
 						)
 						return Image.make({bytes: image.body, type})

@@ -167,10 +167,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				const definition = Option.flatMap(row, Struct.get('definition'))
 				const page = yield* Option.isNone(row) ? Effect.succeedNone : asNotesError(written(tag))
 				if (Option.isNone(page) && Option.isNone(definition)) {
-					return yield* NotesError.make({
-						message: 'No tag has this name; search_notes lists the tags notes carry.',
-						reason: Option.none()
-					})
+					return yield* NotesError.make({message: 'No tag has this name; search_notes lists the tags notes carry.'})
 				}
 				const shown = yield* live(Option.match(page, {onNone: () => [], onSome: Struct.get('rules')}))
 				return pageMarkdown({definition, rules: shown.rules, tag}, shown.titles)

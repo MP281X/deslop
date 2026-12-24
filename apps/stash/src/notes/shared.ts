@@ -1,6 +1,6 @@
-import {Array, Effect, Filter, Match, Option, Predicate, Random, Schema, String, pipe} from 'effect'
+import {Array, Effect, Filter, Match, Option, Predicate, Schema, String, pipe} from 'effect'
 
-import {NoteId, NotesError} from './contract.ts'
+import {NotesError} from './contract.ts'
 
 const X_HOSTS = ['twitter.com', 'www.twitter.com', 'mobile.twitter.com', 'x.com', 'www.x.com', 'mobile.x.com']
 
@@ -30,22 +30,6 @@ export const URL_PATTERN = /https?:\/\/[^\s<>"]+/iu
 // The address of one photo or video of an X post, naming the post. X names it among the post's links, though the post shows the photo or video itself.
 export const X_MEDIA_LINK =
 	/^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\/(?<handle>\w+)\/status\/(?<id>\d+)\/(?:photo|video)\/\d+(?:[?#][\w%&=+.~/?#-]*[\w/=])?$/u
-
-// Whether words name a link as written, bare, with or without a sentence's closing mark after it.
-export function namesLink(words: string, link: string) {
-	return Array.some(Array.fromIterable(String.matchAll(words, /https?:\/\/[^\s<>"]+/giu)), found => {
-		const named = found[0]
-		const after = String.slice(named, link.length)
-		// A closing parenthesis ends the address itself while the address leaves one open, as in `…/Test_(a)`.
-		const open = String.split(link, '(').length > String.split(link, ')').length
-		return (
-			named === link ||
-			(String.startsWith(named, link) &&
-				Option.isSome(String.match(after, /^[.,;:!?)\]"'”’]+$/u)) &&
-				!(open && String.includes(after, ')')))
-		)
-	})
-}
 
 export function sourceOf(url: string) {
 	const host = new URL(url).hostname
@@ -192,48 +176,13 @@ export function openTarget(note: {openUrl: Option.Option<string>; url: Option.Op
 	)
 }
 
-// The link a drop holds, with the scheme it may lack, or why none can be saved.
-export const droppedLink = Effect.fn('Notes.droppedLink')(function* (drop: string) {
-	const text = String.trim(drop)
-	if (String.isEmpty(text)) {
-		return yield* NotesError.make({message: 'Drop a link.', reason: Option.none()})
-	}
-	if (Predicate.isNotUndefined(captureUrl(text))) return text
-	if (
-		Option.isSome(String.match(text, /^[^\s/]+\.[^\s/]+(?:\/\S*)?$/u)) &&
-		Predicate.isNotUndefined(captureUrl(`https://${text}`))
-	) {
-		return `https://${text}`
-	}
-	return yield* NotesError.make({message: 'Drop a web link.', reason: Option.none()})
-})
-
 export const atDevice = Effect.fn('Notes.atDevice')(function* <A>(message: string, call: () => PromiseLike<A>) {
 	// Effect passes a signal to thunks that take one; Expo native functions check the exact argument count.
 	return yield* Effect.tryPromise({
-		catch: cause => NotesError.make({cause: Option.some(cause), message, reason: Option.none()}),
+		catch: cause => NotesError.make({cause: Option.some(cause), message}),
 		try: () => call()
 	})
 })
-
-export class CaptureInput {
-	readonly read: Effect.Effect<string, NotesError>
-	constructor(read: Effect.Effect<string, NotesError>) {
-		this.read = read
-	}
-}
-export type CaptureOffer = typeof CaptureOffer.Type
-export const CaptureOffer = Schema.instanceOf(CaptureInput)
-
-// Capture ids only identify retries and need to work on Hermes without Web Crypto.
-export function captureId() {
-	const random = Random.Random.defaultValue()
-	function hex(width: number) {
-		return String.padStart(Math.floor(random.nextDoubleUnsafe() * 16 ** width).toString(16), width, '0')
-	}
-	const variant = (8 + Math.floor(random.nextDoubleUnsafe() * 4)).toString(16)
-	return NoteId.make(`${hex(8)}-${hex(4)}-4${hex(3)}-${variant}${hex(3)}-${hex(8)}${hex(4)}`)
-}
 
 export function plainText(text: string) {
 	return pipe(text, String.replaceAll(/\s+/gu, ' '), String.trim)

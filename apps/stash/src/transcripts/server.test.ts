@@ -54,9 +54,7 @@ const silent = Effect.fnUntraced(function* (video: {
 			withProcesses: effect =>
 				effect.pipe(
 					Effect.provideContext(services),
-					Effect.mapError(cause =>
-						Schema.is(MediaError)(cause) ? cause : MediaError.make({message: 'Unexpected', reason: Option.none()})
-					)
+					Effect.mapError(cause => (Schema.is(MediaError)(cause) ? cause : MediaError.make({message: 'Unexpected'})))
 				),
 			workspace: fs.makeTempDirectoryScoped()
 		})

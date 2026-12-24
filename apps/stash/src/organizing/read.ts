@@ -42,7 +42,7 @@ import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#s
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, Spent} from '#tags/server.ts'
+import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 // A note reads at most this many pages: its own and the ones it leads to.
@@ -65,22 +65,12 @@ class Heard extends Schema.Class<Heard, {readonly brand: unique symbol}>('stash/
 	info: Schema.String,
 	transcript: Schema.String
 }) {}
-class Chosen extends Schema.Class<Chosen, {readonly brand: unique symbol}>('stash/Chosen')({
-	chosen: Schema.Array(Linked),
-	spent: Spent
-}) {}
-class Organized extends Schema.Class<Organized, {readonly brand: unique symbol}>('stash/Organized')({
-	organization: Organization,
-	spent: Spent
-}) {}
-
-// Where following a note's links stands: its document so far, the pages read last, and what it read and spent.
+// Where following a note's links stands: its document so far, the pages read last, and what it read.
 type Following = {
 	readonly draft: Draft
 	readonly last: string
 	readonly reads: number
 	readonly seen: HashSet.HashSet<string>
-	readonly spent: Spent
 }
 
 function unreadablePhoto(cause = Option.none<unknown>()) {
@@ -216,12 +206,12 @@ function* makeReader() {
 		const asked = yield* chosen.step(
 			chosen.name,
 			[title, `${READS - state.reads}`, ...Array.flatMap(links, link => [link.url, link.text])],
-			Chosen,
-			Effect.map(organizer.choose({budget: READS - state.reads, links, title}), found => Chosen.make(found))
+			Schema.Array(Linked),
+			organizer.choose({budget: READS - state.reads, links, title})
 		)
 		const read = Array.getSomes(
 			yield* Effect.forEach(
-				asked.chosen,
+				asked,
 				(link: Linked) =>
 					pipe(
 						readLink(link.url, link.url, {watching: Option.none()}),
@@ -239,9 +229,8 @@ function* makeReader() {
 				Array.map(page => page.extraction.text),
 				Array.join('\n\n')
 			),
-			reads: state.reads + asked.chosen.length,
-			seen: Array.reduce(asked.chosen, state.seen, (known, link) => HashSet.add(known, canonicalOf(link.url))),
-			spent: Spent.sum(state.spent, asked.spent)
+			reads: state.reads + asked.length,
+			seen: Array.reduce(asked, state.seen, (known, link) => HashSet.add(known, canonicalOf(link.url)))
 		} satisfies Following
 	})
 
@@ -295,13 +284,12 @@ function* makeReader() {
 						Array.join('\n\n')
 					),
 					sources: [PictureSource.cases.Made.make({bytes: photo, type: 'image/jpeg'})]
-				},
-				spent: Spent.none
+				}
 			}
 		}
 		const link = Option.getOrUndefined(note.url)
 		if (Predicate.isUndefined(link)) {
-			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment), spent: Spent.none}
+			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment)}
 		}
 		const main = yield* readLink(
 			link,
@@ -321,13 +309,12 @@ function* makeReader() {
 				draft: start,
 				last: start.markdown,
 				reads: 1,
-				seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)]),
-				spent: Spent.none
+				seen: HashSet.fromIterable([canonicalOf(link), canonicalOf(main.extraction.url)])
 			},
 			{name: 'choose links', step}
 		)
 		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
-		return {author: main.extraction.author, draft: followed.draft, spent: followed.spent}
+		return {author: main.extraction.author, draft: followed.draft}
 	})
 
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
@@ -338,8 +325,7 @@ function* makeReader() {
 				stills: Effect.fnUntraced(function* (video) {
 					return yield* Effect.timeoutOrElse(media.frames(video), {
 						duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
-						orElse: () =>
-							Effect.fail(MediaError.make({message: 'The stills took too long for an answer.', reason: Option.none()}))
+						orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
 					})
 				})
 			})
@@ -390,11 +376,7 @@ function* makeReader() {
 			const found = yield* documentOf(note, step)
 			const document = yield* fetchPictures(found.draft)
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
-				NotesError.make({
-					cause: Option.some(cause),
-					message: 'The tags in use could not be read.',
-					reason: Option.none()
-				})
+				NotesError.make({cause: Option.some(cause), message: 'The tags in use could not be read.'})
 			)
 			const pictures = yield* viewsOf(document)
 			// A shared photo is all its note holds, so it is never filed unseen.
@@ -406,10 +388,9 @@ function* makeReader() {
 				'organize',
 				// Its answer files by the tags in use, so one given before a tag was folded away or split is not taken again.
 				[document.markdown, ...hashes, ...pipe(tags, Array.map(Struct.get('name')), Array.sort(Order.String))],
-				Organized,
-				Effect.map(organizer.organize({document: document.markdown, pictures, tags}), answer => Organized.make(answer))
+				Organization,
+				organizer.organize({document: document.markdown, pictures, tags})
 			)
-			const spent = Spent.sum(found.spent, organized.spent)
 			yield* notes.read(note.id, {
 				author: found.author,
 				document: document.markdown,
@@ -418,31 +399,15 @@ function* makeReader() {
 					yield* asNotesError(filedUnder(note.id)),
 					Array.map(Struct.get('tag')),
 					Array.match({
-						onEmpty: () => organized.organization,
+						onEmpty: () => organized,
 						onNonEmpty: kept =>
-							Organization.make({
-								...Struct.omit(organized.organization, ['definitions', 'tags']),
-								definitions: [],
-								tags: kept
-							})
+							Organization.make({...Struct.omit(organized, ['definitions', 'tags']), definitions: [], tags: kept})
 					})
 				),
 				pictures: document.pictures,
 				version
 			})
-			yield* Effect.annotateCurrentSpan({
-				dollars: Spent.dollars(spent),
-				inputTokens: spent.input,
-				outputTokens: spent.output,
-				pictures: document.pictures.length
-			})
-			yield* Effect.annotateLogs(Effect.logInfo('Note read whole'), {
-				dollars: Spent.dollars(spent).toFixed(4),
-				inputTokens: spent.input,
-				note: note.id,
-				outputTokens: spent.output,
-				pictures: document.pictures.length
-			})
+			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
 		})
 	}
 }

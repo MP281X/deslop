@@ -90,7 +90,7 @@ export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 		)
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
-		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.', reason: Option.none()})
+		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.'})
 	)
 	if (!Array.every(addresses, isPublicIp)) {
 		return yield* answered(

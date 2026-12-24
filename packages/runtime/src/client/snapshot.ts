@@ -216,12 +216,11 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 		read: <B>(atom: Atom.Atom<AsyncResult.AsyncResult<B, unknown>>) => Option.Option<B>,
 		route: R,
 		previous: Option.Option<NoInfer<A>>
-	) => Option.Option<NoInfer<A>>,
-	options: {readonly compact?: (value: NoInfer<A>) => NoInfer<A>} = {}
+	) => Option.Option<NoInfer<A>>
 ) {
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
-	const snapshot = shell.snapshot(schema, options)
+	const snapshot = shell.snapshot(schema)
 	const copyAtom = Atom.keepAlive(Atom.make(Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))))
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())

@@ -141,7 +141,7 @@ export const notesTools = Toolkit.merge(
 	)
 )
 
-const noPicture = NotesError.make({message: 'No such picture.', reason: Option.none()})
+const noPicture = NotesError.make({message: 'No such picture.'})
 
 // A piece of a document as text and, where it shows them, its pictures as images.
 const answer = Effect.fnUntraced(function* (
@@ -213,10 +213,7 @@ export const notesToolHandlers = notesTools.toLayer(
 		return notesTools.of({
 			read_note: Effect.fnUntraced(function* (input, context) {
 				if (Option.isSome(input.id) && (Option.isSome(input.source) || Option.isSome(input.tag))) {
-					return yield* NotesError.make({
-						message: 'Pass either id or source/tag filters, not both.',
-						reason: Option.none()
-					})
+					return yield* NotesError.make({message: 'Pass either id or source/tag filters, not both.'})
 				}
 				const note = yield* Option.match(input.id, {
 					onNone: () => notes.latest({source: input.source, tag: input.tag}),
