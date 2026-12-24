@@ -189,6 +189,12 @@ export function socketLine(line: string) {
 	}
 	return Option.map(Number.parse(Array.lastNonEmpty(String.split(address, ':'))), port => ({
 		address,
+		// The kernel's own name for this one socket, which even another user's has.
+		cookie: pipe(
+			String.match(line, / sk:(?<cookie>\w+)/u),
+			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['cookie'])),
+			Option.getOrElse(Function.constant(''))
+		),
 		port,
 		// A socket may be inherited or reused; every reported process must agree before it is ownership evidence.
 		processes: pipe(

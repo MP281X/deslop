@@ -26,42 +26,23 @@ import {executableName} from './labels.ts'
 import {probeSocket, readRows, socketLine, socketUnit, wholeRead} from './parse.ts'
 import type {Command} from './sources.ts'
 
-type Probe = (port: number, identity: string) => Effect.Effect<Option.Option<{http: boolean; ui: boolean}>>
+type Probe = (port: number, socket: string) => Effect.Effect<Option.Option<{http: boolean; ui: boolean}>>
 
-// Whether a listener answers HTTP and serves a page.
-const makeProbe = Effect.fnUntraced(function* (http: Context.Context<HttpClient.HttpClient>) {
-	// A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
-	function head(port: number) {
-		return Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
-			fetchDecoded(
-				HttpClientRequest.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
-				value =>
-					Effect.succeed({
-						http: true,
-						ui:
-							value.status >= 200 &&
-							value.status < 400 &&
-							String.includes(value.headers['content-type'] ?? '', 'text/html')
-					}),
-				Duration.millis(700)
-			).pipe(
-				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
-				Effect.provideContext(http),
-				Effect.option
-			)
-		)
-	}
-	// A process that keeps its PID can still change what it serves, so an answer is asked again after ten minutes.
-	const probes = yield* Cache.makeWith((key: readonly [number, string]) => head(key[0]), {
+// What each socket answered last. Only the first look at one waits for its silence: the next ones show that and ask again behind it. What a socket serves can still change, so an answer is asked again after ten minutes.
+export const lastAnswers = Effect.fn('Listeners.lastAnswers')(function* <A>(
+	ask: (port: number) => Effect.Effect<Option.Option<A>>
+) {
+	const scope = yield* Effect.scope
+	const answers = yield* Cache.makeWith((key: readonly [number, string]) => ask(key[0]), {
 		capacity: 1024,
-		timeToLive: exit => (Exit.isSuccess(exit) && Option.isSome(exit.value) ? Duration.minutes(10) : Duration.seconds(5))
+		timeToLive: exit => (Exit.isSuccess(exit) && Option.isNone(exit.value) ? Duration.infinity : Duration.minutes(10))
 	})
-	return function probe(port: number, identity: string) {
-		// Without a readable start time a reused PID cannot be distinguished, so do not cache it.
-		if (String.isEmpty(identity)) return head(port)
-		return Cache.get(probes, [port, identity])
-	}
+	return Effect.fnUntraced(function* (...key: readonly [port: number, socket: string]) {
+		const known = yield* Cache.has(answers, key)
+		const answer = yield* Cache.get(answers, key)
+		if (known && Option.isNone(answer)) yield* pipe(answers, Cache.refresh(key), Effect.forkIn(scope))
+		return answer
+	})
 })
 
 export type ReadSocket = {
@@ -107,7 +88,7 @@ export function makeListeners(
 ) {
 	const read = Effect.fnUntraced(function* (probe: Probe, wanted: (port: number) => boolean) {
 		const sockets = yield* pipe(
-			yield* command('ss', ['-H', '-lntup']),
+			yield* command('ss', ['-H', '-lntupe']),
 			String.trim,
 			String.split('\n'),
 			Array.filter(String.isNonEmpty),
@@ -174,10 +155,7 @@ export function makeListeners(
 					})
 				)
 				const response = yield* probeSocket(socket, Option.getOrElse(process, Function.constant('')))
-					? probe(
-							socket.port,
-							Option.match(origin.identity, {onNone: Function.constant(''), onSome: value => value.stamp})
-						)
+					? probe(socket.port, socket.cookie)
 					: Effect.succeedNone
 				return {
 					identities: Array.map(origins, Struct.get('identity')),
@@ -203,19 +181,43 @@ export function makeListeners(
 		)
 		return {rows, unreadable: sockets.unreadable}
 	})
-	return Effect.map(makeProbe(http), probe => ({
-		all: Effect.map(read(probe, Function.constTrue), found => ({
-			...found,
-			rows: Array.map(found.rows, Struct.get('item'))
-		})),
-		// Who owns the sockets on these ports alone, without asking what they serve.
-		owners: (ports: readonly number[]) =>
-			Effect.flatMap(
-				read(
-					() => Effect.succeedNone,
-					port => Array.contains(ports, port)
-				),
-				found => Effect.fromResult(wholeRead(found))
+	// Whether a listener answers HTTP and serves a page. A refused or timed-out HEAD is a negative protocol probe, not a replacement for a required collector read.
+	return Effect.map(
+		lastAnswers(port =>
+			Effect.useSpan('Deploy.probe', {root: true, sampled: false}, span =>
+				fetchDecoded(
+					HttpClientRequest.head(`http://127.0.0.1:${port}/`, {headers: HttpTraceContext.toHeaders(span)}),
+					value =>
+						Effect.succeed({
+							http: true,
+							ui:
+								value.status >= 200 &&
+								value.status < 400 &&
+								String.includes(value.headers['content-type'] ?? '', 'text/html')
+						}),
+					Duration.millis(700)
+				).pipe(
+					Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+					Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue),
+					Effect.provideContext(http),
+					Effect.option
+				)
 			)
-	}))
+		),
+		probe => ({
+			all: Effect.map(read(probe, Function.constTrue), found => ({
+				...found,
+				rows: Array.map(found.rows, Struct.get('item'))
+			})),
+			// Who owns the sockets on these ports alone, without asking what they serve.
+			owners: (ports: readonly number[]) =>
+				Effect.flatMap(
+					read(
+						() => Effect.succeedNone,
+						port => Array.contains(ports, port)
+					),
+					found => Effect.fromResult(wholeRead(found))
+				)
+		})
+	)
 }
