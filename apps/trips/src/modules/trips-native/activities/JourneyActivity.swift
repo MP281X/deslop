@@ -126,10 +126,12 @@ private struct Day {
         }
     }
 
-    // What the red says, for VoiceOver to add to the minutes left.
-    private func late(_ leg: Leg, _ window: Window) -> String {
-        guard window.moment == .waiting, let late = leg.late else { return "" }
-        return "\(late) \(late == 1 ? "minute" : "minutes") late"
+    // The minutes left, which VoiceOver hears with how late the ride leaves.
+    private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, alignment: TextAlignment) -> some View {
+        Minutes(goal: goal(leg, window), size: size, alignment: alignment).accessibilityLabel { minutes in
+            minutes
+            if window.moment == .waiting, let late = leg.late { Text("\(late) \(late == 1 ? "minute" : "minutes") late") }
+        }
     }
 
     // MARK: Held open, and the Lock Screen
@@ -169,7 +171,7 @@ private struct Day {
             Text(props.done.verb)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Minutes(goal: goal(leg, window), size: 32, alignment: .trailing).accessibilityValue(late(leg, window))
+                minutes(leg, window, size: 32, alignment: .trailing)
                 Text("min").accessibilityHidden(true)
             }
         }
@@ -288,7 +290,7 @@ private struct Day {
                     .overlay {
                         // A number that opens with three digits is smaller.
                         let most = goal.timeIntervalSince(max(window.opens ?? .now, .now))
-                        Minutes(goal: goal, size: most < 99.5 * 60 ? 13 : 9, alignment: .center).accessibilityValue(late(leg, window))
+                        minutes(leg, window, size: most < 99.5 * 60 ? 13 : 9, alignment: .center)
                     }
                 }
             }
