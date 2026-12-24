@@ -118,10 +118,13 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				removeEventListener('resize', coverPage)
 				yield* Effect.yieldNow
 				coverPage()
-				if (Predicate.isNotNull(document.querySelector('[data-opened]'))) return
-				// One that opened inside another gives it to that one's tile.
+				// One that opened inside another gives it back to its own tile there, or to that one's once both are closed.
 				document
-					.querySelector<HTMLElement>(`[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`)
+					.querySelector<HTMLElement>(
+						Predicate.isNull(document.querySelector('[data-opened]'))
+							? `[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`
+							: `[data-opened] [data-tile="${node.dataset['opened']}"]`
+					)
 					?.focus({preventScroll: true})
 			})
 		),

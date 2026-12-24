@@ -194,7 +194,7 @@ button.ui-wall-tile:active {
 .ui-wall-held {
 	display: grid;
 	flex: 1;
-	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(100px, 18%)), 1fr));
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(100px, 22%)), 1fr));
 	grid-auto-rows: minmax(112px, 1fr);
 	gap: 8px;
 
