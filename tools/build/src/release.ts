@@ -7,12 +7,13 @@ import {Console, Effect, Match, pipe} from 'effect'
 import {Digest} from 'effect/crypto'
 
 import {simulator, testflight} from './mac-batch.ts'
-import {ReleaseError, missingBuilds, publish} from './release-steps.ts'
+import {ReleaseError, missingBuilds, packApp, publish} from './release-steps.ts'
 
 NodeRuntime.runMain(
 	pipe(
 		Match.value(process.argv[2]),
 		Match.when('publish', () => publish),
+		Match.when('pack', () => packApp(process.argv[3] ?? '')),
 		Match.when('testflight-missing', () => missingBuilds),
 		Match.when('testflight', () => testflight),
 		Match.when('simulator', () => simulator),

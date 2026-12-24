@@ -1,24 +1,14 @@
 # Sourced by tools/build/src/mac-batch.ts and the Mac jobs' install and cache steps with bash -eo pipefail.
 
-# From an app's folder: generate its Xcode project and install its pods, then name its workspace and scheme.
-prepare_iphone() {
-  local workspaces
-  TIMEFORMAT='Expo prebuild: %3Rs'
-  time vp exec deslop-iphone prepare
-  pods_cache
-  TIMEFORMAT='CocoaPods install: %3Rs'
-  time (cd ios && CP_CACHE_DIR=$pods pod install)
-  workspaces=(ios/*.xcworkspace)
-  workspace=${workspaces[0]}
-  scheme=$(basename "$workspace" .xcworkspace)
-  # Xcode keys each compilation by its inputs' content and its compiler, with the app's folders mapped out of the key,
-  # so every app and later run on this Xcode shares the store. A changed input misses.
-  # The whole checkout is mapped too: replaying a Swift warning crashes Xcode when one batch mixes mapped and unmapped files, such as ios and src/modules.
-  cache=(COMPILATION_CACHE_ENABLE_CACHING=YES "COMPILATION_CACHE_CAS_PATH=$RUNNER_TEMP/native-cache/cas" COMPILATION_CACHE_LIMIT_SIZE=4G
-    CLANG_ENABLE_PREFIX_MAPPING=YES CLANG_ENABLE_PROJECT_PREFIX_MAPPING=YES SWIFT_ENABLE_PREFIX_MAPPING=YES SWIFT_ENABLE_PROJECT_PREFIX_MAPPING=YES
-    "SWIFT_OTHER_PREFIX_MAPPINGS=$DESLOP_ROOT=/^repo" COMPILATION_CACHE_ENABLE_DIAGNOSTIC_REMARKS=YES)
-  reuse_jsi_slice
-}
+# What Xcode is asked to build, each run from an app's folder. tools/build/src/iphone.ts hashes these files whole into the apps' keys,
+# so any byte changed there uploads every app or rebuilds every Simulator base; what needs saying about them is said here.
+# prepare_iphone generates the Xcode project and installs its pods, then names its workspace and scheme.
+# build_simulator_app, after it, is the Simulator app as the Mac builds it in full: ad hoc signing for the embedded extensions, only for the Apple silicon host.
+# archive_iphone writes the Release archive TestFlight receives to $1. Ad hoc signing keeps the entitlements without a device profile.
+for recipe in prepare_iphone build_simulator_app archive_iphone; do
+  # shellcheck source=/dev/null
+  source "${BASH_SOURCE[0]%/*}/iphone/$recipe.sh"
+done
 
 # CocoaPods keeps the prebuilt React Native pods it downloads and cleans, about a minute on each Mac's first app, beside the store.
 # Only this React Native version's are kept, so an upgrade replaces them instead of growing the cache.
@@ -172,28 +162,6 @@ xcodebuild_cached() {
     xcodebuild "$@" COMPILATION_CACHE_ENABLE_CACHING=NO || status=$?
   fi
   return "$status"
-}
-
-# From an app's folder after prepare_iphone: the Simulator app as the Mac builds it in full. Its definition is part of each app's native key.
-# Keep ad hoc signing for the embedded extensions and build only for the Apple silicon host.
-build_simulator_app() {
-  TIMEFORMAT='Xcode Simulator build: %3Rs'
-  time xcodebuild_cached build -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$1" ARCHS=arm64 CODE_SIGN_IDENTITY=- "DEVELOPMENT_TEAM=$APPLE_TEAM_ID"
-  products="$1/Build/Products/Release-iphonesimulator"
-}
-
-# From an app's folder: the Release archive TestFlight receives at $1. Ad hoc signing keeps the entitlements without a device profile.
-archive_iphone() {
-  prepare_iphone
-  # Prebuild writes the config's version into Info.plist. The archive's version settings apply to the app and its extensions alike.
-  plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
-  plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
-  TIMEFORMAT='Xcode archive: %3Rs'
-  time xcodebuild_cached archive -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS' \
-    -archivePath "$1" "DEVELOPMENT_TEAM=$APPLE_TEAM_ID" CODE_SIGN_IDENTITY=- AD_HOC_CODE_SIGNING_ALLOWED=YES \
-    "MARKETING_VERSION=0.1.$RELEASE_NUMBER" "CURRENT_PROJECT_VERSION=$RELEASE_NUMBER"
-  keep_jsi_slice
 }
 
 # Export applies the App Store signature: Xcode provisions, cloud signs and uploads the archive at $1 with the team key at ASC_KEY_PATH.

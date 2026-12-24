@@ -214,9 +214,9 @@ jobs:
     permissions:
       actions: read
       contents: read
+      deployments: write
       id-token: write
     outputs:
-      builds: ${{ steps.native.outputs.builds || '[]' }}
       shares: ${{ steps.native.outputs.shares || '[]' }}
       minutes: ${{ steps.native.outputs.minutes || '35' }}
     steps:
@@ -227,8 +227,25 @@ jobs:
         with:
           node-version: '26'
           run-install: true
+      # Once: carries over the uploads recorded as artifacts, so no app uploads twice. After the first run, delete this step and let the job only read deployments.
+      - name: Carry over the last TestFlight receipts
+        if: env.UPLOAD == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == '"$GITHUB_REPOSITORY_ID"')
+              | (.name | capture("^(?<app>[a-z-]+)-testflight-(?<fingerprint>[0-9a-f]{64})$")) + .workflow_run | [.app, .id, .fingerprint, .head_sha] | @tsv' |
+            sort -k1,1 -k2,2nr | sort -s -u -k1,1 > "$RUNNER_TEMP/receipts"
+          while read -r app run fingerprint commit; do
+            known=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=testflight-$app&per_page=1" --jq length)
+            if ((known > 0)); then continue; fi
+            release=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq .run_number)
+            gh api "repos/$GITHUB_REPOSITORY/deployments" --silent -f "ref=$commit" -f "environment=testflight-$app" \
+              -F auto_merge=false -F 'required_contexts[]' -f "payload[fingerprint]=$fingerprint" -F "payload[release]=$release"
+          done < "$RUNNER_TEMP/receipts"
       # The fingerprints are this commit's, so the archive builds this commit even after main moves on.
-      - name: Find iPhone builds without a TestFlight receipt
+      - name: Find iPhone builds TestFlight does not hold
         id: native
         if: env.UPLOAD == 'true'
         env:
@@ -248,14 +265,12 @@ jobs:
   testflight:
     needs: [plan, release]
     # Said in full: GitHub skips a job by itself when anything before it was skipped, as the parts are for content that already passed.
-    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.builds != '[]' }}
-    # Keep the whole handoff under one lock, including the Linux jobs that publish the receipts.
+    if: ${{ !cancelled() && needs.release.result == 'success' && needs.release.outputs.shares != '[]' }}
     concurrency:
       group: testflight
       queue: max
     uses: ./.github/workflows/testflight.yaml
     with:
-      builds: ${{ needs.release.outputs.builds }}
       shares: ${{ needs.release.outputs.shares }}
       commit: ${{ needs.plan.outputs.commit }}
       minutes: ${{ needs.release.outputs.minutes }}

@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
 
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
@@ -19,14 +19,12 @@ export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({
-				icon: Schema.OptionFromOptional(Schema.String),
 				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
-				ios: Schema.Record(Schema.String, Schema.Unknown),
+				ios: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 				plugins: Schema.OptionFromOptional(Schema.Array(Schema.String)),
 				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
 				shareIcon: Schema.OptionFromOptional(Schema.String),
-				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-				signIn: Schema.OptionFromOptional(Schema.Boolean)
+				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String)))
 			}),
 			title: Schema.String
 		}),
@@ -52,11 +50,11 @@ const ios = ${encode(config.iphone.ios)}
 
 export default {
 	${Option.contains(config.iphone.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
-	${Option.match(config.iphone.icon, {onNone: Function.constant(''), onSome: icon => `icon: ${encode(icon)},`})}
 	ios: {
-		${Option.contains(config.iphone.signIn, true) ? 'associatedDomains: [`webcredentials:${new URL(origins.gatewayOrigin).hostname}`],' : ''}
+		associatedDomains: ['webcredentials:' + new URL(origins.gatewayOrigin).hostname],
 		bundleIdentifier: ${encode(bundleIds(slug).release)},
 		deploymentTarget: '27.1',
+		icon: './src/iphone/app.icon',
 		...ios,
 		...variant.ios,
 		infoPlist: {

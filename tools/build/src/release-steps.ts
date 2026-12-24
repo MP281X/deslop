@@ -1,22 +1,20 @@
 import {
 	Array,
+	Boolean,
 	Config,
 	Console,
-	Duration,
+	DateTime,
 	Effect,
-	Exit,
 	FileSystem,
 	Function,
-	Match,
 	Number,
 	Option,
-	Order,
 	Path,
 	Predicate,
+	Schedule,
 	Schema,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 import type {PlatformError} from 'effect'
@@ -24,7 +22,7 @@ import type {PlatformError} from 'effect'
 import {Digest} from 'effect/crypto'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-// Release steps read the registry and the repository's artifacts; the workflow keeps permissions, locks and signing.
+// Release steps read the registry and the repository's deployments; the workflow keeps permissions, locks and signing.
 
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
 	message: Schema.String
@@ -80,39 +78,20 @@ export type Manifest = typeof Manifest.Type
 
 export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
-// Some npm versions print a lone version as a string rather than a list. A package's first publish by hand has no fingerprint.
+// The newest version on npm. A package's first publish by hand has no fingerprint.
 export type RegistryMetadata = typeof RegistryMetadata.Type
 export const RegistryMetadata = Schema.fromJsonString(
-	Schema.Struct({
-		fingerprint: Schema.OptionFromOptionalNullOr(Schema.String),
-		versions: Schema.Union([Schema.String, Schema.NonEmptyArray(Schema.String)])
-	})
+	Schema.Struct({fingerprint: Schema.OptionFromOptionalNullOr(Schema.String), version: Schema.String})
 )
 
-export type RegistryState = typeof RegistryState.Type
-export const RegistryState = Schema.TaggedUnion({
-	Published: {},
-	Superseded: {},
-	Unpublished: {fingerprint: Schema.Option(Schema.String)}
-})
-
-// A rerun keeps its run's number: a newer release wins, and the same version is already out.
-export function registryState(metadata: RegistryMetadata, release: number) {
-	const versions = Array.ensure(metadata.versions)
-	if (
-		Array.some(versions, version =>
-			pipe(
-				String.match(version, /^0\.1\.(?<build>\d+)$/u),
-				Option.flatMapNullishOr(match => match.groups?.['build']),
-				Option.flatMap(Number.parse),
-				Option.exists(build => build > release)
-			)
-		)
-	) {
-		return RegistryState.cases.Superseded.make({})
-	}
-	if (Array.contains(versions, `0.1.${release}`)) return RegistryState.cases.Published.make({})
-	return RegistryState.cases.Unpublished.make({fingerprint: metadata.fingerprint})
+// Every version ends in the number of the run that released it. A rerun keeps its run's number, so this release or a newer one may already be out.
+export function released(metadata: RegistryMetadata, release: number) {
+	return pipe(
+		String.split(metadata.version, '.'),
+		Array.last,
+		Option.flatMap(Number.parse),
+		Option.exists(build => build >= release)
+	)
 }
 
 // npm's E404 means the name was never published and needs a first publish by hand; anything else is the registry.
@@ -120,17 +99,13 @@ export function missingPackage(result: {readonly stderr: string; readonly stdout
 	return String.includes(result.stderr, 'E404') || String.includes(result.stdout, 'E404')
 }
 
-export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (
-	root: string,
-	folder: string,
-	release: number
-) {
+export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (root: string, folder: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const contents = yield* fs.readFileString(path.join(root, folder, 'package.json'))
 	const name = (yield* Schema.decodeEffect(Manifest)(contents)).name
-	// With one field to show, npm prints its bare value. Every package has a name and versions, so asking for both always gets an object.
-	const view = yield* capture('npm', ['view', name, 'name', 'versions', 'fingerprint', '--json'], root)
+	// With one field to show, npm prints its bare value. Every package has a name and a version, so asking for both always gets an object.
+	const view = yield* capture('npm', ['view', name, 'name', 'version', 'fingerprint', '--json'], root)
 	if (view.code !== 0) {
 		yield* Console.error(view.stderr)
 		return yield* ReleaseError.make({
@@ -139,7 +114,7 @@ export const readRegistry = Effect.fn('ReleaseSteps.readRegistry')(function* (
 				: `The registry did not answer for ${name}; nothing was published.`
 		})
 	}
-	return {folder, name, state: registryState(yield* Schema.decodeEffect(RegistryMetadata)(view.stdout), release)}
+	return {folder, latest: yield* Schema.decodeEffect(RegistryMetadata)(view.stdout), name}
 })
 
 // One tarball into a fresh folder, named by the SHA-256 of its bytes.
@@ -176,6 +151,47 @@ export const publishTarball = Effect.fn('ReleaseSteps.publishTarball')(function*
 	return yield* ReleaseError.make({message: `npm could not publish ${target.name} ${target.version}.`})
 })
 
+// An app ships its bundled server alone, with what npm and its page there need to know.
+const shipServer = Effect.fnUntraced(function* (root: string, folder: string) {
+	const path = yield* Path.Path
+	const directory = path.join(root, folder)
+	yield* run('npm', ['pkg', 'delete', 'dependencies', 'devDependencies', 'imports', 'main', 'scripts'], directory)
+	yield* run(
+		'npm',
+		[
+			'pkg',
+			'set',
+			`bin.${path.basename(folder)}=dist/server.js`,
+			'engines.node=>=26',
+			'files[]=dist',
+			// The programs Deploy and Stash unpack.
+			'files[]=bin',
+			'publishConfig.access=public',
+			'repository.type=git',
+			'repository.url=git+https://github.com/MP281X/deslop.git',
+			`repository.directory=${folder}`
+		],
+		directory
+	)
+})
+
+// The tarball of an app's first publish by hand, exactly as a release packs it. The checkout's manifest stays as it is.
+export const packApp = Effect.fn('ReleaseSteps.packApp')(function* (app: string) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const root = yield* repositoryRoot
+	const directory = path.join(root, 'apps', app)
+	const file = path.join(directory, 'package.json')
+	const manifest = yield* fs.readFileString(file)
+	yield* run('vp', ['run', 'build'], directory)
+	const destination = yield* fs.makeTempDirectory()
+	yield* shipServer(root, `apps/${app}`).pipe(
+		Effect.andThen(run('vp', ['pm', 'pack', '--pack-destination', destination], directory)),
+		Effect.onExit(() => fs.writeFileString(file, manifest))
+	)
+	yield* Console.log(path.join(destination, Array.join(yield* fs.readDirectory(destination), '')))
+})
+
 const publishChanged = Effect.fnUntraced(function* (
 	root: string,
 	registry: {readonly folder: string; readonly name: string},
@@ -183,10 +199,7 @@ const publishChanged = Effect.fnUntraced(function* (
 	version: string
 ) {
 	const directory = (yield* Path.Path).join(root, registry.folder)
-	// An app ships its bundled server alone.
-	if (String.startsWith(registry.folder, 'apps/')) {
-		yield* run('npm', ['pkg', 'delete', 'dependencies', 'devDependencies', 'scripts', 'main'], directory)
-	}
+	if (String.startsWith(registry.folder, 'apps/')) yield* shipServer(root, registry.folder)
 	const packed = yield* pack(directory)
 	if (Option.contains(fingerprint, packed.fingerprint)) {
 		return yield* appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} unchanged`)
@@ -216,7 +229,7 @@ export const publish = Effect.gen(function* () {
 	const apps = yield* releaseApps(root)
 	const packages = yield* Effect.forEach(
 		['tools/lint', ...Array.map(apps, app => `apps/${app}`)],
-		folder => readRegistry(root, folder, release),
+		folder => readRegistry(root, folder),
 		{concurrency: 1}
 	)
 
@@ -224,35 +237,34 @@ export const publish = Effect.gen(function* () {
 	yield* Effect.forEach(
 		packages,
 		registry =>
-			Match.valueTags(registry.state, {
-				Published: () => appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} ${version} already published`),
-				Superseded: () =>
-					appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} has a newer release; skipping ${version}`),
-				Unpublished: state => publishChanged(root, registry, state.fingerprint, version)
-			}),
+			released(registry.latest, release)
+				? appendTo('GITHUB_STEP_SUMMARY', `- ${registry.name} already has ${registry.latest.version}`)
+				: publishChanged(root, registry, registry.latest.fingerprint, version),
 		{concurrency: 1, discard: true}
 	)
 })
 
-// GitHub artifacts
-
-export class Artifact extends Schema.Class<Artifact, {readonly brand: unique symbol}>('build/Artifact')({
-	expired: Schema.Boolean,
-	name: Schema.String,
-	workflow_run: Schema.OptionFromNullOr(Schema.Struct({id: Schema.Int}))
-}) {}
-
-export class ArtifactList extends Schema.Class<ArtifactList, {readonly brand: unique symbol}>('build/ArtifactList')({
-	artifacts: Schema.Array(Artifact)
-}) {}
+// TestFlight
 
 export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>('build/Build')({
 	app: Schema.String,
-	artifact: Schema.String
+	fingerprint: Schema.String
 }) {}
 
-const gh = Effect.fnUntraced(function* (endpoint: string, options: string[]) {
-	const result = yield* capture('gh', ['api', ...options, endpoint], yield* repositoryRoot)
+// The upload TestFlight holds for an app, as the newest GitHub deployment of `testflight-<app>` records it.
+export type Uploads = typeof Uploads.Type
+export const Uploads = Schema.fromJsonString(
+	Schema.Array(
+		Schema.Struct({
+			created_at: Schema.DateTimeUtcFromString,
+			payload: Schema.Struct({fingerprint: Schema.String, release: Schema.Int})
+		})
+	)
+)
+
+const deployments = Effect.fnUntraced(function* (options: string[]) {
+	const endpoint = `repos/${yield* Config.String('GITHUB_REPOSITORY')}/deployments`
+	const result = yield* capture('gh', ['api', endpoint, ...options], yield* repositoryRoot)
 	if (result.code !== 0) {
 		yield* Console.error(result.stderr)
 		return yield* ReleaseError.make({message: `gh api ${endpoint} exited with ${result.code}`})
@@ -260,32 +272,43 @@ const gh = Effect.fnUntraced(function* (endpoint: string, options: string[]) {
 	return result.stdout
 })
 
-const liveArtifacts = Effect.fnUntraced(function* (repository: string) {
-	return pipe(
-		yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Array(ArtifactList)))(
-			yield* gh(`repos/${repository}/actions/artifacts?per_page=100`, ['--paginate', '--slurp'])
+// A TestFlight build expires after 90 days, so its record counts for 85 and the next daily run renews an unchanged app.
+// A change taken back uploads again: only the newest upload counts. A rerun of an older run never replaces a newer one's.
+export const inTestFlight = Effect.fn('ReleaseSteps.inTestFlight')(function* (build: Build) {
+	const release = yield* Config.Int('RELEASE_NUMBER')
+	const since = DateTime.subtract(yield* DateTime.now, {days: 85})
+	return Array.some(
+		yield* Schema.decodeEffect(Uploads)(
+			yield* deployments(['--method', 'GET', '-f', `environment=testflight-${build.app}`, '-f', 'per_page=1'])
 		),
-		Array.flatMap(Struct.get('artifacts')),
-		Array.filter(artifact => !artifact.expired)
+		upload =>
+			upload.payload.release >= release ||
+			(upload.payload.fingerprint === build.fingerprint && DateTime.isGreaterThan(upload.created_at, since))
 	)
 })
 
-// The receipt the Receipts job uploads once Apple accepts a build.
-export function testflightArtifact(app: string, fingerprint: string) {
-	return `${app}-testflight-${fingerprint}`
-}
-
-// What TestFlight holds for an app: the upload of the newest run, since run ids rise. A change taken back uploads again.
-function newestReceipt(artifacts: readonly Artifact[], app: string) {
-	return pipe(
-		artifacts,
-		Array.filter(receipt => String.startsWith(receipt.name, testflightArtifact(app, ''))),
-		Array.map(receipt => Option.map(receipt.workflow_run, source => ({id: source.id, name: receipt.name}))),
-		Array.getSomes,
-		Array.sortWith(Struct.get('id'), Order.Number),
-		Array.last
+// Written the moment Apple accepts a build, so a cancelled job still keeps it.
+export const recordUpload = Effect.fn('ReleaseSteps.recordUpload')(function* (build: Build) {
+	yield* Effect.retry(
+		deployments([
+			'--silent',
+			'-f',
+			`ref=${yield* Config.String('COMMIT')}`,
+			'-f',
+			`environment=testflight-${build.app}`,
+			// By default GitHub first merges the default branch into the commit and waits for its checks.
+			'-F',
+			'auto_merge=false',
+			'-F',
+			'required_contexts[]',
+			'-f',
+			`payload[fingerprint]=${build.fingerprint}`,
+			'-F',
+			`payload[release]=${yield* Config.Int('RELEASE_NUMBER')}`
+		]),
+		{schedule: Schedule.spaced('5 seconds'), times: 2, while: Predicate.isTagged('ReleaseError')}
 	)
-}
+})
 
 // Round-robin, so no Mac archives more than one app beyond another.
 export function shareBuilds<B>(builds: readonly B[], runners: number) {
@@ -299,71 +322,39 @@ export class Share extends Schema.Class<Share, {readonly brand: unique symbol}>(
 	builds: Schema.Array(Build)
 }) {}
 
-// iPhone apps changed since their last upload, whose receipt is named by the app's fingerprint, and each Mac's share of them.
+// iPhone apps changed since their last upload, and each Mac's share of them.
 export const missingBuilds = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const root = yield* repositoryRoot
-	const receipts = yield* liveArtifacts(yield* Config.String('GITHUB_REPOSITORY'))
 	const apps = yield* Effect.filter(yield* releaseApps(root), app =>
 		fs.exists(path.join(root, 'apps', app, 'src/iphone'))
 	)
-	const missing = Array.getSomes(
-		yield* Effect.forEach(
-			apps,
-			Effect.fnUntraced(function* (app) {
-				const fingerprint = String.trimEnd(
-					yield* fs.readFileString(path.join(root, 'apps', app, '.expo/iphone-fingerprint'))
-				)
-				if (Option.isNone(String.match(fingerprint, /^[0-9a-f]{64}$/u))) {
-					return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
-				}
-				const artifact = testflightArtifact(app, fingerprint)
-				return Option.exists(newestReceipt(receipts, app), receipt => receipt.name === artifact)
-					? Option.none<Build>()
-					: Option.some(Build.make({app, artifact}))
-			}),
-			{concurrency: 1}
-		)
+	const builds = yield* Effect.forEach(
+		apps,
+		Effect.fnUntraced(function* (app) {
+			const fingerprint = String.trimEnd(
+				yield* fs.readFileString(path.join(root, 'apps', app, '.expo/iphone-fingerprint'))
+			)
+			if (Option.isNone(String.match(fingerprint, /^[0-9a-f]{64}$/u))) {
+				return yield* ReleaseError.make({message: `Invalid ${app} fingerprint`})
+			}
+			return Build.make({app, fingerprint})
+		}),
+		{concurrency: 1}
 	)
-	const shares = shareBuilds(missing, MAC_RUNNERS)
-	yield* appendTo(
-		'GITHUB_OUTPUT',
-		`builds=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Build)))(missing)}`
+
+	const shares = shareBuilds(
+		yield* Effect.filter(builds, build => Effect.map(inTestFlight(build), Boolean.not)),
+		MAC_RUNNERS
 	)
 	yield* appendTo(
 		'GITHUB_OUTPUT',
-		`shares=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Share)))(Array.map(shares, builds => Share.make({builds})))}`
+		`shares=${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Share)))(Array.map(shares, share => Share.make({builds: share})))}`
 	)
 	// Expressions cannot count: setup and the last upload, plus each archive's bound in mac-batch.ts, for the busiest Mac.
 	yield* appendTo(
 		'GITHUB_OUTPUT',
 		`minutes=${35 + 25 * pipe(Array.head(shares), Option.map(Array.length), Option.getOrElse(Function.constant(0)))}`
 	)
-})
-
-// Every receipt in the repository, listed once per Mac: the TestFlight lock keeps other runs from uploading meanwhile.
-// A failed listing is read again for the next app.
-export function liveReceipts(repository: string) {
-	return Effect.cachedWithTTL(liveArtifacts(repository), exit =>
-		Exit.isSuccess(exit) ? Duration.infinity : Duration.zero
-	)
-}
-
-// The TestFlight workflow waits on its lock, so another run may have uploaded this build or a newer one meanwhile.
-export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function* (
-	repository: string,
-	artifacts: readonly Artifact[],
-	build: Build,
-	release: number
-) {
-	const newest = Option.getOrUndefined(newestReceipt(artifacts, build.app))
-	if (Predicate.isUndefined(newest)) return Option.none<string>()
-	if (newest.name === build.artifact) return Option.some('already has this build in TestFlight')
-	// Every receipt comes from a Release run, whose run numbers rise with their ids: the newest run answers for all.
-	const workflow = yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({run_number: Schema.Int})))(
-		yield* gh(`repos/${repository}/actions/runs/${newest.id}`, [])
-	)
-	if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
-	return Option.none<string>()
 })

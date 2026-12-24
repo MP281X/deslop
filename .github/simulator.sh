@@ -15,15 +15,6 @@ sha256() {
   if command -v sha256sum > /dev/null; then sha256sum | cut -c1-64; else shasum -a 256 | cut -c1-64; fi
 }
 
-# The key of Metro's output in a folder, as tools/build/src/iphone.ts writes it: each file's hash and path, in byte order.
-embed_key() {
-  (
-    cd "$1" && find . -type f | sed 's|^\./||' | LC_ALL=C sort | while IFS= read -r file; do
-      printf '%s  %s\n' "$(sha256 < "$file")" "$file"
-    done
-  ) | sha256
-}
-
 # Hermes bytecode starts with an 8-byte magic number and a little-endian 32-bit version.
 hbc_version() {
   [[ $(od -An -tx1 -N8 "$1" | tr -d ' \n') == c61fbc03c103191f ]] || return 1
@@ -81,7 +72,7 @@ plan_simulator_builds() {
       continue
     fi
     (cd "apps/$app" && vp exec deslop-iphone embed) >&2
-    javascript=$(embed_key "apps/$app/.expo/embed")
+    javascript=$(cd "apps/$app" && vp exec deslop-iphone key)
     jq -cn --arg app "$app" --arg native "$native" --arg javascript "$javascript" \
       '{$app, $native, $javascript}'
   done > "$RUNNER_TEMP/simulator-builds.jsonl"
@@ -89,15 +80,14 @@ plan_simulator_builds() {
   { echo "builds=$builds"; echo "minutes=$((15 + 30 * $(jq length <<< "$builds")))"; } >> "$GITHUB_OUTPUT"
 }
 
-# Recheck each app on the Mac after any earlier batch has finished.
-simulator_skip_reason() {
-  find_base "$1" "$GITHUB_REPOSITORY"
-  if [[ -n $base_id ]]; then echo 'gained a base from another run'; fi
-}
-
-# On the CI Mac, stage only verified, complete bases. A failed app leaves its siblings available.
+# On the CI Mac, stage only verified, complete bases, unless an earlier batch has built this one meanwhile. A failed app leaves its siblings available.
 stage_simulator_app() {
   local app=$1 native=$2 javascript=$3 staged=$4 apps work
+  find_base "$native" "$GITHUB_REPOSITORY"
+  if [[ -n $base_id ]]; then
+    echo "- $app gained a base from another run" >> "$GITHUB_STEP_SUMMARY"
+    return
+  fi
   prepare_iphone
   build_simulator_app "$RUNNER_TEMP/derived-$app"
   keep_jsi_slice
@@ -128,7 +118,7 @@ package_base() {
   mkdir "$staged/embed"
   cp "$products/main.jsbundle" "$staged/embed/main.jsbundle"
   if [[ -d $app/assets ]]; then cp -R "$app/assets" "$staged/embed/assets"; fi
-  if [[ $(embed_key "$staged/embed") != "$javascript" ]]; then
+  if [[ $(vp exec deslop-iphone key "$staged/embed") != "$javascript" ]]; then
     echo "- Xcode's Metro bundle or assets differ from the Linux export" >> "$GITHUB_STEP_SUMMARY"
     return 1
   fi
