@@ -256,7 +256,7 @@ function loadHours(
 	})
 	return {
 		counted: Option.some({
-			label: 'Processor',
+			label: 'CPU',
 			peak: Option.some(percentOf(Array.reduce(Array.getSomes(used), 0, Number.max)))
 		}),
 		hours
@@ -274,7 +274,7 @@ function lengthOf(span: Duration.Duration) {
 
 // What a load uses now: a word more on a page whose charts say what it used before.
 function loadFacts(usage: Usage, past: Option.Option<Past>) {
-	const [memory, cpu] = Option.isSome(past) ? ['Memory now', 'CPU now'] : ['Memory', 'Processor']
+	const [memory, cpu] = Option.isSome(past) ? ['Memory now', 'CPU now'] : ['Memory', 'CPU']
 	return [
 		...Option.toArray(Option.map(usage.memory, value => ({label: memory, value: bytesLabel(value)}))),
 		...Option.toArray(Option.map(usage.cpu, value => ({label: cpu, value: percentOf(value)})))
