@@ -1,107 +1,133 @@
 import './system.css'
 
-import {Array, Effect, Function, MutableRef, Number, Option, Predicate, String, pipe} from 'effect'
+import {Array, Effect, Function, MutableRef, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {IconButton} from './controls.ts'
-import {Icon} from './icon.ts'
 import {scrollerOf} from './layout.ts'
-import {ROW_OPEN, RowLink} from './menu.ts'
+import {RowLink} from './menu.ts'
 
-import type {Press, SymbolName} from '#src/shared/model.ts'
+import type {Press} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
-// The words of a tile: one figure as large as it fits, and what it counts or when it is.
-export type RideFigureOptions = {readonly figure: string; readonly tone: Option.Option<Tone>; readonly words: string}
+// The part of the line that is not the open ride's.
+const REST = {ink: 'rest'}
+// The way from one station to another, walked.
+const WALK = {dashed: true, ink: 'rest'}
 
-// How much of a tile above the list's first may still show.
+// What a line says, in the colour of what needs a look.
+export type RideWords = Option.Option<{readonly text: string; readonly tone: Option.Option<Tone>}>
+
+// A station and its time, with the booked one it is later than.
+export type RideStop = {readonly name: string; readonly time: string; readonly was: Option.Option<string>}
+
+// A ride on its day's line, with all it says when it stands open.
+export type LineRideOptions = {
+	readonly aboard: boolean
+	// The time there is to change onto the next ride.
+	readonly change: RideWords
+	// The ride before it ends at another station.
+	readonly elsewhere: boolean
+	readonly facts: readonly {
+		readonly label: string
+		// Not known, or only last seen there, so it stands back.
+		readonly quiet: boolean
+		readonly tone: Option.Option<Tone>
+		readonly value: string
+	}[]
+	readonly from: RideStop
+	readonly id: string
+	readonly left: RideWords
+	readonly note: RideWords
+	readonly number: string
+	// Travelled, or nobody knows more of it.
+	readonly over: boolean
+	readonly to: RideStop
+}
+
+// How much of a ride above the one looked at may still show.
 const RIM = 44
 
-// The open ride stands beside the list where the window is wide.
-function isBeside(ride: HTMLElement) {
-	return getComputedStyle(ride).position === 'absolute'
+// Whether this page stands where another day's lines just stood, as the trips travelled do for the ones to come.
+const TURNED = MutableRef.make(false)
+
+// What had the focus went with the ride that opened or closed, or with the page before, so the ride in its place takes it.
+function hold(ride: Option.Option<HTMLElement>) {
+	// Nobody was reading it yet when the first answer came.
+	if (!navigator.userActivation.hasBeenActive) return
+	if (document.activeElement === document.body) Option.map(ride, found => found.focus({preventScroll: true}))
 }
 
-// Brings the open ride to the top, with a rim of what came before it. Beside the list it is always in view, so there the list starts at what comes after it.
-function show(open: HTMLElement) {
-	const top = isBeside(open) ? (open.nextElementSibling ?? open.previousElementSibling) : open
-	top?.scrollIntoView({behavior: 'instant', block: 'start'})
+function rideOf(shown: Option.Option<HTMLElement>) {
+	return Option.flatMapNullishOr(shown, ride => ride.dataset['ride'])
 }
 
-// Keeps the open ride in view and the keyboard on it, and opens its menu by a right click.
-const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) => {
+// Keeps the open ride at the top and the keyboard on it, and opens its menu by a right click.
+const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (lines: HTMLElement) => {
 	function opened() {
-		return Option.fromNullishOr(rides.querySelector<HTMLElement>('[data-open]'))
+		return Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride][aria-current]'))
 	}
 	const shown = MutableRef.make(opened())
-	// How wide the window is, where the list last came to rest at the open ride, and the ride the person scrolled to since.
-	const place = {rest: 0, width: innerWidth}
-	const looked = MutableRef.make(Option.none<HTMLElement>())
-	// How far down the list stood as a ride in it was pressed, for the way back, and whether that press is still to open it.
-	const way = {left: Option.none<number>(), pressed: false}
-	function press() {
-		way.pressed = true
-		way.left = Option.some(scrollerOf(rides.firstElementChild ?? rides).scrollTop)
+	// How wide the window is, and the ride at the top of the list, which a fold keeps there.
+	const width = MutableRef.make(innerWidth)
+	const looked = MutableRef.make(opened())
+	const focused = MutableRef.make(Option.none<HTMLElement>())
+	const frame = MutableRef.make(0)
+	// The first of its day under the day's date.
+	function show(ride: HTMLElement) {
+		const start = ride.matches('h2 + *') ? ride.parentElement : ride
+		start?.scrollIntoView({behavior: 'instant', block: 'start'})
+		MutableRef.set(looked, Option.some(ride))
 	}
-	function rest(open: HTMLElement) {
-		show(open)
-		place.rest = scrollerOf(rides.firstElementChild ?? rides).scrollTop
-		MutableRef.set(looked, Option.none())
-	}
-	function scrolled(event: Event) {
-		const pane = event.target
-		if (!(pane instanceof HTMLElement) || place.width !== innerWidth) return
-		const top = pane.getBoundingClientRect().top
+	function scrolled() {
+		if (MutableRef.get(width) !== innerWidth) return
+		const top = scrollerOf(lines).getBoundingClientRect().top
 		MutableRef.set(
 			looked,
-			pipe(
-				Array.fromIterable(rides.children),
-				Array.filter(ride => ride instanceof HTMLElement),
-				Array.findFirst(ride => ride.getBoundingClientRect().bottom > top + RIM && !isBeside(ride)),
-				Option.filter(() => Math.abs(pane.scrollTop - place.rest) > 1)
+			Array.findFirst(
+				Array.fromIterable(lines.querySelectorAll<HTMLElement>('[data-ride]')),
+				ride => ride.getBoundingClientRect().bottom > top + RIM
 			)
 		)
 	}
 	const changes = new MutationObserver(() => {
 		const found = opened()
 		const before = MutableRef.getAndSet(shown, found)
-		if (Option.getOrUndefined(before) === Option.getOrUndefined(found)) return
-		const tile = Option.flatMapNullishOr(before, closed =>
-			rides.querySelector<HTMLElement>(`a[style*="${closed.style.getPropertyValue('--motion')}"]`)
+		// The same ride may be drawn anew as others of its day come and go, and the list stays where it is read.
+		const same = Option.getOrUndefined(rideOf(before)) === Option.getOrUndefined(rideOf(found))
+		// Such as a deleted ride's row.
+		const lost = Option.exists(MutableRef.get(focused), kept => !kept.isConnected)
+		if (same && !lost) return
+		if (!same) Option.map(found, show)
+		hold(
+			pipe(
+				found,
+				// A closed ride's own row, or the first where it is gone.
+				Option.orElse(() =>
+					Option.flatMapNullishOr(before, ride =>
+						lines.querySelector<HTMLElement>(`[data-ride="${ride.dataset['ride'] ?? ''}"]`)
+					)
+				),
+				Option.orElse(() => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]')))
+			)
 		)
-		Option.map(found, open => {
-			rest(open)
-			const pressed = way.pressed
-			// Back, the list stands where it was left.
-			if (!pressed) {
-				Option.map(way.left, top => {
-					scrollerOf(open).scrollTop = top
-				})
-				way.left = Option.none()
-			}
-			way.pressed = false
-			// What had the focus is gone: it goes to the ride opened, or, back home, to the tile of the one that closed.
-			if (Option.isNone(before) || document.activeElement !== document.body) return
-			Option.getOrElse(
-				pressed || rides.hasAttribute('data-leaves') ? Option.none() : tile,
-				Function.constant(open)
-			).focus({preventScroll: true})
-		})
 	})
-	// Folded or widened, the window lays the rides out anew: it comes back to the ride looked at, else the open one.
 	const folds = new ResizeObserver(() => {
-		if (place.width === innerWidth) return
-		place.width = innerWidth
-		way.left = Option.none()
-		pipe(
-			MutableRef.get(looked),
-			Option.filter(ride => ride.isConnected && !ride.hasAttribute('data-open')),
-			Option.match({onNone: () => Option.map(opened(), rest), onSome: show})
+		if (MutableRef.getAndSet(width, innerWidth) === innerWidth) return
+		pipe(MutableRef.get(looked), Option.filter(Struct.get('isConnected')), Option.map(show))
+		// What a fold hides keeps the focus until the frame is drawn.
+		cancelAnimationFrame(MutableRef.get(frame))
+		MutableRef.set(
+			frame,
+			requestAnimationFrame(() => hold(opened()))
 		)
 	})
+	function focusIn(event: FocusEvent) {
+		if (event.target instanceof HTMLElement) MutableRef.set(focused, Option.some(event.target))
+	}
 	function menu(event: MouseEvent) {
 		pipe(
 			opened(),
@@ -116,150 +142,339 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				Option.map(MutableRef.get(shown), rest)
-				changes.observe(rides, {childList: true, subtree: true})
-				folds.observe(rides)
-				rides.addEventListener(ROW_OPEN, press, {capture: true})
-				rides.addEventListener('contextmenu', menu)
-				rides.parentElement?.addEventListener('scroll', scrolled, {capture: true, passive: true})
+				Option.match(MutableRef.get(shown), {onNone: () => scrollerOf(lines).scrollTo({top: 0}), onSome: show})
+				if (MutableRef.getAndSet(TURNED, false)) {
+					hold(Option.orElse(opened(), () => Option.fromNullishOr(lines.querySelector<HTMLElement>('[data-ride]'))))
+				}
+				changes.observe(lines, {childList: true, subtree: true})
+				folds.observe(lines)
+				lines.addEventListener('contextmenu', menu)
+				lines.addEventListener('focusin', focusIn)
+				scrollerOf(lines).addEventListener('scroll', scrolled, {passive: true})
 			}),
 			() => Effect.never,
 			() =>
 				Effect.sync(() => {
+					MutableRef.set(TURNED, true)
 					changes.disconnect()
 					folds.disconnect()
-					rides.removeEventListener(ROW_OPEN, press, {capture: true})
-					rides.removeEventListener('contextmenu', menu)
-					rides.parentElement?.removeEventListener('scroll', scrolled, {capture: true})
+					cancelAnimationFrame(MutableRef.get(frame))
+					lines.removeEventListener('contextmenu', menu)
+					lines.removeEventListener('focusin', focusIn)
+					scrollerOf(lines).removeEventListener('scroll', scrolled)
 				})
 		),
 		Component.noop
 	)
 })
 
-// Every ride in the order it is travelled, the open one as large as the window allows and every other a tile. Where the window is wide the open one stands beside the rest.
-export function Rides<M>(h: Html.H<M>) {
-	return h.div.class('ui-rides').onMount(HoldOpenRide({}))
+// Every travel day's line, one under another, starting at the ride that stands open.
+export function Lines<M>(h: Html.H<M>) {
+	return h.div.class('ui-lines').onMount(HoldOpenRide({}))
 }
 
-// The rides before their first answer: the open one over a row of tiles.
-export function RidesBones<M>(h: Html.H<M>) {
+// One day's line, under its date where it is not today's.
+export function Line<M>(h: Html.H<M>, options: {readonly changes: number; readonly date: Option.Option<string>}) {
+	return h.section
+		.class('ui-line')
+		.attr('data-changes', options.changes === 1 ? '1' : undefined)
+		.children(...Option.toArray(Option.map(options.date, date => h.h2.children(date))))
+}
+
+// The line before the first answer.
+export function LineBones<M>(h: Html.H<M>) {
 	return h.div
-		.class('ui-rides')
+		.class('ui-line-bones')
 		.attrs({'aria-label': 'Loading', role: 'status'})
-		.children(
-			h.div.class('ui-ride').attrs({'data-open': '', 'data-waiting': ''}),
-			...Array.makeBy(3, at => h.div.key(`${at}`).class('ui-ride').attr('data-waiting', ''))
-		)
+		.children(h.i, h.span.children(...Array.makeBy(4, at => h.i.key(`${at}`))))
 }
 
-// The figure sizes itself by how many characters it has, and names its tone where the colour alone would tell it.
-function figure<M>(h: Html.H<M>, options: RideFigureOptions, note = Option.none<string>()) {
-	return h.p
-		.class('ui-ride-figure')
-		.attr('data-tone', Option.getOrUndefined(options.tone))
+// The lane a ride runs in: one further at every change, over to the third and back again, so any number of changes fits.
+function laneOf(leg: number) {
+	return [0, 1, 2, 1][leg % 4] ?? 0
+}
+
+type TrackOptions = {readonly dashed?: boolean; readonly ink: string}
+
+// A stretch of the line straight down its lane: whole where it is ridden, dashed where it is waited.
+function track<M>(h: Html.H<M>, options: TrackOptions) {
+	return h
+		.el('svg')
+		.attrs({
+			'aria-hidden': 'true',
+			class: 'ui-track',
+			'data-dashed': options.dashed === true ? '' : undefined,
+			'data-ink': options.ink
+		})
+		.children(h.el('line').attrs({x1: '50%', x2: '50%', y2: '100%'}))
+}
+
+// A station on the line, with its time and the minutes there are to change.
+function stopRow<M>(
+	h: Html.H<M>,
+	stop: RideStop,
+	options: {
+		readonly above?: View.Input<M>
+		readonly below?: View.Input<M>
+		readonly change?: RideWords
+		readonly lit: boolean
+		readonly starts?: boolean
+		readonly walks?: boolean
+	}
+) {
+	return h.div
+		.class('ui-stop')
+		.attrs({
+			'data-lit': options.lit ? '' : undefined,
+			'data-start': options.starts === true ? '' : undefined,
+			'data-walks': options.walks === true ? '' : undefined
+		})
 		.children(
-			h.strong.style({'--figures': `${Number.max(2, String.length(options.figure))}`}).children(options.figure),
+			h.span.class('ui-way').children(options.above ?? h.i, h.b, options.below ?? h.i),
 			h.span
-				.attr('data-noted', Option.isSome(note) ? '' : undefined)
-				.children(h.span.children(options.words), ...Option.toArray(Option.map(note, moved => h.span.children(moved))))
-		)
-}
-
-// A ride as a tile: what runs, its day and where it goes. A press opens it where it stands.
-export function RideTile<M>(
-	h: Html.H<M>,
-	options: RideFigureOptions & {
-		readonly href: string
-		readonly id: string
-		readonly label: string
-		// What moved, on a line of its own under where it goes.
-		readonly note: Option.Option<string>
-		readonly past: boolean
-		readonly symbol: SymbolName
-		readonly terms: string
-	}
-) {
-	return RowLink(h, Option.some(options.href))
-		.key(options.id)
-		.class('ui-ride')
-		.attrs({
-			'aria-label': options.label,
-			'data-past': options.past ? '' : undefined,
-			'data-row-link': '',
-			'data-terms': options.terms
-		})
-		.style({'--motion': `ride-${options.id}`})
-		.children(Icon(h, options.symbol), figure(h, options, options.note))
-}
-
-// The open ride: the time left, where to board, its codes and where to sit.
-export function OpenRide<M>(
-	h: Html.H<M>,
-	options: RideFigureOptions & {
-		readonly coach: Option.Option<string>
-		readonly codes: View.Input<M>
-		readonly id: string
-		readonly label: string
-		// A later arrival, in the colour of what needs a look.
-		readonly late: Option.Option<string>
-		// Where it goes, when and from where, quiet under the time left.
-		readonly line: Option.Option<string>
-		// What it offers beyond what it shows.
-		readonly menu: View.Input<M>
-		readonly past: boolean
-		// One only last seen there stands back.
-		readonly post: Option.Option<{
-			readonly label: string
-			readonly seen: boolean
-			readonly tone: Option.Option<Tone>
-			readonly value: string
-		}>
-		readonly seat: Option.Option<string>
-		readonly terms: string
-	}
-) {
-	return h.article
-		.key(`open:${options.id}`)
-		.class('ui-ride')
-		.attrs({
-			'aria-current': 'true',
-			'aria-label': options.label,
-			'data-open': '',
-			'data-past': options.past ? '' : undefined,
-			'data-row-link': '',
-			'data-terms': options.terms,
-			tabindex: '-1'
-		})
-		.style({'--motion': `ride-${options.id}`})
-		.children(
-			h.header.children(
-				figure(h, options),
-				...Option.toArray(
-					Option.map(options.post, post =>
-						h.p
-							.class('ui-ride-post')
-							.attrs({'data-quiet': post.seen ? '' : undefined, 'data-tone': Option.getOrUndefined(post.tone)})
-							.children(h.strong.children(post.value), h.span.children(post.label))
-					)
+				.class('ui-stop-name')
+				.children(
+					h.strong.children(stop.name),
+					h.span
+						.attr('data-tone', Option.isSome(stop.was) ? 'error' : undefined)
+						.children(...Option.toArray(Option.map(stop.was, was => h.s.children(was))), stop.time)
 				),
-				...Option.toArray(Option.map(options.line, line => h.p.class('ui-ride-line').children(line))),
-				...Option.toArray(
-					Option.map(options.late, late => h.p.class('ui-ride-line').attr('data-late', '').children(late))
+			...Option.toArray(
+				Option.map(options.change ?? Option.none(), change =>
+					h.small.attr('data-tone', Option.getOrUndefined(change.tone)).children(change.text)
 				)
-			),
-			options.codes,
-			h.footer.children(
-				h.span.children(Option.getOrElse(options.coach, Function.constant(''))),
-				options.menu,
-				h.span.children(Option.getOrElse(options.seat, Function.constant('')))
 			)
 		)
 }
 
-// The codes of the open ride, every one large enough to scan.
-export function RideCodes<M>(h: Html.H<M>, options: {readonly count: number}) {
-	return h.div.class('ui-codes').attr('data-several', options.count > 1 ? '' : undefined)
+// The ride before one on its line, and whether that one stands open.
+export type RideBefore = Option.Option<{readonly open: boolean; readonly ride: LineRideOptions}>
+
+// The station where the ride before it ends, and the time there is to change.
+function changeRow<M>(
+	h: Html.H<M>,
+	before: RideBefore,
+	options: {readonly below: TrackOptions; readonly walks: boolean}
+) {
+	return Option.getOrUndefined(
+		Option.map(before, found =>
+			stopRow(h, found.ride.to, {
+				above: track(h, {ink: found.open ? 'ink' : 'rest'}),
+				below: track(h, options.below),
+				change: found.ride.change,
+				lit: found.open,
+				walks: options.walks
+			})
+		)
+	)
+}
+
+// The ride itself down to the next station, or to the end of its line.
+function ridden<M>(
+	h: Html.H<M>,
+	ride: LineRideOptions,
+	options: {readonly ink: string; readonly last: boolean; readonly words: readonly View.Input<M>[]}
+) {
+	return [
+		h.div
+			.class('ui-ridden')
+			.attr('data-last', options.last ? '' : undefined)
+			.children(
+				h.span.class('ui-way').children(
+					track(h, {ink: options.ink}),
+					// The slant to the next lane, at its foot: as wide as the lanes are apart.
+					!options.last &&
+						h
+							.el('svg')
+							.attrs({'aria-hidden': 'true', class: 'ui-bend', 'data-ink': options.ink, viewBox: '0 0 100 160'})
+							.children(
+								h.el('path').attrs({d: 'M0 -2V13.4A40 40 0 0 0 11.7 41.7L88.3 118.3A40 40 0 0 1 100 146.6V162'})
+							)
+				),
+				...options.words
+			),
+		options.last && stopRow(h, ride.to, {above: track(h, {ink: options.ink}), lit: options.ink === 'ink'})
+	]
+}
+
+// The open ride's part of its day's line: the time left, the station and its time, the number, and where to board and sit.
+export function openStretch<M>(
+	h: Html.H<M>,
+	ride: LineRideOptions,
+	options: {
+		readonly before: RideBefore
+		readonly last: boolean
+		// What it offers beyond what it shows.
+		readonly menu: View.Input<M>
+	}
+): readonly View.Input<M>[] {
+	const ink = pipe(ride.left, Option.flatMap(Struct.get('tone')), Option.getOrElse(Function.constant('ink')))
+	const time = Option.map(ride.left, left =>
+		h.strong
+			.class('ui-left')
+			.style({'--figures': `${String.length(left.text)}`})
+			.attr('data-tone', Option.getOrUndefined(left.tone))
+			.children(left.text)
+	)
+	// On the way there the platform is still ahead, so the time left stands before the station; once on board, after it.
+	const wait = Option.liftPredicate({dashed: true, ink}, () => !ride.aboard && Option.isSome(time))
+	// Once it is reached, the station it leaves says it alone.
+	const reached = !ride.elsewhere && Option.exists(options.before, before => before.ride.over)
+	const above = Option.orElse(wait, () => Option.as(options.before, reached ? REST : WALK))
+	return [
+		!reached &&
+			changeRow(h, options.before, {
+				below: Option.getOrElse(wait, Function.constant(WALK)),
+				walks: Option.isNone(wait)
+			}),
+		Option.getOrUndefined(
+			Option.map(wait, dashes =>
+				h.div.class('ui-wait').children(h.span.class('ui-way').children(track(h, dashes)), Option.getOrUndefined(time))
+			)
+		),
+		stopRow(h, ride.from, {
+			above: Option.getOrUndefined(Option.map(above, way => track(h, way))),
+			below: track(h, ride.aboard ? REST : {ink: 'ink'}),
+			lit: !ride.aboard,
+			starts: true
+		}),
+		ride.aboard &&
+			h.div
+				.class('ui-wait')
+				.attr('data-aboard', '')
+				.children(
+					h.span.class('ui-way').children(track(h, REST), h.b.attr('data-ink', ink), track(h, {ink: 'ink'})),
+					Option.getOrUndefined(time)
+				),
+		...ridden(h, ride, {
+			ink: 'ink',
+			last: options.last,
+			words: [
+				h.span
+					.class('ui-ride-name')
+					// Its number takes the width there is, however long.
+					.style({'--figures': `${String.length(ride.number)}`})
+					.children(h.strong.children(ride.number), options.menu),
+				Array.isReadonlyArrayNonEmpty(ride.facts) &&
+					h.dl.class('ui-ride-facts').children(
+						...Array.map(ride.facts, fact =>
+							h.div
+								.key(fact.label)
+								.attrs({'data-quiet': fact.quiet ? '' : undefined, 'data-tone': Option.getOrUndefined(fact.tone)})
+								.children(
+									h.dt.children(fact.label),
+									h.dd.children(
+										fact.value,
+										// What its colour says.
+										Option.isSome(fact.tone) && h.span.class('ui-hidden').children(' changed')
+									)
+								)
+						)
+					)
+			]
+		})
+	]
+}
+
+// Any other ride's: its number, when it leaves and what needs a look.
+export function closedStretch<M>(
+	h: Html.H<M>,
+	ride: LineRideOptions,
+	options: {readonly before: RideBefore; readonly last: boolean}
+): readonly View.Input<M>[] {
+	// Its own station stands on the line only where it opens the day, and where the ride before it ends at another one.
+	const stands = Option.isNone(options.before) || ride.elsewhere
+	return [
+		changeRow(h, options.before, {below: stands ? WALK : REST, walks: stands}),
+		stands &&
+			stopRow(h, ride.from, {
+				above: Option.getOrUndefined(Option.map(options.before, () => track(h, WALK))),
+				below: track(h, REST),
+				lit: false
+			}),
+		...ridden(h, ride, {
+			ink: 'rest',
+			last: options.last,
+			words: [
+				h.span.class('ui-ride-name').children(
+					h.strong.children(ride.number),
+					// Its own station already says when it leaves.
+					!stands &&
+						h.span.attr('data-tone', Option.isSome(ride.from.was) ? 'error' : undefined).children(ride.from.time)
+				),
+				Option.getOrUndefined(
+					Option.map(ride.note, note => h.small.attr('data-tone', Option.getOrUndefined(note.tone)).children(note.text))
+				)
+			]
+		})
+	]
+}
+
+export type RidePlaceOptions = {
+	readonly id: string
+	readonly label: string
+	readonly last: boolean
+	// Which ride of its day it is.
+	readonly leg: number
+	readonly terms: string
+}
+
+// Where it stands: its lane and the next one's, and whether its bend leads a lane back.
+function placed(options: RidePlaceOptions) {
+	const lane = laneOf(options.leg)
+	const next = laneOf(options.last ? options.leg : Number.increment(options.leg))
+	return {
+		attrs: {
+			'aria-label': options.label,
+			'data-back-lane': next < lane ? '' : undefined,
+			'data-ride': options.id,
+			'data-row-link': '',
+			'data-terms': options.terms
+		},
+		style: {'--lane': `${lane}`, '--next': `${next}`}
+	}
+}
+
+// The ride that stands open.
+export function OpenRide<M>(h: Html.H<M>, options: RidePlaceOptions) {
+	const place = placed(options)
+	return h.article
+		.key(`open:${options.id}`)
+		.class('ui-stretch')
+		.attrs({...place.attrs, 'aria-current': 'true', tabindex: '-1'})
+		.style(place.style)
+}
+
+// Any other ride: a press opens it where it stands.
+export function ClosedRide<M>(h: Html.H<M>, options: RidePlaceOptions & {readonly href: string}) {
+	const place = placed(options)
+	return RowLink(h, Option.some(options.href)).key(options.id).class('ui-stretch').attrs(place.attrs).style(place.style)
+}
+
+// The rides on the other page, which only a search shows.
+export function HiddenRides<M>(h: Html.H<M>) {
+	return h.nav.attrs({'aria-label': 'Other trips', hidden: ''})
+}
+
+// One of them.
+export function HiddenRide<M>(
+	h: Html.H<M>,
+	options: {readonly href: string; readonly id: string; readonly label: string; readonly terms: string}
+) {
+	return RowLink(h, Option.some(options.href))
+		.key(options.id)
+		.attrs({'aria-label': options.label, 'data-row-link': '', 'data-terms': options.terms})
+}
+
+// What the open ride is boarded with: beside its line, and on a phone behind the button under the thumb.
+export function RideCodes<M>(
+	h: Html.H<M>,
+	options: {readonly codes: readonly View.Input<M>[]; readonly number: string}
+) {
+	return h.div
+		.class('ui-codes')
+		.attr('data-several', options.codes.length > 1 ? '' : undefined)
+		.children(...options.codes, h.p.children(options.number))
 }
 
 // A code on its own white, opening over the page for the scanner. Always white, so it scans in the dark as in the light.
@@ -278,21 +493,36 @@ export function CodeTile<M>(h: Html.H<M>, options: {readonly label: string; read
 		)
 }
 
+// The way to the trips travelled, and back.
+export function PastButton<M>(h: Html.H<M>, options: {readonly shown: boolean}) {
+	return options.shown
+		? IconButton(h, {label: 'Coming trips', symbol: 'chevron.left'})
+		: IconButton(h, {label: 'Past trips', symbol: 'clock.arrow.circlepath'})
+}
+
+// The way to the code on a phone, under the thumb.
+export function ThumbButton<M>(h: Html.H<M>, options: {readonly disabled: boolean; readonly label: string}) {
+	return h.button
+		.class('ui-thumb')
+		.attrs({'aria-haspopup': 'dialog', disabled: options.disabled ? '' : undefined, type: 'button'})
+		.children(h.span.children(options.label))
+}
+
 // A ticket or a code over the whole page, closed by its button or Escape.
-export function TicketViewer<M>(
-	h: Html.H<M>,
-	label: string,
-	dismiss: Press,
-	options: {readonly caption?: View.Input<M>; readonly code?: boolean} = {}
-) {
+export function TicketViewer<M>(h: Html.H<M>, label: string, dismiss: Press, options: {readonly code?: boolean} = {}) {
 	return dismiss(
 		h.dialog.modal(true).attr('aria-label', label).on('cancel', Function.constUndefined, {preventDefault: 'always'}),
 		'cancel'
 	)
 		.class('ui-ticket-viewer')
 		.attr('data-code', options.code === true ? '' : undefined)
-		.children(
-			dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'),
-			Predicate.isNotUndefined(options.caption) && h.p.children(options.caption)
-		)
+		.children(dismiss(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click'))
+}
+
+// One code in it, over whose it is.
+export function BoardingCode<M>(h: Html.H<M>, options: {readonly caption: string; readonly src: string}) {
+	return h.figure.children(
+		h.img.attrs({alt: 'Code', draggable: 'false', src: options.src}),
+		h.figcaption.children(options.caption)
+	)
 }

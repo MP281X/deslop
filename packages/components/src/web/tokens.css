@@ -28,7 +28,8 @@
 	--selected: color-mix(in srgb, var(--ink) 11%, var(--panel));
 	--scrim: oklch(0.08 0 0 / 50%);
 
-	/* State: amber needs attention, red failed. Nothing is blue. */
+	/* State: green there is time, amber needs attention, red failed. Nothing is blue. */
+	--healthy: light-dark(#0a6b2a, #30d158);
 	--warning: light-dark(oklch(0.72 0.16 70), oklch(0.8 0.15 75));
 	--error: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 25));
 	/* The same as words, which on white need more ink. */

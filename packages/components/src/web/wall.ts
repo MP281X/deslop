@@ -385,7 +385,7 @@ export function WallView<M>(
 	const chosen = Wall.opened(options.wall, options.opened)
 	const shown = Option.orElse(chosen, () => Option.map(Array.head(tiles), tile => ({on: tile, tile})))
 	return Split(h, {
-		key: options.app,
+		key: Option.some(options.app),
 		label: options.name,
 		leave: Option.map(chosen, found => leaveOf(found.tile, options.presses)),
 		opened: Option.getOrUndefined(

@@ -115,7 +115,7 @@ export type UpdateOptions = {readonly current?: boolean}
 export type ChangeState = typeof ChangeState.Type
 export const ChangeState = Schema.Literals(['broken', 'fine', 'tight'])
 
-export type Change = {readonly number: string; readonly state: ChangeState; readonly text: string}
+type Change = {readonly number: string; readonly state: ChangeState; readonly text: string}
 
 function changeTo(ride: Ride, next: Ride) {
 	const number = titleOf(next)

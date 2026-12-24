@@ -30,6 +30,8 @@ const appIcons: Readonly<Record<string, string>> = appMarks
 const COMMAND_KEYS = '⌘K'
 
 export type PaneOptions<M> = {
+	// A page of its own that this one leads to, such as what is over, before the search in the bar.
+	readonly aside?: View.Input<M>
 	readonly content: () => View.Input<M>
 	// What narrows the page, after the app's name in the bar, such as its series.
 	readonly filters?: View.Input<M>
@@ -124,6 +126,7 @@ function appBar<M>(
 	options: {
 		readonly account: AccountOptions
 		readonly app: string
+		readonly aside: View.Input<M>
 		readonly filters: View.Input<M>
 		readonly name: string
 		readonly notice: Option.Option<string>
@@ -174,6 +177,7 @@ function appBar<M>(
 							)
 					)
 				),
+				options.aside,
 				Option.getOrUndefined(
 					Option.map(options.search, search =>
 						h.div
@@ -265,6 +269,7 @@ export function Shell<M>(
 			appBar(h, {
 				account: options.account,
 				app: options.app,
+				aside: options.list.aside,
 				filters: options.list.filters,
 				name: options.name,
 				// The page already says it in full.

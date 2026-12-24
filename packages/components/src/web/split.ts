@@ -61,8 +61,8 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 export function Split<M>(
 	h: Html.H<M>,
 	options: {
-		// Whose list it is, which its scroll is kept under, and what it is called.
-		readonly key: string
+		// What its scroll is kept under, unless its rows say themselves where it opens, and what it is called.
+		readonly key: Option.Option<string>
 		readonly label: string
 		// Closes what was opened, as Escape does; none while the open side only shows the first.
 		readonly leave: Option.Option<Press>
@@ -77,13 +77,11 @@ export function Split<M>(
 			'data-leaves': Option.isSome(options.leave) ? '' : undefined,
 			'data-open': Option.isSome(options.leave) ? '' : undefined
 		})
+	const list = h.nav.key('list').class('ui-split-list ui-rows').attr('aria-label', options.label)
 	return Option.match(options.leave, {onNone: () => split, onSome: leave => leave(split, LEAVE)}).children(
-		h.nav
-			.key('list')
-			.class('ui-split-list ui-rows')
-			.onMount(ListPlace({key: options.key}))
-			.attr('aria-label', options.label)
-			.children(...options.rows),
+		Option.match(options.key, {onNone: () => list, onSome: key => list.onMount(ListPlace({key}))}).children(
+			...options.rows
+		),
 		options.opened
 	)
 }

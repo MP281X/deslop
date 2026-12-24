@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {NOWHERE, goBack, leadsNowhere} from '@deslop/runtime/client/workspace'
+import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -59,16 +59,20 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
+	// The pages behind this one, oldest first.
+	behind: Schema.Array(TripsRoute),
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
 	board: BoardRead,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
-	// Whether the page before the open ride's is home.
-	hasListBehind: Schema.Boolean,
+	// The page before was asked for and is not here yet.
+	goingBack: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.OptionFromUndefinedOr(RideId),
+	// Where the page stands in the history.
+	index: Schema.Finite,
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	// Ticket currently being opened, so its menu shows in-flight state.
@@ -118,7 +122,7 @@ export const Message = UiSchema.TaggedEnum({
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
 	RetryShare: {id: ShareId},
-	Route: {route: TripsRoute},
+	Route: {index: Schema.Finite, route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	SavedSignOut: {value: Schema.Boolean},
 	// Opens a ticket over the trip, as it was sent.
@@ -176,6 +180,19 @@ function wasTravelled($: Step, id: RideId) {
 	)
 }
 
+// What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
+function listOf($: Step) {
+	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
+}
+
+// To a page, through the history's own Back where it is the one before.
+function backTo($: Component.Step<Model, Message, never>, page: TripsRoute) {
+	if ($.model.goingBack) return $
+	return Option.exists(Array.last($.model.behind), before => Equal.equals(before, page))
+		? $.evolve({goingBack: true}).run(Command.asNoop(Router.Back.make({})))
+		: $.run(Command.asNoop(Router.replace(TripsRoute, page)))
+}
+
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
 function answeredAt(board: Model['board']) {
 	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
@@ -200,7 +217,7 @@ function withBoard($: Step, board: BoardRead) {
 	// The first rides simply stand there, and so do the same ones.
 	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
-		: settled.viewTransition(['design-rides'])
+		: settled.viewTransition(['design-page'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -243,21 +260,20 @@ export const update = {
 		})
 	},
 	// Asked twice, as by a double press, it still goes back once.
-	Back: $ => $.evolve({hasListBehind: false}).run(goBack($.model, home, {})),
+	Back: $ => backTo($, listOf($)),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
-	// Goes home, where the next ride stands open, or to the trips travelled for one of them, once a new answer lacks the ride at the address.
+	// Goes back once a new answer lacks the ride at the address.
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
 		const board = message.result
 		const target = targetOf($.model.route)
-		const list = Option.exists(target, id => wasTravelled($, id)) ? past : home
 		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
 			? next.evolve({error: Option.some(NOWHERE)})
 			: next
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
 			Option.exists(target, id => !hasRide(board.value.rides, id))
-			? shown.evolve({hasListBehind: false}).run(goBack($.model, list, {}))
+			? backTo(shown, listOf($))
 			: shown
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
@@ -310,8 +326,18 @@ export const update = {
 			)
 		}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
+	// Back to the trips to come as they were left, with the ride that stood open.
 	Looked: ($, message) =>
-		$.run(Command.asNoop(message.past ? Router.push(TripsRoute, past) : Router.replace(TripsRoute, home))),
+		message.past
+			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
+			: backTo(
+					$,
+					pipe(
+						$.model.behind,
+						Array.findLast(page => !Equal.equals(page, past)),
+						Option.getOrElse(() => home)
+					)
+				),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
@@ -326,13 +352,13 @@ export const update = {
 				onSuccess: () => Component.noop
 			})
 		),
-	OpenedRide: ($, message) =>
-		$.evolve({document: Option.none()}).run(
-			// The next ride is home's own.
-			Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
-				? goBack($.model, home, {})
-				: navigateTo($.model.route, dayRoute(message.id))
-		),
+	OpenedRide: ($, message) => {
+		const next = $.evolve({document: Option.none()})
+		// The next ride is home's own.
+		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
+			? backTo(next, home)
+			: next.run(navigateTo($.model.route, dayRoute(message.id)))
+	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
 	Reread: ($, message) => {
@@ -345,7 +371,7 @@ export const update = {
 			onNone: () => asked,
 			onSome: left => {
 				const settled = asked.evolve({held: heldRide(asked.model, $.props), left: Option.none(), returned: true})
-				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-rides'])
+				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
@@ -362,19 +388,22 @@ export const update = {
 		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) => {
 		const next = $.evolve({
+			behind:
+				message.index > $.model.index
+					? Array.append($.model.behind, $.model.route)
+					: Array.dropRight($.model.behind, $.model.index - message.index),
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
-			hasListBehind:
-				Option.isSome(targetOf(message.route)) &&
-				($.model.hasListBehind || TripsRoute.isAnyOf(['Home'])($.model.route)),
+			goingBack: false,
+			index: message.index,
 			route: message.route
 		})
 		return (
 			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 				? next
 				: next.evolve({held: heldRide(next.model, $.props)})
-		).viewTransition(['design-rides'])
+		).viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),

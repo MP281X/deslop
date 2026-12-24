@@ -17,6 +17,7 @@ import caretRightSvg from '@phosphor-icons/core/regular/caret-right.svg'
 import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
 import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
+import clockCounterClockwiseSvg from '@phosphor-icons/core/regular/clock-counter-clockwise.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
 import copySvg from '@phosphor-icons/core/regular/copy.svg'
 import cpuSvg from '@phosphor-icons/core/regular/cpu.svg'
@@ -88,6 +89,7 @@ const images = {
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
 	clock: embedded(clockSvg),
+	'clock.arrow.circlepath': embedded(clockCounterClockwiseSvg),
 	cpu: embedded(cpuSvg),
 	cube: embedded(cubeSvg),
 	cursorarrow: embedded(cursorSvg),
