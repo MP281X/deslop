@@ -382,10 +382,15 @@ private struct NoteSource: View {
     .task(id: page.icon) {
       icon = nil
       guard let key = page.icon else { return }
-      let found = try? await UIImage(data: Thumbnails.icon(key: key))
-      guard !Task.isCancelled else { return }
-      icon = found
-      lost = found == nil ? key : nil
+      for tries in 0... {
+        try? await Task.sleep(for: .seconds(NotePicture.wait(after: tries)))
+        if Task.isCancelled { return }
+        let found = try? await UIImage(data: Thumbnails.icon(key: key))
+        guard !Task.isCancelled else { return }
+        icon = found
+        lost = found == nil ? key : nil
+        if found != nil { return }
+      }
     }
   }
 }

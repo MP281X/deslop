@@ -39,6 +39,12 @@ public final class StashNativeModule: Module {
   }
 }
 
+// Says in Scope why a picture is missing.
+private struct PictureRefused: LocalizedError {
+  let status: Int
+  var errorDescription: String? { "Stash answered the picture with status \(status)." }
+}
+
 // Stash's pictures need the session, which the shared picture view never sends, so a row's picture is fetched here
 // once, sized for the reader and kept in the caches, where iOS may clear it; the row draws the file. The viewer asks
 // for a larger rendition of the same picture, kept beside it, so a zoomed picture stays sharp.
@@ -64,7 +70,8 @@ enum Thumbnails {
     var request = try StashServer(app: .main).request(String(components.path.dropFirst()), method: "GET")
     if let revision = components.queryItems { request.url?.append(queryItems: revision) }
     let (data, response) = try await StashServer.foreground.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+    guard status == 200 else { throw PictureRefused(status: status) }
     return data
   }
 

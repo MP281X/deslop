@@ -336,7 +336,11 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 			lookup: (key: string) =>
 				Option.match(device.thumbnail, {
 					onNone: () => Effect.succeedNone,
-					onSome: thumbnail => Effect.option(thumbnail(key))
+					onSome: thumbnail =>
+						thumbnail(key).pipe(
+							Effect.tapError(error => Effect.logWarning('A picture was not kept, and is asked for again', error)),
+							Effect.option
+						)
 				}),
 			timeToLive: 0
 		})
