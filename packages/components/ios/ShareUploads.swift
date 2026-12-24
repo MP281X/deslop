@@ -101,18 +101,19 @@ private final class Recorder: RedirectGuard, URLSessionDataDelegate, @unchecked 
 }
 
 // The session an app saved in the Keychain it shares with its extension.
-public struct KeychainSession {
-  public let item: [String: Any]
+public struct KeychainSession: Sendable {
+  public let item: [String: any Sendable]
 
-  public init(group: String, service: String, account: Any) {
+  // The account is a String or Data, whichever the app saved it with.
+  public init(group: String, service: String, account: any Sendable) {
     item = [
-      kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+      kSecClass as String: kSecClassGenericPassword as String, kSecAttrService as String: service,
       kSecAttrAccount as String: account, kSecAttrAccessGroup as String: group,
     ]
   }
 
   public func secret() throws -> String? {
-    let query = item.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne]) { $1 }
+    let query = item.merging([kSecReturnData as String: true, kSecMatchLimit as String: kSecMatchLimitOne as String]) { $1 }
     var value: CFTypeRef?
     let status = SecItemCopyMatching(query as CFDictionary, &value)
     if status == errSecItemNotFound { return nil }

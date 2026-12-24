@@ -1,4 +1,5 @@
 import Foundation
+import Security
 #if canImport(DeslopComponents)
   import DeslopComponents
 #endif
@@ -60,7 +61,7 @@ struct StashServer: Sendable {
       }
       var entry = query
       entry[kSecValueData as String] = data
-      entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+      entry[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String
       let added = SecItemAdd(entry as CFDictionary, nil)
       guard added == errSecSuccess else { throw NSError(domain: NSOSStatusErrorDomain, code: Int(added)) }
     } else {
