@@ -61,7 +61,7 @@ export type WallPresses = {
 
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
-const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
+export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {

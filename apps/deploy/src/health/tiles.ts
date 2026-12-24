@@ -500,7 +500,8 @@ function helperStand(
 	} satisfies Stand
 }
 
-function helperName(item: InventoryItem) {
+// The name a tile gives it.
+export function helperName(item: InventoryItem) {
 	return item.name === CADDY_UNIT ? 'Proxy' : workloadTitle(item)
 }
 

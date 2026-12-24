@@ -25,9 +25,11 @@ import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
 import {resourcesAnswer} from './web.ts'
 
 import {MachineHealth} from '#health/server.ts'
+import {helperName} from '#health/tiles.ts'
+import type {Stand} from '#health/tiles.ts'
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, ItemId, Snapshot} from '#inventory/contract.ts'
-import {ownerNames, workloadName} from '#inventory/shared.ts'
+import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
+import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 
@@ -127,12 +129,18 @@ const ORDERS = {
 	memory: pipe(memoryOrder, Order.combine(cpuOrder), Order.combine(byName))
 } satisfies Record<ResourceSort, Order.Order<RankedApp>>
 
+// Every word an app is found by: its name, its unit or container, its id and what its tile is called.
+function wordsOf(item: InventoryItem) {
+	return Array.map([workloadName(item), item.name, itemOwner(item), helperName(item)], String.toLowerCase)
+}
+
 // Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter and explicit ranking and limit.
 export function focusedResourceHistory(
 	value: {readonly history: HistoryRead; readonly snapshot: Snapshot},
 	input: ResourceHistoryInput
 ) {
 	const labels = ownerNames(value.snapshot)
+	const words = Record.fromIterableWith(value.snapshot.items, item => Tuple.make(itemOwner(item), wordsOf(item)))
 	const samples = Array.getSomes(value.history.slots)
 	const latest = Array.last(samples)
 	const storageTotal = Array.match(value.history.disks, {
@@ -184,7 +192,13 @@ export function focusedResourceHistory(
 			Option.match(query, {
 				onNone: Function.constTrue,
 				onSome: filter =>
-					Array.some([entry.usage.name, entry.id], text => String.includes(String.toLowerCase(text), filter))
+					pipe(
+						words,
+						Record.get(entry.id),
+						// One no longer on the machine has its name and id alone.
+						Option.getOrElse(() => Array.map([entry.usage.name, entry.id], String.toLowerCase)),
+						Array.some(String.includes(filter))
+					)
 			})
 		),
 		Array.sort(ORDERS[input.sort]),
@@ -228,6 +242,15 @@ export function focusedResourceHistory(
 	})
 }
 
+// A helper's own tile stands after the one that holds it.
+function tileOf(stands: readonly Stand[], id: ItemId) {
+	return pipe(
+		stands,
+		Array.findLast(stand => Array.contains(stand.items, id)),
+		Option.map(Struct.get('tile'))
+	)
+}
+
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
 		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most; disk is the machine’s alone.',
@@ -258,21 +281,12 @@ export const metricsToolHandlers = metricsTools.toLayer(
 				const [snapshot, stands] = yield* Effect.all([machine.snapshot, health.newestOver(input.result.minutes)], {
 					concurrency: 'unbounded'
 				})
-				// A helper's own tile stands after the one that holds it.
-				function tileOf(id: ItemId) {
-					return pipe(
-						stands,
-						Array.findLast(stand => Array.contains(stand.items, id)),
-						Option.map(Struct.get('tile'))
-					)
-				}
 				const apps = pipe(
 					snapshot.items,
 					Array.filter(item => item.kind === 'service' || item.kind === 'container'),
-					Record.fromIterableWith(item => Tuple.make(workloadName(item), tileOf(item.id))),
-					Record.getSomes
+					Array.map(item => ({name: workloadName(item), tile: tileOf(stands, item.id), words: wordsOf(item)}))
 				)
-				return yield* renderMcp(h => resourcesAnswer(h, input.result, {apps, machine: tileOf(MACHINE)}))
+				return yield* renderMcp(h => resourcesAnswer(h, input.result, {apps, machine: tileOf(stands, MACHINE)}))
 			})
 		})
 	})
