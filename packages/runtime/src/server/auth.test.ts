@@ -31,20 +31,9 @@ import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 
-import {
-	AuthError,
-	CHANGES_TYPE,
-	CLIENT_HEADER,
-	CurrentUser,
-	DEVELOPER,
-	IdentifyRequest,
-	SESSION_COOKIE
-} from '#shared/auth.ts'
+import {AuthError, CLIENT_HEADER, CurrentUser, DEVELOPER, ENDED, IdentifyRequest, SESSION_COOKIE} from '#shared/auth.ts'
 import type {RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
-
-// The end of session `a`: Gateway names a session by its secret's hash.
-const ENDED = '{"sessions":["ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"]}\n'
 
 function authOver(client: HttpClient.HttpClient) {
 	return Auth.layer.pipe(
@@ -93,7 +82,8 @@ it.effect(
 		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use'])
 		// Without a session there is no use to record, so the second one is answered from the first.
 		yield* auth.user(Headers.empty)
-		yield* auth.user(Headers.empty)
+		// An emptied cookie names no session either.
+		yield* auth.user(Headers.fromInput({cookie: `${SESSION_COOKIE}=`}))
 		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use', 'use'])
 	})
 )
@@ -128,7 +118,7 @@ function named(answer: Effect.Effect<Account, AuthError>) {
 	return Effect.match(answer, {onFailure: error => error.reason, onSuccess: Struct.get('id')})
 }
 
-// Gateway as an app asks it: who each session or address is, an outage or a refusal, and the lines that say whose access changed.
+// Gateway as an app asks it: who each session or address is, an outage or a refusal, and the line that says a session ended.
 const gateway = Effect.gen(function* () {
 	const people = MutableRef.make<Readonly<Record<string, number>>>({a: 1, b: 2, 'device-a': 1})
 	const lines = yield* Queue.unbounded<string>()
@@ -140,9 +130,7 @@ const gateway = Effect.gen(function* () {
 			}
 			const body: typeof request.body = request.body
 			if (!Predicate.isTagged(body, 'Uint8Array')) {
-				return answer(
-					HttpServerResponse.stream(Stream.encodeText(Stream.fromQueue(lines)), {contentType: CHANGES_TYPE})
-				)
+				return answer(HttpServerResponse.stream(pipe(lines, Stream.fromQueue, Stream.encodeText)))
 			}
 			const asked = Schema.decodeSync(Schema.fromJsonString(IdentifyRequest))(new TextDecoder().decode(body.body))
 			// A session that ended leaves the device to say who it is.
@@ -161,17 +149,18 @@ const gateway = Effect.gen(function* () {
 			})
 		})
 	)
+	const end = pipe(lines, Queue.offer(`${ENDED}\n`), Effect.andThen(TestClock.adjust('1 milli')))
 	// Hearing Gateway for the first time forgets every answer, so a test starts from there.
-	yield* Queue.offer(lines, '\n')
-	yield* TestClock.adjust('1 milli')
+	yield* end
 	return {
-		lines,
+		// A session ended, and every app has heard so.
+		end,
 		// What happens while Gateway's next answer is on its way.
 		meanwhile,
 		people,
 		// Who a page just opened belongs to, which no reused answer may say.
 		recheck: (headers: Readonly<Record<string, string>>) => named(auth.recheck(Headers.fromInput(headers))),
-		// Who a page left open, whose answer may be reused, is said to belong to.
+		// Whose answer may be reused.
 		who: (headers: Readonly<Record<string, string>>) => named(auth.account(Headers.fromInput(headers)))
 	}
 })
@@ -220,28 +209,24 @@ it.effect(
 		MutableRef.set(asked.people, {a: 1})
 		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
 		MutableRef.set(asked.people, {})
-		yield* Queue.offer(asked.lines, ENDED)
-		yield* TestClock.adjust('1 milli')
+		yield* asked.end
 		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
 	}, Effect.scoped)
 )
 
 it.effect(
-	'an answer from before a change is asked again, however late it comes',
+	'a yes on its way while the session ends is not kept',
 	Effect.fnUntraced(function* () {
 		const asked = yield* gateway
-		for (const ask of [asked.who, asked.recheck]) {
-			MutableRef.set(asked.people, {a: 1})
-			MutableRef.set(
-				asked.meanwhile,
-				Effect.gen(function* () {
-					MutableRef.set(asked.people, {})
-					yield* Queue.offer(asked.lines, ENDED)
-					yield* TestClock.adjust('1 milli')
-				})
+		MutableRef.set(
+			asked.meanwhile,
+			Effect.andThen(
+				asked.end,
+				Effect.sync(() => MutableRef.set(asked.people, {}))
 			)
-			assert.strictEqual(yield* ask(browser.a), 'SignIn')
-		}
+		)
+		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
+		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
 	}, Effect.scoped)
 )
 

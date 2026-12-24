@@ -1,121 +1,91 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Fiber, MutableRef, Option, Predicate, Queue, Stream} from 'effect'
+import {Array, Effect, Fiber, MutableRef, Option, Predicate, PubSub, Queue, Stream} from 'effect'
 
-import {Digest} from 'effect/crypto'
-import {Base64Url, Hex} from 'effect/encoding'
-import {Headers} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {hearChanges, makeChanges, whileAdmitted} from './changes.ts'
+import {followGateway, hearing, whileAdmitted} from './changes.ts'
 
-import {AccessChange, AuthError, SESSION_COOKIE, SessionId, User, UserId} from '#shared/auth.ts'
+import {AuthError, ENDED, User, UserId} from '#shared/auth.ts'
 
 const lena = User.make({id: UserId.make('github:7'), name: 'lena'})
 const omar = User.make({id: UserId.make('github:8'), name: 'omar'})
 const signIn = Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))
 const outage = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
 
-// Names each session by its own secret, so a test reads which one a change is about.
-const digest = Digest.Digest.of({
-	digest: Effect.fnUntraced(function* (_algorithm, bytes) {
-		return yield* Effect.succeed(bytes)
-	}),
-	digestHex: Effect.fnUntraced(function* (_algorithm, bytes) {
-		return yield* Effect.succeed(Hex.encode(bytes))
-	})
-})
-function ended(secret: string) {
-	return AccessChange.make({sessions: [SessionId.make(Base64Url.encode(secret))]})
-}
-
-function openings() {
-	const changes = makeChanges(digest)
-	const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
-	const asked = MutableRef.make(0)
-	const shown = MutableRef.make(Array.empty<string>())
-	const ask = Effect.suspend(() => {
-		MutableRef.increment(asked)
-		return MutableRef.get(answer)
-	})
+const openings = Effect.gen(function* () {
+	const ended = yield* PubSub.sliding<void>(1)
 	return {
-		answer,
-		asked,
-		changes,
-		// Something that stays open for the browser holding `secret`, showing who it was opened for.
-		open: (secret: string) =>
-			Effect.forkChild(
-				Effect.flip(
-					whileAdmitted(
-						changes,
-						Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`}),
-						{again: ask, first: ask},
-						user =>
-							Effect.andThen(
-								Effect.sync(() => MutableRef.update(shown, Array.append(user.name))),
-								Effect.never
-							)
-					)
-				),
+		end: PubSub.publish(ended, undefined),
+		// Something that stays open for as long as `answer` lets it.
+		open: (answer: MutableRef.MutableRef<Effect.Effect<User, AuthError>>) => {
+			const ask = Effect.suspend(() => MutableRef.get(answer))
+			return Effect.forkChild(
+				Effect.flip(whileAdmitted(hearing(ended), {again: ask, first: ask}, () => Effect.never)),
 				{startImmediately: true}
-			),
-		shown
+			)
+		}
 	}
+})
+
+function isOpen(page: Fiber.Fiber<unknown, unknown>) {
+	return Predicate.isUndefined(page.pollUnsafe())
 }
 
 it.effect(
-	'a change ends what the session it names has open, asks nothing first and leaves everyone else',
+	'a session that ends closes at once what it has open, and nothing of anyone still let in',
 	Effect.fnUntraced(function* () {
-		const app = openings()
-		const own = yield* app.open('lena-secret')
-		MutableRef.set(app.answer, Effect.succeed(omar))
-		const other = yield* app.open('omar-secret')
-		assert.deepStrictEqual(MutableRef.get(app.shown), ['lena', 'omar'])
-		app.changes.heard(ended('lena-secret'))
-		const refusal = yield* Fiber.join(own)
-		assert.strictEqual(refusal.reason, 'Refused')
-		assert.isTrue(Option.isSome(refusal.readmit))
-		assert.isTrue(Predicate.isUndefined(other.pollUnsafe()))
-		app.changes.heard(ended('omar-secret'))
-		assert.isTrue(Option.isSome((yield* Fiber.join(other)).readmit))
-		assert.strictEqual(MutableRef.get(app.asked), 2)
+		const app = yield* openings
+		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
+		const own = yield* app.open(answer)
+		const others = yield* Effect.all(
+			[
+				app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))),
+				app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(omar)))
+			],
+			{concurrency: 1}
+		)
+		assert.isTrue(isOpen(own))
+		MutableRef.set(answer, signIn)
+		yield* app.end
+		assert.strictEqual((yield* Fiber.join(own)).reason, 'SignIn')
+		// Another session ending later is heard as well.
+		yield* app.end
+		yield* TestClock.adjust('1 milli')
+		assert.isTrue(Array.every(others, isOpen))
 	})
 )
 
 it.effect(
-	'an answer asked for before a change is asked for again and lets nobody in',
+	'a yes on its way while the session ends is asked again at once',
 	Effect.fnUntraced(function* () {
-		const app = openings()
+		const app = yield* openings
 		const held = yield* Queue.unbounded<Effect.Effect<User, AuthError>>()
-		MutableRef.set(app.answer, Effect.flatten(Queue.take(held)))
-		const page = yield* app.open('lena-secret')
-		// Nobody is named yet, so any change may be about whoever the answer under way names.
-		app.changes.heard(ended('another-secret'))
-		yield* Queue.offer(held, Effect.succeed(lena))
-		yield* Queue.offer(held, signIn)
+		const page = yield* app.open(MutableRef.make<Effect.Effect<User, AuthError>>(Effect.flatten(Queue.take(held))))
+		yield* app.end
+		yield* Queue.offerAll(held, [Effect.succeed(lena), signIn])
 		assert.strictEqual((yield* Fiber.join(page)).reason, 'SignIn')
-		assert.deepStrictEqual(MutableRef.get(app.shown), [])
-		assert.strictEqual(MutableRef.get(app.asked), 2)
 	})
 )
 
 it.effect(
-	'a new connection checks at once, and an outage then keeps the limit of the last good answer',
+	'an outage after a session ended keeps the limit of the last good answer, and somebody else is never kept',
 	Effect.fnUntraced(function* () {
-		const app = openings()
-		const page = yield* app.open('lena-secret')
+		const app = yield* openings
+		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
+		const page = yield* app.open(answer)
 		yield* TestClock.adjust('4 minutes')
-		MutableRef.set(app.answer, outage)
-		yield* app.changes.connected
+		MutableRef.set(answer, outage)
+		yield* app.end
 		yield* TestClock.adjust('659 seconds')
-		assert.isTrue(Predicate.isUndefined(page.pollUnsafe()))
+		assert.isTrue(isOpen(page))
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual((yield* Fiber.join(page)).reason, 'Unavailable')
 
-		MutableRef.set(app.answer, Effect.succeed(lena))
-		const next = yield* app.open('lena-secret')
-		MutableRef.set(app.answer, Effect.succeed(omar))
-		yield* app.changes.connected
+		MutableRef.set(answer, Effect.succeed(lena))
+		const next = yield* app.open(answer)
+		MutableRef.set(answer, Effect.succeed(omar))
+		yield* app.end
 		assert.isTrue(Option.isSome((yield* Fiber.join(next)).readmit))
 	})
 )
@@ -123,23 +93,24 @@ it.effect(
 it.effect(
 	'a lost connection opens again a second later however often one was lost, and one that only opens is tried ever less',
 	Effect.fnUntraced(function* () {
-		const changes = makeChanges(digest)
+		const told = MutableRef.make(0)
 		const lasting = MutableRef.make(true)
 		const opened = MutableRef.make(0)
-		const first = Stream.succeed('')
+		const first = Stream.succeed(ENDED)
 		const connection = Stream.suspend(() => {
 			MutableRef.increment(opened)
 			if (!MutableRef.get(lasting)) return first
 			return Stream.concat(first, Stream.fromEffect(Effect.delay(Effect.succeed(''), '20 seconds')))
 		})
-		yield* Effect.forkChild(hearChanges(changes, connection), {startImmediately: true})
+		const tell = Effect.sync(() => MutableRef.increment(told))
+		yield* Effect.forkChild(followGateway(tell, connection), {startImmediately: true})
 		// Each lasts twenty seconds, and the next one opens a second after.
 		yield* TestClock.adjust('209 seconds')
 		assert.strictEqual(MutableRef.get(opened), 10)
 		MutableRef.set(lasting, false)
 		yield* TestClock.adjust('1 minute')
 		assert.isBelow(MutableRef.get(opened), 18)
-		// Each opening may have missed a change, so each counts as one.
-		assert.strictEqual(yield* changes.count, MutableRef.get(opened))
+		// A session may have ended before each opening, so each counts as one; a sign of life does not.
+		assert.strictEqual(MutableRef.get(told), MutableRef.get(opened))
 	})
 )

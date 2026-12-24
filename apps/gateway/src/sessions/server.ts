@@ -1,12 +1,26 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Option, PubSub, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	PubSub,
+	Schema,
+	Stream,
+	Struct
+} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {hearing} from '@deslop/runtime/server/changes'
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {AccessChange, AuthError, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
+import {AuthError, ENDED, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession, IDLE_DAYS} from './contract.ts'
@@ -48,14 +62,9 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 		}
 		const table = sql(CookieSession.table)
 		const changed = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['sessions'])))
-		const told = yield* PubSub.unbounded<AccessChange>()
+		const ended = yield* PubSub.sliding<void>(1)
 		// Said once the change is committed, so an app that asks right after hears the new answer.
-		function tell(id: SessionId) {
-			return Effect.andThen(
-				changed,
-				sql.afterCommit(Effect.asVoid(PubSub.publish(told, AccessChange.make({sessions: [id]}))))
-			)
-		}
+		const tell = Effect.andThen(changed, sql.afterCommit(Effect.asVoid(PubSub.publish(ended, undefined))))
 		const insert = SqlSchema.void({
 			Request: CookieSession.insert,
 			execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
@@ -84,15 +93,15 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 					Struct.get('id')
 				)
 			}, asAuthError('Cannot read active sessions')),
-			// Which sessions each committed change ended, told only to an app on this machine: nothing first, once it listens, then nothing every 20 seconds as a sign of life.
+			// That a session ended, told only to an app on this machine: said first, once it listens, then an empty line every 20 seconds as a sign of life.
 			changes: (_machine: Machine) =>
-				PubSub.subscribe(told).pipe(
+				PubSub.subscribe(ended).pipe(
 					Effect.map(heard =>
 						Stream.tick(SIGN_OF_LIFE).pipe(
 							Stream.drop(1),
-							Stream.map(() => Option.none<AccessChange>()),
-							Stream.merge(Stream.map(Stream.fromSubscription(heard), Option.some)),
-							Stream.prepend([Option.none<AccessChange>()])
+							Stream.map(Function.constant('')),
+							Stream.merge(Stream.map(Stream.fromSubscription(heard), Function.constant(ENDED))),
+							Stream.prepend([ENDED])
 						)
 					),
 					Stream.unwrap
@@ -139,13 +148,13 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				if (Option.isSome(found) && purpose === 'use') yield* changed
 				return found
 			}, asAuthError('Cannot read the session')),
-			// The same changes, for the pages Gateway itself has open.
-			ended: Stream.fromPubSub(told),
+			// The same, for the pages Gateway itself has open.
+			ended: hearing(ended),
 			forget: Effect.fn('Sessions.forget')(
 				function* (secret: string) {
 					const id = yield* hash(secret)
 					if (Array.isReadonlyArrayEmpty(yield* sql`DELETE FROM ${table} WHERE id = ${id} RETURNING id`)) return
-					yield* tell(id)
+					yield* tell
 				},
 				sql.withTransaction,
 				asAuthError('Cannot sign out; no changes committed')
@@ -174,7 +183,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 					) {
 						return yield* AuthError.make({message: 'This browser was already signed out.', reason: 'Invalid'})
 					}
-					yield* tell(SessionId.make(id))
+					yield* tell
 				},
 				sql.withTransaction,
 				asAuthError('Cannot sign out the session; no changes committed')

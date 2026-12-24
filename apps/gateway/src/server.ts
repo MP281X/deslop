@@ -3,12 +3,10 @@ import {NodeHttpClient} from '@effect/platform-node'
 import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
 import {McpServer} from 'effect/ai'
-import {Digest} from 'effect/crypto'
 import {FetchHttpClient} from 'effect/http'
 import type {Headers} from 'effect/http'
 
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
-import {makeChanges} from '@deslop/runtime/server/changes'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
@@ -68,16 +66,11 @@ const handlers = WallRpcs.toLayer(
 runApp({
 	auth: Effect.gen(function* () {
 		const identity = yield* Identity
-		// What the apps hear over their connection, Gateway's own pages hear here.
-		const changes = makeChanges(yield* Digest.Digest)
-		yield* (yield* Sessions).ended.pipe(
-			Stream.runForEach(change => Effect.sync(() => changes.heard(change))),
-			Effect.forkScoped({startImmediately: true})
-		)
 		function identify(headers: Headers.Headers, purpose: IdentifyPurpose) {
 			return Effect.withSpan(identity.caller(headers, purpose), 'Identity.account')
 		}
-		return Auth.makeContext(identify, identify, changes)
+		// What the apps hear over their connection, Gateway's own pages hear here.
+		return Auth.makeContext(identify, identify, (yield* Sessions).ended)
 	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
 	routes: Layer.provide(

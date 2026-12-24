@@ -82,14 +82,9 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}
 
-// Gateway keeps this answer open to each app on its machine: an empty line once it listens and as a sign of life, and one `AccessChange` after each change.
+// Gateway keeps this answer open to each app on its machine: `ENDED` once it listens and after each session that ended, an empty line as a sign of life.
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
-export const CHANGES_TYPE = 'application/x-ndjson'
-
-// The sessions one committed change ended.
-export class AccessChange extends Schema.Class<AccessChange, {readonly brand: unique symbol}>('runtime/AccessChange')({
-	sessions: Schema.Array(SessionId)
-}) {}
+export const ENDED = 'ended'
 
 export const DEVELOPER = User.make({id: UserId.make('github:0'), name: 'dev'})
 

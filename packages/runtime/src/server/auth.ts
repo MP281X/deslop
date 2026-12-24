@@ -1,8 +1,22 @@
-import {Struct, Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, pipe} from 'effect'
+import {
+	Cache,
+	Context,
+	Effect,
+	Exit,
+	Function,
+	Layer,
+	Option,
+	Redacted,
+	Result,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 import type {Tracer} from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {
+	Cookies,
 	Headers,
 	HttpClient,
 	HttpClientRequest,
@@ -15,8 +29,8 @@ import {
 import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
-import {listenToGateway, sessionSecret, unheard, whileAdmitted} from '#server/changes.ts'
-import type {Changes} from '#server/changes.ts'
+import {hearing, listenToGateway, unheard, whileAdmitted} from '#server/changes.ts'
+import type {HearEnded} from '#server/changes.ts'
 import {Origins} from '#server/origins.ts'
 import {Strangers} from '#server/strangers.ts'
 import {
@@ -28,9 +42,9 @@ import {
 	IDENTIFY_PATH,
 	IdentifyRequest,
 	outageUnlessRefused,
-	recheckUser,
 	RpcMember,
 	RpcPublic,
+	SESSION_COOKIE,
 	User
 } from '#shared/auth.ts'
 import type {IdentifyPurpose} from '#shared/auth.ts'
@@ -42,7 +56,11 @@ export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPur
 	return IdentifyRequest.make({
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
 		purpose,
-		session: sessionSecret(headers)
+		session: pipe(
+			Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
+			Option.filter(String.isNonEmpty),
+			Option.map(Redacted.make<string>)
+		)
 	})
 }
 
@@ -83,11 +101,11 @@ export class Auth extends Context.Service<
 		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
 	}
 >()('@deslop/runtime/server/auth') {
-	// A socket stays open only while Gateway keeps naming its caller, checked again every five minutes.
+	// A socket stays open only while Gateway keeps naming its caller, checked again every five minutes and whenever a session ended.
 	static readonly makeContext = (
 		identify: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>,
 		refresh = identify,
-		changes: Changes = unheard
+		hearEnded: HearEnded = unheard
 	) => {
 		function user(headers: Headers.Headers, purpose: IdentifyPurpose, options: Tracer.SpanOptionsNoTrace = {}) {
 			return Effect.suspend(() => identify(headers, purpose)).pipe(
@@ -99,8 +117,8 @@ export class Auth extends Context.Service<
 			Context.make(
 				Auth,
 				Auth.of({
-					account: Effect.fn('Auth.account')(headers => changes.asOf(identify(headers, 'verify'))),
-					recheck: Effect.fn('Auth.recheck')(headers => changes.asOf(refresh(headers, 'verify'))),
+					account: Effect.fn('Auth.account')(headers => identify(headers, 'verify')),
+					recheck: Effect.fn('Auth.recheck')(headers => refresh(headers, 'verify')),
 					user(headers) {
 						return user(headers, 'use')
 					}
@@ -108,19 +126,16 @@ export class Auth extends Context.Service<
 			),
 			Context.add(
 				RpcMember,
-				RpcMember.of((effect, request) => {
-					const asked = user(request.headers, purposeOf(request.rpc.successSchema))
-					const again = user(request.headers, 'verify', {root: true})
-					// A single request is let in as it begins; only what stays open hears of changes in between.
-					if (!RpcSchema.isStreamSchema(request.rpc.successSchema)) {
-						return Effect.flatMap(asked, found =>
-							effect.pipe(Effect.provideService(CurrentUser, found), Effect.raceFirst(recheckUser(again, found)))
-						)
-					}
-					return whileAdmitted(changes, request.headers, {again, first: asked}, found =>
-						Effect.provideService(effect, CurrentUser, found)
+				RpcMember.of((effect, request) =>
+					whileAdmitted(
+						hearEnded,
+						{
+							again: user(request.headers, 'verify', {root: true}),
+							first: user(request.headers, purposeOf(request.rpc.successSchema))
+						},
+						found => Effect.provideService(effect, CurrentUser, found)
 					)
-				})
+				)
 			),
 			Context.add(RpcPublic, RpcPublic.of(Function.identity))
 		)
@@ -139,63 +154,53 @@ export class Auth extends Context.Service<
 				)
 			}
 			const issuer = domain.value.gateway
-			return Layer.provide(
-				Layer.effectContext(
-					Effect.gen(function* () {
-						const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-						const changes = yield* listenToGateway(issuer)
-						const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-							if (response.status === 401 || response.status === 403) {
-								const message = Option.getOrElse(
-									yield* Effect.option(response.text),
-									Function.constant('Sign in first')
-								)
-								if (response.status === 403) {
-									return yield* AuthError.make({message, reason: 'Refused'})
-								}
-								return yield* AuthError.make({message, reason: 'SignIn'})
+			return Layer.effectContext(
+				Effect.gen(function* () {
+					const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
+					const read = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
+						if (response.status === 401 || response.status === 403) {
+							const message = Option.getOrElse(yield* Effect.option(response.text), Function.constant('Sign in first'))
+							if (response.status === 403) {
+								return yield* AuthError.make({message, reason: 'Refused'})
 							}
-							return yield* HttpClientResponse.schemaBodyJson(Account)(
-								yield* HttpClientResponse.filterStatusOk(response)
-							)
-						})
-						const identify = Effect.fnUntraced(
-							function* (request: IdentifyRequest) {
-								return yield* fetchDecoded(
-									HttpClientRequest.bodyText(
-										HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-										yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request),
-										'application/json'
-									),
-									read,
-									'10 seconds'
-								)
-							},
-							Effect.provideService(HttpClient.HttpClient, client),
-							// Only Gateway's 401 or 403 refuses a caller.
-							outageUnlessRefused('The authorization service is temporarily unavailable')
-						)
-						// Any change heard forgets every reused answer.
-						const answers = yield* Cache.makeWith(
-							(asked: {readonly changes: number; readonly request: IdentifyRequest}) => identify(asked.request),
-							{
-								capacity: 1024,
-								timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
-							}
-						)
-						function lookup(options: {readonly refresh: boolean}) {
-							return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
-								const request = identifyRequestOf(headers, purpose)
-								if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(request)
-								const asked = {changes: yield* changes.count, request}
-								if (options.refresh) yield* Cache.invalidate(answers, asked)
-								return yield* Cache.get(answers, asked)
-							})
+							return yield* AuthError.make({message, reason: 'SignIn'})
 						}
-						return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}), changes)
+						return yield* HttpClientResponse.schemaBodyJson(Account)(yield* HttpClientResponse.filterStatusOk(response))
 					})
-				),
-				Digest.layerWebCrypto
+					const identify = Effect.fnUntraced(
+						function* (request: IdentifyRequest) {
+							return yield* fetchDecoded(
+								HttpClientRequest.bodyText(
+									HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+									yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request),
+									'application/json'
+								),
+								read,
+								'10 seconds'
+							)
+						},
+						Effect.provideService(HttpClient.HttpClient, client),
+						// Only Gateway's 401 or 403 refuses a caller.
+						outageUnlessRefused('The authorization service is temporarily unavailable')
+					)
+					const answers = yield* Cache.makeWith(identify, {
+						capacity: 1024,
+						timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
+					})
+					function lookup(options: {readonly refresh: boolean}) {
+						return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
+							const request = identifyRequestOf(headers, purpose)
+							if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(request)
+							if (options.refresh) yield* Cache.invalidate(answers, request)
+							return yield* Cache.get(answers, request)
+						})
+					}
+					return Auth.makeContext(
+						lookup({refresh: false}),
+						lookup({refresh: true}),
+						hearing(yield* listenToGateway(issuer, Cache.invalidateAll(answers)))
+					)
+				})
 			)
 		})
 	)

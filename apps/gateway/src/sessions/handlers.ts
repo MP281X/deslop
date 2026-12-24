@@ -1,11 +1,11 @@
-import {Effect, Option, Schema, Stream} from 'effect'
+import {Effect, Stream} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {untilStop} from '@deslop/runtime/server/held-open'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {ACTIVE_SESSIONS_PATH, AccessChange, CHANGES_PATH, CHANGES_TYPE, SessionIds} from '@deslop/runtime/shared/auth'
+import {ACTIVE_SESSIONS_PATH, CHANGES_PATH, SessionIds} from '@deslop/runtime/shared/auth'
 
 import {Sessions} from './server.ts'
 
@@ -41,17 +41,10 @@ export const sessionsHttp = layerHttp(
 					yield* Effect.annotateCurrentSpan('rpc.stream', true)
 					return HttpServerResponse.stream(
 						sessions.changes(machine).pipe(
-							Stream.mapEffect(
-								Option.match({
-									onNone: () => Effect.succeed(''),
-									onSome: change => Schema.encodeEffect(Schema.fromJsonString(AccessChange))(change)
-								})
-							),
 							Stream.map(line => `${line}\n`),
 							Stream.encodeText,
 							untilStop
-						),
-						{contentType: CHANGES_TYPE}
+						)
 					)
 				})
 			)
