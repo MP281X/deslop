@@ -1,9 +1,9 @@
-import {Array, Effect, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, String, Struct, pipe} from 'effect'
 
-import type {SqlClient, SqlError} from 'effect/sql'
+import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
 
-import {NoteChangeVersion, NoteId, NoteItem, NoteStatus, NotesCursor} from '#notes/contract.ts'
+import {NoteChangeVersion, NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 
 // What the person reads of the notes: the list and its changes, a note's text, and the pictures its post shows.
@@ -38,13 +38,10 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 						found.tags,
 						name => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${name})`
 					),
-					// Its kind, or a whole part of its link's host between dots, so `.youtube.` finds `.www.youtube.com.`.
+					// Its kind, or a whole part of its site between dots, so `.youtube.` finds `.youtube.com.`.
 					...Array.map(
 						found.sources,
-						name => sql`(lower(source) = ${name} OR instr('.' || lower(CASE
-							WHEN instr(substr(url, instr(url, '://') + 3), '/') > 0
-							THEN substr(substr(url, instr(url, '://') + 3), 1, instr(substr(url, instr(url, '://') + 3), '/') - 1)
-							ELSE substr(url, instr(url, '://') + 3) END) || '.', ${`.${name}.`}) > 0)`
+						name => sql`(lower(source) = ${name} OR instr('.' || site || '.', ${`.${name}.`}) > 0)`
 					),
 					...Array.map(
 						found.terms,
@@ -78,11 +75,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		)
 	}
 
-	const itemRows = SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Row,
-		execute: () => sql`SELECT ${itemColumns} FROM notes ORDER BY createdAt DESC, id DESC`
-	})
 	const latestVersion = SqlSchema.findOne({
 		Request: Schema.Void,
 		Result: Schema.Struct({version: Schema.Int}),
@@ -102,36 +94,13 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				ORDER BY createdAt DESC, id DESC
 			`
 	})
-	const PageRequest = Schema.Struct({cursor: Schema.Option(NotesCursor), limit: Schema.Int, ...Search.fields})
-	const placeRows = SqlSchema.findAll({
-		Request: Schema.Struct({...PageRequest.fields, skip: Schema.Int}),
+	const matchingRows = SqlSchema.findAll({
+		Request: Schema.Struct({...Search.fields, limit: Schema.Int, offset: Schema.Natural}),
 		Result: Row,
 		execute: request => sql`
-				SELECT createdAt, id FROM notes
-				WHERE ${sql.and([
-					searchCondition(request),
-					...Array.map(
-						Option.toArray(request.cursor),
-						// One row-value bound lets SQLite seek the index instead of scanning the newer notes again.
-						cursor => sql`(createdAt, id) < (${cursor.createdAt}, ${cursor.id})`
-					)
-				])}
-				ORDER BY createdAt DESC, id DESC
-				LIMIT ${Number.increment(request.limit)} OFFSET ${request.skip}
+				SELECT ${itemColumns} FROM notes WHERE ${searchCondition(request)}
+				ORDER BY createdAt DESC, id DESC LIMIT ${request.limit} OFFSET ${request.offset}
 			`
-	})
-
-	type Page = {readonly cursors: readonly NotesCursor[]; readonly more: boolean}
-	// Where a page of matching notes stands, newest first, after the cursor's note, and whether any stand after it. A page of none but unreadable rows gives way to the next, so the notes after them are still reached.
-	const pageFrom = Effect.fnUntraced(function* (
-		request: typeof PageRequest.Type,
-		skip: number
-	): Effect.fn.Return<Page, SqlError.SqlError | Schema.SchemaError> {
-		const rows = yield* placeRows({...request, skip})
-		const cursors = yield* readable(NotesCursor, Array.take(rows, request.limit))
-		const more = rows.length > request.limit
-		if (more && Array.isReadonlyArrayEmpty(cursors)) return yield* pageFrom(request, skip + request.limit)
-		return {cursors, more}
 	})
 
 	return {
@@ -145,7 +114,8 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		latestVersion,
 		// The notes changed since a version.
 		listChanges: (version: number) => Effect.flatMap(changeRows(version), rows => readable(NoteChangeVersion, rows)),
-		listItems: Effect.flatMap(itemRows(), rows => readable(NoteItem, rows)),
-		page: (request: typeof PageRequest.Type) => pageFrom(request, 0)
+		// The notes a search matches, newest first; a limit of -1 is all of them.
+		matching: (request: Parameters<typeof matchingRows>[0]) =>
+			Effect.flatMap(matchingRows(request), rows => readable(NoteItem, rows))
 	}
 }

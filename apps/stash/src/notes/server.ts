@@ -10,7 +10,7 @@ import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {newNote} from './changes.ts'
 import {Capture, Image, Note, NotesError} from './contract.ts'
-import type {FileType, Source, TagName, NoteId} from './contract.ts'
+import type {FileType, NoteId} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {WHOLE, pictureFiles} from './pictures.ts'
 import type {Asked} from './pictures.ts'
@@ -172,23 +172,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
-			// The newest saved note matching optional source and tag filters; fails clearly when none match.
-			latest: Effect.fn('Notes.latest')(function* (input: {
-				readonly source: Option.Option<Source>
-				readonly tag: Option.Option<TagName>
-			}) {
-				const tag = Option.map(input.tag, raw => String.toLowerCase(String.replace(String.trim(raw), /^#/u, '')))
-				const found = yield* asNotesError(writes.findLatest({source: input.source, tag}))
-				if (Option.isNone(found)) {
-					return yield* NotesError.make({
-						message:
-							Option.isNone(input.source) && Option.isNone(input.tag)
-								? 'No saved notes yet.'
-								: 'No saved note matches that filter; try search_notes.'
-					})
-				}
-				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
-			}),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				publication(
 					id,

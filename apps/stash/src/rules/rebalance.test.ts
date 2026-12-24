@@ -48,7 +48,7 @@ const file = Effect.fnUntraced(function* (number: number, tag: string) {
 })
 
 const count = Effect.fnUntraced(function* (query: string) {
-	return (yield* (yield* Listing).list({cursor: Option.none(), limit: 1, query, status: Option.none()})).total
+	return (yield* (yield* Listing).list({limit: 1, offset: 0, query, status: Option.none()})).total
 })
 
 it.layer(fixture)(test =>

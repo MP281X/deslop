@@ -103,16 +103,19 @@ it.layer(fixture)(test =>
 			yield* sql`UPDATE notes SET createdAt = 1 WHERE id = ${FIRST}`
 			const listed = yield* Effect.flatMap(Stream.runHead(listing.events(Option.none())), Effect.fromOption)
 			assert.deepStrictEqual(Array.map(listed.upserted, Struct.get('id')), [FIRST, THIRD])
-			const page = yield* listing.list({cursor: Option.none(), limit: 2, query: '', status: Option.none()})
+			const page = yield* listing.list({limit: 2, offset: 0, query: '', status: Option.none()})
 			assert.deepStrictEqual(Array.map(page.items, Struct.get('id')), [FIRST])
-			const rest = yield* listing.list({cursor: page.next, limit: 2, query: '', status: Option.none()})
+			const rest = yield* listing.list({
+				limit: 2,
+				offset: Option.getOrThrow(page.next),
+				query: '',
+				status: Option.none()
+			})
 			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [THIRD])
 			// An id that cannot be read hides no other note either.
 			yield* sql`UPDATE notes SET id = 'damaged' WHERE id = ${SECOND}`
-			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: '', status: Option.none()})
-			assert.deepStrictEqual(Array.map(first.items, Struct.get('id')), [FIRST])
-			const last = yield* listing.list({cursor: first.next, limit: 1, query: '', status: Option.none()})
-			assert.deepStrictEqual(Array.map(last.items, Struct.get('id')), [THIRD])
+			const all = yield* listing.list({limit: 3, offset: 0, query: '', status: Option.none()})
+			assert.deepStrictEqual(Array.map(all.items, Struct.get('id')), [FIRST, THIRD])
 			const resumed = yield* Effect.flatMap(
 				Stream.runHead(listing.events(Option.some(listed.version))),
 				Effect.fromOption
@@ -134,7 +137,7 @@ it.layer(fixture)(test =>
 			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			yield* sql`UPDATE notes SET status = 'failed' WHERE id <> ${THIRD}`
 			const stuck = Effect.fnUntraced(function* (query: string) {
-				const page = yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.some('failed')})
+				const page = yield* listing.list({limit: 10, offset: 0, query, status: Option.some('failed')})
 				return [page.total, pipe(page.items, Array.map(Struct.get('id')), Array.sort(String.Order))]
 			})
 			assert.deepStrictEqual(yield* stuck(''), [2, [FIRST, SECOND]])
@@ -151,16 +154,17 @@ it.layer(fixture)(test =>
 			const listing = yield* Listing
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://www.youtube.com/watch?v=abc'}))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://twitter.com/lena/status/1'}))
-			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'https://docs.example.com/grids'}))
 			const found = Effect.fnUntraced(function* (query: string) {
 				return Array.map(
-					(yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.none()})).items,
+					(yield* listing.list({limit: 10, offset: 0, query, status: Option.none()})).items,
 					Struct.get('id')
 				)
 			})
 			assert.deepStrictEqual(yield* found('from:youtube'), [FIRST])
 			assert.deepStrictEqual(yield* found('from:x'), [SECOND])
-			assert.deepStrictEqual(yield* found('from:website'), [])
+			assert.deepStrictEqual(yield* found('from:example.com'), [THIRD])
+			assert.deepStrictEqual(yield* found('from:website'), [THIRD])
 			assert.deepStrictEqual(yield* found('from:tube'), [])
 		})
 	)
