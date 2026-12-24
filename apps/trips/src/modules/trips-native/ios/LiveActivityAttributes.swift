@@ -32,38 +32,45 @@ struct JourneyProps: Decodable {
         let verb: String
     }
 
-    // One line under a leg, in the ink of the state it tells.
-    struct Note: Decodable {
+    // The change to the next leg, in the ink of whether it still works.
+    struct Onward: Decodable {
         let text: String
         let tone: String?
     }
 
-    struct Boards: Decodable {
-        let at: Date
-        let clock: String
+    // The colour of the time left before it is time to go, and from then on.
+    struct Paces: Decodable {
+        let going: String
+        let waiting: String
     }
 
     // Where to stand, with no value until it is posted.
     struct Post: Decodable {
         let label: String
+        let last: Bool?
         let value: String?
         let was: String?
     }
 
     struct Leg: Decodable {
-        let aboard: Note?
-        let ahead: Note?
         let arrives: String
         let arrivesAt: Date
+        // The booked clock, only where the one that holds is later.
         let arrivesWas: String?
-        let boards: Boards?
+        let coach: String?
         let departs: String
         let departsAt: Date
         let departsWas: String?
+        let from: String
         let glyph: String
-        let places: String?
+        let goAt: Date
+        // The minutes it leaves late.
+        let late: Int?
+        let onward: Onward?
+        let paces: Paces
         let post: Post?
         let problem: String?
+        let seat: String?
         let title: String
         let to: String
     }

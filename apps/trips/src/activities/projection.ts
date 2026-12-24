@@ -1,17 +1,15 @@
-import {Array, DateTime, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import {clockIn} from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
 
 import {ActivityProps, ActivityPropsJson} from './contract.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
-import {lateWords, legOf} from '#itinerary/shared.ts'
-import type {Leg} from '#itinerary/shared.ts'
-import {CHECK_DEPARTURE, boardsAt, delayOf, divertedOf, landingDelayOf, stillBoarding} from '#journey/shared.ts'
+import {legOf} from '#itinerary/shared.ts'
+import {CHECK_DEPARTURE, delayOf, divertedOf, goAt, landingDelayOf, paceOf, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
-import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#rides/shared.ts'
+import {arrivalOf, cancelledOf, nextGateExpiry, originOf} from '#rides/shared.ts'
 
 const encoder = new TextEncoder()
 function size(value: string) {
@@ -55,31 +53,10 @@ function ending(journey: Journey, last: Ride, current: Step, options: {held: boo
 	return {glyph: 'figure.walk' as const, verb: 'Check next connection'}
 }
 
-// The one line a leg needs most: a change that no longer works or is tight, then how late it runs, then a change with time to spare.
-function noteOf(leg: Leg, ride: Ride, options: {readonly aboard: boolean; readonly live: boolean}) {
-	const change = Option.map(leg.onward, onward => {
-		if (onward.state === 'broken') return {text: `${onward.text}, ${onward.number}`, tone: Option.some<Tone>('error')}
-		return {
-			text: options.aboard ? onward.text : `${leg.toCity}, ${onward.text}`,
-			tone: Option.liftPredicate<Tone>('warning', () => onward.state === 'tight')
-		}
-	})
-	// A flight is counted down to its boarding, so its departure is told here.
-	// Each moment tells its own lateness, since the phone turns to it with no word from the server: the departure's before it, the arrival's on board.
-	const late = options.aboard ? landingDelayOf(ride) : delayOf(ride)
-	const leaves = leg.mode === 'flight' && !options.aboard ? `, leaves ${leg.departs}` : ''
-	return Option.firstSomeOf([
-		Option.filter(change, found => Option.isSome(found.tone)),
-		pipe(
-			leg.late,
-			Option.filter(() => options.live),
-			Option.map(() => ({
-				text: `${lateWords(late)}${leaves}`,
-				tone: Option.some<Tone>(late >= 1 ? 'warning' : 'healthy')
-			}))
-		),
-		change
-	])
+const CHANGE_TONES = {
+	broken: Option.some<Tone>('error'),
+	fine: Option.none<Tone>(),
+	tight: Option.some<Tone>('warning')
 }
 
 // Reserve 1,296 bytes for the APNs envelope (including both channel fields on a start), attributes and alert.
@@ -88,61 +65,62 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	const held =
 		stillBoarding(current) ||
 		(current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.ride)))
+	const left = current.phase === 'taxiing' || current.phase === 'airborne'
 	const remaining = Array.drop(journey, current.index)
 	function project(count: number, limit: number) {
 		const last = remaining[Number.decrement(count)] ?? current.ride
 		return ActivityProps.make({
-			delay: Duration.minutes(delayOf(current.ride)),
 			done: ending(journey, last, current, {held}),
-			freshUntil: nextGateExpiry(Array.take(remaining, Number.increment(count)), now),
+			// Only a ride still to board shows where, so only its report can go quiet on the phone.
+			freshUntil: nextGateExpiry(
+				pipe(
+					remaining,
+					Array.take(count),
+					Array.filter(ride => !left || ride.id !== current.ride.id)
+				),
+				now
+			),
 			held: Option.liftPredicate(0, () => held),
 			legs: pipe(
 				remaining,
 				Array.take(count),
 				Array.map((ride, place) => {
 					const leg = legOf(journey, current.index + place, now, {})
-					const live = Option.isSome(reported(ride, now))
 					function cut(text: Option.Option<string>) {
 						return Option.map(text, found => brief(found, limit))
 					}
-					function note(options: {readonly aboard: boolean}) {
-						return Option.map(noteOf(leg, ride, {...options, live}), found => ({
-							...found,
-							text: brief(found.text, limit + 40)
-						}))
-					}
+					const goes = goAt(ride)
 					return {
-						aboard: note({aboard: true}),
-						ahead: note({aboard: false}),
 						arrives: leg.arrives,
 						arrivesAt: leg.arrivesAt,
-						arrivesWas: leg.arrivesWas,
-						boards: pipe(
-							ride.boardingAt,
-							Option.filter(() => ride.mode === 'flight'),
-							Option.map(() => ({at: boardsAt(ride), clock: clockIn(boardsAt(ride), ride.from.timeZone)}))
-						),
+						arrivesWas: Option.filter(leg.arrivesWas, () => landingDelayOf(ride) >= 1),
+						coach: cut(leg.coach),
 						departs: leg.departs,
 						departsAt: leg.departsAt,
-						departsWas: leg.departsWas,
+						departsWas: Option.filter(leg.departsWas, () => delayOf(ride) >= 1),
+						from: brief(originOf(ride), limit),
 						glyph: leg.symbol,
-						places: cut(
-							pipe(
-								[...Option.toArray(Option.map(leg.coach, PLACE_WORDS.coach)), ...Option.toArray(leg.seat)],
-								Array.filter(String.isNonEmpty),
-								Array.join(', '),
-								Option.liftPredicate(String.isNonEmpty)
-							)
-						),
+						goAt: goes,
+						late: Option.liftPredicate(delayOf(ride), minutes => minutes >= 1),
+						onward: Option.map(leg.onward, onward => ({text: onward.text, tone: CHANGE_TONES[onward.state]})),
+						paces: {going: paceOf(ride, goes), waiting: paceOf(ride, DateTime.subtractDuration(goes, '1 millis'))},
 						post: Option.liftPredicate(
 							{
 								label: leg.post,
-								value: cut(Option.map(leg.gate, Struct.get('value'))),
+								last: Option.as(leg.seen, true as const),
+								value: cut(
+									pipe(
+										leg.gate,
+										Option.map(Struct.get('value')),
+										Option.orElse(() => Option.map(leg.seen, Struct.get('value')))
+									)
+								),
 								was: cut(Option.flatMap(leg.gate, Struct.get('previous')))
 							},
 							() => leg.state.state === 'progress'
 						),
 						problem: Option.liftPredicate(leg.state.text, () => leg.state.state === 'error'),
+						seat: cut(leg.seat),
 						title: brief(leg.number, limit),
 						to: brief(leg.toCity, limit)
 					}
@@ -151,9 +129,9 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 			phase: current.phase
 		})
 	}
-	// Nothing follows a leg that will not run until the next look finds the way on.
-	const most = cancelledOf(current.ride) || divertedOf(current.ride) ? 1 : Number.min(remaining.length, 5)
-	// The next legs matter more than long names. The next round replenishes them on landing.
+	// Nothing follows a leg that will not run until the next look finds the way on. iOS drops a Live Activity that takes over 2 MB to draw, and each leg takes some 500 KB, so only the next one is drawn ahead; a landing brings the one after it.
+	const most = cancelledOf(current.ride) || divertedOf(current.ride) ? 1 : Number.min(remaining.length, 2)
+	// The next leg matters more than long names.
 	for (const count of Array.reverse(Array.range(1, most))) {
 		for (const limit of [80, 24, 12]) {
 			const candidate = project(count, limit)

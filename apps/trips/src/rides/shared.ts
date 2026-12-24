@@ -112,6 +112,11 @@ export function destinationOf(ride: Ride) {
 	return cityOf(ride.from) === cityOf(ride.to) ? ride.to.name : cityOf(ride.to)
 }
 
+// Where a ride leaves from, told the same way.
+export function originOf(ride: Ride) {
+	return cityOf(ride.from) === cityOf(ride.to) ? ride.from.name : cityOf(ride.from)
+}
+
 // A ride as its tile names it, where it goes and its day: `Milan, Sun 27 Dec`.
 export function placeAndDay(ride: Ride) {
 	return `${destinationOf(ride)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(ride), {timeZone: ride.from.timeZone}), 'weekday')}`
@@ -119,8 +124,7 @@ export function placeAndDay(ride: Ride) {
 
 // "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".
 export function routeOf(ride: Ride) {
-	if (cityOf(ride.from) === cityOf(ride.to)) return `${ride.from.name} → ${ride.to.name}`
-	return `${cityOf(ride.from)} → ${cityOf(ride.to)}`
+	return `${originOf(ride)} → ${destinationOf(ride)}`
 }
 
 export const HORIZON = Duration.hours(47)

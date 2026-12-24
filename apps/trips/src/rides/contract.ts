@@ -1,4 +1,4 @@
-import {Duration, Effect, Schema, SchemaGetter, Option, String, Tuple, pipe} from 'effect'
+import {Effect, Schema, SchemaGetter, Option, String, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -6,14 +6,6 @@ import {Model} from 'effect/schema'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
-
-export const DurationFromMinutes = pipe(
-	Schema.Finite,
-	Schema.decodeTo(Schema.Duration, {
-		decode: SchemaGetter.transform(Duration.minutes),
-		encode: SchemaGetter.transform(Duration.toMinutes)
-	})
-)
 
 // Printed text, trimmed, blank as absent.
 export function nonBlank<S extends Schema.Codec<Option.Option<string>, unknown>>(schema: S) {

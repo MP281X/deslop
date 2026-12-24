@@ -23,7 +23,7 @@ struct JourneyActivity: Widget {
                         .padding(.leading, 6)
                 }
             } compactLeading: {
-                day?.stand
+                day?.glyph
             } compactTrailing: {
                 day?.ring
             } minimal: {
@@ -35,13 +35,12 @@ struct JourneyActivity: Widget {
 }
 
 // The day as the server last told it. A Live Activity is drawn once per update, so each leg is drawn for every moment
-// it goes through, waiting to board, waiting to leave and on board, and the phone's clock shows the one it is in: the
-// next leg takes over at arrival without a push.
-// Always the same four things in the same places: the time left, where to stand, which train and seats, and the one
-// thing that needs a look.
+// it goes through, waiting and on board, and the phone's clock shows the one it is in: the colour turns and the next leg
+// takes over without a push. iOS drops an activity whose drawing takes over 2 MB, and a text that counts by itself takes
+// some 25 KB in each place, so each is drawn once and only its colour laid over it.
 private struct Day {
     private typealias Leg = JourneyProps.Leg
-    private enum Moment { case boarding, leaving, aboard }
+    private enum Moment { case waiting, aboard, over }
 
     private struct Window {
         let leg: Int
@@ -52,7 +51,6 @@ private struct Day {
 
     private let props: JourneyProps
     private let stale: Bool
-    private let inks = AppInks.trips
 
     init?(_ state: LiveActivityAttributes.ContentState, stale: Bool) {
         self.stale = stale
@@ -68,7 +66,6 @@ private struct Day {
         var windows: [Window] = []
         var opens: Date?
         for (index, leg) in props.legs.enumerated() {
-            let (departs, arrives) = (leg.departsAt, leg.arrivesAt)
             func add(_ moment: Moment, until date: Date?) {
                 if let date, let opens, date <= opens { return }
                 windows.append(Window(leg: index, moment: moment, opens: opens, closes: date))
@@ -76,253 +73,273 @@ private struct Day {
             }
             // A leg that will not run says so throughout.
             if leg.problem != nil {
-                add(.leaving, until: arrives)
+                add(.waiting, until: leg.arrivesAt)
                 continue
             }
             if props.held == index {
-                add(props.phase == "boarding" ? .leaving : .aboard, until: nil)
-                break
+                add(props.phase == "boarding" ? .waiting : .aboard, until: nil)
+                return windows
             }
-            if let boards = leg.boards { add(.boarding, until: min(boards.at, departs)) }
-            add(.leaving, until: departs)
-            add(.aboard, until: arrives)
+            add(.waiting, until: leg.departsAt)
+            add(.aboard, until: leg.arrivesAt)
         }
+        windows.append(Window(leg: props.legs.count - 1, moment: .over, opens: opens, closes: nil))
         return windows
     }
 
-    @ViewBuilder
-    private func now<Content: View, Done: View>(
-        alignment: Alignment = .topLeading,
-        @ViewBuilder _ content: @escaping (Leg, Moment, Date?) -> Content,
-        @ViewBuilder done: () -> Done
-    ) -> some View {
+    private func now<Content: View>(_ alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Leg, Window) -> Content) -> some View {
         let windows = windows
-        ZStack(alignment: alignment) {
-                ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                    content(props.legs[window.leg], window.moment, window.opens).mask {
-                        if let closes = window.closes {
-                            Clock.between(window.opens, closes)
-                        } else if let opens = window.opens {
-                            Clock.after(opens)
-                        } else {
-                            Color.white
-                        }
-                    }
-                }
-                if let end = windows.last?.closes { done().mask { Clock.after(end) } }
-        }
-    }
-
-    // What the leg waits for in this moment: its boarding, its departure or its arrival.
-    private func goal(_ leg: Leg, _ moment: Moment) -> Date? {
-        switch moment {
-        case .boarding: leg.boards?.at
-        case .leaving: leg.departsAt
-        case .aboard: leg.arrivesAt
-        }
-    }
-
-    // On board, what matters is the next train: where it leaves, its seats, the time to reach it.
-    private func ahead(_ leg: Leg, _ moment: Moment) -> Leg {
-        guard moment == .aboard, let index = props.legs.firstIndex(where: { $0.title == leg.title && $0.departs == leg.departs }),
-            props.legs.indices.contains(index + 1)
-        else { return leg }
-        return props.legs[index + 1]
-    }
-
-    // MARK: The card
-
-    private func hero(_ leg: Leg, _ moment: Moment) -> some View {
-        Group {
-            if let problem = leg.problem {
-                Text(problem).foregroundStyle(inks.style("error"))
-            } else if props.held != nil {
-                Text(props.done.verb)
-            } else if let goal = goal(leg, moment) {
-                Text(.dateRange(endingAt: goal.rounded), format: Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]))
-                    .monospacedDigit()
+        // A mask hides nothing from VoiceOver, so it hears only the moment this was drawn in.
+        let open = windows.firstIndex { $0.closes.map { $0 > .now } ?? true }
+        return ZStack(alignment: alignment) {
+            ForEach(Array(windows.enumerated()), id: \.offset) { index, window in
+                content(props.legs[window.leg], window)
+                    .mask { Clock.between(window.opens, window.closes) }
+                    .accessibilityHidden(index != open)
             }
         }
-        .font(.system(size: 32, weight: .bold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
     }
 
-    // The booked time struck, then the one that holds.
-    private func clock(_ value: String, was: String?) -> some View {
-        HStack(spacing: 5) {
-            if let was { Text(was).strikethrough().foregroundStyle(.secondary).accessibilityLabel("was \(was)") }
-            Text(value).fontWeight(.semibold).foregroundStyle(inks.style(was == nil ? nil : "warning"))
-        }
-        .monospacedDigit()
-    }
-
-    private func leads(_ leg: Leg, _ moment: Moment) -> some View {
-        HStack(spacing: 5) {
-            switch moment {
-            case _ where leg.problem != nil:
-                Text("to \(leg.to)").foregroundStyle(.secondary)
-                Text(leg.departs).fontWeight(.semibold).monospacedDigit()
-            case .boarding:
-                Text("to boarding").foregroundStyle(.secondary)
-                clock(leg.boards?.clock ?? leg.departs, was: nil)
-            case .leaving where props.held != nil:
-                Text("to \(leg.to)").foregroundStyle(.secondary).layoutPriority(-1)
-                clock(leg.departs, was: leg.departsWas)
-            case .leaving:
-                Text("to departure").foregroundStyle(.secondary)
-                clock(leg.departs, was: leg.departsWas)
-            case .aboard:
-                Text("to \(leg.to)").foregroundStyle(.secondary).layoutPriority(-1)
-                clock(leg.arrives, was: leg.arrivesWas)
-            }
-        }
-        .font(.subheadline)
-        .lineLimit(1)
-    }
-
+    // Green while there is time and on board, amber from when it is time to go, red when late or not running.
     @ViewBuilder
-    private func stands(_ leg: Leg, _ moment: Moment) -> some View {
-        let next = ahead(leg, moment)
-        if let post = next.post, next.problem == nil, moment != .aboard || next.title != leg.title {
-            VStack(alignment: .trailing, spacing: 0) {
-                Text(stale ? "–" : post.value ?? "–")
-                    .font(.system(size: 32, weight: .bold))
-                    .foregroundStyle(inks.style(post.was == nil || stale ? nil : "warning"))
-                    .minimumScaleFactor(0.6)
-                HStack(spacing: 5) {
-                    Text(moment == .aboard ? "Next \(post.label.lowercased())" : post.label)
-                    if let was = post.was, !stale { Text(was).strikethrough().accessibilityLabel("was \(was)") }
-                }
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+    private func ink(_ leg: Leg, _ window: Window) -> some View {
+        if window.moment == .waiting || leg.problem != nil {
+            Self.ink(leg.paces.waiting)
+            if leg.paces.going != leg.paces.waiting {
+                Self.ink(leg.paces.going).mask { Clock.between(leg.goAt, nil) }
             }
-            .lineLimit(1)
-            .accessibilityElement(children: .combine)
+        } else {
+            Self.ink("healthy")
         }
     }
 
-    private func note(_ leg: Leg, _ moment: Moment) -> JourneyProps.Note? {
-        let note = moment == .aboard ? leg.aboard : leg.ahead
-        // A change already lost stays lost, however old the news.
-        return stale && note?.tone != "error" ? .init(text: "Not updated, check the board", tone: nil) : note
+    private func tinted<Content: View>(_ leg: Leg, _ window: Window, @ViewBuilder _ content: () -> Content) -> some View {
+        content().overlay { ZStack { ink(leg, window) }.blendMode(.sourceAtop) }.compositingGroup()
     }
+
+    private static func ink(_ tone: String?) -> Color {
+        switch tone {
+        case "error": .broken
+        case "warning": .odd
+        case "healthy": AppInks.trips.healthy
+        default: .secondary
+        }
+    }
+
+    // How late it leaves, which only a leg still to leave tells in place of the time left.
+    private func late(_ leg: Leg, _ window: Window) -> Int? {
+        window.moment == .waiting ? leg.late : nil
+    }
+
+    // MARK: Held open, and the Lock Screen
 
     var card: some View {
-        now { leg, moment, _ in
-            let next = ahead(leg, moment)
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        hero(leg, moment)
-                        leads(leg, moment)
-                    }
-                    .accessibilityElement(children: .combine)
+        now(.top) { leg, window in
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(leg.title).layoutPriority(1)
                     Spacer(minLength: 0)
-                    stands(leg, moment)
+                    tinted(leg, window) { hero(leg, window) }
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
-                        Image(systemName: next.glyph).accessibilityHidden(true)
-                        Text(next.title)
-                        Spacer(minLength: 8)
-                        if let places = next.places { Text(places).minimumScaleFactor(0.7) }
-                    }
-                    .fontWeight(.semibold)
-                    if let note = note(leg, moment) {
-                        Text(note.text).foregroundStyle(inks.style(note.tone, else: .secondary)).minimumScaleFactor(0.8)
-                    }
+                .font(.system(size: 32, weight: .bold))
+                tinted(leg, window) { line(leg, window) }.padding(.top, 8).padding(.bottom, 5)
+                HStack(spacing: 12) {
+                    station(leg.from, leg.departs, was: leg.departsWas)
+                    Spacer(minLength: 0)
+                    station(leg.to, leg.arrives, was: leg.arrivesWas)
                 }
                 .font(.subheadline)
-                .lineLimit(1)
+                facts(leg, window).padding(.top, 12)
             }
-        } done: {
-            Label(props.done.verb, systemImage: props.done.glyph).font(.title3.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.6)
+            // A text gives way to a long one beside it, never to the rows above and below.
+            .fixedSize(horizontal: false, vertical: true)
         }
         // The card keeps its layout up to the largest standard text size.
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 
-    // MARK: The island at rest
-
-    // Where to stand, or the service's symbol while there is nowhere to go yet.
-    var stand: some View {
-        now(alignment: .center) { leg, moment, _ in
-            let next = ahead(leg, moment)
-            if leg.problem != nil {
-                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(inks.style("error"))
-            } else if !stale, let post = next.post, let value = post.value, moment != .aboard || next.title != leg.title {
-                Text(value).foregroundStyle(inks.style(post.was == nil ? nil : "warning"))
-                    .accessibilityLabel("\(post.label) \(value)")
-            } else {
-                Image(systemName: leg.glyph).accessibilityLabel(leg.title)
+    @ViewBuilder
+    private func hero(_ leg: Leg, _ window: Window) -> some View {
+        if let problem = leg.problem {
+            Text(problem)
+        } else if let late = late(leg, window) {
+            Text("\(late) min late")
+        } else if window.moment == .over || props.held != nil {
+            Text(props.done.verb)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Minutes(goal: goal(leg, window), size: 32, alignment: .trailing)
+                Text("min").accessibilityHidden(true)
             }
-        } done: {
-            Image(systemName: props.done.glyph)
         }
-        .font(.system(size: 15, weight: .bold))
-        .lineLimit(1)
-        .minimumScaleFactor(0.6)
     }
 
-    // The minutes left in a ring that empties with them: over the last hour before a train, over the ride once on it.
-    var ring: some View {
-        now(alignment: .center) { leg, moment, _ in
-            if let goal = goal(leg, moment), leg.problem == nil, props.held == nil {
-                let from = moment == .aboard ? leg.departsAt : goal.addingTimeInterval(-3600)
-                let late = moment == .aboard ? leg.arrivesWas != nil : leg.departsWas != nil
-                ProgressView(timerInterval: min(from, goal.addingTimeInterval(-60))...goal, countsDown: true) {
+    // Whole while waiting, filling from one station to the other on board.
+    private func line(_ leg: Leg, _ window: Window) -> some View {
+        HStack(spacing: 0) {
+            Circle().strokeBorder(lineWidth: 5).frame(width: 20)
+            if window.moment == .aboard {
+                ProgressView(timerInterval: leg.departsAt...max(leg.departsAt, leg.arrivesAt), countsDown: false) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
                 }
-                .progressViewStyle(.circular)
-                .tint(inks.style(late ? "warning" : nil))
-                .overlay { Minutes(goal: goal) }
+                .progressViewStyle(.linear)
+                .tint(.white)
+                .scaleEffect(y: 2)
+                // The system's bar thickens with larger text.
+                .frame(height: 8)
+                .clipped()
+                .padding(.horizontal, -1)
             } else {
-                Image(systemName: leg.glyph).font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(inks.style(leg.problem == nil ? nil : "error"))
+                Rectangle().frame(height: 8).padding(.horizontal, -1)
             }
-        } done: {
-            Image(systemName: "checkmark").font(.system(size: 13, weight: .bold))
+            Circle().strokeBorder(lineWidth: 5).frame(width: 20).opacity(window.moment == .aboard ? 0.3 : 1)
         }
+        .frame(height: 20)
+        .accessibilityHidden(true)
+    }
+
+    // The booked time struck, then the one that holds.
+    private func station(_ name: String, _ clock: String, was: String?) -> some View {
+        HStack(spacing: 5) {
+            Text(name)
+            Group {
+                if let was { Text(was).strikethrough().accessibilityLabel("was \(was)") }
+                Text(clock).foregroundStyle(was == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.broken))
+            }
+            .monospacedDigit()
+            .layoutPriority(1)
+        }
+        .foregroundStyle(.secondary)
+        .accessibilityElement(children: .combine)
+    }
+
+    // Where to stand and sit; on board, the train to change onto and where it leaves.
+    private func facts(_ leg: Leg, _ window: Window) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if window.moment == .aboard, props.legs.indices.contains(window.leg + 1), let onward = leg.onward {
+                let next = props.legs[window.leg + 1]
+                Text(next.title).font(.system(size: 20, weight: .bold))
+                Spacer(minLength: 0)
+                Text(onward.text).font(.subheadline).foregroundStyle(Self.ink(onward.tone))
+                if let post = next.post {
+                    Spacer(minLength: 0)
+                    self.post(post)
+                }
+            } else {
+                let post = window.moment == .waiting ? leg.post : nil
+                if let post { self.post(post).layoutPriority(1) }
+                ForEach([("Coach", leg.coach), ("Seat", leg.seat)].filter { $0.1 != nil }, id: \.0) { label, value in
+                    if post != nil || label == "Seat" && leg.coach != nil { Spacer(minLength: 0) }
+                    fact(label, value ?? "")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func post(_ post: JourneyProps.Post) -> some View {
+        let last = stale || post.last == true
+        return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was, quiet: last)
+    }
+
+    private func fact(_ label: String, _ value: String, was: String? = nil, quiet: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            if let was {
+                Text(was).font(.subheadline).strikethrough().foregroundStyle(.secondary).accessibilityLabel("was \(was)")
+            }
+            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(quiet ? .secondary : was == nil ? .primary : Color.odd)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: Closed
+
+    var glyph: some View {
+        now { leg, window in
+            tinted(leg, window) {
+                Image(systemName: window.moment == .over ? props.done.glyph : leg.glyph).accessibilityLabel(leg.title)
+            }
+        }
+        .font(.system(size: 17, weight: .bold))
+    }
+
+    // The minutes left in a ring that empties with them: over the last hour before it leaves, over the ride on board; in
+    // red, how late it is.
+    var ring: some View {
+        now { leg, window in
+            tinted(leg, window) {
+                if leg.problem == nil, let late = late(leg, window) {
+                    ProgressView(value: min(1, Double(late) / 60)).overlay {
+                        Text("\(late)").font(.system(size: late < 100 ? 13 : 9, weight: .bold)).accessibilityLabel("\(late) minutes late")
+                    }
+                } else if leg.problem != nil || window.moment == .over || props.held != nil {
+                    ProgressView(value: 1).overlay {
+                        Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
+                            .font(.system(size: 13, weight: .bold))
+                            .accessibilityLabel(leg.problem ?? props.done.verb)
+                    }
+                } else {
+                    let goal = goal(leg, window)
+                    let from = window.moment == .aboard ? leg.departsAt : goal.addingTimeInterval(-3600)
+                    ProgressView(timerInterval: min(from, goal)...goal, countsDown: true) {
+                        EmptyView()
+                    } currentValueLabel: {
+                        EmptyView()
+                    }
+                    .overlay {
+                        // A number that opens with three digits is smaller.
+                        let most = goal.timeIntervalSince(max(window.opens ?? .now, .now))
+                        Minutes(goal: goal, size: most < 99.5 * 60 ? 13 : 9, alignment: .center)
+                    }
+                }
+            }
+        }
+        .progressViewStyle(.circular)
+        .tint(.white)
+        .foregroundStyle(.white)
+    }
+
+    // How the day ends when there is still something to check.
+    private static let asking = ["exclamationmark.triangle.fill", "figure.walk"]
+
+    private func goal(_ leg: Leg, _ window: Window) -> Date {
+        window.moment == .aboard ? leg.arrivesAt : leg.departsAt
     }
 }
 
-// Half a minute later, as the system counts whole minutes down while Trips rounds them to the nearest.
-private extension Date {
-    var rounded: Date { addingTimeInterval(30) }
-}
-
-// The minutes alone. The system keeps `14m` current but always writes the unit, so the digits end just right of the
-// middle and the unit is cut off past them.
+// The minutes alone, to the nearest. Of the texts the system keeps current by itself, this one writes "14 minutes": the
+// word falls on a second line, which is cut off.
 private struct Minutes: View {
     let goal: Date
+    let size: CGFloat
+    let alignment: TextAlignment
 
     var body: some View {
-        // Three digits are only ever a ride's, and shrink to fit the ring.
-        let size: CGFloat = goal.timeIntervalSinceNow >= 5970 ? 9 : 12
         let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
-        let digit = ("0" as NSString).size(withAttributes: [.font: font]).width
-        let unit = ("m" as NSString).size(withAttributes: [.font: font]).width
-        let room: CGFloat = 60
-        Text(.dateRange(endingAt: goal.rounded), format: Date.ComponentsFormatStyle(style: .narrow, fields: [.minute]))
+        let end = goal.addingTimeInterval(30)
+        Text(.currentDate, format: .timer(countingDownIn: end.addingTimeInterval(-86_400)..<end, showsHours: false, maxFieldCount: 1, maxPrecision: .seconds(60)))
             .font(Font(font))
-            .lineLimit(1)
-            .multilineTextAlignment(.trailing)
-            .frame(width: room, alignment: .trailing)
-            .mask(alignment: .leading) { Color.white.frame(width: room - unit) }
-            .offset(x: digit * (size < 12 ? 1.4 : 0.9) - (room / 2 - unit))
+            .lineLimit(2)
+            .minimumScaleFactor(1)
+            .multilineTextAlignment(alignment)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: 3 * ("0" as NSString).size(withAttributes: [.font: font]).width, height: font.lineHeight, alignment: .top)
+            .clipped()
     }
 }
 
 // Masks drawn from timer progress bars, the only views a Live Activity redraws on the phone's clock: each bar is thresholded to opaque where it filled and clear elsewhere.
 private enum Clock {
     // Opaque once `date` passed.
-    static func after(_ date: Date) -> some View {
+    private static func after(_ date: Date) -> some View {
         GeometryReader { proxy in
             threshold(
-                ProgressView(timerInterval: date.addingTimeInterval(-0.5)...date.addingTimeInterval(0.5), countsDown: false) {
+                ProgressView(timerInterval: date.addingTimeInterval(-0.05)...date.addingTimeInterval(0.05), countsDown: false) {
                     EmptyView()
                 } currentValueLabel: {
                     EmptyView()
@@ -336,11 +353,11 @@ private enum Clock {
         }
     }
 
-    // Opaque from `start`, or always, until `end`.
-    static func between(_ start: Date?, _ end: Date) -> some View {
+    // Opaque from `start`, or always, until `end`, or for good.
+    static func between(_ start: Date?, _ end: Date?) -> some View {
         ZStack {
             if let start { after(start) } else { Color.white }
-            after(end).blendMode(.destinationOut)
+            if let end { after(end).blendMode(.destinationOut) }
         }
         .compositingGroup()
     }

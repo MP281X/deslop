@@ -8,7 +8,7 @@ import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {PushBundle, PushError} from '#push/contract.ts'
-import {absent, DurationFromMinutes, RideId, RidePhase} from '#rides/contract.ts'
+import {absent, RideId, RidePhase} from '#rides/contract.ts'
 
 // The symbols a leg is drawn with, on the Live Activity and in the lists.
 export type Glyph = typeof Glyph.Type
@@ -21,14 +21,10 @@ export const Glyph = Schema.Literals([
 	'tram.fill'
 ])
 
-// One line under a leg, in the ink of the state it tells.
-export const Line = Schema.OptionFromOptionalKey(
-	Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(Tone)})
-)
-
-// What the day's one Live Activity shows: the leg underway or next and as many after it as fit, each with what it says before it leaves and on board. The phone shows the one whose moment it is on its own clock, so the countdown and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.
+// What the day's one Live Activity shows: the leg underway or next and as many after it as fit. The phone shows the one whose moment it is on its own clock, so the countdown, its colour and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.
 export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: unique symbol}>('trips/ActivityProps')({
-	delay: DurationFromMinutes,
+	// Only the app installed before this one reads it, and fails without it. It can go once no phone has that app.
+	delay: Schema.Int.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// Once every leg passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
@@ -36,30 +32,39 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	held: absent(Schema.Int),
 	legs: Schema.Array(
 		Schema.Struct({
-			aboard: Line,
-			ahead: Line,
 			arrives: Schema.String,
 			arrivesAt: DateTimeUtcFromFiniteMillis,
-			// The booked time it moved from, struck beside it.
+			// The booked clock, struck beside a later one.
 			arrivesWas: Schema.OptionFromOptionalKey(Schema.String),
-			// A flight is waited for at its boarding, not its departure.
-			boards: Schema.OptionFromOptionalKey(Schema.Struct({at: DateTimeUtcFromFiniteMillis, clock: Schema.String})),
+			coach: Schema.OptionFromOptionalKey(Schema.String),
 			departs: Schema.String,
 			departsAt: DateTimeUtcFromFiniteMillis,
 			departsWas: Schema.OptionFromOptionalKey(Schema.String),
+			from: Schema.String,
 			glyph: Glyph,
-			// Everyone's places: `Coach 8, 7B 7C`.
-			places: Schema.OptionFromOptionalKey(Schema.String),
+			// From when it is time to go.
+			goAt: DateTimeUtcFromFiniteMillis,
+			// The minutes it leaves late, said in place of the time left.
+			late: Schema.OptionFromOptionalKey(Schema.Int),
+			// The change to the next leg, in the ink of whether it still works.
+			onward: Schema.OptionFromOptionalKey(
+				Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(Tone)})
+			),
+			// The colour of the time left before it is time to go, and from then on. On board it is always green.
+			paces: Schema.Struct({going: Tone, waiting: Tone}),
 			// Where to stand, with no value until it is posted.
 			post: Schema.OptionFromOptionalKey(
 				Schema.Struct({
 					label: Schema.String,
+					// Only last seen there, since its report went quiet.
+					last: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 					value: Schema.OptionFromOptionalKey(Schema.String),
 					was: Schema.OptionFromOptionalKey(Schema.String)
 				})
 			),
 			// It will not run, said in place of the time left.
 			problem: Schema.OptionFromOptionalKey(Schema.String),
+			seat: Schema.OptionFromOptionalKey(Schema.String),
 			title: Schema.String,
 			to: Schema.String
 		})
@@ -119,7 +124,8 @@ export class RunningActivity extends Schema.Class<RunningActivity, {readonly bra
 )({
 	channel: ChannelId,
 	name: Schema.Literal(ACTIVITY_NAME),
-	props: ActivityPropsJson,
+	// Only handed on to the phone's drawing, so an app and a server of different days still talk.
+	props: Schema.String,
 	startedAt: DateTimeUtcFromFiniteMillis,
 	url: Schema.String
 }) {}

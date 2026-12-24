@@ -32,6 +32,8 @@ import {SessionId} from '@deslop/runtime/shared/auth'
 
 import {Rounds} from './server.ts'
 
+import {ActivityPropsJson} from '#activities/contract.ts'
+import type {RunningActivities} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
@@ -326,6 +328,13 @@ const register = Effect.fnUntraced(function* (device: Registered) {
 const registered = register(STARTER)
 const bothRegistered = Effect.andThen(registered, register(DEV_STARTER))
 
+// Where the one running activity goes, leg by leg.
+function goes(activities: RunningActivities) {
+	return Effect.map(Schema.decodeUnknownEffect(ActivityPropsJson)(activities[0]?.props), props =>
+		Array.map(props.legs, Struct.get('to'))
+	)
+}
+
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 it.layer(
 	Layer.merge(
@@ -473,12 +482,12 @@ it.layer(
 					yield* registered
 					const runningHere = activities.running({bundle: 'xyz.mp281x.trips'})
 					const original = yield* runningHere
-					assert.strictEqual(original[0]?.props.legs.length, 2)
+					assert.deepStrictEqual(yield* goes(original), ['Heathrow', 'Dublin'])
 					yield* TestClock.adjust('1 minute')
 					yield* rounds.tick
 					const connected = yield* runningHere
 					assert.strictEqual(connected[0]?.channel, original[0]?.channel)
-					assert.deepStrictEqual(Array.map(connected[0]?.props.legs ?? [], Struct.get('to')), ['Dublin'])
+					assert.deepStrictEqual(yield* goes(connected), ['Dublin'])
 					assert.strictEqual(MutableRef.get(standIn.created), 1)
 					const attempts = MutableRef.get(standIn.attempts)
 					yield* rounds.tick

@@ -50,7 +50,6 @@ const ACTIVITY = {
 	endedAt: Option.none<DateTime.Utc>(),
 	leg: 'departure' as const,
 	props: ActivityProps.make({
-		delay: Duration.zero,
 		done: {glyph: 'airplane.arrival', verb: 'Landed'},
 		freshUntil: Option.none(),
 		legs: [],

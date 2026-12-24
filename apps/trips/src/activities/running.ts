@@ -3,13 +3,13 @@ import {Array, Effect, Schema} from 'effect'
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
-import {ACTIVITY_NAME, Activity, ActivityPropsJson, RunningActivity} from './contract.ts'
-import type {ActivityProps, ChannelId} from './contract.ts'
+import {ACTIVITY_NAME, Activity, ActivityPropsJson, ChannelId, RunningActivity} from './contract.ts'
+import type {ActivityProps} from './contract.ts'
 
 import type {PushBundle} from '#push/contract.ts'
 import {asPushReadError} from '#push/server.ts'
 import {schemeOf} from '#push/shared.ts'
-import type {RideId} from '#rides/contract.ts'
+import {RideId} from '#rides/contract.ts'
 
 // What an activity shows, naming the channel the phone tells its activities apart by.
 export const contentState = Effect.fn('Running.contentState')(function* (channel: ChannelId, props: ActivityProps) {
@@ -31,7 +31,14 @@ export const runningOn = Effect.fn('Activities.runningOn')(function* (
 		yield* asPushReadError(
 			SqlSchema.findAll({
 				Request: Schema.Struct({bundle: Schema.String}),
-				Result: Activity,
+				// What it shows is only handed on, as it was stored.
+				Result: Schema.Struct({
+					bundle: Schema.String,
+					channel: ChannelId,
+					props: Schema.String,
+					rideId: RideId,
+					startedAt: Schema.DateTimeUtcFromMillis
+				}),
 				execute: row => sql`
 				SELECT * FROM ${sql(Activity.table)}
 				WHERE bundle = ${row.bundle} AND endedAt IS NULL

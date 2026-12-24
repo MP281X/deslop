@@ -1,5 +1,7 @@
 import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
+import type {Tone} from '@deslop/components/tokens'
+
 import type {Ride, RideList, RidePhase} from '#rides/contract.ts'
 import {
 	cancelledOf,
@@ -121,4 +123,23 @@ export function stepOf(journey: Journey, now: DateTime.Utc) {
 	const index = legIndexOf(journey, now)
 	const ride = journey[index] ?? Array.headNonEmpty(journey)
 	return {gate: gateAt(ride, now), index, phase: phaseOf(ride, now), ride} satisfies Step
+}
+
+// How long before a train or a bus leaves it is time to go.
+const GOING = Duration.minutes(15)
+
+// From when it is time to go: a train or a bus a quarter of an hour before it leaves, a flight as it boards.
+export function goAt(ride: Ride) {
+	return ride.mode === 'flight' ? boardsAt(ride) : DateTime.subtractDuration(departureOf(ride), GOING)
+}
+
+// The one colour of the time left, on every screen and in the Dynamic Island: green while there is time and once on board, amber from when it is time to go, red for a ride that leaves late or will not run.
+export function paceOf(ride: Ride, now: DateTime.Utc) {
+	const at = stepOf([ride], now)
+	if (at.phase === 'cancelled' || at.phase === 'diverted') return 'error' satisfies Tone
+	if (at.phase !== 'gate' && at.phase !== 'boarding') return 'healthy' satisfies Tone
+	// The clock says it left, unless a report since then still has it where it boards.
+	if (DateTime.isGreaterThanOrEqualTo(now, departureOf(ride)) && !stillBoarding(at)) return 'healthy' satisfies Tone
+	if (delayOf(ride) >= 1) return 'error' satisfies Tone
+	return DateTime.isGreaterThanOrEqualTo(now, goAt(ride)) ? 'warning' : 'healthy'
 }
