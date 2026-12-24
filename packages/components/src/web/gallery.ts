@@ -12,13 +12,13 @@ import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
 import {Tiles} from './tiles.ts'
-import {WallView} from './wall.ts'
+import {WallCard} from './wall.ts'
 
 import {Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
-import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
+import {HOURS, Hour, Tile, TileId, TileMark} from '#src/shared/wall.ts'
 
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
@@ -30,22 +30,20 @@ const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 }
 
 // One tile failing, as a wall leads with it, beside a company's logo and a tile that holds two others.
-const WALL = Wall.make({
-	tiles: Array.map(['stash', 'opm', 'trips', 'openai', 'helpers', 'opencode', 'phone'], app => {
-		const isBroken = app === 'stash'
-		return Tile.make({
-			facts: [{label: 'Route', value: 'GET /pictures'}],
-			figure: '42',
-			health: isBroken ? 'broken' : 'fine',
-			hours: Array.makeBy(HOURS, at =>
-				Hour.make(isBroken && at > 20 ? {health: 'broken', much: 2.5} : {health: 'fine', much: 1 + Math.sin(at / 2)})
-			),
-			id: TileId.make(app),
-			mark: Record.get(MARKS, app),
-			name: app,
-			within: Option.liftPredicate(TileId.make('helpers'), () => app === 'opencode' || app === 'phone'),
-			words: isBroken ? 'pictures lost' : 'runs today'
-		})
+const WALL = Array.map(['stash', 'opm', 'trips', 'openai', 'helpers', 'opencode', 'phone'], app => {
+	const isBroken = app === 'stash'
+	return Tile.make({
+		facts: [{label: 'Route', value: 'GET /pictures'}],
+		figure: '42',
+		health: isBroken ? 'broken' : 'fine',
+		hours: Array.makeBy(HOURS, at =>
+			Hour.make(isBroken && at > 20 ? {health: 'broken', much: 2.5} : {health: 'fine', much: 1 + Math.sin(at / 2)})
+		),
+		id: TileId.make(app),
+		mark: Record.get(MARKS, app),
+		name: app,
+		within: Option.liftPredicate(TileId.make('helpers'), () => app === 'opencode' || app === 'phone'),
+		words: isBroken ? 'pictures lost' : 'runs today'
 	})
 })
 
@@ -118,7 +116,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 				searchless: true
 			}),
 			// An answer in T3 Code: its parts with nothing around them.
-			h.div.class('ui-mcp').children(WallView(h, {app: 'gateway', opened: Option.none(), wall: WALL})),
+			h.div.class('ui-mcp').children(WallCard(h, {app: 'gateway', count: 3, noun: 'apps', tiles: WALL})),
 			h.div
 				.class('ui-mcp')
 				.children(

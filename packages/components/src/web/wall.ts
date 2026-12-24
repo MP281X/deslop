@@ -6,9 +6,9 @@ import {
 	Effect,
 	FiberSet,
 	Function,
-	Number,
 	Option,
 	Predicate,
+	Record,
 	Redacted,
 	Schema,
 	String,
@@ -20,159 +20,136 @@ import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {AnswerLead} from './answer.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
-import {IconButton} from './controls.ts'
-import {Question} from './feedback.ts'
+import {Button, IconButton, LinkButton} from './controls.ts'
+import {BlockLabel, Facts} from './detail.ts'
+import {Empty, Question} from './feedback.ts'
 import {Icon} from './icon.ts'
+import {LEAVE, ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
+import {ListPlace} from './place.ts'
+import {Graph, rowParts} from './row.ts'
 import {Screen, Shell} from './shell.ts'
-import {MoveTiles, followPull} from './wall-motion.ts'
+import {Mark} from './status.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
+import {noneOf} from '#src/shared/format.ts'
+import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {HOURS, Hour, Tile, TilePress, TileRemoval, Wall, planOf, plansOf, tileColor} from '#src/shared/wall.ts'
-import type {Plan, WallScreenOptions} from '#src/shared/wall.ts'
+import {HOURS, Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
+import type {Health, WallScreenOptions} from '#src/shared/wall.ts'
 
-// What a screen does with its wall; a card in T3 only shows it.
+// What a screen does with its wall; a card in a chat only shows it.
 export type WallPresses = {
 	readonly act: WallScreenOptions['act']
-	readonly ask: Press
+	readonly ask: WallScreenOptions['ask']
 	readonly close: Press
 	readonly open: Selection['select']
 	// The opened tile's action under way.
 	readonly running: boolean
 }
 
-function icon<M>(h: Html.H<M>, tile: Tile) {
-	return Option.match(Tile.symbol(tile), {
-		onNone: () => {
-			const picture = Tile.picture(tile)
-			return h.img
-				.class('ui-wall-icon')
-				.attrs({
-					alt: '',
-					'data-pixel': Option.exists(picture, Struct.get('pixel')) ? '' : undefined,
-					src: Option.match(picture, {onNone: Function.constant('/apple-touch-icon.png'), onSome: Struct.get('source')})
-				})
-		},
-		onSome: symbol => h.span.class('ui-wall-icon').attr('data-symbol', '').children(Icon(h, symbol))
+const icons: Record.ReadonlyRecord<string, string> = appMarks
+
+const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
+
+// What stands for a tile: its app's icon, a logo, or a symbol.
+export function TileIcon<M>(h: Html.H<M>, tile: Tile) {
+	return Mark(
+		h,
+		Option.match(tile.mark, {
+			onNone: () =>
+				pipe(icons, Record.get(tile.id), Option.match({onNone: () => ({}), onSome: source => ({pixel: true, source})})),
+			onSome: TileMark.match({
+				Brand: Struct.pick(['brand']),
+				Logo: Struct.pick(['source']),
+				Symbol: Struct.pick(['symbol'])
+			})
+		})
+	)
+}
+
+// The last 24 hours: at the foot as usual, higher the further past it, and in its colour where something stood out.
+function dayGraph<M>(h: Html.H<M>, hours: readonly Hour[]) {
+	return Graph(
+		h,
+		Array.map(hours, hour => ({reach: Hour.reach(hour), tone: TONES[hour.health]}))
+	)
+}
+
+function standing(tile: Tile) {
+	return `${tile.figure} ${tile.words}`
+}
+
+function tileRow<M>(h: Html.H<M>, tile: Tile) {
+	return rowParts(h, {
+		end: tile.health === 'fine' ? Option.getOrElse(tile.brief, () => standing(tile)) : standing(tile),
+		endTone: TONES[tile.health],
+		graph: Array.isReadonlyArrayNonEmpty(tile.hours) && dayGraph(h, tile.hours),
+		lead: TileIcon(h, tile),
+		title: tile.name
 	})
 }
 
-// The last 24 hours: a usual hour is a dot, a bigger one stretches, and one that stood out takes the colour of its trouble. Where a tile is too small for them all, each pair stands as one, at the greater of the two.
-function day<M>(h: Html.H<M>, hours: Tile['hours']) {
-	const reaches = Array.map(hours, hour => Hour.reach(hour))
-	return h.div
-		.class('ui-wall-day')
-		.attr('aria-hidden', 'true')
-		.children(
-			...Array.map(hours, (hour, at) =>
-				h.i
-					.key(`${at}`)
-					.attrs({
-						'data-health': hour.health === 'fine' ? undefined : hour.health,
-						'data-none': hour.much === 0 ? '' : undefined
-					})
-					.style({
-						'--pair': `${Number.max(reaches[at] ?? 0, reaches[Number.decrement(at)] ?? 0)}`,
-						'--reach': `${reaches[at] ?? 0}`
-					})
-			)
-		)
+// A wall's tiles as rows, what needs a look first.
+function rowsOf(wall: Wall) {
+	const found = Array.groupBy(Wall.drawn(wall), Struct.get('health'))
+	return [...(found.broken ?? []), ...(found.odd ?? []), ...(found.fine ?? [])]
 }
 
-// The one number, sized to its tile by how many figures it has, and its words.
-function figure<M>(h: Html.H<M>, tile: {readonly figure: string; readonly words: string}) {
-	return h.div
-		.class('ui-wall-figure')
-		.children(
-			h.strong.style({'--figures': `${Number.max(2, String.length(tile.figure))}`}).children(tile.figure),
-			h.span.children(tile.words)
-		)
-}
-
-// A trouble in the place of a picture on another screen's tile, such as a save that is stuck: its own small picture, its number and its last 24 hours.
-export function TroubleFace<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly leads: boolean; readonly lost: Press; readonly picture?: string | undefined}
-) {
-	return h.div
-		.class('ui-wall-tile')
-		.attrs({'data-health': tile.health, 'data-lead': options.leads ? '' : undefined})
-		.children(
-			Predicate.isNotUndefined(options.picture) &&
-				options.lost(
-					h.img
-						.key(options.picture)
-						.class('ui-wall-icon')
-						.attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: options.picture}),
-					'error'
-				),
-			figure(h, tile),
-			day(h, tile.hours)
-		)
-}
-
-// The colour of its day, which on red is white, and of a symbol, whose square is dark in both schemes.
-function inks(tile: Tile, app: string) {
+// The colour a tile's line is drawn in while it is open: its app's.
+function ink(tile: Tile, app: string) {
 	return Option.match(tileColor(tile, app), {
 		onNone: () => ({}),
-		onSome: ink => ({'--mark': ink.dark, '--tile': `light-dark(${ink.light}, ${ink.dark})`})
+		onSome: found => ({'--tile': `light-dark(${found.light}, ${found.dark})`})
 	})
 }
 
-// While a tile is open as a sheet, the page under its scrim takes no focus; the tiles it holds do.
-function coverPage() {
-	const opened = document.querySelector<HTMLElement>('[data-opened]')
-	const covered = Predicate.isNotNull(opened) && getComputedStyle(opened).position === 'fixed'
-	for (const under of document.querySelectorAll('main > header, [data-tile]:not([data-opened] *)')) {
-		under.toggleAttribute('inert', covered)
-	}
+// The rows of a list, each a link to its tile opened.
+function links<M>(
+	h: Html.H<M>,
+	tiles: readonly Tile[],
+	options: {readonly app: string; readonly open: Selection['select']; readonly shown: Option.Option<Tile>}
+) {
+	return Array.map(tiles, tile =>
+		options
+			.open(RowLink(h, Option.some(Tile.address(tile.id))), ROW_OPEN, tile.id)
+			.key(tile.id)
+			.class('ui-row')
+			.attrs({
+				'aria-current': Option.contains(options.shown, tile) ? 'true' : undefined,
+				'aria-label': Tile.spoken(tile),
+				'data-dimmed': tile.dimmed ? '' : undefined,
+				'data-row-link': ''
+			})
+			.style(ink(tile, options.app))
+			.children(...tileRow(h, tile))
+	)
 }
 
-// A menu or a sheet over the page takes its keys.
-function isCovered() {
-	return Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
-}
-
-// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, or to the first where it is gone, unless another opened. Escape goes one step back, from a held tile to those beside it, and ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
+// Over a phone's whole page the opened tile takes the focus, and gives it back to its row once it is gone, unless it went elsewhere. ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
-	function close(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || event.defaultPrevented || isCovered()) return
-		event.preventDefault()
-		node.querySelector<HTMLElement>('[data-back], [data-close]')?.click()
-	}
 	function paste(event: ClipboardEvent) {
-		if (isCovered() || (event.target instanceof Node && node.contains(event.target))) return
+		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
+		if (event.target instanceof Node && node.contains(event.target)) return
 		node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
 	}
 	return Effect.as(
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
-				node.focus({preventScroll: true})
-				coverPage()
-				document.addEventListener('keydown', close)
+				if (getComputedStyle(node).position === 'absolute') node.focus({preventScroll: true})
 				document.addEventListener('paste', paste)
-				addEventListener('resize', coverPage)
-				return followPull(node)
 			}),
 			() => Effect.never,
-			Effect.fnUntraced(function* (letGo) {
-				letGo()
-				document.removeEventListener('keydown', close)
+			Effect.fnUntraced(function* () {
 				document.removeEventListener('paste', paste)
-				removeEventListener('resize', coverPage)
 				yield* Effect.yieldNow
-				coverPage()
-				// One that opened inside another gives it back to its own tile there, or to that one's once both are closed.
-				const next = Predicate.isNull(document.querySelector('[data-opened]'))
-					? (document.querySelector<HTMLElement>(
-							`[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`
-						) ?? document.querySelector('[data-tile]'))
-					: document.querySelector<HTMLElement>(`[data-opened] [data-tile="${node.dataset['opened']}"]`)
-				next?.focus({preventScroll: true})
+				if (document.activeElement?.matches('body, [data-opened]') !== true) return
+				document
+					.querySelector<HTMLElement>(`[data-row-link][href="${CSS.escape(node.dataset['opened'] ?? '')}"]`)
+					?.focus({preventScroll: true})
 			})
 		),
 		Component.noop
@@ -201,238 +178,275 @@ const PasteOnPress = Mount.make('DeslopPasteOnPress', {}, (node: HTMLElement) =>
 	}).pipe(Effect.scoped, Effect.as(Component.noop))
 )
 
-// The opened tile's buttons: what it offers, and what ends for good, which beside another button is its symbol alone.
+// One step back from an opened tile: to the one that holds it, or to the list.
+function leaveOf(tile: Tile, presses: WallPresses) {
+	return ((control, event) =>
+		Option.match(tile.within, {
+			onNone: () => presses.close(control, event),
+			onSome: holder => presses.open(control, event, holder)
+		})) satisfies Press
+}
+
+// The opened tile's buttons: what it offers, where it leads, and what ends for good.
 function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
-	const act = Option.map(tile.action, action => {
-		const button = h.button
-			.class('ui-wall-action')
-			.attrs({disabled: presses.running ? '' : undefined, type: 'button'})
-			.children(action.label)
-		return action.paste
-			? button.onMount(PasteOnPress({}))
-			: presses.act(button, 'click', () => Option.some(TilePress.make({action: action.id})))
-	})
-	const link = Option.map(tile.url, url =>
-		h.a
-			.class('ui-wall-action')
-			.attrs({href: url, rel: 'noreferrer', target: '_blank'})
-			.children('Open', Icon(h, 'arrow.up.right'))
-	)
-	const isAlone = Option.isNone(act) && Option.isNone(link)
 	const acts = Array.getSomes([
-		act,
-		link,
+		Option.map(tile.action, action => {
+			const button = Button(h, {disabled: presses.running, variant: 'primary'}).children(action.label)
+			return action.paste
+				? button.onMount(PasteOnPress({}))
+				: presses.act(button, 'click', () => Option.some(TilePress.make({action: action.id})), Option.some(tile.id))
+		}),
+		Option.map(tile.url, href =>
+			LinkButton(h, {external: true, href}).children(`Open ${tile.name}`, Icon(h, 'arrow.up.right'))
+		),
 		Option.map(tile.removal, removal => {
 			const end = TileRemoval.act(removal)
 			return presses
-				.ask(h.button, 'click')
-				.class('ui-wall-remove')
-				.attrs({'aria-label': end.label, disabled: presses.running ? '' : undefined, type: 'button'})
-				.children(isAlone ? end.label : Icon(h, end.symbol))
+				.ask(Button(h, {disabled: presses.running, variant: 'danger'}), 'click', tile.id)
+				.children(Icon(h, end.symbol), end.label)
 		})
 	])
-	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-wall-acts').children(...acts)
+	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-opened-acts').children(...acts)
 }
 
-// A tile to press, or only to read in a card.
-function face<M>(
+// One of its numbers over its last 24 hours, what happened in some of them written under those.
+function dayChart<M>(
 	h: Html.H<M>,
-	tile: Tile,
-	options: {readonly app: string; readonly presses: Option.Option<WallPresses>}
+	hours: readonly Hour[],
+	options: {readonly label: string; readonly trailing?: string | undefined}
 ) {
-	return Option.match(options.presses, {
-		onNone: () => h.div.key(tile.id).attr('role', 'img'),
-		onSome: found => found.open(h.button.key(tile.id).attr('type', 'button'), 'click', tile.id)
-	})
-		.class('ui-wall-tile')
-		.attrs({'aria-label': Tile.spoken(tile), 'data-health': tile.health, 'data-tile': tile.id})
-		.style(inks(tile, options.app))
-}
-
-// What an opened tile says: its number, why, and the one thing to do about it.
-function openedBody<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPresses>) {
-	return [
-		figure(h, tile),
-		...Option.toArray(Option.map(tile.cause, cause => h.p.class('ui-wall-cause').children(cause))),
-		Array.isReadonlyArrayNonEmpty(tile.facts) &&
-			h.dl.children(
-				...Array.map(tile.facts, fact =>
-					h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))
-				)
-			),
-		day(h, tile.hours),
-		// What happened in some of its hours, written under them.
-		...Array.flatMap(tile.hours, (hour, at) =>
-			Option.toArray(
-				Option.map(hour.label, label =>
-					h.p
-						.key(`label:${at}`)
-						.class('ui-wall-label')
-						.attr('data-late', at < HOURS / 2 ? undefined : '')
-						.style({'--along': `${(at < HOURS / 2 ? at : Number.increment(at)) / HOURS}`})
-						.children(label)
-				)
-			)
-		),
-		...Array.flatMap(tile.measures, measure => [figure(h, measure), day(h, measure.hours)]),
-		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
-	]
-}
-
-// A tile opened, beside the rest where the wall is wide, else a sheet over its lower half. One that holds others opens into a grid of them, and each of those leads back to it.
-function openedTile<M>(
-	h: Html.H<M>,
-	opened: {readonly on: Tile; readonly tile: Tile},
-	options: {readonly app: string; readonly held: readonly Tile[]; readonly presses: Option.Option<WallPresses>}
-) {
-	const isGroup = Array.isReadonlyArrayNonEmpty(options.held)
-	const section = h.section
-		.key(`opened:${opened.tile.id}`)
-		.class('ui-wall-opened')
-		.attrs({
-			'aria-label': opened.tile.name,
-			'data-health': opened.tile.health,
-			'data-on': opened.on.id,
-			'data-opened': opened.tile.id,
-			tabindex: '-1'
-		})
-		.style(inks(opened.tile, options.app))
-	const panel = Option.isSome(options.presses) ? section.onMount(HoldOpened({})) : section
-	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
-	return pipe(
-		opened.tile.action,
-		Option.filter(Struct.get('paste')),
-		Option.zipWith(options.presses, (action, found) =>
-			found.act(panel, 'paste', payload =>
-				Option.map(Schema.decodeUnknownOption(Schema.Struct({text: Schema.String}))(payload), paste =>
-					TilePress.make({action: action.id, pasted: Option.some(Redacted.make(paste.text))})
-				)
-			)
-		),
-		Option.getOrElse(() => panel)
-	).children(
-		h.header.children(
-			...Option.toArray(
-				Option.zipWith(options.presses, opened.tile.within, (found, holder) =>
-					found.open(
-						IconButton(h, {label: opened.on.name, symbol: 'chevron.left'}).attr('data-back', ''),
-						'click',
-						holder
-					)
-				)
-			),
-			!isGroup && icon(h, opened.tile),
-			h.h2.children(opened.tile.name),
-			Option.getOrUndefined(
-				Option.map(options.presses, found =>
-					found.close(IconButton(h, {label: 'Close', symbol: 'xmark'}).attr('data-close', ''), 'click')
-				)
-			)
-		),
-		...(isGroup
-			? [
-					h.div
-						.class('ui-wall-held')
-						.children(
-							...Array.map(options.held, held =>
-								face(h, held, options).children(icon(h, held), h.span.children(held.name), day(h, held.hours))
-							)
-						)
-				]
-			: openedBody(h, opened.tile, options.presses))
-	)
-}
-
-// What a tile shows on the wall: its icon, its number once it needs a look, and its day; one that holds others shows theirs.
-function faceParts<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; readonly held: readonly Tile[]}) {
-	if (Array.isReadonlyArrayEmpty(options.held)) {
-		return [icon(h, tile), tile.health !== 'fine' && figure(h, tile), day(h, tile.hours)]
-	}
-	return [
-		h.div
-			.class('ui-wall-icons')
-			.style({'--columns': `${Number.max(6, Math.ceil(options.held.length / 2))}`})
-			.children(
-				...Array.map(options.held, held => h.span.key(held.id).style(inks(held, options.app)).children(icon(h, held)))
-			)
-	]
-}
-
-function sizes(name: string, plan: Plan) {
-	return {
-		[`--${name}-across`]: `${plan.lead.across}`,
-		[`--${name}-columns`]: `${plan.columns}`,
-		[`--${name}-down`]: `${plan.lead.down}`,
-		[`--${name}-last`]: `${plan.last}`
-	}
-}
-
-// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for, and a tile opens in place.
-export function WallView<M>(
-	h: Html.H<M>,
-	options: {
-		// The app whose screen it is.
-		readonly app: string
-		readonly opened: Option.Option<string>
-		readonly presses?: WallPresses | undefined
-		readonly wall: Wall
-	}
-): View.Input<M> {
-	const presses = Option.fromUndefinedOr(options.presses)
-	const tiles = Wall.drawn(options.wall)
-	const opened = Wall.opened(options.wall, options.opened)
-	const plans = plansOf(options.wall, {opened: Option.isSome(opened)})
-	const beside = Option.match(opened, {
-		onNone: () => tiles,
-		onSome: found => Array.filter(tiles, other => other !== found.on)
-	})
-	const wall = h.div.key('wall').class('ui-wall')
-	return (Option.isSome(presses) ? wall.onMount(MoveTiles({})) : wall)
-		.attr('data-health', Wall.health(options.wall))
-		.attr('data-open', Option.isSome(opened) ? '' : undefined)
-		.style({...sizes('narrow', plans.narrow), ...sizes('wide', plans.wide)})
+	return h.section
+		.key(options.label)
+		.class('ui-chart')
 		.children(
-			...Option.toArray(
-				Option.map(opened, found =>
-					openedTile(h, found, {app: options.app, held: Wall.held(options.wall, found.tile.id), presses})
-				)
-			),
-			// What lies under the sheet; a press on it closes the sheet.
-			...Option.toArray(
-				Option.zipWith(opened, presses, (_, found) =>
-					found.close(h.div.key('scrim').class('ui-wall-scrim').attr('aria-hidden', 'true'), 'click')
-				)
-			),
-			...Array.map(tiles, tile =>
-				face(h, tile, {app: options.app, presses})
-					.attrs({
-						'data-dimmed': tile.dimmed ? '' : undefined,
-						'data-last': pipe(tiles, Array.last, Option.contains(tile)) ? '' : undefined,
-						'data-last-beside': pipe(beside, Array.last, Option.contains(tile)) ? '' : undefined,
-						'data-lead': tile === tiles[0] && tile.health !== 'fine' ? '' : undefined,
-						'data-shown': Option.exists(opened, found => found.on === tile) ? '' : undefined
-					})
-					.children(...faceParts(h, tile, {app: options.app, held: Wall.held(options.wall, tile.id)}))
+			BlockLabel(h, options),
+			dayGraph(h, hours),
+			h.div.class('ui-chart-foot').children(
+				h.span.children('24 h ago'),
+				...Array.flatMap(hours, (hour, at) =>
+					Option.toArray(
+						Option.map(hour.label, label =>
+							h.span
+								.key(`label:${at}`)
+								.style({'--along': `${(at + 0.5) / HOURS}`})
+								.children(label)
+						)
+					)
+				),
+				h.span.children('Now')
 			)
 		)
 }
 
-// The wall before its first answer: as many quiet tiles as it will likely hold.
+// What an opened tile says: how it stands, why, its numbers over the day, its facts, and the one thing to do about it.
+function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPresses>) {
+	return [
+		...Option.toArray(Option.map(tile.cause, cause => h.p.class('ui-opened-cause').children(cause))),
+		Array.isReadonlyArrayNonEmpty(tile.hours) && dayChart(h, tile.hours, {label: 'Last 24 hours'}),
+		...Array.map(tile.measures, measure =>
+			dayChart(h, measure.hours, {label: measure.words, trailing: measure.figure})
+		),
+		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
+		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
+	]
+}
+
+function openedHead<M>(h: Html.H<M>, tile: Tile, back: View.Input<M>) {
+	return h.header.children(
+		back,
+		TileIcon(h, tile),
+		h.h2.children(tile.name),
+		h.span.attr('data-tone', TONES[tile.health]).children(standing(tile))
+	)
+}
+
+// A tile opened beside the list, or over it on a phone. One that holds others opens into a list of them, and each of those leads back to it.
+function openedTile<M>(
+	h: Html.H<M>,
+	opened: {readonly on: Tile; readonly tile: Tile},
+	options: {readonly app: string; readonly held: readonly Tile[]; readonly name: string; readonly presses: WallPresses}
+) {
+	const back = IconButton(h, {
+		label: Option.isSome(opened.tile.within) ? opened.on.name : options.name,
+		symbol: 'chevron.left'
+	}).attr('data-back', '')
+	const section = h.section
+		.key(`opened:${opened.tile.id}`)
+		.class('ui-opened')
+		.onMount(HoldOpened({}))
+		.attrs({
+			'aria-label': opened.tile.name,
+			'data-opened': Tile.address(opened.tile.id),
+			'data-within': Option.isSome(opened.tile.within) ? '' : undefined,
+			tabindex: '-1'
+		})
+		.style(ink(opened.tile, options.app))
+	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
+	return pipe(
+		opened.tile.action,
+		Option.filter(Struct.get('paste')),
+		Option.map(action =>
+			options.presses.act(
+				section,
+				'paste',
+				payload =>
+					Option.map(Schema.decodeUnknownOption(Schema.Struct({text: Schema.String}))(payload), paste =>
+						TilePress.make({action: action.id, pasted: Option.some(Redacted.make(paste.text))})
+					),
+				Option.some(opened.tile.id)
+			)
+		),
+		Option.getOrElse(() => section)
+	).children(
+		openedHead(h, opened.tile, leaveOf(opened.tile, options.presses)(back, 'click')),
+		...(Array.isReadonlyArrayNonEmpty(options.held)
+			? [
+					h.div
+						.class('ui-opened-held ui-rows')
+						.children(...links(h, options.held, {app: options.app, open: options.presses.open, shown: Option.none()}))
+				]
+			: openedParts(h, opened.tile, Option.some(options.presses)))
+	)
+}
+
+// A screen as a list of what it watches, what needs a look first, beside the one that is open, or the first while none is. On a phone the list fills the page and the open one lies over it.
+export function WallView<M>(
+	h: Html.H<M>,
+	options: {
+		// The app whose screen it is, and its name.
+		readonly app: string
+		readonly name: string
+		readonly opened: Option.Option<string>
+		readonly presses: WallPresses
+		readonly wall: Wall
+	}
+): View.Input<M> {
+	const tiles = rowsOf(options.wall)
+	const chosen = Wall.opened(options.wall, options.opened)
+	const shown = Option.orElse(chosen, () => Option.map(Array.head(tiles), tile => ({on: tile, tile})))
+	const split = h.div
+		.key('wall')
+		.class('ui-split')
+		.attrs({'data-leaves': Option.isSome(chosen) ? '' : undefined, 'data-open': Option.isSome(chosen) ? '' : undefined})
+	return Option.match(chosen, {
+		onNone: () => split,
+		onSome: found => leaveOf(found.tile, options.presses)(split, LEAVE)
+	}).children(
+		h.nav
+			.key('list')
+			.class('ui-split-list ui-rows')
+			.onMount(ListPlace({key: options.app}))
+			.attr('aria-label', options.name)
+			.children(
+				...links(h, tiles, {app: options.app, open: options.presses.open, shown: Option.map(shown, Struct.get('on'))})
+			),
+		...Option.toArray(
+			Option.map(shown, found =>
+				openedTile(h, found, {
+					app: options.app,
+					held: Wall.held(options.wall, found.tile.id),
+					name: options.name,
+					presses: options.presses
+				})
+			)
+		)
+	)
+}
+
+// How many are wrong, or that none is.
+function verdict(tiles: readonly Tile[], options: {readonly count: number; readonly noun: string}) {
+	const found = Array.groupBy(tiles, Struct.get('health'))
+	const wrong = pipe(
+		[
+			{health: 'broken', tiles: found.broken},
+			{health: 'odd', tiles: found.odd}
+		],
+		Array.flatMap(some => (Predicate.isUndefined(some.tiles) ? [] : [`${some.tiles.length} ${some.health}`])),
+		Array.join(', ')
+	)
+	if (!String.isEmpty(wrong)) return wrong
+	return options.count > 1 ? `All ${options.count} ${options.noun} fine` : 'All fine'
+}
+
+// The rows of a list where nothing is pressed.
+function plainRows<M>(h: Html.H<M>, tiles: readonly Tile[]) {
+	return h.ul.class('ui-rows').children(
+		...Array.map(tiles, tile =>
+			h.li
+				.key(tile.id)
+				.class('ui-row')
+				.attr('data-dimmed', tile.dimmed ? '' : undefined)
+				.children(...tileRow(h, tile))
+		)
+	)
+}
+
+// The same list as a card in a chat, under the one thing to know; one tile alone is opened.
+export function WallCard<M>(
+	h: Html.H<M>,
+	options: {
+		readonly app: string
+		// How many of its rows are what it counts, such as apps.
+		readonly count: number
+		readonly noun: string
+		// What the verdict holds for, such as today.
+		readonly span?: string | undefined
+		readonly tiles: readonly Tile[]
+	}
+) {
+	const wall = Wall.make({tiles: options.tiles})
+	const [first, ...others] = options.tiles.length === 1 ? options.tiles : rowsOf(wall)
+	if (Predicate.isUndefined(first)) return Empty(h, {title: noneOf(options.noun)})
+	if (Array.isReadonlyArrayNonEmpty(others)) {
+		const tiles = [first, ...others]
+		return [
+			AnswerLead(h, {
+				named: true,
+				note: {text: options.span ?? '', tone: Option.none()},
+				value: {text: verdict(tiles, options), tone: Option.none()}
+			}),
+			plainRows(h, tiles)
+		]
+	}
+	const held = Wall.held(wall, first.id)
+	return h.section
+		.class('ui-opened')
+		.style(ink(first, options.app))
+		.children(
+			openedHead(h, first, undefined),
+			...(Array.isReadonlyArrayNonEmpty(held) ? [plainRows(h, held)] : openedParts(h, first, Option.none()))
+		)
+}
+
+// A trouble in the place of a picture on another screen, such as a save that is stuck: its own small picture, how it stands and its last 24 hours.
+export function TroubleFace<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	options: {readonly lost: Press; readonly picture?: string | undefined}
+) {
+	return h.div
+		.class('ui-trouble')
+		.children(
+			Predicate.isNotUndefined(options.picture) &&
+				options.lost(
+					h.img
+						.key(options.picture)
+						.attrs({alt: '', decoding: 'async', referrerpolicy: 'no-referrer', src: options.picture}),
+					'error'
+				),
+			h.strong.children(standing(tile)),
+			dayGraph(h, tile.hours)
+		)
+}
+
+// The list before its first answer: the lines of as many rows as it will likely hold.
 export function WallBones<M>(h: Html.H<M>, count: number) {
-	const narrow = planOf(count, {health: 'fine', opened: false, wide: false})
-	const wide = planOf(count, {health: 'fine', opened: false, wide: true})
 	return h.div
 		.key('wall')
-		.class('ui-wall')
+		.class('ui-split')
 		.attrs({'aria-label': 'Loading', role: 'status'})
-		.style({...sizes('narrow', narrow), ...sizes('wide', wide)})
 		.children(
-			...Array.makeBy(count, at =>
-				h.div
-					.key(`${at}`)
-					.class('ui-wall-tile')
-					.attrs({'data-last': at === Number.decrement(count) ? '' : undefined, 'data-waiting': ''})
-			)
+			h.div.class('ui-split-list ui-rows').children(...Array.makeBy(count, at => h.div.key(`${at}`).class('ui-row')))
 		)
 }
 
@@ -459,6 +473,7 @@ export function WallPage(
 							Option.map(screen.wall, wall =>
 								WallView(h, {
 									app: options.app,
+									name: options.name,
 									opened: screen.opened,
 									presses: {
 										act: screen.act,

@@ -421,19 +421,34 @@ export const journeys = {
 		name: 'Open the app that is down, then a helper',
 		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
-			{label: 'wall', wait: '[data-tile="trips"][data-health="broken"]'},
-			{click: '[data-tile="trips"]', label: 'open Trips', result: true, until: '[data-opened="trips"]'},
-			{click: '[data-close]', gone: '[data-opened]', label: 'close'},
-			{click: '[data-tile="helpers"]', label: 'open the helpers', result: true, until: '[data-opened="helpers"]'},
-			{click: '[data-opened] [data-tile]', label: 'open one', result: true, until: '[data-opened] dl'}
+			{label: 'list', wait: 'a[href="/?tile=trips"] [data-tone="error"]'},
+			{
+				click: 'a[href="/?tile=trips"]',
+				label: 'open Trips',
+				result: true,
+				until: '[data-open] [data-opened="/?tile=trips"]'
+			},
+			{click: '[data-back]', folded: true, gone: '[data-open]', label: 'back'},
+			{
+				click: 'a[href="/?tile=helpers"]',
+				label: 'open the helpers',
+				result: true,
+				until: '[data-opened="/?tile=helpers"]'
+			},
+			{click: '[data-opened] a[data-row-link]', label: 'open one', result: true, until: '[data-opened] dl'}
 		]
 	},
 	gateway: {
 		name: 'Open what an app spent',
 		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			{label: 'wall', wait: '[data-tile="stash"]'},
-			{click: '[data-tile="stash"]', label: 'open stash', result: true, until: '[data-opened="stash"]'}
+			{label: 'list', wait: 'a[href="/?tile=stash"]'},
+			{
+				click: 'a[href="/?tile=stash"]',
+				label: 'open stash',
+				result: true,
+				until: '[data-open] [data-opened="/?tile=stash"]'
+			}
 		]
 	},
 	opm: {
@@ -457,10 +472,15 @@ export const journeys = {
 		name: 'Open one failing app, then another',
 		servers: [{app: 'scope', ingest: ingestScope}],
 		steps: [
-			{label: 'wall', wait: '.ui-wall-tile[data-tile="deploy"]'},
-			{click: '.ui-wall-tile[data-tile="deploy"]', label: 'open Deploy', result: true, until: '[data-opened="deploy"]'},
-			{click: '[data-close]', folded: true, label: 'close', until: '.ui-wall-tile[data-tile="opm"]'},
-			{click: '.ui-wall-tile[data-tile="opm"]', label: 'open OPM', result: true, until: '[data-opened="opm"]'}
+			{label: 'list', wait: 'a[href="/?tile=deploy"]'},
+			{
+				click: 'a[href="/?tile=deploy"]',
+				label: 'open Deploy',
+				result: true,
+				until: '[data-open] [data-opened="/?tile=deploy"]'
+			},
+			{click: '[data-back]', folded: true, label: 'back', until: 'a[href="/?tile=opm"]'},
+			{click: 'a[href="/?tile=opm"]', label: 'open OPM', result: true, until: '[data-opened="/?tile=opm"]'}
 		]
 	},
 	stash: {

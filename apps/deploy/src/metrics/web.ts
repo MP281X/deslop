@@ -2,11 +2,12 @@ import {Array, DateTime, Duration, Function, Number, Option, Record, Struct, pip
 
 import {SLOTS, momentOf} from '@deslop/components/board'
 import {percentOf} from '@deslop/components/format'
-import {Tile} from '@deslop/components/wall'
+import type {Tile} from '@deslop/components/wall'
 import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
 import {Plot} from '@deslop/components/web/chart'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
+import {TileIcon} from '@deslop/components/web/wall'
 
 import type {AppResourceUsage, HistoryRead, ResourceSort} from './contract.ts'
 import {bytesLabel} from './shared.ts'
@@ -130,22 +131,16 @@ export function resourcesAnswer(
 			chartOf(h, read.history, answer, Option.none()),
 			AnswerRows(
 				h,
-				Array.map(answer.apps, app => {
-					const tile = Record.get(read.tiles, app.name)
-					return {
-						end: Option.getOrElse(usageOf(app, answer.sort).mean, Function.constant('–')),
-						key: app.name,
-						lead: Mark(h, {
-							...Option.getOrUndefined(Option.flatMap(tile, found => Tile.picture(found))),
-							symbol: pipe(
-								tile,
-								Option.flatMap(found => Tile.symbol(found)),
-								Option.getOrElse(Function.constant('server.rack' as const))
-							)
-						}),
-						title: titleOf(app.name)
-					}
-				})
+				Array.map(answer.apps, app => ({
+					end: Option.getOrElse(usageOf(app, answer.sort).mean, Function.constant('–')),
+					key: app.name,
+					lead: pipe(
+						read.tiles,
+						Record.get(app.name),
+						Option.match({onNone: () => Mark(h, {symbol: 'server.rack'}), onSome: tile => TileIcon(h, tile)})
+					),
+					title: titleOf(app.name)
+				}))
 			)
 		],
 		onSome: app => [

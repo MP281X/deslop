@@ -14,8 +14,8 @@ import {
 } from 'effect'
 
 import {capacityFigure, figureText, memoryFigure, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
-import {tilePath} from '@deslop/runtime/shared/wall'
 
 import {MACHINE} from '#inventory/contract.ts'
 import type {InventoryItem, ItemId} from '#inventory/contract.ts'
@@ -162,12 +162,7 @@ export function deployNotices(state: {
 	return [
 		...Array.map(state.crashes, crash => {
 			const id = NoticeId.make(`crash:${crash.item}`)
-			const path = pipe(
-				crash.source,
-				Option.getOrElse(() => crash.item),
-				tilePath,
-				Option.some
-			)
+			const path = Option.some(Tile.address(Option.getOrElse(crash.source, () => crash.item)))
 			if (crash.steady) {
 				return Notice.make({
 					body: `No restart for ${spanOf(LOOP.steady)}.`,
@@ -193,7 +188,7 @@ export function deployNotices(state: {
 				id,
 				level: 'time-sensitive',
 				// Scope's iPhone app, at the app's page.
-				link: Option.map(crash.source, source => `scope://${tilePath(source)}`),
+				link: Option.map(crash.source, source => `scope://${Tile.address(source)}`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps restarting`
@@ -204,7 +199,7 @@ export function deployNotices(state: {
 				Notice.make({
 					body: `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`,
 					id: NoticeId.make('machine:ram'),
-					path: Option.some(tilePath(MACHINE)),
+					path: Option.some(Tile.address(MACHINE)),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					title: `RAM above ${percentOf(PRESSURE.ram)}`
@@ -216,7 +211,7 @@ export function deployNotices(state: {
 				Notice.make({
 					body: `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
 					id: NoticeId.make('machine:disk'),
-					path: Option.some(tilePath(MACHINE)),
+					path: Option.some(Tile.address(MACHINE)),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'machine',
 					// The hours left count down in the body, which never sounds again.

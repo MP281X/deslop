@@ -36,12 +36,12 @@ const OWN_CLASS = /\.(?!ui-)[a-z]/iu
 // Generated content that is only a glyph, such as a disclosure triangle, with no alternative text after it.
 const SPOKEN_GLYPH = /^(?<quote>['"])[^\p{L}\p{N}'"]+\k<quote>$/u
 
-// Deslop's design scale, the one every web view, stylesheet and MCP App uses, words in Geist and figures in Geist Mono. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, readout 24/28, and a page's one focal figure 40/40.
-const FONT_SIZES = [11, 12, 13, 14, 16, 24, 40]
+// Deslop's design scale, the one every web view, stylesheet and MCP App uses, in Geist Mono on a page and in Geist in a card in a chat. Type roles: axis and key 11/16, meta and controls 12/16, body 13/20, a row and the app's name in its bar 14/20, a coarse pointer's input and a figure's context 16/24, an open item's name 20/28, readout 24/28, and a page's one focal figure 40/40.
+const FONT_SIZES = [11, 12, 13, 14, 16, 20, 24, 40]
 // Regular text, a strong word or a control's label, and a heading.
 const FONT_WEIGHTS = [400, 500, 600]
-// Square corners, but for a wall's tiles and the sheet and button one opens, as the iPhone draws them; a circle is 50%.
-const RADII = [0, 24]
+// Square corners, but for an app's icon in a card in a chat; a circle is 50%.
+const RADII = [0, 8]
 // The 4 px grid.
 const SPACE = [0, 4, 8, 12, 16, 24, 32]
 // The line 20, a segment 28 inside a control 32, a row 40, a touch target 44 and a header bar 48. A derived distance is written as its derivation from the steps, the line, the control heights and the 1 px hairline, as `calc((32px - 28px) / 2)`.

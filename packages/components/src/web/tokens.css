@@ -4,7 +4,7 @@
 
 	/* Surfaces: the page and its bar on the panel, the reader on its own canvas, an overlay on the raised surface. */
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
-	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
+	--panel: light-dark(oklch(1 0 0), oklch(0 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
 	/* The reader's canvas: black in both appearances, as on the iPhone. */
 	--reader-canvas: oklch(0 0 0);
@@ -20,30 +20,26 @@
 	--faint: color-mix(in srgb, var(--ink) 57%, transparent);
 	/* What only stands behind what is read: a request's steps that went well, and a scrollbar. */
 	--quiet: color-mix(in srgb, var(--ink) 30%, transparent);
-	/* Fills for a control at rest and a pressed or current one, the hairline between groups and an unfolded step. */
+	/* Fills for a control at rest and a pressed or current one, the hairline between rows, the one that frames the page and its controls, and the row that is open. */
 	--fill: color-mix(in srgb, var(--ink) 5%, transparent);
 	--press: color-mix(in srgb, var(--ink) 9%, transparent);
-	--line: color-mix(in srgb, var(--ink) 9%, transparent);
-	--selected: color-mix(in srgb, var(--ink) 7%, var(--panel));
+	--line: color-mix(in srgb, var(--ink) 11%, transparent);
+	--frame: color-mix(in srgb, var(--ink) 18%, transparent);
+	--selected: color-mix(in srgb, var(--ink) 11%, var(--panel));
 	--scrim: oklch(0.08 0 0 / 50%);
 
 	/* State: amber needs attention, red failed. Nothing is blue. */
 	--warning: light-dark(oklch(0.72 0.16 70), oklch(0.8 0.15 75));
 	--error: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 25));
+	/* The same as words, which on white need more ink. */
+	--warning-text: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
+	--error-text: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 
-	/* A wall, in the iPhone's own colours: the ground, a tile on it or in a card in T3, the dark square under a symbol as under an app's icon, a broken tile and what stands on it, an unusual number, and the words on a tile's action. */
-	--wall-ground: light-dark(#f2f2f7, #000);
-	--wall-tile: light-dark(#fff, #1c1c1e);
-	--wall-card: light-dark(#f2f2f7, #1c1c1e);
-	--wall-held: light-dark(#f2f2f7, #2c2c2e);
-	--wall-icon: #0d0d0d;
-	--wall-broken: light-dark(#e5252a, #ff453a);
-	--wall-on-broken: #fff;
-	--wall-odd: light-dark(#b45f00, #ffb52e);
-	--wall-on-action: light-dark(#fff, #06201f);
+	/* The dark square an app's icon stands on in a card in a chat, in both appearances; what is drawn on it is in the paper's white. */
+	--app-icon: oklch(0.16 0 0);
 
-	/* Geist for words and Geist Mono, in tabular figures, for numbers, times, codes and logs; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
-	--font: 'Geist Variable', system-ui, sans-serif;
+	/* Geist Mono for everything on a page; a card in a chat takes Geist for its words, as the chat around it does. 14 px rows, 13 px body, 12 px meta and controls, 11 px axes and keys. */
+	--font: var(--mono);
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
 
 	/* One 4 px grid: 32 px controls, each taking a 44 px touch, a 48 px bar, 40 px rows, a 16 px gutter and a 350 px list beside an open item, whose detail takes the rest. */
@@ -52,6 +48,7 @@
 	--bar: 48px;
 	--row: 40px;
 	--gutter: 16px;
+	--list: 350px;
 	/* Every chart's height on a page. */
 	--chart: 220px;
 }

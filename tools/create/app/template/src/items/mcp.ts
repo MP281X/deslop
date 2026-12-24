@@ -1,9 +1,9 @@
-import {Array, Effect, HashSet, Option, Schema, Struct} from 'effect'
+import {Array, Effect, HashSet, Schema, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
-import {Tile, Wall} from '@deslop/components/wall'
-import {WallView} from '@deslop/components/web/wall'
+import {Tile} from '@deslop/components/wall'
+import {WallCard} from '@deslop/components/web/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {WallError} from '@deslop/runtime/shared/wall'
 
@@ -29,18 +29,12 @@ export const itemToolHandlers = itemTools.toLayer(
 				Effect.map(items.wall, wall => ({
 					items: Array.map(wall.tiles, Struct.pick(['figure', 'id', 'name', 'words']))
 				})),
-			// The card draws the page's own tiles of what the model was told, the first opened since nothing there can be pressed.
+			// The card draws the page's own rows of what the model was told.
 			list_items_view: input =>
 				Effect.flatMap(items.wall, wall => {
 					const told = HashSet.fromIterable(Array.map(input.result.items, Struct.get('id')))
 					const tiles = Array.filter(wall.tiles, tile => HashSet.has(told, tile.id))
-					return renderMcp(h =>
-						WallView(h, {
-							app: 'template-app',
-							opened: Option.map(Array.head(tiles), Struct.get('id')),
-							wall: Wall.make({tiles})
-						})
-					)
+					return renderMcp(h => WallCard(h, {app: 'template-app', count: tiles.length, noun: 'items', tiles}))
 				})
 		})
 	)

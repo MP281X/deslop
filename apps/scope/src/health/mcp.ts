@@ -1,4 +1,4 @@
-import {Array, Effect, HashSet, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, HashSet, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {Tool} from 'effect/ai'
 
@@ -58,10 +58,15 @@ export const healthToolHandlers = healthTools.toLayer(
 					),
 					Effect.map(apps => ({apps}))
 				),
-			// The card reads its apps again, for the hours the answer leaves out.
+			// The card reads its apps again, for the hours the answer leaves out, the busiest first.
 			check_apps_view: input =>
 				Effect.flatMap(pick(Array.map(input.result.apps, Struct.get('app'))), apps =>
-					renderMcp(h => appsView(h, Array.map(apps, Struct.get('tile'))))
+					renderMcp(h =>
+						appsView(
+							h,
+							pipe(apps, Array.sortWith(Struct.get('runs'), Order.flip(Order.Number)), Array.map(Struct.get('tile')))
+						)
+					)
 				)
 		})
 	})

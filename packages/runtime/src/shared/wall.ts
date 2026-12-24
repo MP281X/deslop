@@ -49,8 +49,3 @@ const search = {
 
 export type WallRoute = typeof WallRoute.Type
 export const WallRoute = Route.union({Home: Route.make('/', {search}), NotFound: Route.make('/*', {search})})
-
-// The address of one tile opened, which its alerts and the other apps link to.
-export function tilePath(tile: string) {
-	return `/?tile=${encodeURIComponent(tile)}`
-}

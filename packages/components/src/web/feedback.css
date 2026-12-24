@@ -102,7 +102,7 @@
 
 .ui-sign-in > p[data-tone='error'] {
 	margin-block-start: 12px;
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	color: var(--error-text);
 	font-size: 0.75rem;
 	line-height: 1rem;
 }
@@ -191,7 +191,7 @@
 }
 
 .ui-dialog p[role='alert'] {
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
+	color: var(--error-text);
 }
 
 .ui-dialog-actions {

@@ -110,7 +110,7 @@ export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Act: PRESS,
 	ActFailed: {text: Schema.String},
-	Ask: {asking: Schema.Boolean},
+	Ask: {tile: Schema.Option(TileId)},
 	Behind: {behind: Schema.Array(PageBehind)},
 	Close: {},
 	DismissFailure: {},
@@ -124,14 +124,20 @@ function layoutOf(read: WallRead) {
 	return Option.map(AsyncResult.value(read), wall => Array.map(Wall.drawn(wall), Struct.pick(['health', 'id'])))
 }
 
-// What the opened tile offers to end for good.
-function removalOf(read: WallRead, route: WallRoute) {
+// What a tile offers to end for good.
+function removalOf(read: WallRead, id: TileId) {
 	return pipe(
 		AsyncResult.value(read),
-		Option.flatMap(wall => Array.findFirst(wall.tiles, tile => Option.contains(route.search.tile, tile.id))),
+		Option.flatMap(wall => Array.findFirst(wall.tiles, tile => tile.id === id)),
 		Option.flatMap(Struct.get('removal'))
 	)
 }
+
+// The removal asked about, and whose it is.
+class Asking extends Schema.Class<Asking, {readonly brand: unique symbol}>('@deslop/runtime/client/wall/Asking')({
+	removal: TileRemoval,
+	tile: TileId
+}) {}
 
 // A question ends with what it is about, so its answer never removes what took its place.
 export function stillAsked(asked: Option.Option<TileRemoval>, offered: Option.Option<TileRemoval>) {
@@ -148,8 +154,8 @@ export function wallApp(name: string) {
 			message: Message,
 			model: Schema.Struct({
 				account: AccountRead,
-				// The opened tile's removal while it waits for its answer.
-				asking: Schema.Option(TileRemoval),
+				// A removal while it waits for its answer.
+				asking: Schema.Option(Asking),
 				// None behind a page opened by a link.
 				behind: Schema.Array(PageBehind),
 				// Why the last press did nothing, until it is closed.
@@ -171,26 +177,29 @@ export function wallApp(name: string) {
 			parts: (p, model) => {
 				const wall = AsyncResult.value(model.wall)
 				return {
-					act: p.part((el, event: string, pressOf: (payload: unknown) => Option.Option<TilePress>) =>
-						el.on(event, payload =>
-							Option.getOrUndefined(
-								Option.zipWith(pressOf(payload), model.route.search.tile, (press, tile) => Message.Act({press, tile}))
+					act: p.part(
+						(el, event: string, pressOf: (payload: unknown) => Option.Option<TilePress>, on: Option.Option<string>) =>
+							el.on(event, payload =>
+								Option.getOrUndefined(
+									Option.zipWith(pressOf(payload), on, (press, tile) => Message.Act({press, tile: TileId.make(tile)}))
+								)
 							)
-						)
 					),
-					ask: p.part((el, event: string) => el.on(event, Message.Ask({asking: true}))),
+					ask: p.part((el, event: string, tile: string) =>
+						el.on(event, Message.Ask({tile: Option.some(TileId.make(tile))}))
+					),
 					chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
 					failure: model.failure,
 					failureDismiss: p.part((el, event: string) => el.on(event, Message.DismissFailure())),
 					notice: paneNotice([model.wall], name),
 					opened: model.route.search.tile,
-					question: Option.zipWith(model.asking, model.route.search.tile, (removal, tile) => ({
-						act: TileRemoval.act(removal),
+					question: Option.map(model.asking, asked => ({
+						act: TileRemoval.act(asked.removal),
 						confirm: p.part((el, event: string) =>
-							el.on(event, Message.Remove({press: TilePress.make({action: removal.id}), tile}))
+							el.on(event, Message.Remove({press: TilePress.make({action: asked.removal.id}), tile: asked.tile}))
 						),
-						dismiss: p.part((el, event: string) => el.on(event, Message.Ask({asking: false}))),
-						title: removal.question
+						dismiss: p.part((el, event: string) => el.on(event, Message.Ask({tile: Option.none()}))),
+						title: asked.removal.question
 					})),
 					read: paneRead([model.wall], {app: name, noun: name}),
 					reads: [model.account, model.wall],
@@ -258,7 +267,11 @@ export function wallApp(name: string) {
 							),
 				ActFailed: ($, message) => $.evolve({failure: Option.some(message.text)}),
 				Ask: ($, message) =>
-					$.evolve({asking: Option.filter(removalOf($.model.wall, $.model.route), () => message.asking)}),
+					$.evolve({
+						asking: Option.flatMap(message.tile, tile =>
+							Option.map(removalOf($.model.wall, tile), removal => Asking.make({removal, tile}))
+						)
+					}),
 				Behind: ($, message) => $.evolve({behind: message.behind}),
 				// The wall, however many tiles deep. Asked twice, as by a double click, it still goes back once.
 				Close: $ =>
@@ -306,7 +319,9 @@ export function wallApp(name: string) {
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({
-						asking: stillAsked($.model.asking, removalOf(message.result, $.model.route)),
+						asking: Option.filter($.model.asking, asked =>
+							Option.isSome(stillAsked(Option.some(asked.removal), removalOf(message.result, asked.tile)))
+						),
 						wall: message.result
 					})
 					if (

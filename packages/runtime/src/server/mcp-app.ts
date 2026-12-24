@@ -158,7 +158,7 @@ const MCP_STYLE = `
 html,body{margin:0;background:transparent;height:auto}
 #out{display:block;container:pane/inline-size;color:var(--fg);font:400 0.8125rem/1.25rem var(--font);font-variant-numeric:tabular-nums}
 #out:focus{outline:none}
-#problem{color:var(--error);font:400 0.75rem/1rem var(--font);overflow-wrap:anywhere}
+#problem{color:var(--error);font:400 0.75rem/1rem var(--font-sans);overflow-wrap:anywhere}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 

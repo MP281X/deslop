@@ -87,7 +87,7 @@ function wallTiles(options: WallPageOptions, theme: Theme) {
 		.prop('tiles', encodeJson(tiles))
 		.prop('wide', encodeJson(plans.wide))
 	const pressed = options.screen.remove(
-		options.screen.act(view, 'act', Schema.decodeUnknownOption(TilePress)),
+		options.screen.act(view, 'act', Schema.decodeUnknownOption(TilePress), options.screen.opened),
 		'remove',
 		chosenAct
 	)

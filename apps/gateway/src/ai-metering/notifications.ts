@@ -2,11 +2,10 @@ import {Array, Clock, Duration, Effect, Layer, Option, Schema, pipe} from 'effec
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import type {Tile} from '@deslop/components/wall'
+import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {SessionId} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
-import {tilePath} from '@deslop/runtime/shared/wall'
 
 import {AiMetering} from './server.ts'
 
@@ -47,7 +46,7 @@ export function gatewayNotices(state: {
 					// The running amount stays here, so the day's calls never sound it again.
 					body: Array.join([...Option.toArray(app.cause), `${app.figure} ${app.words}`], ' · '),
 					id: NoticeId.make(`spend:${app.id}`),
-					path: Option.some(tilePath(app.id)),
+					path: Option.some(Tile.address(app.id)),
 					reopen: Option.some(Duration.days(1)),
 					thread: 'spend',
 					title: `${app.name} uses far more AI than usual`
@@ -58,7 +57,7 @@ export function gatewayNotices(state: {
 			Notice.make({
 				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
 				id: NoticeId.make(`key:${key.provider}`),
-				path: Option.some(tilePath(keyTile(key.provider))),
+				path: Option.some(Tile.address(keyTile(key.provider))),
 				thread: 'keys',
 				title: `${PROVIDERS[key.provider].name} key stopped working`
 			})
@@ -72,7 +71,7 @@ export function gatewayNotices(state: {
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some(tilePath(session.id)),
+					path: Option.some(Tile.address(session.id)),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(

@@ -2,8 +2,8 @@ import {Array, Clock, Duration, Effect, Layer, Option, Schema, String} from 'eff
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
-import {tilePath} from '@deslop/runtime/shared/wall'
 
 import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
@@ -45,7 +45,7 @@ export const exhaustedNotes = Effect.gen(function* () {
 				actions: Option.some('retry'),
 				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
 				id: NoticeId.make(`save:${note.id}`),
-				path: Option.some(tilePath(note.id)),
+				path: Option.some(Tile.address(note.id)),
 				subject: Option.some(note.id),
 				thread: 'failed-saves',
 				title: String.isEmpty(String.trim(note.title))

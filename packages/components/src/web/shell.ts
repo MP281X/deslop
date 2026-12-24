@@ -260,12 +260,7 @@ export function Shell<M>(
 	return h.main
 		.class('ui-shell')
 		.onMount(KeepPlace({}))
-		.attrs({
-			'data-app': options.app,
-			// The ground tiles stand on, also while a search finds none.
-			'data-tiles': present({on: !Predicate.isFunction(options.list.waiting)}),
-			hidden: present({on: options.hidden === true})
-		})
+		.attrs({'data-app': options.app, hidden: present({on: options.hidden === true})})
 		.children(
 			appBar(h, {
 				account: options.account,
