@@ -3,8 +3,8 @@ import ExpoUI
 import SwiftUI
 import UIKit
 
-// One tile, decoded from its own JSON only when it is drawn. Every word, state and action is data, so thousands cost nothing until they are on screen.
-struct TileContent: Decodable, Equatable {
+// One tile. Every word, state and action is data.
+struct TileContent: Decodable, Equatable, Identifiable {
   struct Act: Decodable, Equatable, Identifiable {
     let id: String
     let label: String
@@ -13,6 +13,7 @@ struct TileContent: Decodable, Equatable {
     var disabled: Bool?
   }
 
+  let id: String
   let title: String
   var mark: ItemMark?
   // A few letters small on its corner, after their symbol.
@@ -31,40 +32,6 @@ struct TileContent: Decodable, Equatable {
   var pending: Bool?
   // Its trouble in the place of its picture.
   var trouble: WallTile?
-}
-
-// A tile by its id and its JSON, which stays the same text while nothing on it changed.
-struct TileRef: Equatable, Identifiable {
-  let id: String
-  // Its part of the list's one text, never a copy.
-  let source: Substring
-
-  // Every tile as one text, a line each: the id, a tab and the tile's JSON, which holds neither. Thousands cross from JavaScript as one value, and the same text means nothing changed.
-  static func tiles(_ feed: String) -> [TileRef] {
-    var text = feed
-    text.makeContiguousUTF8()
-    let ends = text.utf8.withContiguousStorageIfAvailable { bytes -> [(start: Int, tab: Int, end: Int)] in
-      guard let base = bytes.baseAddress else { return [] }
-      var found: [(start: Int, tab: Int, end: Int)] = []
-      var start = 0
-      while start < bytes.count {
-        let line = memchr(base + start, 0x0A, bytes.count - start).map { base.distance(to: $0.assumingMemoryBound(to: UInt8.self)) }
-        let end = line ?? bytes.count
-        if let tab = memchr(base + start, 0x09, end - start) {
-          found.append((start, base.distance(to: tab.assumingMemoryBound(to: UInt8.self)), end))
-        }
-        start = end + 1
-      }
-      return found
-    }
-    let utf8 = text.utf8
-    return (ends ?? []).map { row in
-      let tab = utf8.index(utf8.startIndex, offsetBy: row.tab)
-      return TileRef(
-        id: String(text[utf8.index(utf8.startIndex, offsetBy: row.start)..<tab]),
-        source: text[utf8.index(after: tab)..<utf8.index(utf8.startIndex, offsetBy: row.end)])
-    }
-  }
 }
 
 // How the tiles stand.
@@ -88,10 +55,10 @@ final class TileListProps: UIBaseViewProps {
   var onLost = EventDispatcher()
 }
 
-// A grid of pictures fed with data: only the lines on screen are decoded and drawn, and a change redraws only the tiles whose data changed.
+// A grid of pictures fed with data: only the lines on screen are drawn, and a change redraws only the tiles whose data changed.
 struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
-  @State private var tiles: [TileRef] = []
+  @State private var tiles: [TileContent] = []
   @State private var shape: TileShape?
   @State private var title = ""
   @State private var position = ReadingPosition()
@@ -112,8 +79,9 @@ struct TileListView: ExpoSwiftUI.View {
   }
 
   private func take(_ feed: Feed) {
-    guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)) else { return }
-    let next = TileRef.tiles(feed.tiles)
+    guard let nextShape = try? JSONDecoder().decode(TileShape.self, from: Data(feed.shape.utf8)),
+      let next = try? JSONDecoder().decode([TileContent].self, from: Data(feed.tiles.utf8))
+    else { return }
     // A tile or a few that come or go move; another list altogether stands there at once.
     let few = !tiles.isEmpty && !next.isEmpty && abs(tiles.count - next.count) <= 12
     let held = position.held()
@@ -202,30 +170,6 @@ extension View {
   }
 }
 
-// Tiles already decoded, by their JSON, so scrolling back decodes nothing.
-@MainActor
-private enum TileDecoder {
-  private final class Kept {
-    let tile: TileContent?
-    init(_ tile: TileContent?) { self.tile = tile }
-  }
-
-  private static let cache: NSCache<NSString, Kept> = {
-    let cache = NSCache<NSString, Kept>()
-    cache.countLimit = 400
-    return cache
-  }()
-  private static let decoder = JSONDecoder()
-
-  static func tile(_ ref: TileRef) -> TileContent? {
-    let key = String(ref.source) as NSString
-    if let kept = cache.object(forKey: key) { return kept.tile }
-    let tile = try? decoder.decode(TileContent.self, from: Data(ref.source.utf8))
-    cache.setObject(Kept(tile), forKey: key)
-    return tile
-  }
-}
-
 private struct ActButtons: View {
   let acts: [TileContent.Act]
   let send: (String) -> Void
@@ -252,9 +196,9 @@ private struct TileLine: Identifiable, Equatable {
   let id: Int
   let columns: Int
   let leads: Bool
-  let tiles: [TileRef]
+  let tiles: [TileContent]
 
-  static func lines(_ tiles: [TileRef], shape: TileShape, wide: Bool) -> [TileLine] {
+  static func lines(_ tiles: [TileContent], shape: TileShape, wide: Bool) -> [TileLine] {
     let columns = max(wide ? shape.wide : shape.narrow, 1)
     let first = shape.leads && columns > 2 && tiles.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, tiles.count) : 0
     let top = first == 0 ? [] : [TileLine(id: 0, columns: columns, leads: true, tiles: Array(tiles[0..<first]))]
@@ -330,7 +274,7 @@ extension EnvironmentValues {
 }
 
 private struct TileView: View {
-  let tile: TileRef
+  let tile: TileContent
   let leads: Bool
   let accent: Color
   let send: TileSend
@@ -339,12 +283,10 @@ private struct TileView: View {
   private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
 
   var body: some View {
-    if let content = TileDecoder.tile(tile) {
-      press(content)
-        .buttonStyle(TilePress())
-        .disabled(content.pending == true)
-        .modifier(TileSource(id: tile.id, shape: Self.shape))
-    }
+    press(tile)
+      .buttonStyle(TilePress())
+      .disabled(tile.pending == true)
+      .modifier(TileSource(id: tile.id, shape: Self.shape))
   }
 
   // Its acts are a menu of its own: a list gives a whole line of tiles one context menu, the first tile's. A menu grows out of its label, so the label is clear and the tile stays in sight under it.

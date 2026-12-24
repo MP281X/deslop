@@ -2,7 +2,6 @@ import {Array, Equal, Option, Predicate, Record, Schema, Struct, pipe} from 'eff
 
 import {packageView} from './swift-ui.ts'
 
-import {asciiJson} from '#src/shared/format.ts'
 import {appIcons} from '#src/shared/icons.ts'
 import {brandMarks} from '#src/shared/marks.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
@@ -122,16 +121,6 @@ export function encodeJson(value: object) {
 	return Schema.encodeSync(PlainData)(value)
 }
 
-const sentTiles = new WeakMap<TileOptions, string>()
-
-function sentTile(item: TileOptions) {
-	const known = sentTiles.get(item)
-	if (Predicate.isNotUndefined(known)) return known
-	const line = `${item.id}\t${asciiJson(encodeJson(item))}`
-	sentTiles.set(item, line)
-	return line
-}
-
 // The act chosen, as a native view reports it.
 export function chosenAct(payload: unknown) {
 	return Option.map(Schema.decodeUnknownOption(Schema.Struct({act: Schema.NonEmptyString}))(payload), Struct.get('act'))
@@ -163,12 +152,11 @@ export function tileList<M>(options: {
 	// Over the tiles, such as why they may be out of date.
 	readonly title?: string | undefined
 }) {
-	// Every tile as one text, a line each: thousands reach Swift as one value, and the same text again changes nothing. A tile already sent as the same object is not written again, which `tilesOf` keeps true.
 	const opens = options.open(
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
-			.prop('tiles', pipe(options.tiles, Array.map(sentTile), Array.join('\n')))
+			.prop('tiles', encodeJson(options.tiles))
 			.prop('shape', encodeJson(options.shape))
 			.prop('title', options.title ?? ''),
 		'open'
