@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Function, Number, Option, Record, String, Tuple, pipe} from 'effect'
 
-import {colors, iphonePalettes, Role, Scheme} from '#src/shared/tokens.ts'
+import {iphonePalettes, Scheme} from '#src/shared/tokens.ts'
 import TOKENS from '#src/web/tokens.css?raw'
 
 // Each variable `tokens.css` declares, by name, as written.
@@ -143,13 +143,6 @@ function iphoneFailing(scheme: Scheme, surface: string) {
 		Array.map(ink => `${scheme} ${ink} on ${surface}`)
 	)
 }
-
-it('defines every colour role in tokens.css and names its variable as stylesheets write it', () => {
-	assert.deepStrictEqual(
-		Array.filter(Role.literals, role => !Record.has(declared, role) || colors[role] !== `var(--${role})`),
-		[]
-	)
-})
 
 it('keeps body, secondary text and quiet meta at 4.5:1 on every surface', () => {
 	assert.deepStrictEqual(failing(['ink', 'fg', 'muted', 'faint'], 4.5, resolve), [])

@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {clockIn} from '@deslop/components/format'
-import type {State} from '@deslop/components/tokens'
+import type {Tone} from '@deslop/components/tokens'
 
 import {ActivityProps, ActivityPropsJson} from './contract.ts'
 
@@ -58,10 +58,10 @@ function ending(journey: Journey, last: Ride, current: Step, options: {held: boo
 // The one line a leg needs most: a change that no longer works or is tight, then how late it runs, then a change with time to spare.
 function noteOf(leg: Leg, ride: Ride, options: {readonly aboard: boolean; readonly live: boolean}) {
 	const change = Option.map(leg.onward, onward => {
-		if (onward.state === 'broken') return {text: `${onward.text}, ${onward.number}`, tone: Option.some<State>('error')}
+		if (onward.state === 'broken') return {text: `${onward.text}, ${onward.number}`, tone: Option.some<Tone>('error')}
 		return {
 			text: options.aboard ? onward.text : `${leg.toCity}, ${onward.text}`,
-			tone: Option.liftPredicate<State>('warning', () => onward.state === 'tight')
+			tone: Option.liftPredicate<Tone>('warning', () => onward.state === 'tight')
 		}
 	})
 	// A flight is counted down to its boarding, so its departure is told here.
@@ -75,7 +75,7 @@ function noteOf(leg: Leg, ride: Ride, options: {readonly aboard: boolean; readon
 			Option.filter(() => options.live),
 			Option.map(() => ({
 				text: `${lateWords(late)}${leaves}`,
-				tone: Option.some<State>(late >= 1 ? 'warning' : 'healthy')
+				tone: Option.some<Tone>(late >= 1 ? 'warning' : 'healthy')
 			}))
 		),
 		change

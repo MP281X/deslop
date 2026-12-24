@@ -1,114 +1,9 @@
-/* The column table: a 32 px header line over 40 px rows whose cells align in columns, the first column on the gutter so headings, names and detail text share one edge. A row opens its item; the open item's row is tinted. */
+/* The column table: rows of at least 40 px whose cells align in columns, the first on the gutter so headings, names and detail text share one edge. */
 .ui-table {
 	display: grid;
 	grid-template-columns: var(--columns);
 	align-content: start;
 	min-width: 0;
-}
-
-.ui-rows,
-.ui-rowgroup {
-	display: contents;
-}
-
-/* A list of any length, where only the rows in view exist: each row lays out its own columns, and a group's heading stays on top while its rows scroll under it. */
-.ui-table[data-list] {
-	/* What stands over its headings: nothing, or a page's bar. */
-	--over: 0px;
-	display: block;
-}
-
-.ui-table[data-list] .ui-tr {
-	grid-template-columns: var(--columns);
-	/* A row brought into view clears the heading over it. */
-	scroll-margin-top: calc(var(--over) + var(--control));
-}
-
-/* What stands over a row's link stays under the heading its rows scroll beneath, and no heading reaches past the list. */
-.ui-list {
-	position: relative;
-	isolation: isolate;
-	overflow: visible clip;
-}
-
-/* The list measures its lines where they stand, so a heading's own line never moves: what sticks is drawn inside it, on a track as tall as the list that runs down over the rows below and takes no press of theirs. */
-.ui-heading {
-	height: var(--control);
-	scroll-margin-top: var(--over);
-}
-
-.ui-heading-track {
-	position: absolute;
-	inset-inline: 0;
-	height: 100%;
-	pointer-events: none;
-}
-
-/* On paper nothing sticks. */
-@media print {
-	.ui-heading-track {
-		position: static;
-	}
-}
-
-.ui-heading-track > .ui-group {
-	position: sticky;
-	top: var(--over);
-	z-index: 2;
-	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
-	pointer-events: auto;
-}
-
-/* One line, as its place in the list is; a longer name is cut. */
-.ui-heading-track > .ui-group > :first-child {
-	min-width: 0;
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-
-.ui-table:has([data-list-menu]:popover-open) .ui-tr[data-asked] {
-	background: var(--fill);
-}
-
-/* Over the rows that scroll under it, a heading's tint stays opaque. */
-.ui-table:has([data-list-menu]:popover-open) [data-asked] .ui-group {
-	background: color-mix(in srgb, var(--ink) 8%, var(--panel));
-}
-
-@media (pointer: coarse) {
-	/* A finger resting on a row opens its menu, not the browser's own. */
-	.ui-table[data-menus] .ui-tr,
-	.ui-heading[data-menu] {
-		-webkit-touch-callout: none;
-		user-select: none;
-	}
-}
-
-/* A value in a state's colour, such as a failing count, in a row or among a detail's facts. */
-.ui-tr [data-tone='error'],
-.ui-text[data-tone='error'] {
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-}
-.ui-tr [data-tone='warning'],
-.ui-text[data-tone='warning'] {
-	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
-}
-.ui-tr [data-tone='healthy'],
-.ui-text[data-tone='healthy'] {
-	color: light-dark(color-mix(in srgb, var(--healthy), var(--ink) 35%), var(--healthy));
-}
-.ui-tr [data-tone='progress'],
-.ui-text[data-tone='progress'] {
-	color: light-dark(color-mix(in srgb, var(--progress), var(--ink) 35%), var(--progress));
-}
-/* What is over, such as a past trip. */
-.ui-text[data-tone='inactive'] {
-	color: var(--muted);
-}
-/* The app's own tint, where it marks what is new to it. */
-.ui-text[data-tone='accent'] {
-	color: var(--accent);
 }
 
 .ui-tr {
@@ -120,92 +15,22 @@
 	box-sizing: border-box;
 	min-width: 0;
 	min-height: var(--row);
-	padding: 0 var(--gutter);
+	padding: 8px var(--gutter);
 	border-bottom: 1px solid var(--line);
-	position: relative;
-	white-space: nowrap;
 }
 
-/* The row's link names its item and covers the whole row, so the row opens it while any action in a cell stays its own control. */
-.ui-tr-link {
-	min-width: 0;
-	overflow: hidden;
-	color: inherit;
-	text-decoration: none;
-	text-overflow: ellipsis;
-}
-
-/* On a page, words after a name, such as why it fails, give way before the name does. */
-.ui-shell .ui-cell[data-name] > .ui-tr-link + .ui-text {
-	flex: 0 1000 auto;
-}
-
-.ui-tr-link::after {
-	content: '';
-	position: absolute;
-	inset: 0;
-}
-
-:is(.ui-tr, .ui-group):has(.ui-tr-link:focus-visible) {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-.ui-tr-link:focus-visible {
-	outline: none;
-}
-
-.ui-tr[data-head] {
-	position: sticky;
-	top: 0;
-	z-index: 2;
-	min-height: var(--control);
-	border-bottom: 0;
-	background: var(--panel);
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-:is(.ui-tr, .ui-heading-track > .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	background: var(--selected);
-}
-
-/* On a page the open row is marked at its edge as well, since the item beside it carries no name of its own. */
-.ui-shell :is(.ui-tr, .ui-group):has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	background: linear-gradient(var(--fg) 0 0) 0 / 2px calc(100% - 20px) no-repeat var(--selected);
-}
-
-@media (hover: hover) {
-	.ui-tr:has(.ui-tr-link:hover):not(:has(.ui-tr-link[aria-current='true'])) {
-		background: var(--fill);
-	}
-	/* A heading that opens something, whose tint stays opaque over the rows. */
-	.ui-heading-track > .ui-group:has(.ui-tr-link:hover) {
-		background: color-mix(in srgb, var(--ink) 8%, var(--panel));
-		color: var(--fg);
-	}
-}
-
-.ui-tr[aria-busy='true'] {
-	opacity: 0.6;
-}
-
-/* A row that has more to say: its content wraps onto the lines it needs instead of ellipsising. */
-.ui-tr[data-wrap] {
-	padding-block: 8px;
-	white-space: normal;
-}
-
+/* Its content wraps onto the lines it needs instead of ellipsising. */
 .ui-cell {
 	display: flex;
+	flex-wrap: wrap;
 	align-items: center;
 	gap: 8px;
 	min-width: 0;
 	overflow: hidden;
-	text-overflow: ellipsis;
+	overflow-wrap: anywhere;
 }
 
-.ui-cell > span:not(.ui-chip, .ui-icon, .ui-mark, .ui-meter, .ui-kbd) {
+.ui-cell > span:not(.ui-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -216,25 +41,14 @@
 	font-weight: 500;
 }
 
-/* The line beside a name gives way first, but never entirely: up to 12 characters of it, such as a save’s domain, stay in view next to a long title. */
+.ui-cell[data-name] > * {
+	max-width: 100%;
+}
+
+/* The line beside a name gives way first, but never entirely. */
 .ui-cell[data-name] > .ui-meta {
 	flex: 0 1000 auto;
 	min-width: min(12ch, 40%);
-}
-
-/* The name itself never shrinks while what follows it still can, so a short name stays whole instead of losing letters to a sub-pixel; it gives way only past the follower's floor. */
-.ui-cell[data-name] {
-	--hang: 0px;
-}
-
-.ui-cell[data-name]:has(> .ui-mark:first-child) {
-	/* The mark and the gap after it. */
-	--hang: calc(20px + 8px);
-}
-
-.ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
-	flex-shrink: 0;
-	max-width: calc(100% - var(--hang) - 8px - min(12ch, 40%));
 }
 
 .ui-cell[data-align='end'] {
@@ -273,196 +87,11 @@
 	font: 400 0.75rem/1rem var(--font);
 }
 
-/* The small icon that leads a quiet line keeps its place while it loads. */
-.ui-meta > img {
-	width: 11px;
-	height: 11px;
-	margin-inline-end: 4px;
-	vertical-align: -1px;
-}
-
-/* A line that reports a failure, such as a refused key, in the error colour. */
-.ui-meta[data-tone='error'] {
-	color: var(--error);
-}
-
-/* What a search found, in the attention colour, inside the words it belongs to. */
-.ui-match {
-	background: none;
-	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
-}
-
-.ui-tr[data-wrap] .ui-cell {
-	flex-wrap: wrap;
-	white-space: normal;
-	overflow-wrap: anywhere;
-}
-
-/* A wrapping name hangs its mark beside the words, so a long name or line wraps under itself, never under the mark. */
-.ui-tr[data-wrap] .ui-cell[data-name]:has(> .ui-mark:first-child) {
-	padding-inline-start: var(--hang);
-}
-
-.ui-tr[data-wrap] .ui-cell[data-name] > .ui-mark:first-child {
-	align-self: flex-start;
-	margin-inline-start: calc(-1 * var(--hang));
-}
-
-.ui-tr[data-wrap] .ui-cell[data-name] > * {
-	max-width: 100%;
-}
-
-/* A wrapping row with a cap: each name and quiet line stops at its lines, ending in an ellipsis, the whole of it on hover. */
-.ui-tr[data-wrap][data-lines]:not([data-lines='1']) .ui-cell > :is(.ui-text, .ui-meta) {
+/* With a cap, each name and quiet line stops at its lines, ending in an ellipsis, the whole of it on hover. */
+.ui-tr[data-lines] .ui-cell > :is(.ui-text, .ui-meta) {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	-webkit-line-clamp: var(--lines);
 	line-clamp: var(--lines);
-}
-
-/* Capped at one line, a wrapping row's name and its quiet line each keep one line, the quiet one under the name, ending in an ellipsis: words that land after the first frame, such as a failing route's cause, never change the row's height. One line clips sideways, which costs a frame nothing, where clipping a wrapped line's height held the next paint back by 100 ms under a slow CPU. */
-.ui-tr[data-wrap][data-lines='1'] .ui-cell > :is(.ui-text, .ui-meta) {
-	overflow: hidden;
-	text-overflow: ellipsis;
-	white-space: nowrap;
-}
-.ui-tr[data-wrap][data-lines='1'] .ui-cell > .ui-meta {
-	flex-basis: 100%;
-}
-
-/* Rows under a group's name and count. */
-.ui-group {
-	display: flex;
-	grid-column: 1 / -1;
-	align-items: center;
-	gap: 8px;
-	box-sizing: border-box;
-	min-height: var(--control);
-	padding: 0 var(--gutter);
-	border-bottom: 1px solid var(--line);
-	color: var(--faint);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-group > :last-child:not(:first-child) {
-	margin-inline-start: auto;
-}
-
-button.ui-group {
-	width: 100%;
-	border-inline: 0;
-	border-top: 0;
-	background: none;
-	text-align: start;
-	cursor: pointer;
-}
-
-/* A spark beside its figure gives way first: the number a row says is never cut. */
-.ui-cell > .ui-spark {
-	flex: 1 1 auto;
-	width: auto;
-}
-
-.ui-cell > .ui-spark ~ .ui-text {
-	flex: none;
-}
-
-/* A narrow column keeps the name and the essential columns on the row's line; each other value moves under the name with its column's label, as `Gate 7`, so no answer is lost. */
-@container pane (width < 480px) {
-	.ui-table {
-		grid-template-columns: var(--narrow, var(--columns));
-	}
-	.ui-table[data-list] .ui-tr {
-		grid-template-columns: var(--narrow, var(--columns));
-	}
-	.ui-table [data-head] [data-optional] {
-		display: none;
-	}
-	.ui-tr:has(> [data-optional]) {
-		grid-auto-flow: row dense;
-		align-content: center;
-		padding-block: 8px;
-	}
-	.ui-tr > .ui-cell[data-optional] {
-		grid-column: 1 / -1;
-		justify-content: flex-start;
-		min-height: 0;
-		color: var(--muted);
-		/* The values that move under a name are figures and times, as their column showed them. */
-		font: 400 0.75rem/1rem var(--mono);
-		text-align: start;
-	}
-	.ui-tr > .ui-cell[data-optional] > .ui-spark {
-		flex: none;
-		width: 96px;
-	}
-	/* On a page they share one line under the name. */
-	.ui-shell .ui-tr:not([data-head]):has(> [data-optional]) {
-		display: flex;
-		flex-wrap: wrap;
-		row-gap: 0;
-	}
-	.ui-shell .ui-tr:not([data-head]):has(> [data-optional])::after {
-		content: '';
-		order: 1;
-		flex: 0 0 100%;
-	}
-	.ui-shell .ui-tr:has(> [data-optional]) > .ui-cell[data-name] {
-		flex: 1 1 0;
-	}
-	.ui-shell .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
-		flex: none;
-		width: var(--width, auto);
-	}
-	/* Under a table's one header, which the gaps between columns take their room from, half on either side. */
-	.ui-shell .ui-rows > .ui-tr:has(> [data-optional]) > .ui-cell:not([data-name], [data-optional]) {
-		width: calc(var(--width) - 16px);
-	}
-	.ui-shell
-		.ui-rows
-		> .ui-tr:has(> [data-optional])
-		> .ui-cell:not([data-name], [data-optional], :has(~ .ui-cell:not([data-optional]))) {
-		width: calc(var(--width) - 16px / 2);
-	}
-	.ui-shell .ui-tr > .ui-cell[data-optional] {
-		order: 2;
-	}
-	/* A chart needs no name between a row's figures, and leaves them their room. */
-	.ui-shell .ui-tr > .ui-cell[data-optional] > .ui-spark {
-		width: 64px;
-	}
-	.ui-shell .ui-tr > .ui-cell[data-optional]:has(> .ui-spark)::before {
-		display: none;
-	}
-	.ui-tr > .ui-cell[data-optional]:empty {
-		display: none;
-	}
-	.ui-tr > .ui-cell[data-optional]::before {
-		content: attr(data-label);
-		color: var(--faint);
-	}
-	/* Two-line rows: the line beside a name moves under it, lined up with the name, so the name and the state word that starts the line both stay whole. */
-	.ui-tr:not([data-wrap]):has(> .ui-cell[data-name] > .ui-meta) {
-		padding-block: 8px;
-	}
-	.ui-tr:not([data-wrap]) .ui-cell[data-name]:has(> .ui-meta) {
-		flex-wrap: wrap;
-		row-gap: 0;
-	}
-	.ui-tr:not([data-wrap]) .ui-cell[data-name] > .ui-meta {
-		flex: 0 1 calc(100% - var(--hang));
-		min-width: 0;
-		margin-inline-start: var(--hang);
-	}
-	.ui-tr:not([data-wrap]) .ui-cell[data-name] > :not(.ui-mark):has(+ .ui-meta) {
-		flex-shrink: 1;
-		max-width: calc(100% - var(--hang));
-	}
-}
-
-/* An action inside a row stays above the row's own link. */
-.ui-cell > :is(button, a, label):not(.ui-tr-link) {
-	position: relative;
-	z-index: 1;
 }

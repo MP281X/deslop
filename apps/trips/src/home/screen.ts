@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {countOf, inZone, noneOf, spanOf} from '@deslop/components/format'
-import {State} from '@deslop/components/tokens'
+import {Tone} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
 
@@ -10,8 +10,8 @@ import type {Change, Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, legIndexOf} from '#journey/shared.ts'
 import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay} from '#rides/shared.ts'
 
-const ERROR: State = 'error'
-const WARNING: State = 'warning'
+const ERROR: Tone = 'error'
+const WARNING: Tone = 'warning'
 const ANY_SEAT = 'Any seat'
 
 // What Trips says with no train yet and in a ticket's place when it needs the server, on the web and the iPhone.
@@ -23,7 +23,7 @@ export const TRIPS_WORDS = {
 export const TRIPS_SYMBOL = 'tram.fill'
 
 // A value that can move while it is watched: as it stands, the one it replaced, and the ink it takes.
-export type Moving = {readonly tone: Option.Option<State>; readonly value: string; readonly was: Option.Option<string>}
+export type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
 
 function moving(leg: Leg, value: string, was: Option.Option<string>) {
 	return {
@@ -54,7 +54,7 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 			Option.map(leg.seen, seen => ({
 				label: seen.label,
 				seenAt: Option.some(seen.at),
-				tone: Option.none<State>(),
+				tone: Option.none<Tone>(),
 				value: seen.value,
 				was: Option.none<string>()
 			}))
@@ -162,12 +162,12 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 	// The changes still ahead, so the last leg has none.
 	const changes = Number.decrement(day.legs.length) - legIndexOf(day.journey, now)
 	const count = Option.liftPredicate(countOf(changes, 'change', 'changes'), () => changes > 0)
-	const none = Option.none<State>()
+	const none = Option.none<Tone>()
 	if (leg.state.state === 'error') {
 		return {
 			note: `${leg.number} to ${leg.toCity}, ${leg.departs}`,
 			noteTone: none,
-			tone: Option.some<State>('error'),
+			tone: Option.some<Tone>('error'),
 			value: leg.state.text
 		}
 	}
@@ -248,7 +248,7 @@ function leading(
 ) {
 	const none = Option.none<string>()
 	if (options.past) {
-		return {figure: leg.departs, line: none, tone: Option.none<State>(), words: `Went to ${options.name}`}
+		return {figure: leg.departs, line: none, tone: Option.none<Tone>(), words: `Went to ${options.name}`}
 	}
 	if (leg.still) {
 		return {
@@ -363,7 +363,7 @@ export type RideCard = ReturnType<typeof rideCards>[number]
 export type Told = typeof Told.Type
 export const Told = Schema.OptionFromOptionalKey(Schema.String)
 export type Ink = typeof Ink.Type
-export const Ink = Schema.OptionFromOptionalKey(State)
+export const Ink = Schema.OptionFromOptionalKey(Tone)
 
 // How a ride is boarded: its codes, or what opens its ticket where none can be read off it.
 export function boarding(ride: RideCard, screen: TripsScreen) {

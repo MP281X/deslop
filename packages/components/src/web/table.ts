@@ -5,135 +5,40 @@ import {Array, Option, Predicate, String, Struct, pipe} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {RoveRows} from './focus.ts'
-import {RowLink} from './menu.ts'
-
-import {countFormat} from '#src/shared/format.ts'
-import type {Press} from '#src/shared/model.ts'
 import type {TextTone, Tone} from '#src/shared/tokens.ts'
 
-// One column: its header, its track, such as `minmax(0, 1fr)` for the name or `96px` for a figure, and whether a narrow column moves it under the name, labelled, rather than giving it a track.
+// One column: its track, such as `minmax(0, 1fr)` for the name or `72px` for a figure.
 export type ColumnOptions = {
 	// Its figures end on the right edge, as numbers do.
 	readonly end?: boolean | undefined
-	readonly label: string
-	readonly optional?: boolean | undefined
 	readonly width: string
 }
 
-// Where a row leads: its item's address, which a plain click opens in place through `open`.
-export type Target<M> = {
-	readonly href: string
-	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
-}
-
-// Rows the arrow keys move through with one Tab stop.
-export function Rows<M>(h: Html.H<M>, options: {readonly label?: string | undefined} = {}) {
-	return h.div.class('ui-rows').attrs({'aria-label': options.label, role: 'list'}).onMount(RoveRows({}))
-}
-
-function tracks(columns: readonly ColumnOptions[]) {
-	return pipe(columns, Array.map(Struct.get('width')), Array.join(' '))
-}
-
-// The tracks its columns take, and those left where a narrow column moves the optional ones under the name.
-export function tableTracks(columns: readonly ColumnOptions[]) {
-	const narrow = Array.filter(columns, column => column.optional !== true)
-	return {'--columns': tracks(columns), '--narrow': narrow.length === columns.length ? undefined : tracks(narrow)}
-}
-
-// The column table for a few rows, such as a detail's: the header line, then the rows, or groups of rows under their names. A pane's list, or anything that can grow, is a `List`.
+// A few rows whose cells align in columns, such as a run's log lines, each saying by itself what it is.
 export function Table<M>(
 	h: Html.H<M>,
 	options: {
 		readonly columns: readonly ColumnOptions[]
-		readonly groups?: readonly View.Input<M>[]
-		// No header line, for a table whose rows say what they are.
-		readonly headless?: boolean
 		readonly key: string
-		readonly label?: string
-		readonly rows?: View.Input<M>
-	}
-) {
-	return (
-		h.div
-			.key(options.key)
-			.class('ui-table')
-			// One table, whose groups the arrow keys move through as one run.
-			.attr('data-table', '')
-			.style(tableTracks(options.columns))
-			.children(
-				// The header line over the rows: each column's label.
-				options.headless !== true &&
-					h.div
-						.key('head')
-						.class('ui-tr')
-						.attrs({'aria-hidden': 'true', 'data-head': ''})
-						.children(
-							Array.map(options.columns, (column, index) =>
-								h.span
-									.key(`${index}`)
-									.class('ui-cell')
-									.attrs({
-										'data-align': column.end === true ? 'end' : undefined,
-										'data-optional': column.optional === true ? '' : undefined
-									})
-									.children(column.label)
-							)
-						),
-				Predicate.isNotUndefined(options.rows) && Rows(h, {label: options.label}).key('rows').children(options.rows),
-				...(options.groups ?? [])
-			)
-	)
-}
-
-// Rows under their group's name and count, and at its end what holds for all of them, such as All passing.
-export function TableGroup<M>(
-	h: Html.H<M>,
-	options: {
-		readonly count?: number | undefined
-		readonly key: string
+		readonly label: string
 		readonly rows: View.Input<M>
-		readonly title: string
-		readonly trailing?: View.Input<M>
 	}
 ) {
 	return h.div
 		.key(options.key)
-		.class('ui-rowgroup')
-		.children(
-			h.div
-				.class('ui-group')
-				.children(
-					h.span.children(options.title),
-					Predicate.isNotUndefined(options.count) &&
-						h.span.class('ui-count').children(countFormat.format(options.count)),
-					Predicate.isNotUndefined(options.trailing) && h.span.children(options.trailing)
-				),
-			Rows(h, {label: options.title}).children(options.rows)
-		)
+		.class('ui-table')
+		.attrs({'aria-label': options.label, role: 'list'})
+		.style({'--columns': pipe(options.columns, Array.map(Struct.get('width')), Array.join(' '))})
+		.children(options.rows)
 }
 
-// A row: its cells, one per column, dimmed while a write on it runs, `wrap` lets a sentence, such as a log line, take the lines it needs, and `lines` caps each name and quiet line at that many, such as a person's name beside their buttons, so one very long name cannot stretch the row.
-export function TableRow<M>(
-	h: Html.H<M>,
-	options: {
-		readonly busy?: boolean | undefined
-		readonly key: string
-		readonly lines?: number | undefined
-		readonly wrap?: boolean | undefined
-	}
-) {
+// A row: its cells, one per column, each taking the lines it needs; `lines` caps each name and quiet line at that many, so one very long name cannot stretch the row.
+export function TableRow<M>(h: Html.H<M>, options: {readonly key: string; readonly lines?: number | undefined}) {
 	return h.div
 		.key(options.key)
 		.class('ui-tr')
 		.style({'--lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`})
-		.attrs({
-			'aria-busy': options.busy === true ? 'true' : undefined,
-			'data-lines': Predicate.isUndefined(options.lines) ? undefined : `${options.lines}`,
-			'data-wrap': options.wrap === true ? '' : undefined,
-			role: 'listitem'
-		})
+		.attrs({'data-lines': Predicate.isUndefined(options.lines) ? undefined : '', role: 'listitem'})
 }
 
 // A cell of `column`; the row's name cell is `name`, in the text's full weight.
@@ -144,33 +49,11 @@ export function Cell<M>(
 ) {
 	return h.span
 		.class('ui-cell')
-		.style({
-			// A fixed column keeps its width where a narrow row lays out its own line, so it stays under its header.
-			'--width': String.endsWith(column.width, 'px') ? column.width : undefined
-		})
 		.attrs({
 			'data-align': column.end === true ? 'end' : undefined,
 			'data-code': options.code === true ? '' : undefined,
-			// A narrow column names the value it moved under the row's name, as `Gate 7`.
-			'data-label': column.optional === true ? column.label : undefined,
-			'data-name': options.name === true ? '' : undefined,
-			'data-optional': column.optional === true ? '' : undefined
+			'data-name': options.name === true ? '' : undefined
 		})
-}
-
-// The row's link to its item, inside the name cell; it covers the row, so the whole row opens the item while a cell's own action stays separate. Given only an address, a click follows it, as a step the browser's Back returns from.
-export function RowTarget<M>(
-	h: Html.H<M>,
-	target: Pick<Target<M>, 'href'> | Target<M>,
-	options: {readonly current?: boolean | undefined; readonly label?: string | undefined} = {}
-) {
-	const attrs = {
-		'aria-current': options.current === true ? ('true' as const) : undefined,
-		'aria-label': options.label,
-		'data-row-link': ''
-	}
-	if (!Predicate.hasProperty(target, 'open')) return h.a.class('ui-tr-link').attrs({...attrs, href: target.href})
-	return target.open(RowLink(h, Option.some(target.href)).class('ui-tr-link').attrs(attrs))
 }
 
 // A name that, when cut, loses its middle instead of its end, so names that differ only in their last part, such as two previews, stay apart in a narrow column.
@@ -214,37 +97,7 @@ export function Text<M>(h: Html.H<M>, options: TextOptions) {
 		)
 }
 
-// Text split into the runs a search found and the rest, such as a save's title under its query.
-export type Runs = readonly {readonly match: boolean; readonly text: string}[]
-
-// The runs a search found, marked in the attention colour inside the words they belong to.
-export function Matched<M>(h: Html.H<M>, runs: Runs) {
-	return Array.map(runs, (run, index) =>
-		run.match ? h.mark.key(`${index}`).class('ui-match').children(run.text) : run.text
-	)
-}
-
-// The quiet words after a name, such as where it runs, with what a search found in them marked; a state that needs a look, such as a refused key, takes its tone's ink. `icon` leads them, such as the icon of the site a save is from, named by its `label`; `lost` hears that it would not load.
-export function Meta<M>(
-	h: Html.H<M>,
-	text: string,
-	runs: Option.Option<Runs> = Option.none(),
-	options: {
-		readonly icon?: {readonly label: string; readonly lost: Press; readonly src: string} | undefined
-		readonly tone?: Tone | undefined
-	} = {}
-) {
-	return h.span
-		.class('ui-meta')
-		.attrs({'data-tone': options.tone, title: text})
-		.children(
-			Predicate.isNotUndefined(options.icon) &&
-				options.icon.lost(
-					h.img
-						.key('icon')
-						.attrs({alt: options.icon.label, decoding: 'async', referrerpolicy: 'no-referrer', src: options.icon.src}),
-					'error'
-				),
-			Option.match(runs, {onNone: () => text, onSome: found => Matched(h, found)})
-		)
+// The quiet words after a name, such as where it runs; a state that needs a look, such as a failing route, takes its tone's ink.
+export function Meta<M>(h: Html.H<M>, text: string, options: {readonly tone?: Tone | undefined} = {}) {
+	return h.span.class('ui-meta').attrs({'data-tone': options.tone, title: text}).children(text)
 }

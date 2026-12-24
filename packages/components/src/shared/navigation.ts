@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Number, Stream, SubscriptionRef, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -63,30 +63,3 @@ export const trackHistory = Effect.gen(function* () {
 	)
 	return Stream.filter(SubscriptionRef.changes(history), state => state.seq >= router.location().seq)
 })
-
-export type RouteIntent = typeof RouteIntent.Type
-export const RouteIntent = Schema.Literals(['back', 'change', 'select'])
-
-// Only an acknowledged Router move records an entry. Resizing is not a navigation intent.
-export function routeDecision<Route>(
-	intent: RouteIntent,
-	from: Route,
-	to: Route,
-	previous: Option.Option<Route>,
-	options: {
-		depth: (route: Route) => Option.Option<number>
-		equal: (left: Route, right: Route) => boolean
-		parent?: (previous: Route, target: Route) => boolean
-	}
-) {
-	const target = options.depth(to)
-	if (Option.isNone(target) || options.equal(from, to)) return undefined
-	if (intent === 'back') {
-		if (Option.exists(previous, route => (options.parent ?? options.equal)(route, to))) return 'back'
-		return 'replace'
-	}
-	const deeper = Option.zipWith(target, options.depth(from), (next, current) => next > current)
-	if (Option.isNone(deeper)) return undefined
-	if (intent === 'select' && Option.contains(deeper, true)) return 'push'
-	return 'replace'
-}

@@ -17,7 +17,7 @@ import {Control, Profile, checkedActions} from '#src/shared/model.ts'
 import type {MenuItem, Press, SignedIn, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
 import {pickMenu, rangePick} from '#src/shared/range.ts'
 import type {PickOptions, RangeOptions} from '#src/shared/range.ts'
-import type {State} from '#src/shared/tokens.ts'
+import type {Tone} from '#src/shared/tokens.ts'
 
 // One item of the sidebar and what it opens.
 export type SidebarItemOptions = {
@@ -30,7 +30,7 @@ export type SidebarItemOptions = {
 	readonly mark: ItemMarkOptions
 	readonly title: string
 	// A state that needs a look, as a dot in its ink.
-	readonly tone?: State | undefined
+	readonly tone?: Tone | undefined
 }
 
 // The account behind the sidebar's button: the screen's `accountSignOut`.

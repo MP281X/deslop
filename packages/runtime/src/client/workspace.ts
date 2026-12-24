@@ -1,72 +1,13 @@
-import {Number, Array, Effect, Function, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Option, Predicate} from 'effect'
 import type {Types} from 'effect'
 
 import {Command, Router} from 'effect/ui'
 import type {View, Component} from 'effect/ui'
 
-import {RouteIntent, routeDecision, trackHistory} from '@deslop/components/navigation'
-
 export type RouteValue = {readonly _tag: string}
 
 // The decoded search a patch names part of: every key of the routes' searches, typed as each route decodes it.
 export type SearchOf<Route> = Types.UnionToIntersection<Route extends {readonly search: infer Search} ? Search : never>
-
-class NavigateWorkspace extends Command.Service<NavigateWorkspace>()('NavigateWorkspace', {
-	args: {from: Schema.String, intent: RouteIntent, to: Schema.String}
-}) {}
-
-export function workspaceNavigation<Route extends RouteValue & {readonly search: Readonly<Record<string, unknown>>}>(
-	routes: {
-		readonly parse: (url: string) => Option.Option<Route>
-		readonly print: (route: Route) => string
-		readonly printPath: (route: Route) => string
-	},
-	depth: (route: Route) => Option.Option<number>,
-	parent: (previous: Route, target: Route) => boolean
-) {
-	return {
-		issue: (intent: RouteIntent, from: Route, to: Route) =>
-			Command.asNoop(NavigateWorkspace.make({from: routes.print(from), intent, to: routes.print(to)})),
-		// An app provides this around its root.
-		layer: NavigateWorkspace.toLayer(
-			Effect.gen(function* () {
-				const router = yield* Router.Router
-				const history = yield* trackHistory
-				return request =>
-					Stream.runForEachWhile(history, state =>
-						Option.match(Option.all({from: routes.parse(router.location().url), to: routes.parse(request.to)}), {
-							onNone: () => Effect.succeed(false),
-							onSome: Effect.fnUntraced(function* (route) {
-								if (routes.print(route.from) !== request.from) return false
-								const decision = routeDecision(
-									request.intent,
-									route.from,
-									route.to,
-									pipe(state.entries, Array.get(Number.decrement(state.index)), Option.flatMap(routes.parse)),
-									{depth, equal: (left, right) => routes.print(left) === routes.print(right), parent}
-								)
-								if (Predicate.isUndefined(decision)) return false
-								if (decision === 'back') {
-									yield* router.back
-									return false
-								}
-								if (routes.printPath(route.from) !== routes.printPath(route.to)) {
-									yield* decision === 'push' ? router.push(route.to) : router.replace(route.to)
-									return false
-								}
-								yield* router.patchSearch(
-									route.from,
-									{...Record.map(route.from.search, Function.constUndefined), ...route.to.search},
-									{history: decision, scroll: false}
-								)
-								return false
-							})
-						})
-					)
-			})
-		)
-	}
-}
 
 // Back from an item: to the home route from any other, to the page before when the list is behind the item, else to the list.
 export function goBack<Route extends RouteValue>(

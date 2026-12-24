@@ -2,7 +2,7 @@
 :root {
 	color-scheme: light dark;
 
-	/* Surfaces: the page and its bar on the panel, the reader on its own canvas, a chosen segment or an overlay on the raised surface. */
+	/* Surfaces: the page and its bar on the panel, the reader on its own canvas, an overlay on the raised surface. */
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
 	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
@@ -57,7 +57,6 @@
 	--bar: 48px;
 	--row: 40px;
 	--gutter: 16px;
-	--list: 350px;
 	/* Every chart's height on a page. */
 	--chart: 220px;
 }

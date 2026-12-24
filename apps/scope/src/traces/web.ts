@@ -35,9 +35,9 @@ const LEVELS = {
 const LEVEL_TONES: Partial<Record<LogLevel, Tone>> = {error: 'error', warn: 'warning'}
 
 const LOG = {
-	level: {label: 'Level', width: 'max-content'},
-	message: {label: 'Message', width: 'minmax(0, 1fr)'},
-	time: {end: true, label: 'Time', width: 'max-content'}
+	level: {width: 'max-content'},
+	message: {width: 'minmax(0, 1fr)'},
+	time: {end: true, width: 'max-content'}
 } satisfies Record<string, ColumnOptions>
 
 // Log lines in a table that says what they are: each one's level, its words wrapped beside the time.
@@ -56,11 +56,10 @@ export function logTable(
 ) {
 	return Table(h, {
 		columns: [LOG.level, LOG.message, LOG.time],
-		headless: true,
 		key: options.key,
 		label: 'Logs',
 		rows: Array.map(options.rows, log =>
-			TableRow(h, {key: log.id, wrap: true}).children(
+			TableRow(h, {key: log.id}).children(
 				Cell(h, LOG.level).children(
 					Icon(h, LEVELS[log.level], 14).attrs({
 						'aria-hidden': undefined,

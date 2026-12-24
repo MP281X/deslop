@@ -14,16 +14,10 @@ export function Told<M>(h: Html.H<M>, options: ToldOptions) {
 	return h.span.attr('data-tone', Option.getOrUndefined(options.tone)).children(options.text)
 }
 
-// A page that answers one question: its lead, then what the answer rests on, one under the other.
-export function Answer<M>(h: Html.H<M>) {
-	return h.div.class('ui-answer')
-}
-
-// What an answer opens with: the one thing to know, large, what it is about, and what needs a look. `named` is an open item's: its name with its state beside it on one line, as `Trips  Restarted 4 times this hour`, and at the end where it leads, such as its address.
+// What an answer opens with: the one thing to know, large, what it is about, and what needs a look. `named` is an open item's: its name with its state beside it on one line, as `Trips  Restarted 4 times this hour`.
 export function AnswerLead<M>(
 	h: Html.H<M>,
 	options: {
-		readonly end?: View.Input<M>
 		readonly named?: boolean | undefined
 		readonly note: ToldOptions
 		readonly trouble?: Option.Option<ToldOptions>
@@ -38,8 +32,7 @@ export function AnswerLead<M>(
 			h.p.children(
 				Told(h, options.note),
 				...Option.toArray(Option.map(options.trouble ?? Option.none(), trouble => Told(h, trouble)))
-			),
-			Predicate.isNotUndefined(options.end) && h.div.children(options.end)
+			)
 		)
 }
 

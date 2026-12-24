@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Number, Array, Filter, HashSet, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Predicate, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -8,22 +8,17 @@ import {Button as KitButton} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {DELETE_KEY, menuKeys} from './menu.ts'
 import {keyLabel} from './platform.ts'
 
-import {Control, checkedActions} from '#src/shared/model.ts'
-import type {MenuItem, SymbolName, ToolbarAction, ToolbarOptions} from '#src/shared/model.ts'
+import type {SymbolName, ToolbarOptions} from '#src/shared/model.ts'
+
+const MORE = 'ui-more-menu'
 
 // A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
 export type ButtonVariant = typeof ButtonVariant.Type
 export const ButtonVariant = Schema.Literals(['default', 'ghost', 'primary', 'danger'])
 
-export type ButtonOptions = {
-	readonly disabled?: boolean | undefined
-	// The form it submits, which makes it the form's submit button.
-	readonly form?: string | undefined
-	readonly variant?: ButtonVariant | undefined
-}
+export type ButtonOptions = {readonly disabled?: boolean | undefined; readonly variant?: ButtonVariant | undefined}
 
 function variantOf(variant: Option.Option<ButtonVariant>) {
 	return Option.getOrUndefined(Option.filter(variant, chosen => chosen !== 'default'))
@@ -31,11 +26,9 @@ function variantOf(variant: Option.Option<ButtonVariant>) {
 
 // The one button: 32 px, its label after an optional symbol.
 export function Button<M>(h: Html.H<M>, options: ButtonOptions = {}) {
-	return KitButton(h, {
-		props: {disabled: options.disabled === true, type: Predicate.isNotUndefined(options.form) ? 'submit' : 'button'}
-	})
+	return KitButton(h, {props: {disabled: options.disabled === true}})
 		.class('ui-button')
-		.attrs({'data-variant': variantOf(Option.fromUndefinedOr(options.variant)), form: options.form})
+		.attr('data-variant', variantOf(Option.fromUndefinedOr(options.variant)))
 }
 
 // A link that looks like a button, such as Download; `external` opens it in a new tab.
@@ -59,31 +52,13 @@ export function IconButton<M>(
 		readonly danger?: boolean | undefined
 		readonly disabled?: boolean | undefined
 		readonly label: string
-		readonly pressed?: boolean | undefined
 		readonly symbol: SymbolName
 	}
 ) {
 	return KitButton(h, {props: {disabled: options.disabled === true}})
 		.class('ui-icon-button')
-		.attrs({
-			'aria-label': options.label,
-			'aria-pressed': Predicate.isUndefined(options.pressed) ? undefined : `${options.pressed}`,
-			'data-danger': options.danger === true ? '' : undefined,
-			title: options.label
-		})
+		.attrs({'aria-label': options.label, 'data-danger': options.danger === true ? '' : undefined, title: options.label})
 		.children(Icon(h, options.symbol))
-}
-
-// A choice of views or ranges, each segment from `SegmentButton`.
-export function Segmented<M>(h: Html.H<M>, label: string) {
-	return h.div.class('ui-segmented').attrs({'aria-label': label, role: 'group'})
-}
-
-// A segment the screen answers in place, such as a range.
-export function SegmentButton<M>(h: Html.H<M>, options: {readonly current: boolean; readonly label: string}) {
-	return KitButton(h, {props: {}})
-		.attr('aria-pressed', options.current ? 'true' : 'false')
-		.children(options.label)
 }
 
 // A key that does something, such as / for search, written as this platform writes it.
@@ -104,25 +79,6 @@ export function Search<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly
 		)
 }
 
-// A form's field: its label over the control, and why the value was refused under it.
-export function Field<M>(
-	h: Html.H<M>,
-	options: {
-		readonly control: View.Input<M>
-		readonly error?: string | undefined
-		readonly id: string
-		readonly label: string
-	}
-) {
-	return h.div
-		.class('ui-field')
-		.children(
-			h.label.attr('for', options.id).children(options.label),
-			options.control,
-			Predicate.isNotUndefined(options.error) && h.p.attr('role', 'alert').children(options.error)
-		)
-}
-
 // The search field a screen wires inside `Search`, named by `label`, which is its placeholder unless it has one.
 export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; readonly placeholder?: string}) {
 	return h.input.attrs({
@@ -136,183 +92,58 @@ export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; r
 	})
 }
 
-// The text field a screen wires.
-export function Input<M>(h: Html.H<M>, options: {readonly id?: string; readonly invalid?: boolean} = {}) {
-	return h.input
-		.class('ui-input')
-		.attrs({'aria-invalid': options.invalid === true ? 'true' : undefined, id: options.id})
+// What a menu offers: its symbol and words, and where it leads out of the app, if anywhere. One that destroys comes last, after a separator.
+export type MenuItemOptions = {
+	readonly destructive: boolean
+	readonly href: Option.Option<string>
+	readonly id: string
+	readonly label: string
+	readonly symbol: SymbolName
 }
 
-// What the web shows for an action: its own words where they differ from the iPhone's.
-export function webLabel(item: Control) {
-	return Option.getOrElse(item.webLabel, () => item.label)
-}
-
-// A menu item pairs a symbol with its label. Destructive commands follow a separator.
-export function Menu<M>(
+// A More button and the menu it opens; `note` is said over its items, and `choose` hears the one pressed.
+export function MoreMenu<M>(
 	h: Html.H<M>,
 	options: {
-		choose: ToolbarOptions['choose']
-		id?: string
-		items: readonly MenuItem[]
-		// Each item's own key at its end, as a row's menu has.
-		keyed?: boolean
-		label: string
-		note?: Option.Option<string>
+		readonly choose: ToolbarOptions['choose']
+		readonly items: readonly MenuItemOptions[]
+		readonly note: Option.Option<string>
 	}
 ) {
-	const keys =
-		options.keyed === true
-			? menuKeys(
-					Array.map(options.items, item => ({
-						destructive: Control.isAnyOf(['Command'])(item) && item.destructive,
-						label: webLabel(item)
-					}))
-				)
-			: []
-	return h.div
-		.class('ui-menu')
-		.attr('data-menu', '')
-		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
-		.onMount(NavigateMenu({}))
-		.children(
-			Option.getOrUndefined(
-				Option.map(options.note ?? Option.none(), note => h.p.class('ui-menu-note').children(note))
-			),
-			Array.flatMap(checkedActions(options.items), (item, index) => {
-				const content = [
-					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol))),
-					h.span.children(webLabel(item))
-				]
-				const key = Option.getOrUndefined(Option.flatten(Array.get(keys, index)))
-				const hint = Predicate.isNotUndefined(key) && Kbd(h, key === DELETE_KEY ? '⌫' : key)
-				const destructive = Control.isAnyOf(['Command'])(item) && item.destructive
-				const danger = destructive ? '' : undefined
-				const checked = Control.isAnyOf(['Choice'])(item) ? Option.some(item.checked) : Option.none()
-				const previous = Option.fromUndefinedOr(options.items[Number.decrement(index)])
-				return [
-					destructive &&
-						!Option.exists(previous, before => Control.isAnyOf(['Command'])(before) && before.destructive) &&
-						index > 0 &&
-						h.div.key(`${item.id}-separator`).class('ui-menu-separator').attr('role', 'separator'),
-					Control.isAnyOf(['Link'])(item) && !item.disabled
-						? h.a
-								.key(item.id)
-								.class('ui-menu-item')
-								.attr('data-menu-item', '')
-								.attrs({'aria-keyshortcuts': key, href: item.href, rel: 'noreferrer', target: '_blank'})
-								.children(content, hint)
-						: options.choose(
-								KitButton(h, {props: {disabled: item.disabled}})
+	return h.div.class('ui-more').children(
+		IconButton(h, {label: 'More', symbol: 'ellipsis'}).attrs({'aria-controls': MORE, popovertarget: MORE}),
+		h.div
+			.class('ui-menu')
+			.attrs({'aria-label': 'More', 'data-menu': '', id: MORE, popover: 'auto', role: 'group'})
+			.onMount(NavigateMenu({}))
+			.children(
+				Option.getOrUndefined(Option.map(options.note, note => h.p.class('ui-menu-note').children(note))),
+				Array.flatMap(options.items, (item, index) => {
+					const content = [Icon(h, item.symbol), h.span.children(item.label)]
+					return [
+						item.destructive &&
+							index > 0 &&
+							h.div.key(`${item.id}-separator`).class('ui-menu-separator').attr('role', 'separator'),
+						Option.match(item.href, {
+							onNone: () =>
+								options.choose(
+									KitButton(h, {props: {}})
+										.key(item.id)
+										.class('ui-menu-item')
+										.attrs({'data-danger': item.destructive ? '' : undefined, 'data-menu-item': ''})
+										.children(content),
+									'click',
+									() => Option.some(item.id)
+								),
+							onSome: href =>
+								h.a
 									.key(item.id)
 									.class('ui-menu-item')
-									.attrs({
-										'aria-keyshortcuts': key,
-										'aria-pressed': Option.getOrUndefined(Option.map(checked, chosen => `${chosen}` as const)),
-										'data-danger': danger,
-										'data-menu-item': ''
-									})
-									.children(...content, Option.contains(checked, true) && Icon(h, 'checkmark'), hint),
-								'click',
-								() => (item.disabled ? Option.none() : Option.some(item.id))
-							)
-				]
-			})
-		)
-}
-
-// A narrow header keeps its first action and folds the rest into one More menu, as the system toolbar does; an existing More gives up its items to it.
-function narrowOverflow(actions: readonly ToolbarAction[]) {
-	const kept = Option.getOrUndefined(
-		Array.findFirst(
-			actions,
-			action => !(Control.isAnyOf(['Menu'])(action) && Option.contains(action.symbol, 'ellipsis'))
-		)
+									.attrs({'data-menu-item': '', href, rel: 'noreferrer', target: '_blank'})
+									.children(content)
+						})
+					]
+				})
+			)
 	)
-	const folded = actions.length < 3 ? Array.empty<ToolbarAction>() : Array.filter(actions, action => action !== kept)
-	return {
-		folded,
-		id: encodeURIComponent(pipe(folded, Array.map(Struct.get('id')), Array.join('-'))),
-		items: Array.flatMap(folded, action =>
-			Control.isAnyOf(['Menu'])(action)
-				? Array.map(action.items, item => ({...item, disabled: action.disabled || item.disabled}))
-				: [action]
-		)
-	}
-}
-
-// A header's actions: icon buttons, menus behind theirs, and the primary action last as a labelled button in the ink.
-export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
-	if (Array.isReadonlyArrayEmpty(toolbar.actions)) return undefined
-	const actions = checkedActions(toolbar.actions)
-	const [primary, secondary] = Array.partition(actions, Filter.fromPredicate(Struct.get('primary')))
-	const ordered = [...secondary, ...primary]
-	const narrow = narrowOverflow(actions)
-	const folded = HashSet.fromIterable(Array.map(narrow.folded, Struct.get('id')))
-	const narrowId = `ui-menu-${narrow.id}`
-	return h.div
-		.class('ui-toolbar')
-		.attrs({'aria-label': actions.length > 1 ? 'Actions' : undefined, role: actions.length > 1 ? 'group' : undefined})
-		.children(
-			Array.map(ordered, action => {
-				const folds = HashSet.has(folded, action.id) ? '' : undefined
-				const label = webLabel(action)
-				const danger = Control.isAnyOf(['Command'])(action) && action.destructive
-				const fallback: SymbolName = action.primary ? 'plus' : 'ellipsis'
-				const symbol = Option.getOrElse(action.symbol, () => fallback)
-				const variant = danger ? 'danger' : 'primary'
-				if (Control.isAnyOf(['Link'])(action) && !action.disabled) {
-					return action.primary
-						? LinkButton(h, {external: true, href: action.href, variant: 'primary'})
-								.key(action.id)
-								.attr('data-folds', folds)
-								.children(Option.isSome(action.symbol) && Icon(h, symbol, 14), label)
-						: h.a
-								.key(action.id)
-								.class('ui-icon-button')
-								.attrs({
-									'aria-label': label,
-									'data-folds': folds,
-									href: action.href,
-									rel: 'noreferrer',
-									target: '_blank',
-									title: label
-								})
-								.children(Icon(h, symbol))
-				}
-				const button = action.primary
-					? Button(h, {disabled: action.disabled, variant}).children(
-							Option.isSome(action.symbol) && Icon(h, symbol, 14),
-							label
-						)
-					: IconButton(h, {danger, disabled: action.disabled, label, symbol})
-				if (!Control.isAnyOf(['Menu'])(action)) {
-					return toolbar.choose(button.key(action.id).attr('data-folds', folds), 'click', () =>
-						action.disabled ? Option.none() : Option.some(action.id)
-					)
-				}
-				const id = `ui-menu-${encodeURIComponent(action.id)}`
-				return h.div
-					.key(action.id)
-					.attrs({'data-action': action.id, 'data-folds': folds})
-					.children(
-						button.attrs({'aria-controls': id, popovertarget: id}),
-						Menu(h, {choose: toolbar.choose, id, items: action.items, label: action.label, note: action.note}).attr(
-							'popover',
-							'auto'
-						)
-					)
-			}),
-			Array.isReadonlyArrayNonEmpty(narrow.items) &&
-				h.div
-					.key('narrow-more')
-					.class('ui-toolbar-overflow')
-					.children(
-						IconButton(h, {label: 'More', symbol: 'ellipsis'}).attrs({
-							'aria-controls': narrowId,
-							popovertarget: narrowId
-						}),
-						Menu(h, {choose: toolbar.choose, id: narrowId, items: narrow.items, label: 'More'}).attr('popover', 'auto')
-					)
-		)
 }

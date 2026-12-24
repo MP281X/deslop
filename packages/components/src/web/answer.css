@@ -1,15 +1,4 @@
-/* A page that answers one question: the answer large, then what it rests on. Colour is only a state's. */
-.ui-answer {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	align-content: start;
-	gap: 24px;
-	box-sizing: border-box;
-	max-width: 1120px;
-	padding: calc(24px + 4px) 32px calc(32px + 8px);
-	container: answer / inline-size;
-}
-
+/* An answer in a chat: the one thing to know large, then what it rests on. Colour is only a state's. */
 .ui-answer-lead {
 	display: grid;
 	gap: 4px;
@@ -18,55 +7,12 @@
 }
 
 /* What an answer rests on starts at the page's own edge, under its headline, in a chat too. */
-:is(.ui-answer, .ui-mcp:has(> .ui-answer-lead)) :is(.ui-table, .ui-waterfall) {
+.ui-mcp:has(> .ui-answer-lead) :is(.ui-table, .ui-waterfall) {
 	--gutter: 0px;
 }
 
-/* Its last row ends the table: lines part rows, never the page. */
-.ui-answer .ui-rows > .ui-tr:last-child {
-	border-bottom: 0;
-}
-
-/* With no inset to stand in, an open row's fill and its mark reach past its words, and no line crosses it. */
-.ui-shell .ui-answer .ui-tr:has(.ui-tr-link:is([aria-current='true'], [aria-current='page'])) {
-	border-bottom-color: transparent;
-	background: var(--selected);
-	box-shadow:
-		-8px 0 var(--selected),
-		8px 0 var(--selected),
-		-10px 0 var(--fg);
-}
-
-/* The keyboard's ring reaches as far, so it never runs through a word. */
-.ui-answer .ui-tr:has(.ui-tr-link:focus-visible) {
-	outline: none;
-}
-
-.ui-answer .ui-tr-link:focus-visible::after {
-	inset: 0 -8px;
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-/* On a very wide screen what follows the answer, such as an app's routes, stands beside it rather than far under it. */
-@container pane (width >= 1800px) {
-	.ui-answer:has(> [data-beside-list]) {
-		grid-template-columns: repeat(2, minmax(0, 1056px));
-		grid-template-rows: max-content max-content 1fr;
-		column-gap: calc(2 * 32px);
-		max-width: none;
-
-		> * {
-			grid-column: 1;
-		}
-		> [data-beside-list] {
-			grid-area: 2 / 2 / span 2;
-		}
-	}
-}
-
 /* Its spans stand back, so the one that failed is the one to read. */
-:is(.ui-answer, .ui-mcp:has(> .ui-answer-lead)) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
+.ui-mcp:has(> .ui-answer-lead) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
 	background: var(--quiet);
 }
 
@@ -87,12 +33,7 @@
 	font: 400 0.8125rem/1.25rem var(--font);
 }
 
-/* An open item's parts follow its name closely. */
-.ui-answer:has(> .ui-answer-lead[data-named]) {
-	gap: 16px;
-}
-
-/* An open item's name and its state on one line, and where it leads at the end. */
+/* An open item's name and its state on one line. */
 .ui-answer-lead[data-named] {
 	display: flex;
 	flex-wrap: wrap;
@@ -104,22 +45,6 @@
 	font-size: 1.5rem;
 	line-height: 1.75rem;
 	letter-spacing: -0.02em;
-}
-
-.ui-answer-lead > div {
-	margin-inline-start: auto;
-	color: var(--muted);
-}
-
-.ui-answer-lead > div a {
-	color: inherit;
-	text-decoration: none;
-}
-
-@media (hover: hover) {
-	.ui-answer-lead > div a:hover {
-		color: var(--fg);
-	}
 }
 
 /* The things an answer names, a line each. */
@@ -176,11 +101,11 @@
 }
 
 /* A value in its state's ink. */
-:is(.ui-answer, .ui-mcp) [data-tone='warning'] {
+.ui-mcp [data-tone='warning'] {
 	color: light-dark(color-mix(in srgb, var(--warning), var(--ink) 35%), var(--warning));
 }
 
-:is(.ui-answer, .ui-mcp) [data-tone='error'] {
+.ui-mcp [data-tone='error'] {
 	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
 }
 
@@ -214,22 +139,6 @@
 .ui-answer-lines > li > span > span {
 	display: flex;
 	gap: 8px;
-}
-
-@container pane (width < 480px) {
-	.ui-answer {
-		padding: 24px 16px 32px;
-	}
-}
-
-/* With room, what an answer is about stands beside it on its line. */
-@container pane (width >= 480px) {
-	.ui-answer > .ui-answer-lead {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: baseline;
-		gap: 0 12px;
-	}
 }
 
 /* An answer in a narrow chat: the last value takes a line of its own. */

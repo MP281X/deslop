@@ -1,8 +1,7 @@
 import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
 
-import {Control} from '@deslop/components/model'
 import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
-import {Button, Toolbar} from '@deslop/components/web/controls'
+import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -47,41 +46,14 @@ function codesOf(h: WebHost, ride: RideCard, screen: TripsScreen) {
 export function ridesPage(h: WebHost, screen: TripsScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.rides)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
 	// What the open ride offers beyond what it shows, under its booking code: its ticket first, its delete last.
-	const menu = Toolbar(h, {
-		actions: [
-			Control.cases.Menu.make({
-				disabled: false,
-				id: 'more',
-				items: Array.map(screen.actions, action =>
-					Option.match(action.href, {
-						onNone: () =>
-							Control.cases.Command.make({
-								destructive: action.destructive,
-								disabled: false,
-								id: action.id,
-								label: action.label,
-								symbol: Option.some(action.symbol)
-							}),
-						onSome: href =>
-							Control.cases.Link.make({
-								disabled: false,
-								href,
-								id: action.id,
-								label: action.label,
-								symbol: Option.some(action.symbol)
-							})
-					})
-				),
-				label: 'More',
-				note: pipe(
-					screen.rides,
-					Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
-					Option.flatMap(Struct.get('booking'))
-				),
-				symbol: Option.some('ellipsis')
-			})
-		],
-		choose: screen.act
+	const menu = MoreMenu(h, {
+		choose: screen.act,
+		items: screen.actions,
+		note: pipe(
+			screen.rides,
+			Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
+			Option.flatMap(Struct.get('booking'))
+		)
 	})
 	return Rides(h).children(
 		...Array.map(screen.rides, ride =>

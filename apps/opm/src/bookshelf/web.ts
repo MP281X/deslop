@@ -23,13 +23,9 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'opm',
-				// A chapter has no detail of its own: it opens in the reader, so the chapters take the width.
-				back: Option.none(),
 				// Keep the chapters mounted so Back restores their scroll position.
 				hidden: Predicate.isNotUndefined(screen.reader),
 				list: {
-					// Covers stand where they will land, the one being read first and large.
-					bones: {rows: 180, tiles: {leads: true, shape: COVER_SHAPE}},
 					content: () => chapterList(h, screen),
 					// A search spans both series whatever the bar has chosen.
 					filters:
@@ -51,7 +47,9 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 						),
 					// What the chapters' read stands at: failed and why, waiting or ready.
 					read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
-					title: listTitle(CHAPTERS.label, screen.query)
+					title: listTitle(CHAPTERS.label, screen.query),
+					// Covers stand where they will land, the one being read first and large.
+					waiting: {leads: true, rows: 180, shape: COVER_SHAPE}
 				},
 				// Remember the scroll position for each filter.
 				listKey: screen.section,

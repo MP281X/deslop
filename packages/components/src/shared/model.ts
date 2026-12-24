@@ -102,7 +102,6 @@ export const SymbolName = Schema.Literals([
 	'ant',
 	'app',
 	'arrow.clockwise',
-	'arrow.down.circle',
 	'arrow.up.right',
 	'book.closed.fill',
 	'bus',
@@ -111,7 +110,6 @@ export const SymbolName = Schema.Literals([
 	'checkmark.circle',
 	'chevron.down',
 	'chevron.left',
-	'chevron.left.forwardslash.chevron.right',
 	'chevron.right',
 	'chevron.up',
 	'clock',
@@ -123,26 +121,20 @@ export const SymbolName = Schema.Literals([
 	'doc.text',
 	'ellipsis',
 	'envelope',
-	'exclamationmark.circle',
 	'exclamationmark.triangle',
-	'eye',
 	'globe',
-	'hourglass',
 	'info.circle',
 	'iphone',
 	'key',
 	'keyboard',
 	'laptopcomputer',
 	'link',
-	'list.bullet',
 	'location',
 	'lock',
 	'magnifyingglass',
-	'person.badge.minus',
 	'person.crop.circle',
 	'phone',
 	'photo',
-	'plus',
 	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
 	'questionmark.folder',
@@ -152,7 +144,6 @@ export const SymbolName = Schema.Literals([
 	'server.rack',
 	'sparkles',
 	'square.and.arrow.up',
-	'square.grid.2x2',
 	'square.stack.3d.up',
 	'stop',
 	'tag',
@@ -174,9 +165,7 @@ const ControlFields = {
 	label: Schema.String,
 	// The iPhone's symbol, where SF Symbols has a closer one than the web's set.
 	nativeSymbol: optional(Schema.declare((input): input is SFSymbol => Predicate.isString(input))),
-	symbol: optional(SymbolName),
-	// What the web shows instead, where its header names the control otherwise, when space is tight.
-	webLabel: optional(Schema.String)
+	symbol: optional(SymbolName)
 }
 
 // A toolbar's own control may lead it: the iPhone places it as the primary action, and the web shows its label beside its symbol.

@@ -7,16 +7,16 @@ import type {Html} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
-import type {BackOptions} from './shell.ts'
 
-import type {SymbolName} from '#src/shared/model.ts'
+import type {Press, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
 
 // The reader: whole pages on black without bars. Back, the title and where the reader stands show on hover or focus, while the reader carries `data-chrome`, as for a moment after a chapter opens or the middle of the page is tapped, and whenever no pages show; an alert always shows.
 export function Reader<M>(
 	h: Html.H<M>,
 	options: {
-		readonly back: BackOptions
+		// Where Back leads: the list the chapter was opened from. Plain and modified clicks follow the same address.
+		readonly back: {readonly href: string; readonly label: string; readonly press: Press}
 		// Where the reader stands, such as 3 of 20, or what went wrong, which an alert announces and keeps in sight.
 		readonly line: Option.Option<{readonly alert: boolean; readonly text: string}>
 		readonly page: View.Input<M>

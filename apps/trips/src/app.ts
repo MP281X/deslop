@@ -1,18 +1,4 @@
-import {
-	Array,
-	Effect,
-	Function,
-	HashMap,
-	HashSet,
-	Layer,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Effect, Function, HashMap, HashSet, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
@@ -332,13 +318,7 @@ export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 	readonly preview: Component.Headless.Parts<typeof TicketPreview>
 }
 
-const app = shellApp({
-	every: '1 minute',
-	name: 'Trips',
-	props: Schema.Struct({route: TripsRoute}),
-	screen: Screen,
-	workspace: Layer.empty
-})
+const app = shellApp({every: '1 minute', name: 'Trips', props: Schema.Struct({route: TripsRoute}), screen: Screen})
 
 export function TripsApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,

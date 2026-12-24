@@ -3,7 +3,7 @@ import {Effect, Schema, pipe} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {State} from '@deslop/components/tokens'
+import {Tone} from '@deslop/components/tokens'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -24,7 +24,7 @@ export const Glyph = Schema.Literals([
 export type Note = typeof Note.Type
 // One line under a leg, in the ink of the state it tells.
 export const Note = Schema.OptionFromOptionalKey(
-	Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(State)})
+	Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(Tone)})
 )
 
 // What the day's one Live Activity shows: the leg underway or next and as many after it as fit, each with what it says before it leaves and on board. The phone shows the one whose moment it is on its own clock, so the countdown and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.

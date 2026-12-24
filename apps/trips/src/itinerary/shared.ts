@@ -2,7 +2,7 @@ import type {DateTime} from 'effect'
 import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
-import type {State} from '@deslop/components/tokens'
+import type {Tone} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoardable, stillBoarding} from '#journey/shared.ts'
@@ -68,7 +68,7 @@ export function postMove(label: string, from: string, to: string) {
 }
 
 // A leg's or a day's state in the system's colours, with its words.
-export type LegState = {readonly state: State; readonly text: string}
+export type LegState = {readonly state: Tone; readonly text: string}
 
 // The phase words for a leg currently in motion or boarding.
 function activePhaseWords(mode: Mode, phase: RidePhase) {

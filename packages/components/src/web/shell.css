@@ -1,4 +1,4 @@
-/* The shell: one bar over the list and the detail, at the top at every width; the columns have no header of their own, and the page under it titles itself. Folded, the detail is pushed over the list, or follows it in one scroll; both stay mounted so a fold keeps their scroll, focus and pending work. */
+/* The shell: one bar over the page, at the top at every width. */
 .ui-shell,
 .ui-lone {
 	position: relative;
@@ -26,16 +26,6 @@
 }
 
 .ui-shell[hidden] {
-	display: none;
-}
-
-/* People and what to answer them stand a little wider. */
-.ui-shell[data-list-end] {
-	--list: 372px;
-}
-
-.ui-shell:not([data-open]) > [data-pane='detail'],
-.ui-shell[data-open] > [data-pane='list'] {
 	display: none;
 }
 
@@ -89,7 +79,7 @@
 	text-overflow: ellipsis;
 }
 
-/* Its scrollbar's room is kept while the rows fit, so rows that come to overflow it, such as an app's routes opening, never narrow and re-wrap every row above. It is a layer of its own, so nothing in it covers the scrollbar: a Mac paints one over the rows, and what sticks or is raised in the page's layer would hide it. */
+/* Its scrollbar's room is kept while the page fits, so what comes to overflow it never narrows it. It is a layer of its own, so nothing in it covers the scrollbar: a Mac paints one over the rows, and what sticks or is raised in the page's layer would hide it. */
 .ui-pane-body {
 	isolation: isolate;
 	flex: 1;
@@ -124,44 +114,7 @@
 	white-space: nowrap;
 }
 
-/* With nothing open beside it, a list on a very wide screen keeps to a readable width, so a row's answer, such as Approve, never sits a screen away from its name; past its hairline the surface stays bare. */
-@media (width >= 1800px) {
-	.ui-shell:not([data-open], [data-beside]):has(> [data-pane='detail']) > [data-pane='list'] {
-		max-width: calc(var(--list) * 3);
-		border-right: 1px solid var(--line);
-	}
-}
-
-/* Open, the list and the item stand side by side on the bar's own surface, parted by one line: the list keeps the width its rows need and the detail takes the rest. */
-@media (width >= 640px) {
-	.ui-shell:is([data-open], [data-beside]) {
-		grid-template-columns: min(var(--list), 50%) minmax(0, 1fr);
-	}
-	.ui-shell[data-open] > [data-pane='list'],
-	.ui-shell[data-beside] > [data-pane='detail'] {
-		display: flex;
-	}
-	.ui-shell > [data-pane='detail'] {
-		border-left: 1px solid var(--line);
-	}
-	.ui-shell[data-list-end]:is([data-open], [data-beside]) {
-		grid-template-columns: minmax(0, 1fr) min(var(--list), 40%);
-	}
-	.ui-shell[data-list-end] > [data-pane='detail'] {
-		grid-column: 1;
-		border-left: 0;
-	}
-	.ui-shell[data-list-end] > [data-pane='list'] {
-		grid-column: 2;
-		border-left: 1px solid var(--line);
-	}
-	/* Both columns show, so nothing leads back. */
-	.ui-shell .ui-back {
-		display: none;
-	}
-}
-
-/* The bar: Back, the app and what narrows its list at the start, the controls and the account at the end. */
+/* The bar: the app and what narrows its page at the start, search and the account at the end. */
 .ui-bar {
 	display: grid;
 	grid-row: 1;
@@ -239,8 +192,8 @@
 	}
 }
 
-/* In the bar a filter is quiet, the one shown filled like a range beside it. */
-.ui-shell > .ui-bar :is(.ui-tag, .ui-segmented) {
+/* In the bar a filter is quiet, the one shown filled. */
+.ui-shell > .ui-bar .ui-tag {
 	border-color: transparent;
 	background: none;
 }
@@ -248,10 +201,6 @@
 .ui-shell > .ui-bar .ui-tag[aria-current='true'] {
 	background: var(--press);
 	color: var(--fg);
-}
-
-.ui-shell > .ui-bar .ui-segmented > [aria-pressed='true'] {
-	background: var(--press);
 }
 
 /* A read that failed again since the page drew, such as a lost connection: a warning in its bar, its words giving way to the name and the controls down to the mark, which opens why. It keeps one width whatever it says, its warning and words starting at its left edge, so words that change, as `Reconnecting…` becoming `Showing the last reading from 2 min ago`, never move it or each other. */
@@ -523,82 +472,13 @@
 	}
 }
 
-/* Its list's rows stand apart by their own room, a group's count follows its name, and a logo stands alone. A name is a plain word, stronger only beside a picture. */
-.ui-shell > [data-pane='list'] :is(.ui-tr:not([data-head]), .ui-group) {
-	border-bottom: 0;
-}
-
-.ui-shell > [data-pane='list'] .ui-group {
-	background: color-mix(in srgb, var(--ink) 3%, var(--panel));
-}
-
-.ui-shell > [data-pane='list'] .ui-group > .ui-count {
-	margin-inline-start: 0;
-}
-
-.ui-shell > [data-pane='list'] .ui-tr:not(:has(.ui-mark[data-large], .ui-picture)) > .ui-cell[data-name] {
-	font-weight: 400;
-}
-
-/* A date, a time or a count stands back from the name beside it, in the words' own font. */
-.ui-shell > [data-pane='list'] .ui-tr:not([data-head]) > .ui-cell:is([data-code], [data-align='end']):not([data-name]) {
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-shell > [data-pane='list'] .ui-mark:not([data-large], [data-pale], [data-person], [data-picture]) {
-	background: none;
-}
-
-.ui-shell > [data-pane='list'] .ui-mark:not([data-large], [data-picture], [data-person]) > img:not([data-pixel]) {
-	width: 16px;
-	height: 16px;
-}
-
-/* A logo before a name with a line under it stands between the two. */
-@container pane (width < 480px) {
-	.ui-shell
-		> [data-pane='list']
-		.ui-tr:not([data-wrap])
-		> .ui-cell[data-name]:has(> .ui-mark:first-child):has(> .ui-meta) {
-		padding-inline-start: var(--hang);
-
-		> .ui-mark:first-child {
-			position: absolute;
-			inset: calc(50% - 20px / 2) auto auto var(--gutter);
-		}
-
-		> .ui-meta {
-			flex-basis: 100%;
-			margin-inline-start: 0;
-		}
-
-		> .ui-tr-link {
-			max-width: 100%;
-		}
-	}
-}
-
 @media (width < 640px) {
-	/* Folded, an open item covers the list, so the list's filters leave with it, and Back stands for the app's name. Its mark alone also makes room where a bar holds both filters and a range. */
-	.ui-shell[data-open] > .ui-bar .ui-bar-filters,
-	.ui-shell:is([data-open], :has(> .ui-bar .ui-bar-filters):has(> .ui-bar > .ui-bar-end > .ui-segmented))
-		.ui-home
-		> span:last-child {
-		display: none;
-	}
-	/* Folded, Back and the app's mark keep their room, as do one or two filters, and a range too long beside them scrolls in place. */
+	/* Folded, the app's mark keeps its room, as do one or two filters. */
 	.ui-shell > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);
 	}
-	.ui-shell:not([data-open]):has(> .ui-bar .ui-bar-filters) > .ui-bar {
+	.ui-shell > .ui-bar:has(.ui-bar-filters) {
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
-	}
-	.ui-shell > .ui-bar > .ui-bar-end > .ui-segmented {
-		flex: 0 1 auto;
-		min-width: 0;
-		overflow-x: auto;
-		scrollbar-width: none;
 	}
 	/* A failed refresh keeps its warning, which opens its words. */
 	.ui-shell > .ui-bar .ui-bar-notice {
@@ -606,52 +486,5 @@
 	}
 	.ui-shell > .ui-bar .ui-bar-notice > button > span:not(.ui-icon) {
 		display: none;
-	}
-	/* Folded, with nothing opened, the page its bar stands for comes first and the list follows it in the same scroll, so the answer needs no tap. */
-	.ui-shell[data-beside]:not([data-open]) {
-		grid-template-rows: var(--bar) max-content max-content;
-		align-content: start;
-		overflow-y: auto;
-	}
-	.ui-shell[data-beside]:not([data-open]) > .ui-bar {
-		position: sticky;
-		z-index: 3;
-		top: 0;
-	}
-	/* What stays on top of its rows stays under the bar. */
-	.ui-shell[data-beside]:not([data-open]) .ui-tr[data-head] {
-		top: var(--bar);
-	}
-	.ui-shell[data-beside]:not([data-open]) .ui-table[data-list] {
-		--over: var(--bar);
-		scroll-margin-top: var(--bar);
-	}
-	.ui-shell[data-beside]:not([data-open]) > .ui-pane {
-		display: flex;
-		grid-row: 3;
-	}
-	.ui-shell[data-beside]:not([data-open]) > [data-pane='detail'] {
-		grid-row: 2;
-	}
-	/* A list that opens on no heading of its own stands under one line. */
-	.ui-shell[data-beside]:not([data-open]) > [data-pane='list']:not(:has(.ui-group)) {
-		border-top: 1px solid var(--line);
-	}
-	.ui-shell[data-beside]:not([data-open]) > .ui-pane > .ui-pane-body {
-		overflow: visible;
-	}
-	/* What is only shown beside the list, such as every route, waits until an item is opened. */
-	.ui-shell[data-beside]:not([data-open]) [data-beside-list] {
-		display: none;
-	}
-	/* A search is about the list, so its matches take the page's place until it is cleared. */
-	.ui-shell[data-beside]:not([data-open]):has(> .ui-bar .ui-search > input:not(:placeholder-shown))
-		> [data-pane='detail'] {
-		display: none;
-	}
-	/* The list waits for the page above it, whose height only its answer tells, so it never moves once drawn. */
-	.ui-shell[data-beside]:not([data-open]):has(> [data-pane='detail'][aria-busy='true'])
-		> .ui-pane:not([data-pane='detail']) {
-		visibility: hidden;
 	}
 }

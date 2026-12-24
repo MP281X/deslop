@@ -20,8 +20,7 @@ import {HtmlSubscription} from 'effect/ui/html'
 
 import {observeByFrame, scrollerOf} from './layout.ts'
 import {addressKey, appHref} from './links.ts'
-import {DELETE_KEY, DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
-import {ARRIVAL_FRAMES} from './place.ts'
+import {DESTRUCTIVE, PRESSES, swallow} from './menu.ts'
 import {APPLE, keyLabel} from './platform.ts'
 
 import {APP_TITLES, WEB_APPS} from '#src/shared/apps.gen.ts'
@@ -30,24 +29,22 @@ import {appMarks} from '#src/shared/marks.ts'
 // A page opened from another app's palette arrives with the palette open, so the next keys name its row.
 const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
-const LIST = '[data-pane="list"]'
+const LIST = '[data-pane]'
 // The bar's field, which grows into the command bar.
 const FIELD = '[data-command] input'
-// The line the ? sheet follows with the keys a row has of its own.
-const OPEN_LABEL = 'Open the row'
 // How long a list may take to be whole again after a search, about a second.
 const RETURN_FRAMES = 60
 // What a person does that takes the page over from a scroll or a focus still on its way.
 const ACTS = ['keydown', 'pointerdown', 'touchmove', 'wheel'] as const
 // The most a query draws; more matches wait for a narrower one.
 const SHOWN = 50
-// The command bar's groups, in the order they stand: the list's rows, those of the page beside it once a query names them, actions, then the other apps.
+// The command bar's groups, in the order they stand: the list's rows, those further down it once a query names them, actions, then the other apps.
 export type Group = typeof Group.Type
 export const Group = Schema.Literals(['Matches', 'On this page', 'Actions', 'Apps'])
 
-// What the command bar offers: a row of the current list, an action on this page or on one of its rows, or another app.
+// What the command bar offers: a row of the current list, an action on this page, or another app.
 export type Entry = {
-	// The control a row, or a row's own write, runs: two of one name stay two, and the chosen one stays chosen as the page redraws.
+	// The link a row opens: two of one name stay two, and the chosen one stays chosen as the page redraws.
 	readonly control: Option.Option<Element>
 	readonly group: Group
 	// The keys that do the same without the bar, such as `?`.
@@ -107,17 +104,6 @@ function markOf(element: Element) {
 	})
 }
 
-// A slider's arrows move the slider, such as a chart's scrubber.
-function sliding(event: KeyboardEvent) {
-	return (
-		String.startsWith(event.key, 'Arrow') &&
-		Option.exists(
-			Array.head(event.composedPath()),
-			target => target instanceof HTMLInputElement && target.type === 'range'
-		)
-	)
-}
-
 // A key in a text field or an IME composition belongs to the field.
 function typing(event: KeyboardEvent) {
 	return (
@@ -138,14 +124,9 @@ function rowsOf(pane: HTMLElement) {
 	return Array.filter(elements(pane, ROW), row => row.checkVisibility())
 }
 
-// The row a column comes back to: the open one, else the first.
+// The first row drawn, where the keyboard starts on the list.
 function homeRow(pane: HTMLElement) {
-	const rows = rowsOf(pane)
-	return pipe(
-		rows,
-		Array.findFirst(row => row.matches('[aria-current]:not([aria-current="false"])')),
-		Option.orElse(() => Array.head(rows))
-	)
+	return Array.head(rowsOf(pane))
 }
 
 function focusRow(row: HTMLElement) {
@@ -213,16 +194,6 @@ function returnTo(origin: Origin) {
 	settle(RETURN_FRAMES)
 }
 
-// Focuses the row of an address once the page has drawn it, unless focus has moved on; the page stays where it is.
-function settleRow(address: URL, frames: number) {
-	requestAnimationFrame(() => {
-		if (document.activeElement !== document.body) return
-		const drawn = linkAt(address)
-		Option.map(drawn, row => row.focus({preventScroll: true}))
-		if (Option.isNone(drawn) && frames > 0) settleRow(address, Number.decrement(frames))
-	})
-}
-
 // The page moves a frame or more after Back; the row whose address it left is looked for once it has.
 function settleBack(left: URL, frames: number) {
 	requestAnimationFrame(() => {
@@ -236,58 +207,24 @@ function settleBack(left: URL, frames: number) {
 	})
 }
 
-// j and k walk the column's rows across its groups; from outside them they start at the open row.
+// j and k walk the list's rows; from outside them they start at the first.
 function stepRow(step: number) {
-	const panes = Array.filter(elements(document, '[data-pane]'), pane => pane.checkVisibility())
-	// The column the keys act on: the one holding focus, else the one showing with rows, the list first.
-	return Option.flatMap(
-		Option.firstSomeOf([
-			Option.flatMap(Option.fromNullishOr(document.activeElement), focused =>
-				Array.findFirst(panes, pane => pane.contains(focused))
-			),
-			Array.findFirst(panes, pane => pane.matches(LIST) && Option.isSome(first(pane, ROW))),
-			Array.findFirst(panes, pane => Option.isSome(first(pane, ROW))),
-			Array.head(panes)
-		]),
-		pane => {
-			const rows = rowsOf(pane)
-			return pipe(
-				Array.findFirstIndex(rows, row =>
-					pipe(
-						document.activeElement,
-						Option.fromNullishOr,
-						Option.exists(focused => (row.closest('[role="listitem"]') ?? row).contains(focused))
-					)
-				),
+	return pipe(
+		first(document, LIST),
+		Option.map(rowsOf),
+		Option.flatMap(rows =>
+			pipe(
+				rows,
+				Array.findFirstIndex(row => row === document.activeElement),
 				Option.match({
-					onNone: () => homeRow(pane),
+					onNone: () => Array.head(rows),
 					onSome: index =>
 						Array.get(rows, Number.clamp(index + step, {maximum: Number.decrement(rows.length), minimum: 0}))
-				}),
-				Option.map(focusRow)
+				})
 			)
-		}
+		),
+		Option.map(focusRow)
 	)
-}
-
-// Back out of the open item or a reader, returning focus to its row: Escape's and ←'s second meaning.
-function back() {
-	const opened: Option.Option<HTMLElement> = Option.flatMap(first(document, LIST), homeRow)
-	const backed = Option.map(first(document, ':is([data-app][data-open], [data-reader]) [data-back]'), found =>
-		found.click()
-	)
-	if (Option.isSome(backed)) {
-		requestAnimationFrame(() => {
-			if (
-				Predicate.isNull(document.activeElement) ||
-				document.activeElement === document.body ||
-				Predicate.isNotNull(document.activeElement.closest('[data-pane="detail"]'))
-			) {
-				Option.map(opened, focusRow)
-			}
-		})
-	}
-	return backed
 }
 
 export type ShortcutOptions = {readonly keys: readonly string[]; readonly label: string}
@@ -297,7 +234,7 @@ export const SHORTCUTS: readonly ShortcutOptions[] = [
 	{keys: ['⌘', 'K'], label: 'Search or jump to'},
 	{keys: ['/'], label: 'Search or jump to'},
 	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
-	{keys: ['↵'], label: OPEN_LABEL},
+	{keys: ['↵'], label: 'Open the row'},
 	{keys: ['Esc'], label: 'Close, clear or go back'},
 	{keys: ['?'], label: 'Show these shortcuts'}
 ]
@@ -360,11 +297,6 @@ export function matching(all: readonly Entry[], text: string, options: {readonly
 		Array.take(SHOWN),
 		Array.map(Struct.get('entry'))
 	)
-}
-
-// Whether an entry may be the default. A row's own write, such as Approve beside its link, acts at once, so it runs only when chosen.
-function isSafe(entry: Omit<Entry, 'run'>) {
-	return entry.kind !== 'Action' || Option.isNone(entry.control)
 }
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
@@ -439,6 +371,15 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	sheetTitle.className = 'ui-dialog-title'
 	sheetTitle.textContent = 'Keyboard shortcuts'
 	const sheetList = document.createElement('dl')
+	sheetList.append(
+		...Array.flatMap(SHORTCUTS, shortcut => {
+			const keys = document.createElement('dt')
+			keys.append(...Array.map(shortcut.keys, kbd))
+			const label = document.createElement('dd')
+			label.textContent = shortcut.label
+			return [keys, label]
+		})
+	)
 	sheet.append(sheetTitle, sheetList)
 
 	function choose(index: number) {
@@ -492,47 +433,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 	}
 
-	// `row` is the row it was asked on, if any: only its own menu counts then, once its list has drawn it.
-	function fillSheet(row: Option.Option<string>) {
-		const menu = Option.match(row, {onNone: Function.constant(''), onSome: key => `="${CSS.escape(key)}"`})
-		// What a row's own keys do, such as O to open its original, as its menu names them.
-		const rowKeys = Array.map(elements(document, `[data-list-menu${menu}] [aria-keyshortcuts]`), item => {
-			const key = item.getAttribute('aria-keyshortcuts') ?? ''
-			return {
-				keys: [key === DELETE_KEY ? '⌫' : key],
-				label: pipe(first(item, 'span:not(.ui-icon)'), Option.map(nameOf), Option.getOrElse(Function.constant('')))
-			}
-		})
-		sheetList.replaceChildren(
-			...pipe(
-				SHORTCUTS,
-				Array.flatMap(shortcut => (shortcut.label === OPEN_LABEL ? [shortcut, ...rowKeys] : [shortcut])),
-				Array.flatMap(shortcut => {
-					const keys = document.createElement('dt')
-					keys.append(...Array.map(shortcut.keys, kbd))
-					const label = document.createElement('dd')
-					label.textContent = shortcut.label
-					return [keys, label]
-				})
-			)
-		)
-	}
-
 	function showShortcuts() {
 		close()
-		const row = pipe(
-			Option.fromNullishOr(document.activeElement),
-			Option.filter(focused => focused.matches(ROW)),
-			Option.flatMapNullishOr(focused => focused.closest('[data-key]')?.getAttribute('data-key'))
-		)
-		fillSheet(row)
 		if (!sheet.isConnected) document.body.append(sheet)
 		if (sheet.open) return
 		sheet.showModal()
-		// A list draws the menu of the row ? was pressed on a moment later.
-		const drawn = observeByFrame(() => fillSheet(row))
-		drawn.observe(root, {childList: true, subtree: true})
-		sheet.addEventListener('close', drawn.disconnect, {once: true})
 		// Its Escape is its own, never also the page's.
 		sheet.addEventListener('close', HtmlSubscription.holdModal(sheet), {once: true})
 	}
@@ -643,19 +548,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 				run(index)
 			})
 		})
-		choose(
-			pipe(
-				kept,
-				// A query chooses first its best match that only opens or moves, and none where every match writes.
-				Option.orElse(() => Array.findFirstIndex(matches, isSafe)),
-				Option.getOrElse(Function.constant(-1))
-			)
-		)
+		choose(Option.getOrElse(kept, Function.constant(0)))
 	}
 
-	// What the page draws now: the list's rows, the bar's actions, the rows' own and the other apps.
+	// What the page draws now: the list's rows, the bar's actions and the other apps.
 	function collect() {
-		const list = first(document, LIST)
 		// Scrolled, a long list draws its first rows and those in view, and none between them: the ones after that gap.
 		const drawn = Array.map(elements(document, `${LIST} [aria-posinset]`), item => ({
 			item,
@@ -666,43 +563,24 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			Array.dropWhile(pair => pair[1].place <= Number.increment(pair[0].place)),
 			Array.map(pair => pair[1].item)
 		)
-		// A row as an entry: its link's label, else its name cell, else what it says.
-		const rows = Array.map(elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`), link => {
-			const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
-			return {
-				control: Option.some<Element>(link),
-				// Next to the list's first rows, one after a gap would hide that some are missing, so it waits for a query too.
-				group:
-					Predicate.isNull(link.closest(LIST)) || Array.some(apart, far => far.contains(link))
-						? 'On this page'
-						: 'Matches',
-				keys: [],
-				kind: 'Row',
-				label: pipe(
-					Option.some(nameOf(link)),
-					Option.filter(String.isNonEmpty),
-					Option.orElse(() =>
-						pipe(
-							item,
-							Option.flatMap(found => first(found, '[data-name]')),
-							Option.orElse(() => item),
-							Option.map(nameOf)
-						)
-					),
-					Option.getOrElse(Function.constant(''))
-				),
-				mark: Option.flatMap(item, markOf),
-				run: () => {
-					link.focus()
-					// One the page draws only once it is open, such as a route on a folded front page, takes focus there.
-					if (!link.checkVisibility() && link instanceof HTMLAnchorElement) {
-						settleRow(new URL(link.href), ARRIVAL_FRAMES)
-					}
-					link.click()
-				},
-				terms: link.getAttribute('data-terms') ?? ''
-			} satisfies Entry
-		})
+		const rows = Array.map(
+			elements(document, `.ui-shell:not([hidden]) > ${LIST} ${ROW}`),
+			link =>
+				({
+					control: Option.some<Element>(link),
+					// Next to the list's first rows, one after a gap would hide that some are missing, so it waits for a query.
+					group: Array.some(apart, far => far.contains(link)) ? 'On this page' : 'Matches',
+					keys: [],
+					kind: 'Row',
+					label: nameOf(link),
+					mark: Option.flatMap(Option.fromNullishOr(link.closest('[role="listitem"]')), markOf),
+					run: () => {
+						link.focus()
+						link.click()
+					},
+					terms: link.getAttribute('data-terms') ?? ''
+				}) satisfies Entry
+		)
 		const actions = pipe(
 			elements(document, '.ui-shell > .ui-bar > .ui-bar-end'),
 			// A page under a reader keeps its actions to itself, so none acts on what is out of sight.
@@ -728,31 +606,6 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 							Option.filter(name => String.isNonEmpty(name) && name !== 'More' && name !== 'Actions'),
 							Option.match({onNone: () => nameOf(element), onSome: name => `${name} › ${nameOf(element)}`})
 						),
-						mark: markOf(element),
-						run: () => element.click(),
-						terms: ''
-					}) satisfies Entry
-			)
-		)
-		// A row's own write, such as Approve or End beside its link, named for its item; toggles stay on the row. A destructive control, such as Deny or Delete, is never a command: it stays where the eye is on its item.
-		const rowActions = pipe(
-			list,
-			Option.match({
-				onNone: Array.empty<HTMLElement>,
-				onSome: pane =>
-					elements(
-						pane,
-						`[role="listitem"] button[aria-label]:not(:disabled, [data-row-link], [popovertarget], [aria-expanded], [aria-pressed], ${DESTRUCTIVE})`
-					)
-			}),
-			Array.map(
-				element =>
-					({
-						control: Option.some<Element>(element),
-						group: 'Actions',
-						keys: [],
-						kind: 'Action',
-						label: nameOf(element),
 						mark: markOf(element),
 						run: () => element.click(),
 						terms: ''
@@ -791,13 +644,13 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 					}) satisfies Entry
 			)
 		)
-		// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two notes of one title, and their own writes stay two.
+		// Every entry once, in the order collected, each with a name. An action drawn twice is one entry; two rows of the same name stay two.
 		MutableRef.set(
 			all,
 			pipe(
 				Array.dedupeWith(
-					[...actions, ...rowActions, ...builtIn, ...otherApps],
-					(one, other) => Option.isNone(one.control) && one.kind === other.kind && one.label === other.label
+					[...actions, ...builtIn, ...otherApps],
+					(one, other) => one.kind === other.kind && one.label === other.label
 				),
 				Array.prependAll(rows),
 				Array.filter(entry => String.isNonEmpty(entry.label))
@@ -832,13 +685,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 	}
 
-	// ↓ and ↑ choose the next or previous entry, round the ends; with none chosen, ↓ starts at the first and ↑ at the last.
+	// ↓ and ↑ choose the next or previous entry, round the ends.
 	function stepChosen(event: KeyboardEvent, by: number) {
 		event.preventDefault()
 		const count = MutableRef.get(shown).length
 		if (count === 0) return
-		const chosen = MutableRef.get(active)
-		pick(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
+		pick(Number.remainder(MutableRef.get(active) + by + count, count))
 	}
 
 	// What each key does in the open bar's field.
@@ -859,10 +711,9 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		},
 		ArrowDown: event => stepChosen(event, 1),
 		ArrowUp: event => stepChosen(event, -1),
-		// Enter runs the chosen entry; with none chosen, as when every match writes, it waits for an arrow.
 		Enter: event => {
 			event.preventDefault()
-			if (MutableRef.get(active) >= 0) run(MutableRef.get(active))
+			run(MutableRef.get(active))
 		},
 		// A field with text clears first, as a search field does by itself; an empty one closes the bar.
 		Escape: (event, input) => {
@@ -962,20 +813,23 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		// A page without the field has no rows either, so nothing to list.
 		'?': () => Option.map(first(document, FIELD), showShortcuts),
 		ArrowDown: () => stepRow(1),
-		ArrowLeft: () => (document.activeElement?.matches(ROW) === true ? back() : Option.none()),
 		ArrowUp: () => stepRow(-1),
-		// With nothing to go back to, it clears the query a list is still narrowed by.
+		// Out of a reader first, else it clears the query a list is still narrowed by.
 		Escape: event =>
 			typing(event) || event.defaultPrevented
 				? Option.none()
-				: Option.orElse(back(), () =>
-						// The list is whole again, and the keyboard where it was before the search.
-						Option.map(clearQuery(), () => {
-							Option.map(MutableRef.get(origin), from => {
-								if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-								returnTo(from)
+				: pipe(
+						first(document, '[data-reader] [data-back]'),
+						Option.map(found => found.click()),
+						Option.orElse(() =>
+							// The list is whole again, and the keyboard where it was before the search.
+							Option.map(clearQuery(), () => {
+								Option.map(MutableRef.get(origin), from => {
+									if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+									returnTo(from)
+								})
 							})
-						})
+						)
 					),
 		j: () => stepRow(1),
 		k: () => stepRow(-1)
@@ -989,7 +843,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	function onAnyPress(event: PointerEvent) {
 		MutableRef.set(tabbed, false)
 		for (const type of PRESSES) removeEventListener(type, swallow, true)
-		const menus = elements(document, ':is([popover="auto"], [data-list-menu]):popover-open')
+		const menus = elements(document, '[popover="auto"]:popover-open')
 		const target = event.target instanceof Element ? event.target : document.body
 		if (
 			event.button !== 0 ||
@@ -1014,7 +868,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			return
 		}
 		if (event.ctrlKey || event.metaKey || event.altKey) return
-		if (sliding(event) || (event.key !== 'Escape' && typing(event))) return
+		if (event.key !== 'Escape' && typing(event)) return
 		// A sheet, menu or popover holds the keys while it is open.
 		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
 		if (

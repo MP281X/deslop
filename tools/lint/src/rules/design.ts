@@ -430,7 +430,10 @@ export const appStyles = visitRule(context => {
 				literalColour(key, text) ||
 				(String.startsWith(key, '--') && colourLiteral(text))
 			) {
-				context.report({message: 'Use the typed colors from @deslop/components/tokens.', node})
+				context.report({
+					message: 'Colours belong to the stylesheets of @deslop/components: set a class or a `data-tone`.',
+					node
+				})
 			}
 		}
 	}
