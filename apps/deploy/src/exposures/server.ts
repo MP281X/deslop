@@ -1,6 +1,8 @@
 import {
 	Array,
+	Clock,
 	Context,
+	Duration,
 	Effect,
 	Function,
 	Layer,
@@ -47,6 +49,9 @@ import type {PortSources} from '#inventory/ownership.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Proxies} from '#proxies/server.ts'
+
+// How long what passes by itself, such as an app that restarts or is busy, may hold an exposure before it is trouble. Of 282 such silences in three busy days the longest took 42 seconds.
+const LASTING = Duration.toNanosUnsafe('1 minute')
 
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause: Option.some(cause), message: 'The owned exposures could not be read or written.'})
@@ -105,7 +110,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const passLock = yield* Semaphore.make(1)
 		// The sites Caddy last loaded in this process; none until the first pass loads them, so Caddy restarts onto this release's binary, and none again after a failed load, since what Caddy then holds is unknown.
 		const loaded = yield* Ref.make(Option.none<readonly Exposure[]>())
-		// Why each exposure is not yet as saved, from the last pass.
+		// Since when each exposure is not as saved.
+		const since = yield* Ref.make<Record<ExposureName, bigint>>({})
+		// Why each exposure is not as saved, from the last pass; what may pass by itself is told once it lasted.
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
 		const passFailure = yield* Ref.make(Option.none<string>())
 
@@ -137,19 +144,19 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			const decided = yield* Effect.forEach(
 				rows,
 				Effect.fnUntraced(function* (row) {
-					if (row.state === 'removing') return decision(row, Option.none(), {unreadable: false})
+					if (row.state === 'removing') return decision(row, Option.none())
 					// A reserved port is held before any lookup, since the lookup connects to it.
 					const reserved = reservedPort(row.port)
-					if (Option.isSome(reserved)) return decision(row, reserved, {unreadable: false})
+					if (Option.isSome(reserved)) return decision(row, reserved)
 					const owner = portEvidence(sources, row.port)
 					const ownershipHold = restoreRefusal(row, owner)
 					if (Option.isSome(ownershipHold)) {
-						return decision(row, ownershipHold, {unreadable: PortOwner.isAnyOf(['Unavailable'])(owner)})
+						return decision(row, ownershipHold, owner._tag)
 					}
 					return Listener.match(yield* listener(owner, row.port), {
-						Absent: found => decision(row, restoreRefusal(row, found), {unreadable: false}),
-						Found: found => decision(row, refusal(row, found), {unreadable: false}),
-						Unavailable: found => decision(row, Option.some(found.reason), {unreadable: true})
+						Absent: found => decision(row, restoreRefusal(row, found), 'Absent'),
+						Found: found => decision(row, refusal(row, found)),
+						Unavailable: found => decision(row, Option.some(found.reason), 'Unavailable')
 					})
 				}),
 				{concurrency: 8}
@@ -178,14 +185,38 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				held: Record.size(found) - Record.size(refused),
 				refused: Record.size(refused)
 			})
-			const previous = yield* Ref.getAndSet(problems, found)
+			const now = yield* Clock.monotonicTimeNanos
+			const earlier = yield* Ref.get(since)
+			const held = Record.map(found, (_, name) =>
+				pipe(earlier, Record.get(name), Option.getOrElse(Function.constant(now)))
+			)
+			yield* Ref.set(since, held)
+			const lasting = Record.filter(held, start => now - start >= LASTING)
+			if (!Record.isEmptyRecord(lasting)) {
+				// Fails on every pass for as long as it lasts, so Scope shows it red and alerts.
+				yield* pipe(
+					Record.intersection(found, lasting, Function.identity),
+					Record.collect((name, reason) => `${name}: ${reason}`),
+					Array.join('. '),
+					message => DeployError.make({message}),
+					Effect.withSpan('Exposures.lasting'),
+					Effect.ignore({log: 'Debug', message: 'An exposure is still not as saved'})
+				)
+			}
+			const passing = pipe(
+				decided,
+				Array.filter(entry => entry.seen !== 'Found' && !Record.has(refused, entry.row.name)),
+				Array.map(entry => entry.row.name)
+			)
+			const told = Record.filter(found, (_, name) => Record.has(lasting, name) || !Array.contains(passing, name))
+			const previous = yield* Ref.getAndSet(problems, told)
 			const news =
 				Option.isSome(yield* Ref.getAndSet(passFailure, Option.none())) ||
-				!Record.makeEquivalence(String.Equivalence)(previous, found)
+				!Record.makeEquivalence(String.Equivalence)(previous, told)
 			if (news) {
 				yield* changed
-				if (!Record.isEmptyRecord(found)) {
-					yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', found)
+				if (!Record.isEmptyRecord(told)) {
+					yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', told)
 				}
 			}
 			return {
@@ -203,7 +234,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			Effect.tapError(error => pipe(passFailure, Ref.set(Option.some(error.message)), Effect.andThen(changed)))
 		)
 		const reconciler = yield* makeReconciler(pass, Record.isEmptyRecord, Record.makeEquivalence(String.Equivalence))
-		// Pending removals finish and saved exposures return before Deploy serves.
+		// Pending removals finish and saved exposures return before Deploy serves. Its own site stays as Caddy has it until the next pass finds it serving.
 		yield* Effect.ignore(reconciler.request, {
 			log: 'Warn',
 			message: 'Could not reconcile owned exposures; inspect the Caddy service and the owned exposure records'

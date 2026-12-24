@@ -6,6 +6,7 @@ import {
 	Context,
 	Deferred,
 	Effect,
+	Exit,
 	Fiber,
 	FileSystem,
 	Layer,
@@ -15,10 +16,10 @@ import {
 	Queue,
 	Record,
 	Struct,
+	Tracer,
 	Tuple,
 	pipe
 } from 'effect'
-import type {Tracer} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -61,6 +62,8 @@ function listening(unit: string, port = 5173) {
 	}
 }
 
+const inBoth = Array.intersectionWith<Exposure>((a, b) => a.hostname === b.hostname)
+
 // The worker's fresh bindings and listeners, and Caddy.
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
@@ -101,6 +104,9 @@ const worker = Effect.fnUntraced(function* () {
 		} satisfies PortSources
 	})
 	const caddyUp = MutableRef.make(true)
+	// Caddy's file: it loses a withdrawn site before a load and gains a new one after it.
+	const file = MutableRef.make<readonly Exposure[]>([])
+	const fileReadable = MutableRef.make(true)
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -112,6 +118,8 @@ const worker = Effect.fnUntraced(function* () {
 		asked,
 		caddyUp,
 		container,
+		file,
+		fileReadable,
 		gate,
 		lastApply,
 		layer: Layer.mergeAll(
@@ -119,9 +127,11 @@ const worker = Effect.fnUntraced(function* () {
 				apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 					MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
 					yield* Queue.offer(asked, Array.map(rows, Struct.get('name')))
+					MutableRef.update(file, sites => inBoth(sites, rows))
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
 					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
+					MutableRef.set(file, rows)
 				}),
 				runtime: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(probed, port)
@@ -129,6 +139,10 @@ const worker = Effect.fnUntraced(function* () {
 						return yield* DeployError.make({message: 'Runtime probe is unreadable'})
 					}
 					return Record.get(MutableRef.get(runtime), `${port}`)
+				}),
+				served: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+					if (!MutableRef.get(fileReadable)) return yield* DeployError.make({message: 'Caddy’s file is unreadable'})
+					return inBoth(rows, MutableRef.get(file))
 				}),
 				validate: () => MutableRef.get(afterCheck)
 			}),
@@ -155,6 +169,13 @@ function start(folder: string, standIns: Layer.Layer<Proxies | Inventory>) {
 	)
 }
 
+// The passes of an unfinished exposure up to the first one a minute after it began.
+const lastingMinute = Effect.forEach(
+	['5 seconds', '10 seconds', '20 seconds', '30 seconds'] as const,
+	TestClock.adjust,
+	{concurrency: 1, discard: true}
+)
+
 const SECOND = ExposeInput.make({name: ExposureName.make('second'), port: 5174})
 
 function states(items: Effect.Success<typeof Exposures.Service.items>) {
@@ -180,7 +201,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'an unreadable ownership source after restart leaves Caddy alone until fresh',
+		'after a restart, sites whose owners cannot be read stay as Caddy has them',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const host = yield* worker()
@@ -194,25 +215,110 @@ it.layer(NodeServices.layer)(test => {
 			yield* Queue.takeAll(host.probed)
 			MutableRef.set(host.ownershipUnavailable, true)
 			const exposures = yield* start(folder, host.layer)
-			const held = yield* exposures.items
-			assert.deepStrictEqual(states(held), [
-				['second', 'configured; check backend', 'warning'],
-				['web', 'configured; check backend', 'warning']
-			])
-			assert.strictEqual(
-				Option.getOrThrow(Option.flatMap(Array.head(held), Struct.get('failure'))).reason,
-				'Socket source is unreadable'
-			)
 			assert.strictEqual(yield* Queue.size(host.probed), 0)
 			assert.isTrue(yield* Effect.isFailure(exposures.expose(WEB)))
-			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['second', 'web']])
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['second', 'web'], ['second', 'web']])
+			yield* lastingMinute
+			assert.deepStrictEqual(
+				Array.map(Array.getSomes(Array.map(yield* exposures.items, Struct.get('failure'))), Struct.get('reason')),
+				['Socket source is unreadable', 'Socket source is unreadable']
+			)
 			MutableRef.set(host.ownershipUnavailable, false)
-			yield* TestClock.adjust('5 seconds')
-			assert.deepStrictEqual(yield* Queue.take(host.asked), ['second', 'web'])
+			yield* TestClock.adjust('30 seconds')
 			assert.deepStrictEqual(states(yield* exposures.items), [
 				['second', 'configured; check backend', 'quiet'],
 				['web', 'configured; check backend', 'quiet']
 			])
+			assert.strictEqual(yield* Queue.size(host.asked), 0)
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'after a restart, an app that does not answer yet keeps the site Caddy has, gains none and holds back no other',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* start(folder, host.layer)
+					yield* exposures.expose(WEB)
+					yield* exposures.expose(SECOND)
+				})
+			)
+			yield* Queue.takeAll(host.asked)
+			MutableRef.set(host.unreadableRuntime, Option.some(5173))
+			MutableRef.update(host.runtime, Record.set('5174', app('stranger')))
+			const restart = Effect.scoped(Effect.flatMap(start(folder, host.layer), exposures => exposures.items))
+			assert.deepStrictEqual(states(yield* restart), [
+				['second', 'configured; check backend', 'warning'],
+				['web', 'configured; check backend', 'quiet']
+			])
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
+			MutableRef.set(host.file, [])
+			yield* restart
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a site Caddy never loaded is not published once its port cannot be read',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			MutableRef.set(host.caddyUp, false)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB)), DeployError)
+			MutableRef.set(host.caddyUp, true)
+			MutableRef.set(host.ownershipUnavailable, true)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a withdrawal Caddy failed to load stands while its port cannot be read',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			yield* (yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)).expose(WEB)
+			MutableRef.set(host.owner, Option.some('other.service'))
+			MutableRef.set(host.caddyUp, false)
+			yield* TestClock.adjust('30 seconds')
+			MutableRef.set(host.ownershipUnavailable, true)
+			yield* TestClock.adjust('5 seconds')
+			MutableRef.set(host.caddyUp, true)
+			yield* TestClock.adjust('10 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], [], [], []])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'an owner that changed is told even while Caddy’s file cannot be read',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* start(folder, host.layer)
+					yield* exposures.expose(WEB)
+					yield* exposures.expose(SECOND)
+				})
+			)
+			yield* Queue.takeAll(host.asked)
+			MutableRef.set(host.owner, Option.some('other.service'))
+			MutableRef.set(host.unreadableRuntime, Option.some(5174))
+			MutableRef.set(host.fileReadable, false)
+			const exposures = yield* start(folder, host.layer)
+			assert.strictEqual(yield* Queue.size(host.asked), 0)
+			const reason = pipe(
+				yield* exposures.items,
+				Array.findFirst(item => item.name === WEB.name),
+				Option.flatMap(Struct.get('failure')),
+				Option.getOrThrow
+			).reason
+			assert.include(reason, 'user:other.service')
+			assert.include(reason, 'Caddy’s file is unreadable')
+			MutableRef.set(host.fileReadable, true)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['second']])
 		}, Effect.scoped)
 	)
 
@@ -228,7 +334,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], ['other', 'web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [
 				['other', 'configured; check backend', 'quiet'],
-				['web', 'configured; check backend', 'warning']
+				['web', 'configured; check backend', 'quiet']
 			])
 			MutableRef.set(host.owner, Option.some('another.service'))
 			yield* TestClock.adjust('5 seconds')
@@ -348,10 +454,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.include(changed.reason, 'container:web')
 
 			MutableRef.set(host.owner, Option.none())
-			assert.include(
-				Option.getOrThrow(Option.flatMap(Array.head(yield* restart), Struct.get('failure'))).reason,
-				`127.0.0.1:${WEB.port}`
-			)
+			yield* restart
 			const apply = Option.getOrThrow(MutableRef.get(host.lastApply))
 			assert.strictEqual(apply.name, 'Publication.reconcileCaddy')
 			const pass = Option.getOrThrow(
@@ -408,8 +511,20 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'an exposure whose port nobody listens on is not published, and is published again once its owner listens',
+		'an exposure whose port nobody listens on is withdrawn at once, fails every pass once that lasts a minute, and returns with its owner',
 		Effect.fnUntraced(function* () {
+			const failed = MutableRef.make<readonly string[]>([])
+			const tracer = Tracer.make({
+				span: options => {
+					const span = new Tracer.NativeSpan(options)
+					const end = span.end.bind(span)
+					span.end = (time, exit) => {
+						if (Exit.isFailure(exit)) MutableRef.update(failed, Array.append(options.name))
+						end(time, exit)
+					}
+					return span
+				}
+			})
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const host = yield* worker()
 			yield* Effect.scoped(
@@ -418,7 +533,15 @@ it.layer(NodeServices.layer)(test => {
 				})
 			)
 			MutableRef.set(host.owner, Option.none())
-			const exposures = yield* start(folder, host.layer)
+			const exposures = yield* Effect.withTracer(start(folder, host.layer), tracer)
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
+			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
+			assert.deepStrictEqual(MutableRef.get(failed), [])
+			yield* lastingMinute
+			assert.deepStrictEqual(MutableRef.get(failed), ['Exposures.lasting'])
+			yield* TestClock.adjust('30 seconds')
+			yield* TestClock.adjust('30 seconds')
+			assert.deepStrictEqual(MutableRef.get(failed), ['Exposures.lasting', 'Exposures.lasting', 'Exposures.lasting'])
 			const items = yield* exposures.items
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
@@ -426,8 +549,8 @@ it.layer(NodeServices.layer)(test => {
 				`127.0.0.1:${WEB.port}`
 			)
 			MutableRef.set(host.owner, Option.some('web.service'))
-			yield* TestClock.adjust('5 seconds')
-			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], [], ['web']])
+			yield* TestClock.adjust('30 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
 			assert.deepStrictEqual(states(yield* exposures.items), [['web', 'configured; check backend', 'quiet']])
 		}, Effect.scoped)
 	)

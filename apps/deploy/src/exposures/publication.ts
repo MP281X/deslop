@@ -1,7 +1,8 @@
-import {HashSet, Array, Effect, Function, Option, Record, Ref, Struct, Tuple, pipe} from 'effect'
+import {HashSet, Array, Effect, Option, Record, Ref, Struct, Tuple, pipe} from 'effect'
 
 import type {Exposure} from './contract.ts'
 import {exposureUrl} from './policy.ts'
+import type {Listener} from './policy.ts'
 
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
@@ -29,8 +30,9 @@ export function exposureItems(
 	})
 }
 
-export function decision(row: Exposure, held: Option.Option<string>, options: {readonly unreadable: boolean}) {
-	return {held, publish: row.state === 'active' && Option.isNone(held), row, unreadable: options.unreadable}
+// `seen` is what the port showed. A port nobody listens on or that did not tell is how an app that starts or is busy looks, and passes by itself.
+export function decision(row: Exposure, held: Option.Option<string>, seen: Listener['_tag'] = 'Found') {
+	return {held, publish: row.state === 'active' && Option.isNone(held), row, seen}
 }
 
 // Caddy loads the rows to publish when they differ from what it last loaded, and again after any failed load; a removal's row goes only after a load that succeeded.
@@ -41,38 +43,44 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	rows: readonly ReturnType<typeof decision>[]
 ) {
 	const previous = yield* Ref.get(loaded)
-	// Without a known complete configuration, a partial replacement could take a live site down.
-	if (Option.isNone(previous) && Array.some(rows, Struct.get('unreadable'))) {
-		return Record.fromIterableWith(rows, entry =>
-			Tuple.make(
-				entry.row.name,
-				Option.getOrElse(entry.held, Function.constant('Caddy is unchanged until listener ownership can be read'))
+	const unreadable = Array.filter(rows, entry => entry.seen === 'Unavailable')
+	const failure = yield* pipe(
+		Effect.gen(function* () {
+			// A site whose port cannot be read stays as Caddy has it, so it neither goes down nor holds back the others.
+			const prior = HashSet.fromIterable(
+				Array.map(
+					yield* Option.match(previous, {
+						onNone: () =>
+							Array.isReadonlyArrayEmpty(unreadable)
+								? Effect.succeed(Array.empty<Exposure>())
+								: proxies.served(Array.map(unreadable, Struct.get('row'))),
+						onSome: Effect.succeed
+					}),
+					Struct.get('name')
+				)
 			)
-		)
-	}
-	const priorNames = pipe(
-		previous,
-		Option.getOrElse(Array.empty<Exposure>),
-		Array.map(Struct.get('name')),
-		HashSet.fromIterable
-	)
-	const sites = pipe(
-		rows,
-		Array.filter(entry => entry.publish || (entry.unreadable && HashSet.has(priorNames, entry.row.name))),
-		Array.map(Struct.get('row'))
-	)
-	const failure = yield* Option.match(previous, {
-		onNone: () => Array.isReadonlyArrayNonEmpty(rows),
-		onSome: last =>
-			!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
-	})
-		? proxies.apply(sites).pipe(
+			const sites = pipe(
+				rows,
+				Array.filter(entry => entry.publish || (entry.seen === 'Unavailable' && HashSet.has(prior, entry.row.name))),
+				Array.map(Struct.get('row'))
+			)
+			if (
+				Option.match(previous, {
+					onNone: () => Array.isReadonlyArrayEmpty(rows),
+					onSome: last =>
+						Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
+				})
+			) {
+				return
+			}
+			yield* proxies.apply(sites).pipe(
 				Effect.andThen(Ref.set(loaded, Option.some(sites))),
-				Effect.onError(() => Ref.set(loaded, Option.none())),
-				Effect.flip,
-				Effect.option
+				Effect.onError(() => Ref.set(loaded, Option.none()))
 			)
-		: Effect.succeedNone
+		}),
+		Effect.flip,
+		Effect.option
+	)
 	if (Option.isNone(failure)) {
 		yield* pipe(
 			rows,
