@@ -25,7 +25,6 @@ const layerDevice = Layer.succeed(Device, {
 		return yield* atDevice('The share could not be deleted.', () => StashNative.discardShare(id))
 	}),
 	drop: Option.none(),
-	savePhoto: Option.none(),
 	settleShares: Effect.flatMap(atDevice('Queued shares could not be sent.', StashNative.settleShares), reply =>
 		Effect.mapError(Schema.decodeUnknownEffect(Schema.Array(Refused))(reply), cause =>
 			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.', reason: Option.none()})
