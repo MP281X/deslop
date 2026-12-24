@@ -93,18 +93,29 @@ export const MoveTiles = Mount.make('DeslopMoveTiles', {}, (wall: HTMLElement) =
 			Effect.sync(() => {
 				const still = matchMedia('(prefers-reduced-motion: reduce)')
 				const before = MutableRef.make(placesOf(wall))
+				const changed = MutableRef.make(false)
 				// A press or Back comes before the page changes.
 				function look() {
 					MutableRef.set(before, placesOf(wall))
 				}
+				// The second click of a double one is not meant for what the first put under it.
+				function press(event: MouseEvent) {
+					if (event.detail > 1 && MutableRef.get(changed)) {
+						event.stopPropagation()
+						return
+					}
+					MutableRef.set(changed, false)
+					look()
+				}
 				const changes = new MutationObserver(() => {
+					MutableRef.set(changed, true)
 					if (!still.matches) move(wall, MutableRef.get(before))
 				})
-				addEventListener('click', look, {capture: true})
+				addEventListener('click', press, {capture: true})
 				addEventListener('popstate', look, {capture: true})
 				changes.observe(wall, {childList: true})
 				return () => {
-					removeEventListener('click', look, {capture: true})
+					removeEventListener('click', press, {capture: true})
 					removeEventListener('popstate', look, {capture: true})
 					changes.disconnect()
 				}
