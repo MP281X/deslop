@@ -33,7 +33,7 @@ How `worker` stays clean and up to date. The nightly run does every section in o
 
 ## Leftovers
 
-When a thread settles, T3 runs `scripts/settle.sh`, which deletes its preview and every container and volume labelled `worktree=<path>`. This is for the rest.
+When a thread settles, T3 runs the project's `settle` script, which deletes its preview and every container and volume labelled `worktree=<path>`. This is for the rest.
 
 Branches, stashes, folders, previews, containers, images, volumes and data copies belong to the thread whose commands made them, not to one that only mentions them. Delete them 4 days after the last thread that made or used them was settled, unmerged work included. If you can't find that thread, or one is still unsettled, leave them. Nightly runs don't count as use. In a shared folder, judge each file by its own threads.
 
