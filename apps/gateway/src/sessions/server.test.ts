@@ -4,6 +4,7 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	ConfigProvider,
+	Context,
 	DateTime,
 	Duration,
 	Effect,
@@ -15,10 +16,13 @@ import {
 	Queue,
 	Stream,
 	Struct,
+	Tracer,
 	pipe
 } from 'effect'
 
 import {Headers} from 'effect/http'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- a session ages thirty days in its row, since the clock would run every minute between.
+import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
 import {Origins} from '@deslop/runtime/server/origins'
@@ -26,6 +30,7 @@ import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import type {AccessChange, SessionId} from '@deslop/runtime/shared/auth'
 
+import {CookieSession} from './contract.ts'
 import type {ListedSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
@@ -33,7 +38,14 @@ import {RevokeId} from '#revokes/contract.ts'
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
 
-// The test clock starts at zero and stands for the present. A session made in its past ages without waking the minute's count and refresh for each minute between.
+// Every session last seen this much earlier. Moving the clock that far instead would run the minute's count for each minute between, seconds of work.
+function aged(by: Duration.Duration) {
+	return SqlClient.SqlClient.use(
+		sql => sql`UPDATE ${sql(CookieSession.table)} SET lastSeenAt = lastSeenAt - ${Duration.toMillis(by)}`
+	)
+}
+
+// The test clock starts at zero and stands for the present.
 function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
 }
@@ -128,13 +140,9 @@ it.layer(layer)(test =>
 		'verification extends the same lease without recording use, and both readers see use, revocation and expiry',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
-			const start = daysAgo(30)
-			yield* TestClock.setTime(start)
 			const first = yield* sessions.create(browser('Firefox'))
-			yield* TestClock.setTime(start + 500)
+			yield* TestClock.adjust(Duration.millis(1))
 			const second = yield* sessions.create(browser('Safari'))
-			// Both pages open in the sessions' last millisecond, so their next refresh is the one after the expiry.
-			yield* TestClock.setTime(-1)
 			const a = yield* Queue.unbounded<readonly ListedSession[]>()
 			const b = yield* Queue.unbounded<readonly ListedSession[]>()
 			yield* sessions.watch(Option.some(first)).pipe(
@@ -154,12 +162,12 @@ it.layer(layer)(test =>
 				['Firefox', false]
 			])
 
-			yield* TestClock.setTime(start + 1001)
+			yield* TestClock.adjust('1 second')
 			const verified = yield* Effect.flatMap(sessions.current(first, 'verify'), Effect.fromOption)
-			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(start)))
-			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(start + 1001))
+			assert.deepStrictEqual(verified.lastActivityAt, Option.some(DateTime.makeUnsafe(0)))
+			assert.deepStrictEqual(verified.lastSeenAt, DateTime.makeUnsafe(1001))
 
-			yield* TestClock.setTime(start + 2001)
+			yield* TestClock.adjust('1 second')
 			assert.isTrue(Option.isSome(yield* sessions.current(first, 'use')))
 			const used = yield* Queue.take(a)
 			assert.deepStrictEqual(order(used), [
@@ -171,12 +179,12 @@ it.layer(layer)(test =>
 				['Safari', true]
 			])
 			const active = yield* Effect.fromOption(Array.head(used))
-			assert.deepStrictEqual(active.lastActivityAt, Option.some(DateTime.makeUnsafe(start + 2001)))
+			assert.deepStrictEqual(active.lastActivityAt, Option.some(DateTime.makeUnsafe(2001)))
 
 			yield* sessions.forget(second)
 			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
-			yield* TestClock.setTime(2000)
+			yield* aged(Duration.subtract(Duration.days(30), Duration.millis(1)))
 			assert.lengthOf(yield* list, 1)
 			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
@@ -201,25 +209,50 @@ it.effect(
 	})
 )
 
-it.layer(layer)(test =>
+// Each count of the live sessions as it ends, which comes a few turns after the change it follows.
+class Counts extends Context.Service<Counts, Queue.Dequeue<void>>()('@deslop/gateway/sessions/server.test/Counts') {}
+
+const layerCounts = Layer.unwrap(
+	Effect.gen(function* () {
+		const counts = yield* Queue.unbounded<void>()
+		const tracer = Tracer.make({
+			span: options => {
+				const span = new Tracer.NativeSpan(options)
+				const end = span.end.bind(span)
+				span.end = (endTime, exit) => {
+					end(endTime, exit)
+					if (span.name === 'Sessions.count') Queue.offerUnsafe(counts, undefined)
+				}
+				return span
+			}
+		})
+		return Layer.merge(Layer.succeed(Counts, counts), Layer.provide(layer, Layer.succeed(Tracer.Tracer, tracer)))
+	})
+)
+
+it.layer(layerCounts)(test =>
 	test.effect(
 		'the live session gauge follows create, sign-out and expiry without the sweep',
 		Effect.fnUntraced(function* () {
+			const counts = yield* Counts
 			const sessions = yield* Sessions
 			const gauge = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-			function live() {
-				return Effect.yieldNow.pipe(Effect.andThen(Metric.value(gauge)), Effect.map(Struct.get('value')))
+			function counted(live: number) {
+				return Stream.fromQueue(counts).pipe(
+					Stream.mapEffect(() => Metric.value(gauge)),
+					Stream.filter(state => state.value === live),
+					Stream.runHead
+				)
 			}
-			yield* TestClock.setTime(daysAgo(30))
 			const kept = yield* sessions.create(browser('Safari'))
 			const ended = yield* sessions.create(browser('Firefox'))
-			assert.strictEqual(yield* live(), 2)
+			yield* counted(2)
 			yield* sessions.forget(ended)
-			assert.strictEqual(yield* live(), 1)
+			yield* counted(1)
 			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
-			yield* TestClock.setTime(0)
+			yield* aged(Duration.days(30))
 			yield* TestClock.adjust('1 minute')
-			assert.strictEqual(yield* live(), 0)
+			yield* counted(0)
 		})
 	)
 )
@@ -273,7 +306,7 @@ it.layer(layer)(test =>
 			for (const reason of Struct.keys(reasons)) {
 				const secret = yield* sessions.create(browser(reason))
 				if (reason === 'its lease ran out') {
-					yield* TestClock.adjust(Duration.subtract(Duration.days(30), Duration.seconds(10)))
+					yield* aged(Duration.subtract(Duration.days(30), Duration.seconds(10)))
 				}
 				const [row] = yield* list
 				if (Predicate.isUndefined(row)) return assert.fail('Expected a session')
