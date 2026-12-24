@@ -1,17 +1,17 @@
 /* design-scale: off -- The public festival poster pairs the supplied paintings with printed display lettering. */
 @font-face {
 	font-family: Fraunces;
-	src: url('./purcit/fraunces.woff2') format('woff2');
+	src: url('./fraunces.woff2') format('woff2');
 	font-display: swap;
 }
 @font-face {
 	font-family: Yellowtail;
-	src: url('./purcit/yellowtail.woff2') format('woff2');
+	src: url('./yellowtail.woff2') format('woff2');
 	font-display: swap;
 }
 @font-face {
 	font-family: Barlow;
-	src: url('./purcit/barlow-condensed.woff2') format('woff2');
+	src: url('./barlow-condensed.woff2') format('woff2');
 	font-display: swap;
 }
 :root {
@@ -44,7 +44,7 @@ body::before {
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
-	background: url('./purcit/carta.webp');
+	background: url('./carta.webp');
 	opacity: 0.095;
 	mix-blend-mode: multiply;
 	z-index: 1;

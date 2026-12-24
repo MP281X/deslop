@@ -9,6 +9,8 @@
 		"tools/create/app/template/src/server.ts",
 		"tools/create/package/template/src/shared/schema.ts",
 		"apps/*/src/web/document.ts",
+		// The HTML in document.ts links a public page's own sheet.
+		"apps/*/src/*/view.css",
 		// The gallery page draws the primitives from this module.
 		"packages/components/src/web/gallery.ts"
 	],

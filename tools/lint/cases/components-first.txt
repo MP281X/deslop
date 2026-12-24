@@ -25,7 +25,7 @@ export function quote(h: WebHost) { const {blockquote} = h; return blockquote } 
 import type {WebVocabulary} from '@deslop/components/web/page'
 
 export function frame(elements: WebVocabulary) { return elements.div } // reported
-// file: apps/portfolio/src/cv/view.ts
+// file: apps/scope/src/traces/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
 export function title(draw: WebHost) { return [draw.h1, draw.span] } // reported 2
@@ -33,7 +33,7 @@ export function title(draw: WebHost) { return [draw.h1, draw.span] } // reported
 import type {WebHost} from '@deslop/components/web/page'
 
 export function any(h: WebHost, tag: 'p' | 'blockquote') { return h[tag] } // reported
-// file: apps/portfolio/src/cv/view.ts
+// file: apps/scope/src/traces/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
 export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}) } // reported
@@ -74,3 +74,13 @@ export function page(h: WebHost, note: string) {
 }
 // file: apps/stash/src/notes/web.ts
 export function grid(options: {rows: readonly string[]}) { const {rows} = options; return rows }
+// file: apps/portfolio/src/cv/view.ts
+import {Icon} from '@deslop/components/web'
+import type {WebHost} from '@deslop/components/web/page'
+
+export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}).children(Icon(h, 'printer')) }
+// file: apps/portfolio/src/cv/view.ts
+import {Button} from '@deslop/components/web/controls' // reported
+import type {WebHost} from '@deslop/components/web/page'
+
+export function bar(h: WebHost) { return h.header.children(Button(h, {label: 'Print'})) }

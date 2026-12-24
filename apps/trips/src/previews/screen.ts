@@ -6,10 +6,9 @@ import {readingOf} from '@deslop/components/format'
 
 import {writeProblem} from '#reads.ts'
 
-import {TicketCode} from './shared.ts'
-
 import {Handset, TripsReads} from '#board/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
+import {TicketCode} from '#tickets/shared.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
 export const OPENING_TICKET = readingOf('ticket')

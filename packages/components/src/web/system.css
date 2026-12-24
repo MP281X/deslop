@@ -1,4 +1,4 @@
-/* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS. */
+/* The web design system: tokens, fonts and every primitive's styles in one sheet. Apps compose the primitives and add no CSS; a public page with a design of its own leaves this sheet out and brings its own. */
 @import './tokens.css';
 @import './fonts.css';
 @import './icon.css';

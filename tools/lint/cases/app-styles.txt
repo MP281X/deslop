@@ -1,8 +1,8 @@
-// file: apps/portfolio/src/title/view.ts
+// file: apps/scope/src/title/web.ts
 import {Meta} from '@deslop/components/web/table'
 
 declare const title: {class: (value: string) => object}
-export function heading(h: object) { return [Meta(h, 'role'), title.class('portfolio-title')] } // reported
+export function heading(h: object) { return [Meta(h, 'role'), title.class('scope-title')] } // reported
 // file: apps/scope/src/axis/web.ts
 import {Meta} from '@deslop/components/web/table'
 

@@ -319,7 +319,7 @@ function ownSelector(selector: string) {
 	)
 }
 
-// What is wrong with a sheet of packages/components, by line. A sheet system.css imports holds the primitives, and an app's look is theirs; any other belongs to a page with a design of its own, which says so and leaves the primitives alone.
+// What is wrong with a stylesheet, by line. A sheet of the system holds the primitives, and an app's look is theirs; any other belongs to a page with a design of its own, which says so and leaves the primitives alone.
 export function sheetFindings(css: string, options: {readonly system: boolean}) {
 	const own = Option.isSome(String.match(css, OWN_LOOK))
 	if (options.system && own) {

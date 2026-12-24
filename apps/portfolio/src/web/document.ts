@@ -34,6 +34,7 @@ const CV_HEAD = headOf({
 	title: CvScreen.title
 })
 
+// The page takes the shared tokens, fonts and symbols under its own sheets, never the house shell's controls.
 const DOCUMENT = `<!doctype html>
 <html lang="en">
 	<head>
@@ -45,6 +46,11 @@ const DOCUMENT = `<!doctype html>
 		<meta name="theme-color" content="#0d0c0c" media="(prefers-color-scheme: dark)" />
 		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
 		<link rel="icon" href="/src/icon.svg" />
+		<link rel="stylesheet" href="@deslop/components/web/tokens.css" />
+		<link rel="stylesheet" href="@deslop/components/web/fonts.css" />
+		<link rel="stylesheet" href="@deslop/components/web/icon.css" />
+		<link rel="stylesheet" href="/src/profile/view.css" />
+		<link rel="stylesheet" href="/src/cv/view.css" />
 		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 		<link rel="manifest" href="/manifest.webmanifest" />
 		${PROFILE_HEAD}

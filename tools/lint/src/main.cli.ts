@@ -60,7 +60,6 @@ function appPlacement(file: string) {
 	if (Option.isSome(String.match(relative, /^(?:index\.html|tsconfig\.json|vite\.config\.[^/]+|public\/)/u))) {
 		return 'Remove the app build file. Installation sets up TypeScript and tools/build builds from the manifest and src.'
 	}
-	if (String.endsWith(relative, '.css')) return 'Keep stylesheets in packages/components/src/web.'
 	if (String.startsWith(relative, 'bin/')) {
 		return 'Put tool binaries and notices in their feature folder under src; tools/build publishes bin/.'
 	}
@@ -81,10 +80,31 @@ function repositoryPlacement(file: string) {
 	if (Option.isSome(String.match(file, /(?:^|\/)(?:eas\.json|patches\/.+|[^/]+\.patch)$/u))) {
 		return 'Remove it: iPhone builds ship through TestFlight, and dependencies are never patched.'
 	}
+	// The system's sheets, and the one beside a public page's view.ts.
+	if (
+		Option.isSome(
+			String.match(
+				file,
+				/^(?!packages\/components\/src\/web\/[^/]+$|apps\/[^/]+\/src\/[^/]+\/view\.css$)(?:apps|packages|tools)\/.+\.css$/u
+			)
+		)
+	) {
+		return 'Keep the system’s stylesheets in packages/components/src/web, and a public page’s own in the view.css beside its view.ts.'
+	}
 	if (String.endsWith(file, '.md') && Option.isNone(String.match(file, DOCUMENT))) {
 		return 'Remove the note: the code and its merged PRs are the history. A lasting rule goes in a lint check or the nearest AGENTS.md.'
 	}
 	return undefined
+}
+
+// Only an app whose whole page is its own, so it has a document.ts, draws elements in a view.ts and styles them in a view.css.
+function ownViewPlacement(file: string, files: readonly string[]) {
+	const app = Option.getOrUndefined(
+		String.match(file, /^(?<app>apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/view\.(?:css|ts)$/u)
+	)?.groups?.['app']
+	return Predicate.isUndefined(app) || Array.contains(files, `${app}/src/web/document.ts`)
+		? undefined
+		: "Compose the shared primitives in the feature's web.ts: only a public page with a design of its own, drawn from src/web/document.ts, has a view.ts and a view.css."
 }
 
 // `:(glob)` lets `**/` match no folder at all; without it a file directly in `ios/` is missed.
@@ -112,11 +132,12 @@ const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[])
 
 const checkFiles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
+	const files = yield* workspaceFiles()
 	const findings = yield* pipe(
-		yield* workspaceFiles(),
+		files,
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
-				const message = appPlacement(file) ?? repositoryPlacement(file)
+				const message = appPlacement(file) ?? repositoryPlacement(file) ?? ownViewPlacement(file, files)
 				if (Predicate.isUndefined(message) || !(yield* fs.exists(file))) return Option.none()
 				return Option.some(`${file}: ${message}`)
 			}),
@@ -127,18 +148,9 @@ const checkFiles = Effect.gen(function* () {
 	if (Array.isArrayNonEmpty(findings)) return yield* Effect.fail(Array.join(findings, '\n'))
 })
 
-// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, and no app has its own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue or fades from one colour into another, and no Swift control draws an action's symbol alone.
+// Every stylesheet's sizes, weights, radii, spacing and colours sit on the design scale and the tokens, but for a public page's own; a stylesheet a module writes is checked by the design-scale rule. No stylesheet or Swift source is blue or fades from one colour into another, and no Swift control draws an action's symbol alone.
 const checkStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
-	const system = [
-		'system.css',
-		...Array.flatMap(
-			Array.fromIterable(
-				String.matchAll(yield* fs.readFileString(`${SYSTEM_DIR}system.css`), /@import '\.\/(?<name>[^']+)'/gu)
-			),
-			found => Option.toArray(Option.fromUndefinedOr(found.groups?.['name']))
-		)
-	]
 	// The token sheet and every Swift source write colours too, and none of them is blue or fades; no Swift control draws an action's symbol alone.
 	const colours = yield* pipe(
 		[TOKENS, ...(yield* workspaceFiles('apps/**/*.swift', 'packages/*/ios/**/*.swift', 'tools/create/**/*.swift'))],
@@ -157,16 +169,12 @@ const checkStyles = Effect.gen(function* () {
 		Effect.map(Array.flatten)
 	)
 	const findings = yield* pipe(
-		yield* workspaceFiles('apps/**/*.css', 'packages/*/src/**/*.css', 'tools/create/**/*.css'),
+		yield* workspaceFiles('apps/**/*.css', 'packages/**/*.css'),
 		Effect.forEach(
 			Effect.fnUntraced(function* (file) {
 				if (file === TOKENS || !(yield* fs.exists(file))) return []
 				return Array.map(
-					String.startsWith(file, SYSTEM_DIR)
-						? sheetFindings(yield* fs.readFileString(file), {
-								system: Array.contains(system, String.slice(file, SYSTEM_DIR.length))
-							})
-						: [{line: 1, message: 'Keep stylesheets in packages/components/src/web.'}],
+					sheetFindings(yield* fs.readFileString(file), {system: String.startsWith(file, SYSTEM_DIR)}),
 					finding => `${file}:${finding.line}: ${finding.message}`
 				)
 			}),
