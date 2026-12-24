@@ -83,7 +83,10 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* () {
 	const balance = Effect.fnUntraced(function* (tag: TagRow, found: readonly TagRow[]) {
 		const notes = yield* asNotesError(members(tag.name))
 		if (notes.length !== tag.count) return false
-		const move = yield* split(tag, found, notes)
+		// A split that fails is tried again at the next pass, and holds back no page.
+		const move = yield* Effect.catch(split(tag, found, notes), cause =>
+			Effect.as(Effect.logWarning('A tag was not split', {cause, tag: tag.name}), Option.none())
+		)
 		if (Option.isNone(move)) return false
 		const ids = Array.map(notes, Struct.get('id'))
 		return yield* pipe(

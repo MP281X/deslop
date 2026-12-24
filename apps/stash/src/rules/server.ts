@@ -6,11 +6,11 @@ import {
 	Function,
 	HashSet,
 	Layer,
-	MutableRef,
 	Option,
 	Predicate,
 	Queue,
 	Record,
+	Ref,
 	Schema,
 	Stream,
 	Struct,
@@ -105,6 +105,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		// One page rewritten from the lessons read since it was last written.
 		const write = Effect.fnUntraced(function* (tag: TagRow) {
+			yield* Effect.annotateCurrentSpan('tag', tag.name)
 			const material = yield* materialOf(tag)
 			const newest = Array.reduce(material.lessons, tag.writtenAt, (most, note) =>
 				Option.some(Option.match(most, {onNone: () => note.readAt, onSome: DateTime.max(note.readAt)}))
@@ -133,20 +134,22 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		const touched = Effect.asVoid(Queue.offer(signals, undefined))
 
-		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
+		// The tags in balance, then every page with lessons it has not taken; one the AI fails waits for the next pass and holds back no other.
 		const pass = Effect.gen(function* () {
-			const changed = MutableRef.make(false)
+			const changed = yield* Ref.make(false)
 			for (const tag of yield* balanceTags()) {
 				if (
 					Option.exists(tag.newest, newest =>
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					yield* write(tag)
-					MutableRef.set(changed, true)
+					yield* write(tag).pipe(
+						Effect.andThen(Ref.set(changed, true)),
+						Effect.ignore({log: 'Warn', message: 'A page was not rewritten'})
+					)
 				}
 			}
-			return MutableRef.get(changed)
+			return yield* Ref.get(changed)
 		})
 
 		yield* everySoOften(

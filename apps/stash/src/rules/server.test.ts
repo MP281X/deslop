@@ -9,7 +9,7 @@ import {TestClock} from 'effect/testing'
 
 import {Pages} from './server.ts'
 
-import {Capture, Lesson, NoteId, Organization, Rule, TagName} from '#notes/contract.ts'
+import {Capture, Lesson, NoteId, NotesError, Organization, Rule, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
@@ -17,6 +17,8 @@ import {Organizer} from '#tags/server.ts'
 const FIRST = NoteId.make('00000000-0000-4000-8000-000000000001')
 const SECOND = NoteId.make('00000000-0000-4000-8000-000000000002')
 const TAG = TagName.make('interface')
+// A tag whose page the organizer always fails, written before the other.
+const BROKEN = TagName.make('growth')
 
 // The page the organizer answers first, then always: the same rule under another heading, citing a second note.
 const LAID_OUT = [Rule.make({heading: 'Layout', notes: [FIRST], rule: 'Align to a grid'})]
@@ -27,7 +29,8 @@ const fixture = Layer.provide(
 		Effect.gen(function* () {
 			const asked = yield* Ref.make(0)
 			const organizer = Layer.mock(Organizer, {
-				page: Effect.fnUntraced(function* () {
+				page: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['page']>) {
+					if (input.tag.name === BROKEN) return yield* NotesError.make({message: 'The answer did not fit.'})
 					return (yield* Ref.getAndUpdate(asked, Number.increment)) === 0 ? LAID_OUT : REGROUPED
 				})
 			})
@@ -42,7 +45,7 @@ const fixture = Layer.provide(
 	NodeServices.layer
 )
 
-const read = Effect.fnUntraced(function* (id: NoteId) {
+const read = Effect.fnUntraced(function* (id: NoteId, tag: TagName = TAG) {
 	const notes = yield* Notes
 	yield* notes.capture(Capture.make({id, text: `Post ${id}`}))
 	yield* notes.read(id, {
@@ -53,7 +56,7 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 			definitions: [],
 			lessons: [Lesson.make({heading: 'Grid', rule: 'Align'})],
 			summary: '',
-			tags: [TAG],
+			tags: [tag],
 			title: 'Post'
 		}),
 		pictures: [],
@@ -97,6 +100,17 @@ it.layer(fixture)(test =>
 				yield* pageWhere(String.startsWith('No tag')),
 				'No tag has this name; search_notes lists the tags notes carry.'
 			)
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'writes the other pages when one fails',
+		Effect.fnUntraced(function* () {
+			yield* read(FIRST, BROKEN)
+			yield* read(SECOND)
+			yield* pageWhere(String.includes('Align to a grid'))
 		})
 	)
 )

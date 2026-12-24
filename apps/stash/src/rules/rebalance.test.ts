@@ -9,7 +9,7 @@ import {Reactivity} from 'effect/reactivity'
 import {balanceTags} from './rebalance.ts'
 
 import {Listing} from '#listing/server.ts'
-import {Capture, NoteId, Organization, TagName} from '#notes/contract.ts'
+import {Capture, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
@@ -60,6 +60,12 @@ it.layer(fixture)(test =>
 			for (const number of Array.range(101, 105)) yield* file(number, 'cooking')
 			const sql = yield* SqliteClient.SqliteClient
 			for (const tag of ['cooking', 'hardware']) yield* sql`INSERT INTO pages (tag, rules) VALUES (${tag}, '[]')`
+			// A split that fails leaves the tag whole, and what comes after it still runs.
+			const failing = yield* Layer.build(
+				Layer.mock(Organizer, {split: () => Effect.fail(NotesError.make({message: 'No answer.'}))})
+			)
+			yield* Effect.provideContext(balanceTags(), failing)
+			assert.strictEqual(yield* count('#hardware'), 61)
 			const organizer = yield* Layer.build(
 				Layer.mock(Organizer, {
 					split: input =>
