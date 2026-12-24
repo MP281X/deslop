@@ -15,11 +15,12 @@ import {Media} from '#media/server.ts'
 
 const LINK = 'https://example.com/video'
 
-// Whether a video without a sound track reads as silent, when its caption tracks answer with this file, no file, or a block.
+// Whether a video reads as silent when its caption tracks answer with this file, no file, or a block.
 const silent = Effect.fnUntraced(function* (video: {
 	readonly blocked: boolean
 	readonly captions: Option.Option<string>
 	readonly seconds: Option.Option<number>
+	readonly sound: boolean
 	readonly tracks: readonly string[]
 }) {
 	const fs = yield* FileSystem.FileSystem
@@ -50,7 +51,8 @@ const silent = Effect.fnUntraced(function* (video: {
 			}),
 			inspect: () => Effect.succeed({media, url: LINK}),
 			lengthOf: () => Effect.succeedNone,
-			probe: () => Effect.succeed(Probe.make({format: Option.none(), streams: []})),
+			probe: () =>
+				Effect.succeed(Probe.make({format: Option.none(), streams: video.sound ? [{codec_type: 'audio'}] : []})),
 			withProcesses: effect =>
 				effect.pipe(
 					Effect.provideContext(services),
@@ -70,13 +72,25 @@ it.layer(NodeServices.layer)(test =>
 		'takes hearing nothing for silence only when every listed caption track could be read',
 		Effect.fnUntraced(function* () {
 			for (const seconds of [Option.some(60), Option.some(7201), Option.none()]) {
-				const missing = {blocked: false, captions: Option.none(), seconds, tracks: ['en']}
+				const missing = {blocked: false, captions: Option.none(), seconds, sound: false, tracks: ['en']}
 				assert.isFalse(yield* silent(missing))
 				assert.isFalse(yield* silent({...missing, blocked: true}))
 				assert.isFalse(yield* silent({...missing, captions: Option.some('<html>Sign in to confirm</html>')}))
 				assert.isTrue(yield* silent({...missing, captions: Option.some('WEBVTT\n\n00:00.000 --> 00:02.000\n \n')}))
 				assert.isTrue(yield* silent({...missing, tracks: []}))
 			}
+		})
+	)
+)
+
+it.layer(NodeServices.layer)(test =>
+	test.effect(
+		'never pays to hear a clip under a second',
+		Effect.fnUntraced(function* () {
+			const clip = {blocked: false, captions: Option.none(), sound: true, tracks: []}
+			assert.isTrue(yield* silent({...clip, seconds: Option.some(0)}))
+			assert.isTrue(yield* silent({...clip, seconds: Option.some(0.5)}))
+			assert.isFalse(yield* silent({...clip, seconds: Option.some(1)}))
 		})
 	)
 )

@@ -169,7 +169,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return {missed: yield* Ref.get(missed), text: Option.none<string>()}
 		})
 
-		// What its audio says, or nothing when it is too long to listen to.
+		// What its audio says, or nothing when it is too short or too long to listen to.
 		const hear = Effect.fnUntraced(function* (link: string, media: MediaMetadata, video: Option.Option<string>) {
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
@@ -181,8 +181,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				onNone: () => tools.lengthOf(audio),
 				onSome: Effect.succeedSome
 			})
-			if (Option.isNone(seconds) || Duration.isGreaterThan(seconds.value, MAX_TRANSCRIPTION_DURATION)) {
-				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
+			if (
+				Option.isNone(seconds) ||
+				!Duration.between(seconds.value, {maximum: MAX_TRANSCRIPTION_DURATION, minimum: Duration.seconds(1)})
+			) {
+				yield* Effect.logInfo('No captions, and the audio is too short, too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
 			return yield* listen({file: audio, seconds: seconds.value})
