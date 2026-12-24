@@ -44,7 +44,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			glyph: Glyph,
 			// From when it is time to go.
 			goAt: DateTimeUtcFromFiniteMillis,
-			// The minutes it leaves late, said in place of the time left.
+			// The minutes it leaves late, which VoiceOver adds to the time left.
 			late: Schema.OptionFromOptionalKey(Schema.Int),
 			// The change to the next leg, in the ink of whether it still works.
 			onward: Schema.OptionFromOptionalKey(
