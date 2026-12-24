@@ -188,7 +188,7 @@ const answer = Effect.fnUntraced(function* (
 	return Read.make({markdown: chunk, nextOffset: next, pictures: Option.liftPredicate(pictures, count => count > 0)})
 })
 
-const noMatch = NotesError.make({message: 'No readable note matches.'})
+const noMatch = NotesError.make({message: 'No note matches, or the latest match cannot be read.'})
 
 export const notesToolHandlers = notesTools.toLayer(
 	Effect.gen(function* () {
