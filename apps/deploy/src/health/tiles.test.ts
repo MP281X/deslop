@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, HashMap, Option, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
-import {pastOf, standsOf} from './tiles.ts'
+import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
 
 import {AppId, InventoryItem, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
@@ -67,24 +67,27 @@ function screen(
 	samples = [hour(2, 10, 1), hour(0, 20, 1)]
 ) {
 	return Array.map(
-		standsOf({
-			causes: {},
-			history: HistoryRead.make({
-				disks: [Disk.make({total: 1000, used: 720})],
-				error: Option.none(),
-				latestCpu: Option.none(),
-				load: [],
-				slots: Array.map(samples, Option.some),
-				stale: false,
-				time: NOW
-			}),
-			past: Option.none(),
-			pressure: {disk: Option.none(), memory: Option.none()},
-			releases: {},
-			snapshot: Snapshot.make({host: 'orion', items, sources: [], time: NOW}),
-			troubles: HashMap.empty(),
-			...reads
-		}),
+		standsOf(
+			{
+				causes: {},
+				history: HistoryRead.make({
+					disks: [Disk.make({total: 1000, used: 720})],
+					error: Option.none(),
+					latestCpu: Option.none(),
+					load: [],
+					slots: Array.map(samples, Option.some),
+					stale: false,
+					time: NOW
+				}),
+				past: Option.none(),
+				pressure: {disk: Option.none(), memory: Option.none()},
+				releases: {},
+				snapshot: Snapshot.make({host: 'orion', items, sources: [], time: NOW}),
+				troubles: HashMap.empty(),
+				...reads
+			},
+			familyOf
+		),
 		Struct.get('tile')
 	)
 }

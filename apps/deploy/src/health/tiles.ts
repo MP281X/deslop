@@ -451,7 +451,7 @@ function markOf(name: string, item: InventoryItem) {
 }
 
 // What a helper belongs to, which the first word of its name says, such as the containers an agent opens together.
-function familyOf(item: InventoryItem) {
+export function familyOf(item: InventoryItem): string {
 	if (Option.isSome(String.match(item.name, /^deslop-[a-z0-9-]+-update\.service$/u))) return 'Updates'
 	if (item.name === CADDY_UNIT) return 'Proxy'
 	return pipe(item.name, String.match(/^[^_.-]+/u), Option.match({onNone: () => item.name, onSome: found => found[0]}))
@@ -504,8 +504,8 @@ function helperName(item: InventoryItem) {
 	return item.name === CADDY_UNIT ? 'Proxy' : workloadTitle(item)
 }
 
-// The whole screen: the machine, each app, and the helpers. A helper in trouble leaves their tile and stands beside the apps, red only when the proxy is down, since no app is reached without it.
-export function standsOf(reads: Reads) {
+// The whole screen: the machine, each app, and the helpers. A helper in trouble leaves their tile and stands beside the apps, red only when the proxy is down, since no app is reached without it. Working helpers of one kind share a tile.
+export function standsOf(reads: Reads, kindOf: (item: InventoryItem) => string) {
 	const day = dayReadings(reads.history)
 	const rows = workloads(reads.snapshot.items)
 	const byApp = pipe(
@@ -544,10 +544,10 @@ export function standsOf(reads: Reads) {
 	)
 	const held = pipe(
 		working,
-		Array.groupBy(row => familyOf(row.item)),
+		Array.groupBy(row => kindOf(row.item)),
 		Record.values,
 		Array.map(kind =>
-			helperStand(kind, kind.length > 1 ? familyOf(kind[0].item) : helperName(kind[0].item), {day, past: reads.past})
+			helperStand(kind, kind.length > 1 ? kindOf(kind[0].item) : helperName(kind[0].item), {day, past: reads.past})
 		),
 		Array.sortWith(stand => String.toLowerCase(stand.tile.name), Order.String)
 	)

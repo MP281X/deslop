@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {noneFor, percentOf} from '@deslop/components/format'
 import type {Tile} from '@deslop/components/wall'
@@ -64,7 +64,15 @@ export function resourcesAnswer(
 		onNone: () => [...Array.flatMap(Option.toArray(tiles.machine), tile => appsView(h, [tile], {alone: true})), rows],
 		onSome: asked => {
 			const [first, ...others] = answer.apps
-			if (Predicate.isUndefined(first)) return Empty(h, {title: noneFor('apps', asked)})
+			if (Predicate.isUndefined(first)) {
+				// One down for the whole window used nothing, and its tile says why.
+				const idle = Record.values(
+					Record.filter(tiles.apps, (_, name) => String.includes(String.toLowerCase(name), String.toLowerCase(asked)))
+				)
+				return Array.isReadonlyArrayEmpty(idle)
+					? Empty(h, {title: noneFor('apps', asked)})
+					: appsView(h, idle, {alone: idle.length === 1})
+			}
 			return pipe(
 				Record.get(tiles.apps, first.name),
 				Option.filter(() => Array.isReadonlyArrayEmpty(others)),
