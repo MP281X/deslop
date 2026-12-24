@@ -1,13 +1,18 @@
-import {Array, Effect, Function, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 
+import {appIcons} from './icons.ts'
+import {Brand, brandMarks} from './marks.ts'
+import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
 import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
 const ONE = {across: 1, down: 1} as const
+
+const icons: Record.ReadonlyRecord<string, string> = appIcons
 
 // How something stands: as usual, unlike its usual, or not working.
 export type Health = typeof Health.Type
@@ -19,8 +24,15 @@ export const HOURS = 24
 // One hour against the usual hour: 1 is the usual, 2 twice it, and 0 nothing at all.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('components/Hour')({
 	health: Health,
+	// What happened in it, in a word the opened tile writes under it, such as Release.
+	label: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	much: Schema.Finite
 }) {
+	// How full something was in an hour, from 0 to 1, for what has a whole, such as a disk.
+	static full(share: number) {
+		return 1 + 1.6 * share
+	}
+
 	// How far its bar reaches from a dot, at 0, to the whole height, at 1 and two and a half times the usual.
 	static reach(hour: Hour) {
 		return Number.clamp(Number.decrement(hour.much) / 1.6, {maximum: 1, minimum: 0})
@@ -32,6 +44,14 @@ export const TileId = Schema.String.pipe(Schema.brand('TileId'))
 
 export type TileActionId = typeof TileActionId.Type
 export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
+
+// What stands for a tile that is no app of the catalog: a company's logo, another picture's data, or a symbol in the screen's own colour.
+export type TileMark = typeof TileMark.Type
+export const TileMark = Schema.TaggedUnion({
+	Brand: {brand: Brand},
+	Logo: {source: Schema.String},
+	Symbol: {symbol: SymbolName}
+})
 
 // What a tile offers once opened, the one filled button under it.
 export class TileAction extends Schema.Class<TileAction, {readonly brand: unique symbol}>('components/TileAction')({
@@ -50,11 +70,41 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	figure: Schema.String,
 	health: Health,
 	hours: Schema.Array(Hour),
-	// Its address and its mark: an app of the catalog, such as `stash`.
+	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
+	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Its further numbers, each drawn under the first with its own 24 hours, such as memory and disk under the processor.
+	measures: Schema.Array(Schema.Struct({figure: Schema.String, hours: Schema.Array(Hour), words: Schema.String})).pipe(
+		Schema.withConstructorDefault(Effect.succeed([]))
+	),
 	name: Schema.String,
+	// Where its opened tile leads, such as an app's own address.
+	url: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// The tile that holds it: it stands inside that one and not on the wall. A tile that holds others shows their icons, and opens into a grid of them.
+	within: Schema.OptionFromOptionalKey(TileId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	words: Schema.String
 }) {
+	// The picture a tile stands under, and whether its pixels show, as an app's own do; none for a symbol.
+	static picture(tile: Tile) {
+		return Option.match(tile.mark, {
+			onNone: () =>
+				pipe(
+					icons,
+					Record.get(tile.id),
+					Option.map(source => ({pixel: true, source}))
+				),
+			onSome: TileMark.match({
+				Brand: mark => Option.some({pixel: false, source: brandMarks[mark.brand]}),
+				Logo: mark => Option.some({pixel: false, source: mark.source}),
+				Symbol: () => Option.none<{pixel: boolean; source: string}>()
+			})
+		})
+	}
+
+	static symbol(tile: Tile) {
+		return pipe(tile.mark, Option.filter(TileMark.isAnyOf(['Symbol'])), Option.map(Struct.get('symbol')))
+	}
+
 	// What VoiceOver reads of a tile on the wall.
 	static spoken(tile: Tile) {
 		return tile.health === 'fine' ? `${tile.name}, fine` : `${tile.name}, ${tile.figure} ${tile.words}`
@@ -65,6 +115,23 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('components/Wall')({
 	tiles: Schema.Array(Tile)
 }) {
+	// The tiles another one holds.
+	static held(wall: Wall, id: TileId) {
+		return Array.filter(wall.tiles, tile => Option.contains(tile.within, id))
+	}
+
+	// An opened tile, and the one on the wall it opens in: itself, or the one that holds it.
+	static opened(wall: Wall, id: Option.Option<string>) {
+		return pipe(
+			id,
+			Option.flatMap(wanted => Array.findFirst(wall.tiles, tile => tile.id === wanted)),
+			Option.bindTo('tile'),
+			Option.bind('on', found =>
+				Array.findFirst(wall.tiles, other => other.id === Option.getOrElse(found.tile.within, () => found.tile.id))
+			)
+		)
+	}
+
 	// What needs a look the most, if anything does.
 	static lead(wall: Wall) {
 		return pipe(
@@ -80,16 +147,19 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 
 	// The tiles as they are drawn: what needs a look leads, and the rest keep their places.
 	static drawn(wall: Wall) {
+		const tiles = Array.filter(wall.tiles, tile => Option.isNone(tile.within))
 		return Option.match(Wall.lead(wall), {
-			onNone: () => wall.tiles,
-			onSome: lead => [lead, ...Array.filter(wall.tiles, tile => tile !== lead)]
+			onNone: () => tiles,
+			onSome: lead => [lead, ...Array.filter(tiles, tile => tile !== lead)]
 		})
 	}
 
 	// The copy a device keeps for the next launch: no failure's own words, and nothing to press.
 	static kept(wall: Wall) {
 		return Wall.make({
-			tiles: Array.map(wall.tiles, tile => Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts']), facts: []}))
+			tiles: Array.map(wall.tiles, tile =>
+				Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts', 'url']), facts: []})
+			)
 		})
 	}
 }
@@ -152,9 +222,10 @@ export function planOf(count: number, options: Stand): Plan {
 // The two plans a screen may need: folded or on a phone, and open.
 export function plansOf(wall: Wall, options: {readonly opened: boolean}) {
 	const health = Wall.health(wall)
+	const count = Wall.drawn(wall).length
 	return {
-		narrow: planOf(wall.tiles.length, {...options, health, wide: false}),
-		wide: planOf(wall.tiles.length, {...options, health, wide: true})
+		narrow: planOf(count, {...options, health, wide: false}),
+		wide: planOf(count, {...options, health, wide: true})
 	}
 }
 
@@ -168,4 +239,14 @@ export const TILE_COLORS = {
 	scope: {dark: '#9be4df', light: '#3aa8a2'},
 	stash: {dark: '#e8c06e', light: '#d29a35'},
 	trips: {dark: '#ff9a5c', light: '#ef7d31'}
-} as const satisfies Record<string, Record<Scheme, string>>
+} as const satisfies Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>>
+
+// The colour a tile's day is drawn in: its app's, else the one of the app whose screen it stands on.
+export function tileColor(tile: Tile, app: string) {
+	const colors: Record.ReadonlyRecord<string, Record.ReadonlyRecord<Scheme, string>> = TILE_COLORS
+	return pipe(
+		colors,
+		Record.get(tile.id),
+		Option.orElse(() => Record.get(colors, app))
+	)
+}

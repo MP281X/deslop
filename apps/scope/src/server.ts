@@ -4,8 +4,7 @@ import {McpServer, Toolkit} from 'effect/ai'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
-
-import {RpcContracts} from '#contracts'
+import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
 
@@ -25,12 +24,10 @@ const toolkit = Toolkit.merge(healthTools, searchTools, ingestionTools, traceApp
 
 const layerServices = Layer.provideMerge(Layer.mergeAll(Health.layer, Search.layer, Ingestion.layer), Telemetry.layer)
 
-const handlers = RpcContracts.toLayer(
+const handlers = WallRpcs.toLayer(
 	Effect.gen(function* () {
 		const health = yield* Health
-		const telemetry = yield* Telemetry
-		return RpcContracts.of({
-			'activity.watch': telemetry.watchActivity,
+		return WallRpcs.of({
 			// Its tiles only show what broke.
 			'wall.act': Function.constant(Effect.void),
 			'wall.watch': () => health.watch
@@ -45,7 +42,7 @@ runApp({
 		Layer.mergeAll(
 			scopeNotifications,
 			ingestionHttp,
-			layerRpc({group: RpcContracts, handlers}),
+			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:
 					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does. For every route use list_operations; if you have a trace id, show_trace directly. search_traces finds individual requests and search_logs finds uncorrelated causes.',

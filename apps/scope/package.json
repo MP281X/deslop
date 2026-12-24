@@ -23,7 +23,6 @@
 	],
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#contracts": "./src/contracts.ts",
 		"#health/*": "./src/health/*",
 		"#ingestion/*": "./src/ingestion/*",
 		"#list/*": "./src/list/*",

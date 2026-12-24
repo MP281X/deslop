@@ -74,11 +74,13 @@ const ANSWER_DEADLINE = Duration.minutes(10)
 export type BodyOutcome = typeof BodyOutcome.Type
 export const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
-// The provider's answer once it starts, or the gateway's own refusal when it never does, whose span says why: its 502 and 504 are Gateway's, not the provider's.
+// Gateway's own refusal when the provider never answers: its span says why, as its 502 and 504 are not the provider's.
+function unanswered(reason: string, message: string, status: number) {
+	return Effect.andThen(Effect.annotateCurrentSpan('unanswered', reason), AiRefusalError.make({message, status}))
+}
+
+// The provider's answer once it starts, or the refusal above when it never does.
 export function providerAnswer<A, R>(exchange: Effect.Effect<A, HttpClientError.HttpClientError, R>) {
-	function unanswered(reason: 'timeout' | 'unreachable', message: string, status: number) {
-		return Effect.andThen(Effect.annotateCurrentSpan('unanswered', reason), AiRefusalError.make({message, status}))
-	}
 	return exchange.pipe(
 		Effect.timeout(ANSWER_DEADLINE),
 		Effect.catchTags({

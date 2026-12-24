@@ -2,21 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Layer,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Effect, Layer, Number, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -213,75 +199,7 @@ it.layer(layer)(test =>
 	)
 )
 
-function run(index: number, name: string, status: number) {
-	return {
-		endTimeUnixNano: '3000000',
-		name,
-		spanId: '1111111111111111',
-		startTimeUnixNano: `${index * 1_000_000}`,
-		status: {code: status},
-		traceId: String.padStart(Number.increment(index).toString(16), 32, '0')
-	}
-}
-
 it.layer(layer)(test => {
-	test.effect(
-		'counts the runs and failures of every app and of the operations that failed or ran most in the range’s slots',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			yield* ingestion.ingestTraces(
-				yield* Schema.decodeEffect(TracesRequest)({
-					resourceSpans: [
-						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/deploy-server'}}]},
-							scopeSpans: [
-								{
-									spans: [
-										run(1, 'run', 0),
-										run(2, 'run', 0),
-										run(3, 'run', 2),
-										run(4, 'quiet', 0),
-										run(5, 'rare', 2),
-										...Array.makeBy(7, index => run(6 + index, 'busy', 0))
-									]
-								}
-							]
-						}
-					]
-				}),
-				'identified'
-			)
-			const activity = Option.getOrThrow(yield* Stream.runHead(telemetry.watchActivity('24h')))
-			assert.strictEqual(activity.slot, 1_440_000)
-			assert.deepStrictEqual(Array.map(activity.apps, Struct.get('name')), ['deploy'])
-			assert.deepStrictEqual(
-				pipe(
-					activity.apps,
-					Array.flatMap(Struct.get('slots')),
-					Array.map(slot => [slot.at, slot.runs, slot.failures])
-				),
-				[[0, 12, 2]]
-			)
-			// The operations that failed come first however busy the healthy ones are.
-			assert.deepStrictEqual(Array.map(activity.operations, Struct.get('name')), ['run', 'rare', 'busy', 'quiet'])
-			assert.deepStrictEqual(
-				pipe(
-					activity.operations,
-					Array.flatMap(Struct.get('slots')),
-					Array.map(slot => [slot.at, slot.runs, slot.failures])
-				),
-				[
-					[0, 3, 1],
-					[0, 1, 1],
-					[0, 7, 0],
-					[0, 1, 0]
-				]
-			)
-			assert.strictEqual(activity.first, -59)
-		})
-	)
-
 	test.effect(
 		'names only the apps under apps from a sender, and no other program',
 		Effect.fnUntraced(function* () {
@@ -304,7 +222,20 @@ it.layer(layer)(test =>
 						resourceSpans: [
 							{
 								resource: {attributes: [{key: 'service.name', value: {stringValue: service}}]},
-								scopeSpans: [{spans: [run(1, name, status)]}]
+								scopeSpans: [
+									{
+										spans: [
+											{
+												endTimeUnixNano: '3000000',
+												name,
+												spanId: '1111111111111111',
+												startTimeUnixNano: '1000000',
+												status: {code: status},
+												traceId: '11111111111111111111111111111111'
+											}
+										]
+									}
+								]
 							}
 						]
 					}),
@@ -439,7 +370,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'keeps an incident longer than a day under one id, across midnight too',
+		'keeps an incident longer than a day under one id, across midnight too, from its first failure',
 		Effect.fnUntraced(function* () {
 			const minute = 60_000
 			const opened = 23 * 60 * minute + 55 * minute
@@ -451,7 +382,9 @@ it.layer(layer)(test =>
 				Array.makeBy(500, index => opened + index * 3 * minute)
 			)
 			const now = yield* noticesNow
-			assert.deepStrictEqual(now, [['failing:@deslop/stash-server:unknown:Long:0', 'active', 'Stash: Long', false]])
+			assert.deepStrictEqual(now, [
+				[`failing:@deslop/stash-server:unknown:Long:${opened}`, 'active', 'Stash: Long', false]
+			])
 			// Its first failures leave the read, before and after the day changes.
 			for (const later of [1, 4, 8, 64]) {
 				yield* TestClock.setTime(opened + day + later * minute)
@@ -488,10 +421,14 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'never opens a route whose failures chain on but never meet the rule',
+		'never opens a route whose failures chain on but never meet the rule, for however long',
 		Effect.fnUntraced(function* () {
-			yield* TestClock.setTime(60 * 60_000)
-			yield* failuresAt('Drips', [40 * 60_000, 49 * 60_000, 58 * 60_000])
+			const nine = 9 * 60_000
+			yield* TestClock.setTime(171 * nine)
+			yield* failuresAt(
+				'Drips',
+				Array.makeBy(171, index => index * nine)
+			)
 			assert.deepStrictEqual(yield* noticesNow, [])
 		})
 	)

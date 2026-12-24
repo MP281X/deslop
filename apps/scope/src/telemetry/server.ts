@@ -12,7 +12,6 @@ import {
 	Option,
 	Record,
 	Schema,
-	Stream,
 	Struct,
 	pipe
 } from 'effect'
@@ -20,7 +19,7 @@ import {
 import type {Statement} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {ActivityOverview, AppName} from '@deslop/runtime/shared/activity'
+import {AppName} from '@deslop/runtime/shared/activity'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
@@ -40,9 +39,9 @@ import type {CountedOperation, Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
 import {finite} from './numbers.ts'
-import {activityOf, foundOperations, usualOf} from './range.ts'
-import type {RangeFrame, Usual} from './range.ts'
-import {RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
+import {foundOperations, usualOf} from './range.ts'
+import type {RangeFrame} from './range.ts'
+import {RunColumns, countedRuns, slotUses, talliesOf, usesOf} from './runs.ts'
 import {effectiveRuntime} from './senders.ts'
 import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
 
@@ -143,7 +142,6 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		const listUsualBaselines = SqlSchema.findAll({
 			Request: Schema.Struct({
 				apps: Senders,
-				baselineStart: Span.fields.start,
 				cutoff: Span.fields.start,
 				picked: Schema.fromJsonString(Schema.Array(PickedOperation)),
 				settledBefore: Span.fields.start
@@ -160,7 +158,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 							FROM traces ${senderOf(sql`traces.resource`)}
 							WHERE ${operationTrace} AND traces.broken IS NULL
 							AND traces.name = picked.name AND apps.app = picked.app AND ${senderRuntime} = picked.runtime
-							AND traces.start >= ${query.baselineStart} AND traces.start < ${query.cutoff}
+							AND traces.start >= ${query.cutoff - Duration.toMillis(Duration.days(BASELINE_DAYS))} AND traces.start < ${query.cutoff}
 							AND (traces.rooted OR traces.start < ${query.settledBefore})
 							ORDER BY traces.start DESC, traces.id DESC LIMIT 100
 						)
@@ -203,20 +201,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			picked: readonly OperationKey[],
 			range: {readonly apps: typeof Senders.Type; readonly cutoff: DateTime.Utc; readonly settledBefore: DateTime.Utc}
 		) {
-			const baselineStart = DateTime.subtractDuration(range.cutoff, Duration.days(BASELINE_DAYS))
 			// A few at a time: a query holds the server up until it ends.
-			const baselines = yield* pipe(
+			return yield* pipe(
 				picked,
 				Array.chunksOf(32),
-				Effect.forEach(
-					some => Effect.andThen(Effect.yieldNow, listUsualBaselines({...range, baselineStart, picked: some})),
-					{concurrency: 1}
-				)
+				Effect.forEach(some => Effect.andThen(Effect.yieldNow, listUsualBaselines({...range, picked: some})), {
+					concurrency: 1
+				}),
+				Effect.map(Array.flatten),
+				Effect.map(Record.fromIterableWith(row => [OperationKey.id(row), row.usualMs]))
 			)
-			return Record.fromIterableWith(Array.flatten(baselines), row => [
-				OperationKey.id(row),
-				row.usualMs
-			]) satisfies Usual
 		})
 		// A range as every release lived it, or these senders alone.
 		const readRange = Effect.fnUntraced(function* (range: TimeFrame, senders: Option.Option<readonly number[]>) {
@@ -228,40 +222,35 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
 			const first = last - Number.decrement(SLOTS)
 			const apps = yield* sendersOfOurs
-			// The range starts inside the slot before the first drawn, whose earlier runs are counted out. A query holds the server up until it ends, so others get their turn after each.
+			// The range starts inside the slot before the first drawn, whose earlier runs are counted out. A query holds the server up until it ends, so others get their turn before each.
 			const slots = yield* Effect.forEach(
-				Array.range(Math.floor(settled.cutoff / slot), last),
+				Array.range(Number.decrement(first), last),
 				at =>
-					listSlotRuns({
-						apps,
-						from: DateTime.makeUnsafe(at * slot),
-						senders,
-						// A run a fast clock dated ahead belongs to the last slot.
-						until: Option.liftPredicate(DateTime.makeUnsafe(Number.increment(at) * slot), () => at < last)
-					}).pipe(
-						Effect.map(runs => ({at, runs})),
-						Effect.tap(() => Effect.yieldNow)
+					Effect.andThen(
+						Effect.yieldNow,
+						listSlotRuns({
+							apps,
+							from: DateTime.makeUnsafe(at * slot),
+							senders,
+							// A run a fast clock dated ahead belongs to the last slot.
+							until: at < last ? Option.some(DateTime.makeUnsafe(Number.increment(at) * slot)) : Option.none()
+						})
 					),
 				{concurrency: 1}
 			)
-			const tallies = talliesOf(Array.map(slots, Struct.get('runs')), settled)
+			const tallies = talliesOf(slots, settled)
 			const usual = yield* readUsual(Array.map(tallies, Struct.get('key')), {apps, cutoff, settledBefore})
 			const hour = {...settled, cutoff: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.hours(1)))}
 			return {
 				counted: Array.map(tallies, found => countedRuns(found.key, found.tally, usualOf(usual, found.key))),
 				first,
-				hour: pipe(
-					slots,
-					Array.filter(found => Number.increment(found.at) * slot > hour.cutoff),
-					Array.map(Struct.get('runs')),
-					recent => usesOf(recent, hour)
-				),
+				hour: usesOf(Array.drop(slots, Number.increment(Math.floor(hour.cutoff / slot) - first)), hour),
 				settled,
 				slot,
 				uses: pipe(
 					slots,
 					Array.drop(1),
-					Array.flatMap(found => Array.map(usesOf([found.runs], settled), use => ({...use, at: found.at})))
+					Array.flatMap((runs, index) => slotUses(first + index, runs, settled))
 				),
 				usual
 			} satisfies RangeFrame
@@ -271,7 +260,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			capacity: 6,
 			timeToLive: (exit, range) =>
 				Exit.isSuccess(exit)
-					? Duration.min(Duration.divideUnsafe(TIME_FRAME_DURATIONS[range], 3600), Duration.seconds(20))
+					? pipe(TIME_FRAME_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
 					: 0
 		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
@@ -308,15 +297,7 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			// The last day, which every app's health is read from.
 			day: Cache.get(ranges, '24h'),
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
-			readOperations,
-			watchActivity: (range: TimeFrame) =>
-				Stream.tick('24 seconds').pipe(
-					Stream.mapEffect(() => Cache.get(ranges, range)),
-					Stream.map(activityOf),
-					Stream.changesWith(Schema.toEquivalence(ActivityOverview)),
-					Stream.mapError(toTelemetryError),
-					Stream.withSpan('Telemetry.watchActivity', {attributes: {range, 'rpc.stream': true}})
-				)
+			readOperations
 		}
 	})
 }) {

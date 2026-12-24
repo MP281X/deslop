@@ -84,11 +84,11 @@ export class Identity extends Context.Service<
 				yield* Effect.annotateCurrentSpan({method: 'tailnet', result: 'allowed'})
 				return Account.make({id: owner, name, signOut: false})
 			}, asAuthError('Cannot identify the caller'))
-			// Gateway's own callers and those an app asks about are one kind of check, which says how it named its caller and how it ended.
-			const check = Effect.fn('Identity.check')((request: IdentifyRequest) => withOutcome(identify(request)))
 			return Identity.of({
-				caller: (headers, purpose) => check(identifyRequestOf(headers, purpose)),
-				resolve: (_machine, request) => check(request)
+				caller: Effect.fn('Identity.caller')((headers, purpose) =>
+					withOutcome(identify(identifyRequestOf(headers, purpose)))
+				),
+				resolve: Effect.fn('Identity.resolve')((_machine, request) => withOutcome(identify(request)))
 			})
 		})
 	)

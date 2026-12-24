@@ -1,13 +1,7 @@
-import {Effect, Function, Option, Schema, SchemaGetter, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Duration, Effect, Function, Number, Option, Schema, SchemaGetter, String, pipe} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
-
-import {ActivityWatch} from '@deslop/runtime/shared/activity'
-import {AuthError, RpcMember} from '@deslop/runtime/shared/auth'
-import {RuntimeConfig} from '@deslop/runtime/shared/schema'
-import {DateTimeUtcFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
-
-import {DeployError} from '#machine/contract.ts'
+import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 export type ItemId = typeof ItemId.Type
 export const ItemId = Schema.brand('DeployItemId')(Schema.String)
@@ -165,54 +159,6 @@ export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique sym
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
-// A program an app runs: its executable's name, how many processes of it run and the memory they hold together, as finely as it is shown.
-export class Program extends Schema.Class<Program, {readonly brand: unique symbol}>('deploy/Program')({
-	count: Schema.Int,
-	memory: Schema.Finite,
-	name: Schema.String
-}) {}
-
-// One line of the list: a workload with what it runs, its ports and where each is reached, or an exposure of its own.
-export class InventoryRow extends Schema.Class<InventoryRow, {readonly brand: unique symbol}>('deploy/InventoryRow')({
-	exposures: Schema.Array(InventoryItem),
-	item: InventoryItem,
-	listeners: Schema.Array(InventoryItem),
-	programs: Schema.Array(Program)
-}) {}
-
-// The list as a screen holds it, problems first, with where Scope answers, which a server run without a domain has none of.
-export class InventoryWatch extends Schema.Class<InventoryWatch, {readonly brand: unique symbol}>(
-	'deploy/InventoryWatch'
-)({
-	...Struct.pick(Snapshot.fields, ['host', 'sources', 'time']),
-	rows: Schema.Array(InventoryRow),
-	scopeOrigin: RuntimeConfig.fields.traces
-}) {}
-
-// Revision zero is an atomic reset; each later one holds only the rows that changed or went.
-export class InventoryFrame extends Schema.Class<InventoryFrame, {readonly brand: unique symbol}>(
-	'deploy/InventoryFrame'
-)({
-	remove: Schema.Array(ItemId),
-	revision: Schema.Int,
-	status: InventoryWatch.mapFields(Struct.omit(['rows'])),
-	upsert: Schema.Array(InventoryRow)
-}) {}
-
-export class FailureCount extends Schema.Class<FailureCount, {readonly brand: unique symbol}>('deploy/FailureCount')({
-	app: Schema.String,
-	count: Schema.Int
-}) {}
-
-export const InventoryRpcs = RpcGroup.make(
-	Rpc.make('inventory.failures', {
-		payload: TimeFrame,
-		stream: true,
-		success: Schema.Option(Schema.Array(FailureCount))
-	}),
-	Rpc.make('inventory.watch', {error: Schema.Union([AuthError, DeployError]), stream: true, success: InventoryFrame})
-).middleware(RpcMember)
-
 export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
 
@@ -251,9 +197,34 @@ export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand
 	program: Schema.String
 }) {}
 
+// A run that ended, as an agent asks why an app came back or stopped.
+export class EndedRun extends Schema.Class<EndedRun, {readonly brand: unique symbol}>('deploy/EndedRun')({
+	at: Schema.DateTimeUtcFromString,
+	// The most memory it held.
+	mib: Schema.OptionFromOptionalKey(Schema.Int),
+	ranSeconds: Schema.OptionFromOptionalKey(Schema.Int),
+	reason: Schema.String
+}) {
+	static of(stop: {
+		readonly at: DateTime.Utc
+		readonly memory: Option.Option<number>
+		readonly ran: Option.Option<Duration.Duration>
+		readonly reason: string
+	}) {
+		return EndedRun.make({
+			at: stop.at,
+			mib: Option.map(stop.memory, bytes => Number.round(bytes / 1024 ** 2, 0)),
+			ranSeconds: Option.map(stop.ran, ran => Number.round(Duration.toSeconds(ran), 0)),
+			reason: stop.reason
+		})
+	}
+}
+
 export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique symbol}>('deploy/ManagedApp')({
 	// The disk space it owns at the newest reading, absent for a workload without a directory Deploy may open or before the first reading.
 	diskMib: Schema.OptionFromOptionalKey(Schema.Int),
+	// Its runs that ended in the last hour, the newest first, once the app is named.
+	ended: Schema.OptionFromOptionalKey(Schema.Array(EndedRun)),
 	failure: Schema.OptionFromOptionalKey(Schema.String),
 	id: ItemId,
 	name: Schema.String,
@@ -322,6 +293,3 @@ export const AppLifecycleEvent = Schema.fromJsonString(
 		USER_INVOCATION_ID: Schema.OptionFromOptional(Schema.String)
 	})
 )
-
-// What Deploy reads of Scope.
-export const ScopeRpcs = RpcGroup.make(ActivityWatch).middleware(RpcMember)

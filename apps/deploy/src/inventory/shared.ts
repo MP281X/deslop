@@ -1,4 +1,3 @@
-import type {Schema, Stream} from 'effect'
 import {
 	Match,
 	Array,
@@ -18,12 +17,10 @@ import {
 
 import {APP_TITLES} from '@deslop/components/apps'
 
-import {AppId, ExposureName, InventoryFrame, InventoryRow, InventoryWatch, ItemId, UnitId} from './contract.ts'
-import type {InventoryItem, Process, ProcessTrack, ServiceScope, Snapshot} from './contract.ts'
+import {AppId, ExposureName, ItemId, UnitId} from './contract.ts'
+import type {InventoryItem, Process, ServiceScope, Snapshot} from './contract.ts'
 
-import {applyFrames, processTrackUsage} from '#metrics/shared.ts'
-import type {HistoryFrame} from '#metrics/shared.ts'
-import {programsOf} from '#processes/shared.ts'
+import {processTrackUsage} from '#metrics/shared.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
 export const T3_CODE = AppId.make('service:user:t3code.service')
@@ -239,6 +236,7 @@ export function workloads(items: readonly InventoryItem[]) {
 				Array.map(Struct.get('port')),
 				Array.getSomes
 			)
+			const app = deslopApp(row.item)
 			return {
 				...row,
 				exposures: Array.dedupeWith(
@@ -254,7 +252,11 @@ export function workloads(items: readonly InventoryItem[]) {
 								url: Option.some(url)
 							}))
 						),
-						...Array.filter(exposures, item => Option.exists(item.port, port => Array.contains(ports, port)))
+						// An app's address stays its own while it is down and listens on nothing.
+						...Array.filter(
+							exposures,
+							item => Option.exists(item.port, port => Array.contains(ports, port)) || Option.contains(app, item.name)
+						)
 					],
 					(a: InventoryItem, b: InventoryItem) => Equal.equals(a.url, b.url)
 				)
@@ -306,8 +308,12 @@ export function workloads(items: readonly InventoryItem[]) {
 	})
 }
 
-// A row before the server says what it runs.
-export type Row = Omit<Schema.Struct.Type<typeof InventoryRow.fields>, 'programs'>
+// A workload with its ports and where each is reached, or an exposure of its own.
+export type Row = {
+	readonly exposures: readonly InventoryItem[]
+	readonly item: InventoryItem
+	readonly listeners: readonly InventoryItem[]
+}
 
 export function healthRank(row: Row) {
 	if (row.item.health === 'error') return 0
@@ -323,22 +329,6 @@ export const rowOrder = pipe(
 	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
 )
 
-// The workloads the list shows, by the name their history is kept under.
-export function listedApps(items: readonly InventoryItem[]) {
-	return HashSet.fromIterable(
-		pipe(
-			items,
-			Array.filter(item => (item.kind === 'service' || item.kind === 'container') && important(item)),
-			Array.map(itemOwner)
-		)
-	)
-}
-
-// What the list says beside its rows.
-export function listStatus(snapshot: Snapshot) {
-	return Struct.pick(snapshot, ['host', 'sources', 'time'])
-}
-
 // Each workload with the processes it runs now.
 export function attachProcesses(items: readonly InventoryItem[], records: readonly {owner: AppId; process: Process}[]) {
 	const owners = Array.groupBy(records, Struct.get('owner'))
@@ -353,54 +343,6 @@ export function attachProcesses(items: readonly InventoryItem[], records: readon
 			)
 		)
 	}))
-}
-
-// A container's addresses and ports are copies of it, with its processes.
-function withoutProcesses(item: InventoryItem) {
-	return {...item, processes: Option.none()}
-}
-
-// A row of the list as a screen receives it: the programs an app runs, never its processes, which stay on the server.
-export function listRow(row: Row) {
-	return InventoryRow.make({
-		exposures: Array.map(row.exposures, withoutProcesses),
-		item: withoutProcesses(row.item),
-		listeners: Array.map(row.listeners, withoutProcesses),
-		programs: programsOf(Option.getOrElse(row.item.processes, Array.empty<ProcessTrack>))
-	})
-}
-
-// The rows by id, each the very row held before while it still says the same, so only what changed is sent.
-export function steadyRows(rows: readonly Row[], held: HashMap.HashMap<ItemId, InventoryRow>) {
-	return HashMap.fromIterable(
-		Array.map(rows, row => {
-			const next = listRow(row)
-			return Tuple.make(
-				row.item.id,
-				pipe(
-					HashMap.get(held, row.item.id),
-					Option.filter(Equal.equals(next)),
-					Option.getOrElse(() => next)
-				)
-			)
-		})
-	)
-}
-
-export function packInventory(frame: HistoryFrame<ItemId, InventoryRow, InventoryFrame['status']>) {
-	return InventoryFrame.make({...frame, upsert: Array.map(frame.upsert, row => row[1])})
-}
-
-export function inventoryFrames<E, R>(source: Stream.Stream<InventoryFrame, E, R>) {
-	return applyFrames(source, {
-		empty: Array.empty<InventoryRow>,
-		update: (rows, frame) => {
-			if (Array.isReadonlyArrayEmpty(frame.upsert) && Array.isReadonlyArrayEmpty(frame.remove)) return rows
-			const replaced = HashSet.fromIterable([...frame.remove, ...Array.map(frame.upsert, row => row.item.id)])
-			return Array.sort([...Array.filter(rows, row => !HashSet.has(replaced, row.item.id)), ...frame.upsert], rowOrder)
-		},
-		value: (rows, frame) => InventoryWatch.make({...frame.status, rows})
-	})
 }
 
 // Each app's history name, keyed the way its samples are: `service:<scope>:<unit>` or `container:<short id>`, named as the page's rows name it.

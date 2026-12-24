@@ -117,22 +117,6 @@ html[data-design='house'] #root {
 	}
 }
 
-/* Leaving a selection that no longer exists crossfades the workspace quickly, without the page's own crossfade. */
-:active-view-transition-type(design-selection-return) {
-	view-transition-name: none;
-	&::view-transition {
-		pointer-events: none;
-	}
-	&::view-transition-group(*) {
-		animation-duration: 120ms;
-	}
-	&::view-transition-old(*),
-	&::view-transition-new(*) {
-		animation-delay: 0ms;
-		animation-duration: 120ms;
-	}
-}
-
 @keyframes ui-fade-in {
 	from {
 		opacity: 0;

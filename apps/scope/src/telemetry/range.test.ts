@@ -1,12 +1,12 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, Option, String, Struct} from 'effect'
+import {Array, Duration, Function, Option, String, Struct} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 
 import {RetainedService, ServiceName, TraceId} from './contract.ts'
 import {foundOperations} from './range.ts'
-import {countedRuns, runSlot, talliesOf} from './runs.ts'
+import {countedRuns, talliesOf, usesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'
 
 // The whole range has settled.
@@ -75,7 +75,18 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 })
 
 it('leaves out a run whose root may still arrive, until its minute is up', () => {
-	const slot = runSlot(1, Option.none(), [{...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}])
-	assert.deepStrictEqual(slot.uses({cutoff: 0, settledBefore: 10}), [])
-	assert.lengthOf(slot.uses({cutoff: 0, settledBefore: 11}), 1)
+	const slots = [[{...columnsOf('stash', 'read', [passed(1, 10, 5)]), rooted: [0]}]]
+	assert.deepStrictEqual(usesOf(slots, {cutoff: 0, settledBefore: 10}), [])
+	assert.lengthOf(usesOf(slots, {cutoff: 0, settledBefore: 11}), 1)
+})
+
+it('counts what ran since the moment asked, wherever that falls in a slot, by the middle run of all', () => {
+	const slots = [
+		[columnsOf('stash', 'read', [passed(1, 10, 9000), passed(2, 20, 100), passed(3, 30, 100), passed(4, 40, 10_000)])],
+		[columnsOf('stash', 'read', [passed(5, 50, 10_000), passed(6, 60, 10_000)])]
+	]
+	assert.deepStrictEqual(
+		Array.map(usesOf(slots, {...SETTLED, cutoff: 20}), use => [use.runs, Duration.toMillis(use.typicalMs)]),
+		[[5, 10_000]]
+	)
 })

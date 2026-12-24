@@ -9,5 +9,5 @@ import {WallView} from '@deslop/components/web/wall'
 export function appsView(h: WebHost, tiles: readonly Tile[]) {
 	const wall = Wall.make({tiles})
 	const only = Option.filter(Array.head(wall.tiles), () => wall.tiles.length === 1)
-	return WallView(h, {opened: Option.map(only, Struct.get('id')), wall})
+	return WallView(h, {app: 'scope', opened: Option.map(only, Struct.get('id')), wall})
 }

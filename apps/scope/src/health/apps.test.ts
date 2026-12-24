@@ -16,28 +16,25 @@ const NOW = DateTime.makeUnsafe(60 * SLOT)
 
 // Runs of one route of Stash in one slot of the day, `times` its usual tenth of a second.
 function use(name: string, at: number, runs: number, times: number) {
-	const run = {duration: 100 * times, failed: false, id: at, start: at * SLOT}
 	return {
 		at,
-		durationMs: Duration.millis(100 * times),
 		failures: 0,
 		key: OperationKey.make({app: AppName.make('stash'), name, runtime: 'server'}),
-		newestFailure: Option.none(),
 		runs,
-		slowest: run,
 		typicalMs: Duration.millis(100 * times)
 	} satisfies SlotUse
 }
 
+// Stash after these runs, those in the day's last two slots being its last hour.
 function stash(uses: readonly SlotUse[], routes: readonly RouteIncident[] = []) {
 	const frame = {
 		counted: [],
 		first: 0,
-		last: 59,
+		hour: Array.filter(uses, found => found.at >= 58),
 		settled: {cutoff: 0, settledBefore: 60 * SLOT},
 		slot: SLOT,
 		uses,
-		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Option.some(Duration.millis(100))])
+		usual: Record.fromIterableWith(uses, found => [OperationKey.id(found.key), Duration.millis(100)])
 	} satisfies RangeFrame
 	return pipe(
 		appsOf(frame, routes, NOW),

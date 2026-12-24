@@ -1,9 +1,8 @@
-import {Array, Context, DateTime, Effect, Layer, Option, Schema, Stream, Struct} from 'effect'
+import {Context, DateTime, Effect, Layer, Stream} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
-import {Wall} from '@deslop/components/wall'
-import {WallError} from '@deslop/runtime/shared/wall'
+import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {appsOf} from './apps.ts'
 
@@ -21,14 +20,9 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 		})
 		return {
 			newest: asTelemetryError(apps),
-			watch: Stream.tick('24 seconds').pipe(
-				Stream.mapEffect(() => apps),
-				Stream.map(found => Wall.make({tiles: Array.map(found, Struct.get('tile'))})),
-				Stream.changesWith(Schema.toEquivalence(Wall)),
-				Stream.mapError(cause =>
-					WallError.make({cause: Option.some(cause), message: 'The telemetry storage could not be read.'})
-				),
-				Stream.withSpan('Health.watch', {attributes: {'rpc.stream': true}})
+			watch: watchTiles(
+				Stream.mapEffect(Stream.tick('24 seconds'), () => apps),
+				'The telemetry storage could not be read.'
 			)
 		}
 	})

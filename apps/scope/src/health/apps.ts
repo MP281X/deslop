@@ -148,11 +148,11 @@ function appOf(
 			trace: worst.trace
 		} satisfies AppHealth
 	}
-	const pace = paceOf(read.hour, read.frame)
-	const tile = Option.match(pace.slowed, {
+	const tile = Option.match(paceOf(read.hour, read.frame).slowed, {
 		onNone: () =>
 			Tile.make({
 				...shared,
+				facts: [],
 				figure: countFormat.format(read.runs),
 				health: 'fine',
 				words: `${nounOf(read.runs, 'run', 'runs')} today`

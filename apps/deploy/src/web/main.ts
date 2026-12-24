@@ -1,18 +1,5 @@
-import {Layer} from 'effect'
+import {APP_NAMES} from '@deslop/components/apps'
+import {mountWall} from '@deslop/runtime/web/wall'
 
-import {Router} from 'effect/ui'
-
-import {mountPage, mountWeb} from '@deslop/components/web/page'
-import {layerWebShell} from '@deslop/runtime/web/shell'
-
-import {DeployApp} from '#app'
-import {DeployRoute, layerDeploy} from '#reads'
-
-import {DeployPage} from '#workspace/web.ts'
-
-mountPage(DeployRoute, root =>
-	Layer.provide(
-		mountWeb(elements => DeployApp(elements, DeployPage), Router.props(DeployRoute), root),
-		Layer.provideMerge(layerDeploy, layerWebShell('deploy', {snapshots: ['/']}))
-	)
-)
+// The machine and the helpers stand beside the apps.
+mountWall({app: 'deploy', name: 'Deploy', tiles: APP_NAMES.length + 2})

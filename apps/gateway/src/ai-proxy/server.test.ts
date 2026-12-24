@@ -13,7 +13,8 @@ import {
 	Redacted,
 	Ref,
 	Stream,
-	Tracer
+	Tracer,
+	pipe
 } from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientError, HttpClientRequest} from 'effect/http'
@@ -98,10 +99,11 @@ it.effect(
 		const silent = yield* Effect.forkChild(Effect.flip(providerAnswer(Effect.never)), {startImmediately: true})
 		yield* TestClock.adjust(Duration.minutes(10))
 		assert.strictEqual((yield* Fiber.join(silent)).status, 504)
-		const unreachable = yield* Effect.flip(
-			providerAnswer(
-				Effect.fail(new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}))
-			)
+		const unreachable = yield* pipe(
+			new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}),
+			Effect.fail,
+			providerAnswer,
+			Effect.flip
 		)
 		assert.strictEqual(unreachable.status, 502)
 	})

@@ -70,7 +70,21 @@ button.ui-wall-tile:active {
 	width: min(38cqi, 40cqb, 88px);
 	aspect-ratio: 1;
 	border-radius: 24%;
+}
+.ui-wall-icon[data-pixel] {
 	image-rendering: pixelated;
+}
+/* A symbol on the dark square an app's icon has. */
+.ui-wall-icon[data-symbol] {
+	display: grid;
+	place-items: center;
+	background: var(--wall-icon);
+	color: var(--mark);
+
+	> .ui-icon {
+		width: 56%;
+		height: 56%;
+	}
 }
 
 .ui-wall-tile[data-lead] > .ui-wall-icon {
@@ -139,6 +153,61 @@ button.ui-wall-tile:active {
 }
 .ui-wall-tile[data-health='broken'] > .ui-wall-day > i[data-health] {
 	background: var(--wall-on-broken);
+}
+
+/* Beside symbols on their dark squares, a bare logo stands on one too. */
+:is(.ui-wall-icons, .ui-wall-held) img.ui-wall-icon:not([data-pixel]) {
+	box-sizing: border-box;
+	padding: 4px;
+	background: var(--wall-icon);
+}
+
+/* What a tile holds, on the wall as their icons and opened as a grid of them. */
+.ui-wall-icons {
+	display: grid;
+	flex: 1;
+	grid-template-columns: repeat(6, minmax(0, 1fr));
+	align-content: space-evenly;
+	justify-items: center;
+	box-sizing: border-box;
+	width: 100%;
+	padding: 0 8px;
+
+	.ui-wall-icon {
+		display: grid;
+		width: min(12cqi, 32cqb, 44px);
+	}
+}
+@container tile (width < 220px) {
+	.ui-wall-icons {
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		padding: 0;
+
+		.ui-wall-icon {
+			width: min(24cqi, 32cqb);
+		}
+		> :nth-child(n + 7) {
+			display: none;
+		}
+	}
+}
+.ui-wall-held {
+	display: grid;
+	flex: 1;
+	grid-template-columns: repeat(auto-fill, minmax(min(100%, max(100px, 22%)), 1fr));
+	grid-auto-rows: minmax(112px, 1fr);
+	gap: 8px;
+
+	> .ui-wall-tile {
+		background: var(--wall-held);
+	}
+	> .ui-wall-tile > span:not(.ui-wall-icon) {
+		max-width: 100%;
+		overflow: hidden;
+		font: 500 13px/16px var(--font);
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
 }
 
 /* Too narrow for 24, each pair stands as one. */
@@ -250,14 +319,38 @@ button.ui-wall-tile:active {
 	max-height: 260px;
 	margin: auto 0;
 }
-.ui-wall-action {
+/* Its later numbers, each over its own day. */
+.ui-wall-opened > .ui-wall-day ~ .ui-wall-figure > strong {
+	font-size: 40px;
+}
+.ui-wall-opened > .ui-wall-day:has(~ .ui-wall-day),
+.ui-wall-opened > .ui-wall-day ~ .ui-wall-day {
+	flex-basis: 48px;
+}
+.ui-wall-label {
 	flex: none;
+	margin: -8px 0 0 calc(100% * var(--along));
+	color: var(--muted);
+	font: 500 13px/20px var(--font);
+}
+.ui-wall-label[data-late] {
+	width: calc(100% * var(--along));
+	margin-inline-start: 0;
+	text-align: end;
+}
+.ui-wall-action {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
 	height: 48px;
 	border: 0;
 	border-radius: 24px;
 	background: var(--accent);
 	color: var(--wall-on-action);
 	font: 600 16px/24px var(--font);
+	text-decoration: none;
 	cursor: pointer;
 }
 .ui-wall-action:disabled {
@@ -276,10 +369,17 @@ button.ui-wall-tile:active {
 
 	> .ui-wall-opened {
 		position: static;
-		grid-column: 1 / -1;
+		grid-area: auto / 1 / auto / -1;
 		min-height: 0;
 		max-height: none;
 		border-radius: 24px;
+	}
+	/* A card is as tall as what it holds, so no share of its height says a size. */
+	> .ui-wall-opened > .ui-wall-day:not(.ui-wall-day ~ .ui-wall-day) {
+		flex-basis: 96px;
+	}
+	> .ui-wall-opened > .ui-wall-figure:not(.ui-wall-day ~ .ui-wall-figure) > strong {
+		font-size: min(calc(90cqi / var(--figures)), 12cqi);
 	}
 	> .ui-wall-tile[data-shown] {
 		display: none;

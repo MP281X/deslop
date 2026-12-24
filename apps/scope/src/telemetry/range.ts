@@ -1,15 +1,10 @@
-import {Array, Number, Option, Order, Record, Struct, pipe} from 'effect'
+import {Array, Option, Order, Record, Struct, pipe} from 'effect'
 import type {Duration} from 'effect'
-
-import {ActivityOverview, Count, OperationCount} from '@deslop/runtime/shared/activity'
 
 import {OperationKey, RetainedService, appName} from './contract.ts'
 import type {TraceId} from './contract.ts'
 import type {CountedRuns, Settled, SlotUse, Use} from './runs.ts'
 import {failureMessage, publicText} from './shared.ts'
-
-// Deploy shows this many operations, those with the most failures first.
-const BUSIEST = 30
 
 // What operations usually take, by their ids; nothing for one without enough earlier runs to tell.
 export type Usual = Readonly<Record<string, Duration.Duration>>
@@ -76,54 +71,4 @@ export function foundOperations(
 		),
 		Array.map(app => ({name: app.name, operations: Array.map(rows[app.name] ?? [], Struct.get('row'))}))
 	)
-}
-
-// Uses under the slot they fell in, in slot order.
-function bySlot<A>(uses: readonly SlotUse[], draw: (group: Array.NonEmptyReadonlyArray<SlotUse>) => A) {
-	return pipe(
-		uses,
-		Array.groupBy(use => `${use.at}`),
-		Record.values,
-		Array.sortWith(group => group[0].at, Order.Number),
-		Array.map(draw)
-	)
-}
-
-// The runs and failures of the range in its slots, for every app and for the busiest operations: those with the most failures first, ties by runs.
-export function activityOf(frame: RangeFrame) {
-	const operations = pipe(
-		frame.uses,
-		Array.sortBy(
-			Order.mapInput(Order.String, use => use.key.app),
-			Order.mapInput(Order.String, use => use.key.runtime),
-			Order.mapInput(Order.String, use => use.key.name)
-		),
-		Array.groupBy(use => OperationKey.id(use.key)),
-		Record.values,
-		Array.sortBy(
-			Order.mapInput(Order.flip(Order.Number), uses => Number.sumAll(Array.map(uses, Struct.get('failures')))),
-			Order.mapInput(Order.flip(Order.Number), uses => Number.sumAll(Array.map(uses, Struct.get('runs'))))
-		),
-		Array.take(BUSIEST)
-	)
-	return ActivityOverview.make({
-		apps: pipe(
-			frame.uses,
-			Array.groupBy(use => use.key.app),
-			Record.toEntries,
-			Array.sortWith(Struct.get(0), Order.String),
-			Array.map(entry => ({
-				name: entry[1][0].key.app,
-				slots: bySlot(entry[1], group => Count.of({...Count.Total.combineAll(group), at: group[0].at}))
-			}))
-		),
-		first: frame.first,
-		operations: Array.map(operations, uses => ({
-			...Struct.pick(uses[0].key, ['app', 'name', 'runtime']),
-			slots: bySlot(uses, group =>
-				OperationCount.make({...Struct.pick(group[0], ['at', 'failures', 'runs']), p95Ms: group[0].durationMs})
-			)
-		})),
-		slot: frame.slot
-	})
 }

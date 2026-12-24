@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Effect, Option, String, Struct, pipe} from 'effect'
 
-import {containerStarts, dockerSource} from './docker.ts'
+import {containerRuns, dockerSource} from './docker.ts'
 
 // `docker ps --all --format '{{json .}}'`, one container per line, as Docker wrote it for a running, healthy, restarting, exited and paused container.
 const LISTING = `{"ID":"a","Names":"web","Ports":"","State":"running","Status":"Up 4 minutes"}
@@ -29,14 +29,20 @@ it.effect(
 )
 
 it.effect(
-	'says when each running container started, by the ID the listing shows, and none when Docker can’t say',
+	'says when each running container started and each failed one ended, by the ID the listing shows, and none when Docker can’t say',
 	Effect.fnUntraced(function* () {
-		const inspected = 'a0f1 2026-12-14T10:00:00.123456789Z\nb0e2 0001-01-01T00:00:00Z'
+		const inspected =
+			'a0f1 2026-12-14T10:00:00.123456789Z 0001-01-01T00:00:00Z\nb0e2 0001-01-01T00:00:00Z 0001-01-01T00:00:00Z\nd3c4 2026-12-14T10:00:00Z 2026-12-15T10:00:00Z'
 		const read = yield* dockerSource((_, args) =>
 			Effect.succeed(
 				args[0] === 'inspect'
 					? inspected
-					: pipe(LISTING, String.replace('"ID":"a"', '"ID":"a0"'), String.replace('"ID":"b"', '"ID":"b0"'))
+					: pipe(
+							LISTING,
+							String.replace('"ID":"a"', '"ID":"a0"'),
+							String.replace('"ID":"b"', '"ID":"b0"'),
+							String.replace('Exited (0)', 'Exited (137)')
+						)
 			)
 		)
 		assert.deepStrictEqual(
@@ -49,7 +55,14 @@ it.effect(
 				['held', Option.none()]
 			]
 		)
-		assert.deepStrictEqual(containerStarts('garbage\n', ['a0']), {})
+		assert.deepStrictEqual(
+			Array.map(Array.getSomes(Array.map(read.rows, Struct.get('failure'))), failure => [
+				failure.reason,
+				Option.map(failure.at, DateTime.formatIso)
+			]),
+			[['Exited with code 137 (SIGKILL)', Option.some('2026-12-15T10:00:00.000Z')]]
+		)
+		assert.deepStrictEqual(containerRuns('garbage\n', ['a0']), {})
 	})
 )
 

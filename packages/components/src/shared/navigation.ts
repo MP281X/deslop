@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Predicate, Schema, Stream, SubscriptionRef, pipe} from 'effect'
+import {Array, Effect, Number, Option, Schema, Stream, SubscriptionRef, pipe} from 'effect'
 
 import {Router} from 'effect/ui'
 
@@ -66,23 +66,6 @@ export const trackHistory = Effect.gen(function* () {
 
 export type RouteIntent = typeof RouteIntent.Type
 export const RouteIntent = Schema.Literals(['back', 'change', 'select'])
-
-// Leaving a selection that no longer exists replaces the workspace, so the page crossfades back to the list.
-export function missingSelectionMotion() {
-	if (
-		typeof document === 'undefined' ||
-		!Predicate.hasProperty(document, 'activeViewTransition') ||
-		!CSS.supports('selector(:active-view-transition-type(design-selection-return))')
-	) {
-		return undefined
-	}
-	if (Predicate.isNotNullish(document.activeViewTransition)) {
-		document.activeViewTransition.skipTransition()
-		return undefined
-	}
-	if (matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined
-	return 'design-selection-return' as const
-}
 
 // Only an acknowledged Router move records an entry. Resizing is not a navigation intent.
 export function routeDecision<Route>(

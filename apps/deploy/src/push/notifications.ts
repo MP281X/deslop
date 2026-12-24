@@ -1,47 +1,32 @@
-import {Array, DateTime, Duration, Effect, Layer, Number, Option, Ref, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Layer, Option} from 'effect'
 
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 
-import {crashesOf, deployNotices, diskOutlook, keepUsage, PRESSURE, ramSince} from './policy.ts'
-import type {Usage} from './policy.ts'
+import {crashLoop, crashesOf, deployNotices} from './policy.ts'
 
+import {MachineHealth} from '#health/server.ts'
 import {Inventory} from '#inventory/server.ts'
-import {Metrics} from '#metrics/server.ts'
 
-// Crash loops from the journal's starts of the last hour; RAM and disk growth from readings kept in memory, so a restart starts them over.
+// Crash loops from the journal's starts of the last hour, and the RAM and disk the machine runs out of.
 export const deployNotifications = Layer.unwrap(
 	Effect.gen(function* () {
+		const health = yield* MachineHealth
 		const inventory = yield* Inventory
-		const metrics = yield* Metrics
-		const ram = yield* Ref.make(Option.none<DateTime.Utc>())
-		const usage = yield* Ref.make<readonly Usage[]>([])
 		return layerNotifications({
 			app: 'deploy',
 			cooldown: '30 minutes',
 			every: '30 seconds',
 			read: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
-				const recent = yield* metrics.recent
-				const reading = Option.map(recent.point, point => ({
-					at: point.time,
-					share: point.memoryTotal > 0 ? (point.memoryUsed * 100) / point.memoryTotal : 0,
-					total: point.memoryTotal
-				}))
-				const since = yield* Ref.updateAndGet(ram, previous => ramSince(previous, reading))
-				const used = pipe(recent.disks, Array.map(Struct.get('used')), Number.sumAll)
-				const history = yield* Array.isReadonlyArrayEmpty(recent.disks)
-					? Ref.get(usage)
-					: Ref.updateAndGet(usage, kept => keepUsage(kept, {at: now, used}))
-				const sustained = Option.exists(since, start =>
-					pipe(start, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(PRESSURE.sustained))
-				)
-				const snapshot = yield* inventory.serviceSnapshot
+				const pressure = yield* health.pressure
 				const starts = yield* inventory.starts(now)
-				return deployNotices({
-					crashes: crashesOf(starts, snapshot.items, now),
-					disk: diskOutlook(history, recent.disks, now),
-					ram: Option.filter(reading, () => sustained)
-				})
+				// Only a loop needs the services: to name its app, and to know since when it has been down even while no screen is open.
+
+				const items = Array.some(starts, app => Option.isSome(crashLoop(app.at, now)))
+					? (yield* inventory.serviceSnapshot).items
+					: []
+				yield* health.check(items, starts, now)
+				return deployNotices({...pressure, crashes: crashesOf(starts, items, now)})
 			})
 		})
 	})

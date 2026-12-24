@@ -20,6 +20,7 @@ import {
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- a clean-up says nothing of what it left, so its tests count the rows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 

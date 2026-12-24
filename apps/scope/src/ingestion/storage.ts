@@ -21,8 +21,7 @@ import {
 	StoredSpanLink,
 	StoredStatement,
 	StoredTrace,
-	Trace,
-	TraceId
+	Trace
 } from '#telemetry/contract.ts'
 import {appOf, arrivingSender, effectiveRuntime} from '#telemetry/senders.ts'
 import {RECOVERY_PASSES} from '#telemetry/shared.ts'
@@ -55,10 +54,6 @@ export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
 export type Judged = typeof Judged.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const Judged = Schema.Struct({...TraceChange.fields, routine: Schema.BooleanFromBit})
-
-function decodeChanges(rows: unknown) {
-	return Schema.decodeUnknownEffect(Schema.Array(TraceChange))(rows)
-}
 
 function decodeSpans(rows: unknown) {
 	return Schema.decodeUnknownEffect(
@@ -133,7 +128,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					)
 				`
 			// Replace retried spans except an identified span by an anonymous export; strip the listed attributes and intern SQL statements.
-			const changed = yield* decodeChanges(
+			const changed = yield* Schema.decodeUnknownEffect(Schema.Array(TraceChange))(
 				yield* sql`
 					INSERT INTO spans (trace, span, parent, resource, name, kind, start, duration, status, error, exception, statement, attributes, identified)
 					SELECT

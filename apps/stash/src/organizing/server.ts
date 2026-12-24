@@ -1,4 +1,4 @@
-import {Array, Cause, DateTime, Effect, Fiber, Function, Layer, Option, Predicate, Schema, Stream, Struct} from 'effect'
+import {Array, Cause, DateTime, Effect, Fiber, Layer, Option, Predicate, Schema, Stream, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 

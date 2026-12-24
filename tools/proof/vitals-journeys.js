@@ -178,42 +178,38 @@ function seedGateway(db, now) {
 	})
 }
 
-// Deploy reads the machine through these commands; each run answers them with the same invented apps, so both builds list the same inventory on any host, and no real unit, process or workload name reaches a capture.
-const SCRATCH_APPS = [
-	'atlas',
-	'beacon',
-	'cedar',
-	'delta',
-	'ember',
-	'fjord',
-	'grove',
-	'harbor',
-	'iris',
-	'juniper',
-	'kestrel',
-	'lumen',
-	'meadow',
-	'nimbus',
-	'orchid',
-	'pylon',
-	'quartz',
-	'ridge',
-	'sable',
-	'tundra',
-	'umber',
-	'vale',
-	'willow',
-	'yarrow'
+// Deploy reads the machine through these commands; each run answers them with the same invented machine, so both builds draw the same wall on any host and no real unit, process or workload name reaches a capture. One app has been down for two hours.
+const SCRATCH_APPS = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash', 'trips']
+const SCRATCH_HELPERS = [
+	'cache-redis',
+	'backups',
+	'files',
+	'mail',
+	'metrics-postgres',
+	'music',
+	'photos',
+	'queue',
+	'runner',
+	'search',
+	'tunnel',
+	'weather'
 ]
 
+function scratchId(index) {
+	return (index + 1).toString(16).padStart(12, 'c')
+}
+
 function deployTools(now) {
-	const started = Math.floor(now / 1000) - 3 * 86_400
+	const seconds = Math.floor(now / 1000)
 	const systemctl = `
 const args = process.argv.slice(2)
 const user = args.includes('--user')
 const apps = ${JSON.stringify(SCRATCH_APPS)}
 const units = user
-	? apps.map(name => ({unit: 'deslop-' + name + '.service', active: 'active', sub: 'running', description: 'Scratch ' + name}))
+	? [
+			...apps.map(name => ({unit: 'deslop-' + name + '.service', active: name === 'trips' ? 'failed' : 'active', sub: name === 'trips' ? 'failed' : 'running', description: 'Scratch ' + name})),
+			{unit: 'deslop-deploy-caddy.service', active: 'active', sub: 'running', description: 'Scratch proxy'}
+		]
 	: ['cron', 'ssh', 'systemd-journald'].map(name => ({unit: name + '.service', active: 'active', sub: 'running', description: name}))
 const names = args.slice(args.indexOf('--') + 1)
 const show = fields => names.map(id => fields(id).join('\\n')).join('\\n\\n') + '\\n'
@@ -221,13 +217,22 @@ if (args.includes('list-units')) process.stdout.write(JSON.stringify(units))
 else if (args.includes('list-timers')) process.stdout.write('[]')
 else if (args.some(arg => arg.includes('LoadState')))
 	process.stdout.write(show(id => ['Id=' + id, 'LoadState=loaded', 'Slice=deslop.slice', 'TriggeredBy=', 'Type=simple']))
+else if (args.some(arg => arg.includes('ExecMainStatus')))
+	process.stdout.write(show(id => ['Id=' + id, 'ActiveState=failed', 'SubState=failed', 'Result=exit-code', 'ExecMainCode=1', 'ExecMainStatus=1', 'StateChangeTimestamp=@${seconds - 2.2 * 3600}']))
 else if (args.some(arg => arg.includes('FragmentPath')))
-	process.stdout.write(show(id => ['Id=' + id, 'FragmentPath=/scratch/' + id, 'ActiveEnterTimestamp=@${started}']))
+	process.stdout.write(show(id => ['Id=' + id, 'FragmentPath=/scratch/' + id, 'ActiveEnterTimestamp=@${seconds - 3 * 86_400}']))
+`
+	const docker = `
+const names = ${JSON.stringify(SCRATCH_HELPERS)}
+const ids = ${JSON.stringify(SCRATCH_HELPERS.map((_, index) => scratchId(index)))}
+if (process.argv.includes('inspect'))
+	process.stdout.write(ids.map(id => id + ' ${new Date(now - 6 * DAY).toISOString()} 0001-01-01T00:00:00Z').join('\\n'))
+else
+	process.stdout.write(names.map((name, index) => JSON.stringify({ID: ids[index], Labels: '', Names: name, Ports: '', State: 'running', Status: 'Up 6 days'})).join('\\n'))
 `
 	return {
-		docker: '',
-		// A followed journal stays open with nothing new, as a quiet machine's does.
-		journalctl: `if (process.argv.some(arg => arg === '--follow' || arg === '-f')) setInterval(() => {}, 2 ** 30)`,
+		docker,
+		journalctl: `if (process.argv.includes('--user-unit=deslop-trips.service')) process.stdout.write('Error: unable to open database file')`,
 		ss: '',
 		systemctl,
 		tailscale: `process.stdout.write(process.argv.includes('serve') ? '{}' : ${JSON.stringify(
@@ -245,26 +250,35 @@ else if (args.some(arg => arg.includes('FragmentPath')))
 	}
 }
 
-// The last hour of the scratch apps' usage, a reading a minute, so every Apps row draws its CPU and RAM sparks as on a busy machine.
+// The last day of the scratch machine's use, a reading a quarter of an hour, with a few busy hours as on a real one.
 function seedDeploy(db, now) {
-	const step = 60_000
+	const step = 900_000
 	const machine = db.prepare(
 		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, appsCoverage, cpuCoverage, memoryCoverage, storageCoverage)
-		VALUES (?, ?, ?, ?, 64e9, ?, NULL, ?, ?, ?, 0)`
+		VALUES (?, ?, ?, ?, 64e9, ?, ?, ?, ?, ?, ?)`
 	)
 	const app = db.prepare(
 		'INSERT INTO app_samples (step, since, app, cpu, memory, cpuCoverage) VALUES (?, ?, ?, ?, ?, ?)'
 	)
-	for (let minute = 60; minute >= 1; minute--) {
-		const since = (Math.floor(now / step) - minute) * step
-		machine.run(step, since, since + step - 1000, 20 + (minute % 7), 24e9 + minute * 1e7, step, step, step)
-		SCRATCH_APPS.forEach((name, index) => {
+	const ids = [
+		...SCRATCH_APPS.map(name => `service:user:deslop-${name}.service`),
+		'service:user:deslop-deploy-caddy.service',
+		...SCRATCH_HELPERS.map((_, index) => `container:${scratchId(index)}`)
+	]
+	for (let quarter = 96; quarter >= 1; quarter--) {
+		const since = (Math.floor(now / step) - quarter) * step
+		const hour = Math.floor(quarter / 4)
+		const busy = 18 + ((hour * 7) % 11) * 2
+		machine.run(step, since, since + step - 1000, busy, 38e9 + ((hour * 5) % 9) * 1e9, 300e9, step, step, step, step)
+		ids.forEach((id, index) => {
+			if (id.includes('trips') && quarter <= 9) return
+			const spike = (hour * 5 + index * 7) % 23
 			app.run(
 				step,
 				since,
-				`service:user:deslop-${name}.service`,
-				((index * 3 + minute) % 17) * 2.5,
-				(1 + index / 8 + (minute % 9) / 10) * 1e9,
+				id,
+				(0.4 + index / 40) * (spike === 0 ? 2.6 : spike < 4 ? 1.6 : 1),
+				(1 + index / 8 + (quarter % 9) / 10) * 2e8,
 				step
 			)
 		})
@@ -357,14 +371,14 @@ const CONFIRM = 'dialog[open] [data-variant="danger"]'
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
 export const journeys = {
 	deploy: {
-		name: 'Open a service, then another',
+		name: 'Open the app that is down, then a helper',
 		servers: [{app: 'deploy', seed: seedDeploy, tools: deployTools}],
 		steps: [
-			// The folded list starts under the charts and draws only its first rows, so both apps come from the top of it.
-			{label: 'services', wait: 'atlas'},
-			{click: 'atlas', label: 'open atlas', result: true, until: '[aria-label^="Memory, peak 1.8"]'},
-			{click: '[data-back]', folded: true, label: 'back', until: 'delta'},
-			{click: 'delta', label: 'open delta', result: true, until: '[aria-label^="Memory, peak 2.2"]'}
+			{label: 'wall', wait: '[data-tile="trips"][data-health="broken"]'},
+			{click: '[data-tile="trips"]', label: 'open Trips', result: true, until: '[data-opened="trips"]'},
+			{click: '[data-close]', gone: '[data-opened]', label: 'close'},
+			{click: '[data-tile="helpers"]', label: 'open the helpers', result: true, until: '[data-opened="helpers"]'},
+			{click: '[data-opened] [data-tile]', label: 'open one', result: true, until: '[data-opened] dl'}
 		]
 	},
 	gateway: {
@@ -380,8 +394,8 @@ export const journeys = {
 		name: 'Open the next unread chapter',
 		servers: [{app: 'opm', seed: seedOpm}],
 		steps: [
-			{label: 'library', wait: '~Scratch chapter 21'},
-			{click: '~Scratch chapter 21', label: 'open', result: true, until: '.ui-reader img[src^="data:"]'}
+			{label: 'library', wait: 'a[aria-label^="Chapter 21,"]'},
+			{click: 'a[aria-label^="Chapter 21,"]', label: 'open', result: true, until: '.ui-reader img[src^="data:"]'}
 		]
 	},
 	portfolio: {

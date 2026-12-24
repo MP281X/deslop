@@ -1,12 +1,10 @@
 import {Array, Effect, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {APP_NAMES} from '@deslop/components/apps'
-import {ActivityWatch, AppName, Runtime} from '@deslop/runtime/shared/activity'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 // Every range is counted in this many slots, the newest last.
@@ -391,6 +389,3 @@ export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'war
 
 // The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>
-
-// Deploy reads what every app did from here.
-export const ActivityRpcs = RpcGroup.make(ActivityWatch).middleware(RpcMember)
