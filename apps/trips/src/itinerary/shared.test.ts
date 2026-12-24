@@ -129,11 +129,10 @@ it.effect(
 it.effect(
 	'puts a leg in Past an hour after it landed',
 	Effect.fnUntraced(function* () {
-		const flying = edit(FIRST, {live: tracking({state: 'airborne'})})
 		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T00:01:00+01:00')))
 		const now = yield* DateTime.now
 		assert.deepStrictEqual(pastOf([FIRST], now), [[FIRST]])
-		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
+		const arrived = edit(FIRST, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
 		assert.deepStrictEqual(pastOf([arrived], now), [])
 		yield* TestClock.adjust('30 minutes')
 		assert.deepStrictEqual(pastOf([arrived], yield* DateTime.now), [[arrived]])
@@ -148,6 +147,9 @@ it('counts a flight nobody saw land as arrived two hours after it was due, and t
 		assert.deepStrictEqual(pastOf([flight], at('13:00')), [])
 		assert.deepStrictEqual(pastOf([flight], at('13:01')), [[flight]])
 	}
+	// One put off past its booked arrival is still to leave.
+	const waiting = edit(FIRST, {live: tracking({checkedAt: at('12:59'), departureEstimated: Option.some(at('19:00'))})})
+	assert.deepStrictEqual(comingOf([waiting], at('13:01')), [waiting])
 	const board = itinerary([silent, SECOND], at('13:01'))
 	assert.deepStrictEqual(Option.map(board.next, Struct.get('active')), Option.some(SECOND.id))
 	assert.deepStrictEqual(board.notice, Option.none())

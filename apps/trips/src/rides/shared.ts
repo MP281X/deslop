@@ -283,10 +283,10 @@ export function gateAt(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed, until it is let go.
+// Landed counts as arrived on the phone, the island and the server alike. One nobody saw land arrives when it is let go, unless it leaves later still; until then a report that has it flying wins over an estimate that passed.
 export function arrived(ride: Ride, now: DateTime.Utc) {
 	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
-	if (trackingEnded(ride, now)) return true
+	if (trackingEnded(ride, now) && DateTime.isGreaterThanOrEqualTo(now, departureOf(ride))) return true
 	if (knownAirborne(ride)) return false
 	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 }
@@ -303,7 +303,7 @@ export function lastKnownGate(ride: Ride, now: DateTime.Utc, options: {readonly 
 	}))
 }
 
-// A ticket without a live arrival retains the booked/estimated cutover, except when the provider saw it take off.
+// A ticket without a live arrival retains the booked/estimated cutover, or the two hours after it when the provider saw it take off.
 export function afterArrival(ride: Ride, now: DateTime.Utc) {
 	return (
 		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), HOUR)) &&
