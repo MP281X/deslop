@@ -14,6 +14,7 @@ import {
 	Layer,
 	Option,
 	Path,
+	Record,
 	Schema,
 	Stream,
 	String,
@@ -38,13 +39,26 @@ export function excerpt(text: string, limit = 2000) {
 	return `${String.slice(text, 0, limit / 2)}\n… ${text.length - limit} characters left out …\n${String.slice(text, -limit / 2)}`
 }
 
+// The first word a command is given that is no flag, when it names what to do, as `show` in `systemctl --user show`: never a path, an address or a number. The words after it are only counted, as they can carry a token.
+export function verbOf(args: readonly string[]) {
+	return pipe(
+		args,
+		Array.findFirst(word => !String.startsWith(word, '-')),
+		Option.filter(word => Option.isSome(String.match(word, /^[a-z]+(?:-[a-z]+)*$/u)))
+	)
+}
+
 // A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout.
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
 	options: {readonly timeout?: Duration.Input} = {}
 ) {
-	yield* Effect.annotateCurrentSpan({command, 'command.arguments': args.length})
+	yield* Effect.annotateCurrentSpan({
+		command,
+		'command.arguments': args.length,
+		...Record.getSomes({'command.verb': verbOf(args)})
+	})
 	const process = yield* ChildProcess.make(command, args, {forceKillAfter: '5 seconds', stderr: 'pipe', stdout: 'pipe'})
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(

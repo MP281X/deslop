@@ -173,6 +173,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						MutableRef.set(reopened, Option.some({epoch: found.key.epoch, owner}))
 					}
 					yield* (yield* FirstValueSink)({
+						call: Option.none(),
 						end: yield* Clock.currentTimeNanos,
 						method: Option.some('snapshot.load'),
 						start

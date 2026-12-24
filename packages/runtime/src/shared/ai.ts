@@ -25,6 +25,15 @@ export const AI_APP_HEADER = 'x-deslop-app'
 export type AiApp = typeof AiApp.Type
 export const AiApp = Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9-]{0,39}$/u))
 
+// The Claude models the apps ask for.
+export type ClaudeModel = typeof ClaudeModel.Type
+export const ClaudeModel = Schema.Literal('claude-haiku-5-5')
+
+// What each costs to read, in USD per million tokens, `long` for a prompt past 100,000 tokens; its other rates follow from this one (platform.claude.com/docs/en/about-claude/pricing). A model without its price does not compile.
+export const CLAUDE_INPUT_USD: Record<ClaudeModel, {readonly base: number; readonly long: number}> = {
+	'claude-haiku-5-5': {base: 0.1, long: 0.5}
+}
+
 export type AiModelId = typeof AiModelId.Type
 export const AiModelId = pipe(Schema.String, Schema.brand('AiModelId'))
 

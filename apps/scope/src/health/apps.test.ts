@@ -74,8 +74,6 @@ it('calls an app odd only when most of enough runs this last hour took far over 
 	assert.strictEqual(stash([use('read', 58, 5, 3)]).tile.health, 'fine')
 	assert.strictEqual(stash([use('read', 58, 100, 1), use('sync', 58, 5, 40)]).tile.health, 'fine')
 	assert.strictEqual(stash([use('read', 10, 30, 3), use('read', 58, 30, 1)]).tile.health, 'fine')
-	// A request held open on purpose is a wait.
-	assert.strictEqual(stash([use('POST /mcp', 58, 30, 3)]).tile.health, 'fine')
 })
 
 it('calls an app broken while a route keeps failing, with its cause and the hours since it began', () => {

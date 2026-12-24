@@ -37,6 +37,8 @@ export const sessionsHttp = layerHttp(
 						(yield* HttpServerRequest.HttpServerRequest).headers,
 						'Only this machine may follow access'
 					)
+					// A wait, not work: Scope leaves it out of speeds and alerts.
+					yield* Effect.annotateCurrentSpan('rpc.stream', true)
 					return HttpServerResponse.stream(
 						sessions.changes(machine).pipe(
 							Stream.mapEffect(

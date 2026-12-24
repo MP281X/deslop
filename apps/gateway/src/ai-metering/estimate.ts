@@ -1,4 +1,6 @@
-import {Function, Option, Record, Struct} from 'effect'
+import {Array, Function, Option, Record, String, Struct, pipe} from 'effect'
+
+import {CLAUDE_INPUT_USD} from '@deslop/runtime/shared/ai'
 
 import {AiUsageEntry} from './contract.ts'
 import type {ProviderUsage} from './contract.ts'
@@ -93,21 +95,27 @@ export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, op
 	if (Option.isNone(usage) && Option.isNone(messageUsage)) {
 		return {entry: current, finalUsage: options.finalUsage}
 	}
-	// Standard Messages rates: https://platform.claude.com/docs/en/about-claude/pricing
-	const priced = Option.exists(current.model, model => model === 'claude-haiku-5-5')
-	const inputRate = current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000 ? 0.5 : 0.1
-	return {
-		entry: AiUsageEntry.revise(current, {
-			costSource: priced ? ('estimated' as const) : ('unknown' as const),
-			costUsd: Option.liftPredicate(
+	const long = current.inputTokens + current.cacheReadTokens + current.cacheWriteTokens > 100_000
+	// An answer can name its model with a date after the id it was asked by.
+	const costUsd = pipe(
+		current.model,
+		Option.flatMap(model => Array.findFirst(Struct.keys(CLAUDE_INPUT_USD), id => String.startsWith(model, id))),
+		Option.map(id => {
+			const rate = CLAUDE_INPUT_USD[id]
+			return (
 				((current.inputTokens +
 					current.cacheReadTokens * 0.1 +
 					current.cacheWriteTokens * 1.25 +
 					current.outputTokens * 5) *
-					inputRate) /
-					1_000_000,
-				() => priced
-			),
+					(long ? rate.long : rate.base)) /
+				1_000_000
+			)
+		})
+	)
+	return {
+		entry: AiUsageEntry.revise(current, {
+			costSource: Option.isSome(costUsd) ? ('estimated' as const) : ('unknown' as const),
+			costUsd,
 			estimated: true,
 			spendSource: Option.some('byok' as const)
 		}),

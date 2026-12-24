@@ -65,6 +65,14 @@ it('estimates direct Anthropic Messages usage for its payer across streaming upd
 		usageEntry('{"model":"claude-haiku-5-5","usage":{"input_tokens":100001,"output_tokens":5}}', EMPTY, 'anthropic')
 	)
 	assert.closeTo(Option.getOrThrow(long.costUsd), 0.050013, 1e-12)
+	const dated = Result.getOrThrow(
+		usageEntry(
+			'{"model":"claude-haiku-5-5-20261001","usage":{"input_tokens":100001,"output_tokens":5}}',
+			EMPTY,
+			'anthropic'
+		)
+	)
+	assert.deepStrictEqual(dated.costUsd, long.costUsd)
 })
 
 it('estimates OpenAI Chat Completions and Responses with cached input counted once', () => {

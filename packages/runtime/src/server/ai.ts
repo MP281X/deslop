@@ -9,6 +9,7 @@ import {HttpClient, HttpClientRequest} from 'effect/http'
 import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
 import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
+import type {ClaudeModel} from '#shared/ai.ts'
 import type {UserId} from '#shared/auth.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
@@ -65,7 +66,7 @@ export class AiGateway extends Context.Service<
 					output_config: {effort: 'high'},
 					structuredOutputs: options.structuredOutputs
 				},
-				model: 'claude-haiku-5-5'
+				model: 'claude-haiku-5-5' satisfies ClaudeModel
 			}),
 			AnthropicClient.AnthropicClient,
 			client

@@ -1,4 +1,5 @@
 import {Context, Effect, Layer, Option, Schema} from 'effect'
+import type {Tracer} from 'effect'
 
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
 import type {Rpc} from 'effect/rpc'
@@ -8,9 +9,12 @@ import {withOutcome} from '#shared/spans.ts'
 // One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call; any other call's span says how it ended.
 export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runtime/shared/rpc/RpcStream') {}
 
-// Set only while consuming a read. The tag is from the contract, never from its payload.
-export const ReadMethod = Context.Reference<Option.Option<(tag: string) => void>>(
-	'@deslop/runtime/shared/rpc/ReadMethod',
+// A call a read makes: its method from the contract, never from its payload, and its span.
+export type ReadCall = {readonly method: string; readonly span: Option.Option<Tracer.Span>}
+
+// Set only while consuming a read, which hears of each call it makes.
+export const NoteCall = Context.Reference<Option.Option<(call: ReadCall) => void>>(
+	'@deslop/runtime/shared/rpc/NoteCall',
 	{defaultValue: Option.none}
 )
 
@@ -24,7 +28,8 @@ export const layerRpcStream = Layer.succeed(
 
 export const layerRpcStreamClient = RpcMiddleware.layerClient(RpcStream, options =>
 	Effect.gen(function* () {
-		Option.map(yield* ReadMethod, note => note(options.rpc._tag))
+		const span = yield* Effect.option(Effect.currentSpan)
+		Option.map(yield* NoteCall, note => note({method: options.rpc._tag, span}))
 		if (RpcSchema.isStreamSchema(options.rpc.successSchema)) {
 			yield* Effect.annotateCurrentSpan('rpc.stream', true)
 		}

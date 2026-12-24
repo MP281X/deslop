@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Number, Option, Predicate, Ref, Schema, Struct} from 'effect'
+import {Array, Context, Effect, Layer, Number, Option, Predicate, Ref, Schema, Struct, Tracer} from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
@@ -143,6 +143,25 @@ it.effect(
 			),
 			[401, 200, 503]
 		)
+	})
+)
+
+it.effect(
+	'what a handler says of its request lands on the request, not on a span of the gate',
+	Effect.fnUntraced(function* () {
+		const marked = yield* Effect.provideService(
+			Effect.useSpan('POST /mcp', span =>
+				status('owner', () =>
+					Effect.as(Effect.annotateCurrentSpan('rpc.stream', true), HttpServerResponse.empty())
+				).pipe(
+					Effect.withParentSpan(span),
+					Effect.map(() => span.attributes.get('rpc.stream'))
+				)
+			),
+			Tracer.Tracer,
+			Tracer.make({span: options => new Tracer.NativeSpan(options)})
+		)
+		assert.isTrue(marked)
 	})
 )
 

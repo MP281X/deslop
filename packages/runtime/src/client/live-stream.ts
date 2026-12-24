@@ -12,6 +12,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -24,7 +25,8 @@ import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
-import {ReadMethod} from '#shared/rpc.ts'
+import {NoteCall} from '#shared/rpc.ts'
+import type {ReadCall} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
 // How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
@@ -71,6 +73,14 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return Option.some(result.cause)
 }
 
+// Whether an open span is exported once it ends. The request it already sent stands, so the server records its own side.
+function recordCall(call: ReadCall, options: {readonly recorded: boolean}) {
+	Option.map(call.span, span => {
+		const sampling: {sampled: boolean} = span
+		sampling.sampled = options.recorded
+	})
+}
+
 // An atom's live read keeps its last value through an outage and clears it on a refusal; it observes the read before `recover` can swallow a refusal, since only a real emission restores authorization.
 export function keepValueThroughOutages<A, E, R, R2 = never>(
 	get: {
@@ -96,8 +106,11 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 	}
 	// A dropped socket, as after a hidden tab or a suspended app, usually heals on the first retry; only a second miss in a row is an outage worth showing.
 	const misses = MutableRef.make(0)
+	// The calls made since the last answer or miss; none once one has answered.
+	const calls = MutableRef.make(Option.some<readonly ReadCall[]>([]))
 	const observed = Stream.tapCause(source, cause =>
 		Effect.sync(() => {
+			MutableRef.set(calls, Option.some([]))
 			const refusals = denials(cause)
 			if (Option.isSome(refusals)) MutableRef.set(denied, refusals)
 			const failure = gated(cause)
@@ -116,19 +129,31 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 			const parent = yield* Effect.option(Effect.currentParentSpan)
 			const sampled = (yield* References.TracerEnabled) && !Option.exists(parent, span => !span.sampled)
 			const useful = MutableRef.make(false)
-			const method = MutableRef.make(Option.none<string>())
 			return observed.pipe(
 				Stream.tap(
 					Effect.fnUntraced(function* () {
-						if (sampled && !MutableRef.getAndSet(useful, true)) {
-							yield* sink({end: yield* Clock.currentTimeNanos, method: MutableRef.get(method), start})
+						const answered = pipe(calls, MutableRef.getAndSet(Option.none()), Option.getOrElse(Array.empty<ReadCall>))
+						if (!sampled) return
+						for (const call of answered) recordCall(call, {recorded: true})
+						if (!MutableRef.getAndSet(useful, true)) {
+							const call = Array.head(answered)
+							yield* sink({
+								call: Option.flatMap(call, Struct.get('span')),
+								end: yield* Clock.currentTimeNanos,
+								method: Option.map(call, Struct.get('method')),
+								start
+							})
 						}
 					})
 				),
 				Stream.provideService(
-					ReadMethod,
-					Option.some(tag => {
-						if (Option.isNone(MutableRef.get(method))) MutableRef.set(method, Option.some(tag))
+					NoteCall,
+					Option.some(call => {
+						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second, and only the call that answers counts.
+						if (Option.isSome(MutableRef.get(calls)) && MutableRef.get(misses) > 0) {
+							recordCall(call, {recorded: false})
+						}
+						MutableRef.update(calls, Option.map(Array.append(call)))
 					})
 				),
 				recover,
