@@ -102,6 +102,7 @@ struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
   @State private var tiles: [TileRef] = []
   @State private var shape: TileShape?
+  @State private var title = ""
   @State private var pictures: [String: String] = [:]
   @State private var wants: ItemWants?
   @State private var position = ReadingPosition()
@@ -119,6 +120,7 @@ struct TileListView: ExpoSwiftUI.View {
   private struct Feed: Equatable {
     let tiles: String
     let shape: String
+    let title: String
   }
 
   private func take(_ feed: Feed) {
@@ -130,6 +132,7 @@ struct TileListView: ExpoSwiftUI.View {
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
       tiles = next
       shape = nextShape
+      title = feed.title
     }
     noteLines()
     position.keep(held)
@@ -148,15 +151,15 @@ struct TileListView: ExpoSwiftUI.View {
 
   private var wide: Bool { pose?.wide ?? false }
 
-  private var lines: [TileLine] {
-    shape.map { TileLine.lines(tiles, columns: wide ? $0.wide : $0.narrow, leads: $0.leads) } ?? []
-  }
+  private var lines: [TileLine] { shape.map { TileLine.lines(tiles, shape: $0, wide: wide) } ?? [] }
 
   // Tells whoever keeps the reading place which tiles each line holds now.
   private func noteLines() {
-    let lines = lines
+    guard let shape, !tiles.isEmpty else { return position.rows = RowPlaces { [] } }
     // The edge's row comes first.
-    position.rows = RowPlaces { lines.isEmpty ? [] : [(id: "", lines: [[]] + lines.map { $0.tiles.map(\.id) })] }
+    position.rows = RowPlaces { [tiles, wide] in
+      [(id: "", lines: [[]] + TileLine.lines(tiles, shape: shape, wide: wide).map { $0.tiles.map(\.id) })]
+    }
   }
 
   var body: some View {
@@ -171,7 +174,7 @@ struct TileListView: ExpoSwiftUI.View {
           }
           TilesEdge()
         } header: {
-          if !props.title.isEmpty { Text(props.title) }
+          if !title.isEmpty { Text(title) }
         }
       }
     }
@@ -194,7 +197,7 @@ struct TileListView: ExpoSwiftUI.View {
     .onChange(of: props.pictures, initial: true) { pictures = TileRef.pictures($1) }
     .environment(\.itemWants, wants)
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
+    .onChange(of: Feed(tiles: props.tiles, shape: props.shape, title: props.title), initial: true) { take($1) }
     .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
   }
 
@@ -270,9 +273,9 @@ private struct TileLine: Identifiable, Equatable {
   let leads: Bool
   let tiles: [TileRef]
 
-  static func lines(_ tiles: [TileRef], columns: Int, leads: Bool) -> [TileLine] {
-    let columns = max(columns, 1)
-    let first = leads && columns > 2 && tiles.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, tiles.count) : 0
+  static func lines(_ tiles: [TileRef], shape: TileShape, wide: Bool) -> [TileLine] {
+    let columns = max(wide ? shape.wide : shape.narrow, 1)
+    let first = shape.leads && columns > 2 && tiles.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, tiles.count) : 0
     let top = first == 0 ? [] : [TileLine(id: 0, columns: columns, leads: true, tiles: Array(tiles[0..<first]))]
     return top + stride(from: first, to: tiles.count, by: columns).enumerated().map { at, from in
       TileLine(id: top.count + at, columns: columns, leads: false, tiles: Array(tiles[from..<min(from + columns, tiles.count)]))

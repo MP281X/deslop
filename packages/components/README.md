@@ -1,6 +1,6 @@
 # @deslop/components
 
-Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@deslop/components/web`, `@deslop/components/native`); read a primitive's source for its arguments.
+Shared design tokens (`@deslop/components/tokens`) and web/iPhone primitives (`@deslop/components/web`, `@deslop/components/native/*`); read a primitive's source for its arguments.
 
 - **Tokens & scale.** Green means healthy, amber needs attention, red means failed, teal means scheduled, muted ink means inactive, and progress/new take the text colour. `@deslop/lint/design-scale` and `deslop-lint styles` enforce tokens, three font weights, text in rem, square corners (24 px on a wall) and the 4 px spacing grid (`0`, `4`, `8`, `12`, `16`, `24`, `32` px) across web views, MCP Apps and stylesheets. The app icon identifies the app.
 - **MCP views.** Reuse the web primitives through `<tool>_view`.

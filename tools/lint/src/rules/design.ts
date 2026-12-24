@@ -515,18 +515,13 @@ export const actionSymbol = visitRule(context => ({
 		if (matches(/^Control\.cases\.(?:Command|Link|Menu)\.make$/u)(nameOf(node.callee))) {
 			const options = node.arguments[0]
 			const action = spelled(context, options)
-			const symbols = Array.filter(action.properties, property =>
-				Array.contains(['nativeSymbol', 'symbol'], propertyName(property))
-			)
+			const symbols = Array.filter(action.properties, property => propertyName(property) === 'symbol')
 			if (
 				(action.complete || Array.isArrayNonEmpty(symbols)) &&
-				Array.every(
-					symbols,
-					property => propertyName(property) === 'symbol' && called(property.value) === 'Option.none'
-				)
+				Array.every(symbols, property => called(property.value) === 'Option.none')
 			) {
 				context.report({
-					message: 'Give the action an SF Symbol: set `symbol` (or `nativeSymbol`) beside its `label`.',
+					message: 'Give the action an SF Symbol: set `symbol` beside its `label`.',
 					node: options ?? node
 				})
 			}

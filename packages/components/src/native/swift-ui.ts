@@ -21,13 +21,11 @@ export function packageView<Known extends object>(
 	return registeredView<Known>(module, name, {events: heard(...events)})
 }
 
-// This package's own picture view: a remote URL, cropped to fill or whole. It tells `load` with its size once it is ready to draw, or `error`.
-const remoteImage = packageView<{
-	readonly fill: boolean
-	readonly progress: boolean
-	readonly scan: boolean
-	readonly url: string
-}>('RemoteImageView', ['error', 'load'])
+// This package's own picture view: a remote URL, drawn whole. It tells `load` with its size once it is ready to draw, or `error`.
+const remoteImage = packageView<{readonly progress: boolean; readonly scan: boolean; readonly url: string}>(
+	'RemoteImageView',
+	['error', 'load']
+)
 // Expo's ImageView takes no size or colour: a symbol's point size is a `font` modifier, its colour a `foregroundStyle`.
 const image = expoView<{readonly systemName: SFSymbol; readonly uiImage: string}>('ImageView')
 const hostView = expoView<{
@@ -66,7 +64,7 @@ export const system = {
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 	Image: image,
 	// The screen binds `path` to its own state and hears each step the stack takes, such as a swipe back.
-	Navigation: expoView('NavigationStackView', {events: heard('pathChange')}),
+	Navigation: expoView<{readonly path: readonly string[]}>('NavigationStackView', {events: heard('pathChange')}),
 	Progress: expoView('ProgressView'),
 	// The React Native host inside SwiftUI sizes itself from its content.
 	RNHost: expoView<{
@@ -83,13 +81,11 @@ export const system = {
 	sourceImage<M>(
 		source: string,
 		modifiers: readonly Modifier[],
-		options: {readonly fill?: boolean; readonly progress?: boolean; readonly scan?: boolean} = {}
+		options: {readonly progress?: boolean; readonly scan?: boolean} = {}
 	) {
-		const fill = options.fill === true
 		if (Option.isNone(String.match(source, /^data:/iu))) {
 			return remoteImage<M>()
 				.prop('url', source)
-				.prop('fill', fill)
 				.prop('progress', options.progress === true)
 				.prop('scan', options.scan === true)
 				.prop('modifiers', modifiers)
@@ -97,10 +93,9 @@ export const system = {
 		return image<M>()
 			.prop('uiImage', source)
 			.prop('modifiers', [
-				// A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
+				// A picture keeps its own proportions inside whatever frame it is given.
 				Modifier.cases.resizable.make({}),
-				Modifier.cases.aspectRatio.make({contentMode: fill ? 'fill' : 'fit'}),
-				...(fill ? [Modifier.cases.clipped.make({})] : Array.empty()),
+				Modifier.cases.aspectRatio.make({contentMode: 'fit'}),
 				...modifiers
 			])
 	}

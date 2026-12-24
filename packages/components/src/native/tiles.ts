@@ -68,7 +68,7 @@ export type TileActOptions = {
 	readonly symbol: SFSymbol
 }
 
-// One tile as plain data: its picture over the whole of it, or its title under its mark. Only the title is needed; a part left out takes no room.
+// One tile as plain data: its picture over the whole of it, or its title under its mark. Only the id and the title are needed; a part left out takes no room.
 export type TileOptions = {
 	readonly acts?: readonly TileActOptions[] | undefined
 	readonly dimmed?: boolean | undefined

@@ -6,7 +6,6 @@ import SwiftUI
 final class RemoteImageProps: UIBaseViewProps {
   @Field var url: URL?
   @Field var progress = false
-  @Field var fill = false
   @Field var scan = false
   // The picture's size once it is ready to draw, as React Native's image reports it, or that it could not be read, so the screen can lay it out or ask for it again.
   var onLoad = EventDispatcher()
@@ -81,7 +80,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     PictureFrame(
       width: Int((size.width * scale).rounded(.up)),
       height: Int((size.height * scale).rounded(.up)),
-      fill: props.fill, scan: props.scan
+      fill: false, scan: props.scan
     )
   }
 
@@ -93,19 +92,11 @@ struct RemoteImageView: ExpoSwiftUI.View {
   var body: some View {
     Group {
       if let shown = loaded.flatMap({ $0.url == props.url ? $0.image : nil }) ?? cached {
-        // A picture keeps its own proportions inside whatever frame it is given, or fills and crops when asked.
-        if props.fill {
-          Image(uiImage: shown)
-            .renderingMode(.original)
-            .resizable()
-            .aspectRatio(contentMode: .fill)
-            .clipped()
-        } else {
-          Image(uiImage: shown)
-            .renderingMode(.original)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-        }
+        // A picture keeps its own proportions inside whatever frame it is given.
+        Image(uiImage: shown)
+          .renderingMode(.original)
+          .resizable()
+          .aspectRatio(contentMode: .fit)
       } else if props.progress {
         // Keep the proposed frame while the image is measured and decoded, including after a remount.
         Color.clear.overlay { ProgressView() }
@@ -132,7 +123,7 @@ struct RemoteImageView: ExpoSwiftUI.View {
     }
     if let shown = loaded, shown.url == url {
       // A frame that shrank, as on a fold, draws the picture it has.
-      if shown.frame.scan == frame.scan, shown.frame.fill == frame.fill, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
+      if shown.frame.scan == frame.scan, shown.frame.width >= frame.width, shown.frame.height >= frame.height { return }
       // A frame that grows each step of a fold or a rotation decodes once it settles, not once per step: the picture it has stretches until then.
       try? await Task.sleep(for: .milliseconds(250))
       if Task.isCancelled { return }

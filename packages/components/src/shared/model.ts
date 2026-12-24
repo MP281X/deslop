@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, String, Struct, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -127,14 +127,12 @@ const ControlFields = {
 	disabled: Flag,
 	// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own commands, and its `choose` decodes the id it receives into its own schema.
 	id: Schema.NonEmptyString,
-	// What the iPhone shows and VoiceOver reads.
+	// What a screen reader reads.
 	label: Schema.String,
-	// The iPhone's symbol, where SF Symbols has a closer one than the web's set.
-	nativeSymbol: optional(Schema.declare((input): input is SFSymbol => Predicate.isString(input))),
 	symbol: optional(SymbolName)
 }
 
-// A toolbar's own control may lead it: the iPhone places it as the primary action, and the web shows its label beside its symbol.
+// A toolbar's own control may lead it: its label then stands beside its symbol.
 const Lead = {primary: Flag}
 
 export type Choice = typeof Choice.Type
