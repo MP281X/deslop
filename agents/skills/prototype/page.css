@@ -232,7 +232,7 @@ section:has(.pill) .row {
 }
 section:has(.pill) .row > span {
 	flex: none;
-	width: 52px;
+	min-width: 52px;
 }
 section:has(.pill) .row > small {
 	text-align: left;

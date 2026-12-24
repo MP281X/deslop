@@ -32,7 +32,7 @@ Every `<h2>` opens a numbered block. Use the two or three a reply needs; plain H
 - `<bar name="Open" old="1.9 s" new="0.6 s">`, or `value` alone; bars in a row share one scale. `<chart old="10 14 9" new="6 7 5">` draws lines.
 - `<step icon="train">Railway</step>`: steps in a row are joined by arrows. The build lists the icons.
 - `<note bad>Not tested on iPhone</note>`: a short list of what is left or wrong.
-- `<h2 approve>Alert 4 people</h2>`: one `approve` item with its Approve button; show the exact target, who it reaches, when, and whether it can be undone.
+- `<h2 approve>Alert 4 people</h2>`: one `approve` item with its Approve button; show the exact target, then a `<row>To <small>Anna, Luca</small></row>` each for who it reaches, when, and whether it can be undone.
 - `<proceed>`: adds "Copy and proceed", only when every point is settled and `proceed` is the next step.
 
 `new` on a tile, row or step marks what you changed, `bad` what is wrong. The colours are fixed: green is you, yellow is me, red is wrong.

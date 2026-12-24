@@ -201,6 +201,9 @@ if (ready) {
 	document.querySelector('footer').append(go)
 }
 const next = readBlocks()
+if (document.querySelector('main :is(after, before, choice)')) {
+	faults.push('Put <before>, <after> and <choice> straight under their <h2>, not inside another tag')
+}
 for (const section of all('section')) {
 	const title = section.querySelector('h2').textContent
 	const cards = all('.card', section)
@@ -439,13 +442,17 @@ function answer(section) {
 	const number = section.dataset.block
 	if (section.querySelector('.pill')) return section.querySelector('[aria-pressed="true"]') ? [`approve ${number}`] : []
 	const ink = all('.ink path', section).map(({dataset}) => dataset.code)
-	if (ink.length > 0) return [`${number} drawing ${Math.round(section.getBoundingClientRect().width)}:${ink.join('.')}`]
+	const width = Math.round(section.getBoundingClientRect().width)
+	const drawing = ink.length > 0 ? [`${number} drawing ${width}:${ink.join('.')}`] : []
 	const cards = all('[data-card]', section)
 	const good = cards.filter(card => card.matches('.good')).map(({dataset}) => dataset.card)
-	if (cards.length === 0 || (good.length === 0 && section.querySelector('h2[ask]'))) return []
-	return [`${number} ${good.join(', ') || 'none'}`]
+	if (cards.length === 0 || (good.length === 0 && section.querySelector('h2[ask]'))) return drawing
+	return [`${number} ${good.join(', ') || 'none'}`, ...drawing]
 }
-const answers = () => all('section').flatMap(answer)
+const answers = () => {
+	finish()
+	return all('section').flatMap(answer)
+}
 
 // Copies from a selection: a focused field makes the page jump on iPhone, and T3's frame has no clipboard access.
 let copied = ''

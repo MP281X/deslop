@@ -14,7 +14,7 @@ const TYPES = {'.gif': 'gif', '.jpeg': 'jpeg', '.jpg': 'jpeg', '.png': 'png', '.
 const THEME = `:root{--background:#0a0a0a;--foreground:#f5f5f5;--border:#262626;--muted-foreground:#818181;--warning:#fe9a00;--destructive:#fb414a;--success:#10b981;--font-sans:sans-serif;--font-mono:monospace}html{background:#0a0a0a;padding:8px}`
 
 const [file, option, first = '1'] = process.argv.slice(2)
-if (!file || (option && !['--from', '--ink'].includes(option)) || !/^[1-9]\d*$/u.test(first)) {
+if (!file?.endsWith('.html') || (option && !['--from', '--ink'].includes(option)) || !/^[1-9]\d*$/u.test(first)) {
 	console.error('Use: node build.js <out.html> [--from N | --ink] with the HTML or the pasted answer on stdin')
 	process.exit(1)
 }
@@ -31,7 +31,7 @@ browser.listeners.add(({method, params}) => {
 })
 
 async function open(width) {
-	await browser.page('Emulation.setDeviceMetricsOverride', {deviceScaleFactor: 2, height: 400, mobile: false, width})
+	await browser.page('Emulation.setDeviceMetricsOverride', {deviceScaleFactor: 2, height: 1, mobile: false, width})
 	const loaded = new Promise(resolve => {
 		browser.listeners.add(({method}) => {
 			if (method === 'Page.loadEventFired') resolve()
@@ -53,7 +53,7 @@ async function picture(path, clip) {
 }
 
 if (option === '--ink') {
-	const drawings = [...input.matchAll(/^\s*(\d+) drawing (\d+):([\w.-]+)\s*$/gmu)]
+	const drawings = [...input.matchAll(/^\s*(\d+) drawing (\d+):((?:[\w-]{3})+(?:\.(?:[\w-]{3})+)*)\s*$/gmu)]
 	if (drawings.length === 0) wrong.add('No line like "3 drawing 366:…" in the pasted answer')
 	for (const [, number, width, ink] of drawings) {
 		await open(Number(width) + 16)
