@@ -25,6 +25,7 @@ import {refreshFailed} from '#client/atom.ts'
 import {
 	isDeniedCause,
 	isDropped,
+	isOutdated,
 	isReadmittedCause,
 	keepValueThroughOutages,
 	needsSignInCause
@@ -260,6 +261,8 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 						if (!AsyncResult.isFailure(value) || isSavedRead(value)) return
 						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
 						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
+						// An answer this app cannot read may be a refusal; the account over HTTP always can be.
+						if (!account && isOutdated(value.cause)) shell.recheck()
 						if (!isDeniedCause(value.cause)) return
 						if (needsSignInCause(value.cause)) shell.requestSignIn()
 						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()

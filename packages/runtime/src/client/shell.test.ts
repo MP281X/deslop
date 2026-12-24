@@ -303,6 +303,42 @@ it.effect(
 )
 
 it.effect(
+	'an answer the app cannot read asks who the caller is, and a refusal then clears what was shown',
+	Effect.fnUntraced(function* () {
+		const refused = MutableRef.make(false)
+		const services = yield* Layer.build(
+			testHost(
+				Effect.suspend(() =>
+					MutableRef.get(refused)
+						? Effect.fail(AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})}))
+						: Effect.succeed(Account.make(Struct.assign(DEVELOPER, {signOut: false})))
+				)
+			)
+		)
+		const shell = Context.get(services, Shell)
+		const registry = Context.get(services, AtomRegistry.AtomRegistry)
+		yield* AtomRegistry.getResult(registry, shell.account)
+		const ended = yield* Deferred.make<never>()
+		const original = registry.get(shell.credentials)
+		const readAtom = shell.stream(Answering, (call, _get, generation) =>
+			generation === original
+				? Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
+				: Stream.never
+		)
+		yield* observeRead(readAtom, Function.identity).pipe(
+			mount,
+			Effect.flatMap(pane => pane.until(AsyncResult.isSuccess)),
+			Effect.provide(services)
+		)
+		MutableRef.set(refused, true)
+		yield* Deferred.die(ended, 'Unknown request tag: notes.list')
+		yield* TestClock.adjust('1 second')
+		assert.isTrue(registry.get(shell.account).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
+		assert.deepStrictEqual(AsyncResult.value(registry.get(readAtom)), Option.none())
+	})
+)
+
+it.effect(
 	'a failed write says whether the change may have been made',
 	Effect.fnUntraced(function* () {
 		const shell = Context.get(yield* Layer.build(host), Shell)
