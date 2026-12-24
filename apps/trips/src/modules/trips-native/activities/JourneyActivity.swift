@@ -63,7 +63,7 @@ private struct Day {
     // MARK: Time
 
     // Chained, so a missed connection's overlapping estimates never draw two at once: each opens where the one before
-    // closes. A leg held past its arrival stays on board, and nothing after it shows.
+    // closes. A leg held past its time keeps waiting to leave, or stays on board, and nothing after it shows.
     private var windows: [Window] {
         var windows: [Window] = []
         var opens: Date?
@@ -80,7 +80,7 @@ private struct Day {
                 continue
             }
             if props.held == index {
-                add(.aboard, until: nil)
+                add(props.phase == "boarding" ? .leaving : .aboard, until: nil)
                 break
             }
             if let boards = leg.boards { add(.boarding, until: min(boards.at, departs)) }
@@ -136,7 +136,7 @@ private struct Day {
         Group {
             if let problem = leg.problem {
                 Text(problem).foregroundStyle(inks.style("error"))
-            } else if props.held != nil, moment == .aboard {
+            } else if props.held != nil {
                 Text(props.done.verb)
             } else if let goal = goal(leg, moment) {
                 Text(.dateRange(endingAt: goal.rounded), format: Date.ComponentsFormatStyle(style: .abbreviated, fields: [.hour, .minute]))
@@ -166,6 +166,9 @@ private struct Day {
             case .boarding:
                 Text("to boarding").foregroundStyle(.secondary)
                 clock(leg.boards?.clock ?? leg.departs, was: nil)
+            case .leaving where props.held != nil:
+                Text("to \(leg.to)").foregroundStyle(.secondary).layoutPriority(-1)
+                clock(leg.departs, was: leg.departsWas)
             case .leaving:
                 Text("to departure").foregroundStyle(.secondary)
                 clock(leg.departs, was: leg.departsWas)

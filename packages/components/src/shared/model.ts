@@ -209,8 +209,13 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 }
 
 export type Menu = typeof Menu.Type
-// A menu drawn behind its button.
-export const Menu = Schema.TaggedStruct('Menu', {...ControlFields, ...Lead, items: Schema.Array(MenuItem)})
+// A menu drawn behind its button. The web shows its note over the items, such as a booking's code.
+export const Menu = Schema.TaggedStruct('Menu', {
+	...ControlFields,
+	...Lead,
+	items: Schema.Array(MenuItem),
+	note: optional(Schema.String)
+})
 
 // What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
 export type Control = typeof Control.Type

@@ -271,6 +271,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			Layer.provide(apns),
 			Layer.provide(
 				Layer.mock(Flights, {
+					changed: Stream.never,
 					watch: Deferred.succeed(listed, undefined).pipe(
 						Effect.as(Board.make({documents: [], flights: snapshot})),
 						Stream.fromEffect,

@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, pipe} from 'effect'
+import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
@@ -46,7 +46,7 @@ function codesOf(h: WebHost, ride: Ride, screen: TripsScreen) {
 // Every ride as a tile in the order it is travelled, the next one large until another is pressed.
 export function ridesPage(h: WebHost, screen: TripsScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.rides)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
-	// What the open ride offers beyond what it shows: its ticket first, its delete last.
+	// What the open ride offers beyond what it shows, under its booking code: its ticket first, its delete last.
 	const menu = Toolbar(h, {
 		actions: [
 			Control.cases.Menu.make({
@@ -73,6 +73,11 @@ export function ridesPage(h: WebHost, screen: TripsScreen) {
 					})
 				),
 				label: 'More',
+				note: pipe(
+					screen.rides,
+					Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
+					Option.flatMap(Struct.get('booking'))
+				),
 				symbol: Option.some('ellipsis')
 			})
 		],

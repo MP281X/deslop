@@ -121,6 +121,21 @@ function shown(flights: readonly Flight[], now: DateTime.Utc) {
 	return tripOf(Option.getOrThrow(itinerary(flights, now).next), now)
 }
 
+it('counts nobody on board while a report made since the departure has the train at its platform', () => {
+	const waiting = first({checkedAt: DateTime.toEpochMillis(at('22:23'))})
+	const now = at('22:24')
+	const [ride] = ridesOf(itinerary([waiting], now), now)
+	assert.deepStrictEqual(
+		[ride?.open.figure, ride?.open.words, ride?.post],
+		[
+			'22:22',
+			'check departure',
+			Option.some({label: 'platform', seen: false, tone: Option.some('warning' as const), value: '9'})
+		]
+	)
+	assert.strictEqual(shown([waiting], now).lead.value, 'Check departure')
+})
+
 it('leads with the time left, then the late departure, the platform it moved to and the seat', () => {
 	const trip = shown([first(), second(), LATER], at('22:05'))
 	assert.deepStrictEqual([trip.lead.value, trip.lead.note], ['17\u00a0min', 'to Udine, 01:40, 1 change'])
@@ -216,9 +231,9 @@ it('gives every ride a tile in the order it is travelled: its day and place, or 
 it('leads an open ride with the minutes left, then with its clock once it is far off, travelled or cancelled', () => {
 	const now = at('22:05')
 	assert.deepStrictEqual(open([GONE, first(), LATER], now), [
-		['09:00', 'Fri 20 Nov'],
+		['09:00', 'Milano, Fri 20 Nov'],
 		['17', 'min to leave'],
-		['17:05', 'Wed 25 Nov']
+		['17:05', 'Udine, Wed 25 Nov']
 	])
 	assert.deepStrictEqual(open([first()], at('19:05')), [['3\u00a0h\u00a017', 'to leave']])
 	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive']])

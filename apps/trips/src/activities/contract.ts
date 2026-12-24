@@ -33,7 +33,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	// Once every leg passed: how the day ended.
 	done: Schema.Struct({glyph: Glyph, verb: Schema.String}),
 	freshUntil: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis),
-	// A report still has the first leg underway after its expected arrival. Wait for news before handing over.
+	// A report still has the first leg waiting after its departure, or underway after its arrival. Wait for news before moving on.
 	held: absent(Schema.Int),
 	legs: Schema.Array(
 		Schema.Struct({

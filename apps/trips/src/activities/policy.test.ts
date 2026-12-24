@@ -220,6 +220,48 @@ it('waits for a late landing before moving the activity to the next service', ()
 	assert.deepStrictEqual(Array.map(next.legs, Struct.get('title')), ['FR 206'])
 })
 
+function posts(props: ReturnType<typeof projection>) {
+	return Array.map(props.legs, leg => [
+		leg.title,
+		Option.flatMap(leg.post, Struct.get('value')),
+		Option.flatMap(leg.post, Struct.get('was'))
+	])
+}
+
+it('keeps a flight still at its gate after its departure where it boards, and says so on the phone', () => {
+	const now = at('09:40')
+	const gate = {departureGate: 'D5'}
+	const props = projection(day(fresh(now, gate)), stepOf(day(fresh(now, gate)), now), now)
+	assert.deepStrictEqual(
+		[
+			props.held,
+			props.phase,
+			props.done.verb,
+			Option.map(props.legs[0]?.ahead ?? Option.none(), Struct.get('text')),
+			posts(props)[0]
+		],
+		[
+			Option.some(0),
+			'boarding',
+			'Check departure',
+			Option.some('London, 2\u00a0h\u00a005\u00a0min to change'),
+			['FR 1234', Option.some('D5'), Option.none()]
+		]
+	)
+	// Nor does the arrival's hour land it.
+	const later = projection(
+		day(fresh(at('11:40'), gate)),
+		stepOf(day(fresh(at('11:40'), gate)), at('11:40')),
+		at('11:40')
+	)
+	assert.deepStrictEqual([later.held, later.done.verb], [Option.some(0), 'Check departure'])
+	// A report from before the departure cannot say it is late, and one with a new time counts down to that.
+	const earlier = day(live({...gate, checkedAt: DateTime.toEpochMillis(at('09:29'))}))
+	assert.deepStrictEqual(projection(earlier, stepOf(earlier, at('09:31')), at('09:31')).held, Option.none())
+	const moved = day(fresh(now, {...gate, ...LATE}))
+	assert.deepStrictEqual(projection(moved, stepOf(moved, now), now).held, Option.none())
+})
+
 it('tells each leg what the phone shows on its own clock: the boarding, the moved time beside the booked one, and the change', () => {
 	const now = at('08:50')
 	const flights = day(fresh(now, {...LATE, ...LANDS}))
@@ -258,14 +300,6 @@ it('covers every minute of a 28 hour day through repeated ActivityKit handovers'
 		})
 	)
 })
-
-function posts(props: ReturnType<typeof projection>) {
-	return Array.map(props.legs, leg => [
-		leg.title,
-		Option.flatMap(leg.post, Struct.get('value')),
-		Option.flatMap(leg.post, Struct.get('was'))
-	])
-}
 
 it('names the platform that holds beside the one it replaced, and drops the leg behind once it landed', () => {
 	const now = at('08:50')

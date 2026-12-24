@@ -1,6 +1,4 @@
-import {Array, Effect, Equal, Function, HashMap, Option, Schedule, Stream, Struct, Tuple, pipe} from 'effect'
-
-import {SqlError} from 'effect/sql'
+import {Array, Effect, Equal, Function, HashMap, Option, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {Board, BoardCut, BoardEvent, FlightDocument} from './contract.ts'
 import type {FlightsError} from './contract.ts'
@@ -66,13 +64,4 @@ export function boardEvents<E>(watch: Stream.Stream<CutBoard, E>) {
 // The watcher replays the latest committed board; a round never waits indefinitely for its first value.
 export function latestBoard(watch: Stream.Stream<Board, FlightsError>) {
 	return Stream.runHead(watch).pipe(Effect.timeout('5 seconds'), Effect.map(Option.getOrUndefined))
-}
-
-export function retryBoard<A>(watch: Stream.Stream<A, FlightsError>) {
-	return Stream.retry(watch, $ =>
-		$(Schedule.recurs(2)).pipe(
-			Schedule.addDelay(Function.constant(Effect.succeed('5 seconds'))),
-			Schedule.while(metadata => Option.exists(metadata.input.cause, SqlError.isSqlError))
-		)
-	)
 }

@@ -75,6 +75,85 @@ it('applies Italo to the leg at its timetable clocks, not its station names', ()
 	)
 })
 
+it('takes nothing from an Italo run that did something later than now', () => {
+	// Yesterday's run of the same timetable, whole.
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":"05:21","EstimatedArrivalTime":null,"EstimatedDepartureTime":"05:20","LocationDescription":"Milano Rogoredo"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"06:24","ActualDepartureTime":null,"EstimatedArrivalTime":"06:24","EstimatedDepartureTime":"06:26","LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}'
+	)
+	function stateAt(hours: number, minutes: number) {
+		const now = DateTime.makeUnsafe(rome(hours, minutes))
+		return Option.map(
+			italoTracking(answer, train('Italo', 'Rogoredo', rome(5, 20), rome(6, 24)), now),
+			Struct.get('state')
+		)
+	}
+	assert.deepStrictEqual(
+		[stateAt(3, 20), stateAt(5, 30), stateAt(6, 24)],
+		[Option.none(), Option.none(), Option.some('arrived')]
+	)
+})
+
+it('counts a train as left once a later stop saw it, though its own departure was never recorded', () => {
+	const run = TrenitaliaRun.make(
+		Struct.assign(RUN, {
+			calls: Array.map(RUN.calls, (stop, index) =>
+				index === 2
+					? TrenitaliaCall.make(Struct.assign(stop, {arrived: Option.some(DateTime.makeUnsafe(rome(5, 54)))}))
+					: stop
+			)
+		})
+	)
+	function stateFrom(station: string, departs: number) {
+		return Option.map(
+			trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), 'key', NOW),
+			Struct.get('state')
+		)
+	}
+	assert.deepStrictEqual(stateFrom('Rogoredo', rome(5, 20)), Option.some('airborne'))
+	// Seen reaching the traveller's own station, it has not left it.
+	assert.deepStrictEqual(stateFrom('Reggio Emilia', rome(5, 56)), Option.some('scheduled'))
+})
+
+// An Italo run of two calls whose departure was never recorded.
+function reachedItalo(clocks: {arrives: string; came: string; leaves: string}, ends: [number, number], now: number) {
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${clocks.leaves}","LocationDescription":"Milano Centrale"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"${clocks.came}","ActualDepartureTime":null,"EstimatedArrivalTime":"${clocks.arrives}","EstimatedDepartureTime":null,"LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}`
+	)
+	return Option.map(
+		italoTracking(answer, train('Italo', 'Milano Centrale', ...ends), DateTime.makeUnsafe(now)),
+		found => [found.state, found.arrivalActual]
+	)
+}
+
+it('dates every Italo clock by its own ride: a later stop once it was reached, a long ride late into the evening', () => {
+	// The same run a day earlier reached Bologna at 08:31, which at 07:45 is still ahead.
+	const morning = {arrives: '08:30', came: '08:31', leaves: '08:00'}
+	assert.deepStrictEqual(reachedItalo(morning, [rome(8, 0), rome(9, 30)], rome(7, 45)), Option.none())
+	assert.deepStrictEqual(
+		reachedItalo(morning, [rome(8, 0), rome(9, 30)], rome(8, 40)),
+		Option.some(['airborne', Option.none()])
+	)
+	assert.deepStrictEqual(
+		reachedItalo({arrives: '17:00', came: '19:05', leaves: '07:00'}, [rome(7, 0), rome(17, 0)], rome(19, 10)),
+		Option.some(['arrived', Option.some(DateTime.makeUnsafe(rome(19, 5)))])
+	)
+})
+
+it('reads an Italo train that left just before midnight for a booking just after it', () => {
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":"23:59","EstimatedArrivalTime":null,"EstimatedDepartureTime":"00:02","LocationDescription":"Milano Centrale"},"StazioniFerme":[],"StazioniNonFerme":[]}}'
+	)
+	const live = italoTracking(
+		answer,
+		train('Italo', 'Milano Centrale', rome(0, 2), rome(1, 30)),
+		DateTime.makeUnsafe(rome(0, 5))
+	)
+	assert.deepStrictEqual(
+		Option.flatMap(live, Struct.get('departureActual')),
+		Option.some(DateTime.makeUnsafe(rome(-1, 59)))
+	)
+})
+
 function previous(before: string, after: string) {
 	const run = TrenitaliaRun.make(
 		Struct.assign(RUN, {
