@@ -10,7 +10,7 @@ function tile(id: string, health: Health) {
 }
 
 it('leaves no empty cell on a wall, however many tiles it holds and whichever leads', () => {
-	for (const count of Array.range(3, 12)) {
+	for (const count of Array.range(1, 12)) {
 		for (const health of ['fine', 'odd', 'broken'] as const) {
 			for (const wide of [false, true]) {
 				for (const opened of [false, true]) {
