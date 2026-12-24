@@ -48,22 +48,14 @@ function container(name: string, index: number) {
 function hour(back: number, cpu: number, trips: number) {
 	return Sample.make({
 		apps: Option.some([
-			AppSample.make({
-				cpu: Option.some(trips),
-				cpuCoverage: Option.some(SECOND),
-				id: AppId.make('service:user:deslop-trips.service'),
-				memory: 50e6
-			})
+			AppSample.make({cpu: Option.some(trips), id: AppId.make('service:user:deslop-trips.service'), memory: 50e6})
 		]),
-		appsCoverage: SECOND,
 		cpu: Option.some(cpu),
-		cpuCoverage: SECOND,
-		memoryCoverage: SECOND,
+		measured: SECOND,
 		memoryTotal: 100,
 		memoryUsed: 60,
 		since: DateTime.subtract(NOW, {hours: back, minutes: 30}),
 		step: Duration.minutes(15),
-		storageCoverage: SECOND,
 		storageUsed: Option.some(700),
 		time: DateTime.subtract(NOW, {hours: back, minutes: 10})
 	})
@@ -78,7 +70,7 @@ function screen(
 		standsOf({
 			causes: {},
 			history: HistoryRead.make({
-				disks: [Disk.make({mount: '/', total: 1000, used: 720})],
+				disks: [Disk.make({total: 1000, used: 720})],
 				error: Option.none(),
 				latestCpu: Option.none(),
 				load: [],

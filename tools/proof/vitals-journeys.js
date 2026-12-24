@@ -301,12 +301,10 @@ else
 // The scratch machine's use as far back as Deploy looks, with a few busy hours as on a real one.
 function seedDeploy(db, now) {
 	const machine = db.prepare(
-		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, appsCoverage, cpuCoverage, memoryCoverage, storageCoverage)
-		VALUES (?, ?, ?, ?, 64e9, ?, ?, ?, ?, ?, ?)`
+		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, measured)
+		VALUES (?, ?, ?, ?, 64e9, ?, ?, ?)`
 	)
-	const app = db.prepare(
-		'INSERT INTO app_samples (step, since, app, cpu, memory, cpuCoverage) VALUES (?, ?, ?, ?, ?, ?)'
-	)
+	const app = db.prepare('INSERT INTO app_samples (step, since, app, cpu, memory) VALUES (?, ?, ?, ?, ?)')
 	const ids = [
 		...SCRATCH_APPS.map(name => `service:user:deslop-${name}.service`),
 		'service:user:deslop-deploy-caddy.service',
@@ -324,7 +322,7 @@ function seedDeploy(db, now) {
 		const since = (Math.floor(now / step) - quarter) * step
 		const hour = Math.floor(quarter / 4)
 		const busy = 18 + ((hour * 7) % 11) * 2
-		machine.run(step, since, since + step - 1000, busy, 38e9 + ((hour * 5) % 9) * 1e9, 300e9, step, step, step, step)
+		machine.run(step, since, since + step - 1000, busy, 38e9 + ((hour * 5) % 9) * 1e9, 300e9, step)
 		ids.forEach((id, index) => {
 			if (id.includes('trips') && since > now - 2.5 * HOUR) return
 			const spike = (hour * 5 + index * 7) % 23
@@ -333,8 +331,7 @@ function seedDeploy(db, now) {
 				since,
 				id,
 				(0.4 + index / 40) * (spike === 0 ? 2.6 : spike < 4 ? 1.6 : 1),
-				(1 + index / 8 + (quarter % 9) / 10) * 2e8,
-				step
+				(1 + index / 8 + (quarter % 9) / 10) * 2e8
 			)
 		})
 	}

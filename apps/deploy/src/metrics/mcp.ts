@@ -1,18 +1,4 @@
-import {
-	Array,
-	Duration,
-	Effect,
-	Function,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Duration, Effect, Function, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {Tool} from 'effect/ai'
 
@@ -21,7 +7,7 @@ import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AppResourceUsage, HistoryQuery, MachineNow, ResourceSort} from './contract.ts'
 import type {AppSample, HistoryRead, Sample} from './contract.ts'
 import {Metrics} from './server.ts'
-import {bandName, chartWindow, meansOf, roundedPercent} from './shared.ts'
+import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
 
 import {MachineHealth} from '#health/server.ts'
 import {appsView} from '#health/web.ts'
@@ -60,25 +46,8 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 		samples: Schema.Int
 	}
 ) {
-	static of(
-		points: readonly Option.Option<number>[],
-		slots: HistoryRead['slots'],
-		coverage: (sample: Sample) => Duration.Duration
-	) {
-		const weighted = Array.reduce(points, {sum: 0, weight: 0}, (total, point, index) => {
-			const weight = pipe(
-				Array.get(slots, index),
-				Option.flatten,
-				Option.map(coverage),
-				Option.map(Duration.toMillis),
-				Option.getOrElse(Function.constant(0))
-			)
-			return Option.match(point, {
-				onNone: () => total,
-				onSome: reading => ({sum: total.sum + weight * reading, weight: total.weight + weight})
-			})
-		})
-		const values = Array.getSomes(points)
+	static of(samples: readonly Sample[], read: (sample: Sample) => Option.Option<number>) {
+		const values = Array.getSomes(Array.map(samples, sample => Option.map(read(sample), roundedPercent)))
 		return MetricSummary.make({
 			// The newest reading, even when the newest slot has none.
 			last: Array.last(values),
@@ -86,7 +55,7 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 				onEmpty: () => Option.none(),
 				onNonEmpty: measured => Option.some(Array.max(measured, Order.Number))
 			}),
-			mean: weighted.weight > 0 ? Option.some(roundedPercent(weighted.sum / weighted.weight)) : Option.none(),
+			mean: Option.map(mean(samples, read), roundedPercent),
 			min: Array.match(values, {
 				onEmpty: () => Option.none(),
 				onNonEmpty: measured => Option.some(Array.min(measured, Order.Number))
@@ -160,18 +129,12 @@ export function focusedResourceHistory(
 	const means = meansOf(samples)
 	const peaks = pipe(
 		samples,
-		Array.flatMap(sample =>
-			pipe(
-				sample.apps,
-				Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-				Option.getOrElse(Array.empty<AppSample>)
-			)
-		),
+		Array.flatMap(sample => Option.getOrElse(sample.apps, Array.empty<AppSample>)),
 		Array.groupBy(Struct.get('id')),
 		Record.map(rows => ({
 			cpuMax: pipe(
 				rows,
-				Array.map(app => Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))),
+				Array.map(Struct.get('cpu')),
 				Array.getSomes,
 				Array.match({
 					onEmpty: () => Option.none<number>(),
@@ -214,30 +177,23 @@ export function focusedResourceHistory(
 		Array.take(input.limit)
 	)
 
-	function series(read: (sample: Sample) => Option.Option<number>) {
-		return Array.map(value.history.slots, slot => pipe(slot, Option.flatMap(read), Option.map(roundedPercent)))
-	}
-
-	const cpuSeries = series(point => point.cpu)
-	const diskSeries = series(point => {
-		const used = Option.getOrUndefined(point.storageUsed)
-		const total = Option.getOrUndefined(storageTotal)
-		if (Predicate.isUndefined(used) || Predicate.isUndefined(total) || total <= 0) return Option.none()
-		return Option.some((used / total) * 100)
-	})
-	const memorySeries = series(point =>
-		point.memoryTotal > 0 ? Option.some((point.memoryUsed / point.memoryTotal) * 100) : Option.none()
-	)
-
 	return ResourceSummary.make({
 		app: Option.filter(input.app, String.isNonEmpty),
 		apps: Array.map(rankedApps, Struct.get('usage')),
-		cpuPct: MetricSummary.of(cpuSeries, value.history.slots, Struct.get('cpuCoverage')),
-		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
+		cpuPct: MetricSummary.of(samples, Struct.get('cpu')),
+		diskPct: MetricSummary.of(samples, point =>
+			pipe(
+				Option.all([point.storageUsed, storageTotal]),
+				Option.filter(disk => disk[1] > 0),
+				Option.map(disk => (disk[0] / disk[1]) * 100)
+			)
+		),
 		error: value.history.error,
 		from: chartWindow(input.minutes, value.history.time).start,
 		host: value.snapshot.host,
-		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
+		memoryPct: MetricSummary.of(samples, point =>
+			Option.liftPredicate((point.memoryUsed / point.memoryTotal) * 100, () => point.memoryTotal > 0)
+		),
 		minutes: input.minutes,
 		now: Option.map(latest, point =>
 			MachineNow.make({

@@ -37,12 +37,12 @@ it('times RAM from the first reading above 90 % and ends the run at or below it'
 })
 
 it('projects the disks full within a day only from at least an hour of growth', () => {
-	const disks = [Disk.make({mount: '/', total: 1000e9, used: 920e9})]
+	const disks = [Disk.make({total: 1000e9, used: 920e9})]
 	const grown = [{at: DateTime.subtract(NOW, {hours: 10}), used: 900e9}]
 	// 2 GB an hour leaves 40 hours: not yet. 8 GB an hour leaves two and a half.
 	assert.deepStrictEqual(diskOutlook(grown, disks, NOW), Option.none())
 	assert.deepStrictEqual(
-		Option.map(diskOutlook(grown, [Disk.make({mount: '/', total: 1000e9, used: 980e9})], NOW), found =>
+		Option.map(diskOutlook(grown, [Disk.make({total: 1000e9, used: 980e9})], NOW), found =>
 			Duration.toHours(found.left)
 		),
 		Option.some(2.5)

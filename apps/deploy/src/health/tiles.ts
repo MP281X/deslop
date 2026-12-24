@@ -77,7 +77,7 @@ function hourOf(at: DateTime.Utc, now: DateTime.Utc) {
 function readingOf(samples: readonly Sample[]) {
 	return {
 		means: meansOf(samples),
-		read: Array.some(samples, sample => Duration.isPositive(sample.appsCoverage)),
+		read: Array.some(samples, sample => Option.isSome(sample.apps)),
 		storage: Option.flatMap(Array.last(samples), Struct.get('storageUsed')),
 		total: Option.map(Array.last(samples), Struct.get('memoryTotal'))
 	}

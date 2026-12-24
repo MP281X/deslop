@@ -8,10 +8,9 @@ import {STEPS, retention} from './history.ts'
 
 // The history's tables, as the sampler writes them and the charts read them.
 export function makeStore(sql: SqlClient.SqlClient) {
-	// Legacy app rows have no CPU coverage; never infer it from the machine. A measured empty app list is distinct from an unread one.
 	const joinedSamples = sql`SELECT s.*,
-		CASE WHEN COUNT(a.app) = 0 THEN CASE WHEN s.appsCoverage > 0 THEN '[]' END ELSE
-			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'cpuCoverage', a.cpuCoverage, 'memory', a.memory)))
+		CASE WHEN COUNT(a.app) > 0 THEN
+			json_group_array(json_patch('{}', json_object('id', a.app, 'cpu', a.cpu, 'memory', a.memory)))
 		END AS apps
 		FROM ${sql(MachineSample.table)} s
 		LEFT JOIN ${sql(AppHistory.table)} a ON a.step = s.step AND a.since = s.since`
@@ -57,14 +56,7 @@ export function makeStore(sql: SqlClient.SqlClient) {
 				pipe(
 					row.apps,
 					Option.getOrElse(Array.empty),
-					Array.map(app => ({
-						app: app.id,
-						cpu: app.cpu,
-						cpuCoverage: app.cpuCoverage,
-						memory: app.memory,
-						since: row.since,
-						step: row.step
-					}))
+					Array.map(app => ({app: app.id, cpu: app.cpu, memory: app.memory, since: row.since, step: row.step}))
 				)
 			),
 			Array.chunksOf(500),

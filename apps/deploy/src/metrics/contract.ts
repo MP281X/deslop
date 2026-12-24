@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Duration, Option, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
+import {Duration, Schema, SchemaGetter, SchemaParser, Struct, pipe} from 'effect'
 
 import {Model} from 'effect/schema'
 
@@ -24,43 +24,24 @@ export class HistoryQuery extends Schema.Class<HistoryQuery, {readonly brand: un
 	)
 }) {}
 
-// How long a point's readings of one kind were measured, in milliseconds: one second per reading, so time between `since` and `time` that went unread doesn't weigh in its average.
-export const Coverage = pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis))
-
-// One app's measurement; its first has no CPU to difference.
-export class AppMeasurement extends Schema.Class<AppMeasurement, {readonly brand: unique symbol}>(
-	'deploy/AppMeasurement'
-)({cpu: Schema.OptionFromOptionalKey(Schema.Finite), id: AppId, memory: Schema.Finite}) {}
-
-// An app in a point: how long its CPU was measured within the point's apps coverage, which its own average weighs by.
+// An app in a point; its first reading has no CPU to difference.
 export class AppSample extends Schema.Class<AppSample, {readonly brand: unique symbol}>('deploy/AppSample')({
-	...AppMeasurement.fields,
-	cpuCoverage: Schema.OptionFromOptionalKey(Coverage)
-}) {
-	// A single reading covers the whole time its point measured apps when it read the CPU, and none otherwise.
-	static measured(app: AppMeasurement, coverage: Duration.Duration) {
-		return AppSample.make(
-			Struct.assign(app, {
-				cpuCoverage: Option.some(Option.match(app.cpu, {onNone: () => Duration.zero, onSome: () => coverage}))
-			})
-		)
-	}
-}
+	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
+	id: AppId,
+	memory: Schema.Finite
+}) {}
 
 // One point of the machine's history in the series of one spacing: its readings from `since` to `time`, each averaged over the time it was measured.
 export class MachineSample extends Model.Class<MachineSample>('MachineSample')({
-	// Apps measured with none above the cutoff are an empty list, not an unread one.
-	appsCoverage: Coverage,
 	cpu: Model.FieldOption(Schema.Finite),
-	cpuCoverage: Coverage,
-	memoryCoverage: Coverage,
+	// One second per reading, so time between `since` and `time` that went unread doesn't weigh in an average.
+	measured: pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis)),
 	memoryTotal: Schema.Finite,
 	memoryUsed: Schema.Finite,
 	since: pipe(Schema.Int, Schema.decodeTo(DateTimeUtcFromFiniteMillis)),
 	// The series' spacing in milliseconds: each range reads the one whose 60 slots hold a few points each.
 	step: pipe(Schema.Int, Schema.decodeTo(DurationFromFiniteMillis)),
 	// The machine's used space in bytes, summed over its mounted disks.
-	storageCoverage: Coverage,
 	storageUsed: Model.FieldOption(Schema.Finite),
 	time: pipe(Schema.Int, Schema.decodeTo(DateTimeUtcFromFiniteMillis))
 }) {
@@ -74,7 +55,6 @@ export class Sample extends Model.Class<Sample>('Sample')({
 }) {}
 
 export class Disk extends Schema.Class<Disk, {readonly brand: unique symbol}>('deploy/Disk')({
-	mount: Schema.String,
 	total: Schema.Finite,
 	used: Schema.Finite
 }) {}
@@ -154,7 +134,6 @@ export class Counters extends Schema.Class<Counters, {readonly brand: unique sym
 export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	app: AppId,
 	cpu: Model.FieldOption(Schema.Finite),
-	cpuCoverage: Model.FieldOption(Coverage),
 	memory: Schema.Finite,
 	since: MachineSample.fields.since,
 	step: MachineSample.fields.step
@@ -162,11 +141,10 @@ export class AppHistory extends Model.Class<AppHistory>('AppHistory')({
 	static readonly table = 'app_samples'
 }
 
-// A measurement before it joins a series: its apps are readings that have no coverage of their own yet.
-export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>('deploy/Point')({
-	...Struct.omit(Sample.fields, ['apps', 'since', 'step']),
-	apps: Schema.Option(Schema.Array(AppMeasurement))
-}) {}
+// A measurement before it joins a series.
+export class Point extends Schema.Class<Point, {readonly brand: unique symbol}>('deploy/Point')(
+	Struct.omit(Sample.fields, ['since', 'step'])
+) {}
 
 // What the history reads or writes, each failing on its own.
 export type MetricSource = typeof MetricSource.Type
