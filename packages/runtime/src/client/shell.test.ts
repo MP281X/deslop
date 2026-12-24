@@ -26,7 +26,7 @@ import type {RpcMessage} from 'effect/rpc'
 import {TestClock} from 'effect/testing'
 
 import {signOutMessage} from '#client/app-shell.ts'
-import {blockingFailure, isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '#client/live-stream.ts'
+import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
@@ -55,6 +55,12 @@ const transport = Layer.mergeAll(
 	RpcSerialization.layerSchemaBinary(),
 	layerRpcStreamClient
 )
+
+// What an app's RPC client is to the shell: a service and the runtime that holds it.
+class Client extends Context.Service<Client, string>()('@deslop/runtime/client/shell.test/Client') {
+	static readonly runtime = Atom.runtime(Layer.succeed(this, 'answer'))
+}
+
 function testHost(read: Effect.Effect<Account, AuthError>) {
 	return Layer.provide(
 		layerShell(
@@ -201,7 +207,7 @@ it.layer(host)(test => {
 				if (MutableRef.incrementAndGet(attempts) === 1) return Stream.fromQueue(first)
 				return Stream.fromQueue(next)
 			})
-			const readAtom = Atom.make(get => keepValueThroughOutages(get, attemptsStream, reconnectOnDrop))
+			const readAtom = Atom.make(get => keepValueThroughOutages(get, attemptsStream))
 			const pane = yield* mount(observeRead(readAtom, Function.identity))
 			assert.isTrue(AsyncResult.isInitial(yield* pane.next))
 			yield* Queue.offer(first, 'permitted')
@@ -241,28 +247,27 @@ it.effect(
 		const services = yield* Layer.build(host)
 		const shell = Context.get(services, Shell)
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
-		const pendingAtom = Atom.make<AsyncResult.AsyncResult<string>>(AsyncResult.initial(true))
-		const write = yield* Effect.forkChild(shell.writeContext(pendingAtom), {startImmediately: true})
+		const opened = yield* Deferred.make<string>()
+		class Opening extends Context.Service<Opening, string>()('@deslop/runtime/client/shell.test/Opening') {
+			static readonly runtime = opened.pipe(Deferred.await, Layer.effect(this), Atom.runtime)
+		}
+		const sent = MutableRef.make(false)
+		const write = yield* Effect.forkChild(
+			shell.write(Opening, () => Effect.sync(() => MutableRef.set(sent, true))),
+			{startImmediately: true}
+		)
 		const original = registry.get(shell.credentials)
-		const sourceAtom = shell.stream(Atom.runtime(Layer.empty), (get, generation) =>
-			keepValueThroughOutages(
-				get,
-				generation === original
-					? Stream.concat(Stream.succeed('private'), Stream.never)
-					: Stream.fail(FirstReadError.make({}))
-			)
+		const sourceAtom = shell.stream(Client, (_call, _get, generation) =>
+			generation === original ? Stream.concat(Stream.succeed('private'), Stream.never) : Stream.never
 		)
 		const wrappedAtom = Atom.readable(get => get(sourceAtom))
 		yield* AtomRegistry.mount(registry, wrappedAtom)
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, wrappedAtom), 'private')
 		yield* shell.signOut
-		registry.set(pendingAtom, AsyncResult.success('replacement'))
-		assert.strictEqual((yield* Effect.flip(Fiber.join(write))).reason._tag, 'Refused')
-		const failure = yield* AtomRegistry.toStream(registry, wrappedAtom).pipe(
-			Stream.filter(AsyncResult.isFailure),
-			Stream.runHead
-		)
-		assert.deepStrictEqual(Option.getOrThrow(failure).previousSuccess, Option.none())
+		assert.deepStrictEqual(AsyncResult.value(registry.get(wrappedAtom)), Option.none())
+		yield* Deferred.succeed(opened, 'replacement')
+		assert.isTrue(Schema.is(AuthError)(yield* Effect.flip(Fiber.join(write))))
+		assert.isFalse(MutableRef.get(sent))
 	})
 )
 
@@ -273,8 +278,8 @@ it.effect(
 		const shell = Context.get(services, Shell)
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
-		const readAtom = shell.stream(Atom.runtime(Layer.empty), (get, generation) =>
-			keepValueThroughOutages(get, Stream.concat(Stream.succeed(`answer ${generation}`), Stream.never))
+		const readAtom = shell.stream(Client, (call, _get, generation) =>
+			Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
 		)
 		yield* shell.trackRead(readAtom)
 		yield* AtomRegistry.mount(registry, readAtom)

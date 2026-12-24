@@ -4,7 +4,6 @@ import {
 	Clock,
 	Effect,
 	Exit,
-	Function,
 	MutableRef,
 	Option,
 	Predicate,
@@ -16,15 +15,11 @@ import {
 	Struct,
 	pipe
 } from 'effect'
-import type {Context} from 'effect'
 
 import {HttpClientError} from 'effect/http'
 import {AsyncResult} from 'effect/reactivity'
-import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
-import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
-import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
 import type {ReadCall} from '#shared/rpc.ts'
@@ -85,14 +80,19 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return Option.some(result.cause)
 }
 
-// An atom's live read keeps its last value through an outage and clears it on a refusal; it observes the read before `recover` can swallow a refusal, since only a real emission restores authorization.
-export function keepValueThroughOutages<A, E, R, R2 = never>(
+// Whether a failure is a refusal, which only a sign-in or a grant mends.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
+function isRefusal(error: unknown) {
+	return Schema.is(AuthError)(error) && isDenied(error)
+}
+
+// An atom's live read keeps its last value through an outage, reopens by itself and clears it on a refusal, which only a real emission lifts.
+export function keepValueThroughOutages<A, E, R>(
 	get: {
 		self: () => Option.Option<AsyncResult.AsyncResult<NoInfer<A>, NoInfer<E>>>
 		setSelf: (result: AsyncResult.AsyncResult<NoInfer<A>, NoInfer<E>>) => void
 	},
-	source: Stream.Stream<A, E, R>,
-	recover: (stream: Stream.Stream<A, E, R>) => Stream.Stream<A, E, R | R2> = Function.identity
+	source: Stream.Stream<A, E, R>
 ) {
 	const denied = MutableRef.make(
 		pipe(
@@ -178,21 +178,26 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 						)
 					})
 				),
-				recover,
+				// Each second after a dropped transport or an authorization outage, and after any other failure but a refusal from 2 seconds, doubling up to a minute: a read comes back by itself, never by a Retry.
+				// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
+				Stream.retry($ => Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))),
+				// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life; the backoff caps at a minute.
+				Stream.retry($ =>
+					Schedule.while(
+						$(Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')])),
+						metadata => !isRefusal(metadata.input)
+					)
+				),
 				Stream.tap(() =>
 					Effect.sync(() => {
 						MutableRef.set(denied, Option.none())
 						MutableRef.set(misses, 0)
 						MutableRef.set(outage, false)
 					})
-				)
+				),
+				Stream.catchCause(cause => Stream.failCause(gated(cause)))
 			)
 		})
-	).pipe(
-		Stream.catchCause(cause => Stream.failCause(gated(cause))),
-		Stream.concat(
-			Stream.suspend(() => Option.match(MutableRef.get(denied), {onNone: () => Stream.empty, onSome: Stream.failCause}))
-		)
 	)
 }
 
@@ -215,58 +220,5 @@ export function isOutOfReach(error: AuthError) {
 				Cause.isTimeoutError(cause) ||
 				(HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError)
 		)
-	)
-}
-
-// Whether a failure is a refusal, which only a sign-in or a grant mends.
-// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- every read fails with its own union; this narrows each to AuthError before reading it.
-function isRefusal(error: unknown) {
-	return Schema.is(AuthError)(error) && isDenied(error)
-}
-
-// Reopens a stream each second after a dropped transport or an authorization outage, and after any other failure but a refusal from 2 seconds, doubling up to a minute: a read comes back by itself, never by a Retry.
-export function reconnectOnDrop<A, E, R>(stream: Stream.Stream<A, E, R>) {
-	return stream.pipe(
-		// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life, so its cadence is its bound.
-		Stream.retry($ => Schedule.while($(Schedule.spaced('1 second')), metadata => isDropped(metadata.input))),
-		// oxlint-disable-next-line @deslop/lint/retry-policy -- a live subscription reopens for the page's whole life; the backoff caps at a minute.
-		Stream.retry($ =>
-			Schedule.while(
-				$(Schedule.min([Schedule.exponential('2 seconds'), Schedule.spaced('1 minute')])),
-				metadata => !isRefusal(metadata.input)
-			)
-		)
-	)
-}
-
-// The answer type is conditional on the tag, so only a generic streaming RPC can open it.
-export function liveAtom<
-	Self,
-	Id extends string,
-	Rpcs extends Rpc.Any,
-	const Tag extends Extract<Rpcs, {readonly successSchema: {readonly Type: Stream.Stream<unknown, unknown>}}>['_tag'],
-	Answer = RpcClient.RpcClient.Result<Rpc.ExtractTag<Rpcs, Tag>, RpcClientError.RpcClientError, false, false>
->(
-	shell: Context.Service.Shape<typeof Shell>,
-	client: AtomRpc.AtomRpcClient<Self, Id, Rpcs>,
-	tag: Tag,
-	...rest: [void] extends [Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
-		? []
-		: [payload: Rpc.PayloadConstructor<Rpc.ExtractTag<Rpcs, Tag>>]
-): Atom.Atom<
-	AsyncResult.AsyncResult<Stream.Success<NoInfer<Answer>>, Stream.Error<NoInfer<Answer>> | Cause.NoSuchElementError>
->
-export function liveAtom<Self, Id extends string>(
-	shell: Context.Service.Shape<typeof Shell>,
-	client: AtomRpc.AtomRpcClient<
-		Self,
-		Id,
-		Rpc.Rpc<string, Schema.Codec<unknown>, RpcSchema.Stream<Schema.Codec<unknown>, Schema.Codec<unknown>>>
-	>,
-	tag: string,
-	...rest: readonly unknown[]
-) {
-	return shell.stream(client.runtime, get =>
-		keepValueThroughOutages(get, Stream.unwrap(Effect.map(client, call => call(tag, rest[0]))), reconnectOnDrop)
 	)
 }

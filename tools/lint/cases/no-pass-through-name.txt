@@ -95,7 +95,7 @@ export const wrapped = Option.getOrNull(Option.some(maybe)) // reported
 export const curried = Option.getOrElse(() => 'none')(Option.fromNullishOr(maybe)) // reported 2
 export const mapped = pipe(Option.fromNullishOr(maybe), Option.map(text => text.length), Option.getOrElse(() => 0)) // reported
 // file: reads.ts
-const items = liveAtom(shell, Client, 'items.watch')
+const items = shell.stream(Client, call => call('items.watch', undefined))
 const saved = deviceView(shell, SavedItems, AppRoute, read => read(items)) // reported
 export const list = saved.read(items, copy => Option.some(copy.items))
 // file: sample.ts

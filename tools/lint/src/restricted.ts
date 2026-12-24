@@ -263,7 +263,8 @@ export const restrictedSyntax = [
 			'CallExpression[callee.object.name="ChildProcess"][callee.property.name="make"]:not(:has(Property[key.name="forceKillAfter"])), TaggedTemplateExpression[tag.object.name="ChildProcess"][tag.property.name="make"]'
 	},
 	{
-		message: "Pair the app's liveAtom reads with deviceView so its home screen can open from a saved copy.",
-		selector: 'Program:has(CallExpression[callee.name="liveAtom"]):not(:has(CallExpression[callee.name="deviceView"]))'
+		message: "Pair the app's live reads with deviceView so its home screen can open from a saved copy.",
+		selector:
+			'Program:has(CallExpression[callee.object.name="shell"][callee.property.name="stream"]):not(:has(CallExpression[callee.name="deviceView"], CallExpression[callee.object.name="shell"][callee.property.name="snapshot"], ImportDeclaration[source.value="@effect/vitest"]))'
 	}
 ]

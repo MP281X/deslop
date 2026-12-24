@@ -21,7 +21,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Subscription, UiSchema} from 'effect/ui'
 
-import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
 
@@ -129,8 +129,7 @@ const sceneAtom = Atom.keepAlive(
 							}
 							return scene
 						}
-					),
-					reconnectOnDrop
+					)
 				)
 			})
 		)

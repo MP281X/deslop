@@ -19,7 +19,7 @@ import {HttpClient} from 'effect/http'
 export const run = Effect.gen(function* () { const client = yield* HttpClient.HttpClient; return yield* Effect.flatMap(client.get('https://example.test'), response => response.text) }) // reported
 export const page = Effect.flatMap(HttpClient.get('https://example.test'), response => response.text) // reported
 // file: reads.ts
-export const items = liveAtom(shell, Client, 'items.watch') // reported
+export const items = shell.stream(Client, call => call('items.watch', undefined)) // reported
 // file: sample.ts
 let total = 1 // reported
 export const count = total

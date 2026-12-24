@@ -25,8 +25,7 @@ import {
 import {AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
-import {keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {WriteError, writeOutcome} from '@deslop/runtime/client/protocol'
+import {WriteError} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
@@ -78,12 +77,11 @@ const makeReads = Effect.fnUntraced(function* () {
 	}) {}
 
 	// The list outlives a dropped connection: opened again, it asks only for what changed since the version it holds. Another account starts over.
-	const notes = shell.stream(Client.runtime, get => {
+	const notes = shell.stream(Client, call => {
 		const held = MutableRef.make(Option.none<{readonly notes: readonly NoteTile[]; readonly version: ListVersion}>())
-		const listed = Client.pipe(
-			Effect.map(call => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
-			Stream.unwrap,
-			Stream.map(event => {
+		return Stream.map(
+			Stream.suspend(() => call('notes.events', {version: Option.map(MutableRef.get(held), Struct.get('version'))})),
+			event => {
 				const before = Option.match(MutableRef.get(held), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 				// Nothing missed keeps the very list on screen, so nothing is worked out again.
 				const after =
@@ -92,9 +90,8 @@ const makeReads = Effect.fnUntraced(function* () {
 						: newestFirst(before, event)
 				MutableRef.set(held, Option.some({notes: after, version: event.version}))
 				return after
-			})
+			}
 		)
-		return keepValueThroughOutages(get, listed, reconnectOnDrop)
 	})
 	const saved = yield* deviceView(
 		shell,
@@ -107,30 +104,12 @@ const makeReads = Effect.fnUntraced(function* () {
 
 	return {
 		account: shell.account,
-		capture: Effect.fnUntraced(function* (id: NoteId, text: string) {
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.capture', {id, text})).pipe(
-				Effect.provideContext(context),
-				writeOutcome
-			)
-		}),
+		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
 		notes: saved.read(notes, copy => Option.some(copy.notes)),
 		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
-		remove: Effect.fnUntraced(function* (id: NoteId) {
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.remove', {id})).pipe(
-				Effect.provideContext(context),
-				writeOutcome
-			)
-		}),
-		retry: Effect.fnUntraced(function* (id: NoteId) {
-			const context = yield* shell.writeContext(Client.runtime)
-			return yield* Effect.flatMap(Client, call => call('notes.retry', {id})).pipe(
-				Effect.provideContext(context),
-				writeOutcome
-			)
-		}),
+		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
+		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id})),
 		savedSignOut: saved.signOut
 	}
 })
