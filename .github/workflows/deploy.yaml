@@ -80,7 +80,7 @@ jobs:
             # Verify leaves this artifact once content passed every part. A fork can name an artifact as it likes, but GitHub records whose branch the run was on.
             passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=verified-$tree" \
               --jq '[.artifacts[].workflow_run | select(.head_repository_id == .repository_id)] | length')
-            parts='["Check","Test"]'
+            parts='["Check","Build","Test"]'
             if ((passed > 0)); then parts='[]'; fi
           else
             tip=$(gh api -H 'X-GitHub-Api-Version: 2026-03-10' "repos/$GITHUB_REPOSITORY/stacks?pull_request=$PR" \
@@ -103,9 +103,9 @@ jobs:
               if [[ -z "$tip" ]] && ! grep -zqvP '^agents/|^(?!tools/create/[^/]+/template/).*\.md$' "$RUNNER_TEMP/changes"; then
                 parts='["Docs"]'
               elif grep -zqE '^(tools|packages)/|^(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
-                parts='["Check","Test","Generate"]'
+                parts='["Check","Build","Test","Generate"]'
               else
-                parts='["Check","Test"]'
+                parts='["Check","Build","Test"]'
               fi
             fi
           fi
@@ -151,10 +151,8 @@ jobs:
           PART: ${{ matrix.part }}
         run: |
           case $PART in
-            Check)
-              vp run check
-              vp run build
-              ;;
+            Check) vp run check ;;
+            Build) vp run build ;;
             Test) vp test ;;
             # The generated projects, again after name substitution and workspace installation.
             Generate)
