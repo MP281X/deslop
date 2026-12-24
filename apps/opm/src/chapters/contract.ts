@@ -176,11 +176,7 @@ export function lastFinished<Chapter extends Pick<ChapterIdentity, 'number'>>(
 export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.TaggedUnion({
 	Missing: {key: ChapterKey},
-	Selected: {
-		chapter: ReadingChapter,
-		key: ChapterKey,
-		revision: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis)
-	}
+	Selected: {chapter: ReadingChapter, key: ChapterKey}
 })
 
 export class ChapterRepair extends Schema.Class<ChapterRepair, {readonly brand: unique symbol}>('opm/ChapterRepair')({
@@ -210,8 +206,6 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	number: StoredNumber,
 	pages: Model.JsonFromString(Schema.Array(Schema.String)),
 	postedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
-	// Publication date of the source used for the last repair.
-	revisedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	// Where its pages were read.
 	source: Schema.String,
 	title: Schema.String

@@ -47,7 +47,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			execute: row => sql`INSERT INTO ${sql(Chapter.table)} ${sql.insert(row)}`
 		})
 		const revise = SqlSchema.void({
-			Request: Chapter.update.mapFields(Struct.pick(['number', 'pages', 'revisedAt', 'series', 'source'])),
+			Request: Chapter.update.mapFields(Struct.pick(['number', 'pages', 'series', 'source'])),
 			execute: row => sql`
 				UPDATE ${sql(Chapter.table)} SET ${sql.update(row, ['number', 'series'])}
 				WHERE series = ${row.series} AND number = ${row.number}
@@ -65,13 +65,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			const changes = Effect.gen(function* () {
 				for (const chapter of round.fresh) yield* insertChapter(chapter)
 				for (const chapter of round.revisions) {
-					yield* revise({
-						number: chapter.number,
-						pages: chapter.pages,
-						revisedAt: chapter.postedAt,
-						series: chapter.series,
-						source: chapter.source
-					})
+					yield* revise({number: chapter.number, pages: chapter.pages, series: chapter.series, source: chapter.source})
 				}
 			})
 			yield* Effect.withSpan(

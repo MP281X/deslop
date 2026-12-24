@@ -54,8 +54,7 @@ it.effect(
 			manifests: [
 				Manifest.cases.Selected.make({
 					chapter: ReadingChapter.make(Struct.assign(identity, {pages: ['first', 'second'] as const})),
-					key,
-					revision: Option.none()
+					key
 				})
 			],
 			progress: Option.some([

@@ -39,7 +39,7 @@ export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
 }
 
-// The chapters the reader shows and the chapter in view. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
+// The chapters the reader shows and the chapter in view. Once opened, the strip grows only at its end, so filled gaps cannot move existing pages; a repair starts it again at the chapter being read.
 export type ReaderState = {inView: Option.Option<ChapterNumber>; strip: ChapterList}
 
 // The position after a turn and the turns to save, in order: passing into the next chapter finishes the one before it.

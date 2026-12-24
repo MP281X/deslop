@@ -18,7 +18,8 @@ export const migrations = {
 				PRIMARY KEY (series, number)
 			) STRICT
 		`
-	})
+	}),
+	'0009_no_revision': Effect.flatMap(SqlClient.SqlClient, sql => sql`ALTER TABLE chapters DROP COLUMN revisedAt`)
 }
 
 export const readingMigrations = {
