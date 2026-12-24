@@ -1,11 +1,18 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Struct} from 'effect'
+
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the notices are read from rows two services write.
+import {SqlClient} from 'effect/sql'
 
 import {Tile, TileId} from '@deslop/components/wall'
-import {SessionId} from '@deslop/runtime/shared/auth'
+import {layerMemoryStore} from '@deslop/runtime/server/store'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
-import {NewSession, RefusedKey, gatewayNotices} from './notifications.ts'
+import {NewSession, RefusedKey, gatewayNotices, readState} from './notifications.ts'
+
+import {AiProxy} from '#ai-proxy/server.ts'
+import {Sessions} from '#sessions/server.ts'
 
 const NOTHING = {apps: [], keys: [], sessions: []}
 
@@ -61,3 +68,40 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 		]
 	)
 })
+
+it.layer(Layer.provideMerge(Layer.mergeAll(AiProxy.migrations, Sessions.migrations), layerMemoryStore))(test =>
+	test.effect(
+		'reads only the owner’s refused keys and the sign-ins of the last day',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			const now = yield* Clock.currentTimeMillis
+			const owner = UserId.make('github:1')
+			for (const row of [
+				{id: 'new', person: owner, provider: 'openai', refusedCalls: 1, since: 0},
+				{id: 'old', person: owner, provider: 'anthropic', refusedCalls: 0, since: 25},
+				{id: 'other', person: 'github:2', provider: 'opencode', refusedCalls: 1, since: 0}
+			]) {
+				yield* sql`INSERT INTO ai_keys ${sql.insert({
+					...Struct.pick(row, ['provider', 'refusedCalls']),
+					keyId: row.id,
+					last4: '',
+					owner: row.person,
+					secret: ''
+				})}`
+				yield* sql`INSERT INTO cookie_sessions ${sql.insert({
+					activeHours: 0,
+					browser: 'Safari',
+					createdAt: now - Duration.toMillis(Duration.hours(row.since)),
+					id: row.id,
+					lastSeenAt: now,
+					name: '',
+					userId: row.person
+				})}`
+			}
+			assert.deepStrictEqual(yield* readState(owner), {
+				keys: [RefusedKey.make({provider: 'openai'})],
+				sessions: [NewSession.make({address: Option.none(), browser: 'Safari', id: SessionId.make('new')})]
+			})
+		})
+	)
+)

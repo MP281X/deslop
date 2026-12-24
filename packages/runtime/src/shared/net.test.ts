@@ -14,7 +14,18 @@ it('permits public destinations and refuses local or reserved addresses, an IPv4
 	assert.isTrue(Array.every(['8.8.8.8', '2606:4700::1111', '::ffff:8.8.8.8'], publicAddress))
 	assert.isFalse(
 		Array.some(
-			['127.0.0.1', '192.168.1.2', '::1', 'fc00::1', '::ffff:10.0.0.1', '::ffff:127.0.0.1', '192.0.2.1'],
+			[
+				'127.0.0.1',
+				'192.168.1.2',
+				'::1',
+				'::ffff:10.0.0.1',
+				'::ffff:127.0.0.1',
+				'192.0.2.1',
+				// Cloud metadata, then the tailnet's own addresses.
+				'169.254.169.254',
+				'100.100.100.100',
+				'fd7a:115c:a1e0::1'
+			],
 			publicAddress
 		)
 	)

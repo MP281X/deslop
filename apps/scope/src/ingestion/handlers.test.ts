@@ -1,0 +1,96 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, Cause, Effect, Layer, MutableRef, Struct} from 'effect'
+
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is spent per request, before the service is asked.
+import {HttpRouter, HttpServerRequest} from 'effect/http'
+import {TestClock} from 'effect/testing'
+
+import {Auth} from '@deslop/runtime/server/auth'
+import {AppRouter, layerAppRouter} from '@deslop/runtime/server/router'
+import {AuthError, AuthReason, CLIENT_HEADER, User, UserId} from '@deslop/runtime/shared/auth'
+
+import type {Origin} from './contract.ts'
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the budget is counted in the route itself, so the route is what is asked.
+import {ingestionHttp} from './handlers.ts'
+import {Ingestion} from './server.ts'
+
+// Whom each export that got in was saved as.
+const saved = MutableRef.make(Array.empty<Origin>())
+
+const layer = ingestionHttp.pipe(
+	Layer.provideMerge(layerAppRouter),
+	Layer.provide(HttpRouter.layer),
+	Layer.provide(
+		Layer.mock(Auth, {
+			user: headers => {
+				if (headers['cookie'] === 'down') {
+					return Effect.fail(AuthError.make({message: 'Down', reason: AuthReason.cases.Unavailable.make({})}))
+				}
+				return headers['cookie'] === 'owner'
+					? Effect.succeed(User.make({id: UserId.make('github:1'), name: 'Owner'}))
+					: Effect.fail(AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})}))
+			}
+		})
+	),
+	Layer.provide(
+		Layer.mock(Ingestion, {
+			ingestLogs: (_, origin) =>
+				Effect.sync(() => {
+					MutableRef.update(saved, Array.append(origin))
+					return {malformed: 0, stale: 0}
+				}),
+			reject: () => Effect.void
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'one flooding sender spends only its own minute, and the owner’s apps have twice a stranger’s',
+		Effect.fnUntraced(function* () {
+			const serve = Effect.mapError(
+				// oxlint-disable-next-line effecttsgo/any-unknown-in-error-context -- the router leaves its routes’ errors untyped.
+				(yield* AppRouter).router.asHttpEffect(),
+				cause => new Cause.UnknownError(cause)
+			)
+			function send(headers: Readonly<Record<string, string>>) {
+				// oxlint-disable-next-line @deslop/lint/test-boundaries -- nothing listens: the router is asked in memory.
+				const request = new Request('https://scope.example.test/v1/logs', {
+					body: '{"resourceLogs":[]}',
+					headers: {'content-type': 'application/json', ...headers},
+					method: 'POST'
+				})
+				return serve.pipe(
+					Effect.provideService(HttpServerRequest.HttpServerRequest, HttpServerRequest.fromWeb(request)),
+					Effect.map(Struct.get('status')),
+					Effect.scoped
+				)
+			}
+			const [flood, other, owner] = [
+				{[CLIENT_HEADER]: '203.0.113.4'},
+				{[CLIENT_HEADER]: '203.0.113.5'},
+				{[CLIENT_HEADER]: '203.0.113.4', cookie: 'owner'}
+			]
+			// How many of `count` exports got in.
+			function admitted(headers: Readonly<Record<string, string>>, count: number) {
+				return send(headers).pipe(Effect.replicateEffect(count), Effect.map(Array.countBy(status => status === 200)))
+			}
+			assert.strictEqual(yield* admitted(flood, 601), 600)
+			assert.strictEqual(yield* admitted(owner, 1201), 1200)
+			assert.deepStrictEqual(
+				[Array.dedupeAdjacent(MutableRef.get(saved)), MutableRef.get(saved).length],
+				[['anonymous', 'identified'], 1800]
+			)
+			// The owner's budget is one, wherever they are.
+			assert.strictEqual(yield* send({...owner, ...other}), 429)
+			assert.strictEqual(yield* send(other), 200)
+			assert.strictEqual(yield* send(flood), 429)
+			assert.strictEqual(yield* send({cookie: 'down'}), 503)
+			yield* TestClock.adjust('59 seconds')
+			assert.strictEqual(yield* send(flood), 429)
+			yield* TestClock.adjust('1 second')
+			assert.strictEqual(yield* send(flood), 200)
+		})
+	)
+)

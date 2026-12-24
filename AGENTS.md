@@ -13,7 +13,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes rather than 
 
 ## Proof
 
-- **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests.
+- **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests, but a rule that reads the request itself (keys, addresses, limits) is asked with one built in memory.
 - **Contracts.** Serve changed RPCs and tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`.
 - **Web.** 1512×982 and 466×678 (Safari width 382); shell and layout also 3440×1440 and 669×951. Speed: `node tools/proof/vitals.js --keep <dir>` on the base build, `--before <dir>` on the change (`--viewport 382x678` for the phone).
 - **MCP views.** `node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]`.

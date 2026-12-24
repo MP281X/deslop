@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, String, Struct, pipe} from 'effect'
+import {Array, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
@@ -56,6 +56,10 @@ it.layer(fixture)(test =>
 		'splits a crowded tag and folds a small tag into its searchable destination',
 		Effect.fnUntraced(function* () {
 			for (const number of Array.range(1, 61)) yield* file(number, 'hardware')
+			// Neither small nor large, so nothing moves it.
+			for (const number of Array.range(101, 105)) yield* file(number, 'cooking')
+			const sql = yield* SqliteClient.SqliteClient
+			for (const tag of ['cooking', 'hardware']) yield* sql`INSERT INTO pages (tag, rules) VALUES (${tag}, '[]')`
 			const organizer = yield* Layer.build(
 				Layer.mock(Organizer, {
 					fold: () => Effect.succeed('laptops'),
@@ -79,11 +83,14 @@ it.layer(fixture)(test =>
 			yield* Effect.provideContext(balanceTags(), organizer)
 			assert.strictEqual(yield* count('laptops'), 30)
 			assert.strictEqual(yield* count('#desktops'), 31)
+			assert.strictEqual(yield* count('#cooking'), 5)
+			assert.deepStrictEqual(yield* sql`SELECT tag FROM pages`.values, [['cooking']])
 			yield* file(62, 'notebooks')
 			yield* TestClock.adjust('15 days')
 			yield* Effect.provideContext(balanceTags(), organizer)
 			assert.strictEqual(yield* count('notebooks'), 0)
 			assert.strictEqual(yield* count('laptops'), 31)
+			assert.strictEqual(yield* count('#cooking'), 5)
 		})
 	)
 )
@@ -92,9 +99,10 @@ it.layer(fixture)(test =>
 	test.effect(
 		'leaves a tag alone when a post joined it while the organizer was choosing',
 		Effect.fnUntraced(function* () {
+			yield* TestClock.setTime(-Duration.toMillis(Duration.days(15)))
 			for (const number of Array.range(1, 5)) yield* file(number, 'laptops')
 			yield* file(6, 'notebooks')
-			yield* TestClock.adjust('15 days')
+			yield* TestClock.setTime(0)
 			const answer = yield* Deferred.make<string>()
 			const started = yield* Deferred.make<void>()
 			const pending = yield* balanceTags().pipe(

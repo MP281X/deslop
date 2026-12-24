@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, String, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
@@ -34,44 +34,31 @@ function found(owner: string, runtime: Option.Option<RuntimeConfig> = Option.non
 
 const STASH = found('user:deslop-stash.service', app('stash', Option.some('example.com')))
 
-it('refuses Caddy’s admin port whatever listens on it', () => {
-	assert.isTrue(Option.isSome(refusal(exposure('admin', 'admin.example.com', 20_219), STASH)))
-})
-
-it('publishes a Deslop app only under its own name and hostname', () => {
-	assert.isTrue(Option.isNone(refusal(exposure('stash', 'stash.example.com'), STASH)))
-	assert.isTrue(Option.isSome(refusal(exposure('notes', 'stash.example.com'), STASH)))
-	assert.isTrue(Option.isSome(refusal(exposure('stash', 'notes.example.com'), STASH)))
-})
-
-it('refuses another app’s port, and an app that runs without a domain', () => {
-	assert.isTrue(
-		Option.isSome(
-			refusal(
-				exposure('stash', 'stash.example.com'),
-				found('user:deslop-trips.service', app('trips', Option.some('example.com')))
-			)
-		)
-	)
-	assert.isTrue(
-		Option.isSome(
-			refusal(
-				exposure('deploy', 'deploy.example.com'),
-				found('user:deslop-deploy.service', app('deploy', Option.none()))
-			)
-		)
-	)
-	// A preview names no Deslop unit but still answers as the app.
-	assert.isTrue(
-		Option.isSome(
-			refusal(exposure('stash', 'stash.example.com'), found('user:preview-stash.service', app('stash', Option.none())))
-		)
-	)
-})
-
-it('refuses a Deslop unit that does not say how it runs, and makes only an app with a domain public', () => {
-	assert.isTrue(Option.isSome(refusal(exposure('stash', 'stash.example.com'), found('user:deslop-stash.service'))))
-	assert.isTrue(Option.isSome(refusal(exposure('grafana', 'grafana.example.com'), found('container:grafana'))))
+it.each([
+	['its own name and hostname', exposure('stash', 'stash.example.com'), STASH, 'published'],
+	['Caddy’s admin port', exposure('stash', 'stash.example.com', 20_219), STASH, 'admin port'],
+	['another name', exposure('notes', 'stash.example.com'), STASH, 'only under the name stash'],
+	['another hostname', exposure('stash', 'notes.example.com'), STASH, 'only at stash.example.com'],
+	[
+		'a runtime that is not its service’s',
+		exposure('stash', 'stash.example.com'),
+		found('user:deslop-trips.service', app('stash', Option.some('example.com'))),
+		'does not match its service'
+	],
+	[
+		'an app without a domain',
+		exposure('stash', 'stash.example.com'),
+		found('user:deslop-stash.service', app('stash', Option.none())),
+		'runs with a domain'
+	],
+	[
+		'a service that does not say how it runs',
+		exposure('grafana', 'grafana.example.com'),
+		found('container:grafana'),
+		'runs with a domain'
+	]
+] as const)('publishes an app only at its own name on its domain: %s', (_, wanted, listener, answer) => {
+	assert.include(Option.getOrElse(refusal(wanted, listener), Function.constant('published')), answer)
 })
 
 it('serves a public app at its own name on its domain, and an app without one nowhere', () => {

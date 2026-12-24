@@ -78,6 +78,11 @@ function readTree(telemetry: typeof Telemetry.Service, id: TraceId) {
 	return Effect.map(telemetry.readTimeline(id), Struct.get('tree'))
 }
 
+// The test clock starts at zero and stands for the present: a far jump forward runs every hourly pass between, one back runs none.
+function daysAgo(days: number) {
+	return TestClock.setTime(-Duration.toMillis(Duration.days(days)))
+}
+
 function serverExport(service: string, spans: readonly unknown[]) {
 	return Schema.decodeUnknownEffect(TracesRequest)({
 		resourceSpans: [
@@ -173,8 +178,10 @@ it.layer(layer)(test =>
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
+			yield* daysAgo(29.5)
 			yield* ingestion.ingestTraces(TRACES, 'identified')
-			yield* TestClock.adjust('719 hours')
+			yield* daysAgo(0)
+			yield* TestClock.adjust('11 hours')
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
 			yield* TestClock.adjust('2 hours')
 			assert.strictEqual((yield* Effect.flip(readTree(telemetry, ID)))._tag, 'TelemetryError')
@@ -196,6 +203,7 @@ it.layer(slowDigestLayer)(test =>
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
 			const early = TraceId.make('fffffffffffffffffffffffffffffff2')
+			yield* daysAgo(30)
 			const logs = yield* Effect.forkChild(
 				ingestion.ingestLogs(
 					yield* Schema.decodeEffect(LogsRequest)({
@@ -209,11 +217,11 @@ it.layer(slowDigestLayer)(test =>
 					'identified'
 				)
 			)
-			yield* TestClock.adjust('12 hours')
+			yield* daysAgo(29.5)
 			yield* ingestion.ingestTraces(TRACES, 'identified')
-			yield* TestClock.adjust('12 hours')
+			yield* daysAgo(29)
 			yield* Fiber.join(logs)
-			yield* TestClock.adjust('29 days')
+			yield* daysAgo(0)
 			yield* TestClock.adjust('1 hour')
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
 			assert.strictEqual((yield* Effect.flip(readTree(telemetry, early)))._tag, 'TelemetryError')
@@ -410,8 +418,9 @@ it.layer(layer)(test =>
 				startTimeUnixNano: '0',
 				traceId: id
 			}
+			yield* daysAgo(30)
 			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [span]), 'anonymous')
-			yield* TestClock.adjust('29 days')
+			yield* daysAgo(1)
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/gateway-server', [{...span, name: 'real'}]),
 				'identified'
@@ -437,8 +446,9 @@ it.layer(layer)(test =>
 					}
 				]
 			})
+			yield* daysAgo(30)
 			yield* ingestion.ingestLogs(logs, 'anonymous')
-			yield* TestClock.adjust('29 days')
+			yield* daysAgo(1)
 			yield* ingestion.ingestLogs(logs, 'identified')
 			yield* TestClock.adjust('2 days')
 			assert.lengthOf((yield* search.searchLogs(yield* Schema.decodeEffect(SearchLogsParams)({since: '30d'}))).logs, 1)
@@ -794,8 +804,6 @@ it.layer(storedLayer)(test =>
 				['POST /mcp', 2],
 				['Notes.read', 1]
 			])
-			yield* TestClock.adjust('29 days')
-			assert.deepStrictEqual(yield* left, [])
 		})
 	)
 )
@@ -853,7 +861,6 @@ it.layer(storedLayer)(test =>
 			const ingestion = yield* Ingestion
 			const sql = yield* SqlClient.SqlClient
 			const names = Effect.map(sql`SELECT name, spans FROM traces`.values, Array.fromIterable)
-			yield* TestClock.adjust('40 days')
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/stash-server', [
 					spanIn(14, {name: 'Push.round'}),

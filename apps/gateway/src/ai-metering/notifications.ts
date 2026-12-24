@@ -85,7 +85,7 @@ export function gatewayNotices(state: {
 	]
 }
 
-const readState = Effect.fnUntraced(function* (owner: UserId) {
+export const readState = Effect.fn('Notifications.readState')(function* (owner: UserId) {
 	const sql = yield* SqlClient.SqlClient
 	const now = yield* Clock.currentTimeMillis
 	const keys = yield* SqlSchema.findAll({
