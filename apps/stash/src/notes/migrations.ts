@@ -73,33 +73,31 @@ function changeOf(sql: SqlClient.SqlClient, note: string) {
 
 // The tables this service owns, made at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
-	'0028_baseline': Effect.gen(function* () {
+	'0032_baseline': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
+		// SQLite reads a row from its start, so the long texts lists never ask for stand last. A column added later goes before them.
 		yield* sql`
 			CREATE TABLE notes (
 				id TEXT PRIMARY KEY,
 				createdAt INTEGER NOT NULL,
-				requester TEXT NOT NULL,
 				source TEXT NOT NULL,
 				status TEXT NOT NULL,
 				title TEXT NOT NULL,
 				summary TEXT NOT NULL,
-				text TEXT NOT NULL,
 				author TEXT,
 				file TEXT,
 				issue TEXT,
 				url TEXT,
 				openUrl TEXT,
-				openUrlOrder TEXT,
-				document TEXT,
-				lessons TEXT,
 				readAt INTEGER,
 				retries INTEGER NOT NULL DEFAULT 0,
 				retryAt INTEGER,
 				identity TEXT,
 				failure TEXT,
-				deleteAt INTEGER,
-				site TEXT
+				site TEXT,
+				text TEXT NOT NULL DEFAULT '',
+				lessons TEXT,
+				document TEXT
 			) STRICT
 		`
 		yield* sql`CREATE INDEX notes_by_created ON notes (createdAt, id)`
@@ -110,9 +108,6 @@ export const migrations = {
 		// The scheduler reads only small pending sets: organizing notes and failed retries.
 		yield* sql`CREATE INDEX notes_by_organizing ON notes (id) WHERE status = 'organizing'`
 		yield* sql`CREATE INDEX notes_by_retry ON notes (retryAt, id) WHERE status = 'failed'`
-		// A deleted note stays until its due time so Undo can bring it back. Readers use the view, which leaves those out; a new capture also looks among them.
-		yield* sql`CREATE INDEX notes_by_deletion ON notes (deleteAt) WHERE deleteAt IS NOT NULL`
-		yield* sql`CREATE VIEW saved_notes AS SELECT rowid, * FROM notes WHERE deleteAt IS NULL`
 		yield* sql`CREATE TABLE retired_notes (id TEXT PRIMARY KEY, mergedInto TEXT) STRICT`
 		yield* sql`
 			CREATE TABLE note_pictures (
@@ -125,6 +120,16 @@ export const migrations = {
 			) STRICT, WITHOUT ROWID
 		`
 		yield* sql`CREATE INDEX picture_fingerprints ON note_pictures (fingerprint) WHERE fingerprint IS NOT NULL`
+		// The last answer to each step a read paid for.
+		yield* sql`
+			CREATE TABLE note_answers (
+				noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+				step TEXT NOT NULL,
+				question TEXT NOT NULL,
+				answer TEXT NOT NULL,
+				PRIMARY KEY (noteId, step)
+			) STRICT
+		`
 		// Each site's own icon, kept once for all its notes.
 		yield* sql`CREATE TABLE site_icons (site TEXT PRIMARY KEY, icon BLOB, hash TEXT, checkedAt INTEGER NOT NULL) STRICT`
 
@@ -168,53 +173,5 @@ export const migrations = {
 		yield* sql`CREATE TRIGGER note_tags_insert AFTER INSERT ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_update AFTER UPDATE ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_delete AFTER DELETE ON note_tags BEGIN ${changeOf(sql, 'old.noteId')} END`
-	}),
-	// A deleted note is gone at once: nothing waits for an Undo, and readers need no view that leaves it out.
-	'0029_no_waiting_deletions': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`INSERT OR REPLACE INTO retired_notes (id, mergedInto) SELECT id, NULL FROM notes WHERE deleteAt IS NOT NULL`
-		yield* sql`DELETE FROM notes WHERE deleteAt IS NOT NULL`
-		yield* sql`DROP VIEW saved_notes`
-		yield* sql`DROP INDEX notes_by_deletion`
-		yield* sql`ALTER TABLE notes DROP COLUMN deleteAt`
-	}),
-	// SQLite reads a row from its start, so what lists never ask for stands last. A column added later goes before these the same way.
-	'0030_long_texts_last': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`DROP TRIGGER notes_update`
-		yield* sql`ALTER TABLE notes ADD COLUMN lastText TEXT NOT NULL DEFAULT ''`
-		yield* sql`ALTER TABLE notes ADD COLUMN lastLessons TEXT`
-		yield* sql`ALTER TABLE notes ADD COLUMN lastDocument TEXT`
-		yield* sql`UPDATE notes SET lastText = text, lastLessons = lessons, lastDocument = document`
-		yield* sql`ALTER TABLE notes DROP COLUMN text`
-		yield* sql`ALTER TABLE notes DROP COLUMN lessons`
-		yield* sql`ALTER TABLE notes DROP COLUMN document`
-		yield* sql`ALTER TABLE notes RENAME COLUMN lastText TO text`
-		yield* sql`ALTER TABLE notes RENAME COLUMN lastLessons TO lessons`
-		yield* sql`ALTER TABLE notes RENAME COLUMN lastDocument TO document`
-		yield* sql`CREATE TRIGGER notes_update AFTER UPDATE ON notes BEGIN ${changeOf(sql, 'new.id')} END`
-	}),
-	// A read keeps the last answer to each step it paid for beside its note instead of in a workflow engine's tables, and nothing names who asked or orders shares any more.
-	'0031_answers': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`
-			CREATE TABLE note_answers (
-				noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
-				step TEXT NOT NULL,
-				question TEXT NOT NULL,
-				answer TEXT NOT NULL,
-				PRIMARY KEY (noteId, step)
-			) STRICT
-		`
-		yield* sql`ALTER TABLE notes DROP COLUMN openUrlOrder`
-		yield* sql`ALTER TABLE notes DROP COLUMN requester`
-		for (const table of ['cluster_messages', 'cluster_replies', 'cluster_migrations']) {
-			yield* sql`DROP TABLE IF EXISTS ${sql(table)}`
-		}
-	}),
-	// A video from YouTube is from YouTube, no website.
-	'0032_youtube': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`UPDATE notes SET source = 'YouTube' WHERE site = 'youtube.com'`
 	})
 }

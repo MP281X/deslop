@@ -4,7 +4,7 @@ import {SqlClient} from 'effect/sql'
 
 // The tables Telemetry owns, made at start in one transaction; one statement per `sql` call, since SQLite runs only the first statement of a string.
 export const migrations = {
-	'0018_baseline': Effect.gen(function* () {
+	'0020_baseline': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		// Senders and statements are stored once, and rows name them by integer.
 		yield* sql`
@@ -40,6 +40,8 @@ export const migrations = {
 			) STRICT
 		`
 		yield* sql`CREATE INDEX traces_by_start ON traces (start) WHERE NOT waits`
+		// Subscriptions are found by time.
+		yield* sql`CREATE INDEX traces_by_stream ON traces (start) WHERE waits`
 		yield* sql`CREATE INDEX traces_by_received ON traces (receivedAt)`
 		// Pruning checks whether a trace still names each expired sender.
 		yield* sql`CREATE INDEX traces_by_resource ON traces (resource)`
@@ -72,7 +74,8 @@ export const migrations = {
 				UNIQUE (trace, span)
 			) STRICT
 		`
-		yield* sql`CREATE INDEX spans_by_name ON spans (name, start) WHERE kind = 0`
+		// With its trace, so a search by name never fetches the spans themselves.
+		yield* sql`CREATE INDEX spans_by_name ON spans (name, start, kind, trace)`
 		yield* sql`CREATE INDEX spans_by_resource ON spans (resource, start)`
 		// Pruning asks whether any span still names each expired statement.
 		yield* sql`CREATE INDEX spans_by_statement ON spans (statement) WHERE statement IS NOT NULL`
@@ -157,82 +160,5 @@ export const migrations = {
 				VALUES ('delete', old.id, old.message, old.attributes);
 			END
 		`
-
-		// Each sender's retained operations, counted once by the triggers on their traces.
-		yield* sql`
-			CREATE TABLE retained_operations (
-				resource INTEGER PRIMARY KEY NOT NULL,
-				runs INTEGER NOT NULL,
-				failures INTEGER NOT NULL
-			) STRICT
-		`
-		const add = sql`
-			INSERT INTO retained_operations
-			SELECT new.resource, 1, new.broken IS NOT NULL
-			WHERE NOT new.waits AND new.name NOT LIKE '% (no route)'
-			ON CONFLICT (resource) DO UPDATE SET runs = runs + 1, failures = failures + excluded.failures;
-		`
-		const remove = sql`
-			UPDATE retained_operations SET runs = runs - 1, failures = failures - (old.broken IS NOT NULL)
-			WHERE resource = old.resource AND NOT old.waits AND old.name NOT LIKE '% (no route)';
-			DELETE FROM retained_operations WHERE resource = old.resource AND runs = 0;
-		`
-		yield* sql`CREATE TRIGGER retained_insert AFTER INSERT ON traces BEGIN ${add} END`
-		yield* sql`CREATE TRIGGER retained_delete AFTER DELETE ON traces BEGIN ${remove} END`
-		yield* sql`CREATE TRIGGER retained_update AFTER UPDATE OF resource, name, waits, broken ON traces
-			WHEN (old.resource, old.name, old.waits, old.broken) IS NOT (new.resource, new.name, new.waits, new.broken)
-			BEGIN ${remove} ${add} END`
-
-		// A metric series is one sender's name, label set, kind and temporality: whether its points are delta (1) or cumulative (2). A conflicting definition starts its own series instead of reinterpreting stored points.
-		yield* sql`
-			CREATE TABLE metrics (
-				id INTEGER PRIMARY KEY NOT NULL,
-				resource INTEGER NOT NULL,
-				name TEXT NOT NULL,
-				unit TEXT NOT NULL,
-				kind INTEGER NOT NULL,
-				monotonic INTEGER NOT NULL,
-				temporality INTEGER NOT NULL,
-				attributes TEXT NOT NULL,
-				identified INTEGER NOT NULL,
-				UNIQUE (resource, name, attributes, kind, temporality)
-			) STRICT
-		`
-		yield* sql`
-			CREATE TABLE metric_points (
-				id INTEGER PRIMARY KEY NOT NULL,
-				metric INTEGER NOT NULL REFERENCES metrics (id) ON DELETE CASCADE,
-				time REAL NOT NULL,
-				value REAL,
-				count REAL,
-				sum REAL,
-				min REAL,
-				max REAL,
-				bounds TEXT NOT NULL,
-				buckets TEXT NOT NULL,
-				identified INTEGER NOT NULL,
-				UNIQUE (metric, time)
-			) STRICT
-		`
-		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
-	}),
-	// Counters go: traces hold the same facts. So do the senders nothing else names, and each sender's kept runs, which nothing reads. Subscriptions are found by time.
-	'0019_drop_counters': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`DROP TABLE metric_points`
-		yield* sql`DROP TABLE metrics`
-		for (const change of ['insert', 'delete', 'update']) yield* sql`DROP TRIGGER ${sql(`retained_${change}`)}`
-		yield* sql`DROP TABLE retained_operations`
-		yield* sql`CREATE INDEX traces_by_stream ON traces (start) WHERE waits`
-		yield* sql`DELETE FROM resources
-			WHERE NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
-	}),
-	// Every kind of span, with its trace, so a search by name never fetches the spans themselves.
-	'0020_name_leads_to_trace': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`DROP INDEX spans_by_name`
-		yield* sql`CREATE INDEX spans_by_name ON spans (name, start, kind, trace)`
 	})
 }

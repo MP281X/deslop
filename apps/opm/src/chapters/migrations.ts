@@ -22,25 +22,10 @@ export const migrations = {
 }
 
 export const readingMigrations = {
-	'0003_baseline': Effect.flatMap(
+	'0004_baseline': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`
 			CREATE TABLE reading (
-				series TEXT NOT NULL,
-				number REAL NOT NULL,
-				done INTEGER NOT NULL,
-				page INTEGER NOT NULL,
-				readAt INTEGER,
-				PRIMARY KEY (series, number),
-				FOREIGN KEY (series, number) REFERENCES chapters (series, number)
-			) STRICT, WITHOUT ROWID
-		`
-	),
-	// Every place gains the time that names it.
-	'0004_places': Effect.gen(function* () {
-		const sql = yield* SqlClient.SqlClient
-		yield* sql`
-			CREATE TABLE places (
 				series TEXT NOT NULL,
 				number REAL NOT NULL,
 				done INTEGER NOT NULL,
@@ -50,8 +35,5 @@ export const readingMigrations = {
 				FOREIGN KEY (series, number) REFERENCES chapters (series, number)
 			) STRICT, WITHOUT ROWID
 		`
-		yield* sql`INSERT INTO places SELECT series, number, done, page, coalesce(readAt, 1) FROM reading`
-		yield* sql`DROP TABLE reading`
-		yield* sql`ALTER TABLE places RENAME TO reading`
-	})
+	)
 }
