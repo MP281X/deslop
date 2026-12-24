@@ -34,7 +34,7 @@ it.layer(NodeServices.layer)(test => {
 		'reports repeated app sampling timeouts without losing machine totals and clears the warning on a successful read',
 		Effect.fnUntraced(function* () {
 			// The first app reading is in the bucket before the timeouts.
-			yield* TestClock.setTime(9000)
+			yield* TestClock.setTime(5000)
 			const slow = yield* Ref.make(false)
 			const second = Effect.map(DateTime.now, DateTime.toEpochSeconds)
 			const contents: Record<string, Effect.Effect<string>> = {
@@ -84,12 +84,12 @@ it.layer(NodeServices.layer)(test => {
 			const warning = Option.some('Per-app metrics exceeded their sampling window.')
 
 			yield* Ref.set(slow, true)
-			yield* TestClock.adjust('2 seconds')
+			yield* TestClock.adjust('6 seconds')
 			assert.deepStrictEqual((yield* read).error, warning)
-			yield* TestClock.adjust('2 seconds')
+			yield* TestClock.adjust('5 seconds')
 			const timedOut = yield* read
 			assert.deepStrictEqual(timedOut.error, warning)
-			const point = Option.getOrThrow(Array.last(timedOut.samples))
+			const point = Option.getOrThrow(Array.last(Array.getSomes(timedOut.slots)))
 			assert.deepStrictEqual(point.apps, Option.none())
 			assert.deepStrictEqual(point.cpu, Option.some(50))
 			assert.strictEqual(Duration.toSeconds(point.memoryCoverage), 2)
@@ -97,23 +97,27 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual(point.memoryUsed, 3072 * 1024)
 
 			yield* Ref.set(slow, false)
-			yield* TestClock.adjust('1 second')
+			yield* TestClock.adjust('4 seconds')
 			const recovered = yield* read
 			assert.deepStrictEqual(recovered.error, Option.none())
 			assert.deepStrictEqual(
-				pipe(Array.last(recovered.samples), Option.flatMap(Struct.get('apps')), Option.map(Array.map(app => app.id))),
+				pipe(
+					Array.last(Array.getSomes(recovered.slots)),
+					Option.flatMap(Struct.get('apps')),
+					Option.map(Array.map(app => app.id))
+				),
 				Option.some([AppId.make('service:system:app.service')])
 			)
 
 			// The longer bucket includes the earlier 50% readings, but the newest delta is 75% in both.
-			yield* TestClock.adjust('7 seconds')
+			yield* TestClock.adjust('10 seconds')
 			const short = yield* read
 			const long = yield* metrics.read(HistoryQuery.make({minutes: Duration.days(30)}))
 			assert.deepStrictEqual(short.latestCpu, Option.some(75))
 			assert.deepStrictEqual(long.latestCpu, short.latestCpu)
 			assert.notDeepEqual(
-				Option.flatMap(Array.last(short.samples), Struct.get('cpu')),
-				Option.flatMap(Array.last(long.samples), Struct.get('cpu'))
+				Option.flatMap(Array.last(Array.getSomes(short.slots)), Struct.get('cpu')),
+				Option.flatMap(Array.last(Array.getSomes(long.slots)), Struct.get('cpu'))
 			)
 		}, Effect.scoped)
 	)

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Struct} from 'effect'
+import {Array, Number, Option, Struct} from 'effect'
 
 import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
 import type {Health} from './wall.ts'
@@ -28,6 +28,16 @@ it('puts what needs a look first, the broken before the odd, and keeps the other
 	const wall = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'broken'), tile('d', 'fine')]})
 	assert.deepStrictEqual(Array.map(Wall.drawn(wall), Struct.get('id')), ['c', 'a', 'b', 'd'])
 	assert.strictEqual(Wall.health(wall), 'broken')
+})
+
+it('stands a held tile inside its holder, which leaves the wall and opens there', () => {
+	const inner = Tile.make({...Struct.omit(tile('b', 'fine'), []), within: Option.some(TileId.make('c'))})
+	const wall = Wall.make({tiles: [tile('a', 'fine'), inner, tile('c', 'fine')]})
+	const opened = Wall.opened(wall, Option.some('b'))
+	assert.deepStrictEqual(Array.map(Wall.drawn(wall), Struct.get('id')), ['a', 'c'])
+	assert.deepStrictEqual(Array.map(Wall.held(wall, TileId.make('c')), Struct.get('id')), ['b'])
+	assert.isTrue(Option.exists(opened, found => found.tile.id === 'b' && found.on.id === 'c'))
+	assert.isTrue(Option.isNone(Wall.opened(wall, Option.some('gone'))))
 })
 
 it('draws a usual hour as a dot and one two and a half times the usual at full height', () => {

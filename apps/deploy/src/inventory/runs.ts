@@ -32,9 +32,6 @@ const SIGNALS: Record<number, string> = {
 
 export const [STARTED, STOPPED, RESTART_SCHEDULED, EXITED, FAILED] = APP_LIFECYCLE_MESSAGES
 
-// The newest ends an app's table shows; a loop can add hundreds an hour.
-const STOPS_SHOWN = 20
-
 // The time a journal read is about.
 export type HourSpan = {readonly after: DateTime.Utc; readonly now: DateTime.Utc}
 
@@ -124,7 +121,6 @@ export function stopsOf(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 				Option.toArray
 			)
 		}),
-		Array.sortWith(Struct.get('at'), Order.flip(DateTime.Order)),
-		Array.take(STOPS_SHOWN)
+		Array.sortWith(Struct.get('at'), Order.flip(DateTime.Order))
 	)
 }

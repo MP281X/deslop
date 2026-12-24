@@ -1,19 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Function,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Predicate, Record, Struct, pipe} from 'effect'
 
 import {AppSample, HistoryMinutes, Sample} from './contract.ts'
 import type {Point} from './contract.ts'
@@ -61,15 +46,6 @@ export function expired(row: Sample, now: DateTime.Utc) {
 // Slot IDs are calendar boundaries, not offsets in a moving window.
 function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
 	return Math.ceil(DateTime.toEpochMillis(time) / Duration.toMillis(slot))
-}
-
-function firstSlot(slot: Duration.Duration, time: DateTime.Utc) {
-	return slotAt(slot, time) - 59
-}
-
-export function historySlot(range: Duration.Duration, now: DateTime.Utc, time: DateTime.Utc) {
-	const slot = Duration.divideUnsafe(range, 60)
-	return Number.max(firstSlot(slot, now), slotAt(slot, time))
 }
 
 // Average known readings by how long each was measured, so unread time between them weighs nothing.
@@ -207,81 +183,22 @@ export function rollup(point: Point, stored: readonly Sample[]) {
 	})
 }
 
-export const EMPTY_HISTORY = {
-	raw: HashMap.empty<number, {readonly key: number; readonly row: Sample}>(),
-	slots: HashMap.empty<number, Sample>(),
-	time: Option.none<DateTime.Utc>()
-}
-
-// Keep committed buckets when the pending buffer flushes; reproject only slots whose inputs changed.
-export function updateHistory(
-	previous: typeof EMPTY_HISTORY,
-	changed: readonly Sample[],
-	range: Duration.Duration,
-	now: DateTime.Utc
-) {
-	const window = chartWindow(range, now)
-	const start = {dirty: HashSet.empty<number>(), raw: previous.raw}
-	function index(next: typeof start, row: Sample, id: number) {
-		const old = Option.getOrUndefined(HashMap.get(next.raw, id))
-		if (DateTime.isLessThanOrEqualTo(row.time, window.start)) {
-			if (Predicate.isUndefined(old)) return next
-			return {dirty: HashSet.add(next.dirty, old.key), raw: HashMap.remove(next.raw, id)}
-		}
-		// The fraction of a slot at the left of the rolling window belongs in its first slot.
-		const key = historySlot(range, now, row.time)
-		const visible = DateTime.isLessThanOrEqualTo(row.time, now)
-		if (
-			old?.row === row &&
-			old.key === key &&
-			Option.exists(previous.time, at => DateTime.isLessThanOrEqualTo(row.time, at) === visible)
-		) {
-			return next
-		}
-		return {
-			dirty: pipe(next.dirty, HashSet.add(key), HashSet.add(old?.key ?? key)),
-			raw: HashMap.set(next.raw, id, {key, row})
-		}
-	}
-	const projected = Array.reduce(
-		changed,
-		HashMap.reduce(previous.raw, start, (next, bucket, id) => index(next, bucket.row, id)),
-		(next, row) => index(next, row, DateTime.toEpochMillis(row.since))
-	)
-
-	// Future rows are kept until visible if the wall clock moved backwards.
-	const affected = pipe(
-		HashMap.values(projected.raw),
-		Array.fromIterable,
-		Array.filter(bucket => HashSet.has(projected.dirty, bucket.key)),
-		Array.filter(bucket => DateTime.isLessThanOrEqualTo(bucket.row.time, now)),
-		Array.sortWith(bucket => bucket.row.since, DateTime.Order),
-		Array.groupBy(bucket => `${bucket.key}`),
-		Record.values
-	)
-	return {
-		raw: projected.raw,
-		slots: pipe(
-			previous.slots,
-			HashMap.removeMany(projected.dirty),
-			HashMap.setMany(
-				Array.map(affected, bucket => Tuple.make(bucket[0].key, merge(Array.map(bucket, Struct.get('row')))))
-			)
+// The samples of a range in its 60 slots, oldest first; an empty slot is a gap, not a zero. One that is not over yet is left out where the wall clock moved backwards.
+export function slotsOf(samples: readonly Sample[], range: Duration.Duration, now: DateTime.Utc) {
+	const slot = Duration.divideUnsafe(range, 60)
+	const first = slotAt(slot, now) - 59
+	const slots = pipe(
+		samples,
+		Array.filter(
+			row =>
+				DateTime.isGreaterThan(row.time, chartWindow(range, now).start) && DateTime.isLessThanOrEqualTo(row.time, now)
 		),
-		time: Option.some(now)
-	}
-}
-
-export function historySamples(slots: HashMap.HashMap<number, Sample>) {
-	return pipe(
-		HashMap.toEntries(slots),
-		Array.sortWith(entry => entry[0], Order.Number),
-		Array.map(entry => entry[1])
+		// A sample both saved and still held is the one held.
+		Record.fromIterableBy(row => `${DateTime.toEpochMillis(row.since)}`),
+		Record.values,
+		Array.sortWith(Struct.get('since'), DateTime.Order),
+		// The fraction of a slot at the left of the rolling window belongs in its first slot.
+		Array.groupBy(row => `${Number.max(first, slotAt(slot, row.time))}`)
 	)
-}
-
-// Tool and chart use the same projected buckets; absent slots are gaps, not zeros.
-export function alignedSamples(samples: HashMap.HashMap<number, Sample>, range: Duration.Duration, now: DateTime.Utc) {
-	const first = firstSlot(Duration.divideUnsafe(range, 60), now)
-	return Array.makeBy(60, index => HashMap.get(samples, first + index))
+	return Array.makeBy(60, index => pipe(slots, Record.get(`${first + index}`), Option.map(merge)))
 }

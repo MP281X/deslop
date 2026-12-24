@@ -323,9 +323,6 @@ export function couldNotLoad(noun: string) {
 	return `Couldn’t load ${noun}`
 }
 
-// A value on its way inside a row already drawn, such as a fact whose read is pending, on every surface; a list still to come draws its rows' shapes instead.
-export const READING = 'Reading…'
-
 // A thing on its way that takes the place it will fill, such as a chapter, a page or a ticket, on every surface: `Reading Chapter 30…`.
 export function readingOf(thing: string) {
 	return `Reading ${thing}…`

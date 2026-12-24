@@ -24,8 +24,15 @@ export const HOURS = 24
 // One hour against the usual hour: 1 is the usual, 2 twice it, and 0 nothing at all.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('components/Hour')({
 	health: Health,
+	// What happened in it, in a word the opened tile writes under it, such as Release.
+	label: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	much: Schema.Finite
 }) {
+	// How full something was in an hour, from 0 to 1, for what has a whole, such as a disk.
+	static full(share: number) {
+		return 1 + 1.6 * share
+	}
+
 	// How far its bar reaches from a dot, at 0, to the whole height, at 1 and two and a half times the usual.
 	static reach(hour: Hour) {
 		return Number.clamp(Number.decrement(hour.much) / 1.6, {maximum: 1, minimum: 0})
@@ -66,7 +73,15 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	// Its address, and its mark when it names an app of the catalog, such as `stash`.
 	id: TileId,
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Its further numbers, each drawn under the first with its own 24 hours, such as memory and disk under the processor.
+	measures: Schema.Array(Schema.Struct({figure: Schema.String, hours: Schema.Array(Hour), words: Schema.String})).pipe(
+		Schema.withConstructorDefault(Effect.succeed([]))
+	),
 	name: Schema.String,
+	// Where its opened tile leads, such as an app's own address.
+	url: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// The tile that holds it: it stands inside that one and not on the wall. A tile that holds others shows their icons, and opens into a grid of them.
+	within: Schema.OptionFromOptionalKey(TileId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	words: Schema.String
 }) {
 	// The picture a tile stands under, and whether its pixels show, as an app's own do; none for a symbol.
@@ -100,6 +115,23 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('components/Wall')({
 	tiles: Schema.Array(Tile)
 }) {
+	// The tiles another one holds.
+	static held(wall: Wall, id: TileId) {
+		return Array.filter(wall.tiles, tile => Option.contains(tile.within, id))
+	}
+
+	// An opened tile, and the one on the wall it opens in: itself, or the one that holds it.
+	static opened(wall: Wall, id: Option.Option<string>) {
+		return pipe(
+			id,
+			Option.flatMap(wanted => Array.findFirst(wall.tiles, tile => tile.id === wanted)),
+			Option.bindTo('tile'),
+			Option.bind('on', found =>
+				Array.findFirst(wall.tiles, other => other.id === Option.getOrElse(found.tile.within, () => found.tile.id))
+			)
+		)
+	}
+
 	// What needs a look the most, if anything does.
 	static lead(wall: Wall) {
 		return pipe(
@@ -115,16 +147,19 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 
 	// The tiles as they are drawn: what needs a look leads, and the rest keep their places.
 	static drawn(wall: Wall) {
+		const tiles = Array.filter(wall.tiles, tile => Option.isNone(tile.within))
 		return Option.match(Wall.lead(wall), {
-			onNone: () => wall.tiles,
-			onSome: lead => [lead, ...Array.filter(wall.tiles, tile => tile !== lead)]
+			onNone: () => tiles,
+			onSome: lead => [lead, ...Array.filter(tiles, tile => tile !== lead)]
 		})
 	}
 
 	// The copy a device keeps for the next launch: no failure's own words, and nothing to press.
 	static kept(wall: Wall) {
 		return Wall.make({
-			tiles: Array.map(wall.tiles, tile => Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts']), facts: []}))
+			tiles: Array.map(wall.tiles, tile =>
+				Tile.make({...Struct.omit(tile, ['action', 'cause', 'facts', 'url']), facts: []})
+			)
 		})
 	}
 }
@@ -187,9 +222,10 @@ export function planOf(count: number, options: Stand): Plan {
 // The two plans a screen may need: folded or on a phone, and open.
 export function plansOf(wall: Wall, options: {readonly opened: boolean}) {
 	const health = Wall.health(wall)
+	const count = Wall.drawn(wall).length
 	return {
-		narrow: planOf(wall.tiles.length, {...options, health, wide: false}),
-		wide: planOf(wall.tiles.length, {...options, health, wide: true})
+		narrow: planOf(count, {...options, health, wide: false}),
+		wide: planOf(count, {...options, health, wide: true})
 	}
 }
 

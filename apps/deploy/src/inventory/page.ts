@@ -1,11 +1,27 @@
 import type {Schema} from 'effect'
-import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	DateTime,
+	Filter,
+	HashSet,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	String,
+	Struct,
+	pipe,
+	Result
+} from 'effect'
 
-import {ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
+import {EndedRun, ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
 import type {AppId, InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
 import {healthRank, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
+import type {DeployError} from '#machine/contract.ts'
+import type {AppStarts} from '#metrics/contract.ts'
 import {processTree} from '#processes/shared.ts'
 import type {ProcessNode} from '#processes/shared.ts'
 
@@ -39,6 +55,9 @@ function summaryOf(node: ProcessNode): ProcessSummary {
 	})
 }
 
+// The newest ends of an app's runs an answer holds; a loop can add hundreds an hour.
+const ENDS_SHOWN = 20
+
 const jobOrder = pipe(
 	Order.Number,
 	Order.mapInput(healthRank),
@@ -63,8 +82,9 @@ export function inventoryPage(
 		processLimit: number
 		processOffset: number
 	},
-	storage: Readonly<Record<AppId, number>>
+	read: {readonly starts: Result.Result<AppStarts, DeployError>; readonly storage: Readonly<Record<AppId, number>>}
 ) {
+	const starts = Result.getOrElse(read.starts, Array.empty<AppStarts[number]>)
 	const app = Option.filter(input.app, String.isNonEmpty)
 	const query = Option.getOrUndefined(Option.map(app, String.toLowerCase))
 	const onlyFailing = Option.contains(input.failing, true)
@@ -95,9 +115,21 @@ export function inventoryPage(
 			return ManagedApp.make({
 				...failureOf(row.item),
 				diskMib: pipe(
-					storage,
+					read.storage,
 					Record.get(itemOwner(row.item)),
 					Option.map(bytes => Number.round(bytes / 1024 ** 2, 0))
+				),
+				ended: pipe(
+					starts,
+					Array.findFirst(found => found.id === itemOwner(row.item)),
+					Option.filter(found => Array.isReadonlyArrayNonEmpty(found.stops)),
+					Option.map(found =>
+						pipe(
+							found.stops,
+							Array.take(ENDS_SHOWN),
+							Array.map(stop => EndedRun.of(stop))
+						)
+					)
 				),
 				id: row.item.id,
 				name: workloadName(row.item),
@@ -153,6 +185,13 @@ export function inventoryPage(
 			snapshot.sources,
 			Array.filterMap(
 				Filter.fromPredicateOption(source => Option.map(source.error, error => `${source.name}: ${error}`))
+			),
+			Array.appendAll(
+				pipe(
+					Result.getFailure(read.starts),
+					Option.map(error => `Ended runs: ${error.message}`),
+					Option.toArray
+				)
 			),
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty)
 		),

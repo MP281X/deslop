@@ -17,8 +17,7 @@ import {
 
 import {AppResourceUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory, ResourceSort} from './contract.ts'
 import type {AppSample, AppStorage, HistoryRead, Sample} from './contract.ts'
-import {meansOf} from './screen.ts'
-import {bandName, chartWindow, roundedPercent} from './shared.ts'
+import {bandName, chartWindow, meansOf, roundedPercent} from './shared.ts'
 
 import {AppId} from '#inventory/contract.ts'
 import type {Snapshot} from '#inventory/contract.ts'
@@ -183,21 +182,22 @@ export function focusedResourceHistory(
 	input: ResourceHistoryInput
 ) {
 	const labels = ownerNames(value.snapshot)
-	const latest = Array.last(value.history.samples)
+	const samples = Array.getSomes(value.history.slots)
+	const latest = Array.last(samples)
 	const storageTotal = Array.match(value.history.disks, {
 		onEmpty: () => Option.none<number>(),
 		onNonEmpty: disks => Option.some(Number.sumAll(Array.map(disks, Struct.get('total'))))
 	})
 	const query = pipe(input.app, Option.filter(String.isNonEmpty), Option.map(String.toLowerCase))
-	const means = meansOf(value.history.samples)
+	const means = meansOf(samples)
 	// Disk space is a size: the window's newest reading, which lists stopped workloads too.
 	const storage = pipe(
-		value.history.samples,
+		samples,
 		Array.findLast(sample => Option.isSome(sample.appStorage)),
 		Option.match({onNone: () => Record.empty<AppId, number>(), onSome: storageOf})
 	)
 	const peaks = pipe(
-		value.history.samples,
+		samples,
 		Array.flatMap(sample =>
 			pipe(
 				sample.apps,

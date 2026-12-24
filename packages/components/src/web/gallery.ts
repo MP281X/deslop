@@ -83,9 +83,9 @@ const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 	phone: TileMark.cases.Symbol.make({symbol: 'iphone'})
 }
 
-// One tile failing, as a wall leads with it, beside a company's logo and a symbol.
+// One tile failing, as a wall leads with it, beside a company's logo and a tile that holds two others.
 const WALL = Wall.make({
-	tiles: Array.map(['stash', 'opm', 'trips', 'openai', 'opencode', 'phone'], app => {
+	tiles: Array.map(['stash', 'opm', 'trips', 'openai', 'helpers', 'opencode', 'phone'], app => {
 		const isBroken = app === 'stash'
 		return Tile.make({
 			facts: [{label: 'Route', value: 'GET /pictures'}],
@@ -97,6 +97,7 @@ const WALL = Wall.make({
 			id: TileId.make(app),
 			mark: Record.get(MARKS, app),
 			name: app,
+			within: Option.liftPredicate(TileId.make('helpers'), () => app === 'opencode' || app === 'phone'),
 			words: isBroken ? 'pictures lost' : 'runs today'
 		})
 	})

@@ -40,6 +40,7 @@
 	--wall-ground: light-dark(#f2f2f7, #000);
 	--wall-tile: light-dark(#fff, #1c1c1e);
 	--wall-card: light-dark(#f2f2f7, #1c1c1e);
+	--wall-held: light-dark(#f2f2f7, #2c2c2e);
 	--wall-icon: #0d0d0d;
 	--wall-broken: light-dark(#e5252a, #ff453a);
 	--wall-on-broken: #fff;

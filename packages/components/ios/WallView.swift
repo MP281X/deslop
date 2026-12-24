@@ -19,6 +19,8 @@ struct WallTile: Decodable, Equatable, Identifiable {
 
   struct Hour: Decodable, Equatable {
     let health: Health
+    // What happened in it, which the opened tile writes under it.
+    let label: String?
     // Nothing happened in it.
     let none: Bool
     // From a dot, at 0, to the whole height, at 1.
@@ -35,6 +37,13 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let value: String
   }
 
+  // A further number, over its own day.
+  struct Measure: Decodable, Equatable {
+    let figure: String
+    let hours: [Hour]
+    let words: String
+  }
+
   // Its picture, whose own pixels show when it is an app's, or a symbol in its ink.
   struct Icon: Decodable, Equatable {
     let pixel: Bool?
@@ -49,11 +58,15 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let facts: [Fact]
   let figure: String
   let health: Health
+  // The tiles that stand inside it.
+  let held: [WallTile]
   let hours: [Hour]
   let icon: Icon
   let id: String
+  let measures: [Measure]
   let name: String
   let spoken: String
+  let url: String?
   let words: String
 
   var tone: Color { health.tone ?? .primary }
@@ -105,7 +118,9 @@ struct WallView: ExpoSwiftUI.View {
 
   private var wide: Bool { pose?.wide == true }
   private var plan: WallPlan { wide ? plans.wide : plans.narrow }
-  private var beside: String { wide ? opened : "" }
+  // The tile on the wall that is opened, or that holds the opened one.
+  private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
+  private var beside: String { wide ? root?.id ?? "" : "" }
 
   // The opened tile stands first where it opens in place.
   private var drawn: [WallTile] {
@@ -118,7 +133,7 @@ struct WallView: ExpoSwiftUI.View {
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<WallTile?> {
-    Binding(get: { wide ? nil : tiles.first { $0.id == opened } }, set: { if $0 == nil, !unfolded { close() } })
+    Binding(get: { wide ? nil : root }, set: { if $0 == nil, !unfolded { close() } })
   }
 
   private var tileList: some View {
@@ -164,10 +179,11 @@ struct WallView: ExpoSwiftUI.View {
 
   var body: some View {
     page.sheet(item: sheet) { tile in
-      OpenedTile(tile: tile, props: props, close: nil)
-        // Half a screen never reaches the clock's side strip.
-        .ignoresSafeArea(.container, edges: .horizontal)
-        .presentationDetents([.medium])
+      // What holds more than one number and its day takes the whole screen; half of one never reaches the clock's side strip.
+      let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
+      OpenedTile(root: tile, opened: opened, props: props, close: nil)
+        .ignoresSafeArea(.container, edges: whole ? [] : .horizontal)
+        .presentationDetents([whole ? .large : .medium])
         // Solid, or red would stand on the red tile behind the glass.
         .presentationBackground(Color(uiColor: .secondarySystemGroupedBackground))
         .presentationDragIndicator(.visible)
@@ -186,7 +202,7 @@ struct WallView: ExpoSwiftUI.View {
     let open = tile.id == beside
     return ZStack {
       if open {
-        OpenedTile(tile: tile, props: props, close: close).transition(dissolve)
+        OpenedTile(root: tile, opened: opened, props: props, close: close).transition(dissolve)
       } else {
         Button {
           // It only takes another identity, so nothing may show.
@@ -266,12 +282,43 @@ struct TilePress: ButtonStyle {
   }
 }
 
-// A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look.
+// A tile on the wall: its icon over its 24 hours, and its number between them once it needs a look. One that holds others shows their icons.
 private struct TileFace: View {
   let tile: WallTile
   let leads: Bool
 
   var body: some View {
+    Group {
+      if tile.held.isEmpty { face } else { icons }
+    }
+    .contentShape(.rect)
+  }
+
+  private var icons: some View {
+    GeometryReader { room in
+      let across = room.size.width < 200 ? 3 : 6
+      let side = min(room.size.width * 0.72 / CGFloat(across), room.size.height * 0.32, 44)
+      VStack(spacing: 0) {
+        ForEach(0..<2, id: \.self) { row in
+          Spacer(minLength: 0)
+          HStack(spacing: 0) {
+            ForEach(0..<across, id: \.self) { column in
+              let at = row * across + column
+              Group {
+                if at < tile.held.count { TileIcon(tile: tile.held[at], side: side, squared: true) } else { Color.clear }
+              }
+              .frame(maxWidth: .infinity, maxHeight: side)
+            }
+          }
+          if row == 1 { Spacer(minLength: 0) }
+        }
+      }
+      .padding(.horizontal, 8)
+      .frame(width: room.size.width, height: room.size.height)
+    }
+  }
+
+  private var face: some View {
     GeometryReader { room in
       let size = room.size
       let red = tile.health == .broken
@@ -285,25 +332,29 @@ private struct TileFace: View {
             .foregroundStyle(red ? .white : tile.tone)
           Spacer(minLength: 0)
         }
-        TileDay(tile: tile, bins: size.width < 140 ? 12 : 24, onRed: red)
+        TileDay(hours: tile.hours, color: tile.color, bins: size.width < 140 ? 12 : 24, onRed: red)
           .frame(width: size.width * 0.82, height: min(size.height * 0.2, size.width * 0.32))
         Spacer(minLength: 0)
       }
       .foregroundStyle(red ? .white : .primary)
       .frame(width: size.width, height: size.height)
     }
-    .contentShape(.rect)
   }
 }
 
 private struct TileIcon: View {
   let tile: WallTile
   let side: CGFloat
+  // Beside symbols on their dark squares, a bare logo stands on one too.
+  var squared = false
 
   var body: some View {
+    let bare = squared && tile.icon.pixel != true
     Group {
       if let picture = tile.icon.source.flatMap(InlinePictures.picture) {
         Image(uiImage: picture).resizable().interpolation(tile.icon.pixel == true ? .none : .high)
+          .padding(bare ? side * 0.14 : 0)
+          .background(bare ? Color(white: 0.05) : .clear)
       } else if let symbol = tile.icon.symbol {
         Image(systemName: symbol).font(.system(size: side * 0.46, weight: .medium))
           .foregroundStyle(tile.icon.tint.flatMap(Color.init(token:)) ?? .white)
@@ -345,19 +396,20 @@ private struct TileFigure: View {
 
 // The last 24 hours. A usual hour is a dot, a bigger one stretches, and one that stood out takes the colour of its trouble. Where 24 do not fit, each stands for two, at the greater of them.
 private struct TileDay: View {
-  let tile: WallTile
+  let hours: [WallTile.Hour]
+  let color: String?
   let bins: Int
   let onRed: Bool
 
   private func fill(_ hour: WallTile.Hour) -> Color {
     if onRed { return hour.health == .fine ? .white.opacity(0.75) : .white }
-    return hour.health.tone ?? tile.color.flatMap(Color.init(token:)) ?? .primary
+    return hour.health.tone ?? color.flatMap(Color.init(token:)) ?? .primary
   }
 
   var body: some View {
-    let step = max(1, tile.hours.count / bins)
-    let shown = stride(from: 0, to: tile.hours.count, by: step).map { start in
-      tile.hours[start..<min(start + step, tile.hours.count)].max { $0.reach < $1.reach } ?? tile.hours[start]
+    let step = max(1, hours.count / bins)
+    let shown = stride(from: 0, to: hours.count, by: step).map { start in
+      hours[start..<min(start + step, hours.count)].max { $0.reach < $1.reach } ?? hours[start]
     }
     GeometryReader { room in
       let pitch = room.size.width / max(1, CGFloat(shown.count) - 0.5)
@@ -376,14 +428,38 @@ private struct TileDay: View {
   }
 }
 
-// A tile opened: what it is, its number, why, and the one thing to do about it. In place it has its own way to close; a sheet is dragged away.
+// What happened in some hours of a day, written under them: before noon of its width from the hour on, after it up to the hour.
+private struct TileLabels: View {
+  let hours: [WallTile.Hour]
+  @ScaledMetric(relativeTo: .subheadline) private var height = 20.0
+
+  var body: some View {
+    GeometryReader { room in
+      ForEach(Array(hours.enumerated()), id: \.offset) { at, hour in
+        if let label = hour.label {
+          let late = at >= hours.count / 2
+          let along = room.size.width * CGFloat(late ? at + 1 : at) / CGFloat(hours.count)
+          Text(label).font(.subheadline.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
+            .frame(width: late ? along : room.size.width - along, alignment: late ? .trailing : .leading)
+            .offset(x: late ? 0 : along)
+        }
+      }
+    }
+    .frame(height: height)
+  }
+}
+
+// A tile opened, or the one opened inside it: what it is, its number, why, and the one thing to do about it. One that holds others opens into a grid of them. In place it has its own way to close; a sheet is dragged away.
 private struct OpenedTile: View {
-  let tile: WallTile
+  let root: WallTile
+  let opened: String
   @ObservedObject var props: WallProps
   let close: (() -> Void)?
 
+  private var tile: WallTile { root.held.first { $0.id == opened } ?? root }
+
   var body: some View {
-    // The largest text scrolls.
+    // The largest text scrolls, and so do more tiles than fit.
     ViewThatFits(in: .vertical) {
       page
       ScrollView { page }.scrollIndicators(.hidden)
@@ -394,40 +470,85 @@ private struct OpenedTile: View {
   private var page: some View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
-        TileIcon(tile: tile, side: 44)
-        Text(tile.name).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+        if tile.id != root.id {
+          Button { props.onChoose(["selection": [root.id]]) } label: { Label(root.name, systemImage: "chevron.left") }
+            .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
+        }
+        if tile.held.isEmpty { TileIcon(tile: tile, side: 44, squared: tile.id != root.id) }
+        Text(tile.name).font(.title2.weight(.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
         Spacer(minLength: 0)
         if let close {
           Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).controlSize(.large).tint(.secondary)
         }
       }
-      HStack(alignment: .firstTextBaseline, spacing: 10) {
-        Text(tile.figure).font(.system(size: 84, weight: .semibold)).tracking(-3).foregroundStyle(tile.tone)
-        Text(tile.words).font(.title2.weight(.semibold))
-      }
-      .lineLimit(1)
-      .minimumScaleFactor(0.5)
-      if let cause = tile.cause { Text(cause).font(.body.weight(.medium)).lineLimit(4) }
-      if !tile.facts.isEmpty {
-        VStack(spacing: 8) {
-          ForEach(tile.facts, id: \.label) { fact in
-            LabeledContent { Text(fact.value).foregroundStyle(.primary) } label: { Text(fact.label).foregroundStyle(.secondary) }
-              .font(.subheadline)
-          }
-        }
-      }
-      TileDay(tile: tile, bins: 24, onRed: false).frame(minHeight: 48)
-      if let action = tile.action {
-        Button { props.onAct(["act": action.id]) } label: {
-          Text(action.label).font(.headline).foregroundStyle(Color(token: props.ink) ?? .white)
-            .frame(maxWidth: .infinity, minHeight: 34)
-        }
-        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
-        .tint(Color(token: props.accent))
-        .disabled(props.running)
-      }
+      if tile.held.isEmpty { reading } else { grid }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     .padding(close == nil ? 20 : 24)
+  }
+
+  private var grid: some View {
+    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+      ForEach(tile.held) { held in
+        Button { props.onChoose(["selection": [held.id]]) } label: {
+          VStack(spacing: 8) {
+            TileIcon(tile: held, side: 36, squared: true)
+            // A long name shrinks within a line of the usual height, so all tiles are one size.
+            Text(verbatim: " ").font(.footnote.weight(.medium)).frame(maxWidth: .infinity)
+              .overlay { Text(held.name).font(.footnote.weight(.medium)).lineLimit(1).minimumScaleFactor(0.7) }
+            TileDay(hours: held.hours, color: held.color, bins: 12, onRed: false).frame(height: 16)
+          }
+          .padding(12)
+          .background(Color(uiColor: .tertiarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
+          .contentShape(.rect(cornerRadius: 20, style: .continuous))
+        }
+        .buttonStyle(TilePress())
+        .accessibilityLabel(held.spoken)
+      }
+    }
+  }
+
+  @ViewBuilder
+  private var reading: some View {
+    number(tile.figure, tile.words, height: 84).foregroundStyle(tile.tone)
+    if let cause = tile.cause { Text(cause).font(.body.weight(.medium)).lineLimit(4) }
+    if !tile.facts.isEmpty {
+      VStack(spacing: 8) {
+        ForEach(tile.facts, id: \.label) { fact in
+          LabeledContent { Text(fact.value).foregroundStyle(.primary) } label: { Text(fact.label).foregroundStyle(.secondary) }
+            .font(.subheadline)
+        }
+      }
+    }
+    TileDay(hours: tile.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 48)
+    if tile.hours.contains(where: { $0.label != nil }) { TileLabels(hours: tile.hours) }
+    ForEach(tile.measures, id: \.words) { measure in
+      number(measure.figure, measure.words, height: 44)
+      TileDay(hours: measure.hours, color: tile.color, bins: 24, onRed: false).frame(minHeight: 32)
+    }
+    if let action = tile.action {
+      Button { props.onAct(["act": action.id]) } label: { filled(Text(action.label)) }
+        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        .tint(Color(token: props.accent))
+        .disabled(props.running)
+    }
+    if let address = tile.url.flatMap(URL.init(string:)) {
+      Link(destination: address) { filled(Label("Open", systemImage: "arrow.up.right")) }
+        .buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large)
+        .tint(Color(token: props.accent))
+    }
+  }
+
+  private func filled(_ label: some View) -> some View {
+    label.font(.headline).foregroundStyle(Color(token: props.ink) ?? .white).frame(maxWidth: .infinity, minHeight: 34)
+  }
+
+  private func number(_ figure: String, _ words: String, height: CGFloat) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 10) {
+      Text(figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.036)
+      Text(words).font(.title2.weight(.semibold)).foregroundStyle(Color.primary)
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.5)
   }
 }

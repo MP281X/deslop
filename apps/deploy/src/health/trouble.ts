@@ -1,0 +1,171 @@
+import {Array, DateTime, Duration, Function, HashMap, Option, String, Struct, Tuple, pipe} from 'effect'
+
+import {STATUS} from '@deslop/components/format'
+
+import type {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {CADDY_UNIT, STOPPED_CLEAN, deslopApp, itemOwner} from '#inventory/shared.ts'
+import type {AppStarts} from '#metrics/contract.ts'
+import {crashLoop} from '#push/policy.ts'
+
+// What an app's own last words say went wrong, never the words themselves, which may hold private data.
+const PLAIN = [
+	[/ENOSPC|SQLITE_FULL|no space left|disk is full/iu, 'The disk is full'],
+	[/EADDRINUSE|address already in use/iu, 'Its port is taken'],
+	[/SQLITE_(?:CANTOPEN|CORRUPT|NOTADB)|unable to open database|database disk image/iu, 'Can’t open its database'],
+	[/SQLITE_BUSY|database is locked/iu, 'Its database is locked'],
+	[/MigrationError/u, 'Can’t update its database'],
+	[/ERR_MODULE_NOT_FOUND|Cannot find (?:module|package)/iu, 'Part of its code is missing'],
+	[/ConfigError/u, 'A setting is missing or wrong'],
+	[/heap out of memory/iu, 'Out of memory'],
+	[/EACCES|EPERM|permission denied/iu, 'Not allowed to open its files']
+] as const
+
+// An update's restart and a lone crash are over within this.
+const PASSING = Duration.minutes(1)
+// An app up for less than this between two crashes was never back.
+const SETTLED = Duration.minutes(2)
+
+export type Trouble = {
+	readonly reason: string
+	// How often it came back this hour, when it keeps crashing yet runs for a while in between.
+	readonly restarts: Option.Option<number>
+	readonly since: DateTime.Utc
+}
+
+export type Since = HashMap.HashMap<ItemId, DateTime.Utc>
+
+// Up for less than what counts as back.
+function isFresh(item: InventoryItem, now: DateTime.Utc) {
+	return (
+		item.running &&
+		Option.exists(item.started, at => pipe(at, DateTime.distance(now), Duration.isLessThanOrEqualTo(SETTLED)))
+	)
+}
+
+// What keeps a service or container from working, if anything does, and since when.
+function troubleOf(
+	item: InventoryItem,
+	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
+) {
+	const run = Array.findFirst(read.starts, app => app.id === itemOwner(item))
+	const stops = Array.flatMap(Option.toArray(run), Struct.get('stops'))
+	const last = Array.head(stops)
+	// Updates in a row restart an app too, and nothing went wrong in them, nor in one crash among them.
+	const looping =
+		stops.length > 1 &&
+		pipe(
+			stops,
+			Array.take(2),
+			Array.every(stop => stop.reason !== STOPPED_CLEAN)
+		) &&
+		pipe(
+			run,
+			Option.flatMap(found => crashLoop(found.at, read.now)),
+			Option.exists(loop => !loop.steady)
+		)
+	const known = HashMap.get(read.since, item.id)
+	// The journal's hour knows the apps alone. Anything else that comes up again long after it first went down keeps restarting.
+	const wavering =
+		Option.isNone(deslopApp(item)) &&
+		isFresh(item, read.now) &&
+		Option.exists(Option.all({down: known, up: item.started}), at =>
+			pipe(at.down, DateTime.distance(at.up), Duration.isGreaterThan(PASSING))
+		)
+	const failed = item.health === 'error'
+	// An app of ours always runs, and so does the proxy before them; anything else may rest.
+	const stopped = !item.running && (item.name === CADDY_UNIT || Option.isSome(deslopApp(item)))
+	if (!failed && !stopped && !looping && !wavering) return Option.none()
+	const failedAt = Option.flatMap(item.failure, Struct.get('at'))
+	// It went down with the end of its last run that lasted.
+	const ended = pipe(
+		run,
+		// The journal is read once a minute, so the run that just ended may not have its end in it yet.
+		Option.flatMap(found => Array.last(found.at)),
+		Option.filter(
+			at => (failed || stopped) && !Option.exists(last, stop => DateTime.isGreaterThanOrEqualTo(stop.at, at))
+		),
+		Option.map(started => {
+			const at = Option.getOrElse(failedAt, Function.constant(read.now))
+			return {at, ran: Option.some(DateTime.distance(started, at))}
+		}),
+		Option.toArray,
+		Array.appendAll(stops),
+		Array.findFirst(stop => Option.exists(stop.ran, Duration.isGreaterThan(SETTLED))),
+		Option.map(Struct.get('at'))
+	)
+	const since = pipe(
+		known,
+		// What was known is about an earlier trouble when a run has lasted since.
+		Option.filter(at => !Option.exists(ended, DateTime.isGreaterThan(at))),
+		Option.orElse(() => ended),
+		Option.orElse(() => Option.map(Array.last(stops), Struct.get('at'))),
+		Option.orElse(() => failedAt),
+		Option.getOrElse(Function.constant(read.now))
+	)
+	return Option.some({
+		// It may still come back by itself.
+		passing:
+			(!failed || String.endsWith(item.state, 'auto-restart') || item.state === 'restarting') &&
+			!looping &&
+			pipe(since, DateTime.distance(read.now), Duration.isLessThan(PASSING)),
+		reason: pipe(
+			item.failure,
+			Option.map(Struct.get('reason')),
+			Option.orElse(() =>
+				pipe(
+					last,
+					Option.filter(stop => (failed || looping) && stop.reason !== STOPPED_CLEAN),
+					Option.map(Struct.get('reason'))
+				)
+			),
+			Option.getOrElse(() => {
+				if (failed) return 'Not answering'
+				return wavering ? 'Keeps restarting' : STATUS.stopped
+			})
+		),
+		restarts: pipe(
+			run,
+			Option.filter(() => item.running && !failed && !isFresh(item, read.now)),
+			Option.map(found => found.at.length)
+		),
+		since
+	} satisfies Trouble & {passing: boolean})
+}
+
+// Everything in trouble, with since when each has been, which the next reading carries on: the journal's hour forgets what broke before it.
+export function troublesOf(
+	items: readonly InventoryItem[],
+	read: {readonly now: DateTime.Utc; readonly since: Since; readonly starts: AppStarts}
+) {
+	const found = pipe(
+		items,
+		Array.filter(item => item.kind === 'service' || item.kind === 'container'),
+		Array.map(item => Option.map(troubleOf(item, read), trouble => Tuple.make(item.id, trouble))),
+		Array.getSomes
+	)
+	return Tuple.make(
+		HashMap.fromIterable(Array.filter(found, entry => !entry[1].passing)),
+		// What this reading did not hold keeps its time, since the alerts read the services alone, and so does what only just came up.
+		pipe(
+			read.since,
+			HashMap.removeMany(
+				pipe(
+					items,
+					Array.filter(item => !isFresh(item, read.now)),
+					Array.map(Struct.get('id'))
+				)
+			),
+			HashMap.setMany(Array.map(found, entry => Tuple.make(entry[0], entry[1].since)))
+		)
+	)
+}
+
+export function causeOf(log: string) {
+	return pipe(
+		String.split(log, '\n'),
+		Array.reverse,
+		Array.flatMap(line => Option.toArray(Array.findFirst(PLAIN, cause => Option.isSome(String.match(line, cause[0]))))),
+		Array.head,
+		Option.map(cause => cause[1])
+	)
+}

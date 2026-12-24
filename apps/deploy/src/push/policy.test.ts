@@ -81,7 +81,7 @@ it('words a crash loop as time-sensitive with Open in Scope and Mute, and its al
 		},
 		id: NoticeId.make('crash:user:deslop-trips.service'),
 		link: 'scope:///?tile=trips',
-		path: '/?app=user%3Adeslop-trips.service'
+		path: '/?tile=trips'
 	})
 	const [steady] = deployNotices({crashes: [{...crash, steady: true}], disk: Option.none(), ram: Option.none()})
 	assert.deepStrictEqual(

@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, HashMap, Number, Option, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Number, Option, Struct, pipe} from 'effect'
 
 import {AppMeasurement, AppSample, AppStorage, CgroupPath, Counters, Disk, Point, Sample} from './contract.ts'
-import {alignedSamples, EMPTY_HISTORY, expired, historySamples, rollup, updateHistory} from './history.ts'
+import {expired, rollup, slotsOf} from './history.ts'
 import {appCgroup, appShares, cgroupUsage, counters, linuxDisks, sample} from './sampling.ts'
 
 import {AppId} from '#inventory/contract.ts'
@@ -24,7 +24,7 @@ const POINT = {
 const APP = AppId.make('service:user:app.service')
 
 function history(samples: readonly Sample[], range: Duration.Duration, now: DateTime.Utc) {
-	return historySamples(updateHistory(EMPTY_HISTORY, samples, range, now).slots)
+	return Array.getSomes(slotsOf(samples, range, now))
 }
 
 it.effect(
@@ -311,8 +311,7 @@ it('keeps an hourly point for the ten days that read it after the week has passe
 	assert.isTrue(expired(point, DateTime.makeUnsafe(Number.increment(tenDays))))
 })
 
-it('updates the affected slot without moving the others, and includes the rolling left edge', () => {
-	const now = DateTime.makeUnsafe(3_639_000)
+it('includes the rolling left edge and leaves out what a clock set back has yet to reach', () => {
 	const range = Duration.hours(1)
 	const edge = Sample.make({
 		...POINT,
@@ -326,17 +325,13 @@ it('updates the affected slot without moving the others, and includes the rollin
 		step: Duration.minutes(1),
 		time: DateTime.makeUnsafe(3_640_000)
 	})
-	const first = updateHistory(EMPTY_HISTORY, [edge, future], range, now)
-	assert.strictEqual(HashMap.size(first.slots), 1)
-	assert.strictEqual(HashMap.getUnsafe(first.slots, 2), edge)
-	const second = updateHistory(first, [], range, DateTime.makeUnsafe(3_639_500))
-	assert.strictEqual(HashMap.getUnsafe(second.slots, 2), edge)
-	const third = updateHistory(second, [], range, DateTime.makeUnsafe(3_640_000))
-	assert.strictEqual(HashMap.size(third.slots), 1)
-	assert.strictEqual(HashMap.getUnsafe(third.slots, 61), future)
-	const aligned = alignedSamples(third.slots, range, DateTime.makeUnsafe(3_640_000))
-	assert.strictEqual(aligned.length, 60)
-	assert.deepStrictEqual(Array.getSomes(aligned), [future])
+	const before = slotsOf([edge, future], range, DateTime.makeUnsafe(3_639_000))
+	assert.strictEqual(before.length, 60)
+	assert.deepStrictEqual(before[0], Option.some(edge))
+	assert.deepStrictEqual(Array.getSomes(before), [edge])
+	const after = slotsOf([edge, future], range, DateTime.makeUnsafe(3_640_000))
+	assert.deepStrictEqual(after[59], Option.some(future))
+	assert.deepStrictEqual(Array.getSomes(after), [future])
 })
 
 it('keeps CPU with unknown coverage as a single point and leaves its aggregate unmeasured', () => {
