@@ -60,8 +60,13 @@ export function outcomeOf(trace: TraceTree) {
 // Where a run broke: each failure and each refusal at its origin, and the one the run itself is blamed on.
 export function brokenSetOf(tree: TraceTree) {
 	const denied = Array.filter(tree.spans, span => span.status === 'denied')
-	const passedOn = HashSet.fromIterable(
-		Array.flatMap(denied, span => Option.toArray(Option.map(span.parent, SpanLocator.key)))
+	// A run is not refused by one it started.
+	const passedOn = pipe(
+		denied,
+		Array.map(span => Option.filter(span.parent, parent => parent.traceId === span.traceId)),
+		Array.getSomes,
+		Array.map(SpanLocator.key),
+		HashSet.fromIterable
 	)
 	const origins = HashSet.union(
 		brokenSpans(tree.spans),
@@ -178,7 +183,8 @@ export function groupedSteps(tree: TraceTree) {
 					chain,
 					Array.flatMap(span => [
 						span.name,
-						isBroken(span) ? Option.getOrElse(failureMessage(span), Function.constant(span.status)) : ''
+						span.status,
+						isBroken(span) ? Option.getOrElse(failureMessage(span), Function.constant('')) : ''
 					]),
 					Array.prependAll([chain[0].service, chain[0].runtime, `${chain[0].streamed}`]),
 					Array.join('\n')

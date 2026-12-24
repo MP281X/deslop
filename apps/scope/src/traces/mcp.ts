@@ -81,7 +81,7 @@ export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: un
 }) {}
 
 const showTrace = Tool.make('show_trace', {
-	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. at is when it started, which offsetMs counts from; ended says failed when any step broke, even one the route handled. Failed steps come with their error, the first with its logs, and so do denied ones, which were refused a sign-in or a permission. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
+	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. at is when it started, which offsetMs counts from; ended says failed when any step of its own broke, even one the route handled. Failed steps come with their error, the first with its logs; denied ones, refused a sign-in or a permission, with their error alone. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
 	failure: TelemetryError,
 	parameters: TraceInput,
 	success: TraceVerdict
@@ -165,7 +165,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
 				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
 			})
-			// Only the failures shown need their full messages beyond the live timeline's frame limit.
+			// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
 			const [attributeRows, attributeErrors] = yield* pipe(
 				groupedSteps(read.tree).rows,
 				Array.map(Struct.get('broken')),

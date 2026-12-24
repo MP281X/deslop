@@ -20,6 +20,7 @@ function span(
 		readonly service?: string
 		readonly status?: typeof TraceSpan.fields.status.Type
 		readonly streamed?: boolean
+		readonly traceId?: string
 	} = {}
 ) {
 	const time = Duration.millis(duration)
@@ -40,7 +41,7 @@ function span(
 		start: DateTime.makeUnsafe(start),
 		status: options.status ?? (Option.isSome(error) ? 'failed' : 'ok'),
 		streamed: options.streamed ?? false,
-		traceId: TraceId.make('00000000000000000000000000000150'),
+		traceId: TraceId.make(options.traceId ?? '00000000000000000000000000000150'),
 		version: Option.none()
 	})
 }
@@ -322,5 +323,23 @@ it('tells a refusal where it began with why, however short, and gives a run refu
 	assert.deepStrictEqual(told([run, passed]), [
 		['Span 1', true, Option.some('Failed'), run.spanId],
 		['Files.read', false, Option.none(), passed.spanId]
+	])
+	// So has one whose own refusal is not that of a run it started.
+	const started = span(5, 100, 50, Option.some(run), {
+		error: Option.some('Gateway is down'),
+		status: 'denied',
+		traceId: '00000000000000000000000000000151'
+	})
+	assert.deepStrictEqual(told([run, started]), [
+		['Span 1', true, Option.some('Failed'), run.spanId],
+		['Span 5', true, Option.some('Gateway is down'), started.spanId]
+	])
+	// A failure is no refusal, though both say the same.
+	const down = {error: Option.some('Gateway is down'), name: 'Identity.caller'}
+	const denied = span(6, 200, 50, Option.some(run), {...down, status: 'denied'})
+	const failed = span(7, 300, 50, Option.some(run), down)
+	assert.deepStrictEqual(told([run, denied, failed]), [
+		['Identity.caller', true, down.error, denied.spanId],
+		['Identity.caller', false, down.error, failed.spanId]
 	])
 })

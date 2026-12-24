@@ -186,7 +186,7 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 	spanId: SpanId,
 	// Fractional epoch milliseconds, retained by the public DateTime epoch mapping operation.
 	start: StoredSpan.fields.start,
-	// A denied span failed only on a sign-in it lacked: no count, dot or error filter includes it.
+	// A denied span was refused a sign-in or a permission: no count, dot or error filter includes it.
 	status: Schema.Literals(['ok', 'failed', 'denied']),
 	traceId: TraceId
 }) {}
