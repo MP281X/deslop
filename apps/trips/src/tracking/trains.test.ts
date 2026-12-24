@@ -114,6 +114,31 @@ it('counts a train as left once a later stop saw it, though its own departure wa
 	assert.deepStrictEqual(stateFrom('Reggio Emilia', rome(5, 56)), Option.some('scheduled'))
 })
 
+// An Italo run of two calls whose departure was never recorded.
+function reachedItalo(clocks: {arrives: string; came: string; leaves: string}, ends: [number, number], now: number) {
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		`{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":null,"EstimatedArrivalTime":null,"EstimatedDepartureTime":"${clocks.leaves}","LocationDescription":"Milano Centrale"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"${clocks.came}","ActualDepartureTime":null,"EstimatedArrivalTime":"${clocks.arrives}","EstimatedDepartureTime":null,"LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}`
+	)
+	return Option.map(
+		italoTracking(answer, train('Italo', 'Milano Centrale', ...ends), DateTime.makeUnsafe(now)),
+		found => [found.state, found.arrivalActual]
+	)
+}
+
+it('dates every Italo clock by its own ride: a later stop once it was reached, a long ride late into the evening', () => {
+	// The same run a day earlier reached Bologna at 08:31, which at 07:45 is still ahead.
+	const morning = {arrives: '08:30', came: '08:31', leaves: '08:00'}
+	assert.deepStrictEqual(reachedItalo(morning, [rome(8, 0), rome(9, 30)], rome(7, 45)), Option.none())
+	assert.deepStrictEqual(
+		reachedItalo(morning, [rome(8, 0), rome(9, 30)], rome(8, 40)),
+		Option.some(['airborne', Option.none()])
+	)
+	assert.deepStrictEqual(
+		reachedItalo({arrives: '17:00', came: '19:05', leaves: '07:00'}, [rome(7, 0), rome(17, 0)], rome(19, 10)),
+		Option.some(['arrived', Option.some(DateTime.makeUnsafe(rome(19, 5)))])
+	)
+})
+
 it('reads an Italo train that left just before midnight for a booking just after it', () => {
 	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
 		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":"23:59","EstimatedArrivalTime":null,"EstimatedDepartureTime":"00:02","LocationDescription":"Milano Centrale"},"StazioniFerme":[],"StazioniNonFerme":[]}}'

@@ -71,7 +71,7 @@ export function makeTickets(disk: TicketDisk) {
 	// A sign-out moves to the next epoch; a ticket read under an earlier one is never written.
 	const epoch = MutableRef.make(0)
 	const lock = Semaphore.makeUnsafe(1)
-	// Whether a sign-out could not empty the folder: what it left is nobody's, so it goes before the folder is looked at again.
+	// Whether a sign-out could not empty the folder: what it left is nobody's, so it goes before the folder is read or written again.
 	const leftover = MutableRef.make(false)
 	const empty = Effect.try({
 		catch: failed,
@@ -81,6 +81,7 @@ export function makeTickets(disk: TicketDisk) {
 			MutableRef.set(leftover, false)
 		}
 	})
+	const settled = Effect.suspend(() => (MutableRef.get(leftover) ? empty : Effect.void))
 	function change(next: (entries: HashMap.HashMap<DocumentId, string>) => HashMap.HashMap<DocumentId, string>) {
 		return Effect.sync(() => registry.update(keptAtom, next))
 	}
@@ -91,7 +92,7 @@ export function makeTickets(disk: TicketDisk) {
 
 	// One look at the folder by name and size alone, never a ticket's bytes. It changes nothing, and one that throws says nothing about what is there.
 	const look = Effect.andThen(
-		Effect.suspend(() => (MutableRef.get(leftover) ? empty : Effect.void)),
+		settled,
 		Effect.try({
 			catch: failed,
 			try: () => {
@@ -116,6 +117,7 @@ export function makeTickets(disk: TicketDisk) {
 	// Written under a temporary name and named only once its size is checked, so a cut-off ticket is never opened.
 	const store = Effect.fnUntraced(function* (at: number, id: DocumentId, document: BookingDocument) {
 		if (at !== MutableRef.get(epoch)) return yield* failed('signed out')
+		yield* settled
 		const name = `${id}.${EXTENSIONS[document.mime]}`
 		const partial = `${name}.partial`
 		const written = yield* Effect.try({

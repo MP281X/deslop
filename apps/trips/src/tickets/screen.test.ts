@@ -144,6 +144,15 @@ it.effect(
 		MutableRef.set(stuck, false)
 		yield* tickets.scan
 		assert.deepStrictEqual([yield* saved(tickets), MutableHashMap.size(memory.files)], [[], 0])
+
+		// A ticket opened before the next look goes into an emptied folder, so that look keeps it.
+		yield* tickets.download(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
+		MutableRef.set(stuck, true)
+		yield* Effect.flip(tickets.clear)
+		MutableRef.set(stuck, false)
+		yield* tickets.download(PDF, Effect.succeed(document(PDF, 'application/pdf')))
+		yield* tickets.scan
+		assert.deepStrictEqual([yield* saved(tickets), MutableHashMap.size(memory.files)], [[PDF], 1])
 	})
 )
 

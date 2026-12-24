@@ -307,9 +307,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 							const boards = Stream.map(Atom.toStream(boardAtoms(session.account.id)), AsyncResult.value)
 							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
 							return boards.pipe(
+								// Compared before a refusal is dropped, so the same board let in again is saved again.
+								Stream.changesWith(Option.makeEquivalence(sameRevision)),
 								Stream.filter(Option.isSome),
 								Stream.map(Struct.get('value')),
-								Stream.changesWith(sameRevision),
 								Stream.mapEffect(
 									Effect.fnUntraced(
 										function* (board) {
