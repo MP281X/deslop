@@ -73,6 +73,11 @@ export const noBlue = rule([
 
 export const noGradient = rule([
 	{message: FADE_MESSAGE, selector: ':matches(Literal, TemplateLiteral)', when: node => fades(textOf(node))},
+	// A gradient as React Native's styles write it: `{colorStops: […], type: 'linear-gradient'}`.
+	{
+		message: FADE_MESSAGE,
+		selector: 'Property > Literal.value[value=/^(?:repeating-)?(?:conic|linear|radial)-gradient$/iu]'
+	},
 	{message: FADE_MESSAGE, selector: 'Identifier[name=/^(?:angular|conic|elliptical|linear|mesh|radial)Gradient$/i]'}
 ])
 
@@ -344,7 +349,7 @@ export const mcpViewRegion = rule([
 		files: MCP_VIEW,
 		message: REGION,
 		selector:
-			':matches(Literal[value=/^(?!ui:)/], TemplateLiteral):not(ImportDeclaration > *, TSLiteralType > *, CallExpression[callee.name="layerMcpView"] *)'
+			':matches(Literal[value=/^(?!ui:\\x2F\\x2F)/], TemplateLiteral):not(ImportDeclaration > *, TSLiteralType > *, CallExpression[callee.name="layerMcpView"] *)'
 	},
 	{files: APP, message: RE_EXPORT, selector: `:matches(ExportAllDeclaration, ExportNamedDeclaration)${PRIMITIVE}`},
 	{

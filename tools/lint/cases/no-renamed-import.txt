@@ -7,3 +7,6 @@ import {Function, Option as Maybe, String, pipe} from 'effect' // reported
 import {Function, Option as Maybe, String, pipe} from 'effect' // reported
 // file: invalid.ts
 import {Array, Context, Effect, Layer, Option as Maybe, Schema, SchemaGetter, SchemaTransformation, identity, pipe} from 'effect' // reported
+// file: own-name.ts
+const entries = [1]
+export {entries}

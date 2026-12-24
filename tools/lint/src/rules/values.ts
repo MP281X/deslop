@@ -6,6 +6,7 @@ import {
 	among,
 	ancestors,
 	called,
+	childNodes,
 	isFunction,
 	matches,
 	nameOf,
@@ -19,6 +20,9 @@ import {
 import type {FunctionNode, Slot} from '#lib/node.ts'
 import {rule, visitRule} from '#lib/rule.ts'
 
+// Fields compared in the order they are written, which is no order of names.
+const COMPARED =
+	'CallExpression[callee.object.name=/^(?:Order|Struct)$/][callee.property.name=/^(?:Struct|makeOrder)$/] > ObjectExpression.arguments'
 const WHOLE = 'Take the parameter whole (`(input: T) => input.a`) instead of destructuring (`({a}: T) => a`).'
 
 export const valueChoice = rule([
@@ -52,10 +56,10 @@ export const valueChoice = rule([
 	}
 ])
 
-// The order eslint/sort-keys sorts by: a run of digits as one number, then symbols, digits, capitals and small letters.
-const NATURAL = Order.mapInput(Order.String, (member: ESTree.TSSignature) =>
+// Alphabetical, with a run of digits as one number, then symbols, digits, capitals and small letters.
+const NATURAL = Order.mapInput(Order.String, (key: string) =>
 	pipe(
-		propertyName(member),
+		key,
 		String.replaceAll('_', '/'),
 		String.split(/(?<digits>\d+)/u),
 		Array.map(part => (matches(/^\d/u)(part) ? String.padStart(part, 16, '0') : part)),
@@ -63,32 +67,25 @@ const NATURAL = Order.mapInput(Order.String, (member: ESTree.TSSignature) =>
 	)
 )
 
-// eslint/sort-keys sorts the keys of objects; these are the cases it leaves out or would sort into other behavior.
+// The built-in eslint/sort-keys would also rewrite the object, and so run its calls in another order.
 export const sortKeys = visitRule(context => ({
-	':matches(TSInterfaceBody, TSTypeLiteral)': (node: ESTree.TSInterfaceBody | ESTree.TSTypeLiteral) => {
-		// An index or call signature keeps its place; the keys on each side of it sort on their own.
+	[`:matches(ObjectExpression:not(${COMPARED}), TSInterfaceBody, TSTypeLiteral)`]: (node: ESTree.Node) => {
+		// A spread, a computed key, or an index or call signature keeps its place; the keys on each side of it sort on their own.
 		pipe(
-			node.type === 'TSTypeLiteral' ? node.members : node.body,
+			childNodes(context, node),
+			Array.map(member => ({key: propertyName(member), member})),
 			Array.window(2),
 			Array.findFirst(
-				pair => Array.every(pair, member => String.isNonEmpty(propertyName(member))) && NATURAL(pair[0], pair[1]) > 0
+				pair => Array.every(pair, one => String.isNonEmpty(one.key)) && NATURAL(pair[0].key, pair[1].key) > 0
 			),
 			Option.map(pair => {
 				context.report({
-					message: `Sort the keys alphabetically: move '${propertyName(pair[1])}' above '${propertyName(pair[0])}'.`,
-					node: pair[1]
+					message: `Sort the keys alphabetically: move '${pair[1].key}' above '${pair[0].key}'. First bind any value whose call must keep its turn.`,
+					node: pair[1].member
 				})
 			})
 		)
 	},
-	'CallExpression[callee.object.name=/^(?:Order|Struct)$/][callee.property.name=/^(?:Struct|makeOrder)$/] > ObjectExpression.arguments[properties.length>1]':
-		(node: ESTree.Node) => {
-			context.report({
-				message:
-					'Compare by several fields with Order.combine, which states their order; these keys are compared in the order they are sorted.',
-				node
-			})
-		},
 	'ObjectExpression[properties.length>1]': (node: ESTree.ObjectExpression) => {
 		if (Array.countBy(node.properties, property => suspends(context, property)) > 1) {
 			context.report({
@@ -97,6 +94,13 @@ export const sortKeys = visitRule(context => ({
 				node
 			})
 		}
+	},
+	[`${COMPARED}[properties.length>1]`]: (node: ESTree.Node) => {
+		context.report({
+			message:
+				'Compare by several fields with Order.combine, which states their order; these keys are compared in the order they are sorted.',
+			node
+		})
 	}
 }))
 

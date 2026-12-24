@@ -216,3 +216,10 @@ export type Alias = Named // reported
 // file: constants.ts
 function repeated() { return 'none' } // reported
 function generic<A>() { return 'none' } // reported
+// file: identity.ts
+export const same = Array.map(items, item => { return item }) // reported
+// file: changing.ts
+let current = 1
+export const first = current
+export function next() { current += 1 }
+export const doubled = Array.map(items, item => other)

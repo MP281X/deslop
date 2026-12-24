@@ -113,6 +113,7 @@ export function importOf(context: Context, node: ESTree.Node) {
 export function nameOf(node: Slot): string {
 	if (Predicate.isNullish(node)) return ''
 	if (node.type === 'Identifier') return node.name
+	if (node.type === 'ThisExpression') return 'this'
 	if (node.type === 'CallExpression' || node.type === 'NewExpression') return nameOf(node.callee)
 	if (node.type === 'TSInstantiationExpression' || node.type === 'ChainExpression') return nameOf(node.expression)
 	if (node.type === 'MemberExpression') return `${nameOf(node.object)}.${propertyName(node)}`
@@ -150,7 +151,11 @@ export function resolve(context: Context, node: ESTree.Node, seen: readonly ESTr
 	) {
 		return resolve(context, node.expression, seen)
 	}
-	const definitions = node.type === 'Identifier' ? (variableOf(context, node)?.defs ?? []) : []
+	// The type that shares a schema's name is no second value.
+	const definitions = Array.filter(
+		(node.type === 'Identifier' ? variableOf(context, node) : undefined)?.defs ?? [],
+		definition => !matches(/^TS(?:Interface|TypeAlias)Declaration$/u)(definition.node.type)
+	)
 	const declared = definitions.length === 1 ? definitions[0]?.node : undefined
 	if (declared?.type === 'FunctionDeclaration') return declared
 	if (

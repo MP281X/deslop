@@ -24,3 +24,5 @@ export const arrayLiteral = ["abc"].slice(1) // reported
 declare const text: string
 export const literalTest = /x/u.test(text) // reported
 export const calledExec = RegExp("x", "u").exec(text) // reported
+// file: global-pattern.ts
+export const next = /a/gu.exec(text)

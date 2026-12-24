@@ -23,3 +23,5 @@ export type Loaded = typeof Loaded.Type
 export const Loaded = Schema.TaggedUnion({Failed: {reason: Schema.String}, Ready: {value: Schema.Finite}})
 export function ready(state: Loaded) { return state._tag === 'Ready' && state.value > 0 } // reported
 export function failed(options: {state?: Loaded}) { return options.state?._tag !== 'Ready' } // reported
+// file: numbers.ts
+export function isFirst(index: number) { return index === 0 }

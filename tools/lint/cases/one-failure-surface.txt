@@ -55,3 +55,5 @@ export function stale(h: object, text: string, retry: object) {
 }
 // file: apps/portfolio/src/app.ts
 export const alert = {cause: 'This iPhone could not print the CV.', title: 'Couldn’t print the CV'}
+// file: apps/stash/src/home/web.ts
+export function field(label = 'Title') { return label }

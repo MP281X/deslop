@@ -13,3 +13,6 @@ export {Effect} from 'effect' // reported
 export * from 'effect/Option' // reported
 // file: reexports.ts
 export {Option} from 'effect' // reported
+// file: own.ts
+const own = 1
+export {own}

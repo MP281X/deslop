@@ -2,9 +2,17 @@ import {Array, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {BLUE_MESSAGE, blueColour} from './blue.ts'
 
-// SwiftUI's gradients: a type or a shape style such as LinearGradient(…) or .radialGradient(…), and a colour's own .gradient.
-const SWIFT_FADE =
-	/\b(?:Angular|Elliptical|Linear|Mesh|Radial)Gradient\b|\.(?:angular|conic|elliptical|linear|radial)Gradient\b|\.gradient\b/u
+// A CSS gradient, or a comment, which draws nothing.
+const CSS_GRADIENT = /\/\*[\s\S]*?\*\/|-gradient\((?<stops>(?:[^()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))*)\)/giu
+// The parts of a gradient between its commas, and the words of one.
+const STOP = /(?:[^(),]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
+const WORD = /(?:[^\s()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/gu
+// Any type or shape style named for a gradient, such as LinearGradient(…), CAGradientLayer or .gradient, or else a comment or a string.
+const SWIFT_GRADIENT =
+	/\/\/.*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|(?<swift>\b(?:[A-Z]\w*)?Gradient\w*|\.\w*[gG]radient\b)/gu
+// How a gradient's first part starts when it says where the gradient runs, and a hint between two stops.
+const PLACEMENT =
+	/^(?:to|from|at|in|circle|ellipse|(?:farthest|closest)-\w+|-?[\d.]+[a-z%]*|calc\(.*|var\(--[\w-]*angle\))$/u
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -68,50 +76,53 @@ function firstOff(scale: readonly number[], found: readonly number[]) {
 export const FADE_MESSAGE =
 	'Nothing fades from one colour into another: fill it with one colour role from @deslop/components/tokens.'
 
-// A CSS gradient whose colours blend. One whose neighbours meet at a hard stop, such as a meter's fill or a dashed rule, draws solid colours.
+// Whether a gradient's colours blend. One whose neighbours are one colour or meet at a hard stop, such as a meter's fill or a dashed rule, draws solid colours; a template's hole, `·`, may be any colour.
+function blends(stops: string) {
+	return pipe(
+		stops,
+		String.matchAll(STOP),
+		Array.fromIterable,
+		Array.map(stop => Array.map(Array.fromIterable(String.matchAll(stop[0], WORD)), word => word[0])),
+		Array.filter(words => !PLACEMENT.test(words[0] ?? '')),
+		Array.window(2),
+		Array.some(
+			pair =>
+				(pair[0][0] !== pair[1][0] || pair[0][0] === '·') &&
+				!Option.exists(Array.last(Array.drop(pair[0], 1)), edge => Array.contains([edge, '0'], pair[1][1] ?? ''))
+		)
+	)
+}
+
 export function fades(value: string) {
 	return pipe(
 		value,
-		String.replaceAll(/(?:var|calc|color-mix|light-dark|oklch|rgba?|hsla?|min|max)\((?:[^()]|\([^()]*\))*\)/gu, 'x'),
-		String.matchAll(/gradient\((?<stops>[^)]*)/gu),
+		String.matchAll(CSS_GRADIENT),
 		Array.fromIterable,
-		Array.some(found =>
-			pipe(
-				found.groups?.['stops'] ?? '',
-				String.split(','),
-				Array.map(String.trim),
-				Array.map(stop => String.split(stop, /\s+/u)),
-				Array.filter(stop =>
-					Option.isNone(
-						String.match(stop[0], /^(?:to|from|at|in|-?[\d.]+(?:deg|turn)|(?:farthest|closest)-\w+|circle|ellipse)$/u)
-					)
-				),
-				Array.window(2),
-				Array.some(
-					pair =>
-						!Option.exists(Array.last(Array.drop(pair[0], 1)), from => Array.contains([from, '0'], pair[1][1] ?? ''))
-				)
-			)
-		)
+		Array.some(found => blends(found.groups?.['stops'] ?? ''))
 	)
 }
 
 // What is wrong with the colours a token sheet or a Swift source writes, by line.
 export function colourFindings(file: string, text: string) {
-	return pipe(
+	const blue = pipe(
 		text,
 		String.split('\n'),
-		Array.flatMap((line, index) => {
-			if (Option.isSome(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u))) return []
-			return Array.map(
-				[
-					...(Option.isSome(blueColour(line)) ? [BLUE_MESSAGE] : []),
-					...(fades(line) || SWIFT_FADE.test(line) ? [FADE_MESSAGE] : [])
-				],
-				message => `${file}:${Number.increment(index)}: ${message}`
-			)
-		})
+		Array.flatMap((line, index) =>
+			Option.isNone(String.match(String.trim(line), /^(?:\/\/|\/\*|\*)/u)) && Option.isSome(blueColour(line))
+				? [`${file}:${Number.increment(index)}: ${BLUE_MESSAGE}`]
+				: []
+		)
 	)
+	const faded = pipe(
+		text,
+		String.matchAll(String.endsWith(file, '.swift') ? SWIFT_GRADIENT : CSS_GRADIENT),
+		Array.fromIterable,
+		Array.filter(found => Predicate.isNotUndefined(found.groups?.['swift']) || blends(found.groups?.['stops'] ?? '')),
+		Array.map(
+			found => `${file}:${pipe(text, String.slice(0, found.index), String.split('\n')).length}: ${FADE_MESSAGE}`
+		)
+	)
+	return Array.dedupe([...blue, ...faded])
 }
 
 // A colour written out, rather than a token's name.

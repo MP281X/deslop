@@ -46,7 +46,10 @@ export const DECLINED = {
 			'unicorn/no-negated-condition',
 			'unicorn/no-nested-ternary',
 			'unicorn/prefer-global-this',
-			'unicorn/prefer-ternary'
+			'unicorn/prefer-ternary',
+			'vitest/prefer-called-once',
+			'vitest/prefer-called-times',
+			'vitest/prefer-to-be-truthy'
 		],
 	'App services expose Effect UI, RPC and SQL types within the workspace, and an app operation has a single call form.':
 		['effecttsgo/api-stability-leak', 'effecttsgo/missing-pipeable-signature'],
@@ -90,6 +93,9 @@ export const DECLINED = {
 		'import/unambiguous',
 		'node/callback-return',
 		'node/no-sync'
+	],
+	'Its automatic fix moves the calls in an object, so they run in another order; our own sort-keys only reports.': [
+		'eslint/sort-keys'
 	],
 	'Tests import it and assert from @effect/vitest, and keep fixtures and conditions in Effect.': [
 		'vitest/no-conditional-in-test',

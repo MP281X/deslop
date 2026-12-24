@@ -68,3 +68,12 @@ import {Effect} from 'effect'
 declare const work: Effect.Effect<void, {message: string; reason: string}>
 export const retry = Effect.retry(work, {while: failure => failure.message === "offline"}) // reported
 export const catchMessage = Effect.catchIf(work, failure => failure.message !== "offline", () => Effect.void) // reported
+// file: steps.ts
+import {Effect} from 'effect'
+
+export const dropped = Effect.fn('Rec.a')(function* () { yield* work }, Effect.mapError(() => Failure.make({message: 'x'}))) // reported
+export const droppedLater = Effect.fnUntraced(function* () { yield* work }, Effect.asVoid, Effect.mapError(() => Failure.make({message: 'x'}))) // reported
+export const kept = Effect.fn('Rec.b')(function* () { yield* work }, Effect.mapError(cause => Failure.make({cause, message: 'x'})))
+export const absent = Effect.fn('Rec.c')(function* () { yield* Effect.fromOption(found) }, Effect.mapError(() => Missing.make({message: 'x'})))
+// file: logged.ts
+export const logged = pipe(work, Effect.tapCause(cause => Effect.logWarning(cause)), Effect.orElseSucceed(() => 0))

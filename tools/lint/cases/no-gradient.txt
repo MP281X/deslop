@@ -9,3 +9,13 @@ export const word = 'The gradient of a slope'
 // file: apps/scope/src/traces/iphone.ts
 import {LinearGradient} from 'expo-linear-gradient' // reported 2
 export const fill = ui.Rectangle().modifiers([linearGradient({colors: ['label', 'accent']})]) // reported
+// file: apps/scope/src/traces/stops.ts
+export const byToken = 'linear-gradient(red var(--a), blue var(--b))' // reported
+export const byLength = 'linear-gradient(red calc(1px + (2px * 3)), blue calc(1px + (2px * 4)))' // reported
+export const loud = 'LINEAR-GRADIENT(red, blue)' // reported
+export const native = {colorStops: [{color: 'red'}, {color: 'blue'}], type: 'linear-gradient'} // reported
+export const holes = `linear-gradient(${from}, ${to})` // reported
+export const radians = 'linear-gradient(0.5rad, red 50%, blue 50%)'
+export const turned = 'linear-gradient(var(--angle), red 50%, blue 50%)'
+export const flat = 'linear-gradient(var(--c), var(--c))'
+export const edge = 'linear-gradient(red calc(1px + (2px * 3)), blue calc(1px + (2px * 3)))'

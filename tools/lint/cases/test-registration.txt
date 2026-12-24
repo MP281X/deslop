@@ -42,3 +42,6 @@ it('no longer sends the removed field', () => assert.strictEqual(answer(), 'ok')
 it('fixes issue #123', () => assert.strictEqual(answer(), 'ok')) // reported
 const TITLE = 'legacy field'
 it(TITLE, () => assert.strictEqual(answer(), 'ok')) // reported
+// file: unrelated.test.ts
+export const rest = Array.map(rows, row => send(row, {skip: 1}))
+export const last = rows.only

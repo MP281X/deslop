@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, String, pipe, type Record} from 'effect'
+import {Array, Option, Predicate, String, Struct, pipe, type Record} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -13,7 +13,9 @@ import {
 	optionOf,
 	pipeline,
 	propertyName,
+	readsOf,
 	resolve,
+	rootOf,
 	variableOf,
 	within
 } from '#lib/node.ts'
@@ -404,7 +406,7 @@ function definesSchema(context: Context, init: ESTree.Node): boolean {
 	if (!METHODS.test(`.${propertyName(node.callee)}`)) return false
 	const root = pipe(name, String.split('.'), Array.headNonEmpty)
 	return (
-		(matches(/^[A-Z]/u)(root) && Predicate.isNotUndefined(importOf(context, node.callee.object))) ||
+		(matches(/^[A-Z]/u)(root) && Predicate.isNotUndefined(importOf(context, rootOf(node) ?? node))) ||
 		definesSchema(context, node.callee.object)
 	)
 }
@@ -413,14 +415,35 @@ function declarationOf(statement: Slot) {
 	return statement?.type === 'ExportNamedDeclaration' ? statement.declaration : statement
 }
 
-// Whether a value reads this name, directly or through the module's other values.
-function readsItself(context: Context, value: ESTree.Node, name: string, seen: readonly ESTree.Node[] = []): boolean {
-	return Array.some(within(context, value), part => {
-		if (nameOf(part) === name) return true
-		const [definition] = part.type === 'Identifier' ? (variableOf(context, part)?.defs ?? []) : []
-		const next = definition?.node.type === 'VariableDeclarator' ? definition.node.init : undefined
-		return Predicate.isNotNullish(next) && !among(seen, next) && readsItself(context, next, name, [...seen, next])
-	})
+// The module's own values that these are built from, directly or through one another.
+function builtFrom(
+	context: Context,
+	values: readonly ESTree.Node[],
+	seen: readonly ESTree.Node[] = []
+): readonly ESTree.Node[] {
+	const read = pipe(
+		values,
+		Array.flatMap(value => within(context, value)),
+		Array.flatMap(part => {
+			const variable = part.type === 'Identifier' ? variableOf(context, part) : undefined
+			return among(readsOf(variable), part)
+				? pipe(
+						variable?.defs ?? [],
+						Array.map(Struct.get('node')),
+						Array.filter(declared => declared.type === 'VariableDeclarator')
+					)
+				: []
+		}),
+		Array.dedupeWith((left, right) => left === right),
+		Array.filter(declared => !among(seen, declared))
+	)
+	return Array.isArrayEmpty(read)
+		? seen
+		: builtFrom(
+				context,
+				Array.flatMap(read, declared => Array.fromNullishOr(declared.init)),
+				[...seen, ...read]
+			)
 }
 
 // What is wrong with a schema and the type before it, which share one name: `inferred` is `typeof Name.Type`, and `paired` any type under it.
@@ -457,7 +480,7 @@ export const schemaTypePair = visitRule(context => ({
 			if (Predicate.isNull(variable.init) || !(inferred || definesSchema(context, variable.init))) return
 			const message = pairProblem(name, {
 				annotated: Predicate.isNotNullish(variable.id.typeAnnotation),
-				cyclic: readsItself(context, variable.init, name),
+				cyclic: among(builtFrom(context, [variable.init]), variable),
 				exported: exported && before?.type === 'ExportNamedDeclaration',
 				inferred,
 				paired

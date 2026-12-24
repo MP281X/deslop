@@ -55,3 +55,5 @@ service.start?.() // reported
 void service.connect() // reported
 void service.start?.() // reported
 export function later() { void service.connect() }
+// file: apps/stash/src/notes/view.ts
+import './setup.ts'

@@ -437,13 +437,13 @@ export const noPassThroughName = rule([
 	},
 	{
 		message: 'Remove this identity map, or pass Function.identity from effect; use Array.copy for a separate array.',
-		selector:
-			'CallExpression > ArrowFunctionExpression.arguments[params.length=1][returnType=null][body.type="Identifier"]',
+		selector: 'CallExpression > ArrowFunctionExpression.arguments[params.length=1][returnType=null]',
 		when: node =>
 			node.type === 'ArrowFunctionExpression' &&
 			node.params[0]?.type === 'Identifier' &&
 			Predicate.isNullish(node.params[0].typeAnnotation) &&
-			nameOf(node.body) === node.params[0].name
+			returned(node)?.type === 'Identifier' &&
+			nameOf(returned(node)) === node.params[0].name
 	},
 	{
 		message:
@@ -527,7 +527,11 @@ function isWrite(node: ESTree.Node, root: string) {
 		node.type === 'UpdateExpression' || (node.type === 'UnaryExpression' && node.operator === 'delete')
 			? node.argument
 			: undefined
-	return String.startsWith(`${nameOf(node.type === 'AssignmentExpression' ? node.left : changed)}.`, `${root}.`)
+	return (
+		// A method of the same object may change it too.
+		(root === 'this' && matches(/^this\./u)(called(node))) ||
+		String.startsWith(`${nameOf(node.type === 'AssignmentExpression' ? node.left : changed)}.`, `${root}.`)
+	)
 }
 
 // Whether a condition, a comparison or a type guard reads a path, which narrows its type.

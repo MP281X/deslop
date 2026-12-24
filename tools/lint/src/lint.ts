@@ -172,7 +172,6 @@ export const lint: OxlintConfig & {
 		'eslint/no-warning-comments': ['error', {location: 'anywhere'}],
 		'eslint/prefer-regex-literals': ['error', {disallowRedundantWrapping: true}],
 		'eslint/preserve-caught-error': ['error', {requireCatchParameter: true}],
-		'eslint/sort-keys': ['error', 'asc', {natural: true}],
 		'import/extensions': ['error', 'always', {ignorePackages: true}],
 		'import/no-commonjs': ['error', {allowConditionalRequire: false}],
 		'import/no-unassigned-import': ['error', {allow: ['**/*.css']}],

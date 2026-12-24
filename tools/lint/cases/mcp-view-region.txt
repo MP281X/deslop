@@ -118,3 +118,9 @@ import {rowsOf} from '#notes/screen.ts'
 
 export {Table} // reported
 export {rowsOf}
+// file: apps/stash/src/notes/mcp-app.ts
+import {renderMcp, resultView} from '@deslop/runtime/server/mcp-app' // reported
+import {noteList} from './web.ts'
+
+export const view = resultView(tool, 'ui://stash/notes')
+renderMcp(noteList)

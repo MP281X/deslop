@@ -254,18 +254,19 @@ function dropsCause(context: Context, callback: Slot, options: {readonly detaile
 				!keepsCause(context, fields, readsOf(variableOf(context, returned(node) ?? node, parameter.name)))
 }
 
+// A value and the steps after it, in a pipe or in the arguments of Effect.fn, whose first is the function the others follow.
+function flow(node: Slot) {
+	return node?.type === 'CallExpression' && matches(/^Effect\.fn(?:Untraced)?$/u)(called(node))
+		? node.arguments
+		: pipeline(node)
+}
+
 // Whether the Effect a step maps shows in the code and fails with more than an absent value.
 function detailed(context: Context, node: ESTree.CallExpression) {
-	const source = pipe(
-		[...steps(node.parent), ...steps(node)],
-		Array.findFirst(step => step.node === node),
-		Option.map(Struct.get('data')),
-		Option.getOrUndefined
-	)
+	const source =
+		node.arguments.length > 1 ? node.arguments[0] : lastOf(Array.takeWhile(flow(node.parent), step => step !== node))
 	return (
-		(node.arguments.length > 1 || node.parent.type === 'CallExpression') &&
-		Predicate.isNotNullish(source) &&
-		(source !== node.arguments[0]) !== node.arguments.length > 1 &&
+		Predicate.isNotUndefined(source) &&
 		!Array.some(within(context, source), part => matches(/^Effect\.from(?:NullishOr|Option)$/u)(nameOf(part)))
 	)
 }
@@ -285,7 +286,7 @@ export const recoverNamedFailures = rule([
 		when: (node, context) =>
 			!logs(context, node) &&
 			!Array.some(
-				pipeline(node.parent),
+				flow(node.parent),
 				step => matches(/^Effect\.tap(?:Cause|Error)$/u)(called(step)) && logs(context, step)
 			)
 	},

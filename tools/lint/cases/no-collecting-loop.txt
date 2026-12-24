@@ -109,3 +109,12 @@ export function seeded() {
 	for (const note of notes) ids.push(note.id) // reported
 	return ids
 }
+// file: outside.ts
+export function mark(rows: Row[], seen: Seen) {
+	const found: Record<string, Row> = {}
+	found[rows[0].id] = rows[0]
+	const names = ['a']
+	names.push('b')
+	MutableHashSet.add(seen, 'a')
+	return [found, names]
+}

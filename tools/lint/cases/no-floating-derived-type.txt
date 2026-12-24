@@ -9,3 +9,6 @@ type Direct = ReturnType<typeof serve> // reported
 type Web = Effect.Success<ReturnType<typeof serve>>['web'] // reported
 type Wrapped = Option.Option<Readonly<ReturnType<typeof serve>>> // reported
 type Sibling = Record<string, ReturnType<typeof serve>> // reported
+// file: plain.ts
+type Row = {readonly id: string}
+export function idOf(row: Row) { return row.id }

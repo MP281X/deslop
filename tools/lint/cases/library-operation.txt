@@ -257,3 +257,10 @@ export const keyed = 'key' in value // reported
 // file: guards.ts
 export function isDate(value: unknown): value is Date { return value instanceof Date } // reported
 export function isShare(value: unknown): value is Share { return value instanceof Share }
+// file: spreads.ts
+export const pairs = Array.map(rows, row => [row.id, {...row}] as const) // reported
+export function split() { return [changed, [...completed, ...changed]] as const } // reported
+export function joined() { return [changed, ...completed] as const }
+// file: guards.ts
+export const hasDocument = typeof document !== 'undefined'
+export const byName = Array.sort(Order.mapInput(Order.String, (row: {name: string}) => row.name))

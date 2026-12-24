@@ -10,3 +10,5 @@ type NonEmpty = typeof NonEmpty.Type
 const NonEmpty = Schema.String.check(Schema.isMinLength(1)) // reported
 type PipedTrimmed = typeof PipedTrimmed.Type
 const PipedTrimmed = Schema.String.pipe(Schema.check(Schema.isTrimmed())) // reported
+// file: longer.ts
+export const Title = Schema.String.check(Schema.isMinLength(3))

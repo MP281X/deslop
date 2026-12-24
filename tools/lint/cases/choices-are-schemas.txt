@@ -42,3 +42,6 @@ import {Match, Schema, pipe} from 'effect'
 export type Loading = typeof Loading.Type
 export const Loading = Schema.TaggedUnion({Failed: {message: Schema.String}, Ready: {value: Schema.String}})
 export function titleOf(state: Loading) { return pipe(Match.value(state), Match.when({_tag: 'Ready'}, ready => ready.value), Match.orElse(failed => failed.message)) } // reported
+// file: record-keys.ts
+type Row = {a: string; b: number}
+export function read(row: Row, key: keyof Row) { return row[key] }

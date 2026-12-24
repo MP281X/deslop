@@ -72,3 +72,5 @@ import {Screen, Shell} from '@deslop/components/web/shell'
 export function page(h: WebHost, note: string) {
 	return Screen(h).children(Shell(h, {app: 'trips'}), Dialog(h, {label: 'Failed', text: note}))
 }
+// file: apps/stash/src/notes/web.ts
+export function grid(options: {rows: readonly string[]}) { const {rows} = options; return rows }

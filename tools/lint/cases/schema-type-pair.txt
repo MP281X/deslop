@@ -64,3 +64,22 @@ export type Row = typeof Row.Type
 export const Row = Schema.String satisfies Schema.Schema<string> // reported
 export type Cell = typeof Cell.Type
 export const Cell: Schema.Schema<string> = Schema.String // reported
+// file: mutual.ts
+import {Schema} from 'effect'
+
+export type Folder = {readonly files: readonly File[]}
+export const Folder = Schema.Struct({files: Schema.Array(Schema.suspend((): Schema.Codec<File> => File))})
+export type File = {readonly parent: Folder}
+export const File = Schema.Struct({parent: Folder})
+export type Width = typeof Width.Type
+export const Width = Schema.Struct({width: Schema.Finite})
+export const width = Width.make({width: 3})
+// file: derived-pairs.ts
+import {Schema} from 'effect'
+import {Imported} from './imported.ts'
+
+export type Base = typeof Base.Type
+export const Base = Schema.String
+export const Narrow = Base.check(Schema.isMinLength(3)) // reported
+export const Same = Base // reported
+export const Kept = Imported.json.mapFields(fields => fields) // reported

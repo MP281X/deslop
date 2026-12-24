@@ -102,3 +102,9 @@ export const hasItems = items.length // reported
 // file: apps/notes/src/feature/screen.ts
 declare const process: {readonly env: {readonly APP_URL?: string}}
 export const origin = process.env.APP_URL // reported
+// file: snapshots.ts
+export class Counter {
+	next() { const total = this.total; this.total += 1; return total }
+	swap(other: number) { const count = this.count; this.reset(); return count + other }
+	twice() { const count = this.count; return count + count } // reported
+}

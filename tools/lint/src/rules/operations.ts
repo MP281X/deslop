@@ -418,8 +418,14 @@ export const libraryOperation = rule([
 		{when: node => hasData(node.parent)}
 	),
 	use(
-		':matches(ArrowFunctionExpression > .body, ReturnStatement > .argument)[type="TSAsExpression"][typeAnnotation.typeName.name="const"][expression.elements.length>1]:not(:has(SpreadElement))',
+		':matches(ArrowFunctionExpression > .body, ReturnStatement > .argument)[type="TSAsExpression"][typeAnnotation.typeName.name="const"][expression.elements.length>1]',
 		'Tuple.make',
-		'an array literal cast as const'
+		'an array literal cast as const',
+		{
+			when: node =>
+				node.type === 'TSAsExpression' &&
+				node.expression.type === 'ArrayExpression' &&
+				!Array.some(node.expression.elements, element => element?.type === 'SpreadElement')
+		}
 	)
 ])

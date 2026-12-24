@@ -3,17 +3,17 @@ import {Effect} from 'effect'
 
 declare const verify: Effect.Effect<string>
 declare const save: Effect.Effect<number>
-export const reversed = Effect.gen(function* () { return {viewer: yield* verify, entry: yield* save} }) // reported
-export const nested = Effect.gen(function* () { return send({viewer: check(yield* verify), entry: {id: yield* save}}) }) // reported
-export async function written() { return {viewer: await read(), entry: await write()} } // reported
+export const reversed = Effect.gen(function* () { return {viewer: yield* verify, entry: yield* save} }) // reported 2
+export const nested = Effect.gen(function* () { return send({viewer: check(yield* verify), entry: {id: yield* save}}) }) // reported 2
+export async function written() { return {viewer: await read(), entry: await write()} } // reported 2
 export const deferred = {a: Effect.gen(function* () { return yield* verify }), b: Effect.gen(function* () { return yield* save })}
 export const safe = Effect.gen(function* () { const viewer = yield* verify; const entry = yield* save; return {entry, viewer} })
 // file: keys.ts
 declare const rest: {z: number}
 declare const key: string
 export const sorted = {a: 1, b: 2, ...rest, a2: 1, a10: 2, [key]: 3, _tag: 1, Zed: 2, zed: 3}
-export const ids = {run9007199254740993: 1, run9007199254740992: 2}
-export const afterSpread = {a: 1, ...rest, c: 1, b: 2}
+export const ids = {run9007199254740993: 1, run9007199254740992: 2} // reported
+export const afterSpread = {a: 1, ...rest, c: 1, b: 2} // reported
 export const literal = {'b-c': 1, 'b_c': 2}
 export type Shape = {zebra: number; apple: string} // reported
 export type Indexed = {b: number; [name: string]: number; a: number}
@@ -45,3 +45,5 @@ export type Range = {
 }
 // file: keys.ts
 export type Range = {zebra: number; apple: string;} // reported
+// file: calls.ts
+export const order = {second: next(), first: next()} // reported
