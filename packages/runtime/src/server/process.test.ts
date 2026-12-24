@@ -26,10 +26,10 @@ it('names what a command was asked to do, never a path, an address, a number or 
 
 it.layer(NodeServices.layer)(test =>
 	test.effect(
-		'names the command and subcommand that ran out of time, never its other arguments',
+		'names the command and subcommand that ran out of time, never its folder or other arguments',
 		Effect.fnUntraced(function* () {
 			const run = yield* Effect.forkChild(
-				Effect.flip(executeProcess('sh', ['-c', 'sleep 30', 'secret-spec'], {timeout: '5 seconds'}))
+				Effect.flip(executeProcess('/bin/sh', ['-c', 'sleep 30', 'secret-spec'], {timeout: '5 seconds'}))
 			)
 			yield* Effect.yieldNow
 			yield* TestClock.adjust('5 seconds')

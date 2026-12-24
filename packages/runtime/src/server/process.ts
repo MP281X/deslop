@@ -49,14 +49,15 @@ export function verbOf(args: readonly string[]) {
 	)
 }
 
-// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout.
+// A command that never returns or floods its pipes is killed with its scope; a caller that expects a longer run names its own timeout. What is recorded names the program, not the folder it is in.
 export const executeProcess = Effect.fn('Process.execute')(function* (
 	command: string,
 	args: string[],
 	options: {readonly timeout?: Duration.Input} = {}
 ) {
+	const program = pipe(command, String.split('/'), Array.lastNonEmpty)
 	yield* Effect.annotateCurrentSpan({
-		command,
+		command: program,
 		'command.arguments': args.length,
 		...Record.getSomes({'command.verb': verbOf(args)})
 	})
@@ -64,7 +65,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	function text(stream: Stream.Stream<Uint8Array, PlatformError.PlatformError>, name: string) {
 		return stream.pipe(
 			Stream.limitBytes<PlatformError.PlatformError | AppError, never>(ByteSize.mebibytes(4), () =>
-				Stream.fail(AppError.make({exitCode: Option.none(), message: `${command} wrote more than 4 MiB of ${name}`}))
+				Stream.fail(AppError.make({exitCode: Option.none(), message: `${program} wrote more than 4 MiB of ${name}`}))
 			),
 			Stream.decodeText,
 			Stream.mkString
@@ -82,14 +83,14 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 			orElse: () =>
 				AppError.make({
 					exitCode: Option.none(),
-					message: `${command} ${args[0] ?? ''} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))}`
+					message: `${program} ${args[0] ?? ''} did not finish within ${Duration.format(Duration.fromInputUnsafe(timeout))}`
 				})
 		}
 	)
 	if (result.code !== 0) {
 		return yield* AppError.make({
 			exitCode: Option.some(result.code),
-			message: `${command} failed: ${excerpt(String.trim(result.stderr))}`
+			message: `${program} failed: ${excerpt(String.trim(result.stderr))}`
 		})
 	}
 	return result.stdout
