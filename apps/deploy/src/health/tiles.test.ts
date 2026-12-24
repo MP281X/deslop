@@ -17,7 +17,6 @@ function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {})
 	const isJob = Option.fromUndefinedOr(fields.scheduled)
 	return InventoryItem.make({
 		active: true,
-		detail: '',
 		id: ItemId.make(`user:${name}.service`),
 		kind: 'service',
 		name: UnitId.make(`${name}.service`),
@@ -35,7 +34,6 @@ function service(name: string, fields: {readonly scheduled?: DateTime.Utc} = {})
 function container(name: string, index: number) {
 	return InventoryItem.make({
 		active: true,
-		detail: '',
 		id: ItemId.make(`docker:${index}`),
 		kind: 'container',
 		name,

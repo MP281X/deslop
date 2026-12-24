@@ -25,37 +25,6 @@ export const TextFromEmpty = pipe(
 	})
 )
 
-export const OptionalTextFromEmpty = pipe(
-	Schema.OptionFromOptionalKey(Schema.String),
-	Schema.decodeTo(Schema.Option(Schema.String), {
-		decode: SchemaGetter.transform(value => Option.filter(value, String.isNonEmpty)),
-		encode: SchemaGetter.transform(Function.identity)
-	})
-)
-
-// Only executable-derived history keys and labels are safe to publish.
-export const EXECUTABLE_TRACK_PREFIX = 'executable:'
-export const INSTANCE_TRACK_PREFIX = `${EXECUTABLE_TRACK_PREFIX}instance:`
-
-export class Process extends Schema.Class<Process, {readonly brand: unique symbol}>('deploy/Process')({
-	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	instance: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
-	memory: Schema.Finite,
-	// What the process is, from its executable rather than the command line.
-	name: Schema.String,
-	parent: ProcessId,
-	pid: ProcessId
-}) {}
-
-// A missing parent key means we observed no parent in this workload. Never infer one from a label.
-export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: unique symbol}>('deploy/ProcessTrack')({
-	cpu: Process.fields.cpu,
-	key: Schema.String,
-	memory: Process.fields.memory,
-	name: Process.fields.name,
-	parentKey: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone))
-}) {}
-
 // Which systemd manager runs a unit.
 export type ServiceScope = typeof ServiceScope.Type
 export const ServiceScope = Schema.Literals(['user', 'system'])
@@ -63,14 +32,6 @@ export const ServiceScope = Schema.Literals(['user', 'system'])
 // oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union.
 export const InventoryFields = Schema.Struct({
 	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
-	address: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
-	bindings: pipe(
-		Schema.OptionFromOptionalKey(
-			Schema.Array(Schema.Struct({address: Schema.String, port: Schema.Int, protocol: Schema.Literals(['tcp', 'udp'])}))
-		),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	detail: Schema.String,
 	// Why a failed service stopped, and when, in epoch milliseconds.
 	failure: pipe(
 		Schema.OptionFromOptionalKey(
@@ -82,13 +43,10 @@ export const InventoryFields = Schema.Struct({
 		Schema.Literals(['quiet', 'warning', 'error']),
 		Schema.withConstructorDefault(Effect.succeed('quiet' as const))
 	),
-	http: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	id: ItemId,
-	kind: Schema.Literals(['service', 'container', 'port', 'exposure']),
-	links: pipe(
-		Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
+	// What a container was made from, such as `postgres:16-alpine`.
+	image: pipe(Schema.OptionFromOptionalKey(Schema.String), Schema.withConstructorDefault(Effect.succeedNone)),
+	kind: Schema.Literals(['service', 'container', 'exposure']),
 	name: Schema.String,
 	// When its timer next starts a scheduled service, in epoch milliseconds.
 	next: pipe(
@@ -99,15 +57,8 @@ export const InventoryFields = Schema.Struct({
 	// A service whose unit file a system package installed, such as the desktop session's D-Bus helpers.
 	packaged: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	port: pipe(Schema.OptionFromOptionalKey(Schema.Int), Schema.withConstructorDefault(Effect.succeedNone)),
-	process: pipe(OptionalTextFromEmpty, Schema.withConstructorDefault(Effect.succeedNone)),
-	processes: pipe(
-		Schema.OptionFromOptionalKey(Schema.Array(ProcessTrack)),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	protocol: pipe(
-		Schema.OptionFromOptionalKey(Schema.Literals(['tcp', 'udp'])),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
+	// The ports a container publishes.
+	ports: pipe(Schema.Array(Schema.Int), Schema.withConstructorDefault(Effect.succeed([]))),
 	running: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
 	scheduled: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
 	scope: pipe(Schema.OptionFromOptionalKey(ServiceScope), Schema.withConstructorDefault(Effect.succeedNone)),
@@ -117,12 +68,6 @@ export const InventoryFields = Schema.Struct({
 		Schema.withConstructorDefault(Effect.succeedNone)
 	),
 	state: Schema.String,
-	ui: pipe(Schema.OptionFromOptionalKey(Schema.Boolean), Schema.withConstructorDefault(Effect.succeedNone)),
-	unit: pipe(
-		OptionalTextFromEmpty,
-		Schema.decodeTo(Schema.Option(UnitId)),
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
 	url: TextFromEmpty
 })
 
@@ -130,8 +75,7 @@ export type InventoryItem = typeof InventoryItem.Type
 export const InventoryItem = Schema.Union([
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('service'), name: UnitId})),
 	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('exposure'), name: ExposureName})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('container')})),
-	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('port')}))
+	InventoryFields.mapFields(fields => ({...fields, kind: Schema.Literal('container')}))
 ])
 
 // A collector that failed says why; the others leave the error empty.
@@ -151,39 +95,11 @@ export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique sym
 
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
 
-// Where a list_apps page ended: its section and row, as JSON so no name can collide with a separator. The inventory is live, so rows can come and go between pages.
-export type InventoryCursor = typeof InventoryCursor.Type
-export const InventoryCursor = Schema.fromJsonString(
-	Schema.Tuple([Schema.Literals(['apps', 'exposures', 'jobs']), ItemId])
-)
-
 export class InventoryQuery extends Schema.Class<InventoryQuery, {readonly brand: unique symbol}>(
 	'deploy/InventoryQuery'
 )({
-	app: Schema.OptionFromOptionalKey(
-		Schema.String.annotate({description: "A substring of an app or unit name; returns that app's process tree."})
-	),
+	app: Schema.OptionFromOptionalKey(Schema.String.annotate({description: 'A substring of an app or unit name.'})),
 	failing: Schema.OptionFromOptionalKey(Schema.Boolean.annotate({description: 'Only failed or warning items.'}))
-}) {}
-
-type ProcessSummaryEncoded = {
-	readonly children?: readonly ProcessSummaryEncoded[]
-	readonly cpu?: number
-	readonly mib: number
-	readonly name: string
-	readonly program: string
-}
-export class ProcessSummary extends Schema.Class<ProcessSummary, {readonly brand: unique symbol}>(
-	'deploy/ProcessSummary'
-)({
-	children: Schema.OptionFromOptionalKey(
-		Schema.Array(Schema.suspend((): Schema.Codec<ProcessSummary, ProcessSummaryEncoded> => ProcessSummary))
-	),
-	cpu: Schema.OptionFromOptionalKey(Schema.Finite),
-	mib: Schema.Int,
-	name: Schema.String,
-	// The executable behind the name, so a numbered `Claude Code 2` keeps Claude's brand.
-	program: Schema.String
 }) {}
 
 // A run that ended, as an agent asks why an app came back or stopped.
@@ -216,7 +132,6 @@ export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique
 	id: ItemId,
 	name: Schema.String,
 	ports: Schema.OptionFromOptionalKey(Schema.Array(Schema.Int)),
-	processes: Schema.OptionFromOptionalKey(Schema.Array(ProcessSummary)),
 	since: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString),
 	state: Schema.String,
 	url: Schema.OptionFromOptionalKey(Schema.String)

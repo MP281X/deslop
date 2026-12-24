@@ -4,7 +4,6 @@ import {
 	Filter,
 	Function,
 	HashSet,
-	Iterable,
 	Number,
 	Option,
 	Predicate,
@@ -19,7 +18,7 @@ import {
 
 import {countOf} from '@deslop/components/format'
 
-import {AppId, ProcessIdFromString, UnitId} from './contract.ts'
+import {AppId, ItemId, ProcessIdFromString, UnitId} from './contract.ts'
 import type {AppLifecycleEvent} from './contract.ts'
 import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, lifecycleOf, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
@@ -43,12 +42,6 @@ export function readRows<A>(answers: readonly Result.Result<A, unknown>[]) {
 
 export function unreadRows(count: number) {
 	return `${countOf(count, 'row', 'rows')} could not be read`
-}
-
-// Every row or none, where a missing one could pass for a free port.
-export function wholeRead<A>(read: Read<A>) {
-	if (read.unreadable === 0) return Result.succeed(read.rows)
-	return Result.fail(DeployError.make({message: unreadRows(read.unreadable)}))
 }
 
 export function appUnitName(name: string) {
@@ -180,58 +173,49 @@ export function unitFailures(text: string) {
 	)
 }
 
-export function socketLine(line: string) {
-	const fields = String.split(String.trim(line), /\s+/u)
-	const address = fields[4] ?? ''
-	const state = fields[1] ?? ''
-	if (!String.isNonEmpty(state) || !String.isNonEmpty(address)) {
-		return Option.none()
-	}
-	return Option.map(Number.parse(Array.lastNonEmpty(String.split(address, ':'))), port => ({
-		address,
-		// The kernel's own name for this one socket, which even another user's has.
-		cookie: pipe(
-			String.match(line, /.* sk:(?<cookie>\w+)/u),
-			Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['cookie'])),
-			Option.getOrElse(Function.constant(''))
-		),
-		port,
-		// A socket may be inherited or reused; every reported process must agree before it is ownership evidence.
-		processes: pipe(
-			Array.fromIterable(String.matchAll(line, /\("(?<name>.+?)",pid=(?<pid>[0-9]+)/gu)),
-			Array.map(match =>
-				Option.map(Schema.decodeOption(ProcessIdFromString)(match.groups?.['pid'] ?? ''), pid => ({
-					name: match.groups?.['name'] ?? '',
-					pid
-				}))
-			),
-			Array.getSomes
-		),
-		protocol: fields[0] === 'tcp' ? ('tcp' as const) : ('udp' as const),
-		state
-	}))
-}
+// A line of `ss`, with every process behind the socket: one may be inherited or reused, so all of them must agree before it is ownership evidence. A process may name itself like another's number, which only adds that one, or with a line break, which leaves a line unread.
+export class Listener extends Schema.Class<Listener, {readonly brand: unique symbol}>('deploy/Listener')({
+	address: Schema.String,
+	port: Schema.FiniteFromString,
+	processes: Schema.Array(ProcessIdFromString),
+	protocol: Schema.Literals(['tcp', 'udp'])
+}) {}
 
-export function probeSocket(listener: Option.Option.Value<ReturnType<typeof socketLine>>, process: string) {
-	return (
-		listener.protocol === 'tcp' &&
-		listener.port >= 1024 &&
-		ipv4Reachable(listener.address) &&
-		Option.isNone(String.match(process, /^(?:postgres|redis|ssh|cloudflared|tailscaled|caddy)$/u))
+// The TCP listeners 127.0.0.1 reaches and the processes behind each, from `ss -H -lntup`; none when a line cannot be read, which may be any port's.
+export function loopbackSockets(text: string) {
+	return pipe(
+		String.split(text, '\n'),
+		Array.filter(String.isNonEmpty),
+		Array.map(line =>
+			pipe(
+				line,
+				String.match(
+					/^(?<protocol>\S+)\s+\S+\s+\d+\s+\d+\s+(?<address>\S+:(?<port>\d+))\s+\S+\s*(?:users:\(\(.+,fd=\d+\)\)\s*)?$/u
+				),
+				Option.flatMap(match =>
+					Schema.decodeUnknownOption(Listener)({
+						...match.groups,
+						processes: Array.map(
+							Array.fromIterable(String.matchAll(line, /pid=(?<pid>\d+)/gu)),
+							found => found.groups?.['pid']
+						)
+					})
+				)
+			)
+		),
+		Option.all,
+		Option.map(Array.filter(socket => socket.protocol === 'tcp' && ipv4Reachable(socket.address)))
 	)
 }
 
-// The service a cgroup path names, and whether a user manager runs it, so a user and a system unit of one name stay apart.
-export function socketUnit(cgroup: string) {
+// The service of a cgroup path, named as its inventory item.
+export function serviceOf(cgroup: string) {
 	return pipe(
-		String.matchAll(cgroup, /\/(?<unit>[^/]+\.service)(?=\/|\n|$)/gu),
-		Iterable.findLast(Function.constTrue),
-		Option.map(match => ({
-			scope: Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u))
-				? ('user' as const)
-				: ('system' as const),
-			unit: UnitId.make(match.groups?.['unit'] ?? '')
-		}))
+		cgroup,
+		String.match(/^(?<user>.*\/user@\d+\.service)?.*\/(?<unit>[^/\n]+\.service)(?:\/|\n|$)/u),
+		Option.map(match =>
+			ItemId.make(`${Predicate.isUndefined(match.groups?.['user']) ? 'system' : 'user'}:${match.groups?.['unit']}`)
+		)
 	)
 }
 

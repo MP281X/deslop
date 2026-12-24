@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Fiber, Number, Option, Ref, pipe} from 'effect'
+import {Duration, Effect, Fiber, Number, Option, Ref, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -14,19 +14,16 @@ it.effect(
 			Effect.andThen(Effect.sleep(Duration.seconds(8))),
 			Effect.as('{"ID":"a","Names":"web","Ports":"","State":"exited","Status":"Exited (0) 2 days ago"}')
 		)
-		const sources = yield* inventorySources(
-			name => {
-				if (name === 'docker') return docker
-				return Effect.succeed('[]')
-			},
-			Effect.succeed({rows: [], unreadable: 0})
-		)
+		const sources = yield* inventorySources(name => {
+			if (name === 'docker') return docker
+			return Effect.succeed('[]')
+		})
 		// What Docker says in a scan `wait` seconds after the last.
 		const scan = Effect.fnUntraced(function* (wait: number) {
 			yield* TestClock.adjust(Duration.seconds(wait))
-			const pending = yield* Effect.forkChild(sources.rest)
+			const pending = yield* Effect.forkChild(sources.docker)
 			yield* TestClock.adjust(Duration.seconds(2))
-			const found = Option.getOrThrow(Array.head(yield* Fiber.join(pending)))
+			const found = yield* Fiber.join(pending)
 			return [found.items.length, Option.isSome(found.source.error)]
 		})
 		assert.deepStrictEqual(yield* scan(0), [0, true])
@@ -47,20 +44,17 @@ it.effect(
 			Ref.updateAndGet(Number.increment),
 			Effect.flatMap(count => (count > 1 ? Effect.never : Effect.succeed('')))
 		)
-		const sources = yield* inventorySources(
-			name => {
-				if (name === 'docker') return docker
-				return Effect.succeed('[]')
-			},
-			Effect.succeed({rows: [], unreadable: 0})
-		)
+		const sources = yield* inventorySources(name => {
+			if (name === 'docker') return docker
+			return Effect.succeed('[]')
+		})
 		yield* TestClock.setTime(300_000)
-		yield* sources.rest
+		yield* sources.docker
 		yield* TestClock.adjust(Duration.minutes(5))
 		yield* TestClock.setTime(301_000)
-		const pending = yield* Effect.forkChild(sources.rest)
+		const pending = yield* Effect.forkChild(sources.docker)
 		yield* TestClock.adjust(Duration.seconds(2))
-		const found = Option.getOrThrow(Array.head(yield* Fiber.join(pending)))
+		const found = yield* Fiber.join(pending)
 		assert.deepStrictEqual(found.source.error, Option.some('Still reading'))
 	}, Effect.scoped)
 )

@@ -18,7 +18,6 @@ function ago(minutes: number) {
 
 function service(name: string, state: string, started = ago(0.1)) {
 	return InventoryItem.make({
-		detail: '',
 		health: state === 'activating · auto-restart' ? 'error' : 'quiet',
 		id: ItemId.make(`user:${name}.service`),
 		kind: 'service',

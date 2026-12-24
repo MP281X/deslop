@@ -8,8 +8,7 @@ import type {ExposeInput} from './contract.ts'
 
 import {ExposureName, ProcessIdFromString} from '#inventory/contract.ts'
 import type {ProcessId} from '#inventory/contract.ts'
-import type {socketLine, unitProperties} from '#inventory/parse.ts'
-import {ipv4Reachable} from '#inventory/shared.ts'
+import type {loopbackSockets, unitProperties} from '#inventory/parse.ts'
 import {DeployError} from '#machine/contract.ts'
 
 // One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps looks that go well out of Scope.
@@ -85,7 +84,7 @@ export function seenOf(
 	app: ExposeInput | Exposure,
 	answer: Answer,
 	read: {
-		readonly sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[]
+		readonly sockets: Option.Option.Value<ReturnType<typeof loopbackSockets>>
 		readonly units: ReturnType<typeof unitProperties>
 	}
 ): Seen {
@@ -93,8 +92,8 @@ export function seenOf(
 		...answer,
 		listeners: pipe(
 			read.sockets,
-			Array.filter(socket => socket.protocol === 'tcp' && socket.port === app.port && ipv4Reachable(socket.address)),
-			Array.map(socket => Array.map(socket.processes, Struct.get('pid')))
+			Array.filter(socket => socket.port === app.port),
+			Array.map(Struct.get('processes'))
 		),
 		main: pipe(
 			read.units,

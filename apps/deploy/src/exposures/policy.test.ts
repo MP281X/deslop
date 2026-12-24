@@ -8,17 +8,18 @@ import {ExposeInput, Exposure} from './contract.ts'
 import {admit, publicHost, seenOf, siteOf, sitesIn, trouble} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
-import {socketLine, unitProperties} from '#inventory/parse.ts'
+import {loopbackSockets, unitProperties} from '#inventory/parse.ts'
 
 const STASH = Exposure.make({hostname: 'stash.example.com', name: ExposureName.make('stash'), port: 5108})
 
 // One line of `ss` for a listener on Stash's port, with the processes behind it.
 function line(address: string, ...pids: readonly number[]) {
-	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${pipe(
+	const holders = pipe(
 		pids,
 		Array.map(pid => `("node",pid=${pid},fd=21)`),
 		Array.join(',')
-	)}`
+	)
+	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${String.isEmpty(holders) ? '' : `users:(${holders})`}`
 }
 
 function runtime(name: string, domain = Option.some('example.com')) {
@@ -40,7 +41,7 @@ function seen(
 		STASH,
 		{connects: options.connects ?? Option.isSome(answer), runtime: answer},
 		{
-			sockets: Array.getSomes(Array.map(lines, socketLine)),
+			sockets: Option.getOrThrow(loopbackSockets(Array.join(lines, '\n'))),
 			units: unitProperties(
 				`MainPID=7\nId=deslop-trips.service\n\nMainPID=${options.main ?? 41}\nId=deslop-stash.service\n`
 			)

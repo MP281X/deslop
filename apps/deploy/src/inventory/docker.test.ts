@@ -66,33 +66,14 @@ it.effect(
 	})
 )
 
-function published(ports: string) {
-	return Effect.map(
-		dockerSource(() =>
-			Effect.succeed(`{"ID":"a","Names":"web","Ports":"${ports}","State":"exited","Status":"Exited (0) 2 days ago"}`)
-		),
-		read => [
-			pipe(
-				read.rows,
-				Array.map(Struct.get('bindings')),
-				Array.getSomes,
-				Array.flatten,
-				Array.map(Struct.get('address'))
-			),
-			read.unreadable
-		]
-	)
-}
-
 it.effect(
-	'reads every published port, a range on each of its ports, and counts a container with one it cannot read',
+	'reads the TCP ports a container publishes to this machine, a range on each of its ports',
 	Effect.fnUntraced(function* () {
-		assert.deepStrictEqual(
-			yield* published('0.0.0.0:8000-8001->80-81/tcp, [::]:8080->80/tcp, :::9000->90/udp, 443/tcp, 0.0.0.0:7->7/sctp'),
-			[['0.0.0.0:8000', '0.0.0.0:8001', '[::]:8080', ':::9000'], 0]
+		const ports = '0.0.0.0:8000-8001->80-81/tcp, 127.0.0.1:81->81/tcp, [::]:8080->80/tcp, 443/tcp, 0.0.0.0:7->7/udp'
+		const read = yield* dockerSource(() =>
+			Effect.succeed(`{"ID":"a","Names":"web","Ports":"${ports}","State":"exited","Status":"Exited (0) 2 days ago"}`)
 		)
-		assert.deepStrictEqual(yield* published('127.0.0.1:8080->bad/tcp, 127.0.0.1:81->81/tcp'), [['127.0.0.1:81'], 1])
-		assert.deepStrictEqual(yield* published('127.0.0.1:8080=>80/tcp, 9000-9001/tcp'), [[], 1])
+		assert.deepStrictEqual(Array.flatMap(read.rows, Struct.get('ports')), [8000, 8001, 81])
 	})
 )
 

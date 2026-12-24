@@ -4,8 +4,7 @@ import {memoryOf} from '@deslop/components/format'
 
 import type {Sample} from './contract.ts'
 
-import {EXECUTABLE_TRACK_PREFIX, INSTANCE_TRACK_PREFIX, ProcessTrack} from '#inventory/contract.ts'
-import type {AppId, Process} from '#inventory/contract.ts'
+import type {AppId} from '#inventory/contract.ts'
 
 export function chartWindow(range: Duration.Duration, now: DateTime.Utc) {
 	return {end: now, start: DateTime.subtractDuration(now, range)}
@@ -31,39 +30,6 @@ export function roundedPercent(value: number) {
 	const rounded = Number.round(value, 1)
 	if (rounded === 0) return value
 	return rounded
-}
-
-// An instance keeps its key through exec and reparenting. A snapshot without identity
-// can only describe the whole executable, like the older stored readings.
-export function processTrackUsage(rows: readonly Process[]) {
-	const instances = Record.fromIterableBy(rows, row => String.String(row.pid))
-	return pipe(
-		rows,
-		Array.groupBy(row =>
-			Option.match(row.instance, {
-				onNone: () => `${EXECUTABLE_TRACK_PREFIX}${row.name}`,
-				onSome: key => `${INSTANCE_TRACK_PREFIX}${key}`
-			})
-		),
-		Record.toEntries,
-		Array.map(group => {
-			const first = group[1][0]
-			const measured = Array.flatMap(group[1], row => Option.toArray(row.cpu))
-			return ProcessTrack.make({
-				cpu: Option.liftPredicate(Number.sumAll(measured), () => measured.length === group[1].length),
-				key: group[0],
-				memory: Number.sumAll(Array.map(group[1], Struct.get('memory'))),
-				name: first.name,
-				parentKey: pipe(
-					first.instance,
-					Option.filter(() => first.pid !== first.parent),
-					Option.flatMap(() => Record.get(instances, String.String(first.parent))),
-					Option.flatMap(Struct.get('instance')),
-					Option.map(key => `${INSTANCE_TRACK_PREFIX}${key}`)
-				)
-			})
-		})
-	)
 }
 
 // Bytes in decimal units, as Apple's platforms count them: MB under a gigabyte, GB from one.

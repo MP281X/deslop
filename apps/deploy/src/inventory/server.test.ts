@@ -6,6 +6,7 @@ import {
 	Context,
 	Data,
 	DateTime,
+	Duration,
 	Effect,
 	FileSystem,
 	Function,
@@ -21,25 +22,23 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient} from 'effect/http'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
-import {Inventory, watchInventory} from './server.ts'
+import {Inventory} from './server.ts'
 
 const APP = 'deslop-example.service'
 const HELPER = 'deslop-deploy-caddy.service'
 const OPM = 'deslop-opm.service'
+const SCOPE = 'deslop-scope.service'
 const JOB = 'fixture-job.service'
 
-const LISTING = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
-	Array.map([APP, HELPER, OPM, 'foreign.service', JOB], unit => ({
-		active: 'active',
-		description: unit,
-		sub: unit === APP ? 'running' : 'exited',
-		unit
-	}))
-)
+function listing(units: readonly string[]) {
+	return Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(
+		Array.map(units, unit => ({active: 'active', description: unit, sub: unit === APP ? 'running' : 'exited', unit}))
+	)
+}
+const LISTING = listing([APP, HELPER, OPM, 'foreign.service', JOB])
 const MALFORMED_LISTING = String.replace(LISTING, '"sub":"exited"', '"sub":7')
 const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":null},{"activates":"${JOB}","next":1000000},
 	{"activates":"${JOB}","next":18446744073709551615},{"activates":"${OPM}","next":null}]`
@@ -59,23 +58,23 @@ function startEntry(minute: number) {
 
 const fixtureHost = Effect.fnUntraced(function* () {
 	const failed = yield* Ref.make(false)
+	const listed = yield* Ref.make(LISTING)
 	const malformed = yield* Ref.make(false)
 	const asked = yield* Ref.make(Array.empty<string>())
 	const journal = yield* Ref.make({cursor: '', failed: false, starts: Array.empty<string>()})
-	const sockets = yield* Ref.make('')
 	const spawner = ChildProcessSpawner.make(
 		Effect.fnUntraced(function* (command) {
 			if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 			const args = Array.filter(command.args, Predicate.isString)
 			yield* Ref.update(asked, Array.append(Array.join([command.command, ...args], ' ')))
 			const told = yield* Ref.get(journal)
-			const listening = yield* Ref.get(sockets)
 			const code = (yield* Ref.get(failed)) ? 1 : 0
 			const broken = yield* Ref.get(malformed)
+			const units = yield* Ref.get(listed)
 			const user = Array.contains(args, '--user')
 			const properties = pipe(
 				args,
-				Array.filter(name => Array.contains([APP, HELPER, OPM], name)),
+				Array.filter(name => Array.contains([APP, HELPER, OPM, SCOPE], name)),
 				Array.map(name => `Id=${name}\nLoadState=loaded\nSlice=deslop.slice\nTriggeredBy=\nType=simple`),
 				Array.join('\n\n')
 			)
@@ -83,7 +82,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				Match.value(args),
 				Match.when(Array.contains('list-units'), () => {
 					if (!user) return {code: 0, stdout: '[]'}
-					return {code, stdout: broken ? MALFORMED_LISTING : LISTING}
+					return {code, stdout: broken ? MALFORMED_LISTING : units}
 				}),
 				Match.when(Array.contains('list-timers'), () => ({code: 0, stdout: user ? TIMERS : '[]'})),
 				Match.when(Array.contains('show'), () => ({code, stdout: properties})),
@@ -97,7 +96,6 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					code: told.failed ? 1 : 0,
 					stdout: Array.join(told.starts, '\n')
 				})),
-				Match.when(Array.contains('-lntupe'), () => ({code: 0, stdout: listening})),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
 			)
@@ -128,25 +126,15 @@ const fixtureHost = Effect.fnUntraced(function* () {
 					Inventory.layer,
 					Layer.mergeAll(
 						Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, spawner),
-						Layer.succeed(
-							HttpClient.HttpClient,
-							HttpClient.make(() => Effect.die('No socket probes expected'))
-						),
-						Layer.succeed(
-							FileSystem.FileSystem,
-							FileSystem.makeNoop({
-								readDirectory: () => Effect.succeed([]),
-								readFileString: () => Effect.succeed('cpu 1 2 3 4 5 6 7 8')
-							})
-						)
+						Layer.succeed(FileSystem.FileSystem, FileSystem.makeNoop({}))
 					)
 				)
 			),
 			Inventory
 		),
 		journal,
-		malformed,
-		sockets
+		listed,
+		malformed
 	}
 })
 
@@ -155,7 +143,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const fixture = yield* fixtureHost()
 		const list = Effect.map(fixture.inventory.snapshot, value => Array.map(value.items, Struct.get('name')))
-		const rescan = Effect.andThen(TestClock.adjust('6 seconds'), fixture.inventory.ensureFresh)
+		const rescan = Effect.andThen(TestClock.adjust('6 seconds'), Effect.asVoid(fixture.inventory.snapshot))
 		const before = yield* list
 		yield* Ref.set(fixture.malformed, true)
 		yield* rescan
@@ -197,20 +185,6 @@ it.effect(
 )
 
 it.effect(
-	'a first viewer after an idle spell waits for a new snapshot and sees failed sources',
-	Effect.fnUntraced(function* () {
-		const fixture = yield* fixtureHost()
-		const watch = yield* watchInventory(Effect.succeed, fixture.inventory, Stream.empty)
-		const first = Option.getOrThrow(yield* Stream.runHead(watch))
-		yield* TestClock.adjust('1 minute')
-		yield* Ref.set(fixture.failed, true)
-		const next = Option.getOrThrow(yield* Stream.runHead(watch))
-		assert.isTrue(DateTime.isGreaterThan(next.time, first.time))
-		assert.isTrue(Array.some(next.sources, source => source.name === 'User services' && Option.isSome(source.error)))
-	}, Effect.scoped)
-)
-
-it.effect(
 	'reads the hour’s restarts again only once an entry comes or leaves, and never keeps a read that failed',
 	Effect.fnUntraced(function* () {
 		const minute = 60_000
@@ -235,5 +209,25 @@ it.effect(
 		assert.isTrue(yield* Effect.isFailure(read))
 		yield* Ref.set(fixture.journal, {cursor: 'b', failed: false, starts})
 		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [115 * minute]})
+	}, Effect.scoped)
+)
+
+it.effect(
+	'hears of an app installed since the last look within five minutes',
+	Effect.fnUntraced(function* () {
+		const fixture = yield* fixtureHost()
+		yield* TestClock.setTime(120 * 60_000)
+		// The apps heard of a while after these units were listed.
+		const heard = Effect.fnUntraced(function* (units: readonly string[], seconds: number) {
+			yield* Ref.set(fixture.listed, listing(units))
+			yield* TestClock.adjust(Duration.seconds(seconds))
+			yield* Ref.set(fixture.journal, {cursor: `${seconds}`, failed: false, starts: [startEntry(100), startEntry(110)]})
+			return Array.map(yield* Effect.flatMap(DateTime.now, fixture.inventory.starts), Struct.get('id'))
+		})
+		// An answer without any app is not kept, so the five minutes count from the next one.
+		assert.deepStrictEqual(yield* heard([], 0), [])
+		assert.deepStrictEqual(yield* heard([SCOPE], 30), [])
+		assert.deepStrictEqual(yield* heard([SCOPE, APP], 290), [])
+		assert.deepStrictEqual(yield* heard([SCOPE, APP], 10), [`service:user:${APP}`])
 	}, Effect.scoped)
 )

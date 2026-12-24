@@ -1,10 +1,10 @@
-import {Array, DateTime, Effect, Option, Predicate, Result, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Predicate, Result, String, Struct} from 'effect'
 
 import {Tool} from 'effect/ai'
 
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
-import {AppList, InventoryCursor, InventoryQuery, ManagedApp} from './contract.ts'
+import {AppList, InventoryQuery} from './contract.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
@@ -14,35 +14,12 @@ import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppStarts} from '#metrics/contract.ts'
 
-export const PageLimit = pipe(
-	Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
-	Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
-)
-
-// A page of list_apps: where the last one ended, how many rows, and which part of a focused app's process tree.
-class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
-	cursor: Schema.OptionFromOptionalKey(InventoryCursor),
-	limit: PageLimit,
-	processLimit: PageLimit,
-	processOffset: pipe(Schema.Natural, Schema.withDecodingDefaultTypeKey(Effect.succeed(0)))
-}) {}
-
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names, says why and when the runs of a Deslop app ended in the last hour, the newest 20 of each, and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names, says why and when the runs of a Deslop app ended in the last hour, the newest 20 of each.',
 	failure: DeployError,
-	parameters: PageInput,
-	success: AppList.mapFields(fields => ({
-		...fields,
-		apps: Schema.Array(
-			Schema.Struct({
-				...ManagedApp.fields,
-				nextProcessOffset: Schema.OptionFromOptionalKey(Schema.Natural),
-				processesOmitted: Schema.OptionFromOptionalKey(Schema.Natural)
-			})
-		),
-		nextCursor: Schema.OptionFromOptionalKey(InventoryCursor)
-	}))
+	parameters: InventoryQuery,
+	success: AppList
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -55,11 +32,11 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 		const inventory = yield* Inventory
 		const machine = yield* Machine
 		return inventoryTools.of({
-			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
-				const [snapshot, starts] = yield* Effect.all(
+				const [snapshot, ports, starts] = yield* Effect.all(
 					[
 						machine.snapshot,
+						Effect.result(inventory.ports),
 						Option.match(input.app, {
 							onNone: () => Effect.succeed(Result.succeed<AppStarts>([])),
 							onSome: () => Effect.result(Effect.flatMap(DateTime.now, inventory.starts))
@@ -67,7 +44,7 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 					],
 					{concurrency: 'unbounded'}
 				)
-				return inventoryPage(snapshot, input, {starts})
+				return inventoryPage(snapshot, input, {ports, starts})
 			}),
 			// The screen's own tiles of what the model received.
 			list_apps_view: Effect.fnUntraced(function* (input) {

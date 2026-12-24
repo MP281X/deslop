@@ -1,42 +1,14 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
-import {ExposureName, InventoryItem, ItemId, Process, UnitId} from './contract.ts'
+import {ExposureName, InventoryItem, ItemId, UnitId} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {workloads} from './shared.ts'
 
-import {processTrackUsage} from '#metrics/shared.ts'
-import {processOwner, processTree} from '#processes/shared.ts'
-import type {ProcessNode} from '#processes/shared.ts'
-
-const LISTENER = InventoryItem.make({
-	address: Option.some('127.0.0.1:5173'),
-	detail: '',
-	http: Option.some(true),
-	id: ItemId.make('port:tcp:127.0.0.1:5173'),
-	kind: 'port',
-	name: '127.0.0.1:5173',
-	port: Option.some(5173),
-	process: Option.some('app'),
-	protocol: Option.some('tcp'),
-	state: 'LISTEN',
-	url: Option.none()
-})
-
-const SERVICE = InventoryItem.make({
-	active: true,
-	detail: '',
-	id: ItemId.make('user:app.service'),
-	kind: 'service',
-	name: UnitId.make('app.service'),
-	scope: Option.some('user'),
-	state: 'active',
-	url: Option.none()
-})
+import {processOwner} from '#processes/shared.ts'
 
 const EXPOSURE = InventoryItem.make({
-	detail: '',
 	id: ItemId.make('exposure:app'),
 	kind: 'exposure',
 	name: ExposureName.make('app'),
@@ -49,7 +21,6 @@ const EXPOSURE = InventoryItem.make({
 function service(name: string, scope: ServiceScope) {
 	return InventoryItem.make({
 		active: true,
-		detail: '',
 		id: ItemId.make(`${scope}:${name}`),
 		kind: 'service',
 		name: UnitId.make(name),
@@ -57,23 +28,6 @@ function service(name: string, scope: ServiceScope) {
 		state: 'active',
 		url: Option.none()
 	})
-}
-
-function keys(nodes: readonly ProcessNode[]): string[] {
-	return Array.flatMap(nodes, node => [node.key, ...keys(node.children)])
-}
-function treeOf(rows: readonly Process[]) {
-	return processTree(
-		processTrackUsage(Array.map(rows, row => Process.make(Struct.assign(row, {instance: Option.some(`${row.pid}`)}))))
-	)
-}
-
-function reads(parent: number) {
-	return Schema.decodeSync(Schema.Array(Process))([
-		{memory: 5, name: 'server', parent: 0, pid: parent},
-		{memory: 3, name: 'worker', parent, pid: Number.increment(parent)},
-		{memory: 2, name: 'worker', parent, pid: parent + 2}
-	])
 }
 
 it('attributes nested agent slices to their owning service', () => {
@@ -86,20 +40,6 @@ it('attributes nested agent slices to their owning service', () => {
 	assert.deepStrictEqual(processOwner('0::/system.slice/scope.service\n'), Option.some('service:system:scope.service'))
 })
 
-it('joins a service with its listener and exposure', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			workloads([
-				SERVICE,
-				{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('app.service'))},
-				EXPOSURE
-			]),
-			row => [row.item.id, Array.map(row.listeners, Struct.get('id')), Array.map(row.exposures, Struct.get('id'))]
-		),
-		[[SERVICE.id, [LISTENER.id], [EXPOSURE.id]]]
-	)
-})
-
 it('keeps the address of an app that is down', () => {
 	assert.deepStrictEqual(
 		Array.map(
@@ -107,37 +47,6 @@ it('keeps the address of an app that is down', () => {
 			row => [row.item.name, Array.map(row.exposures, Struct.get('id'))]
 		),
 		[['deslop-app.service', [EXPOSURE.id]]]
-	)
-})
-
-it('matches published container routes only to host TCP bindings', () => {
-	const container = InventoryItem.make({
-		active: true,
-		bindings: Option.some([{address: '0.0.0.0:5173', port: 5173, protocol: 'tcp'}]),
-		detail: '',
-		id: ItemId.make('container'),
-		kind: 'container',
-		name: 'web',
-		state: 'running',
-		url: Option.none()
-	})
-	assert.deepStrictEqual(
-		Array.map(workloads([container, LISTENER, EXPOSURE]), row => [
-			row.item.id,
-			Array.map(row.exposures, Struct.get('id'))
-		]),
-		[[container.id, [EXPOSURE.id]]]
-	)
-	assert.deepStrictEqual(
-		Array.map(
-			workloads([
-				{...container, bindings: Option.some([{address: 'container', port: 5173, protocol: 'tcp'}])},
-				LISTENER,
-				EXPOSURE
-			]),
-			row => Array.map(row.exposures, Struct.get('id'))
-		),
-		[[], [EXPOSURE.id]]
 	)
 })
 
@@ -149,121 +58,4 @@ it('lists an idle user job between starts and hides routine packaged timers', ()
 	)
 	assert.deepStrictEqual(workloads([{...job, packaged: Option.some(true)}]), [])
 	assert.deepStrictEqual(workloads([{...job, scheduled: Option.none()}]), [])
-})
-
-it('keeps a user and a system unit of one name apart', () => {
-	const user = service('deslop-app.service', 'user')
-	const system = service('deslop-app.service', 'system')
-	assert.deepStrictEqual(
-		Array.map(
-			workloads([
-				user,
-				system,
-				{...LISTENER, scope: Option.some('user' as const), unit: Option.some(UnitId.make('deslop-app.service'))}
-			]),
-			row => [row.item.id, Array.map(row.listeners, Struct.get('id'))]
-		),
-		[
-			[user.id, [LISTENER.id]],
-			[system.id, []]
-		]
-	)
-})
-
-it('lists an owned exposure on its own when the service it reaches is hidden', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			workloads([
-				service('background.service', 'system'),
-				{...LISTENER, scope: Option.some('system' as const), unit: Option.some(UnitId.make('background.service'))},
-				EXPOSURE
-			]),
-			row => row.item.id
-		),
-		[EXPOSURE.id]
-	)
-})
-
-it('nests children heaviest first and keeps every process exactly once', () => {
-	const tree = treeOf(
-		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 1, memory: 100, name: 'node', parent: 0, pid: 1},
-			{cpu: 4, memory: 300, name: 'claude', parent: 1, pid: 2},
-			{cpu: 0, memory: 200, name: 'chrome', parent: 1, pid: 3},
-			{cpu: 0, memory: 50, name: 'chrome', parent: 3, pid: 4}
-		])
-	)
-	assert.lengthOf(tree, 1)
-	assert.strictEqual(tree[0]?.memory, 650)
-	assert.deepStrictEqual(tree[0]?.cpu, Option.some(5))
-	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), ['Claude Code', 'Chrome'])
-	assert.lengthOf(Array.dedupe(keys(tree)), 4)
-})
-
-it('keeps a child with its parent’s name and its own descendants', () => {
-	const tree = treeOf(
-		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 1, memory: 10, name: 'claude', parent: 0, pid: 1},
-			{cpu: 2, memory: 20, name: 'claude', parent: 1, pid: 2},
-			{cpu: 3, memory: 30, name: 'tool', parent: 2, pid: 3}
-		])
-	)
-	assert.strictEqual(tree[0]?.key, 'executable:instance:1')
-	assert.strictEqual(tree[0]?.name, 'Claude Code')
-	assert.strictEqual(tree[0]?.memory, 60)
-	assert.deepStrictEqual(tree[0]?.cpu, Option.some(6))
-	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), ['Claude Code'])
-	assert.lengthOf(Array.dedupe(keys(tree)), 3)
-})
-
-it('lists children heaviest first and folds none away', () => {
-	const tree = treeOf(
-		Schema.decodeSync(Schema.Array(Process))([
-			{cpu: 2, memory: 1000, name: 'postgres', parent: 0, pid: 1},
-			{cpu: 0, memory: 300, name: 'writer', parent: 1, pid: 2},
-			...Array.makeBy(3, index => ({cpu: 0, memory: 1, name: 'worker', parent: 1, pid: index + 3}))
-		])
-	)
-	assert.deepStrictEqual(Array.map(tree[0]?.children ?? [], Struct.get('name')), [
-		'writer',
-		'worker 1',
-		'worker 2',
-		'worker 3'
-	])
-})
-
-it('keeps unknown CPU unknown and terminates cyclic source relationships', () => {
-	const tree = treeOf(
-		Schema.decodeSync(Schema.Array(Process))([
-			{memory: 1, name: 'node', parent: 2, pid: 1},
-			{memory: 2, name: 'node', parent: 1, pid: 2}
-		])
-	)
-	assert.lengthOf(tree, 1)
-	assert.deepStrictEqual(tree[0]?.cpu, Option.none())
-	assert.strictEqual(tree[0]?.memory, 3)
-})
-
-it('keeps executable totals for snapshots without instance identities', () => {
-	const before = processTrackUsage(reads(1))
-	assert.deepStrictEqual(processTrackUsage(reads(44)), before)
-	assert.lengthOf(before, 2)
-	assert.deepStrictEqual(
-		pipe(
-			before,
-			Array.findFirst(track => track.name === 'worker'),
-			Option.map(Struct.get('memory'))
-		),
-		Option.some(5)
-	)
-})
-
-it('leaves a subtree CPU total unknown until every child has a delta', () => {
-	const roots = treeOf(
-		Array.map(reads(12), row =>
-			Process.make(Struct.assign(row, {cpu: row.pid === 12 ? Option.some(2) : Option.none()}))
-		)
-	)
-	assert.deepStrictEqual(roots[0]?.cpu, Option.none())
-	assert.strictEqual(roots[0]?.memory, 10)
 })

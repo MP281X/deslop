@@ -1,34 +1,12 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Equal,
-	FileSystem,
-	Function,
-	HashMap,
-	HashSet,
-	Number,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	SchemaGetter,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import type {Duration} from 'effect'
+import {Array, DateTime, Effect, Function, HashMap, HashSet, Number, Option, Record, Schema, Struct, pipe} from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {executeProcess} from '@deslop/runtime/server/process'
 
-import {InventoryItem, ItemId, Process, ProcessIdFromString, Timer, UnitId} from './contract.ts'
-import type {AppId, ServiceScope} from './contract.ts'
-import {executableName} from './labels.ts'
-import {statFields} from './listeners.ts'
+import {InventoryItem, ItemId, Timer, UnitId} from './contract.ts'
+import type {ServiceScope} from './contract.ts'
 import {appUnitName, jobUnit, ownedUnits, packagedUnits, readRows, unitFailures, unitStarts} from './parse.ts'
 import type {Read} from './parse.ts'
 
@@ -51,7 +29,6 @@ export type Command = ReturnType<typeof commandRunner>
 // A row of `systemctl list-units --output=json`.
 class Unit extends Schema.Class<Unit, {readonly brand: unique symbol}>('deploy/Unit')({
 	active: Schema.String,
-	description: Schema.String,
 	sub: Schema.String,
 	unit: UnitId
 }) {}
@@ -188,7 +165,6 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		rows: Array.map(listed.units.rows, row =>
 			InventoryItem.make({
 				active: row.active === 'active',
-				detail: `${scope} · ${row.description}`,
 				failure: Record.get(metadata.failures, row.unit),
 				// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
 				health: row.active === 'failed' || row.sub === 'auto-restart' ? ('error' as const) : ('quiet' as const),
@@ -216,177 +192,3 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		unreadable: listed.units.unreadable
 	} satisfies Read<InventoryItem>
 })
-
-export const CpuTicks = Schema.Array(Schema.FiniteFromString)
-
-export const ResidentMemoryFromKiB = pipe(
-	Schema.FiniteFromString,
-	Schema.decodeTo(Schema.Finite, {
-		decode: SchemaGetter.transform(value => value * 1024),
-		encode: SchemaGetter.transform(value => value / 1024)
-	})
-)
-
-const PROCESS_INTERVAL = Duration.seconds(2)
-
-export type ProcessReading = {
-	cgroup: string
-	owner: AppId
-	process: Process
-	// Time since boot.
-	start: Duration.Duration
-	ticks: Duration.Duration
-}
-
-export type ProcessMeasurement = {records: readonly ProcessReading[]; time: DateTime.Utc; total: Duration.Duration}
-
-// The fields Deploy reads from `/proc/<pid>/status`.
-class ProcessStatus extends Schema.Class<ProcessStatus, {readonly brand: unique symbol}>('deploy/ProcessStatus')({
-	memory: ResidentMemoryFromKiB,
-	parent: ProcessIdFromString,
-	pid: ProcessIdFromString
-}) {}
-
-// The clock ticks Deploy reads from `/proc/<pid>/stat`.
-class ProcessCounters extends Schema.Class<ProcessCounters, {readonly brand: unique symbol}>('deploy/ProcessCounters')({
-	start: Schema.FiniteFromString,
-	system: Schema.FiniteFromString,
-	user: Schema.FiniteFromString
-}) {}
-
-// A process's memory is its private resident memory (RssAnon): VmRSS also counts the binary and libraries its siblings map, so many instances of one executable would add up to more than their service holds. Linux omits it for kernel threads and zombies, which own none; a missing or empty Pid or PPid fails the reading.
-
-const processCounters = Effect.fnUntraced(function* (stat: string) {
-	const fields = yield* Effect.fromOption(statFields(stat))
-	const decoded = yield* Schema.decodeUnknownEffect(ProcessCounters)({
-		start: fields[19],
-		system: fields[12],
-		user: fields[11]
-	})
-	return {start: Duration.millis(decoded.start * 10), ticks: Duration.millis((decoded.user + decoded.system) * 10)}
-})
-
-// Collector input permits vanished or unreadable individual processes to be skipped and optional metadata to be absent; whole-machine reads still fail.
-export const processes = Effect.fn('Sources.processes')(function* (ownerOf: (cgroup: string) => Option.Option<AppId>) {
-	const fs = yield* FileSystem.FileSystem
-	const stat = yield* fs.readFileString('/proc/stat')
-	const boot = yield* fs.readFileString('/proc/sys/kernel/random/boot_id')
-	const digest = yield* Digest.Digest
-	const encoder = new TextEncoder()
-
-	const total = Duration.millis(
-		Number.sumAll(
-			yield* Schema.decodeEffect(CpuTicks)(
-				pipe(String.trim(String.split(stat, '\n')[0]), String.split(/\s+/u), Array.drop(1), Array.take(8))
-			)
-		) * 10
-	)
-
-	const records = yield* pipe(
-		yield* fs.readDirectory('/proc'),
-		Array.filter(name => Option.isSome(String.match(name, /^[0-9]+$/u))),
-		Effect.forEach(
-			Effect.fnUntraced(function* (pid: string) {
-				const cgroup = yield* fs.readFileString(`/proc/${pid}/cgroup`)
-				const owner = yield* Effect.fromOption(ownerOf(cgroup))
-				const status = yield* fs.readFileString(`/proc/${pid}/status`)
-				const processStat = yield* fs.readFileString(`/proc/${pid}/stat`)
-				const executable = executableName(yield* Effect.option(fs.readLink(`/proc/${pid}/exe`)))
-				const counters = yield* processCounters(processStat)
-				// PID and start ticks identify an incarnation only within one boot. Keep all three out of history.
-				const identity = encoder.encode(`${boot}:${pid}:${Duration.toMillis(counters.start)}`)
-				const instance = String.slice(yield* digest.digestHex(Digest.sha256, identity), 0, 24)
-
-				const values = pipe(
-					String.trim(status),
-					String.split('\n'),
-					Array.flatMap(line => {
-						const at = Option.getOrUndefined(String.indexOf(line, ':'))
-						if (Predicate.isUndefined(at)) return []
-						return [[String.slice(line, 0, at), String.trim(String.slice(line, Number.increment(at)))] as const]
-					}),
-					Record.fromEntries
-				)
-				// A field Linux always prints; missing or empty, it decodes as nothing and fails.
-				function field(name: string) {
-					return pipe(Record.get(values, name), Option.filter(String.isNonEmpty), Option.getOrUndefined)
-				}
-				const parsed = yield* Schema.decodeUnknownEffect(ProcessStatus)({
-					memory: pipe(
-						Record.get(values, 'RssAnon'),
-						Option.getOrElse(Function.constant('')),
-						String.split(/\s+/u),
-						Array.head,
-						Option.filter(String.isNonEmpty),
-						Option.getOrElse(Function.constant('0'))
-					),
-					parent: field('PPid'),
-					pid: field('Pid')
-				})
-				return {
-					cgroup,
-					owner,
-					process: Process.make(
-						Struct.assign(parsed, {cpu: Option.none(), instance: Option.some(instance), name: executable})
-					),
-					...counters
-				}
-			}, Effect.option),
-			{concurrency: 16}
-		),
-		Effect.map(Array.getSomes)
-	)
-	const time = yield* DateTime.now
-	return {records, time, total}
-})
-
-export function processReadings(
-	current: ProcessMeasurement,
-	previous: Option.Option<{
-		baseline: ProcessMeasurement
-		readings: readonly {process: Process; start: ProcessReading['start']}[]
-	}>
-) {
-	const baseline = Option.map(previous, Struct.get('baseline'))
-	const elapsed = Option.match(baseline, {
-		onNone: () => Duration.zero,
-		onSome: old => Duration.subtract(current.total, old.total)
-	})
-	const known = HashMap.fromIterable(
-		pipe(
-			baseline,
-			Option.filter(old => {
-				const gap = DateTime.distance(old.time, current.time)
-				return (
-					Duration.isGreaterThan(elapsed, Duration.zero) &&
-					Duration.isGreaterThanOrEqualTo(gap, PROCESS_INTERVAL) &&
-					Duration.isLessThanOrEqualTo(gap, Duration.seconds(90))
-				)
-			}),
-			Option.match({onNone: () => [], onSome: old => old.records}),
-			Array.map(record => Tuple.make(record.process.pid, record))
-		)
-	)
-	return {
-		baseline: current,
-		readings: Array.map(current.records, record => {
-			const cpu = pipe(
-				HashMap.get(known, record.process.pid),
-				Option.filter(
-					value =>
-						value.cgroup === record.cgroup &&
-						Equal.equals(value.start, record.start) &&
-						Duration.isGreaterThanOrEqualTo(record.ticks, value.ticks)
-				),
-				Option.map(value =>
-					Number.clamp(
-						(Duration.toMillis(Duration.subtract(record.ticks, value.ticks)) / Duration.toMillis(elapsed)) * 100,
-						{maximum: 100, minimum: 0}
-					)
-				)
-			)
-			const process = Process.make(Struct.assign(record.process, {cpu}))
-			return {...record, process}
-		})
-	}
-}

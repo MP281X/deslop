@@ -9,7 +9,6 @@ import {
 	Function,
 	HashSet,
 	Layer,
-	Number,
 	Option,
 	Path,
 	Record,
@@ -18,10 +17,8 @@ import {
 	Schedule,
 	Schema,
 	Semaphore,
-	Stream,
 	String,
 	Struct,
-	SubscriptionRef,
 	Tuple,
 	pipe
 } from 'effect'
@@ -46,7 +43,7 @@ import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unitOf, unread} fro
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
 import {readSockets} from '#inventory/listeners.ts'
-import {unitProperties, wholeRead} from '#inventory/parse.ts'
+import {unitProperties} from '#inventory/parse.ts'
 import {CADDY_UNIT} from '#inventory/shared.ts'
 import {commandRunner} from '#inventory/sources.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -89,7 +86,6 @@ function urlOf(row: Exposure) {
 
 function itemOf(row: Exposure, state: string, failure: Option.Option<string>) {
 	return InventoryItem.make({
-		detail: `127.0.0.1:${row.port}`,
 		failure: Option.map(failure, reason => ({at: Option.none(), reason})),
 		health: Option.isSome(failure) ? 'warning' : 'quiet',
 		id: ItemId.make(`exposure:${row.name}`),
@@ -142,8 +138,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const saved = readSaved(sql)
 		const configFile = path.join(directory, 'Caddyfile')
 		const storage = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))
-		const revision = yield* SubscriptionRef.make(0)
-		const changed = SubscriptionRef.update(revision, Number.increment)
 
 		// What the last load put in Caddy: the file and what it says as Caddy's own configuration; none at the start or after a load that failed.
 		const loaded = yield* Ref.make(Option.none<{readonly config: string; readonly text: string}>())
@@ -242,14 +236,14 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				}
 				yield* Ref.set(loaded, Option.some({config, text}))
 			}
-			if (Option.isSome(yield* Ref.getAndSet(refused, Option.none())) || moved) yield* changed
+			yield* Ref.set(refused, Option.none())
 			return moved
 		}).pipe(
 			Effect.provideContext(services),
 			Semaphore.withPermit(lock),
 			Effect.timeout('45 seconds'),
 			Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: REFUSED})),
-			Effect.tapError(() => pipe(refused, Ref.set(Option.some(REFUSED)), Effect.andThen(changed)))
+			Effect.tapError(() => Ref.set(refused, Option.some(REFUSED)))
 		)
 
 		// A saved change reaches Caddy even when whoever asked for it has gone.
@@ -275,8 +269,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 			const read = yield* Effect.all(
 				{
-					// A line that cannot be read may be any port's.
-					sockets: Effect.flatMap(readSockets(command), found => Effect.fromResult(wholeRead(found))),
+					sockets: readSockets(command, '10 seconds'),
 					units: Effect.map(
 						command('systemctl', ['--user', 'show', '--property=Id,MainPID', ...Array.map(apps, unitOf)]),
 						unitProperties
@@ -338,10 +331,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Record.map(Struct.get('reason'))
 			)
 			const news = !Record.makeEquivalence(String.Equivalence)(yield* Ref.getAndSet(problems, told), told)
-			if (news) {
-				yield* changed
-				if (!Record.isEmptyRecord(told)) yield* Effect.logWarning('Owned exposures are not as saved', told)
-			}
+			if (news && !Record.isEmptyRecord(told)) yield* Effect.logWarning('Owned exposures are not as saved', told)
 			if (!Record.isEmptyRecord(lasting)) {
 				// Fails on every round for as long as it lasts, so Scope shows it red and alerts.
 				yield* pipe(
@@ -362,7 +352,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		)
 
 		return {
-			changes: SubscriptionRef.changes(revision),
 			expose: Effect.fn('Exposures.expose')(function* (input: ExposeInput) {
 				yield* Effect.annotateCurrentSpan({exposure: input.name, port: input.port})
 				const row = yield* Effect.fromResult(admit(input, Array.headNonEmpty(yield* look([input]))))
@@ -371,7 +360,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				}
 				yield* sql`INSERT INTO ${sql(Exposure.table)} ${sql.insert(yield* Schema.encodeEffect(Exposure.insert)(row))}`
 				yield* Ref.update(closed, HashSet.remove(siteOf(row)))
-				yield* changed
 				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),
@@ -387,7 +375,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				if (Array.isReadonlyArrayEmpty(removed) && !Array.some(yield* Ref.get(served), row => row.name === name)) {
 					return yield* DeployError.make({message: 'Deploy does not own this exposure'})
 				}
-				yield* changed
 				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),
@@ -418,7 +405,6 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 	static readonly scratch = SqlClient.SqlClient.pipe(
 		Effect.map(sql =>
 			Exposures.of({
-				changes: Stream.empty,
 				expose: Function.constant(SCRATCH_REFUSAL),
 				hide: Function.constant(SCRATCH_REFUSAL),
 				items: Effect.map(readSaved(sql), rows => itemsOf(rows, {refused: Option.none(), served: [], why: {}}))

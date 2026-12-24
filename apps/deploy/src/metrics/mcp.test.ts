@@ -23,7 +23,6 @@ const snapshot = Snapshot.make({
 	items: [
 		{
 			active: true,
-			detail: 'Gateway',
 			id: ItemId.make('user:deslop-gateway.service'),
 			kind: 'service',
 			name: UnitId.make('deslop-gateway.service'),
@@ -34,7 +33,6 @@ const snapshot = Snapshot.make({
 		},
 		{
 			active: true,
-			detail: 'Scope',
 			id: ItemId.make('user:deslop-scope.service'),
 			kind: 'service',
 			name: UnitId.make('deslop-scope.service'),
@@ -45,7 +43,6 @@ const snapshot = Snapshot.make({
 		},
 		{
 			active: true,
-			detail: 'T3 Code',
 			id: ItemId.make('user:t3code.service'),
 			kind: 'service',
 			name: UnitId.make('t3code.service'),
@@ -56,7 +53,6 @@ const snapshot = Snapshot.make({
 		},
 		{
 			active: true,
-			detail: 'Stash',
 			id: ItemId.make('user:deslop-stash.service'),
 			kind: 'service',
 			name: UnitId.make('deslop-stash.service'),

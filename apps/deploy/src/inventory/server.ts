@@ -6,33 +6,25 @@ import {
 	DateTime,
 	Duration,
 	Effect,
-	Fiber,
+	Exit,
 	FileSystem,
 	Filter,
 	Layer,
 	Option,
 	Ref,
-	Schedule,
-	Stream,
 	Struct,
-	SubscriptionRef,
 	pipe,
 	String
 } from 'effect'
 
-import {Digest} from 'effect/crypto'
-import type {HttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {inventorySources} from './collection.ts'
-import {APP_LIFECYCLE_MESSAGES, Snapshot, SourceRead} from './contract.ts'
-import {makeListeners} from './listeners.ts'
+import {APP_LIFECYCLE_MESSAGES, Snapshot} from './contract.ts'
+import {heldPorts} from './listeners.ts'
 import {appUnit, startsByApp} from './parse.ts'
-import {attachProcesses, ownerOf} from './shared.ts'
-import {processReadings, processes, commandRunner} from './sources.ts'
-
-import {DeployError} from '#machine/contract.ts'
-import {processOwner} from '#processes/shared.ts'
+import {ownerOf} from './shared.ts'
+import {commandRunner} from './sources.ts'
 
 // What an entry says of a run.
 const LIFECYCLE_FIELDS = [
@@ -43,34 +35,12 @@ const LIFECYCLE_FIELDS = [
 export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inventory/server/Inventory', {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const digest = yield* Digest.Digest
-		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const command = commandRunner(spawner)
-		const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 		const uid = userInfo().uid
 		const host = Array.headNonEmpty(String.split(hostname(), '.'))
-		const listeners = yield* makeListeners(command, fs, http)
-		const machineSources = yield* inventorySources(command, listeners)
+		const machineSources = yield* inventorySources(command)
 		const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
-		const measuredProcesses = processes(processOwner).pipe(
-			Effect.provideService(FileSystem.FileSystem, fs),
-			Effect.provideService(Digest.Digest, digest),
-			Effect.timeout('3 seconds'),
-			Effect.mapError(cause =>
-				DeployError.make({cause: Option.some(cause), message: 'The processes could not be read.'})
-			),
-			Effect.flatMap(current =>
-				Ref.modify(processState, previous => {
-					const next = processReadings(current, previous)
-					return [next.readings, Option.some(next)]
-				})
-			),
-			Effect.match({
-				onFailure: cause => ({error: Option.some(cause.message), records: Option.none()}),
-				onSuccess: records => ({error: Option.none<string>(), records: Option.some(records)})
-			})
-		)
 
 		// The last hour of starts as the journal told it, with the entries it was read for.
 		const lastStarts = yield* Ref.make({moved: '', read: ''})
@@ -87,52 +57,28 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 				...lifecycleFilters
 			])
 		}
-		const collectSnapshot: Effect.Effect<Snapshot> = Effect.withSpan(
-			Effect.scoped(
-				Effect.gen(function* () {
-					// The process table is read while the sources' commands run, not after them.
-					const processing = yield* Effect.forkScoped(measuredProcesses)
-					const [units, rest] = yield* Effect.all([services, machineSources.rest], {concurrency: 'unbounded'})
-					const sources = [...units, ...rest]
-					const collected = yield* Fiber.join(processing)
-					const raw = Array.flatMap(sources, Struct.get('items'))
-					const items = Option.match(collected.records, {
-						onNone: () => raw,
-						onSome: records => attachProcesses(raw, records)
-					})
-					yield* Effect.annotateCurrentSpan(
-						'failed',
-						Array.length(Array.filter(items, item => item.health === 'error'))
-					)
-					return Snapshot.make({
-						host,
-						items,
-						sources: [
-							...Array.map(sources, Struct.get('source')),
-							SourceRead.make({error: collected.error, name: 'Processes'})
-						],
-						time: yield* DateTime.now
-					})
-				})
-			),
-			'Inventory.snapshot'
+		// One look serves everyone who asks within five seconds.
+		const snapshot = yield* Effect.gen(function* () {
+			const [units, docker] = yield* Effect.all([services, machineSources.docker], {concurrency: 'unbounded'})
+			const sources = [...units, docker]
+			const items = Array.flatMap(sources, Struct.get('items'))
+			yield* Effect.annotateCurrentSpan('failed', Array.length(Array.filter(items, item => item.health === 'error')))
+			return Snapshot.make({host, items, sources: Array.map(sources, Struct.get('source')), time: yield* DateTime.now})
+		}).pipe(
+			// Every viewer shares it, so it is no part of the request that happened to ask first.
+			Effect.withSpan('Inventory.snapshot', {root: true}),
+			Effect.cachedWithTTL(Duration.seconds(5))
 		)
-		const snapshot = yield* SubscriptionRef.make(
-			Snapshot.make({host, items: [], sources: [], time: yield* DateTime.now})
+		const serviceItems = Effect.map(services, Array.flatMap(Struct.get('items')))
+		// Kept, since the alerts ask every half minute and an app is seldom installed. An answer without any may only be late.
+		const appUnits = yield* pipe(
+			serviceItems,
+			Effect.map(Array.filterMap(Filter.fromPredicateOption(item => Option.flatMap(ownerOf(item), appUnit)))),
+			Effect.cachedWithTTL(exit =>
+				Exit.isSuccess(exit) && Array.isArrayNonEmpty(exit.value) ? Duration.minutes(5) : Duration.zero
+			)
 		)
-		const ensureFresh = yield* Effect.cachedWithTTL(
-			pipe(
-				snapshot,
-				SubscriptionRef.updateEffect(() => collectSnapshot),
-				// Every viewer shares it, so it is no part of the request that happened to ask first.
-				Effect.withSpan('Inventory.refresh', {root: true})
-			),
-			Duration.seconds(5)
-		)
-		yield* ensureFresh
 		return {
-			changes: SubscriptionRef.changes(snapshot),
-			ensureFresh,
 			// The last words of a unit's last run, or of the one before it, for the server alone.
 			log: Effect.fn('Inventory.log')((of: {readonly previous: boolean; readonly unit: string}) =>
 				command(
@@ -148,23 +94,13 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 					'3 seconds'
 				)
 			),
-			serviceSnapshot: Effect.gen(function* () {
-				const sources = yield* services
-				return Snapshot.make({
-					host,
-					items: Array.flatMap(sources, Struct.get('items')),
-					sources: Array.map(sources, Struct.get('source')),
-					time: yield* DateTime.now
-				})
-			}),
-			snapshot: SubscriptionRef.get(snapshot),
+			// The ports each service holds, which only an agent's list shows.
+			ports: heldPorts(command, fs),
+			serviceItems,
+			snapshot,
 			// The starts and ends of the last hour. Which apps had one is asked first, then each of those is read alone: its restarts stand at least three seconds apart, so its hour fits what a command may answer, which every app's together or a whole boot may not. While the first answer stays the same, so does the hour: a line more or less is an entry that came or left, and the cursor names the last one.
 			starts: Effect.fn('Inventory.starts')(function* (time: DateTime.Utc) {
-				const units = pipe(
-					(yield* SubscriptionRef.get(snapshot)).items,
-					Array.filterMap(Filter.fromPredicateOption(item => Option.flatMap(ownerOf(item), appUnit))),
-					Array.dedupe
-				)
+				const units = yield* appUnits
 				if (Array.isArrayEmpty(units)) return []
 				const after = DateTime.subtractDuration(time, Duration.hours(1))
 				const since = `@${DateTime.toEpochMillis(after) / 1000}`
@@ -201,30 +137,5 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		}
 	})
 }) {
-	static readonly #source = Layer.effect(this, this.make)
-
-	static readonly layer = Layer.provide(this.#source, Digest.layerWebCrypto)
-}
-
-export function watchInventory<A>(
-	view: (snapshot: Snapshot) => Effect.Effect<A>,
-	inventory: Inventory['Service'],
-	exposureChanges: Stream.Stream<unknown>
-) {
-	// The canonical snapshot emits only when refreshed; the sampler belongs to the subscribed view.
-	const snapshots = Stream.merge(
-		inventory.changes,
-		exposureChanges.pipe(
-			Stream.drop(1),
-			Stream.mapEffect(() => inventory.snapshot)
-		)
-	).pipe(
-		Stream.mapEffect(view),
-		Stream.drainFork(Stream.fromEffectSchedule(inventory.ensureFresh, Schedule.spaced(Duration.seconds(5))))
-	)
-	return inventory.ensureFresh.pipe(
-		Effect.as(snapshots),
-		Stream.unwrap,
-		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-	)
+	static readonly layer = Layer.effect(this, this.make)
 }
