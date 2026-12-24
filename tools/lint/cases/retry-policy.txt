@@ -1,0 +1,38 @@
+// file: sample.ts
+import {Effect} from 'effect'
+
+export const retried = Effect.retry(Effect.fail('offline'), {times: 2}) // reported
+// file: boundaries.ts
+import {Effect} from 'effect'
+
+declare const work: Effect.Effect<void, {message: string; reason: string}>
+export const retry = Effect.retry(work, {while: failure => failure.message === "offline"}) // reported
+export const retryReason = Effect.retry(work, {while: failure => failure.reason === "Offline"}) // reported
+// file: retry.ts
+import {Effect, Schedule, Stream, pipe} from 'effect'
+import {HttpClient} from 'effect/http'
+
+declare const work: Effect.Effect<void, string>
+export const blind = Effect.retry(work, {times: 2}) // reported
+export const spin = Effect.retry(work, {while: error => error === 'offline'}) // reported
+export const forever = Stream.retry(Stream.fromEffect(work), Schedule.forever) // reported
+export const finite = Effect.retry(work, {times: 2, while: error => error === 'offline'})
+const schedule = Schedule.while(Schedule.spaced('1 second'), metadata => metadata.input === 'offline')
+export const supervised = Stream.retry(Stream.fromEffect(work), schedule) // reported
+export const composed = Stream.retry(Stream.fromEffect(work), $ => Schedule.while($(Schedule.spaced('1 second')), metadata => metadata.input === 'offline')) // reported
+export const http = HttpClient.retryTransient({times: 2})
+export const unboundedHttp = HttpClient.retryTransient({}) // reported
+export const budget = work.pipe(Effect.retry({while: error => error === 'offline'}), Effect.timeout('10 seconds'))
+export const directBudget = Effect.timeout(Effect.retry(work, {while: error => error === 'offline'}), '10 seconds')
+export const perTry = work.pipe(Effect.timeout('10 seconds'), Effect.retry({while: error => error === 'offline'})) // reported
+export function unrelated(Effect: {retry: (options: {times: number}) => void}) { return Effect.retry({times: 2}) } // reported
+export const cadence = Effect.retry(work, {schedule: Schedule.spaced('1 second'), while: error => error === 'offline'}) // reported
+export const counted = Effect.retry(work, {schedule: Schedule.upTo(Schedule.spaced('1 second'), {times: 3}), while: error => error === 'offline'})
+export const unlimited = Effect.retry(work, {schedule: Schedule.upTo(Schedule.spaced('1 second'), {}), while: error => error === 'offline'}) // reported
+export const unsetLimit = Effect.retry(work, {schedule: Schedule.upTo(Schedule.spaced('1 second'), {duration: undefined, times: undefined}), while: error => error === 'offline'}) // reported
+export const erased = Effect.retry(work, {schedule: Schedule.spaced('1 second'), times: 2, ...{times: undefined}, while: error => error === 'offline'}) // reported
+export const unset = Effect.retry(work, {...{times: 2}, times: undefined, while: (error: string) => error === 'offline'}) // reported
+export const anyEnds = Effect.retry(work, {schedule: Schedule.min([Schedule.spaced('1 second'), Schedule.recurs(3)]), while: error => error === 'offline'}) // reported
+function cadenceFor(ready: boolean) { if (ready) return Schedule.recurs(3); return Schedule.spaced('1 second') }
+export const branched = (ready: boolean) => Effect.retry(work, {schedule: cadenceFor(ready), while: error => error === 'offline'}) // reported
+export const pipedCadence = Effect.retry(work, {schedule: Schedule.spaced('1 second').pipe(Schedule.upTo({}), Schedule.upTo({})), while: error => error === 'offline'}) // reported

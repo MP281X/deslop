@@ -78,7 +78,7 @@ const fixture = Effect.fnUntraced(function* (
 	return {
 		frames: media.frames(budget, LINK),
 		inputs: Ref.get(inputs),
-		inspect: media.inspect(budget, LINK, Option.none()).pipe(Random.withSeed('sessions'))
+		inspect: Random.withSeed(media.inspect(budget, LINK, Option.none()), 'sessions')
 	}
 })
 

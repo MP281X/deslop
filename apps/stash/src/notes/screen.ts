@@ -167,8 +167,8 @@ const rows = new WeakMap<
 export function libraryRow(note: NoteItem, now: DateTime.Utc) {
 	const cached = rows.get(note)
 	const today = localToday(now)
-	if (Predicate.isNotUndefined(cached)) {
-		if (cached.now === now || (!cached.row.fresh && cached.today === today)) return cached.row
+	if (Predicate.isNotUndefined(cached) && (cached.now === now || (!cached.row.fresh && cached.today === today))) {
+		return cached.row
 	}
 	const made = makeRow(note, now)
 	const row =

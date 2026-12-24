@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Struct} from 'effect'
+import {Array, String, Struct} from 'effect'
 
-import {sheetFindings, stylesheetFindings} from '#lib/design-scale.ts'
+import {colourFindings, sheetFindings, stylesheetFindings} from '#lib/design-scale.ts'
 
 it('rejects light-dark() between amounts, and accepts it between colours', () => {
 	const rejected = stylesheetFindings(':root {\n\t--tone-ink: light-dark(35%, 0%);\n}\n')
@@ -52,4 +52,31 @@ it('takes an own look only outside the system, with a reason and on its own clas
 	for (const sheet of cases) {
 		assert.deepStrictEqual(Array.map(sheetFindings(sheet.css, sheet), Struct.get('line')), sheet.lines)
 	}
+})
+
+it('finds gradients over several lines and by any Swift name, outside comments and strings', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			colourFindings(
+				'tokens.css',
+				// oxlint-disable-next-line @deslop/lint/no-gradient -- The sheet under test.
+				':root {\n\t/* gradient(red, blue) */\n\t--sheen: linear-gradient(\n\t\tred,\n\t\twhite\n\t);\n}\n'
+			),
+			String.slice(0, 13)
+		),
+		['tokens.css:3:']
+	)
+	const swift = [
+		'let one = Gradient(colors: [.red, .white])',
+		'let two: AnyGradient = Color.red.gradient',
+		'let three = CAGradientLayer()',
+		'let four = 1 // no .gradient here',
+		'let five = "a .gradient"',
+		'let six = """\n"a" .gradient\n"""'
+	]
+	assert.deepStrictEqual(Array.map(colourFindings('Sheen.swift', Array.join(swift, '\n')), String.slice(0, 14)), [
+		'Sheen.swift:1:',
+		'Sheen.swift:2:',
+		'Sheen.swift:3:'
+	])
 })

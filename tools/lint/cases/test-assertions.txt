@@ -1,0 +1,45 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+import {Effect, Schema} from 'effect'
+
+class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {message: Schema.String}) {}
+it.effect('reports a missing note', () => Effect.gen(function* () {
+const missing = yield* Effect.flip(NoteError.make({message: 'gone'}).asEffect())
+assert.strictEqual(missing.message, 'gone') // reported
+}))
+// file: assertions.test.ts
+import {assert} from '@effect/vitest'
+
+declare const failure: {message: string}
+assert.strictEqual(failure.message, 'negative') // reported
+// file: sessions.test.ts
+import {assert, it} from '@effect/vitest'
+
+declare const sessions: {active: boolean; id: string}[]
+declare function cleanup(items: {active: boolean; id: string}[]): {active: boolean; id: string}[]
+it('keeps active sessions after cleanup', () => {
+	const kept = cleanup(sessions)
+	assert.deepStrictEqual(kept, kept) // reported
+	assert.strictEqual(kept.length, kept.length) // reported
+	assert.strictEqual(1, 1) // reported
+	assert.deepStrictEqual(cleanup(sessions), cleanup(sessions))
+	assert.deepStrictEqual(kept, sessions)
+	assert.deepStrictEqual(kept[0]?.id, 'a')
+})
+// file: failure.test.ts
+import {assert} from '@effect/vitest'
+import {Effect} from 'effect'
+
+declare const error: Error
+const WORDING = 'offline'
+const description = error.message
+assert.strictEqual(description, WORDING) // reported
+assert.strictEqual(String(error), WORDING) // reported
+assert.strictEqual(error.toString(), WORDING) // reported
+const check = Effect.sync(() => assert.instanceOf(error, Error))
+// file: history.test.ts
+import {assert, it} from '@effect/vitest'
+
+declare function answer(): string
+it('answers callers', () => { assert.notInclude(answer(), 'old') }) // reported
+it('answers another caller', () => { assert.notMatch(answer(), /old/u) }) // reported

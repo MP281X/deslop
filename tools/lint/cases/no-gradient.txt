@@ -1,0 +1,27 @@
+// file: apps/scope/src/traces/web.ts
+export const sheen = {background: 'linear-gradient(to right, var(--accent), var(--panel))'} // reported
+export const halo = `radial-gradient(farthest-side, var(--accent) 45%, transparent)` // reported
+export const wheel = 'conic-gradient(from 90deg, var(--accent) 25%, var(--panel) 50%)' // reported
+export const meter = 'linear-gradient(to right, currentColor var(--amount), var(--fill) var(--amount))'
+export const solid = 'linear-gradient(var(--accent) 0 0)'
+export const dashes = 'repeating-linear-gradient(to right, var(--line) 0 4px, transparent 4px 8px)'
+export const word = 'The gradient of a slope'
+// file: apps/scope/src/traces/iphone.ts
+import {LinearGradient} from 'expo-linear-gradient' // reported 2
+export const fill = ui.Rectangle().modifiers([linearGradient({colors: ['label', 'accent']})]) // reported
+// file: apps/scope/src/traces/stops.ts
+export const byToken = 'linear-gradient(red var(--a), blue var(--b))' // reported
+export const byLength = 'linear-gradient(red calc(1px + (2px * 3)), blue calc(1px + (2px * 4)))' // reported
+export const loud = 'LINEAR-GRADIENT(red, blue)' // reported
+export const native = {colorStops: [{color: 'red'}, {color: 'blue'}], type: 'linear-gradient'} // reported
+export const holes = `linear-gradient(${from}, ${to})` // reported
+export const radians = 'linear-gradient(0.5rad, red 50%, blue 50%)'
+export const turned = 'linear-gradient(var(--angle), red 50%, blue 50%)'
+export const flat = 'linear-gradient(var(--c), var(--c))'
+export const restart = 'linear-gradient(TO RIGHT, red 50%, blue 0%)'
+export const rounded = 'linear-gradient(45DEG, red 50%, blue 50.0%)'
+export const cased = 'linear-gradient(Red, red)'
+export const back = 'linear-gradient(red 50%, blue 20%)'
+export const mixed = 'linear-gradient(red 50px, blue 20%)' // reported
+export const spaced = 'linear-gradient(red 20%, blue 50%)' // reported
+export const edge = 'linear-gradient(red calc(1px + (2px * 3)), blue calc(1px + (2px * 3)))'

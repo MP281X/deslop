@@ -1,0 +1,48 @@
+// file: apps/gateway/src/keys/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({name: 'AI keys', script: 'function render(result) { return result }', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'}) // reported
+// file: apps/gateway/src/keys/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+const view = {name: 'AI keys', style: '#out .ai-key{min-height:32px}', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'}
+export const keysResource = layerMcpView(view) // reported
+// file: apps/gateway/src/keys/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys', ...extra})
+// file: apps/gateway/src/keys/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({['style']: '#out{gap:8px}', name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'}) // reported
+// file: apps/gateway/src/ai-proxy/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({ // reported
+	name: 'AI keys',
+	script: 'function render(result) { return result }',
+	style: '#out .ai-key{min-height:32px}',
+	tool: 'list_ai_keys',
+	uri: 'ui://gateway/ai-keys'
+})
+// file: apps/gateway/src/keys/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'})
+// file: apps/stash/src/notes/mcp-app.ts
+declare function layerMcpView(options: object): object
+export const notesResource = layerMcpView({name: 'Notes', script: 'render()', tool: 'search_notes', uri: 'ui://stash/notes'}) // reported
+// file: apps/gateway/src/ai-proxy/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({name: 'AI keys', tool: 'list_ai_keys', uri: 'ui://gateway/ai-keys'})
+// file: apps/gateway/src/ai-proxy/mcp-app.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const keysResource = layerMcpView({ // reported
+	name: 'AI keys',
+	script: 'function render(result) { return result }',
+	style: '#out .ai-key{min-height:32px}',
+	tool: 'list_ai_keys',
+	uri: 'ui://gateway/ai-keys'
+})

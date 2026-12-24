@@ -1,0 +1,15 @@
+// file: apps/stash/src/notes/iphone.ts
+declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
+export const picture = Modifier.cases.frame.make({height: 200, maxWidth: Infinity}) // reported
+// file: packages/components/src/native/mirror.ts
+declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
+export const chart = [
+	Modifier.cases.frame.make({height: 42}),
+	Modifier.cases.frame.make({maxWidth: Infinity, minWidth: 0}),
+	Modifier.cases.frame.make({height: 42, width: 80}),
+	Modifier.cases.frame.make({height: 42, maxWidth: Infinity}), // reported
+	Modifier.cases.frame.make({maxHeight: Infinity, width: 12}) // reported
+]
+// file: apps/stash/src/notes/iphone.ts
+declare const Modifier: {cases: {frame: {make: (value: object) => object}}}
+export const picture = [Modifier.cases.frame.make({height: 200}), Modifier.cases.frame.make({maxWidth: Infinity})]

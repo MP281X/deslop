@@ -1,0 +1,85 @@
+// file: derived.ts
+import {Schema, pipe} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+import {UiSchema} from 'effect/ui'
+import {Title} from './title.ts'
+
+export const Branded = pipe(Title, Schema.brand("Branded")) // reported
+export const Short = Title.check(Schema.isMaxLength(3)) // reported
+export const TitleRead = AsyncResult.Schema({success: Title}) // reported
+export const Pane = UiSchema.TaggedEnum({Closed: {}, Open: {}}) // reported
+export const Encoded = Schema.toEncoded(Title) // reported
+export const Described = Branded.annotate({description: "branded"}) // reported
+const decode = Schema.decodeUnknownSync(Title)
+export const sample = Title.make("sample")
+export const equivalent = Schema.toEquivalence(Title)
+export function parse(value: unknown) { return decode(value) }
+// file: outside.ts
+import {Schema} from 'effect'
+
+type Title = typeof Title.Type
+export function shout(title: Title) { return `${title}!` }
+// The heading text.
+const Title = Schema.NonEmptyString // reported
+export function whisper(title: typeof Title.Type) { return `${title}.` }
+// file: restated.ts
+import {Schema} from 'effect'
+
+export interface Mode { readonly on: boolean }
+export const Mode = Schema.Literals(["on", "off"]) // reported
+const Kind = Schema.Literals(["a", "b"]) // reported
+export {Kind}
+// file: src/notes/schema.ts
+import {Schema} from 'effect'
+
+type Title = typeof Title.Type
+const Title = Schema.NonEmptyString // reported
+export function shout(title: Title) { return `${title}!` }
+// file: sample.ts
+import {Schema} from 'effect'
+
+export interface Title { readonly value: string }
+export const Title = Schema.NonEmptyString // reported
+// file: src/notes/schema.ts
+import {Schema} from 'effect'
+
+export type Title = typeof Title.Type
+export const Title = Schema.NonEmptyString
+// file: sample.ts
+import {Schema} from 'effect'
+import {Title} from './title.ts'
+
+export const ShortTitle = Title.check(Schema.isMaxLength(80)) // reported
+// file: invalid.ts
+import {Array, Schema} from 'effect'
+
+type NonEmpty = typeof NonEmpty.Type
+const NonEmpty = Schema.String.check(Schema.isMinLength(1)) // reported
+type Tree = typeof Tree.Type
+const Tree: Schema.Codec<Tree> = Schema.Struct({children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))}) // reported
+// file: annotated.ts
+import {Schema} from 'effect'
+
+export type Row = typeof Row.Type
+export const Row = Schema.String satisfies Schema.Schema<string> // reported
+export type Cell = typeof Cell.Type
+export const Cell: Schema.Schema<string> = Schema.String // reported
+// file: mutual.ts
+import {Schema} from 'effect'
+
+export type Folder = {readonly files: readonly File[]}
+export const Folder = Schema.Struct({files: Schema.Array(Schema.suspend((): Schema.Codec<File> => File))})
+export type File = {readonly parent: Folder}
+export const File = Schema.Struct({parent: Folder})
+export type Width = typeof Width.Type
+export const Width = Schema.Struct({width: Schema.Finite})
+export const width = Width.make({width: 3})
+// file: derived-pairs.ts
+import {Schema} from 'effect'
+import {Imported} from './imported.ts'
+
+export type Base = typeof Base.Type
+export const Base = Schema.String
+export const Narrow = Base.check(Schema.isMinLength(3)) // reported
+export const Same = Base // reported
+export const Kept = Imported.json.mapFields(fields => fields) // reported

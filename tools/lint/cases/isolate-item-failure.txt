@@ -1,0 +1,25 @@
+// file: sample.ts
+import {Effect} from 'effect'
+
+declare function send(device: string): Effect.Effect<void, string>
+export const sent = Effect.forEach(['a', 'b'], device => send(device), {concurrency: 'unbounded'}) // reported
+// file: batch.ts
+import {Effect, Stream, pipe} from 'effect'
+
+declare const items: string[]
+declare const stream: Stream.Stream<string>
+declare function send(item: string): Effect.Effect<void, string>
+export const atomic = Effect.forEach(items, send, {concurrency: 1, discard: true})
+export const parallel = Effect.forEach(items, send, {concurrency: 'unbounded'}) // reported
+export const swallowed = pipe(items, Effect.forEach(send), Effect.ignore({log: 'Warn'})) // reported
+export const collected = Effect.forEach(items, item => send(item).pipe(Effect.result), {concurrency: 3})
+export const lost = Effect.forEach(items, item => Effect.result(send(item)), {discard: true}) // reported
+export const logged = Effect.forEach(items, item => Effect.ignore(send(item), {log: 'Warn'}), {concurrency: 3, discard: true})
+export const drained = stream.pipe(Stream.mapEffect(item => Effect.exit(send(item))), Stream.runDrain) // reported
+export const mapped = Stream.mapEffect(stream, send, {concurrency: 4}) // reported
+export const both = Effect.partition(items, send)
+export const inspected = Effect.andThen(Effect.partition(items, send), ([, failures]) => Effect.log(failures))
+export const replaced = Effect.partition(items, send).pipe(Effect.andThen(Effect.void)) // reported
+export const ignored = Effect.ignore(Effect.partition(items, send)) // reported
+export const passed = Effect.gen(function* () { const [sent] = yield* Effect.partition(items, send); return sent }) // reported
+export function foreign(Effect: {forEach: Function}) { return Effect.forEach(items, send, {concurrency: 2}) } // reported

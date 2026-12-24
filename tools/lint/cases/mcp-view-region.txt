@@ -1,0 +1,126 @@
+// file: apps/stash/src/notes/primitives.ts
+export {Table} from '@deslop/components/web/table' // reported
+// file: apps/stash/src/notes/web.ts
+import {Table} from '@deslop/components/web/table'
+
+export const Grid = Table // reported
+// file: apps/stash/src/notes/grid.ts
+export function grid(h: object, rows: readonly object[]) {
+	return [h, rows]
+}
+// file: apps/stash/src/notes/mcp-app.ts
+import {grid} from './grid.ts' // reported
+// file: apps/stash/src/notes/mcp-app.ts
+import {Table} from '@deslop/components/web/table' // reported
+import type {WebHost} from '@deslop/components/web/page'
+
+export function notesView(h: WebHost) { return Table(h, {columns: [], key: 'notes', label: 'Notes', rows: []}) } // reported 2
+// file: apps/gateway/src/people/mcp-app.ts
+import {peopleTable} from '#home/web.ts'
+
+declare const h: object
+export const view = peopleTable(h).attr('data-call', 'admit_person') // reported 3
+// file: apps/deploy/src/inventory/mcp-app.ts
+import {appsTable} from '#home/view.ts'
+
+declare const h: object
+export const view = appsTable(h, {title: 'HTTPS'}) // reported
+// file: apps/scope/src/traces/mcp-app.ts
+import {Tool} from 'effect/ai' // reported
+
+export const showTrace = Tool.make('show_trace', {}) // reported 2
+// file: apps/opm/src/chapters/mcp.ts
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+
+export const latestResource = layerMcpView({name: 'Latest chapters', tool: 'latest_chapters', uri: 'ui://opm/latest'}) // reported
+// file: apps/portfolio/src/profile/mcp.ts
+import {renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {Section} from '@deslop/components/web/detail'
+
+declare const tool: object
+export const view = resultView(tool, 'ui://portfolio/profile')
+export const draw = renderMcp(h => Section(h, {label: 'Projects'})) // reported
+// file: apps/gateway/src/people/mcp-app.ts
+import {Array} from 'effect'
+import {Button} from '@deslop/components/web/controls' // reported
+import {Cell, Table, TableRow} from '@deslop/components/web/table' // reported
+import type {WebHost} from '@deslop/components/web/page'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+import type {AppUri} from '@deslop/runtime/server/mcp-app'
+
+export const PEOPLE: AppUri = 'ui://gateway/people'
+export function peopleView(h: WebHost, people: readonly {readonly id: string; readonly name: string}[]) {
+	return Table(h, {
+		columns: [],
+		key: 'people', // reported
+		label: 'People', // reported
+		rows: Array.map(people, person =>
+			TableRow(h, {key: person.id}).children( // reported
+				Cell(h, {}).children(person.name), // reported
+				Button(h).attr('data-call', 'admit_person') // reported 3
+			)
+		)
+	})
+}
+export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})
+// file: apps/stash/src/notes/mcp-app.ts
+import {Option} from 'effect'
+import type {WebHost} from '@deslop/components/web/page'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+import type {AppUri} from '@deslop/runtime/server/mcp-app'
+import {noteDetail, notesTable} from '#home/web.ts'
+import type {Note} from '#home/web.ts'
+
+export const NOTES: AppUri = 'ui://stash/notes'
+export function notesView(h: WebHost, notes: readonly Note[], open: Option.Option<Note>) {
+	return Option.match(open, {onNone: () => notesTable(h, notes), onSome: note => noteDetail(h, note)})
+}
+export const notesResource = layerMcpView({name: 'Notes', tool: 'search_notes', uri: NOTES})
+// file: apps/stash/src/notes/handlers.ts
+import {renderMcp} from '@deslop/runtime/server/mcp-app'
+import {notesTable} from '#home/web.ts'
+import type {Note} from '#home/web.ts'
+
+export function drawNotes(notes: readonly Note[]) {
+	return renderMcp(h => notesTable(h, notes))
+}
+// file: apps/gateway/src/sign-ins/handlers.ts
+import {Page} from '@deslop/components/web/shell'
+import {renderMcp} from '@deslop/runtime/server/mcp-app'
+
+export const waiting = renderMcp(h => Page(h, {title: 'Sign in'}))
+// file: apps/gateway/src/people/mcp-app.ts
+import {Array} from 'effect'
+import {Button} from '@deslop/components/web/controls' // reported
+import {Cell, Table, TableRow} from '@deslop/components/web/table' // reported
+import type {WebHost} from '@deslop/components/web/page'
+import {layerMcpView} from '@deslop/runtime/server/mcp-app'
+import type {AppUri} from '@deslop/runtime/server/mcp-app'
+
+export const PEOPLE: AppUri = 'ui://gateway/people'
+export function peopleView(h: WebHost, people: readonly {readonly id: string; readonly name: string}[]) {
+	return Table(h, {
+		columns: [],
+		key: 'people', // reported
+		label: 'People', // reported
+		rows: Array.map(people, person =>
+			TableRow(h, {key: person.id}).children( // reported
+				Cell(h, {}).children(person.name), // reported
+				Button(h).attr('data-call', 'admit_person') // reported 3
+			)
+		)
+	})
+}
+export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})
+// file: apps/stash/src/notes/cells.ts
+import {Table} from '@deslop/components/web/table'
+import {rowsOf} from '#notes/screen.ts'
+
+export {Table} // reported
+export {rowsOf}
+// file: apps/stash/src/notes/mcp-app.ts
+import {renderMcp, resultView} from '@deslop/runtime/server/mcp-app' // reported
+import {noteList} from './web.ts'
+
+export const view = resultView(tool, 'ui://stash/notes')
+renderMcp(noteList)

@@ -1,0 +1,35 @@
+// file: server.ts
+import {Effect, Queue, Schedule, Stream} from 'effect'
+
+import {check, queue, scope} from './check.ts'
+
+export const timers = Effect.gen(function* () {
+	yield* Stream.tick('1 minute').pipe(Stream.runForEach(() => check), Effect.forkScoped) // reported
+	yield* check.pipe(Effect.repeat(Schedule.spaced('1 hour')), Effect.forkScoped) // reported
+	yield* check.pipe(Effect.schedule(Schedule.fixed('1 hour')), Effect.forkScoped) // reported
+	yield* check.pipe(Effect.delay('1 minute'), Effect.forever, Effect.forkScoped) // reported
+	yield* Effect.forkScoped(Effect.forever(Effect.andThen(check, Effect.sleep('1 minute')))) // reported
+	yield* check.pipe(Effect.repeat({schedule: Schedule.spaced('1 hour')}), Effect.forkDetach) // reported
+	yield* check.pipe(Effect.repeat(Schedule.spaced('1 hour')), Effect.forkIn(scope)) // reported
+	yield* check.pipe(Effect.repeat(Schedule.spaced('1 hour')), Effect.forkScoped({startImmediately: true})) // reported
+	yield* Effect.forEach([check.pipe(Effect.repeat(Schedule.spaced('1 hour')))], Effect.forkScoped) // reported
+	yield* Effect.forEach([check], Effect.forkScoped)
+	yield* check.pipe(Effect.retry(Schedule.spaced('1 second')), Effect.forkScoped)
+	yield* check.pipe(Effect.delay('1 minute'), Effect.forkIn(scope))
+	yield* check.pipe(Effect.repeat({schedule: Schedule.spaced('1 second'), times: 3}), Effect.forkScoped)
+	yield* Queue.take(queue).pipe(Effect.andThen(check), Effect.forever, Effect.forkScoped)
+	yield* check.pipe(Effect.delay('1 minute'), Effect.forkScoped)
+	return Stream.mapEffect(Stream.tick('1 minute'), () => check)
+})
+export const swept = Effect.fn('checks.sweep')(function* () { yield* check }, Effect.repeat(Schedule.spaced('1 hour')), Effect.forkScoped) // reported
+export const looped = Effect.fn('checks.loop')(function* () { yield* check.pipe(Effect.delay('1 hour'), Effect.forever) }, Effect.forkScoped) // reported
+export const once = Effect.fn('checks.once')(function* () { yield* check }, Effect.forkScoped)
+// file: later.ts
+import {Effect} from 'effect'
+
+declare const check: Effect.Effect<void>
+export const later = check.pipe(Effect.delay('1 minute'), Effect.forkScoped)
+// file: timer.test.ts
+import {Effect, Schedule} from 'effect'
+
+export const checks = check.pipe(Effect.repeat(Schedule.spaced('1 minute')), Effect.forkScoped)

@@ -1,0 +1,117 @@
+// file: inline.ts
+import {Array, Effect, Ref} from 'effect'
+
+declare const text: string
+declare const items: string[]
+declare const flag: boolean
+declare const state: Ref.Ref<number>
+declare function consume(...values: number[]): number
+declare function compute(): string[]
+export function inlined() { const size = text.length; return consume(size) } // reported
+export function interpolated() { const label = `${text}!`; return consume(label.length) }
+export function header() { const listed = compute(); for (const item of listed) consume(item.length) }
+export const enclosed = Effect.gen(function* () { const first = yield* Ref.get(state); return yield* Ref.set(state, first) })
+export const measured = Effect.gen(function* () { const listed = yield* Effect.succeed(items); return listed.length })
+export const keyed = Effect.gen(function* () { const index = yield* Ref.get(state); return items[index] })
+export function multiline() {
+	const size = Array.reduce(items, 0, (total, item) =>
+		total * 2 + item.length)
+	return consume(size)
+}
+export function repeated() { const size = text.length; return Array.map(items, () => consume(size)) } // reported
+export function looped() { const size = text.length; for (const item of items) consume(size + item.length) } // reported
+export function skipped() { const size = text.length; return flag && consume(size) } // reported
+export function later() { const size = text.length; consume(1); return consume(size) } // reported
+export function twice() { const size = text.length; return consume(size) + size } // reported
+declare const box: {read: () => number; size?: number}
+export function snapshot() { const size = box.size; box.size = 2; return consume(size ?? 0) }
+export function removed() { const size = box.size; delete box.size; return consume(size ?? 0) }
+export function keyedWrite(key: "size") { const size = box.size; box[key] = 2; return consume(size ?? 0) }
+export function detachedRead() { const read = box.read; return consume(read()) }
+// file: values.ts
+import {Array, Predicate, Schema} from 'effect'
+
+declare const items: string[]
+export function Detail(props: {note: {image?: string; title: string}}) { const note = props.note; return Predicate.isNotUndefined(note.image) && Array.map(items, () => note.title) } // reported
+export function factory(holder: {schema: typeof Schema.String}) { const schema = holder.schema; return Array.map(items, value => Schema.is(schema)(value)) } // reported
+// file: sample.ts
+export function titleOf(note: {title: string}) { const title = note.title; return [title] } // reported
+// file: sample.ts
+export function titleOf(note: {title: string}) { const title = note.title; return [title] } // reported
+// file: fixable.ts
+declare const text: string
+declare function consume(...values: unknown[]): number
+declare const obj: {first: () => number; make: () => {Component: new () => object}; method: () => number; p: number; second: number}
+export function aliased() {
+	const second = obj.second // reported
+	return consume(second, second)
+}
+export function mutated() {
+	const second = obj.second // reported
+	obj.first()
+	return consume(second)
+}
+export function reordered() {
+	const second = obj.second // reported
+	return consume(obj.p, second)
+}
+export function moved() {
+	const second = obj.second // reported
+	return consume(text, second)
+}
+declare const other: {p: number}
+declare const flag: boolean
+export function getter() {
+	const second = obj.second // reported
+	return consume(other.p, second)
+}
+export function conditional() {
+	const second = obj.second // reported
+	return flag && consume(second)
+}
+export function early() {
+	const second = obj.second // reported
+	if (flag) return 0
+	return consume(second)
+}
+export function spread() {
+	const second = obj.second // reported
+	return consume({...other, second})
+}
+// file: invalid.ts
+import {Option as Maybe} from 'effect'
+
+declare const holder: {slot: Maybe.Option<string>}
+function slotPair() { const slot = holder.slot; return [slot, slot] } // reported
+// file: counts.ts
+import {String} from 'effect'
+
+declare const values: string[]
+export const native = values.filter(String.isNonEmpty).length // reported
+// file: collectors.ts
+declare const notes: {id: string; pinned: boolean; tags: string[]}[]
+export function readBetween() {
+	const ids: string[] = []
+	const before = ids.length // reported
+	for (const note of notes) ids.push(note.id)
+	return [before, ids]
+}
+// file: names.ts
+declare const items: string[]
+export const hasItems = items.length // reported
+// file: apps/notes/src/feature/screen.ts
+declare const process: {readonly env: {readonly APP_URL?: string}}
+export const origin = process.env.APP_URL // reported
+// file: snapshots.ts
+export class Counter {
+	next() { const total = this.total; this.total += 1; return total }
+	swap(other: number) { const count = this.count; this.reset(); return count + other }
+	twice() { const count = this.count; return count + count } // reported
+	async waited() { const before = this.count; await flush(); return before === this.count }
+	*yielded() { const before = this.count; yield* flush(); return before === this.count }
+	lent() { const before = this.count; reset(this); return before }
+	inherited() { const before = this.count; super.reset(); return before }
+	spread() { const before = this.count; [this.count] = [3]; return before }
+	keyed() { const before = this.count; other[this.count] = 3; return before } // reported
+	unrelated() { const before = this.count; [other.count] = [3]; reset(other); return before } // reported
+}

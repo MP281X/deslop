@@ -1,0 +1,51 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+
+export const config = {test: {environment: 'jsdom'}} // reported
+it('runs in a page', () => { assert.strictEqual(config.test.environment, 'jsdom') })
+// file: dom.test.ts
+// @vitest-environment jsdom // reported
+import {it} from '@effect/vitest'
+export const config = {test: {environment: 'jsdom'}} // reported
+it('runs', () => {})
+// file: boundaries.test.ts
+import {assert, it} from '@effect/vitest'
+import {View} from 'effect/ui' // reported
+import {HttpClient} from 'effect/http'
+import {HttpRouter} from 'effect/http' // reported
+import {RpcServer} from 'effect/rpc' // reported
+import {SqlClient} from 'effect/sql' // reported
+import {McpServer} from 'effect/ai/McpServer' // reported
+import {vi} from '@effect/vitest' // reported
+import {createServer} from 'node:http' // reported
+import {handlers} from './handlers.ts' // reported
+import {McpServer as mcp} from 'effect/ai' // reported
+import {RpcServer as server} from 'effect/rpc/RpcServer' // reported
+import * as V from '@effect/vitest' // reported
+import {NodeHttpClient, NodeHttpServer} from '@effect/platform-node' // reported
+import {'NodeHttpClient' as literalClient} from '@effect/platform-node' // reported
+import {HttpClient as clientModule} from 'effect/http/HttpClient' // reported
+import {it as subtest} from 'vite-plus/test/utils' // reported
+import {fake} from './__mocks__/service.ts' // reported 2
+import {Worker} from 'node:worker_threads' // reported
+import {request as h2} from 'node:http2' // reported
+
+declare const fs: {readFileString: (path: string) => string}
+export const source = fs.readFileString('src/service.ts') // reported
+export const request = new Request('https://example.com') // reported
+export const response = new Response('ok') // reported
+export const json = Response.json({answer: 42}) // reported
+export const deferred = import('./service.ts') // reported
+it('computes the charge', () => assert.strictEqual(handlers.charge(2), 4))
+// file: packages/runtime/src/server/tables.test.ts
+import {SqlClient} from 'effect/sql' // reported
+
+export const models = import.meta.glob('src/schema.ts') // reported
+declare const fs: {readFileString: (path: string) => string}
+export const source = fs.readFileString('src/service.ts') // reported
+export const request = new Request('https://example.com') // reported
+export const reply = Response.json({}) // reported
+// file: support.ts
+import {assert} from '@effect/vitest' // reported
+import {it} from 'vitest' // reported
+import {test} from 'vite-plus/test/extra' // reported

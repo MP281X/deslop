@@ -1,0 +1,120 @@
+// file: sample.ts
+export function noteIds(notes: readonly {id: string}[]) {
+const ids: string[] = []
+for (const note of notes) ids.push(note.id) // reported
+return ids
+}
+// file: collectors.ts
+import {Array, Effect, MutableHashMap, MutableList, Option} from 'effect'
+
+declare const notes: {id: string; pinned: boolean; tags: string[]}[]
+export function tagsOf() {
+	const tags: string[] = []
+	for (const note of notes) {
+		for (const tag of note.tags) tags.push(tag) // reported
+	}
+	return tags
+}
+export function pinnedIds() {
+	const ids = MutableList.make<string>()
+	for (const note of notes) if (note.pinned) MutableList.append(ids, note.id) // reported
+	return ids
+}
+export function byId() {
+	const index: Record<string, string[]> = {}
+	Array.forEach(notes, note => { index[note.id] = note.tags }) // reported
+	return index
+}
+export function sizes() {
+	const counts = MutableHashMap.empty<string, number>()
+	for (const note of notes) MutableHashMap.set(counts, note.id, note.tags.length) // reported
+	return counts
+}
+export function apart() {
+	const ids: string[] = []
+	const label = 'notes'
+	for (const note of notes) ids.push(note.id) // reported
+	return [label, ...ids]
+}
+export function readBetween() {
+	const ids: string[] = []
+	const before = ids.length
+	for (const note of notes) ids.push(note.id) // reported
+	return [before, ids]
+}
+export function numbered() {
+	const lines: string[] = []
+	for (const note of notes) lines.push(`${lines.length}: ${note.id}`) // reported
+	return lines
+}
+export const installed = Effect.gen(function* () {
+	const done: string[] = []
+	for (const note of notes) done.push(yield* Effect.succeed(note.id)) // reported
+	return done
+})
+export const installedPinned = Effect.gen(function* () {
+	const done: string[] = []
+	for (const note of notes) if (note.pinned) done.push(yield* Effect.succeed(note.id)) // reported
+	return done
+})
+export const installedAfterLog = Effect.fn(function* () {
+	const done: string[] = []
+	Effect.runSync(Effect.log('start'))
+	for (const note of notes) done.push(yield* Effect.succeed(note.id)) // reported
+	return done
+})
+export const installedNumbered = Effect.fn(function* () {
+	const done: string[] = []
+	for (const note of notes) done.push(yield* Effect.succeed(`${done.length}: ${note.id}`)) // reported
+	return done
+})
+export const installedNamed = Effect.fn(function* () {
+	const done: string[] = []
+	const prefix = 'note'
+	for (const note of notes) done.push(yield* Effect.succeed(`${prefix}: ${note.id}`)) // reported
+	return done
+})
+export const installedSome = Effect.gen(function* () {
+	const done: string[] = []
+	for (const note of notes) done.push(yield* Option.some(note.id)) // reported
+	return done
+})
+export function twoGuards() {
+	const ids: string[] = []
+	for (const note of notes) {
+		if (note.pinned) {
+			if (note.tags.length > 0) ids.push(note.id) // reported
+		}
+	}
+	return ids
+}
+export function branched() {
+	const ids: string[] = []
+	for (const note of notes) {
+		if (note.pinned) ids.push(note.id) // reported
+		else ids.push('') // reported
+	}
+	return ids
+}
+export function logged() {
+	const ids: string[] = []
+	for (const note of notes) {
+		ids.push(note.id) // reported
+		Effect.runSync(Effect.log(note.id))
+	}
+	return ids
+}
+export function seeded() {
+	const ids = ['first']
+	for (const note of notes) ids.push(note.id) // reported
+	return ids
+}
+// file: outside.ts
+export function mark(rows: Row[], seen: Seen) {
+	const found: Record<string, Row> = {}
+	found[rows[0].id] = rows[0]
+	const names = ['a']
+	names.push('b')
+	MutableHashSet.add(seen, 'a')
+	return [found, names]
+}

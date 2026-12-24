@@ -6,16 +6,15 @@ import {HttpRouter, HttpServerRequest} from 'effect/http'
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription.
 export const McpStream = HttpRouter.middleware()(app =>
 	Effect.gen(function* () {
-		if ((yield* HttpServerRequest.HttpServerRequest).method === 'POST') {
-			if (
-				Option.isSome(
-					yield* Effect.option(
-						HttpServerRequest.schemaBodyJson(Schema.Struct({method: Schema.Literal('subscriptions/listen')}))
-					)
+		if (
+			(yield* HttpServerRequest.HttpServerRequest).method === 'POST' &&
+			Option.isSome(
+				yield* Effect.option(
+					HttpServerRequest.schemaBodyJson(Schema.Struct({method: Schema.Literal('subscriptions/listen')}))
 				)
-			) {
-				yield* Effect.annotateCurrentSpan('rpc.stream', true)
-			}
+			)
+		) {
+			yield* Effect.annotateCurrentSpan('rpc.stream', true)
 		}
 		return yield* app
 	})

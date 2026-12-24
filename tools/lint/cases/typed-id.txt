@@ -1,0 +1,25 @@
+// file: sample.ts
+import {Schema} from 'effect'
+
+export type Note = typeof Note.Type
+export const Note = Schema.Struct({id: Schema.String, tagIds: Schema.Array(Schema.NonEmptyString)}) // reported 2
+// file: ids.ts
+import {Schema} from 'effect'
+import {Model} from 'effect/schema'
+import {UiSchema} from 'effect/ui'
+
+export const NoteId = Schema.String.pipe(Schema.brand('NoteId'))
+export const Note = Schema.Struct({id: Schema.String}) // reported
+export const Tagged = Schema.TaggedStruct("Tagged", {noteId: Schema.NonEmptyString}) // reported
+export const Listed = Schema.Struct({noteIds: Schema.Array(Schema.String)}) // reported
+export const Kept = Schema.Struct({sessionId: Schema.OptionFromNullOr(Schema.String)}) // reported
+export class Row extends Model.Class<Row>("Row")({keyId: Model.FieldOption(Schema.String)}) {} // reported
+export const Message = UiSchema.TaggedEnum({Pick: {id: Schema.String}}) // reported
+export const Event = Schema.TaggedUnion({Opened: {ids: Schema.Array(Schema.Trimmed)}}) // reported
+export const Branded = Schema.Struct({id: NoteId, range: Schema.Literals(['day', 'week'])})
+// file: sample.ts
+import {Schema} from 'effect'
+
+export type NoteId = typeof NoteId.Type
+export const NoteId = Schema.String.pipe(Schema.brand('NoteId'))
+export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('Note')({id: NoteId, range: Schema.Literals(['day', 'week']), title: Schema.String}) {}

@@ -1,0 +1,25 @@
+// file: sample.ts
+export function titleOf({title}: {title: string}) { return `${title}:` } // reported
+// file: parameters.ts
+export type Named = [label: string, count: number]
+export type Alias = Named
+export function labeled([label, count]: [label: string, count: number]) { return `${label}:${count}` }
+export function aliased([label, count]: Alias) { return `${label}:${count}` }
+export function positional([first]: string[]) { return first } // reported
+export function byRef({ref, ...rest}: {ref: string; name: string}) { return `${ref}:${rest.name}` } // reported
+export function Pretend({ref, ...rest}: {ref: string; name: string}) { return `${ref}:${rest.name}` } // reported
+for (const {ref, ...rest} of [{ref: "x", name: "y"}]) console.info(ref, rest.name) // reported
+export function local(input: {name: string}) { const {name} = input; return name } // reported
+// file: destructured.ts
+import {Array} from 'effect'
+
+const sizes = Array.map([[1, 2]], ([width]) => width) // reported
+for (const {length} of ["a"]) consume(length) // reported
+const labelOf = ({ref, label}: {label: string; ref: string}) => [ref, label] // reported
+declare function consume(value: number): void
+// file: sample.ts
+export function titleOf(note: {title: string}) { return `${note.title}:` }
+// file: apps/stash/src/saved/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function quote(h: WebHost) { const {blockquote} = h; return blockquote } // reported

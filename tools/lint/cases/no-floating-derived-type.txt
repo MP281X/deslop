@@ -1,0 +1,14 @@
+// file: sample.ts
+type Budget = ReturnType<typeof remaining> // reported
+function remaining(limit: number, used: number) { return limit - used }
+// file: derived.ts
+import {Effect, Option} from 'effect'
+
+declare function serve(): Effect.Effect<{web: string}>
+type Direct = ReturnType<typeof serve> // reported
+type Web = Effect.Success<ReturnType<typeof serve>>['web'] // reported
+type Wrapped = Option.Option<Readonly<ReturnType<typeof serve>>> // reported
+type Sibling = Record<string, ReturnType<typeof serve>> // reported
+// file: plain.ts
+type Row = {readonly id: string}
+export function idOf(row: Row) { return row.id }
