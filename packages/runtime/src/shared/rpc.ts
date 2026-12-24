@@ -1,35 +1,12 @@
-import {Context, Duration, Effect, Layer, Metric, Option, Schema} from 'effect'
+import {Context, Effect, Layer, Option, Schema} from 'effect'
 
 import {RpcMiddleware, RpcSchema} from 'effect/rpc'
 import type {Rpc} from 'effect/rpc'
 
-import {counted, rpcDuration, rpcRequests, rpcStreamsActive} from '#shared/metrics.ts'
 import {withOutcome} from '#shared/spans.ts'
 
-// One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call.
+// One tag marks every subscription's spans on both ends, so Scope never reads a stream as a failed call; any other call's span says how it ended.
 export class RpcStream extends RpcMiddleware.Service<RpcStream>()('@deslop/runtime/shared/rpc/RpcStream') {}
-
-// Every call counts against its method, and its outcome names the failure, on the span RpcServer opens around it too; a subscription counts when it ends and in rpc.streams.active while it is open.
-export class RpcMetrics extends RpcMiddleware.Service<RpcMetrics>()('@deslop/runtime/shared/rpc/RpcMetrics') {}
-
-export const layerRpcMetrics = Layer.succeed(
-	RpcMetrics,
-	RpcMetrics.of((effect, options) => {
-		if (RpcSchema.isStreamSchema(options.rpc.successSchema)) {
-			const active = Metric.withAttributes(rpcStreamsActive, {method: options.rpc._tag})
-			// The request's scope outlives a subscription's stream, so the gauge falls when it closes.
-			return Effect.andThen(
-				Effect.acquireRelease(Metric.modify(active, 1), () => Metric.modify(active, -1)),
-				counted(rpcRequests, outcome => ({method: options.rpc._tag, outcome}), effect)
-			)
-		}
-		return Effect.trackDuration(
-			counted(rpcRequests, outcome => ({method: options.rpc._tag, outcome}), withOutcome(effect)),
-			Metric.withAttributes(rpcDuration, {method: options.rpc._tag}),
-			Duration.toMillis
-		)
-	})
-)
 
 // Set only while consuming a read. The tag is from the contract, never from its payload.
 export const ReadMethod = Context.Reference<Option.Option<(tag: string) => void>>(
@@ -40,7 +17,7 @@ export const ReadMethod = Context.Reference<Option.Option<(tag: string) => void>
 export const layerRpcStream = Layer.succeed(
 	RpcStream,
 	RpcStream.of((effect, options) => {
-		if (!RpcSchema.isStreamSchema(options.rpc.successSchema)) return effect
+		if (!RpcSchema.isStreamSchema(options.rpc.successSchema)) return withOutcome(effect)
 		return Effect.andThen(Effect.annotateCurrentSpan('rpc.stream', true), effect)
 	})
 )

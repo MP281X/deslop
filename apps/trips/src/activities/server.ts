@@ -26,7 +26,6 @@ import {NotificationDevices} from '@deslop/runtime/server/notifications'
 import type {Notice, Registered} from '@deslop/runtime/server/notifications'
 import {ApnsAnswer} from '@deslop/runtime/shared/apns'
 
-import {refreshActiveActivities} from './active.ts'
 import {ACTIVITY_NAME, Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
 import type {ActivityLeg} from './contract.ts'
 import {holds, isSameSession, noticeOf, ridingOf, showPlan, startAlert, startersOf, urgencyOf} from './policy.ts'
@@ -185,7 +184,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				sql.withTransaction,
 				asPushSaveError
 			)
-			yield* Effect.andThen(refreshActiveActivities(sql), channels.wake)
+			yield* channels.wake
 		})
 
 		// A channel is written down as owed before its start is sent, so a crash or a refused start leaves it for the worker to delete; the transaction that saves the started activity removes that row, and the one it replaces is retired in it.
@@ -250,7 +249,6 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 							),
 							Effect.andThen(startActivity(row)),
 							Effect.andThen(recordTold(riding)),
-							Effect.andThen(refreshActiveActivities(sql)),
 							sql.withTransaction,
 							asPushSaveError
 						)

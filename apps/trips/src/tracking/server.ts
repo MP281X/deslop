@@ -10,7 +10,6 @@ import {
 	HashMap,
 	HashSet,
 	Layer,
-	Metric,
 	Option,
 	Predicate,
 	Record,
@@ -28,7 +27,6 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
-import {counted} from '@deslop/runtime/shared/metrics'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {Lookups} from './contract.ts'
@@ -46,10 +44,6 @@ import {checkEvery} from '#flights/shared.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
-// Live lookups by the provider asked and how they ended.
-const trackingLookups = Metric.counter('trips.tracking.lookups', {
-	description: 'Tracking lookups by provider and outcome'
-})
 
 class TrackingRefusalError extends Schema.TaggedError<TrackingRefusalError, {readonly brand: unique symbol}>()(
 	'TrackingRefusalError',
@@ -143,11 +137,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			)
 			return yield* Effect.withSpan(
 				withOutcome(
-					counted(
-						trackingLookups,
-						outcome => ({outcome, provider: 'flightaware'}),
-						ask(byDesignator(designatorOf(flight), flight.departs, now), now, `${flight.airlineCode} ${flight.number}`)
-					)
+					ask(byDesignator(designatorOf(flight), flight.departs, now), now, `${flight.airlineCode} ${flight.number}`)
 				),
 				'Tracking.lookup',
 				{attributes: {provider: 'flightaware'}}
@@ -270,36 +260,31 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 				const provider = train.airline === 'Italo' ? 'italo' : 'trenitalia'
 				const live = yield* Effect.withSpan(
 					withOutcome(
-						counted(
-							trackingLookups,
-							outcome => ({outcome, provider}),
-							// The operators are not callers of ours: their requests carry no trace context.
-							Effect.provideService(
-								train.airline === 'Italo'
-									? Effect.map(
-											fetchDecoded(
-												trainRequest(
-													`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
-												),
-												okJson(Italo.fromItalo),
-												'20 seconds'
+						// The operators are not callers of ours: their requests carry no trace context.
+						Effect.provideService(
+							train.airline === 'Italo'
+								? Effect.map(
+										fetchDecoded(
+											trainRequest(
+												`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`
 											),
-											answer => italoTracking(answer, train, now)
-										)
-									: trenitalia(train, now),
-								HttpClient.TracerPropagationEnabled,
-								false
-							)
+											okJson(Italo.fromItalo),
+											'20 seconds'
+										),
+										answer => italoTracking(answer, train, now)
+									)
+								: trenitalia(train, now),
+							HttpClient.TracerPropagationEnabled,
+							false
 						)
 					),
 					'Trains.lookup',
 					{attributes: {provider}}
 				)
-				if (Option.isNone(live)) return false
+				if (Option.isNone(live)) return
 				yield* flights.replace(train, Flight.make({...Struct.pick(train, Struct.keys(Flight.fields)), live}))
-				return true
 			},
-			Effect.catch(error => Effect.as(Effect.logWarning('A train report could not be read', error), false)),
+			Effect.catch(error => Effect.logWarning('A train report could not be read', error)),
 			Effect.provideContext(http)
 		)
 		yield* everySoOften(
@@ -309,14 +294,10 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 				const latest = yield* latestBoard(flights.watch)
 				if (Predicate.isUndefined(latest)) return false
 				const now = yield* DateTime.now
-				return Array.contains(
-					yield* pipe(
-						latest.flights,
-						Array.filter(train => followed(train, now)),
-						Effect.forEach(check, {concurrency: 1})
-					),
-					true
-				)
+				// A round that asked an operator is kept, whatever it answered: its spans are the only count of the lookups.
+				const trains = Array.filter(latest.flights, train => followed(train, now))
+				yield* Effect.forEach(trains, check, {concurrency: 1, discard: true})
+				return Array.isReadonlyArrayNonEmpty(trains)
 			})
 		)
 	})

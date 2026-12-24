@@ -68,12 +68,6 @@ function scopeTraces() {
 		timeUnixNano: String(minutesAgo(minutes)),
 		...ids
 	})
-	// A counter of requests by method over the last minutes, one method failing.
-	const requests = [
-		['trips.sync', 'error', 3],
-		['trips.sync', 'ok', 9],
-		['flights.list', 'ok', 24]
-	]
 	return {
 		body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]},
 		failed,
@@ -88,37 +82,6 @@ function scopeTraces() {
 								line(2, 'ERROR', 'Upstream answered 502 after 1 retry', {spanId: failing, traceId: failed}),
 								line(2, 'INFO', 'Syncing 3 legs', {spanId: failedRoot, traceId: failed}),
 								line(4, 'INFO', 'Flights cache warmed')
-							],
-							scope
-						}
-					]
-				}
-			]
-		},
-		metrics: {
-			resourceMetrics: [
-				{
-					resource,
-					scopeMetrics: [
-						{
-							metrics: [
-								{
-									name: 'rpc.requests',
-									sum: {
-										aggregationTemporality: 2,
-										dataPoints: requests.map(([method, outcome, count]) => ({
-											asInt: String(count),
-											attributes: [
-												{key: 'rpc.method', value: {stringValue: method}},
-												{key: 'outcome', value: {stringValue: outcome}}
-											],
-											startTimeUnixNano: String(minutesAgo(30)),
-											timeUnixNano: String(minutesAgo(1))
-										})),
-										isMonotonic: true
-									},
-									unit: '1'
-								}
 							],
 							scope
 						}
@@ -195,7 +158,6 @@ const VIEWS = [
 	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
 	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), name: 'show_trace-span', tool: 'show_trace'},
 	{app: 'scope', args: {}, tool: 'search_logs'},
-	{app: 'scope', args: {app: 'trips', name: 'rpc.requests', range: '1h'}, tool: 'query_metric'},
 	{
 		app: 'trips',
 		args: {},
@@ -564,8 +526,7 @@ async function main() {
 			const traces = scopeTraces()
 			for (const [path, body] of [
 				['traces', traces.body],
-				['logs', traces.logs],
-				['metrics', traces.metrics]
+				['logs', traces.logs]
 			]) {
 				const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
 					body: JSON.stringify(body),

@@ -1,8 +1,7 @@
 import {Cause, Clock, Context, Effect, Layer, Option, Struct, pipe} from 'effect'
 
-import {Otlp, OtlpExporter} from 'effect/observability'
+import {OtlpExporter, OtlpLogger, OtlpSerialization, OtlpTracer} from 'effect/observability'
 
-import {METRICS_INTERVAL} from '#shared/metrics.ts'
 import {layerTelemetryRedaction} from '#shared/telemetry.ts'
 import type {Runtime} from '#shared/telemetry.ts'
 
@@ -25,12 +24,13 @@ export function layerOtlp(
 				// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
 				serviceVersion: Option.getOrUndefined(Option.liftPredicate(version, current => current !== '0.1.0'))
 			}
-			return Otlp.layerJson({
-				baseUrl: url,
-				metricsExportInterval: METRICS_INTERVAL,
-				metricsTemporality: 'delta',
-				resource
-			})
+			return Layer.provide(
+				Layer.merge(
+					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}),
+					OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href})
+				),
+				OtlpSerialization.layerJson
+			)
 		})
 	).pipe(
 		Layer.catchCause(cause => {
@@ -41,7 +41,7 @@ export function layerOtlp(
 	)
 }
 
-// What drains the exporter's spans, logs and metrics when the page or app is left.
+// What drains the exporter's spans and logs when the page or app is left.
 export function otlpDrain(exported: Context.Context<never>) {
 	return pipe(exported, Context.getOption(OtlpExporter.Flusher), Option.map(Struct.get('flush')))
 }

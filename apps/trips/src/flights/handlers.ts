@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Match, Metric, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
+import {ByteSize, Effect, Match, Option, Predicate, Record, Schema, String, Struct, pipe} from 'effect'
 import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -6,7 +6,6 @@ import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
-import {counted} from '@deslop/runtime/shared/metrics'
 
 import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
@@ -14,9 +13,6 @@ import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
 
 import {boardingPages} from '#tickets/render.ts'
-
-// Booking imports by channel and how they ended.
-const imports = Metric.counter('trips.imports', {description: 'Booking imports by channel and outcome'})
 
 export const flightsHandlers = FlightsRpcs.toLayer(
 	Effect.map(Flights, flights => ({
@@ -77,11 +73,7 @@ export const flightsHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				const result = yield* counted(
-					imports,
-					outcome => ({channel: 'share', outcome}),
-					flights.save((yield* CurrentUser).id, source(bytes), Option.some({bytes, id, type}))
-				)
+				const result = yield* flights.save((yield* CurrentUser).id, source(bytes), Option.some({bytes, id, type}))
 				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),

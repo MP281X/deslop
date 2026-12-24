@@ -1,18 +1,4 @@
-import {
-	Array,
-	Cause,
-	DateTime,
-	Effect,
-	Fiber,
-	Function,
-	Layer,
-	Metric,
-	Option,
-	Predicate,
-	Schema,
-	Stream,
-	Struct
-} from 'effect'
+import {Array, Cause, DateTime, Effect, Fiber, Layer, Option, Predicate, Schema, Stream, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -26,9 +12,6 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {asNotesError} from '#notes/writes.ts'
 import {Pages} from '#rules/server.ts'
-
-const notesProcessed = Metric.counter('stash.notes.processed', {description: 'Notes read and organized'})
-const notesFailed = Metric.counter('stash.notes.failed', {description: 'Notes whose read failed'})
 
 export const layerOrganizing = Layer.effectDiscard(
 	Effect.gen(function* () {
@@ -84,16 +67,12 @@ export const layerOrganizing = Layer.effectDiscard(
 				'Notes.organize',
 				withOutcome(
 					readNote(read).pipe(
-						Effect.trackSuccesses(notesProcessed, Function.constant(1)),
 						Effect.andThen(pages.touched),
 						Effect.catchTag('NotesError', error =>
-							Effect.andThen(
-								Metric.update(notesFailed, 1),
-								notes.persist(
-									id,
-									NoteChange.cases.fail.make({failure: failureOf(error), issue: error.message}),
-									read.version
-								)
+							notes.persist(
+								id,
+								NoteChange.cases.fail.make({failure: failureOf(error), issue: error.message}),
+								read.version
 							)
 						),
 						Effect.onError(cause =>

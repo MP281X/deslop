@@ -271,7 +271,7 @@ const makeRecorder = Effect.fnUntraced(function* (options: {readonly app: string
 	}
 })
 
-// What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. The same OTLP exporter carries app and atom spans, logs, and metrics, and flushes when the app leaves the foreground.
+// What an iPhone app tells Scope about where a screen's time goes: its read, the render until the native commit is issued, the commit until a frame shows it, and each stall of the JS thread over 50 ms. The same OTLP exporter carries app and atom spans and logs, and flushes when the app leaves the foreground.
 export function layerIPhoneTelemetry(options: {
 	readonly app: string
 	readonly appOrigin: string

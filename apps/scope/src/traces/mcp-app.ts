@@ -8,7 +8,6 @@ import {noRuns, runsTable} from '#list/web.ts'
 
 export const ROUTES: AppUri = 'ui://scope/routes'
 export const LOGS: AppUri = 'ui://scope/logs'
-export const METRIC: AppUri = 'ui://scope/metric'
 export const TRACES: AppUri = 'ui://scope/traces'
 export const WATERFALL: AppUri = 'ui://scope/trace-waterfall'
 
@@ -21,7 +20,6 @@ export function tracesView(h: WebHost, runs: Parameters<typeof runsTable>[1], ra
 export const scopeViews = Layer.mergeAll(
 	layerMcpView({name: 'Scope routes', tool: 'list_operations', uri: ROUTES}),
 	layerMcpView({name: 'Scope logs', tool: 'search_logs', uri: LOGS}),
-	layerMcpView({name: 'Scope metric', tool: 'query_metric', uri: METRIC}),
 	layerMcpView({name: 'Scope traces', tool: 'search_traces', uri: TRACES}),
 	layerMcpView({name: 'Trace waterfall', tool: 'show_trace', uri: WATERFALL})
 )

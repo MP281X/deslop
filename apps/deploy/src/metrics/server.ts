@@ -10,7 +10,6 @@ import {
 	Filter,
 	HashMap,
 	Layer,
-	Metric,
 	Option,
 	Order,
 	Predicate,
@@ -38,9 +37,6 @@ import {chartWindow} from './shared.ts'
 import {makeStore} from './storage.ts'
 
 import {DeployError} from '#machine/contract.ts'
-
-// Metric flushes by how they ended.
-const flushes = Metric.counter('deploy.metric.flushes', {description: 'Metric flushes by outcome'})
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause: Option.some(cause), message: 'The resource history could not be read or written.'})
@@ -132,10 +128,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 								...held,
 								...Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
 							])
-							yield* Metric.update(
-								Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}),
-								1
-							)
 							return yield* saved
 						})
 					),
@@ -177,7 +169,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 		yield* collect
 		// Registered before the collectors: their scoped fibers stop before the final commit.
 		yield* Effect.addFinalizer(() => flush({everything: true}))
-		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled; their SQL still counts in the metrics, and failures still log.
+		// The samplers run every few seconds for the life of the app: a trace each was nine in ten of every app's traces, so their traces stay unsampled, and failures still log.
 		// oxlint-disable-next-line @deslop/lint/every-so-often -- One sample every five seconds on a fixed grid; its failures already show in the status, and nobody reads a trace of each.
 		yield* collect.pipe(
 			Effect.withSpan('Metrics.collect', {root: true, sampled: false}),

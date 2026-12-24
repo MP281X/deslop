@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {countFormat, durationOf, nounOf, spanOf} from '@deslop/components/format'
+import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {AppName} from '@deslop/runtime/shared/activity'
 
@@ -9,11 +9,11 @@ import {AppChoice} from './contract.ts'
 
 import {OperationKey, appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
-import {CHAIN_LOOKBACK, RULES} from '#telemetry/notifications.ts'
+import {RULES} from '#telemetry/notifications.ts'
 import type {RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
-import type {SlotUse} from '#telemetry/runs.ts'
+import type {SlotUse, Use} from '#telemetry/runs.ts'
 import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
@@ -30,8 +30,8 @@ export type AppHealth = {
 	readonly trace: Option.Option<TraceId>
 }
 
-// How many times its usual a route took in a slot. One with no usual yet counts as usual.
-function timesOf(use: SlotUse, frame: RangeFrame) {
+// How many times its usual a route took. One with no usual yet counts as usual.
+function timesOf(use: Use, frame: RangeFrame) {
 	return pipe(
 		usualOf(frame.usual, use.key),
 		Option.map(Duration.toMillis),
@@ -40,16 +40,16 @@ function timesOf(use: SlotUse, frame: RangeFrame) {
 	)
 }
 
-function ratioOf(use: SlotUse, frame: RangeFrame) {
+function ratioOf(use: Use, frame: RangeFrame) {
 	return Number.min(SLOWER.most, timesOf(use, frame))
 }
 
-function runsOf(uses: readonly SlotUse[]) {
+function runsOf(uses: readonly Use[]) {
 	return Number.sumAll(Array.map(uses, Struct.get('runs')))
 }
 
 // How long these runs took against what their routes usually take, each route by how often it ran, and the route that slows them the most when they are slow together.
-function paceOf(uses: readonly SlotUse[], frame: RangeFrame) {
+function paceOf(uses: readonly Use[], frame: RangeFrame) {
 	const runs = runsOf(uses)
 	const much = pipe(
 		Number.sumAll(Array.map(uses, use => use.runs * ratioOf(use, frame))),
@@ -78,9 +78,9 @@ function hourOf(at: number, frame: RangeFrame) {
 	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
 }
 
-// How long a failure has gone on, as far back as its first is looked for.
+// How long a failure has gone on, in whole days past two.
 function lastingOf(span: Duration.Duration) {
-	return Duration.isGreaterThan(span, CHAIN_LOOKBACK) ? 'Over a day' : spanOf(span)
+	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
 }
 
 // One app from its runs of the day and the failures still going.
@@ -89,7 +89,9 @@ function appOf(
 	read: {
 		readonly failing: readonly RouteIncident[]
 		readonly frame: RangeFrame
+		readonly hour: readonly Use[]
 		readonly now: DateTime.Utc
+		readonly runs: number
 		readonly uses: readonly SlotUse[]
 	}
 ) {
@@ -146,31 +148,14 @@ function appOf(
 			trace: worst.trace
 		} satisfies AppHealth
 	}
-	const pace = paceOf(
-		// The slots that make the last hour, of 24 minutes each.
-		Array.filter(read.uses, use => use.at > read.frame.last - 3),
-		read.frame
-	)
-	const runs = runsOf(read.uses)
-	// What half the runs stayed within.
-	const typical = pipe(
-		read.uses,
-		Array.sortWith(Struct.get('typicalMs'), Duration.Order),
-		Array.scan({runs: 0, typicalMs: Duration.zero}, (sofar, use) => ({
-			runs: sofar.runs + use.runs,
-			typicalMs: use.typicalMs
-		})),
-		Array.findFirst(sofar => sofar.runs > 0 && sofar.runs * 2 >= runs),
-		Option.map(Struct.get('typicalMs'))
-	)
-	const tile = Option.match(pace.slowed, {
+	const tile = Option.match(paceOf(read.hour, read.frame).slowed, {
 		onNone: () =>
 			Tile.make({
 				...shared,
-				facts: Option.toArray(Option.map(typical, took => ({label: 'Usually takes', value: durationOf(took)}))),
-				figure: countFormat.format(runs),
+				facts: [],
+				figure: countFormat.format(read.runs),
 				health: 'fine',
-				words: `${nounOf(runs, 'run', 'runs')} today`
+				words: `${nounOf(read.runs, 'run', 'runs')} today`
 			}),
 		onSome: route =>
 			Tile.make({
@@ -192,11 +177,6 @@ function appOf(
 
 // Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, odd while it runs slower than its own usual, else fine.
 export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now: DateTime.Utc) {
-	const uses = pipe(
-		frame.uses,
-		Array.filter(use => !Array.contains(HELD_OPEN, use.key.name)),
-		Array.groupBy(use => use.key.app)
-	)
 	const failing = pipe(
 		routes,
 		Array.filter(route => route.incident && route.open),
@@ -204,6 +184,21 @@ export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now:
 	)
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
-		return appOf(name, {failing: failing[app] ?? [], frame, now, uses: uses[app] ?? []})
+		function ofApp(use: Use) {
+			return use.key.app === app && !Array.contains(HELD_OPEN, use.key.name)
+		}
+		return appOf(name, {
+			failing: failing[app] ?? [],
+			frame,
+			hour: Array.filter(frame.hour, ofApp),
+			now,
+			runs: pipe(
+				frame.counted,
+				Array.filter(found => found.operation.app === app && !Array.contains(HELD_OPEN, found.operation.name)),
+				Array.map(found => found.operation.count),
+				Number.sumAll
+			),
+			uses: Array.filter(frame.uses, ofApp)
+		})
 	})
 }

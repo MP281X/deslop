@@ -1,12 +1,10 @@
-import {Array, Effect, Number, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
+import {Array, Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
-import {RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {APP_NAMES} from '@deslop/components/apps'
-import {ActivityWatch, AppName, Runtime} from '@deslop/runtime/shared/activity'
-import {RpcMember} from '@deslop/runtime/shared/auth'
+import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 // Every range is counted in this many slots, the newest last.
@@ -77,14 +75,6 @@ export const StoredAttributes = Schema.fromJsonString(Attributes).pipe(
 )
 
 // The stored tables: hex ids become blobs, each sender and SQL statement is stored once, and rows name them by id.
-
-export class RetainedOperations extends Model.Class<RetainedOperations>('RetainedOperations')({
-	failures: Schema.Int,
-	resource: Schema.Int,
-	runs: Schema.Int
-}) {
-	static readonly table = 'retained_operations'
-}
 
 // One sender; UNIQUE keeps NULLs apart, so its index compares an absent run or release as a marker no real one takes.
 export class StoredResource extends Model.Class<StoredResource>('StoredResource')({
@@ -319,22 +309,6 @@ export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>(
 	waits: Schema.Boolean
 }) {}
 
-// AppFilter tabs count every retained settled trace, independently of the operations' time frame.
-export class RetainedService extends Schema.Class<RetainedService, {readonly brand: unique symbol}>(
-	'scope/RetainedService'
-)({count: Schema.Int, failures: Schema.Int, service: Span.fields.service}) {
-	// Adds up the settled traces and failures of the senders of one app.
-	static readonly Total = Struct.makeReducer<{readonly count: number; readonly failures: number}>({
-		count: Number.ReducerSum,
-		failures: Number.ReducerSum
-	})
-
-	// The retained senders of our apps alone.
-	static ours(services: readonly RetainedService[]) {
-		return Array.filter(services, row => ourService(row.service))
-	}
-}
-
 // What a trace's row shows beyond its numbers: the name and messages of the span where it broke.
 export const traceDetailFields = {
 	id: Trace.fields.id,
@@ -391,6 +365,3 @@ export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'war
 
 // The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>
-
-// Deploy reads what every app did from here.
-export const ActivityRpcs = RpcGroup.make(ActivityWatch).middleware(RpcMember)

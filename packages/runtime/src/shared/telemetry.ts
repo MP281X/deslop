@@ -1,7 +1,6 @@
 import {
 	Array,
 	Context,
-	Duration,
 	Effect,
 	Exit,
 	FiberSet,
@@ -17,7 +16,6 @@ import {
 import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
 
 import {fetchDecoded} from '#shared/fetch.ts'
-import {sqlDuration} from '#shared/metrics.ts'
 import {RuntimeConfig} from '#shared/schema.ts'
 
 export type Runtime = typeof Runtime.Type
@@ -70,64 +68,6 @@ export const layerTelemetryRedaction = Layer.effectContext(
 		)
 	})
 )
-
-class SqlSpan implements Tracer.Span {
-	readonly _tag = 'Span' as const
-	readonly annotations: Context.Context<never>
-	readonly kind: Tracer.SpanKind
-	readonly name: string
-	readonly parent: Option.Option<Tracer.AnySpan>
-	readonly sampled: boolean
-	readonly spanId: string
-	readonly traceId: string
-	readonly #inner: Tracer.Span
-	readonly #services: Context.Context<never>
-	readonly #startTime: bigint
-
-	constructor(inner: Tracer.Span, startTime: bigint, services: Context.Context<never>) {
-		this.#inner = inner
-		this.#startTime = startTime
-		this.#services = services
-		this.annotations = inner.annotations
-		this.kind = inner.kind
-		this.name = inner.name
-		this.parent = inner.parent
-		this.sampled = inner.sampled
-		this.spanId = inner.spanId
-		this.traceId = inner.traceId
-	}
-
-	get attributes() {
-		return this.#inner.attributes
-	}
-
-	get links() {
-		return this.#inner.links
-	}
-
-	get status() {
-		return this.#inner.status
-	}
-
-	addLinks(links: readonly Tracer.SpanLink[]) {
-		this.#inner.addLinks(links)
-	}
-
-	attribute(key: string, value: unknown) {
-		this.#inner.attribute(key, value)
-	}
-
-	end(endTime: bigint, exit: Exit.Exit<unknown, unknown>) {
-		this.#inner.end(endTime, exit)
-		if (this.#inner.attributes.has('effect.sql.method')) {
-			sqlDuration.updateUnsafe(Duration.toMillis(Duration.nanos(endTime - this.#startTime)), this.#services)
-		}
-	}
-
-	event(...args: Parameters<Tracer.Span['event']>) {
-		this.#inner.event(...args)
-	}
-}
 
 // Loads an app's runtime config (including its Scope OTLP URL and release version) within one shared deadline.
 export function readRuntimeConfig(url: string) {
@@ -210,19 +150,3 @@ export const makeClientTelemetry = Effect.fn('Telemetry.makeClientTelemetry')(fu
 		remote
 	}
 })
-
-// Records every SQL statement span's duration into `sql.duration` without wrapping `SqlClient` in a proxy.
-export const layerSqlDuration = Layer.effect(
-	Tracer.Tracer,
-	Effect.gen(function* () {
-		const inner = yield* Effect.tracer
-		const services = yield* Effect.context()
-		return Tracer.make({
-			context: inner.context,
-			span: options => {
-				const span = inner.span(options)
-				return options.kind === 'client' ? new SqlSpan(span, options.startTime, services) : span
-			}
-		})
-	})
-)

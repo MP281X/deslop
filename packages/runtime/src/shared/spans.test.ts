@@ -24,7 +24,7 @@ function named(spans: MutableList.MutableList<Tracer.NativeSpan>, name: string) 
 	return Option.getOrThrow(Array.findFirst(MutableList.toArray(spans), span => span.name === name))
 }
 
-it.effect('marks the current span as the metrics count it: ok, the failure tag, failed, defect or interrupted', () => {
+it.effect('marks the current span with how it ended: ok, the failure tag, failed, defect or interrupted', () => {
 	const recorder = recording()
 	return Effect.provideService(
 		Effect.gen(function* () {

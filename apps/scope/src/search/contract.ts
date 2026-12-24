@@ -84,7 +84,14 @@ export class ListOperationsParams extends Schema.Class<ListOperationsParams, {re
 			description: "Only runs of each app's 'current' or 'previous' release, to compare the two; omit for both."
 		})
 	),
-	since: Since
+	since: Since,
+	streams: pipe(
+		Schema.Boolean,
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
+		Schema.annotateEncoded({
+			description: 'Subscriptions a client held open, whose latency is how long, instead of runs; default false.'
+		})
+	)
 }) {}
 
 // Where the next page of search_traces starts: after this trace in the page's order.
@@ -270,6 +277,9 @@ export class LatencyAnswer extends Schema.Class<LatencyAnswer, {readonly brand: 
 	count: Schema.Int,
 	failedSpans: Schema.Int.annotate({description: 'Samples of this span name that failed themselves.'}),
 	maxMs: DurationFromFiniteMillis,
+	outcomes: Schema.Record(Schema.String, Schema.Int).annotate({
+		description: "How many ended each way, by their outcome attribute: 'ok' or the error."
+	}),
 	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis
 }) {}

@@ -8,7 +8,6 @@ import {
 	Effect,
 	Fiber,
 	Layer,
-	Metric,
 	MutableRef,
 	Number,
 	Option,
@@ -16,8 +15,8 @@ import {
 	Redacted,
 	Ref,
 	Stream,
-	Struct,
-	Tracer
+	Tracer,
+	pipe
 } from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientError, HttpClientRequest} from 'effect/http'
@@ -28,7 +27,7 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {AiKeyIdentity, keyVerdict} from './contract.ts'
 import type {AiKeyId} from './contract.ts'
-import {AI_TRANSPORT_FAILURES, AiProxy, observedAnswer, providerAnswer} from './server.ts'
+import {AiProxy, observedAnswer, providerAnswer} from './server.ts'
 
 it.effect(
 	'ends each upstream body once for completion, cancellation, failure or a skipped body',
@@ -94,35 +93,22 @@ it.effect(
 	})
 )
 
-function failures(reason: string) {
-	return AI_TRANSPORT_FAILURES.pipe(
-		Metric.withAttributes({provider: 'openai', reason}),
-		Metric.value,
-		Effect.map(Struct.get('count'))
-	)
-}
-
 it.effect(
-	'a provider that never answers is counted as a transport failure, apart from a 504 the provider sent',
+	'a provider that never answers is refused by Gateway, apart from a 504 the provider sent',
 	Effect.fnUntraced(function* () {
 		const request = HttpClientRequest.post('https://provider.example.test/v1/responses')
 		// A provider's own 504 is its answer, passed on as it came.
-		assert.deepStrictEqual(yield* providerAnswer('openai', Effect.succeed({status: 504})), {status: 504})
-		assert.strictEqual(yield* failures('timeout'), 0)
-		const silent = yield* Effect.forkChild(Effect.flip(providerAnswer('openai', Effect.never)), {
-			startImmediately: true
-		})
+		assert.deepStrictEqual(yield* providerAnswer(Effect.succeed({status: 504})), {status: 504})
+		const silent = yield* Effect.forkChild(Effect.flip(providerAnswer(Effect.never)), {startImmediately: true})
 		yield* TestClock.adjust(Duration.minutes(10))
 		assert.strictEqual((yield* Fiber.join(silent)).status, 504)
-		assert.strictEqual(yield* failures('timeout'), 1)
-		const unreachable = yield* Effect.flip(
-			providerAnswer(
-				'openai',
-				Effect.fail(new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}))
-			)
+		const unreachable = yield* pipe(
+			new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}),
+			Effect.fail,
+			providerAnswer,
+			Effect.flip
 		)
 		assert.strictEqual(unreachable.status, 502)
-		assert.strictEqual(yield* failures('unreachable'), 1)
 	})
 )
 

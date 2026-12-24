@@ -1,4 +1,4 @@
-import {String, Array, Duration, Effect, Function, Number, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {String, Duration, Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -170,156 +170,6 @@ export const LogsRequest = Schema.Struct({
 	})
 })
 
-export type OtlpNumber = typeof OtlpNumber.Type
-// OTLP's number encodings: a double, or an int that may arrive as a decimal string. Any other text fails, so its point is rejected rather than stored as zero.
-export const OtlpNumber = Schema.Union([
-	Schema.Finite,
-	Schema.String.check(Schema.isPattern(/^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?$/u)).pipe(
-		Schema.decodeTo(Schema.FiniteFromString)
-	)
-])
-
-export type OtlpInt = typeof OtlpInt.Type
-// A sum's or gauge's integer, as a safe JSON integer or its decimal string.
-export const OtlpInt = Schema.Union([
-	Schema.Int,
-	Schema.String.check(Schema.isPattern(/^-?\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
-])
-
-export type OtlpCount = typeof OtlpCount.Type
-// A histogram's count, a uint64 OTLP sends as a safe JSON integer or its decimal string.
-export const OtlpCount = Schema.Union([
-	Schema.Natural,
-	Schema.String.check(Schema.isPattern(/^\d{1,15}$/u)).pipe(Schema.decodeTo(Schema.FiniteFromString))
-])
-
-const pointFields = {attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)), timeUnixNano: SetNano}
-
-// A point without a time cannot be placed, so it is rejected rather than stored at the epoch.
-const pointTimed = Schema.makeFilter((point: {readonly timeUnixNano: SetNano}) =>
-	Option.isSome(point.timeUnixNano) ? true : 'a point needs a time'
-)
-
-export type NumberDataPoint = typeof NumberDataPoint.Type
-// A sum's or gauge's point carries exactly one value: without one it would read as zero, and two disagree.
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const NumberDataPoint = Schema.Struct({
-	...pointFields,
-	asDouble: Schema.OptionFromOptionalKey(OtlpNumber),
-	asInt: Schema.OptionFromOptionalKey(OtlpInt)
-})
-	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	.check(
-		pointTimed,
-		Schema.makeFilter(point =>
-			Option.isSome(point.asDouble) === Option.isSome(point.asInt) ? 'a point needs exactly one value' : true
-		)
-	)
-
-// What makes a histogram point's buckets mean what they say, or the reason they cannot.
-function histogramIssue(point: {
-	readonly bucketCounts: readonly number[]
-	readonly count: number
-	readonly explicitBounds: readonly number[]
-	readonly max: Option.Option<number>
-	readonly min: Option.Option<number>
-}) {
-	const bounds = point.explicitBounds
-	if (
-		pipe(
-			bounds,
-			Array.drop(1),
-			Array.some((bound, index) => bound <= (bounds[index] ?? -Infinity))
-		)
-	) {
-		return 'bounds must rise strictly'
-	}
-	if (Array.isReadonlyArrayEmpty(point.bucketCounts)) {
-		return Array.isReadonlyArrayEmpty(bounds) ? true : 'bounds need their buckets'
-	}
-	if (point.bucketCounts.length !== Number.increment(bounds.length)) {
-		return 'a histogram needs one bucket past its bounds'
-	}
-	if (Number.sumAll(point.bucketCounts) !== point.count) return 'buckets must add up to the count'
-	return pipe(point.min, Option.zipWith(point.max, Number.isGreaterThan), Option.contains(true))
-		? 'min must not exceed max'
-		: true
-}
-
-export type Temporality = typeof Temporality.Type
-// OTLP's aggregation temporality as its spec encodes it, an integer: 1 delta, 2 cumulative. Unspecified says nothing about how points add up, so its metric is rejected.
-export const Temporality = Schema.Literals([1, 2])
-
-export type ExportedMetric = typeof ExportedMetric.Type
-// A metric carries exactly one kind. Several, none, or one Scope does not read, such as a summary or an exponential histogram, reject the metric.
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const ExportedMetric = Schema.Struct({
-	exponentialHistogram: Schema.OptionFromOptionalKey(Schema.Unknown),
-	gauge: Schema.OptionFromOptionalKey(
-		Schema.Struct({dataPoints: NumberDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}).annotate({
-			parseOptions: {onExcessProperty: 'preserve'}
-		})
-	),
-	histogram: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			aggregationTemporality: Temporality,
-			// A histogram's point: finite upper bounds that rise strictly, one count per bucket and one more past the last bound, adding up to its count. OTLP's JSON omits a zero count and empty lists; its min, max and sum are optional.
-			dataPoints: Schema.Struct({
-				...pointFields,
-				bucketCounts: Schema.Array(OtlpCount).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-				count: OtlpCount.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(0))),
-				explicitBounds: Schema.Array(OtlpNumber).pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed([]))),
-				max: Schema.OptionFromOptionalKey(OtlpNumber),
-				min: Schema.OptionFromOptionalKey(OtlpNumber),
-				sum: Schema.OptionFromOptionalKey(OtlpNumber)
-			})
-				.annotate({parseOptions: {onExcessProperty: 'preserve'}})
-				.check(pointTimed, Schema.makeFilter(histogramIssue))
-				.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
-		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	),
-	name: Schema.String,
-	sum: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			aggregationTemporality: Temporality,
-			dataPoints: NumberDataPoint.pipe(record, Schema.Array, Schema.OptionFromOptionalKey),
-			// OTLP's JSON omits false.
-			isMonotonic: Schema.Boolean.pipe(Schema.withDecodingDefaultTypeKey(Effect.succeed(false)))
-		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	),
-	summary: Schema.OptionFromOptionalKey(Schema.Unknown),
-	unit: Schema.OptionFromOptionalKey(Schema.String)
-})
-	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	.check(
-		Schema.makeFilter(
-			(metric: {
-				readonly exponentialHistogram: Option.Option<unknown>
-				readonly gauge: Option.Option<unknown>
-				readonly histogram: Option.Option<unknown>
-				readonly sum: Option.Option<unknown>
-				readonly summary: Option.Option<unknown>
-			}) => {
-				if (Option.isSome(metric.summary) || Option.isSome(metric.exponentialHistogram)) {
-					return 'Scope reads sums, gauges and explicit histograms'
-				}
-				return Array.getSomes([metric.gauge, metric.histogram, metric.sum]).length === 1
-					? true
-					: 'a metric needs exactly one kind'
-			}
-		)
-	)
-
-export type MetricsRequest = typeof MetricsRequest.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const MetricsRequest = Schema.Struct({
-	resourceMetrics: resources({
-		scopeMetrics: Schema.OptionFromOptionalKey(
-			Schema.Array(scoped({metrics: ExportedMetric.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
-		)
-	})
-})
-
 // Who wrote an export: a caller Gateway identified by tailnet device or sign-in, or an anonymous OTLP exporter.
 export type Origin = typeof Origin.Type
 export const Origin = Schema.Literals(['identified', 'anonymous'])
@@ -336,7 +186,7 @@ export class RejectedExport extends Schema.Class<RejectedExport, {readonly brand
 	'scope/RejectedExport'
 )({
 	credential: Schema.Literals(['authorization', 'cookie', 'none']),
-	route: Schema.Literals(['/v1/traces', '/v1/logs', '/v1/metrics']),
+	route: Schema.Literals(['/v1/traces', '/v1/logs']),
 	status: Schema.Int
 }) {}
 

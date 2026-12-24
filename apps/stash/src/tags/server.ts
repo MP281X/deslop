@@ -6,7 +6,6 @@ import {
 	Effect,
 	Function,
 	Layer,
-	Metric,
 	Option,
 	Predicate,
 	Redacted,
@@ -167,7 +166,6 @@ export class Organizer extends Context.Service<
 		this,
 		Effect.gen(function* () {
 			const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
-			const aiTokens = Metric.counter('stash.ai.tokens', {description: 'AI tokens by kind'})
 
 			// One structured answer on the person's own key, and the tokens it spent.
 			const ask = Effect.fnUntraced(function* <A, I extends Record<string, unknown>>(
@@ -203,14 +201,7 @@ export class Organizer extends Context.Service<
 						})),
 						Effect.timeout('5 minutes'),
 						Effect.tap(answer =>
-							Effect.andThen(
-								Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output}),
-								aiTokens.pipe(
-									Metric.withAttributes({kind: 'input'}),
-									Metric.update(answer.spent.input),
-									Effect.andThen(Metric.update(Metric.withAttributes(aiTokens, {kind: 'output'}), answer.spent.output))
-								)
-							)
+							Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output})
 						),
 						Effect.mapError(failure)
 					)

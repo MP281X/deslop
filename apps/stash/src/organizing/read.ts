@@ -34,7 +34,6 @@ import type {Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
 import {asNotesError} from '#notes/writes.ts'
-import {timedRead} from '#organizing/timed-read.ts'
 import {Linked, PictureSource, appended, canonicalOf, linksOf, section} from '#sources/document.ts'
 import type {Draft, Found} from '#sources/document.ts'
 import {timeLimit} from '#sources/http.ts'
@@ -142,7 +141,7 @@ function* makeReader() {
 		options: {readonly watching: Option.Option<Step>}
 	) {
 		const parsed = yield* webUrl(link)
-		const extraction = yield* timedRead(link, Effect.result(sources.extract(link, captured)))
+		const extraction = yield* Effect.result(sources.extract(link, captured))
 		const watched = yield* Option.match(options.watching, {
 			onNone: () => Effect.succeedNone,
 			onSome: step => {

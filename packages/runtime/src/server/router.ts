@@ -1,11 +1,9 @@
-import {Array, Cause, Context, Duration, Effect, Exit, Layer, Metric, Option, Predicate, String, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Predicate, String, pipe} from 'effect'
 
-import {FindMyWay, HttpMiddleware, HttpRouter, HttpServerError, HttpServerRequest} from 'effect/http'
+import {FindMyWay, HttpMiddleware, HttpRouter} from 'effect/http'
+import type {HttpServerRequest} from 'effect/http'
 
-import {httpDuration, httpRequests} from '#shared/metrics.ts'
 import {MANIFEST_PATH, RPC_PATH} from '#shared/schema.ts'
-
-export const OTLP_PATHS = ['/v1/traces', '/v1/logs', '/v1/metrics']
 
 export function isStaticOrUpgrade(request: HttpServerRequest.HttpServerRequest) {
 	const path = Array.headNonEmpty(String.split(request.url, '?'))
@@ -15,39 +13,6 @@ export function isStaticOrUpgrade(request: HttpServerRequest.HttpServerRequest) 
 		Array.contains(['/icon', '/favicon.ico', '/apple-touch-icon.png', MANIFEST_PATH], path)
 	)
 }
-
-function statusClass(status: number) {
-	if (status >= 500) return '5xx'
-	if (status >= 400) return '4xx'
-	if (status >= 300) return '3xx'
-	return '2xx'
-}
-
-// A dropped request is interrupted, not failed: the server adds its 499 response to the interrupt, so that is set aside first.
-function statusOf(exit: Exit.Exit<{readonly status: number}, unknown>) {
-	if (Exit.isSuccess(exit)) return statusClass(exit.value.status)
-	const [response, rest] = HttpServerError.causeResponseStripped(exit.cause)
-	return Option.match(rest, {
-		onNone: () => statusClass(response.status),
-		onSome: cause => (Cause.hasInterruptsOnly(cause) ? 'interrupted' : 'failed')
-	})
-}
-
-// Counts and times non-static HTTP requests under their route template; OTLP ingestion stays excluded so Scope does not inflate its own traffic.
-export const httpMetrics = HttpMiddleware.make(app =>
-	Effect.gen(function* () {
-		const request = yield* HttpServerRequest.HttpServerRequest
-		const path = Array.headNonEmpty(String.split(request.url, '?'))
-		if (isStaticOrUpgrade(request) || Array.contains(OTLP_PATHS, path)) return yield* app
-		const routeLabel = (yield* HttpMiddleware.SpanNameGenerator)(request)
-		return yield* app.pipe(
-			Effect.onExit(exit =>
-				Metric.update(Metric.withAttributes(httpRequests, {route: routeLabel, status: statusOf(exit)}), 1)
-			),
-			Effect.trackDuration(Metric.withAttributes(httpDuration, {route: routeLabel}), Duration.toMillis)
-		)
-	})
-)
 
 export type NamedRoute = {
 	readonly method: HttpRouter.Route<unknown, unknown>['method']

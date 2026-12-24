@@ -1,4 +1,4 @@
-import {Cause, Effect, Exit, Function, Metric, Option, Schema} from 'effect'
+import {Cause, Effect, Function, Option, Schema} from 'effect'
 
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
@@ -30,15 +30,6 @@ function pageRequest(url: string) {
 
 export const makeProviderRead = Effect.gen(function* () {
 	const http = yield* Effect.context<HttpClient.HttpClient>()
-	const providerAttempts = Metric.counter('opm.provider.attempts', {
-		description: 'Chapter provider attempts by provider and outcome'
-	})
-	function report(provider: Provider, outcome: string) {
-		return Effect.andThen(
-			Effect.annotateCurrentSpan('outcome', outcome),
-			Metric.update(Metric.withAttributes(providerAttempts, {outcome, provider}), 1)
-		)
-	}
 	// Each try's deadline covers its body and releases it; rate limits and body timeouts use the same retry budget.
 	return {
 		// A saved page is dead only when its host says the file is gone; any other answer, error or timeout keeps it.
@@ -83,15 +74,7 @@ export const makeProviderRead = Effect.gen(function* () {
 					).pipe(
 						Effect.provideContext(http),
 						Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-						Effect.exit,
-						Effect.tap(exit => {
-							if (Exit.isFailure(exit)) return report(provider, 'failed')
-							return Effect.andThen(
-								Effect.annotateCurrentSpan('empty', empty(exit.value)),
-								report(provider, empty(exit.value) ? 'empty' : 'decoded')
-							)
-						}),
-						Effect.flatten,
+						Effect.tap(answer => Effect.annotateCurrentSpan('empty', empty(answer))),
 						retryRead('1 second'),
 						Effect.mapError(cause => ProviderReadError.make({cause, url}))
 					)

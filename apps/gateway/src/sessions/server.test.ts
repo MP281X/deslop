@@ -4,20 +4,17 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	ConfigProvider,
-	Context,
 	DateTime,
 	Duration,
 	Effect,
 	FileSystem,
 	Layer,
-	Metric,
 	Number,
 	Option,
 	Predicate,
 	Queue,
 	Stream,
 	Struct,
-	Tracer,
 	pipe
 } from 'effect'
 
@@ -37,13 +34,6 @@ import {Sessions} from './server.ts'
 
 import {machineCaller} from '#tailnet/server.ts'
 import type {Machine} from '#tailnet/server.ts'
-
-// Every session last seen this much earlier. Moving the clock that far instead would run the minute's count for each minute between, seconds of work.
-function aged(by: Duration.Duration) {
-	return SqlClient.SqlClient.use(
-		sql => sql`UPDATE ${sql(CookieSession.table)} SET lastSeenAt = lastSeenAt - ${Duration.toMillis(by)}`
-	)
-}
 
 // The test clock starts at zero and stands for the present.
 function daysAgo(days: number) {
@@ -185,7 +175,11 @@ it.layer(layer)(test =>
 			yield* sessions.forget(second)
 			assert.deepStrictEqual(order(yield* Queue.take(a)), [['Firefox', true]])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [['Firefox', false]])
-			yield* aged(Duration.subtract(Duration.days(30), Duration.millis(1)))
+			// Every session last seen a millisecond short of thirty days earlier.
+			yield* SqlClient.SqlClient.use(
+				sql =>
+					sql`UPDATE ${sql(CookieSession.table)} SET lastSeenAt = lastSeenAt - ${Number.decrement(Duration.toMillis(Duration.days(30)))}`
+			)
 			assert.lengthOf(yield* list, 1)
 			yield* TestClock.adjust(Duration.millis(1))
 			assert.isTrue(Option.isNone(yield* sessions.current(first, 'use')))
@@ -230,54 +224,6 @@ it.effect(
 		)
 		assert.deepStrictEqual<[Forged, string]>([true, outside.reason._tag], [true, 'Refused'])
 	})
-)
-
-// Each count of the live sessions as it ends, which comes a few turns after the change it follows.
-class Counts extends Context.Service<Counts, Queue.Dequeue<void>>()('@deslop/gateway/sessions/server.test/Counts') {}
-
-const layerCounts = Layer.unwrap(
-	Effect.gen(function* () {
-		const counts = yield* Queue.unbounded<void>()
-		const tracer = Tracer.make({
-			span: options => {
-				const span = new Tracer.NativeSpan(options)
-				const end = span.end.bind(span)
-				span.end = (endTime, exit) => {
-					end(endTime, exit)
-					if (span.name === 'Sessions.count') Queue.offerUnsafe(counts, undefined)
-				}
-				return span
-			}
-		})
-		return Layer.merge(Layer.succeed(Counts, counts), Layer.provide(layer, Layer.succeed(Tracer.Tracer, tracer)))
-	})
-)
-
-it.layer(layerCounts)(test =>
-	test.effect(
-		'the live session gauge follows create, sign-out and expiry without the sweep',
-		Effect.fnUntraced(function* () {
-			const counts = yield* Counts
-			const sessions = yield* Sessions
-			const gauge = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-			function counted(live: number) {
-				return Stream.fromQueue(counts).pipe(
-					Stream.mapEffect(() => Metric.value(gauge)),
-					Stream.filter(state => state.value === live),
-					Stream.runHead
-				)
-			}
-			const kept = yield* sessions.create(browser('Safari'))
-			const ended = yield* sessions.create(browser('Firefox'))
-			yield* counted(2)
-			yield* sessions.forget(ended)
-			yield* counted(1)
-			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
-			yield* aged(Duration.days(30))
-			yield* TestClock.adjust('1 minute')
-			yield* counted(0)
-		})
-	)
 )
 
 it.layer(layer)(test =>

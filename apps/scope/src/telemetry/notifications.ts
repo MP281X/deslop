@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Number, Option, Schema, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -16,6 +16,8 @@ export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow
 
 // One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
+	// What the incident's notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
+	chainId: Schema.OptionFromNullOr(Schema.Finite),
 	// The route's latest incident: a chain of failures, each less than ten minutes after the one before, that met the rule once; its first failure and whether it is still going.
 	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	error: Schema.OptionFromNullOr(Schema.String),
@@ -36,10 +38,7 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 	version: Schema.OptionFromNullOr(ReleaseVersion)
 }) {}
 
-// How far back a chain of failures is followed to its first, so a long incident keeps the id it opened with. One longer still has lost its first failure to the read, and goes on under one id that no longer moves: it tells once more, and not every minute.
-export const CHAIN_LOOKBACK = Duration.days(1)
-
-// Only completed, identified operations, to the last whole minute: slowness and the newest failure over the last hour and ten minutes, chains of failures over the last day.
+// Only completed, identified operations, to the last whole minute: slowness and the newest failure over the last hour and ten minutes, chains of failures as far back as any is kept, so a long incident keeps its first failure and the id it opened with.
 export const routeIncidents = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const end = Math.floor((yield* Clock.currentTimeMillis) / 60_000) * 60_000
@@ -68,11 +67,11 @@ export const routeIncidents = Effect.gen(function* () {
 			), fails AS (
 				SELECT r.service, r.runtime, t.name, t.start, CAST(t.start / 60000 AS INTEGER) AS minute,
 					t.start - lag(t.start) OVER (PARTITION BY r.service, r.runtime, t.name ORDER BY t.start) AS gap
-				FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
+				FROM traces t INDEXED BY traces_by_operation_failure JOIN resources r ON r.id = t.resource
 				JOIN spans s ON s.trace = t.id AND s.span = t.root
 				JOIN spans f ON f.trace = t.id AND f.span = t.broken
 				WHERE t.broken IS NOT NULL AND NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL AND f.identified
-				AND t.start >= ${end - Duration.toMillis(CHAIN_LOOKBACK)} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
+				AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
 			), chained AS (
 				SELECT *, sum(gap IS NULL OR gap >= ${quiet}) OVER (
 					PARTITION BY service, runtime, name ORDER BY start ROWS UNBOUNDED PRECEDING
@@ -85,20 +84,18 @@ export const routeIncidents = Effect.gen(function* () {
 				SELECT service, runtime, name, min(start) AS chainStart, max(start) AS chainEnd,
 					row_number() OVER (PARTITION BY service, runtime, name ORDER BY chain DESC) AS position
 				FROM met GROUP BY service, runtime, name, chain
-				-- One that reaches past the read and most of the way through it met the rule before, or has failed all day without.
-				HAVING max(meets) OR (min(start) < ${end - Duration.toMillis(CHAIN_LOOKBACK) + quiet}
-					AND max(start) - min(start) >= ${Duration.toMillis(CHAIN_LOOKBACK) / 2})
+				-- A recovery is told for a day.
+				HAVING max(meets) AND max(start) >= ${end - Duration.toMillis(Duration.days(1))}
 			), chains AS (
-				SELECT service, runtime, name, chainStart, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
+				SELECT service, runtime, name, chainStart, iif(chainEnd - chainStart > ${Duration.toMillis(Duration.weeks(1))}, 0, chainStart) AS chainId, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
 				FROM incidents WHERE position = 1
 			), newest AS (
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version,
 					row_number() OVER (PARTITION BY service, runtime, name ORDER BY start DESC) AS position
 				FROM runs WHERE failed
 			)
-			SELECT runs.service, runs.runtime, runs.name,
-				CAST(CASE WHEN chains.chainStart < ${end - Duration.toMillis(CHAIN_LOOKBACK) + quiet}
-					THEN 0 ELSE chains.chainStart END AS INTEGER) AS chainStart,
+			SELECT runs.service, runs.runtime, runs.name, CAST(chains.chainStart AS INTEGER) AS chainStart,
+				CAST(chains.chainId AS INTEGER) AS chainId,
 				coalesce(chains.incident, 0) AS incident, coalesce(chains.open, 0) AS open,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
 				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
@@ -124,12 +121,12 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 		// Every alert opens the tile of its app.
 		const path = Option.some(tilePath(appName(route.service)))
 		return Array.getSomes([
-			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule in its first day tells nothing.
+			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 			pipe(
-				route.chainStart,
+				route.chainId,
 				Option.filter(() => route.incident),
-				Option.map(start => {
-					const id = NoticeId.make(`failing:${routeOf(route)}:${DateTime.toEpochMillis(start)}`)
+				Option.map(chain => {
+					const id = NoticeId.make(`failing:${routeOf(route)}:${chain}`)
 					if (!route.open) {
 						return Notice.make({
 							body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
