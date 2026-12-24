@@ -33,6 +33,7 @@
 			"sharedSwift": {
 				"share": [
 					"@deslop/components/ios/ShareAndForget.swift",
+					"@deslop/components/ios/ShareUploads.swift",
 					"ShareStore.swift"
 				]
 			}

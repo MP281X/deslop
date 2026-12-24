@@ -15,7 +15,7 @@ final class ShareViewController: ShareAndForgetController {
     // A shared web page keeps its link even when it also offers an image.
     if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
       try Task.checkCancellation()
-      return try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg", id: id)
+      return try upload.queue(jpeg, named: "\(id).jpg", to: "api/files/\(id)", type: "image/jpeg")
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
@@ -26,7 +26,7 @@ final class ShareViewController: ShareAndForgetController {
     // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
     guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
     let payload = try JSONEncoder().encode(Capture(id: id, text: shared.text))
-    try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json", id: id)
+    try upload.queue(payload, named: "\(id).json", to: "api/capture", type: "application/json")
   }
 }
 
@@ -56,19 +56,12 @@ private struct Upload {
     try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
   }
 
-  // The task carries the body's name, so whichever process hears the answer records it beside the body; the server
-  // keys each save by its id, so a resend is not a duplicate.
-  func queue(_ payload: Data, named name: String, to path: String, type: String, id: String) throws {
+  // The server keys each save by its id, so a resend is not a duplicate.
+  func queue(_ payload: Data, named name: String, to path: String, type: String) throws {
     try Task.checkCancellation()
     let body = store.folder.appendingPathComponent(name)
     try payload.write(to: body, options: .atomic)
-    let configuration = store.backgroundConfiguration("\(store.group).share.\(id)")
-    let session = URLSession(
-      configuration: configuration, delegate: ShareUploadRecorder(folder: store.folder), delegateQueue: nil)
-    let task = session.uploadTask(with: store.request(path, type: type), fromFile: body)
-    task.taskDescription = body.lastPathComponent
-    task.resume()
-    session.finishTasksAndInvalidate()
+    store.uploads.send(store.request(path, type: type), body: body)
   }
 }
 

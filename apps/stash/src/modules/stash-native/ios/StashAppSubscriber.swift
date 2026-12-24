@@ -8,15 +8,13 @@ public final class StashAppSubscriber: ExpoAppDelegateSubscriber {
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {
-    guard let store = try? ShareStore(app: .main), identifier.hasPrefix("\(store.group).share.") else {
+    guard let store = try? ShareStore(app: .main), let id = store.uploads.id(ofSession: identifier) else {
       completionHandler()
       return
     }
-    let recorder = ShareUploadRecorder(folder: store.folder) { [weak self] in
+    shareSessions[identifier] = store.uploads.session(id) { [weak self] _ in
       self?.shareSessions.removeValue(forKey: identifier)?.finishTasksAndInvalidate()
       completionHandler()
     }
-    shareSessions[identifier] = URLSession(
-      configuration: store.backgroundConfiguration(identifier), delegate: recorder, delegateQueue: nil)
   }
 }

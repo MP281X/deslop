@@ -73,19 +73,7 @@ private enum SharedTicket {
       try? FileManager.default.removeItem(at: batch)
       throw error
     }
-    for body in bodies { send(body, queue: queue) }
-  }
-
-  // The task carries the body's name, so whichever process hears the answer records it beside the body.
-  private static func send(_ body: URL, queue: ShareQueue) {
-    guard let request = queue.request(for: body) else { return }
-    let id = body.deletingPathExtension().lastPathComponent
-    let session = URLSession(
-      configuration: queue.background(id), delegate: ShareRecorder(folder: queue.folder), delegateQueue: nil)
-    let task = session.uploadTask(with: request, fromFile: body)
-    task.taskDescription = body.lastPathComponent
-    task.resume()
-    session.finishTasksAndInvalidate()
+    for body in bodies { if let request = queue.request(for: body) { queue.uploads.send(request, body: body) } }
   }
 
   private static func read(_ provider: NSItemProvider, caption: String) async throws -> (Data, String) {
