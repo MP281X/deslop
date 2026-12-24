@@ -156,6 +156,9 @@ jobs:
             Test) vp test ;;
             # The generated projects: a whole app and a package through the full check, as their author meets it, then an app of each part alone.
             Generate)
+              # A new app's install moves every `latest`; what the lockfile already holds stays there, so a release elsewhere never stops a pull request.
+              pins=$(awk '/:$/ {name = $1} /specifier: latest$/ {getline; sub(/\(.*/, "", $2); print "  " name " " $2}' pnpm-lock.yaml | sort -u)
+              sed -i '/^overrides:/r /dev/stdin' pnpm-workspace.yaml <<< "$pins"
               vp create app -- --name smoke-app
               vp create package -- --name smoke-package
               # CI installs frozen by default; the generated manifests join the lockfile.
