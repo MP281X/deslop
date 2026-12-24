@@ -165,7 +165,7 @@ export function startAlert(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// A new phase, colour, platform, problem or departure, which the phone counts down to by itself, comes at once; anything else may wait for the phone.
+// A new phase, colour, platform, problem or departure comes at once, since a train is missed by minutes; anything else, a moved landing included, may wait for the phone.
 export function urgencyOf(props: ActivityProps) {
 	return {
 		departs: Array.map(props.legs, Struct.get('departs')),
