@@ -144,7 +144,8 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 		groups,
 		Array.flatMap(group =>
 			Array.map(group.records, span => {
-				const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
+				// Which session asked is no one's to read later.
+				const attributes = Record.remove(attributesOf(Option.getOrElse(span.attributes, Array.empty)), 'mcp.session.id')
 				const name = Option.getOrElse(span.name, Function.constant(''))
 				const method = textOf(attributes, 'http.request.method')
 				const route = Option.getOrUndefined(Option.filter(textOf(attributes, 'http.route'), String.isNonEmpty))
@@ -160,7 +161,8 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 				// A subscription whose connection dropped ended, as every one does; its error still says how.
 				const dropped =
 					attributes['rpc.stream'] === true &&
-					Array.some(exceptions, exception =>
+					Array.isReadonlyArrayNonEmpty(exceptions) &&
+					Array.every(exceptions, exception =>
 						Option.exists(textOf(exception, 'exception.message'), String.startsWith('Socket'))
 					)
 				const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))

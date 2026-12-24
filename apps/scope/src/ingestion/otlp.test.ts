@@ -85,7 +85,21 @@ it('passes a subscription whose connection dropped, with the words it ended on, 
 		exported('stash-ios', [
 			span({...dropped, attributes: [stream]}),
 			span({...dropped, spanId: '2222222222222222'}),
-			span({attributes: [stream], spanId: '3333333333333333', status: {code: 2, message: 'Broken'}})
+			span({attributes: [stream], spanId: '3333333333333333', status: {code: 2, message: 'Broken'}}),
+			// Something else broke before the connection did.
+			span({
+				...dropped,
+				attributes: [stream],
+				events: [
+					...dropped.events,
+					{
+						attributes: [{key: 'exception.message', value: {stringValue: 'Broken'}}],
+						name: 'exception',
+						timeUnixNano: '0'
+					}
+				],
+				spanId: '4444444444444444'
+			})
 		]),
 		RECEIVED
 	)
@@ -93,6 +107,7 @@ it('passes a subscription whose connection dropped, with the words it ended on, 
 		Array.map(rows.spans, row => [row.status, Option.isSome(row.error)]),
 		[
 			['ok', true],
+			['failed', true],
 			['failed', true],
 			['failed', true]
 		]

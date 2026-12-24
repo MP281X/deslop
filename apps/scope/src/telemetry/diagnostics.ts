@@ -160,17 +160,17 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		execute: ids => sql`
 				WITH joined AS (
 					SELECT traces.traceId AS trace, links.span, target.traceId AS linkedTrace, links.linkedSpan,
-						source.start, dest.start > source.start AS awaited,
-						links.span = traces.root AS rooted, links.linkedSpan = target.root AS linkedRooted
+						source.start, links.span = traces.root AND dest.start <= source.start AS started,
+						links.linkedSpan = target.root AND dest.start >= source.start AS awaited
 					FROM traces CROSS JOIN span_links links ON links.trace = traces.id
 					CROSS JOIN spans source ON source.trace = traces.id AND source.span = links.span
 					CROSS JOIN traces target ON target.traceId = links.linkedTrace
 					CROSS JOIN spans dest ON dest.trace = target.id AND dest.span = links.linkedSpan
 					WHERE traces.traceId IN ${traceIds(ids)} AND target.traceId IN ${traceIds(ids)}
 				), hung AS (
-					-- A run hangs under the span that started it, and a call that began later under the read that waited for it.
-					SELECT trace, span, linkedTrace, linkedSpan, start FROM joined WHERE rooted AND NOT awaited
-					UNION ALL SELECT linkedTrace, linkedSpan, trace, span, start FROM joined WHERE linkedRooted AND awaited
+					-- A run hangs under the span that started it, and a call that began with it or later under the read that waited for it.
+					SELECT trace, span, linkedTrace, linkedSpan, start FROM joined WHERE started
+					UNION ALL SELECT linkedTrace, linkedSpan, trace, span, start FROM joined WHERE awaited AND NOT started
 				)
 				-- One link per run, from its earliest source: SQLite takes a row's other columns from where min() found it.
 				SELECT lower(hex(trace)) AS traceId, span AS spanId, linkedTrace AS linkedTraceId, linkedSpan AS linkedSpanId,

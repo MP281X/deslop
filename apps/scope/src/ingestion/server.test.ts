@@ -251,12 +251,22 @@ it.layer(layer)(test =>
 				endTimeUnixNano: '1200000000000',
 				name: 'notes.watch',
 				spanId: '3333333333333333',
-				startTimeUnixNano: '50000000',
+				// The clock can be too coarse to tell the call from the read that made it.
+				startTimeUnixNano: '0',
 				traceId: call
 			}
 			// The same kind of stream inside the trace itself.
 			const inside = {...stream, parentSpanId: '1111111111111111', spanId: '4444444444444444', traceId: screen}
-			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside]), 'identified')
+			// What the stream does is no work of the screen's, though it began while the screen loaded.
+			const under = {
+				...root,
+				endTimeUnixNano: '900000000',
+				name: 'Notes.read',
+				parentSpanId: '4444444444444444',
+				spanId: '5555555555555555',
+				startTimeUnixNano: '60000000'
+			}
+			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside, under]), 'identified')
 			for (const id of [screen, call]) {
 				const tree = yield* readTree(telemetry, id)
 				assert.deepStrictEqual(
@@ -265,7 +275,8 @@ it.layer(layer)(test =>
 						['Screen', 0],
 						['Read', 1],
 						['notes.watch', 2],
-						['notes.watch', 1]
+						['notes.watch', 1],
+						['Notes.read', 2]
 					]
 				)
 			}

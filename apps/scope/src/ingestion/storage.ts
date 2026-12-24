@@ -197,14 +197,18 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						FROM spans AS root WHERE root.trace = traces.id AND root.span = traces.root
 						AND traces.id IN (SELECT value FROM json_each(${ids}))
 					`
-				// It lasts until the work under way when its root ended is done: a stream it started, and what else came later, goes on without it. One that waits lasts until its latest span ends.
+				// It lasts until the work under way when its root ended is done: a stream it started, with all under it, and what else came later go on without it. One that waits lasts until its latest span ends.
 				yield* sql`
 						UPDATE traces SET end = done.at, duration = max(done.at - traces.start, 0) FROM (
 							SELECT traces.id, CASE WHEN traces.waits THEN
 								(SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
 									ORDER BY start + coalesce(duration, 0) DESC LIMIT 1)
-								ELSE (SELECT max(start + coalesce(duration, 0)) FROM spans WHERE trace = traces.id
-									AND start <= root.start + coalesce(root.duration, 0) AND (kind <> 1 OR id = root.id))
+								ELSE (SELECT max(work.start + coalesce(work.duration, 0)) FROM spans AS work WHERE work.trace = traces.id
+									AND work.start <= root.start + coalesce(root.duration, 0) AND NOT EXISTS (
+										WITH RECURSIVE above(parent, kind) AS (
+											SELECT work.parent, work.kind
+											UNION SELECT up.parent, up.kind FROM above JOIN spans AS up ON up.trace = work.trace AND up.span = above.parent
+										) SELECT 1 FROM above WHERE kind = 1))
 								END AS at
 							FROM traces JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
 							WHERE traces.id IN (SELECT value FROM json_each(${ids}))
