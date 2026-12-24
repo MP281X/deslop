@@ -57,7 +57,7 @@ export const installService = Effect.fn('Services.installService')(function* (
 	return `${unit} installed\n`
 })
 
-// A release may change what the unit says around the command this machine installed it with, so an update writes it again. systemd applies it to the server that already runs.
+// A release may change what the unit says around the command this machine installed it with, so an update writes it again. The server that already runs takes the new `Restart=`; the rest waits for its next start.
 export const refreshService = Effect.fn('Services.refreshService')(function* (name: string) {
 	const fs = yield* FileSystem.FileSystem
 	const file = (yield* Path.Path).join(yield* unitDirectory, `deslop-${name}.service`)

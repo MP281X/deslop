@@ -23,7 +23,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
 import {AppError} from './process.ts'
-import {runtimeUrls, updateRelease} from './update.ts'
+import {installRelease, runtimeUrls, updateRelease} from './update.ts'
 import type {Addresses} from './update.ts'
 
 const LOOPBACK = 'http://127.0.0.1:5101/api/runtime'
@@ -163,8 +163,6 @@ const machine = Effect.fnUntraced(function* (options: {
 		},
 		Effect.provideService(FileSystem.FileSystem, {
 			...disk,
-			copy: (...args) => step(disk.copy(...args)),
-			makeDirectory: (...args) => step(disk.makeDirectory(...args)),
 			makeTempDirectory: (...args) => step(disk.makeTempDirectory(...args)),
 			// Deleting a folder is a step for each thing in it.
 			// A folder is emptied in one step and deleted in the next, so a kill can leave an empty one.
@@ -192,6 +190,12 @@ const machine = Effect.fnUntraced(function* (options: {
 		home,
 		install,
 		latest,
+		place: (version: string, from: string) =>
+			Effect.provideService(
+				installRelease('app', version, from),
+				ConfigProvider.ConfigProvider,
+				ConfigProvider.fromUnknown({HOME: home})
+			),
 		releases: disk.readDirectory(path.join(root, 'releases')),
 		restarts,
 		root,
@@ -247,16 +251,32 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'an older release installed again by hand is updated to the one it replaced',
+		'a machine that is down does not cost a good release its place',
+		Effect.fnUntraced(function* () {
+			const app = yield* machine({latest: '0.1.2', silent: ['0.1.1', '0.1.2'], unloadable: []})
+			assert.instanceOf(yield* Effect.flip(app.run(LOOPBACK)), AppError)
+			yield* Ref.set(app.silent, [])
+			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
+		})
+	)
+
+	test.effect(
+		'an install runs a copy in place of what was there, and one from the release that runs touches nothing, behind a link too',
 		Effect.fnUntraced(function* () {
 			const fs = yield* FileSystem.FileSystem
 			const path = yield* Path.Path
 			const app = yield* machine({latest: '0.1.2', silent: [], unloadable: []})
 			yield* app.run(LOOPBACK)
-			const installed = path.join(app.home, 'global/app')
-			yield* app.install(installed, '0.1.1')
-			yield* fs.remove(path.join(app.root, 'current'))
-			yield* fs.symlink(installed, path.join(app.root, 'current'))
+			const original = path.join(app.home, 'global/app')
+			yield* app.install(original, '0.1.1')
+			yield* app.place('0.1.1', original)
+			yield* fs.remove(original, {recursive: true})
+			assert.deepStrictEqual(yield* app.releases, ['0.1.1'])
+			const release = path.join(app.root, 'current')
+			const linked = path.join(app.home, 'linked')
+			yield* fs.symlink(app.root, linked)
+			yield* app.place('0.1.1', path.join(linked, 'current'))
+			assert.isTrue(yield* fs.exists(path.join(release, 'v0.1.1')))
 			assert.include(yield* app.run(LOOPBACK), 'from 0.1.1 to 0.1.2')
 			assert.deepStrictEqual(yield* app.releases, ['0.1.1', '0.1.2'])
 		})
@@ -278,38 +298,27 @@ it.layer(NodeServices.layer)(test => {
 			unloadable: ['0.1.2']
 		}
 	]) {
-		for (const outside of [false, true]) {
-			test.effect(
-				`an update to a release ${release.is}, killed at any step, ends on one that does, ${outside ? 'after an install' : 'after an update'}`,
-				Effect.fnUntraced(function* () {
-					const fs = yield* FileSystem.FileSystem
-					const path = yield* Path.Path
-					const seen = yield* Ref.make(0)
-					for (const steps of Array.range(1, 40)) {
-						const app = yield* machine({latest: '0.1.2', silent: release.silent, unloadable: release.unloadable})
-						if (outside) {
-							const installed = path.join(app.home, 'global/app')
-							yield* app.install(installed, '0.1.1')
-							yield* fs.remove(path.join(app.root, 'releases'), {recursive: true})
-							yield* fs.remove(path.join(app.root, 'current'))
-							yield* fs.symlink(installed, path.join(app.root, 'current'))
-						}
-						yield* Ref.set(app.cut, steps)
-						yield* Effect.exit(app.run(LOOPBACK))
-						const killed = (yield* Ref.get(app.cut)) <= 0
-						yield* Ref.set(app.cut, Infinity)
-						yield* Effect.exit(app.run(LOOPBACK))
-						const last = yield* app.run(LOOPBACK)
-						assert.deepStrictEqual(yield* Ref.get(app.started), Option.some(release.settled.started), `step ${steps}`)
-						assert.include(last, release.settled.said, `step ${steps}`)
-						assert.isAtMost((yield* app.releases).length, 2)
-						if (!killed) break
-						yield* Ref.set(seen, steps)
-					}
-					assert.isAbove(yield* Ref.get(seen), 7)
-				})
-			)
-		}
+		test.effect(
+			`an update to a release ${release.is}, killed at any step, ends on one that does`,
+			Effect.fnUntraced(function* () {
+				const seen = yield* Ref.make(0)
+				for (const steps of Array.range(1, 40)) {
+					const app = yield* machine({latest: '0.1.2', silent: release.silent, unloadable: release.unloadable})
+					yield* Ref.set(app.cut, steps)
+					yield* Effect.exit(app.run(LOOPBACK))
+					const killed = (yield* Ref.get(app.cut)) <= 0
+					yield* Ref.set(app.cut, Infinity)
+					yield* Effect.exit(app.run(LOOPBACK))
+					const last = yield* app.run(LOOPBACK)
+					assert.deepStrictEqual(yield* Ref.get(app.started), Option.some(release.settled.started), `step ${steps}`)
+					assert.include(last, release.settled.said, `step ${steps}`)
+					assert.isAtMost((yield* app.releases).length, 2)
+					if (!killed) break
+					yield* Ref.set(seen, steps)
+				}
+				assert.isAbove(yield* Ref.get(seen), 7)
+			})
+		)
 	}
 
 	test.effect(

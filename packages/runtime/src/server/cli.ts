@@ -8,7 +8,6 @@ import {
 	Config,
 	ConfigProvider,
 	Effect,
-	FileSystem,
 	Layer,
 	Logger,
 	Option,
@@ -55,7 +54,14 @@ import {
 } from '#server/services.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
+import {
+	confirmRelease,
+	installRelease,
+	runtimeUrls,
+	updateRelease,
+	updaterNpm,
+	withLifecycleLock
+} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -291,7 +297,6 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						'install',
 						{},
 						Effect.fnUntraced(function* () {
-							const fs = yield* FileSystem.FileSystem
 							const path = yield* Path.Path
 							const flags = yield* given
 							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
@@ -308,8 +313,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 								flags['PORT'] ?? `${metadata.config.port}`,
 								Option.fromUndefinedOr(flags['DOMAIN'])
 							)
-							// The unit runs whatever `current` links to: this package now, the updater's releases later.
-							const entry = path.join(yield* linkRelease(name, yield* fs.realPath(packageRoot)), 'dist', 'server.js')
+							const entry = path.join(yield* installRelease(name, metadata.version, packageRoot), 'dist', 'server.js')
 							const args = Array.flatten(
 								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
 							)
