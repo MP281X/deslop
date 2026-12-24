@@ -18,7 +18,7 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {makeTickets, resumeTicketRead} from './screen.ts'
 import type {TicketDisk} from './screen.ts'
@@ -220,7 +220,7 @@ it.effect(
 				id =>
 					Effect.suspend(() =>
 						MutableRef.incrementAndGet(attempts) < 3
-							? Effect.fail(AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})}))
+							? Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))
 							: Effect.succeed(document(id, 'application/pdf'))
 					).pipe(resumeTicketRead(Function.constTrue)),
 				[PASS, PDF]
@@ -239,8 +239,8 @@ it.effect(
 	'stops a ticket read on a refusal or a changed account',
 	Effect.fnUntraced(function* () {
 		const attempts = MutableRef.make(0)
-		const refused = AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})
-		const offline = AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
+		const refused = AuthError.make({message: 'Refused', reason: 'Refused'})
+		const offline = AuthError.make({message: 'Offline', reason: 'Unavailable'})
 		for (const error of [refused, offline]) {
 			const failure = yield* pipe(
 				Effect.sync(() => MutableRef.increment(attempts)),

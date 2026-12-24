@@ -26,7 +26,6 @@ import {Cookies, Headers, HttpClient, HttpClientRequest, HttpClientResponse} fro
 import {
 	AccessChange,
 	AuthError,
-	AuthReason,
 	CHANGES_PATH,
 	CHANGES_TYPE,
 	SESSION_COOKIE,
@@ -92,7 +91,7 @@ export function makeChanges(digest: Digest.Digest['Service']) {
 		return Effect.gen(function* () {
 			const asked = MutableRef.get(counted)
 			const answer = yield* Effect.result(ask)
-			if (Result.isFailure(answer) && Predicate.isTagged(answer.failure.reason, 'Unavailable')) {
+			if (Result.isFailure(answer) && answer.failure.reason === 'Unavailable') {
 				return yield* answer.failure
 			}
 			if (asked !== MutableRef.get(counted)) return yield* asOf(ask)
@@ -155,10 +154,7 @@ export function whileAdmitted<A, E, R>(
 	)
 }
 
-const unusable = AuthError.make({
-	message: 'Gateway does not say whose access changes',
-	reason: AuthReason.cases.Unavailable.make({})
-})
+const unusable = AuthError.make({message: 'Gateway does not say whose access changes', reason: 'Unavailable'})
 
 // Hears every line of a connection to Gateway and opens it again whenever it ends, sooner or later, for as long as this app runs. The wait doubles from a second to a minute, and starts over once a connection has lasted past its first line: one that only ever opens never makes an app check everyone each second.
 export function hearChanges<E, R>(changes: ReturnType<typeof makeChanges>, connection: Stream.Stream<string, E, R>) {

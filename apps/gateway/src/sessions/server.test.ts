@@ -228,7 +228,7 @@ it.effect(
 		const outside = yield* Effect.flip(
 			machineCaller(Headers.fromInput({[CLIENT_HEADER]: '100.64.0.1'}), 'Only this machine may verify sessions')
 		)
-		assert.deepStrictEqual<[Forged, string]>([true, outside.reason._tag], [true, 'Refused'])
+		assert.deepStrictEqual<[Forged, string]>([true, outside.reason], [true, 'Refused'])
 	})
 )
 

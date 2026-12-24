@@ -4,7 +4,7 @@ import {Deferred, Effect, Option, Queue, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {restoreActivities} from './screen.ts'
 
@@ -19,7 +19,7 @@ it.effect(
 			Stream.ensuring(Stream.never, Deferred.succeed(left, undefined)),
 			Effect.gen(function* () {
 				yield* Queue.offer(attempts, 'asked')
-				return yield* AuthError.make({message: 'Offline', reason: AuthReason.cases.Unavailable.make({})})
+				return yield* AuthError.make({message: 'Offline', reason: 'Unavailable'})
 			}),
 			() => Effect.void
 		).pipe(Stream.runDrain, Effect.forkScoped)

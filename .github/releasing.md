@@ -7,7 +7,7 @@ Actions use major tags (e.g. `actions/checkout@v7`), never commits; `setup-vp` p
 
 ## Pull requests
 
-Push restacked branches together so the stack tip has every lower head. Lower layers run `vp check`; standalone PRs and stack tips merge `main` and run checks, builds and tests in parallel. Shared changes test both generators; Markdown/agent-only PRs run `vp run check` and agent-text tests. If a stack splits or loses its tip, rerun the full run (`gh run rerun <run>`) on each new tip before merging (rerunning `Verify` alone reruns nothing).
+Push restacked branches together so the stack tip has every lower head. Lower layers run `vp check`; standalone PRs and stack tips merge `main` and run checks, builds and tests in parallel. Shared changes test both generators; changes to only agent settings and Markdown (not in an app's source or generator template) check format, places, text and manifests. If a stack splits or loses its tip, rerun the full run (`gh run rerun <run>`) on each new tip before merging (rerunning `Verify` alone reruns nothing).
 
 `Verify` is required and passes only when all parts pass; it caches exact content for 14 days so `main` publishes without re-running if nothing landed in between.
 

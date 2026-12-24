@@ -6,7 +6,7 @@ import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} fro
 
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {iphoneSession} from '#iphone/session.ts'
-import {AuthError, AuthReason, SESSION_COOKIE} from '#shared/auth.ts'
+import {AuthError, SESSION_COOKIE} from '#shared/auth.ts'
 
 const ORIGINS = {appOrigin: 'https://app.example.test', gatewayOrigin: 'https://gateway.example.test', scheme: 'app'}
 const SECRET = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQ'
@@ -16,9 +16,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const reads = yield* Ref.make(0)
 		const finish = yield* FiberSet.makeRuntimePromise()
-		const locked = Effect.fail(
-			AuthError.make({message: 'Keychain is locked', reason: AuthReason.cases.Unavailable.make({})})
-		)
+		const locked = Effect.fail(AuthError.make({message: 'Keychain is locked', reason: 'Unavailable'}))
 		const session = yield* iphoneSession(
 			ORIGINS,
 			{

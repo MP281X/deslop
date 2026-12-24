@@ -4,7 +4,7 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {AuthError, AuthReason, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {AuthError, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {Identity} from './server.ts'
@@ -33,11 +33,7 @@ export const identityHttp = layerHttp(
 						'Only this machine may identify callers'
 					)
 					const request = yield* Effect.mapError(HttpServerRequest.schemaBodyJson(IdentifyRequest), cause =>
-						AuthError.make({
-							cause: Option.some(cause),
-							message: 'Invalid identify request',
-							reason: AuthReason.cases.Refused.make({})
-						})
+						AuthError.make({cause: Option.some(cause), message: 'Invalid identify request', reason: 'Refused'})
 					)
 					return yield* HttpServerResponse.schemaJson(Account)(yield* identity.resolve(machine, request))
 				})

@@ -6,7 +6,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {AccessChange, AuthError, AuthReason, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
+import {AccessChange, AuthError, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession, IDLE_DAYS, ListedSession} from './contract.ts'
@@ -178,10 +178,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 							yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`
 						)
 					) {
-						return yield* AuthError.make({
-							message: 'This browser was already signed out.',
-							reason: AuthReason.cases.Failed.make({})
-						})
+						return yield* AuthError.make({message: 'This browser was already signed out.', reason: 'Invalid'})
 					}
 					yield* tell(SessionId.make(id))
 				},

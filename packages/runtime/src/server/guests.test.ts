@@ -9,10 +9,10 @@ import {TestClock} from 'effect/testing'
 import {Auth} from './auth.ts'
 import {makeGuests} from './guests.ts'
 
-import {AuthError, AuthReason, CLIENT_HEADER, SESSION_COOKIE, UserId} from '#shared/auth.ts'
+import {AuthError, CLIENT_HEADER, SESSION_COOKIE, UserId} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
-const denied = Effect.fail(AuthError.make({message: 'Sign in', reason: AuthReason.cases.SignIn.make({})}))
+const denied = Effect.fail(AuthError.make({message: 'Sign in', reason: 'SignIn'}))
 
 it.layer(NodeCrypto.layer)(test => {
 	test.effect(

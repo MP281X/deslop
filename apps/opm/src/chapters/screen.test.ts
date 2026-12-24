@@ -4,7 +4,7 @@ import {Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Opt
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {
 	ChapterEntry,
@@ -323,7 +323,7 @@ it('keeps the artwork on catalogue failure and discards it on denial', () => {
 
 	const refused = catalogued(
 		outage,
-		AsyncResult.failure(Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})})))
+		AsyncResult.failure(Cause.fail(AuthError.make({message: 'Refused', reason: 'Refused'})))
 	)
 	assert.deepStrictEqual(refused.reader, readerFor(refused.route))
 	assert.isEmpty(artIn(refused))

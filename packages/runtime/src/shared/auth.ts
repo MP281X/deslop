@@ -5,19 +5,17 @@ import {RpcMiddleware} from 'effect/rpc'
 
 import {LocalCause} from '#shared/cause.ts'
 
-// Why there is no answer, each its own case: the caller must sign in, Gateway named the caller and refused them, Gateway or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
-export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
-
 export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {
 	cause: LocalCause,
 	message: Schema.String,
 	// On a refusal whose caller may still come in: their access changed, so a page drops what it holds and asks who it is again. A page that does not know it treats the refusal as any other.
 	readmit: Schema.OptionFromOptionalKey(Schema.Literal(true)).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	reason: AuthReason
+	// Why there is no answer: the request failed on its own terms, Gateway named the caller and refused them, the caller must sign in, or Gateway or its storage cannot answer now. Only `SignIn` asks for a sign-in.
+	reason: Schema.Literals(['Invalid', 'Refused', 'SignIn', 'Unavailable'])
 }) {
 	// Scope reads a failure's exception type: an outage must not look like a refusal.
 	override get name() {
-		if (Predicate.isTagged(this.reason, 'Unavailable')) return 'AuthUnavailable'
+		if (this.reason === 'Unavailable') return 'AuthUnavailable'
 		return 'AuthError'
 	}
 }
@@ -102,16 +100,16 @@ export function signInUrl(next: string) {
 
 // Gateway will not answer this caller until they sign in again: a sign-in request or a refusal, never an outage or a failed request.
 export function isDenied(error: AuthError) {
-	return Predicate.isTagged(error.reason, 'SignIn') || Predicate.isTagged(error.reason, 'Refused')
+	return error.reason === 'SignIn' || error.reason === 'Refused'
 }
 
 export function asAuthError(message: string) {
 	return Effect.mapError(cause => {
 		if (Schema.is(AuthError)(cause)) return cause
 		if (Predicate.isTagged(cause, 'SqlError') || HttpClient.isTransientError(cause)) {
-			return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+			return AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'})
 		}
-		return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Failed.make({})})
+		return AuthError.make({cause: Option.some(cause), message, reason: 'Invalid'})
 	})
 }
 
@@ -120,18 +118,19 @@ export function outageUnlessRefused(message: string) {
 	return <A, E, R>(answer: Effect.Effect<A, E, R>) =>
 		Effect.mapError(answer, cause => {
 			if (Schema.is(AuthError)(cause)) return cause
-			return AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
+			return AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'})
 		})
 }
 
 // An outage keeps clients retrying instead of looking like a permanent refusal.
 export function failureOptions(error: AuthError) {
-	return Match.valueTags(error.reason, {
-		Failed: () => ({status: 400}),
-		Refused: () => ({status: 403}),
-		SignIn: () => ({status: 401}),
-		Unavailable: () => ({headers: {'retry-after': '5'}, status: 503})
-	})
+	return Match.value(error.reason).pipe(
+		Match.when('Invalid', () => ({status: 400})),
+		Match.when('Refused', () => ({status: 403})),
+		Match.when('SignIn', () => ({status: 401})),
+		Match.when('Unavailable', () => ({headers: {'retry-after': '5'}, status: 503})),
+		Match.exhaustive
+	)
 }
 
 export const IDENTITY_RECHECK = Duration.minutes(5)
@@ -141,7 +140,7 @@ const IDENTITY_LEASE = Duration.minutes(15)
 export const accountChanged = AuthError.make({
 	message: 'The account changed; reconnect the socket',
 	readmit: Option.some(true),
-	reason: AuthReason.cases.Refused.make({})
+	reason: 'Refused'
 })
 
 // Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
@@ -154,7 +153,7 @@ export function recheckUser(
 	return current.pipe(
 		Effect.retry({
 			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
-			while: error => Predicate.isTagged(error.reason, 'Unavailable')
+			while: error => error.reason === 'Unavailable'
 		}),
 		asked =>
 			pipe(
@@ -166,12 +165,7 @@ export function recheckUser(
 		Effect.timeoutOrElse({
 			duration: IDENTITY_LEASE,
 			orElse: () =>
-				Effect.fail(
-					AuthError.make({
-						message: 'Gateway did not answer for fifteen minutes',
-						reason: AuthReason.cases.Unavailable.make({})
-					})
-				)
+				Effect.fail(AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'}))
 		}),
 		Effect.filterOrFail(
 			next => next.id === found.id,

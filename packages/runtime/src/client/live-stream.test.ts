@@ -9,15 +9,15 @@ import {TestClock} from 'effect/testing'
 
 import {blockingFailure, isDeniedCause, isOutdated, keepValueThroughOutages} from './live-stream.ts'
 
-import {AuthError, AuthReason} from '#shared/auth.ts'
+import {AuthError} from '#shared/auth.ts'
 import {NoteCall} from '#shared/rpc.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import type {FirstValue} from '#shared/telemetry.ts'
 
 type Read = Stream.Stream<string, AuthError>
 
-const unavailable = AuthError.make({message: 'Gateway is down', reason: AuthReason.cases.Unavailable.make({})})
-const denied = AuthError.make({message: 'Not allowed', reason: AuthReason.cases.Refused.make({})})
+const unavailable = AuthError.make({message: 'Gateway is down', reason: 'Unavailable'})
+const denied = AuthError.make({message: 'Not allowed', reason: 'Refused'})
 const dropped = Stream.fail(unavailable)
 
 const openRead = Effect.fnUntraced(function* (
@@ -150,7 +150,7 @@ it.effect(
 				call('third', dropped),
 				call('fourth', Stream.concat(Stream.make('fresh'), dropped)),
 				call('fifth', dropped),
-				call('sixth', Stream.fail(AuthError.make({message: 'Broken', reason: AuthReason.cases.Failed.make({})}))),
+				call('sixth', Stream.fail(AuthError.make({message: 'Broken', reason: 'Invalid'}))),
 				call('seventh', dropped),
 				call('eighth', dropped),
 				call('ninth', Stream.fail(denied))
@@ -191,7 +191,7 @@ it.effect(
 it.effect(
 	'reopens a read that failed for good after 2 seconds, then 4, and never after a refusal',
 	Effect.fnUntraced(function* () {
-		const failed = Stream.fail(AuthError.make({message: 'Broken', reason: AuthReason.cases.Failed.make({})}))
+		const failed = Stream.fail(AuthError.make({message: 'Broken', reason: 'Invalid'}))
 		const read = yield* openRead([failed, failed, Stream.make('back')])
 
 		yield* TestClock.adjust('2 seconds')
@@ -206,7 +206,7 @@ it.effect(
 )
 
 function failure(message: string) {
-	return AuthError.make({message, reason: AuthReason.cases.Failed.make({})})
+	return AuthError.make({message, reason: 'Invalid'})
 }
 
 it('asks for an update only when the server and the app read different contracts, not for a fault that may pass', () => {

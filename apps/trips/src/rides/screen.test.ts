@@ -5,7 +5,7 @@ import {Array, Cause, DateTime, Option, Result, Schema, String} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {savedRead} from '@deslop/runtime/client/snapshot'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Board, RidesError} from './contract.ts'
 import {NativeShare, NativeShares, ShareId, settledShares, shownBoard} from './screen.ts'
@@ -34,9 +34,7 @@ it('shows the board saved or live, says which is not current, and stands through
 		[saved.local, saved.stale, saved.notice, saved.snapshot],
 		[true, false, Option.none(), Option.some(board)]
 	)
-	const refused = AsyncResult.failure(
-		Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
-	)
+	const refused = AsyncResult.failure(Cause.fail(AuthError.make({message: 'Refused', reason: 'Refused'})))
 	assert.isTrue(Option.isNone(shownBoard({...model, account: refused, board: AsyncResult.success(board)}).snapshot))
 })
 

@@ -6,7 +6,7 @@ import {HttpClientRequest, UrlParams} from 'effect/http'
 import type {HttpClient} from 'effect/http'
 
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, AuthReason, DEVELOPER, GitHubId, UserId} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, DEVELOPER, GitHubId, UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {GitHubClientId, GitHubOAuthState, GitHubToken, GitHubUser} from './contract.ts'
@@ -28,15 +28,10 @@ export const ownerId = Effect.gen(function* () {
 	return UserId.make(`github:${yield* Config.schema(AllowedAccount, 'GITHUB_ADMINS')}`)
 })
 
-export const noAccess = AuthError.make({
-	message: 'This account has no access',
-	reason: AuthReason.cases.Refused.make({})
-})
+export const noAccess = AuthError.make({message: 'This account has no access', reason: 'Refused'})
 
 function unavailable(message: string) {
-	return Effect.mapError(cause =>
-		AuthError.make({cause: Option.some(cause), message, reason: AuthReason.cases.Unavailable.make({})})
-	)
+	return Effect.mapError(cause => AuthError.make({cause: Option.some(cause), message, reason: 'Unavailable'}))
 }
 
 // A sign-in's pending step travels sealed in the browser's own login cookie for ten minutes, so no sign-in can push out another; a Gateway restart drops the key and cancels it.

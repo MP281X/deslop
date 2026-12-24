@@ -20,7 +20,7 @@ import {Socket} from 'effect/socket'
 
 import {readAccount} from '#client/account.ts'
 import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
-import {AuthError, AuthReason, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
+import {AuthError, isSignOutConfirmed, SESSION_COOKIE} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH} from '#shared/schema.ts'
 
@@ -53,11 +53,7 @@ export type IPhoneWebSocket = new (
 ) => Socket.WebSocketLike
 
 function clearFailure(cause: unknown) {
-	return AuthError.make({
-		cause: Option.some(cause),
-		message: 'Could not clear the session',
-		reason: AuthReason.cases.Unavailable.make({})
-	})
+	return AuthError.make({cause: Option.some(cause), message: 'Could not clear the session', reason: 'Unavailable'})
 }
 
 // The Keychain keys of expo-secure-store's options.
@@ -65,19 +61,11 @@ export declare type SecureSessionIdentity = {accessGroup?: string; keychainServi
 export type SecureSessionOptions = SecureSessionIdentity & {keychainAccessible: number}
 
 function readFailure(cause: unknown) {
-	return AuthError.make({
-		cause: Option.some(cause),
-		message: 'Could not read the session',
-		reason: AuthReason.cases.Unavailable.make({})
-	})
+	return AuthError.make({cause: Option.some(cause), message: 'Could not read the session', reason: 'Unavailable'})
 }
 
 function signInFailure(cause: unknown) {
-	return AuthError.make({
-		cause: Option.some(cause),
-		message: 'GitHub sign-in could not finish',
-		reason: AuthReason.cases.Unavailable.make({})
-	})
+	return AuthError.make({cause: Option.some(cause), message: 'GitHub sign-in could not finish', reason: 'Unavailable'})
 }
 
 // expo-secure-store's functions, as its own declarations type them.
@@ -207,7 +195,7 @@ export const iphoneSession = Effect.fn('Session.iphoneSession')(function* (
 			const query = new URLSearchParams(String.slice(result.url, Number.increment(callback.length)))
 			const refusal = query.get('error')
 			if (Predicate.isNotNull(refusal)) {
-				return yield* AuthError.make({message: refusal, reason: AuthReason.cases.Refused.make({})})
+				return yield* AuthError.make({message: refusal, reason: 'Refused'})
 			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')

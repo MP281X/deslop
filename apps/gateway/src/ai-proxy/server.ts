@@ -37,7 +37,7 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {AI_APP_HEADER, AiApp} from '@deslop/runtime/shared/ai'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import type {User, UserId} from '@deslop/runtime/shared/auth'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -140,11 +140,7 @@ export const observedAnswer = Effect.fn('AiProxy.observedAnswer')(function* <E>(
 }, Effect.uninterruptible)
 
 const asAuthError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	AuthError.make({
-		cause: Option.some(cause),
-		message: 'AI Gateway storage failed',
-		reason: AuthReason.cases.Unavailable.make({})
-	})
+	AuthError.make({cause: Option.some(cause), message: 'AI Gateway storage failed', reason: 'Unavailable'})
 )
 
 declare module 'effect/reactivity/Reactivity' {
@@ -336,10 +332,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 					asAuthError
 				)
 				if (Array.isReadonlyArrayEmpty(gone)) {
-					return yield* AuthError.make({
-						message: 'This key was already deleted or replaced.',
-						reason: AuthReason.cases.Failed.make({})
-					})
+					return yield* AuthError.make({message: 'This key was already deleted or replaced.', reason: 'Invalid'})
 				}
 			}),
 			// Whether it is another key than the one saved.

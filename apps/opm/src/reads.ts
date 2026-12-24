@@ -24,7 +24,7 @@ import {Command, Subscription} from 'effect/ui'
 
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 
 import {RpcContracts} from '#contracts.ts'
@@ -175,9 +175,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	})
 	const send = unsentWrites(owner, access, unsentAtom, (update, active) =>
 		snapshot.shell.ask(Client, call =>
-			active()
-				? call('chapters.write', update)
-				: AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
+			active() ? call('chapters.write', update) : AuthError.make({message: 'The account changed', reason: 'Refused'})
 		)
 	)
 	const reached = Atom.toStream(Atom.readable(get => get(snapshot.shell.reachable) && Option.isSome(get(signedInAtom))))

@@ -9,7 +9,6 @@ import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {
 	AuthError,
-	AuthReason,
 	CLIENT_HEADER,
 	IdentifyRequest,
 	SESSION_COOKIE,
@@ -56,7 +55,7 @@ function layerSessions(admins: string) {
 	)
 }
 
-const outage = AuthError.make({message: 'tailscaled is not running', reason: AuthReason.cases.Unavailable.make({})})
+const outage = AuthError.make({message: 'tailscaled is not running', reason: 'Unavailable'})
 
 // What `tailscale status` says of this machine, with whatever else it says of it.
 function statusOf(more: string) {
@@ -104,7 +103,7 @@ const named = Effect.fnUntraced(function* (caller: {readonly address?: string; r
 			)
 		),
 		{
-			onFailure: error => [error.reason._tag, error.message],
+			onFailure: error => [error.reason, error.message],
 			onSuccess: account => [account.id, account.name, account.signOut]
 		}
 	)
@@ -147,7 +146,7 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 				'x-forwarded-for': '100.64.0.1',
 				'x-real-ip': '127.0.0.1'
 			})
-			assert.strictEqual((yield* Effect.flip(identity.caller(forged, 'use'))).reason._tag, 'SignIn')
+			assert.strictEqual((yield* Effect.flip(identity.caller(forged, 'use'))).reason, 'SignIn')
 			const cookie = Headers.fromInput({cookie: `${SESSION_COOKIE}=${yield* (yield* Sessions).create(browser)}`})
 			assert.strictEqual((yield* identity.caller(cookie, 'use')).id, OWNER)
 		})

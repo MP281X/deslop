@@ -4,7 +4,7 @@ import type {Headers} from 'effect/http'
 
 import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
-import {asAuthError, AuthError, AuthReason, DEVELOPER} from '@deslop/runtime/shared/auth'
+import {asAuthError, AuthError, DEVELOPER} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose, IdentifyRequest} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {withOutcome} from '@deslop/runtime/shared/spans'
@@ -22,7 +22,7 @@ function methodOf(request: IdentifyRequest) {
 	return 'none'
 }
 
-const signInFirst = AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
+const signInFirst = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // Names the owner or refuses: nobody else ever comes back from here.
 export class Identity extends Context.Service<Identity>()('@deslop/gateway/identity/server/Identity', {
