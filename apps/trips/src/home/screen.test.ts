@@ -231,9 +231,9 @@ it('gives every ride a tile in the order it is travelled: its day and place, or 
 it('leads an open ride with the minutes left, then with its clock once it is far off, travelled or cancelled', () => {
 	const now = at('22:05')
 	assert.deepStrictEqual(open([GONE, first(), LATER], now), [
-		['09:00', 'Fri 20 Nov'],
+		['09:00', 'Milano, Fri 20 Nov'],
 		['17', 'min to leave'],
-		['17:05', 'Wed 25 Nov']
+		['17:05', 'Udine, Wed 25 Nov']
 	])
 	assert.deepStrictEqual(open([first()], at('19:05')), [['3\u00a0h\u00a017', 'to leave']])
 	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive']])

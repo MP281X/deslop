@@ -40,7 +40,7 @@ import type {TicketCode} from '#tickets/shared.ts'
 
 const EMPTY = ReadBoard.make({cut: Option.none(), documents: [], flights: []})
 
-const SAME_TICKETS = Equivalence.Struct({
+const sameTickets = Equivalence.Struct({
 	ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
 	retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
 })
@@ -342,7 +342,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 													)
 											})
 										),
-										Stream.changesWith(Option.makeEquivalence(SAME_TICKETS)),
+										Stream.changesWith(Option.makeEquivalence(sameTickets)),
 										Stream.switchMap(
 											Option.match({
 												onNone: () => Stream.empty,
