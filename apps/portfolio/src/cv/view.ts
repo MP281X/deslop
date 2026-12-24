@@ -1,4 +1,4 @@
-import {Array, Function, Schema, pipe} from 'effect'
+import {Array, Function, Schema, String, pipe} from 'effect'
 import type {Stream} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
@@ -8,9 +8,7 @@ import type {View} from 'effect/ui'
 import {Icon} from '@deslop/components/web'
 import type {WebHost, WebVocabulary} from '@deslop/components/web/page'
 
-import {CvScreen} from './screen.ts'
-
-import {SECTION_TITLES} from '#profile/shared.ts'
+import {PortfolioRoute, ProfileScreen, SECTION_TITLES} from '#profile/shared.ts'
 
 // A link the CV prints as its text.
 function link<M>(h: WebHost<M>, target: {readonly href: string; readonly value: string}) {
@@ -75,25 +73,28 @@ function Sheet<M>(h: WebHost<M>) {
 							.attrs({stroke: 'currentColor', x1: '0', x2: '100%', y1: `${line * 26 + 0.5}`, y2: `${line * 26 + 0.5}`})
 					)
 				),
-			h.h1.children(`${CvScreen.profile.firstName} `, h.span.children(CvScreen.profile.lastName)),
+			h.h1.children(`${ProfileScreen.profile.firstName} `, h.span.children(ProfileScreen.profile.lastName)),
 			h.div
 				.class('cv-intro')
 				.children(
-					h.div.children(h.p.class('cv-role').children(CvScreen.profile.title), h.p.children(CvScreen.summary)),
+					h.div.children(
+						h.p.class('cv-role').children(ProfileScreen.profile.title),
+						h.p.children(ProfileScreen.summary)
+					),
 					h.address.children(
-						`${CvScreen.profile.location} · `,
-						h.span.class('cv-number').children(link(h, CvScreen.contacts.phone)),
+						`${ProfileScreen.profile.location} · `,
+						h.span.class('cv-number').children(link(h, ProfileScreen.contacts.phone)),
 						h.br,
-						link(h, CvScreen.contacts.email),
+						link(h, ProfileScreen.contacts.email),
 						' · ',
-						link(h, CvScreen.contacts.github),
+						link(h, ProfileScreen.contacts.github),
 						h.br,
 						'PEC ',
-						link(h, CvScreen.contacts.pec),
+						link(h, ProfileScreen.contacts.pec),
 						h.br,
-						link(h, CvScreen.website),
+						link(h, {href: `https://${ProfileScreen.profile.portfolio}`, value: ProfileScreen.profile.portfolio}),
 						' · VAT ',
-						h.span.class('cv-number').children(CvScreen.profile.vat)
+						h.span.class('cv-number').children(ProfileScreen.profile.vat)
 					)
 				)
 		),
@@ -101,7 +102,7 @@ function Sheet<M>(h: WebHost<M>) {
 			h,
 			SECTION_TITLES.skills,
 			h.dl.children(
-				Array.map(CvScreen.skills, skill =>
+				Array.map(ProfileScreen.skills, skill =>
 					h.div.key(skill.area).children(h.dt.children(`${skill.area}:`), h.dd.children(skill.items))
 				)
 			)
@@ -112,11 +113,13 @@ function Sheet<M>(h: WebHost<M>) {
 			h.div
 				.class('cv-entries')
 				.children(
-					Array.map(CvScreen.experience, job =>
+					Array.map(ProfileScreen.experience, job =>
 						entry(h, {
-							...job,
+							aside: job.period,
 							body: h.ul.children(Array.map(job.highlights, item => h.li.key(item).children(item))),
-							period: true
+							details: job.details,
+							period: true,
+							title: job.company
 						})
 					)
 				)
@@ -127,20 +130,20 @@ function Sheet<M>(h: WebHost<M>) {
 			h.div
 				.class('cv-entries')
 				.children(
-					Array.map(CvScreen.projects, project =>
+					Array.map(ProfileScreen.projects, project =>
 						entry(h, {
-							aside: link(h, project.repository),
+							aside: link(h, {href: project.href, value: String.replace(project.href, 'https://', '')}),
 							body: h.p.children(project.description),
-							details: project.details,
-							title: project.title
+							details: [project.role],
+							title: project.name
 						})
 					)
 				)
 		),
 		// The languages close the education, so the page keeps its one A4 sheet.
 		section(h, SECTION_TITLES.education, [
-			...Array.map(CvScreen.education, study => entry(h, {...study, period: true})),
-			h.p.children(h.strong.children(`${SECTION_TITLES.languages}:`), ' ', CvScreen.languages)
+			...Array.map(ProfileScreen.education, study => entry(h, {...study, aside: study.period, period: true})),
+			h.p.children(h.strong.children(`${SECTION_TITLES.languages}:`), ' ', ProfileScreen.languageSummary)
 		])
 	)
 }
@@ -157,7 +160,7 @@ export function CvDocument(
 ) {
 	return pipe(
 		Component.withElements(elements)({message: Schema.Never, model: Schema.Void, name: 'PortfolioCV'}).make({
-			head: () => [Head.title(CvScreen.title)],
+			head: () => [Head.title(ProfileScreen.cvTitle)],
 			init: Function.constUndefined,
 			subscriptions: () => [Subscription.make('beacon', host.beacon)],
 			update: Function.constUndefined,
@@ -168,7 +171,7 @@ export function CvDocument(
 					.children(
 						h.header.class('portfolio-cv-bar').children(
 							// The whole bar's height is the link's target.
-							h.a.attr('href', CvScreen.homePath).children('← Portfolio'),
+							h.a.attr('href', PortfolioRoute.print(PortfolioRoute.Home())).children('← Portfolio'),
 							// Print also saves a PDF. The button's own markup prints, so it works from the first paint and without the app's code.
 							h.button
 								.attrs({'aria-label': 'Print or save as PDF', onclick: 'print()', type: 'button'})

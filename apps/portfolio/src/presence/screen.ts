@@ -9,7 +9,6 @@ import {
 	Option,
 	Predicate,
 	Random,
-	Ref,
 	Schema,
 	Stream,
 	Struct,
@@ -23,7 +22,7 @@ import {Subscription, UiSchema} from 'effect/ui'
 
 import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
-import {layerGuestPageProtocol} from '@deslop/runtime/web/client'
+import {layerPageProtocol} from '@deslop/runtime/web/client'
 
 import type {Page, Scene} from './contract.ts'
 import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
@@ -32,54 +31,36 @@ import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 import {CommitTrail} from '#commits/shared.ts'
 import type {Commits} from '#commits/shared.ts'
 
-// Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
-export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
-	moves: Stream.Stream<Option.Option<MoveVisitor>>
+// The join's scenes, and from the first of them on every meaningful move of the cursor. A join carries the position it starts at.
+export function withMoves<A, E, R, E2, R2>(
+	join: Stream.Stream<A, E, R>,
+	moves: Stream.Stream<Option.Option<MoveVisitor>>,
+	send: (move: MoveVisitor) => Effect.Effect<void, E2, R2>
 ) {
-	const published = yield* Ref.make<Option.Option<MoveVisitor>>(Option.none())
-	return function withMoves<A, E, R, E2, R2>(
-		join: Stream.Stream<A, E, R>,
-		send: (move: MoveVisitor) => Effect.Effect<void, E2, R2>
-	) {
-		return Stream.unwrap(
-			Effect.gen(function* () {
-				const joined = yield* Deferred.make<void>()
-				const last = Option.getOrUndefined(yield* Ref.get(published))
-				const pending = moves.pipe(
-					Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
-					Stream.dropWhile(move => Predicate.isNotUndefined(last) && !MoveVisitor.isMeaningful(last, move)),
-					Stream.changesWith((previous, next) => !MoveVisitor.isMeaningful(previous, next)),
-					Stream.buffer({capacity: 1, strategy: 'sliding'}),
-					Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
-					Stream.tap(move =>
-						send(move).pipe(
-							Effect.andThen(Ref.set(published, Option.some(move))),
-							Effect.ignore({log: 'Debug', message: 'The cursor move did not reach the room'})
-						)
-					)
-				)
-				return join.pipe(
-					Stream.onFirst(() => Deferred.succeed(joined, undefined)),
-					Stream.drainFork(
-						joined.pipe(
-							Deferred.await,
-							Stream.fromEffect,
-							Stream.flatMap(() => pending)
-						)
-					)
-				)
-			})
-		)
-	}
-})
+	return Stream.unwrap(
+		Effect.map(Deferred.make<void>(), joined => {
+			const sent = moves.pipe(
+				Stream.filterMap(Filter.fromPredicateOption(Function.identity)),
+				Stream.changesWith((previous, next) => !MoveVisitor.isMeaningful(previous, next)),
+				Stream.buffer({capacity: 1, strategy: 'sliding'}),
+				Stream.throttle({cost: Array.length, duration: '50 millis', units: 1}),
+				Stream.tap(move => Effect.ignore(send(move), {log: 'Debug', message: 'The cursor move did not reach the room'}))
+			)
+			return join.pipe(
+				Stream.onFirst(() => Deferred.succeed(joined, undefined)),
+				Stream.drainFork(joined.pipe(Deferred.await, Effect.as(sent), Stream.unwrap))
+			)
+		})
+	)
+}
 
 // The page's one socket.
 class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
 	group: PresenceRpcs.middleware(RpcStream),
-	protocol: layerGuestPageProtocol
+	protocol: layerPageProtocol
 }) {}
 
-// The guest's colour; the joined scene overwrites the tab's random pick, so tabs and devices of the same visitor share it.
+// The guest's colour; the joined scene overwrites the tab's random pick, so tabs of the same visitor share it.
 const ownColorAtom = Atom.make<Color>(
 	Array.headNonEmpty(
 		Array.rotate(PREFERRED, Math.floor(Random.Random.defaultValue().nextDoubleUnsafe() * PREFERRED.length))
@@ -99,12 +80,9 @@ const pageAtom = Atom.make<Page>('profile')
 const sceneAtom = Atom.keepAlive(
 	RpcClient.runtime.atom(get =>
 		Stream.unwrap(
-			Effect.gen(function* () {
-				const call = yield* RpcClient
-				const withMoves = yield* cursorPublisher(AtomRegistry.toStream(get.registry, ownCursorAtom))
-
+			Effect.map(RpcClient, call =>
 				// A dropped socket can rejoin, but retrying an unreadable scene will not repair it.
-				return keepValueThroughOutages(
+				keepValueThroughOutages(
 					get,
 					Stream.map(
 						withMoves(
@@ -118,20 +96,17 @@ const sceneAtom = Atom.keepAlive(
 									})
 								)
 							),
+							AtomRegistry.toStream(get.registry, ownCursorAtom),
 							cursor => call('presence.move', cursor)
 						),
 						scene => {
-							for (const visitor of scene.visitors) {
-								if (visitor.id === scene.own && visitor.color !== get.once(ownColorAtom)) {
-									get.set(ownColorAtom, visitor.color)
-									break
-								}
-							}
+							const own = Option.getOrUndefined(Array.findFirst(scene.visitors, Visitor.withId(scene.own)))
+							if (Predicate.isNotUndefined(own)) get.set(ownColorAtom, own.color)
 							return scene
 						}
 					)
 				)
-			})
+			)
 		)
 	)
 )
@@ -218,14 +193,17 @@ export function presenceSubscriptions(host: PresenceHost) {
 					Stream.mergeAll<PresenceMessage, never, never>(
 						[
 							AtomRegistry.toStream(registry, sceneAtom).pipe(
-								// A live id keeps its name and colour. Skip the room’s 20 Hz position updates before allocating rows.
+								// A visitor who left and came back keeps their id but maybe not their colour. Skip the room’s 20 Hz position updates before allocating rows.
 								Stream.changesWith(
 									(a, b) =>
 										AsyncResult.isSuccess(a) &&
 										AsyncResult.isSuccess(b) &&
 										a.value.own === b.value.own &&
 										a.value.visitors.length === b.value.visitors.length &&
-										Array.every(a.value.visitors, (visitor, index) => visitor.id === b.value.visitors[index]?.id)
+										Array.every(a.value.visitors, (visitor, index) => {
+											const next = b.value.visitors[index]
+											return visitor.id === next?.id && visitor.color === next.color
+										})
 								),
 								Stream.map(read => AsyncResult.map(read, Person.roster)),
 								Stream.map(roster => PresenceMessage.RosterChanged({roster}))

@@ -17,6 +17,8 @@ export const VisitorId = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(32)
 export const PREFERRED = ['#da702c', '#d0a215', '#3aa99f', '#dd5d63'] as const
 export const ROOM_SIZE = 128
 
+export const GUEST_COOKIE = '__Host-deslop-portfolio-guest'
+
 // Spread overflow around the hue circle, keeping only reds, greens and the warm shades between them, through teal.
 export const extraColors = pipe(
 	Array.makeBy(2 * ROOM_SIZE, index => {
@@ -71,7 +73,7 @@ export class Scene extends Schema.Class<Scene, {readonly brand: unique symbol}>(
 export class MoveVisitor extends Schema.Class<MoveVisitor, {readonly brand: unique symbol}>('portfolio/MoveVisitor')(
 	Struct.pick(Visitor.fields, ['x', 'y'])
 ) {
-	// Moves under a quarter of a percent of the viewport are neither sent nor drawn.
+	// Moves under a quarter of a percent of the viewport are not sent.
 	static isMeaningful(from: {readonly x: number; readonly y: number}, to: {readonly x: number; readonly y: number}) {
 		const deltaX = to.x - from.x
 		const deltaY = to.y - from.y

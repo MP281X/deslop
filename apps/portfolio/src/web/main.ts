@@ -16,12 +16,14 @@ import {
 	pipe
 } from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import type {Renderer} from 'effect/ui'
 
 import {showPublicWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
 import {Commits} from '#commits/shared.ts'
+import {GUEST_COOKIE} from '#presence/contract.ts'
 import {roomPosition} from '#presence/shared.ts'
 import {PortfolioRoute} from '#profile/shared.ts'
 
@@ -209,9 +211,15 @@ Effect.gen(function* () {
 	const root = document.getElementById('root')
 	if (Predicate.isNull(root)) return yield* Effect.die('Portfolio has no mount element')
 
+	// Every tab of a browser is one guest until it closes. The word opens nothing, and one that blocks cookies is a guest per connection.
+	if (!String.includes(document.cookie, `${GUEST_COOKIE}=`)) {
+		const guest = yield* (yield* SecureRandom.SecureRandom).uuidV4()
+		// oxlint-disable-next-line unicorn/no-document-cookie -- Safari before 18.4 has no cookieStore.
+		document.cookie = `${GUEST_COOKIE}=${guest}; path=/; samesite=strict; secure`
+	}
 	yield* Effect.forkScoped(enableOfflineShell(['/', '/cv']))
 	yield* routes.pipe(
 		Stream.changesWith((one, other) => one._tag === other._tag),
 		Stream.runFoldEffect(Function.constant<Shown>({root, scope: Option.none()}), turnTo)
 	)
-}).pipe(Layer.effectDiscard, Layer.launch, Effect.runFork)
+}).pipe(Layer.effectDiscard, Layer.provide(SecureRandom.layerWebCrypto), Layer.launch, Effect.runFork)

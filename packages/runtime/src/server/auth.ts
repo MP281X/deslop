@@ -16,7 +16,7 @@ import {NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
 import {listenToGateway, sessionSecret, unheard, whileAdmitted} from '#server/changes.ts'
-import type {Changes, Follower} from '#server/changes.ts'
+import type {Changes} from '#server/changes.ts'
 import {Origins} from '#server/origins.ts'
 import {Strangers} from '#server/strangers.ts'
 import {
@@ -79,10 +79,6 @@ export class Auth extends Context.Service<
 	Auth,
 	{
 		readonly account: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
-		// Hears whether their session ends for as long as something stays open to this caller, and asks afresh who they are.
-		readonly follow: (
-			headers: Headers.Headers
-		) => Effect.Effect<Follower & {readonly recheck: Effect.Effect<Account, AuthError>}>
 		readonly recheck: (headers: Headers.Headers) => Effect.Effect<Account, AuthError>
 		readonly user: (headers: Headers.Headers) => Effect.Effect<User, AuthError>
 	}
@@ -104,11 +100,6 @@ export class Auth extends Context.Service<
 				Auth,
 				Auth.of({
 					account: Effect.fn('Auth.account')(headers => changes.asOf(identify(headers, 'verify'))),
-					follow: Effect.fn('Auth.follow')(headers =>
-						Effect.map(changes.follow(headers), follower =>
-							Struct.assign(follower, {recheck: changes.asOf(refresh(headers, 'verify'))})
-						)
-					),
 					recheck: Effect.fn('Auth.recheck')(headers => changes.asOf(refresh(headers, 'verify'))),
 					user(headers) {
 						return user(headers, 'use')

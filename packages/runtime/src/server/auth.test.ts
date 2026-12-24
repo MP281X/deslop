@@ -162,11 +162,9 @@ const gateway = Effect.gen(function* () {
 		})
 	)
 	// Hearing Gateway for the first time forgets every answer, so a test starts from there.
-	const follower = yield* auth.follow(Headers.empty)
 	yield* Queue.offer(lines, '\n')
-	yield* follower.connected
+	yield* TestClock.adjust('1 milli')
 	return {
-		follow: (headers: Readonly<Record<string, string>>) => auth.follow(Headers.fromInput(headers)),
 		lines,
 		// What happens while Gateway's next answer is on its way.
 		meanwhile,
@@ -222,9 +220,8 @@ it.effect(
 		MutableRef.set(asked.people, {a: 1})
 		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
 		MutableRef.set(asked.people, {})
-		const follower = yield* asked.follow(browser.a)
 		yield* Queue.offer(asked.lines, ENDED)
-		yield* follower.named
+		yield* TestClock.adjust('1 milli')
 		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
 	}, Effect.scoped)
 )
@@ -233,7 +230,6 @@ it.effect(
 	'an answer from before a change is asked again, however late it comes',
 	Effect.fnUntraced(function* () {
 		const asked = yield* gateway
-		const follower = yield* asked.follow(browser.a)
 		for (const ask of [asked.who, asked.recheck]) {
 			MutableRef.set(asked.people, {a: 1})
 			MutableRef.set(
@@ -241,7 +237,7 @@ it.effect(
 				Effect.gen(function* () {
 					MutableRef.set(asked.people, {})
 					yield* Queue.offer(asked.lines, ENDED)
-					yield* follower.named
+					yield* TestClock.adjust('1 milli')
 				})
 			)
 			assert.strictEqual(yield* ask(browser.a), 'SignIn')

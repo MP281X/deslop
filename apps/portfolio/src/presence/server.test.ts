@@ -13,36 +13,39 @@ import {
 	Ref,
 	Schema,
 	Stream,
-	String,
 	Struct,
 	SubscriptionRef,
 	pipe
 } from 'effect'
 
-import {SecureRandom} from 'effect/crypto'
 import {TestClock} from 'effect/testing'
-
-import type {Guest} from '@deslop/runtime/server/guests'
-import {GuestId} from '@deslop/runtime/server/guests'
-import {User, UserId} from '@deslop/runtime/shared/auth'
 
 import {Presence} from './server.ts'
 
-import type {Scene, VisitorId} from '#presence/contract.ts'
-import {PREFERRED, ROOM_SIZE, Color, JoinVisitor, MoveVisitor, PresenceError, Visitor} from '#presence/contract.ts'
+import type {Scene} from '#presence/contract.ts'
+import {
+	PREFERRED,
+	ROOM_SIZE,
+	Color,
+	JoinVisitor,
+	MoveVisitor,
+	PresenceError,
+	Visitor,
+	VisitorId
+} from '#presence/contract.ts'
 
-function guest(key: string, user: Option.Option<User> = Option.none()) {
-	return {id: GuestId.make(key), user} satisfies Guest
+function guest(id: string) {
+	return Effect.succeed({id: VisitorId.make(id), isOwner: false})
 }
 
 const OBSERVER = guest('observer')
 const GUEST = guest('a3b4c5d6e7')
+const OWNER = Effect.succeed({id: VisitorId.make('owner-device'), isOwner: true})
 const join = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'profile'})
 const onCv = JoinVisitor.make({at: Option.none(), color: '#da702c', page: 'cv'})
 
 // One room per test: the room's state never carries from one test to the next.
 const room = Presence.layer.pipe(
-	Layer.provide(SecureRandom.layerWebCrypto),
 	Layer.build,
 	Effect.map(services => Context.get(services, Presence))
 )
@@ -58,7 +61,7 @@ function at(id: VisitorId, x: number, y: number) {
 // A tab in the room: its cursor's public id, the scene it read last, a wait for the first scene that matches, and how many scenes it has read.
 const tab = Effect.fnUntraced(function* (
 	presence: typeof Presence.Service,
-	session: Guest | Stream.Stream<Guest>,
+	session: ReturnType<typeof guest>,
 	connection: number,
 	payload: JoinVisitor = join
 ) {
@@ -66,18 +69,16 @@ const tab = Effect.fnUntraced(function* (
 	const seen = yield* SubscriptionRef.make<Option.Option<Scene>>(Option.none())
 	const read = yield* Ref.make(0)
 
-	const fiber = yield* presence
-		.join(payload, connection, Stream.isStream(session) ? session : Stream.succeed(session))
-		.pipe(
-			Stream.runForEach(
-				Effect.fnUntraced(function* (scene) {
-					yield* SubscriptionRef.set(seen, Option.some(scene))
-					yield* Ref.update(read, Number.increment)
-					yield* Deferred.succeed(ready, scene)
-				})
-			),
-			Effect.forkScoped
-		)
+	const fiber = yield* presence.join(payload, connection, session).pipe(
+		Stream.runForEach(
+			Effect.fnUntraced(function* (scene) {
+				yield* SubscriptionRef.set(seen, Option.some(scene))
+				yield* Ref.update(read, Number.increment)
+				yield* Deferred.succeed(ready, scene)
+			})
+		),
+		Effect.forkScoped
+	)
 	const own = (yield* Deferred.await(ready)).own
 	return {
 		fiber,
@@ -102,11 +103,7 @@ it.effect(
 		const point = MoveVisitor.make({x: 0.72, y: 0.4})
 		const joined = yield* Effect.forkScoped(
 			Stream.runHead(
-				presence.join(
-					JoinVisitor.make({at: Option.some(point), color: '#da702c', page: 'profile'}),
-					7,
-					Stream.succeed(GUEST)
-				)
+				presence.join(JoinVisitor.make({at: Option.some(point), color: '#da702c', page: 'profile'}), 7, GUEST)
 			)
 		)
 		yield* publish
@@ -116,7 +113,7 @@ it.effect(
 )
 
 it.effect(
-	'shares one cursor among the tabs that hold a guest key until the last one leaves',
+	'shares one cursor among a guest’s tabs until the last one leaves',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const observer = yield* tab(presence, OBSERVER, 0)
@@ -124,7 +121,6 @@ it.effect(
 		yield* publish
 		const scene = yield* observer.until(next => Array.length(next.visitors) === 2)
 		assert.notStrictEqual(first.own, observer.own)
-		// The scene names the guest by its public id alone; the key stays with its tabs.
 		assert.deepStrictEqual(
 			Array.findFirst(scene.visitors, visitor => visitor.id === first.own),
 			Option.some(
@@ -180,11 +176,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const observer = yield* tab(presence, OBSERVER, 0)
-		yield* Effect.forEach(
-			Array.range(1, 5),
-			index => tab(presence, guest(`00000000-0000-4000-8000-00000000001${index}`), index),
-			{concurrency: 1, discard: true}
-		)
+		yield* Effect.forEach(Array.range(1, 5), index => tab(presence, guest(`visitor-${index}`), index), {
+			concurrency: 1,
+			discard: true
+		})
 		const before = yield* Ref.get(observer.read)
 		// A second of five cursors each moving 20 times a second: 100 changes.
 		yield* Effect.forEach(
@@ -204,24 +199,17 @@ it.effect(
 	'admits 128 guests and 256 sockets',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		yield* Effect.forEach(
-			Array.range(0, 127),
-			index => tab(presence, guest(`00000000-0000-4000-8000-${String.padStart(`${index}`, 12, '0')}`), 1000 + index),
-			{concurrency: 1, discard: true}
-		)
-		assert.instanceOf(
-			yield* Effect.flip(Stream.runHead(presence.join(join, 5000, Stream.succeed(guest('overflow'))))),
-			PresenceError
-		)
-		const shared = guest('00000000-0000-4000-8000-000000000000')
+		yield* Effect.forEach(Array.range(0, 127), index => tab(presence, guest(`visitor-${index}`), 1000 + index), {
+			concurrency: 1,
+			discard: true
+		})
+		assert.instanceOf(yield* Effect.flip(Stream.runHead(presence.join(join, 5000, guest('overflow')))), PresenceError)
+		const shared = guest('visitor-0')
 		yield* Effect.forEach(Array.range(0, 127), index => tab(presence, shared, 2000 + index), {
 			concurrency: 1,
 			discard: true
 		})
-		assert.instanceOf(
-			yield* Effect.flip(Stream.runHead(presence.join(join, 5001, Stream.succeed(shared)))),
-			PresenceError
-		)
+		assert.instanceOf(yield* Effect.flip(Stream.runHead(presence.join(join, 5001, shared))), PresenceError)
 	})
 )
 
@@ -233,6 +221,9 @@ it.effect(
 		yield* publish
 		const before = yield* Ref.get(reader.read)
 		yield* TestClock.adjust('1 second')
+		yield* presence.move(MoveVisitor.make({x: 0.5, y: 0.5}), 1)
+		yield* tab(presence, OWNER, 2)
+		yield* publish
 		assert.strictEqual(yield* Ref.get(reader.read), before)
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
 		yield* publish
@@ -244,11 +235,7 @@ it.effect(
 	'never shows the owner, whose own tabs still read the room',
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
-		const own = yield* tab(
-			presence,
-			guest('owner-device', Option.some(User.make({id: UserId.make('github:7'), name: 'owner'}))),
-			1
-		)
+		const own = yield* tab(presence, OWNER, 1)
 		const visitor = yield* tab(presence, GUEST, 2)
 		yield* publish
 		yield* presence.move(MoveVisitor.make({x: 0.3, y: 0.4}), 1)
@@ -293,38 +280,12 @@ it.effect(
 		const presence = yield* room
 		const spoofed = yield* Schema.decodeUnknownEffect(JoinVisitor)({
 			color: '#da702c',
-			key: GUEST.id,
+			key: 'a3b4c5d6e7',
 			name: 'public-login',
 			page: 'profile'
 		})
-		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, Stream.succeed(GUEST))))
+		const scene = Option.getOrThrow(yield* Stream.runHead(presence.join(spoofed, 1, GUEST)))
 		assert.deepStrictEqual(Array.map(scene.visitors, Struct.pick(['name'])), [{name: 'Guest-a3b4c5'}])
-	})
-)
-
-it.effect(
-	'shows the owner’s page as a guest’s once they sign out of it',
-	Effect.fnUntraced(function* () {
-		const presence = yield* room
-		const owner = User.make({id: UserId.make('github:7'), name: 'owner'})
-		const current = yield* SubscriptionRef.make(guest(GUEST.id, Option.some(owner)))
-		// Nothing in a still room yields to the joining fiber, so the test waits for its first scene before revoking.
-		const started1 = yield* Deferred.make<void>()
-		const scenes = yield* presence.join(join, 1, SubscriptionRef.changes(current)).pipe(
-			Stream.tap(() => Deferred.succeed(started1, undefined)),
-			Stream.changesWith((previous, next) => previous.own === next.own),
-			Stream.take(2),
-			Stream.runCollect,
-			Effect.forkScoped
-		)
-		yield* Deferred.await(started1)
-		yield* publish
-		yield* SubscriptionRef.set(current, GUEST)
-		yield* publish
-		assert.deepStrictEqual(
-			Array.map(yield* Fiber.join(scenes), scene => Array.map(scene.visitors, Struct.get('name'))),
-			[[], ['Guest-a3b4c5']]
-		)
 	})
 )
 
