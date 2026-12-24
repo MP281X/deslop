@@ -67,11 +67,6 @@ export const ChapterKey = pipe(
 	)
 )
 
-export const byChapterNumber = Order.mapInput(
-	Order.Number,
-	(chapter: Pick<ChapterIdentity, 'number'>) => chapter.number
-)
-
 export function keyOf(chapter: Schema.Struct.Type<typeof ChapterIdentity.fields>) {
 	return Schema.is(ChapterIdentity)(chapter) ? chapter : ChapterIdentity.make(chapter)
 }
