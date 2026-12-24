@@ -11,6 +11,7 @@ import {
 	Queue,
 	Schema,
 	String,
+	Struct,
 	Stream,
 	pipe
 } from 'effect'
@@ -161,30 +162,50 @@ function pageAt(slot: Element) {
 	return Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
 }
 
+function slideTo(place: Element) {
+	place.scrollIntoView({
+		behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+		block: 'nearest',
+		inline: 'start'
+	})
+}
+
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
-function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
+function navigation(
+	node: HTMLElement,
+	slot: Element,
+	// The slot the keys last asked for, until the strip settles or the reader interrupts it with a drag.
+	requested: MutableRef.MutableRef<Option.Option<Element>>,
+	options: {readonly place: boolean}
+) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
 	return watch<{from: string; page: number}>(out => {
 		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
-		// Scroll animation can outlast several key presses. Advance the last requested
-		// slot until the strip settles or the reader interrupts it with a drag.
-		const requested = MutableRef.make(slot)
+		// A place set by the reader itself ends what the keys asked for.
+		if (options.place) MutableRef.set(requested, Option.none())
+		// Scroll animation can outlast several key presses, so each goes on from the last requested slot.
+		function away(place: Element) {
+			return Math.abs(place.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1
+		}
+		// The end of the slide before says nothing of the one a key asked for since.
 		function reset(event: Event) {
-			if (event.type === 'pointercancel' || event.target === node) MutableRef.set(requested, slot)
+			if (event.type !== 'scrollend' || !Option.exists(MutableRef.get(requested), away)) {
+				MutableRef.set(requested, Option.none())
+			}
 		}
 		function turn(step: number) {
-			const current = MutableRef.get(requested)
+			const current = pipe(
+				MutableRef.get(requested),
+				Option.filter(Struct.get('isConnected')),
+				Option.getOrElse(Function.constant(slot))
+			)
 			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
 			if (Predicate.isNull(next)) return
-			MutableRef.set(requested, next)
-			next.scrollIntoView({
-				behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-				block: 'nearest',
-				inline: 'start'
-			})
-			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one brings pages into the strip, which would throw the slide off, so that counts once it rests.
+			MutableRef.set(requested, Option.some(next))
+			slideTo(next)
+			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one can bring its earlier pages in between, which would cut the slide, so that counts once it rests.
 			const page = Option.getOrUndefined(pageAt(next))
 			const chapter = slot.getAttribute('data-of')
 			if (
@@ -209,8 +230,9 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('scrollend', reset)
+		node.addEventListener('wheel', reset, {passive: true})
 		const frame = requestAnimationFrame(() => {
-			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
+			if (options.place && away(slot)) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
 			}
 		})
@@ -219,6 +241,7 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 			parent.removeEventListener('keydown', keydown)
 			node.removeEventListener('pointercancel', reset)
 			node.removeEventListener('scrollend', reset)
+			node.removeEventListener('wheel', reset)
 		}
 	})
 }
@@ -226,15 +249,17 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 const Pager = Mount.makeStream(
 	'Opm/Pager',
 	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
-	(node: unknown, initial, changes) =>
-		changes.pipe(
+	(node: unknown, initial, changes) => {
+		if (!(node instanceof HTMLElement)) return Stream.empty
+		const requested = MutableRef.make(Option.none<Element>())
+		return changes.pipe(
 			Stream.mapAccum(Function.constant(-1), (previous, state) => [
 				state.placed,
 				[{place: previous !== state.placed, state}]
 			]),
 			Stream.switchMap(change => {
 				const state = change.state
-				if (!(node instanceof HTMLElement) || state.renderer !== initial.renderer) return Stream.empty
+				if (state.renderer !== initial.renderer) return Stream.empty
 				const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
 				if (Predicate.isNull(slot)) return Stream.empty
 				return Stream.fromEventListener(node, 'scrollend').pipe(
@@ -251,11 +276,25 @@ const Pager = Mount.makeStream(
 					),
 					Stream.filter(page => `${page}` !== state.selection),
 					Stream.map(page => ({from: state.selection, page})),
-					Stream.merge(navigation(node, slot, {place: change.place})),
+					Stream.merge(navigation(node, slot, requested, {place: change.place})),
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
-			})
+			}),
+			Stream.merge(
+				watch<never>(() => {
+					// Pages that join the strip during a slide throw it past its slot, so it stops where it is and aims again.
+					const grown = new MutationObserver(() => {
+						Option.map(MutableRef.get(requested), place => {
+							node.scrollTo({behavior: 'instant', left: node.scrollLeft})
+							slideTo(place)
+						})
+					})
+					grown.observe(node, {childList: true})
+					return () => grown.disconnect()
+				})
+			)
 		)
+	}
 )
 
 // The reader takes focus as it opens, so the arrow keys and Space turn pages without a click; a field being typed in keeps it. Focus it was handed draws no ring over the pages, even as keys turn them, and focus that arrives by Tab draws it at once.
