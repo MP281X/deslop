@@ -4,21 +4,21 @@ import {DateTime, Option, Schema} from 'effect'
 
 import {boardingCodes} from './shared.ts'
 
-import {Flight, FlightId, Place, Reservation} from '#flights/contract.ts'
-import type {ReservationStatus} from '#flights/contract.ts'
+import {Ride, RideId, Place, Reservation} from '#rides/contract.ts'
+import type {ReservationStatus} from '#rides/contract.ts'
 
 const MILANO = Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: 'Milano Centrale', timeZone: 'UTC'})
 const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
 
 function train(id: string, number: string, status: ReservationStatus = 'confirmed') {
-	return Flight.make({
+	return Ride.make({
 		airline: 'Trenitalia',
 		airlineCode: 'FR',
 		arrives: DateTime.makeUnsafe('2026-12-21T22:24:00Z'),
 		boardingAt: Option.none(),
 		departs: DateTime.makeUnsafe('2026-12-21T21:10:00Z'),
 		from: MILANO,
-		id: FlightId.make(`00000000-0000-4000-8000-00000000000${id}`),
+		id: RideId.make(`00000000-0000-4000-8000-00000000000${id}`),
 		live: Option.none(),
 		mode: 'train',
 		number,

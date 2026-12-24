@@ -22,14 +22,14 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {journeysOf} from '#connections/shared.ts'
-import {Flights} from '#flights/server.ts'
 import {alertsOf} from '#push/policy.ts'
 import {asPushSaveError} from '#push/server.ts'
+import {Rides} from '#rides/server.ts'
 
-// Each round shows the day's Live Activities and sends the alerts that came due; one follows every registration and every change of the flights, and one each half minute.
+// Each round shows the day's Live Activities and sends the alerts that came due; one follows every registration and every change of the rides, and one each half minute.
 export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/server/Rounds', {
 	make: Effect.gen(function* () {
-		const flights = yield* Flights
+		const rides = yield* Rides
 		const activities = yield* Activities
 		const apns = yield* Apns
 
@@ -38,7 +38,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 			yield* Semaphore.make(1),
 			Effect.gen(function* () {
 				if (!apns.enabled) return false
-				const latest = yield* flights.list
+				const latest = yield* rides.list
 
 				const now = yield* DateTime.now
 				const journeys = journeysOf(latest)
@@ -46,8 +46,8 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 				const starters = yield* activities.signedIn
 				const state = {activities: before, starters}
 
-				const alerts = Record.fromIterableWith(latest, flight =>
-					Tuple.make(flight.id, alertsOf(flight, now, {flights: latest}))
+				const alerts = Record.fromIterableWith(latest, ride =>
+					Tuple.make(ride.id, alertsOf(ride, now, {rides: latest}))
 				)
 				// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
 				const active = pipe(
@@ -92,7 +92,7 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 			{
 				every: '30 seconds',
 				failed: 'The push round failed',
-				when: flights.changed.pipe(Stream.debounce('2 seconds'), Stream.merge(Stream.fromQueue(registered)))
+				when: rides.changed.pipe(Stream.debounce('2 seconds'), Stream.merge(Stream.fromQueue(registered)))
 			},
 			tick
 		)

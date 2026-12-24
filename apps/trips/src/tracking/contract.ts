@@ -2,7 +2,7 @@ import {Schema} from 'effect'
 
 import {Model} from 'effect/schema'
 
-import {ProviderFlightId, nonBlank} from '#flights/contract.ts'
+import {ProviderFlightId, nonBlank} from '#rides/contract.ts'
 
 export type FlightAwareText = typeof FlightAwareText.Type
 export const FlightAwareText = nonBlank(Schema.OptionFromOptionalNullOr(Schema.String))

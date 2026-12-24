@@ -28,12 +28,12 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {Board} from '#flights/contract.ts'
-import type {BookingDocument, DocumentId, FlightId, FlightsError, TicketPage} from '#flights/contract.ts'
-import type {SettledShares, ShareId} from '#flights/screen.ts'
 import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
+import {Board} from '#rides/contract.ts'
+import type {BookingDocument, DocumentId, RideId, RidesError, TicketPage} from '#rides/contract.ts'
+import type {SettledShares, ShareId} from '#rides/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
@@ -44,9 +44,9 @@ const sameTickets = Equivalence.Struct({
 
 // The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
 export type ShareQueue = {
-	readonly drop: (id: ShareId) => Effect.Effect<void, FlightsError>
-	readonly retry: (id: ShareId) => Effect.Effect<void, FlightsError>
-	readonly settle: Effect.Effect<SettledShares, FlightsError>
+	readonly drop: (id: ShareId) => Effect.Effect<void, RidesError>
+	readonly retry: (id: ShareId) => Effect.Effect<void, RidesError>
+	readonly settle: Effect.Effect<SettledShares, RidesError>
 }
 
 // What each host does on its own: keeping tickets offline, opening tickets and maps, Live Activities and share queue.
@@ -68,18 +68,18 @@ export class Handset extends Context.Service<
 		readonly openDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>
-		) => Effect.Effect<void, E | FlightsError>
-		readonly openUrl: (url: string) => Effect.Effect<void, FlightsError>
+		) => Effect.Effect<void, E | RidesError>
+		readonly openUrl: (url: string) => Effect.Effect<void, RidesError>
 		// Scoped local URL for an inline PDF or image.
 		readonly previewDocument: <E>(
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>,
 			rendered: Effect.Effect<readonly TicketPage[], E>
-		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | FlightsError, Scope.Scope>
+		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | RidesError, Scope.Scope>
 		// Refreshes the Live Activities of this app's bundle and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<{
 			readonly bundle: PushBundle
-			readonly show: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, FlightsError>
+			readonly show: (running: typeof RunningActivities.Encoded) => Effect.Effect<void, RidesError>
 		}>
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
@@ -108,7 +108,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			shell.stream(Client, (call, get, generation) => {
 				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
 				return Stream.tapCause(
-					call('flights.watch', undefined),
+					call('rides.watch', undefined),
 					// A refused board withdraws the saved one and any cached tickets for this sign-in.
 					Function.flow(
 						Option.liftPredicate(isDeniedCause),
@@ -210,14 +210,14 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const sessions = yield* AtomRegistry.AtomRegistry
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
 		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) =>
-			shell.ask(Client, call => call('flights.pages', {id}))
+			shell.ask(Client, call => call('rides.pages', {id}))
 		)
 		const document = Effect.fn('TripsReads.document')(function* (id: DocumentId) {
 			const generation = sessions.get(shell.credentials)
 			const resume = resumeTicketRead(
 				() => generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked)
 			)
-			return yield* shell.ask(Client, call => resume(call('flights.document', {id})))
+			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
 		})
 
 		return {
@@ -307,9 +307,9 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 					})
 				)
 			),
-			remove: Effect.fn('TripsReads.remove')((id: FlightId) =>
+			remove: Effect.fn('TripsReads.remove')((id: RideId) =>
 				// Offline it is refused at once, never held to run later unseen.
-				sessions.get(shell.reachable) ? shell.write(Client, call => call('flights.remove', {id})) : unsent('offline')
+				sessions.get(shell.reachable) ? shell.write(Client, call => call('rides.remove', {id})) : unsent('offline')
 			),
 			rendered,
 			reopen

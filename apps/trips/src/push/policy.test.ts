@@ -12,28 +12,28 @@ import type {Alert, AlertContext} from './policy.ts'
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
 import {expiredActivities, holds, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {changeWords} from '#itinerary/shared.ts'
+import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
-const NO_CONTEXT: AlertContext = {flights: []}
+const NO_CONTEXT: AlertContext = {rides: []}
 
 const DEPARTS = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
-const FLIGHT = Struct.pick(
-	Flight.make({
+const RIDE = Struct.pick(
+	Ride.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
 		arrives: DateTime.addDuration(DEPARTS, Duration.hours(2.5)),
 		boardingAt: Option.none(),
 		departs: DEPARTS,
 		from: Schema.decodeSync(Place)({code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
-		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none(),
 		mode: 'flight',
 		number: '553',
 		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	}),
-	Struct.keys(Flight.fields)
+	Struct.keys(Ride.fields)
 )
 const CANCELLED = Reservation.make({boardingPass: false, status: 'cancelled'})
 const PHONE = Registered.make({
@@ -48,7 +48,6 @@ const ACTIVITY = {
 	bundle: 'xyz.mp281x.trips' as const,
 	channel: ChannelId.make('current'),
 	endedAt: Option.none<DateTime.Utc>(),
-	flightId: FLIGHT.id,
 	leg: 'departure' as const,
 	props: ActivityProps.make({
 		delay: Duration.zero,
@@ -57,16 +56,17 @@ const ACTIVITY = {
 		legs: [],
 		phase: 'gate'
 	}),
+	rideId: RIDE.id,
 	startedAt: DEPARTS
 }
 
-// An alert of the flight; the words never decide whether it is told again.
+// An alert of the ride; the words never decide whether it is told again.
 function alertOf(category: AlertCategory, value: string) {
 	return {body: '', category, title: `${category} ${value}`, value: Option.some(value)} satisfies Alert
 }
 
 function carried(phone: Registered, alert: Alert) {
-	return ridingOf(phone, [noticeOf(FLIGHT.id, alert)], DEPARTS)
+	return ridingOf(phone, [noticeOf(RIDE.id, alert)], DEPARTS)
 }
 
 // Whether the phone is owed an alert after its activities carried `told`, oldest first.
@@ -85,7 +85,7 @@ it('starts no activity again for a window whose activity ended', () => {
 		showPlan(
 			[STARTER],
 			[Activity.make({...ACTIVITY, endedAt: Option.some(DateTime.addDuration(DEPARTS, Duration.minutes(5)))})],
-			[Flight.make(FLIGHT)],
+			[Ride.make(RIDE)],
 			{end: DateTime.addDuration(DEPARTS, Duration.hours(1)), leg: 'departure', start: DEPARTS}
 		),
 		[]
@@ -94,10 +94,10 @@ it('starts no activity again for a window whose activity ended', () => {
 
 it('announces a platform change and a twenty-minute delay of a train once each', () => {
 	const alerts = alertsOf(
-		Flight.make({
-			...FLIGHT,
+		Ride.make({
+			...RIDE,
 			live: Option.some(
-				Schema.decodeSync(FlightTracking)({
+				Schema.decodeSync(RideTracking)({
 					checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(DEPARTS, Duration.hours(1))),
 					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(20))),
 					departureGate: 'B12',
@@ -156,15 +156,15 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 			showPlan(
 				[STARTER, {...STARTER, bundle: 'xyz.mp281x.trips.dev'}],
 				[Activity.make(ACTIVITY), ended],
-				[FLIGHT],
+				[RIDE],
 				window
 			),
 			plan => [Option.isSome(plan.covering), plan.target.bundle]
 		),
 		[[true, 'xyz.mp281x.trips']]
 	)
-	assert.deepStrictEqual(showPlan([STARTER], [], [FLIGHT], window), [{covering: Option.none(), target: STARTER}])
-	const cancelled = Flight.make({...FLIGHT, reservation: CANCELLED})
+	assert.deepStrictEqual(showPlan([STARTER], [], [RIDE], window), [{covering: Option.none(), target: STARTER}])
+	const cancelled = Ride.make({...RIDE, reservation: CANCELLED})
 	assert.deepStrictEqual(showPlan([STARTER], [], [cancelled], window), [])
 	assert.deepStrictEqual(showPlan([STARTER], [Activity.make(ACTIVITY)], [cancelled], window), [
 		{covering: Option.some(Activity.make(ACTIVITY)), target: STARTER}
@@ -175,13 +175,13 @@ it('ends only running activities whose day or window is gone', () => {
 	const removed = Activity.make({
 		...ACTIVITY,
 		channel: ChannelId.make('removed'),
-		flightId: FlightId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		rideId: RideId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
 	const wrongLeg = Activity.make({...ACTIVITY, channel: ChannelId.make('wrong-leg'), leg: 'arrival'})
 	const ended = Activity.make({...ACTIVITY, channel: ChannelId.make('ended'), endedAt: Option.some(DEPARTS)})
 	assert.deepStrictEqual(
 		Array.map(
-			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[FLIGHT]], DEPARTS),
+			expiredActivities([Activity.make(ACTIVITY), removed, wrongLeg, ended], [[RIDE]], DEPARTS),
 			Struct.get('channel')
 		),
 		['removed', 'wrong-leg']
@@ -195,15 +195,12 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 		departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(30))),
 		departureGate: 'A3'
 	}
-	const boarding = {...FLIGHT, boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(30)))}
+	const boarding = {...RIDE, boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(30)))}
 	assert.deepStrictEqual(
 		[
 			Array.map(
 				alertsOf(
-					Flight.make({
-						...boarding,
-						live: Option.some(Schema.decodeSync(FlightTracking)({...live, state: 'cancelled'}))
-					}),
+					Ride.make({...boarding, live: Option.some(Schema.decodeSync(RideTracking)({...live, state: 'cancelled'}))}),
 					now,
 					NO_CONTEXT
 				),
@@ -211,9 +208,9 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 			),
 			Array.map(
 				alertsOf(
-					Flight.make({
+					Ride.make({
 						...boarding,
-						live: Option.some(Schema.decodeSync(FlightTracking)({...live, state: 'scheduled'})),
+						live: Option.some(Schema.decodeSync(RideTracking)({...live, state: 'scheduled'})),
 						reservation: CANCELLED
 					}),
 					now,
@@ -227,10 +224,10 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 })
 
 function gateCheckedAt(checkedAt: DateTime.Utc) {
-	return Flight.make({
-		...FLIGHT,
+	return Ride.make({
+		...RIDE,
 		live: Option.some(
-			Schema.decodeSync(FlightTracking)({
+			Schema.decodeSync(RideTracking)({
 				checkedAt: DateTime.toEpochMillis(checkedAt),
 				departureGate: 'A3',
 				state: 'scheduled'
@@ -261,12 +258,12 @@ it('words a train delay by whether it has left', () => {
 		Array.map(['scheduled', 'departed'] as const, state =>
 			pipe(
 				alertsOf(
-					Flight.make({
-						...FLIGHT,
+					Ride.make({
+						...RIDE,
 						arrives: DateTime.addDuration(departs, Duration.hours(1)),
 						departs,
 						live: Option.some(
-							Schema.decodeSync(FlightTracking)({
+							Schema.decodeSync(RideTracking)({
 								arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
 								checkedAt: DateTime.toEpochMillis(now),
 								departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(30))),
@@ -290,12 +287,12 @@ it('measures a train that left by its arrival against the booked one, told apart
 	const departs = DateTime.makeUnsafe('2026-11-18T08:00:00Z')
 	const now = DateTime.addDuration(departs, Duration.minutes(40))
 	function airborne(leftLate: number, landsLate: number) {
-		return Flight.make({
-			...FLIGHT,
+		return Ride.make({
+			...RIDE,
 			arrives: DateTime.addDuration(departs, Duration.hours(1)),
 			departs,
 			live: Option.some(
-				Schema.decodeSync(FlightTracking)({
+				Schema.decodeSync(RideTracking)({
 					arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(60 + landsLate))),
 					checkedAt: DateTime.toEpochMillis(now),
 					departureActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(leftLate))),
@@ -306,9 +303,9 @@ it('measures a train that left by its arrival against the booked one, told apart
 		})
 	}
 	assert.deepStrictEqual(
-		Array.map([airborne(0, 45), airborne(30, 0), airborne(30, 30)], flight =>
+		Array.map([airborne(0, 45), airborne(30, 0), airborne(30, 30)], ride =>
 			pipe(
-				alertsOf(flight, now, NO_CONTEXT),
+				alertsOf(ride, now, NO_CONTEXT),
 				Array.filter(alert => alert.category === 'delay'),
 				Array.map(alert => [Option.getOrUndefined(alert.value), alert.title, alert.body])
 			)
@@ -325,14 +322,14 @@ it('measures a train that left by its arrival against the booked one, told apart
 
 // FR 1234 from Bergamo at 10:30 on 24 November (09:30 UTC), and the trip to Bergamo saved as two hours.
 const RYANAIR = Struct.pick(
-	Flight.make({
+	Ride.make({
 		airline: 'Ryanair',
 		airlineCode: 'FR',
 		arrives: DateTime.makeUnsafe('2026-11-24T11:35:00Z'),
 		boardingAt: Option.none(),
 		departs: DateTime.makeUnsafe('2026-11-24T09:30:00Z'),
 		from: Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'}),
-		id: FlightId.make('3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'),
+		id: RideId.make('3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f'),
 		live: Option.none(),
 		mode: 'flight',
 		number: '1234',
@@ -344,23 +341,23 @@ const RYANAIR = Struct.pick(
 		}),
 		to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'Stansted', timeZone: 'Europe/London'})
 	}),
-	Struct.keys(Flight.fields)
+	Struct.keys(Ride.fields)
 )
-function alertAt(flight: Flight, now: DateTime.Utc, context: AlertContext, category: AlertCategory) {
-	return Array.findFirst(alertsOf(flight, now, context), alert => alert.category === category)
+function alertAt(ride: Ride, now: DateTime.Utc, context: AlertContext, category: AlertCategory) {
+	return Array.findFirst(alertsOf(ride, now, context), alert => alert.category === category)
 }
 
 // Whether the alert of a category is due that long before the booked departure.
-function dueAt(flight: Flight, before: Duration.Duration, category: AlertCategory) {
-	return Option.isSome(alertAt(flight, DateTime.subtractDuration(flight.departs, before), NO_CONTEXT, category))
+function dueAt(ride: Ride, before: Duration.Duration, category: AlertCategory) {
+	return Option.isSome(alertAt(ride, DateTime.subtractDuration(ride.departs, before), NO_CONTEXT, category))
 }
 
-function liveFor(flight: typeof RYANAIR, live: Partial<typeof FlightTracking.Encoded>) {
-	return Flight.make({
-		...flight,
+function liveFor(ride: typeof RYANAIR, live: Partial<typeof RideTracking.Encoded>) {
+	return Ride.make({
+		...ride,
 		live: Option.some(
-			Schema.decodeSync(FlightTracking)({
-				checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(flight.departs, Duration.hours(2))),
+			Schema.decodeSync(RideTracking)({
+				checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(ride.departs, Duration.hours(2))),
 				state: 'scheduled',
 				...live
 			})
@@ -369,7 +366,7 @@ function liveFor(flight: typeof RYANAIR, live: Partial<typeof FlightTracking.Enc
 }
 
 // FR 1234 on its own times, as a flight or a train, estimated that many minutes late and read that long before the booked departure.
-function delayAfter(minutes: number, leg: {readonly before: Duration.Duration; readonly mode: Flight['mode']}) {
+function delayAfter(minutes: number, leg: {readonly before: Duration.Duration; readonly mode: Ride['mode']}) {
 	return Option.map(
 		alertAt(
 			liveFor(
@@ -412,12 +409,12 @@ it('tells the delay of any leg in five-minute steps of whole minutes, from three
 
 it('warns of a change between flights only under half an hour', () => {
 	// FR 206 leaves Stansted at 13:00, 85 minutes after FR 1234 is booked to land.
-	const onward = Flight.make({
+	const onward = Ride.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
 		departs: DateTime.makeUnsafe('2026-11-24T13:00:00Z'),
 		from: RYANAIR.to,
-		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
+		id: RideId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
 		number: '206',
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
@@ -427,7 +424,7 @@ it('warns of a change between flights only under half an hour', () => {
 				alertAt(
 					onward,
 					DateTime.makeUnsafe('2026-11-24T10:00:00Z'),
-					{flights: [liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))}), onward]},
+					{rides: [liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))}), onward]},
 					'connection'
 				),
 				alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
@@ -443,12 +440,12 @@ it('warns of a change between flights only under half an hour', () => {
 
 it('says what a change between flights was booked as once it shrinks under half an hour', () => {
 	// FR 206 leaves Stansted at 12:20, 45 minutes after FR 1234 is booked to land at 11:35.
-	const onward = Flight.make({
+	const onward = Ride.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T13:40:00Z'),
 		departs: DateTime.makeUnsafe('2026-11-24T12:20:00Z'),
 		from: RYANAIR.to,
-		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
+		id: RideId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
 		number: '206',
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
@@ -458,7 +455,7 @@ it('says what a change between flights was booked as once it shrinks under half 
 			return [
 				changeWords(feeder, onward),
 				Option.map(
-					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {flights: [feeder, onward]}, 'connection'),
+					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {rides: [feeder, onward]}, 'connection'),
 					Struct.get('title')
 				)
 			]
@@ -475,13 +472,13 @@ it('says what a change between flights was booked as once it shrinks under half 
 
 it('warns of a tight connection, but not from a diverted or cancelled flight', () => {
 	// FR 1234 lands at Stansted at 11:35; FR 206 leaves Stansted at 13:00.
-	const onward = Flight.make({
+	const onward = Ride.make({
 		...RYANAIR,
 		arrives: DateTime.makeUnsafe('2026-11-24T14:20:00Z'),
 		boardingAt: Option.some(DateTime.makeUnsafe('2026-11-24T12:30:00Z')),
 		departs: DateTime.makeUnsafe('2026-11-24T13:00:00Z'),
 		from: RYANAIR.to,
-		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
+		id: RideId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
 		number: '206',
 		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
@@ -493,8 +490,8 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
 		state: 'diverted'
 	})
-	function categories(feeder: Flight, at: string) {
-		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {flights: [feeder, onward]}), Struct.get('category'))
+	function categories(feeder: Ride, at: string) {
+		return Array.map(alertsOf(onward, DateTime.makeUnsafe(at), {rides: [feeder, onward]}), Struct.get('category'))
 	}
 	assert.deepStrictEqual(
 		[
@@ -502,7 +499,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 			categories(airborne, '2026-11-23T21:00:00Z'),
 			categories(airborne, '2026-11-24T11:05:00Z'),
 			categories(diverted, '2026-11-24T11:05:00Z'),
-			categories(Flight.make({...RYANAIR, reservation: CANCELLED}), '2026-11-24T11:05:00Z')
+			categories(Ride.make({...RYANAIR, reservation: CANCELLED}), '2026-11-24T11:05:00Z')
 		],
 		[Option.some(airborne), ['connection'], ['connection'], [], []]
 	)
@@ -522,7 +519,7 @@ it('calls boarding ten minutes before the pass says, moved by the delay, and aga
 	)
 	// Called at 09:50 from the pass alone, then FlightAware reports 50 minutes late: the call at 10:40 says the new time and is a new value, which every phone is owed again.
 	const pass = {...RYANAIR, boardingAt: Option.some(DateTime.makeUnsafe('2026-11-24T09:00:00Z'))}
-	const first = alertAt(Flight.make(pass), DateTime.makeUnsafe('2026-11-24T08:50:00Z'), NO_CONTEXT, 'boarding')
+	const first = alertAt(Ride.make(pass), DateTime.makeUnsafe('2026-11-24T08:50:00Z'), NO_CONTEXT, 'boarding')
 	const moved = alertAt(
 		liveFor(pass, {
 			checkedAt: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T09:39:00Z')),
@@ -556,8 +553,8 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 				liveFor(pass, late),
 				liveFor(pass, {...late, state: 'departed'})
 			],
-			flight =>
-				Option.map(alertAt(flight, now, NO_CONTEXT, 'boarding'), alert => [
+			ride =>
+				Option.map(alertAt(ride, now, NO_CONTEXT, 'boarding'), alert => [
 					alert.body,
 					alert.title,
 					Option.getOrUndefined(alert.value)
@@ -572,7 +569,7 @@ it('keeps boarding tied to the last reported timing and departure state, but dro
 })
 
 it('carries one change per update, and keeps the others due', () => {
-	const notices = Array.map([alertOf('gate', 'A6'), alertOf('delay', '15')], alert => noticeOf(FLIGHT.id, alert))
+	const notices = Array.map([alertOf('gate', 'A6'), alertOf('delay', '15')], alert => noticeOf(RIDE.id, alert))
 	const first = ridingOf(PHONE, notices, DEPARTS)
 	const second = Option.flatMap(first, riding => ridingOf(riding.told, notices, DEPARTS))
 	const third = Option.flatMap(second, riding => ridingOf(riding.told, notices, DEPARTS))

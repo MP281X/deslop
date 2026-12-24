@@ -23,8 +23,8 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {makeTickets, resumeTicketRead} from './screen.ts'
 import type {TicketDisk} from './screen.ts'
 
-import {BookingDocument, DocumentId} from '#flights/contract.ts'
-import type {DocumentMime} from '#flights/contract.ts'
+import {BookingDocument, DocumentId} from '#rides/contract.ts'
+import type {DocumentMime} from '#rides/contract.ts'
 
 const PDF = DocumentId.make('0f6a3b1e-4c1d-4a8e-9b3a-2f1e6d7c8b9a')
 const PASS = DocumentId.make('1a2b3c4d-5e6f-4a1b-8c2d-3e4f5a6b7c8d')

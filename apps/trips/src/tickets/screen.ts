@@ -20,8 +20,8 @@ import {Atom, AtomRegistry} from 'effect/reactivity'
 import {isDropped} from '@deslop/runtime/client/live-stream'
 import {SnapshotError} from '@deslop/runtime/client/snapshot'
 
-import {DocumentId, FlightsError} from '#flights/contract.ts'
-import type {BookingDocument, DocumentMime} from '#flights/contract.ts'
+import {DocumentId, RidesError} from '#rides/contract.ts'
+import type {BookingDocument, DocumentMime} from '#rides/contract.ts'
 
 const EXTENSIONS = {
 	'application/pdf': 'pdf',
@@ -61,7 +61,7 @@ function idOf(name: string) {
 }
 
 function failed(cause: unknown) {
-	return FlightsError.make({cause: Option.some(cause), message: TICKET_FAILED})
+	return RidesError.make({cause: Option.some(cause), message: TICKET_FAILED})
 }
 
 // The tickets kept whole on the iPhone, each written under a temporary name, checked and only then named. Built without running anything, so a sign-out can clear it before the app's layers are up.

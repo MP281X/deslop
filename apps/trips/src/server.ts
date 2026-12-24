@@ -18,15 +18,15 @@ import {ActivitiesRpcs} from '#activities/contract.ts'
 import {Activities} from '#activities/server.ts'
 import {factsToolHandlers, factsTools} from '#facts/mcp.ts'
 import {Facts} from '#facts/server.ts'
-import {Extractor} from '#flights/extractor.ts'
-import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
-import {itineraryToolHandlers, itineraryTools} from '#flights/mcp.ts'
-import {Flights, Places} from '#flights/server.ts'
+import {itineraryToolHandlers, itineraryTools} from '#itinerary/mcp.ts'
+import {Extractor} from '#rides/extractor.ts'
+import {ridesHandlers, ridesHttp} from '#rides/handlers.ts'
+import {Rides, Places} from '#rides/server.ts'
 import {Rounds} from '#rounds/server.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
 import {Tracking} from '#tracking/server.ts'
 
-// A round follows each registration, so a phone that registers inside a flight's window gets its Live Activity and the alerts it is owed at once; activities start only this way.
+// A round follows each registration, so a phone that registers inside a ride's window gets its Live Activity and the alerts it is owed at once; activities start only this way.
 const layerRegistration = Layer.provide(
 	layerHttp(
 		Effect.gen(function* () {
@@ -53,10 +53,10 @@ runApp({
 					'activities.running',
 					Activities.useSync(activities => activities.running)
 				),
-				flightsHandlers
+				ridesHandlers
 			)
 		}),
-		flightsHttp,
+		ridesHttp,
 		layerRegistration,
 		layerMcp({
 			instructions:
@@ -73,7 +73,7 @@ runApp({
 				Layer.provide(Tracking.layer, FlightAware.layer)
 			)
 		),
-		Layer.provide(Layer.provide(Flights.layer, Layer.mergeAll(Places.layer, Extractor.layer))),
+		Layer.provide(Layer.provide(Rides.layer, Layer.mergeAll(Places.layer, Extractor.layer))),
 		Layer.provide(Layer.provide(Apns.layer, layerApnsClient)),
 		Layer.provide(AiGateway.layer)
 	)

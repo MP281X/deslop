@@ -13,12 +13,12 @@ import {FaFlights} from './contract.ts'
 import {FlightAware} from './flightaware.ts'
 import {Tracking} from './server.ts'
 
-import {FlightId, Flight, Place, Reservation} from '#flights/contract.ts'
-import {Flights} from '#flights/server.ts'
+import {RideId, Ride, Place, Reservation} from '#rides/contract.ts'
+import {Rides} from '#rides/server.ts'
 
 // A ticket three hours out.
-function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = '553') {
-	return Flight.make({
+function ticket(now: DateTime.Utc, id: RideId, confirmation: string, number = '553') {
+	return Ride.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
 		arrives: DateTime.addDuration(now, Duration.hours(5.5)),
@@ -41,13 +41,13 @@ it.effect(
 		const start = yield* DateTime.now
 		const booked = DateTime.subtractDuration(start, Duration.hours(2))
 		const tickets = [
-			ticket(booked, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
-			ticket(booked, FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456', '554')
+			ticket(booked, RideId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
+			ticket(booked, RideId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456', '554')
 		]
 		const calls = yield* Queue.unbounded<readonly [string, number]>()
 		const context = yield* Layer.build(
 			Tracking.layer.pipe(
-				Layer.provide(Layer.mock(Flights, {changed: Stream.never, list: Effect.succeed(tickets)})),
+				Layer.provide(Layer.mock(Rides, {changed: Stream.never, list: Effect.succeed(tickets)})),
 				Layer.provide(
 					Layer.mock(FlightAware, {
 						flights: Option.some(

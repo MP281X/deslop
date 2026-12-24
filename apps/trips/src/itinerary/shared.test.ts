@@ -7,13 +7,13 @@ import {TestClock} from 'effect/testing'
 import {inZone} from '@deslop/components/format'
 
 import {comingOf, pastOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
-import {legsOf} from '#flights/mcp.ts'
-import {nextGateExpiry} from '#flights/shared.ts'
 import {tripOf} from '#home/screen.ts'
+import {legsOf} from '#itinerary/mcp.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
 import {alertsOf} from '#push/policy.ts'
+import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
+import {nextGateExpiry} from '#rides/shared.ts'
 
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
 const STANSTED = Schema.decodeSync(Place)({
@@ -29,15 +29,15 @@ function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
 }
 
-function flight(id: string, number: string, from: Place, to: Place, departs: DateTime.Utc, arrives: DateTime.Utc) {
-	return Flight.make({
+function ride(id: string, number: string, from: Place, to: Place, departs: DateTime.Utc, arrives: DateTime.Utc) {
+	return Ride.make({
 		airline: 'Ryanair',
 		airlineCode: 'FR',
 		arrives,
 		boardingAt: Option.none(),
 		departs,
 		from,
-		id: FlightId.make(`${id}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
+		id: RideId.make(`${id}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`),
 		live: Option.none(),
 		mode: 'flight',
 		number,
@@ -46,17 +46,17 @@ function flight(id: string, number: string, from: Place, to: Place, departs: Dat
 	})
 }
 
-function edit(base: Flight, changes: Partial<Flight>) {
-	return Flight.make({...Struct.pick(base, Struct.keys(Flight.fields)), ...changes})
+function edit(base: Ride, changes: Partial<Ride>) {
+	return Ride.make({...Struct.pick(base, Struct.keys(Ride.fields)), ...changes})
 }
 
 // FR 1234 Bergamo → Stansted 09:00–11:00, then FR 206 Stansted → Dublin 18:00–20:00.
-const FIRST = flight('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:00'))
-const SECOND = flight('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
+const FIRST = ride('11111111', '1234', BERGAMO, STANSTED, at('09:00'), at('11:00'))
+const SECOND = ride('22222222', '206', STANSTED, DUBLIN, at('18:00'), at('20:00'))
 const DAY = [FIRST, SECOND]
 
 // The travel day a train opens, by its first.
-function dayOf(all: readonly Flight[], id: FlightId) {
+function dayOf(all: readonly Ride[], id: RideId) {
 	return Option.map(itinerary(all, at('08:00'), {target: Option.some(id)}).selected, Struct.get('id'))
 }
 
@@ -65,19 +65,19 @@ it('opens every Live Activity link on the same travel day', () => {
 })
 
 it('keeps a connection in the coming flights across a date, from the whole day', () => {
-	const overnight = flight('33333333', '1', NEWARK, STANSTED, DateTime.makeUnsafe('2026-11-22T23:00:00Z'), at('06:00'))
-	const onward = flight('44444444', '2', STANSTED, DUBLIN, at('07:30'), at('08:59'))
+	const overnight = ride('33333333', '1', NEWARK, STANSTED, DateTime.makeUnsafe('2026-11-22T23:00:00Z'), at('06:00'))
+	const onward = ride('44444444', '2', STANSTED, DUBLIN, at('07:30'), at('08:59'))
 	function numbers(now: DateTime.Utc) {
 		return Array.map(comingOf([overnight, onward], now), Struct.get('number'))
 	}
 	assert.deepStrictEqual(numbers(at('05:00')), ['1', '2'])
-	// An hour after landing the flight in leaves the list; the flight after it stays.
+	// An hour after landing the ride in leaves the list; the ride after it stays.
 	assert.deepStrictEqual(numbers(at('07:01')), ['2'])
 })
 
-function tracking(fields: Partial<FlightTracking>) {
+function tracking(fields: Partial<RideTracking>) {
 	return Option.some(
-		FlightTracking.make({
+		RideTracking.make({
 			arrivalActual: Option.none(),
 			arrivalEstimated: Option.none(),
 			checkedAt: at('09:00'),
@@ -116,7 +116,7 @@ it.effect(
 		yield* TestClock.adjust('1 millis')
 		const expired = yield* DateTime.now
 		assert.deepStrictEqual(nextGateExpiry(all, expired), Option.none())
-		assert.isFalse(Array.some(alertsOf(gate, expired, {flights: all}), alert => alert.category === 'gate'))
+		assert.isFalse(Array.some(alertsOf(gate, expired, {rides: all}), alert => alert.category === 'gate'))
 		const list = itinerary(all, expired)
 		const leg = list.days[0]?.legs[0]
 		assert.deepStrictEqual(leg?.gate, Option.none())
@@ -144,10 +144,10 @@ it.effect(
 )
 
 it('keeps a day whose airborne report expired whole and off the past, without assuming a landing', () => {
-	const overdue = edit(flight('33333333', '205', BERGAMO, STANSTED, at('00:10'), at('02:19')), {
+	const overdue = edit(ride('33333333', '205', BERGAMO, STANSTED, at('00:10'), at('02:19')), {
 		live: tracking({checkedAt: at('00:44'), state: 'airborne'})
 	})
-	const connected = [overdue, flight('44444444', '207', STANSTED, DUBLIN, at('06:24'), at('12:45'))]
+	const connected = [overdue, ride('44444444', '207', STANSTED, DUBLIN, at('06:24'), at('12:45'))]
 	const now = at('05:12')
 	assert.deepStrictEqual(dayOf(connected, connected[1]?.id ?? overdue.id), Option.some(overdue.id))
 	assert.deepStrictEqual(itinerary([overdue], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
@@ -155,8 +155,8 @@ it('keeps a day whose airborne report expired whole and off the past, without as
 	// With only a cancelled train after it, nothing of that day leads or counts any more.
 	const stranded = [
 		overdue,
-		edit(flight('44444444', '207', STANSTED, DUBLIN, at('04:24'), at('05:00')), {live: tracking({state: 'cancelled'})}),
-		flight('66666666', '209', BERGAMO, STANSTED, at('23:10'), at('23:55'))
+		edit(ride('44444444', '207', STANSTED, DUBLIN, at('04:24'), at('05:00')), {live: tracking({state: 'cancelled'})}),
+		ride('66666666', '209', BERGAMO, STANSTED, at('23:10'), at('23:55'))
 	]
 	const board = itinerary(stranded, now)
 	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.map(Array.last(stranded), Struct.get('id')))
@@ -165,19 +165,19 @@ it('keeps a day whose airborne report expired whole and off the past, without as
 })
 
 it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {
-	function ride(id: string, departs: string, arrives: string) {
-		return edit(flight(id, '9611', BERGAMO, BERGAMO, at(departs), at(arrives)), {mode: 'train'})
+	function train(id: string, departs: string, arrives: string) {
+		return edit(ride(id, '9611', BERGAMO, BERGAMO, at(departs), at(arrives)), {mode: 'train'})
 	}
-	const inbound = ride('55555555', '08:00', '09:00')
-	function tight(onward: Flight) {
+	const inbound = train('55555555', '08:00', '09:00')
+	function tight(onward: Ride) {
 		return changeWords(inbound, onward).tight
 	}
 	assert.deepStrictEqual(
 		[
-			tight(ride('66666666', '09:26', '10:00')),
-			tight(ride('66666666', '09:10', '10:00')),
-			changeWords(inbound, ride('66666666', '09:08', '10:00')),
-			tight(edit(ride('66666666', '09:26', '10:00'), {mode: 'flight'}))
+			tight(train('66666666', '09:26', '10:00')),
+			tight(train('66666666', '09:10', '10:00')),
+			changeWords(inbound, train('66666666', '09:08', '10:00')),
+			tight(edit(train('66666666', '09:26', '10:00'), {mode: 'flight'}))
 		],
 		[false, false, {label: '8\u00a0min to change', tight: true, was: Option.none()}, true]
 	)
@@ -192,7 +192,7 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 		itinerary(all, now).days[0]?.legs[0]?.onward,
 		Option.some({number: 'FR 206', state: 'broken', text: 'Connection at risk'})
 	)
-	assert.isFalse(Array.some(alertsOf(SECOND, now, {flights: all}), alert => alert.category === 'connection'))
+	assert.isFalse(Array.some(alertsOf(SECOND, now, {rides: all}), alert => alert.category === 'connection'))
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
@@ -215,7 +215,7 @@ it('breaks the journey at a cancelled onward leg, never leaving the first one lo
 })
 
 it('keeps the change when a later ride of the same day was cancelled while the first was under way', () => {
-	const cancelled = edit(flight('33333333', '1236', BERGAMO, STANSTED, at('10:00'), at('12:00')), {
+	const cancelled = edit(ride('33333333', '1236', BERGAMO, STANSTED, at('10:00'), at('12:00')), {
 		live: tracking({state: 'cancelled'})
 	})
 	assert.deepStrictEqual(

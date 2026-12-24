@@ -2,15 +2,16 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {Flight, FlightId, FlightTracking, Place, Reservation} from './contract.ts'
 import {SummaryLeg, legsOf, summaryOf} from './mcp.ts'
+
+import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
 function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
 }
 
 const now = at('08:00')
-const live = Schema.decodeSync(FlightTracking)({
+const live = Schema.decodeSync(RideTracking)({
 	checkedAt: DateTime.toEpochMillis(now),
 	departureEstimated: DateTime.toEpochMillis(at('09:20')),
 	departureGate: 'B12',
@@ -24,7 +25,7 @@ const BOOKED = {
 	boardingAt: Option.some(at('08:30')),
 	departs: at('09:00'),
 	from: Schema.decodeSync(Place)({city: 'Milan', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'}),
-	id: FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+	id: RideId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 	live: Option.some(live),
 	mode: 'flight' as const,
 	number: '1234',
@@ -38,10 +39,10 @@ const BOOKED = {
 	}),
 	to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'})
 }
-const flight = Flight.make(BOOKED)
+const ride = Ride.make(BOOKED)
 
 it('tells a leg by route, times, gate or platform, lateness and what changed, and never the seat or the booking', () => {
-	assert.deepStrictEqual(legsOf([flight], now), [
+	assert.deepStrictEqual(legsOf([ride], now), [
 		SummaryLeg.make({
 			changes: ['Leaves 20\u00a0min late', 'Gate A3 → B12'],
 			date: 'Mon 23 Nov',
@@ -55,14 +56,14 @@ it('tells a leg by route, times, gate or platform, lateness and what changed, an
 })
 
 it('gives the model the count, the next departure and only the changed legs', () => {
-	const calm = Flight.make({
+	const calm = Ride.make({
 		...BOOKED,
 		arrives: at('14:00'),
 		departs: at('12:00'),
-		id: FlightId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none()
 	})
-	const summary = summaryOf(legsOf([flight, calm], now))
+	const summary = summaryOf(legsOf([ride, calm], now))
 	assert.strictEqual(summary.coming, 2)
 	assert.deepStrictEqual(Array.map(summary.changed, Struct.get('route')), ['Milan → London'])
 	assert.isTrue(Option.isSome(summary.next))

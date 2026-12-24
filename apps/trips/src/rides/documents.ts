@@ -3,15 +3,8 @@ import {Array, Clock, Effect, Option, Schema} from 'effect'
 import {SecureRandom} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {
-	BookingDocument,
-	DocumentId,
-	DocumentMime,
-	FlightDocument,
-	FlightDocumentLink,
-	StoredDocument
-} from './contract.ts'
-import type {FlightId} from './contract.ts'
+import {BookingDocument, DocumentId, DocumentMime, RideDocument, RideDocumentLink, StoredDocument} from './contract.ts'
+import type {RideId} from './contract.ts'
 import type {TicketAttachment} from './import.ts'
 
 // The ticket files kept per leg, one copy of each file however often it is added.
@@ -27,8 +20,8 @@ export const makeDocuments = Effect.gen(function* () {
 	})
 
 	const attach = SqlSchema.void({
-		Request: FlightDocumentLink,
-		execute: row => sql`INSERT OR IGNORE INTO ${sql(FlightDocumentLink.table)} ${sql.insert(row)}`
+		Request: RideDocumentLink,
+		execute: row => sql`INSERT OR IGNORE INTO ${sql(RideDocumentLink.table)} ${sql.insert(row)}`
 	})
 
 	return {
@@ -40,22 +33,22 @@ export const makeDocuments = Effect.gen(function* () {
 				WHERE id = ${id}
 			`
 		}),
-		forget: (flightId: FlightId) => sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${flightId}`,
+		forget: (rideId: RideId) => sql`DELETE FROM ${sql(RideDocumentLink.table)} WHERE rideId = ${rideId}`,
 		list: SqlSchema.findAll({
 			Request: Schema.Void,
-			Result: FlightDocument,
+			Result: RideDocument,
 			execute: () => sql`
-				SELECT fd.flightId, d.id, d.mime, d.addedAt
-				FROM ${sql(FlightDocumentLink.table)} AS fd
-				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
+				SELECT link.rideId, d.id, d.mime, d.addedAt
+				FROM ${sql(RideDocumentLink.table)} AS link
+				JOIN ${sql(StoredDocument.table)} AS d ON d.id = link.documentId
 				ORDER BY d.addedAt DESC, d.id
 			`
 		}),
 		prune: sql`
-			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(FlightDocumentLink.table)})
+			DELETE FROM ${sql(StoredDocument.table)} WHERE id NOT IN (SELECT documentId FROM ${sql(RideDocumentLink.table)})
 		`,
 		// Links the file to each leg, the copy already kept when the same file was added before.
-		save: Effect.fnUntraced(function* (attachment: Option.Option<TicketAttachment>, linkedIds: readonly FlightId[]) {
+		save: Effect.fnUntraced(function* (attachment: Option.Option<TicketAttachment>, linkedIds: readonly RideId[]) {
 			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) return
 			const file = attachment.value
 			const copy = yield* Option.match(yield* findCopy(file), {
@@ -67,7 +60,7 @@ export const makeDocuments = Effect.gen(function* () {
 				}),
 				onSome: found => Effect.succeed(found)
 			})
-			yield* Effect.forEach(linkedIds, flightId => attach(FlightDocumentLink.make({documentId: copy.id, flightId})), {
+			yield* Effect.forEach(linkedIds, rideId => attach(RideDocumentLink.make({documentId: copy.id, rideId})), {
 				concurrency: 1,
 				discard: true
 			})

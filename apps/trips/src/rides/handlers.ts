@@ -7,25 +7,25 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, SavedImport, TicketSource} from './contract.ts'
+import {RidesError, RidesRpcs, IMAGE_BYTES, ImportId, SavedImport, TicketSource} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
-import {Flights} from './server.ts'
+import {Rides} from './server.ts'
 
 import {boardingPages} from '#tickets/render.ts'
 
-export const flightsHandlers = FlightsRpcs.toLayer(
-	Effect.map(Flights, flights => ({
-		'flights.document': request => flights.document(request.id),
-		'flights.pages': request => Effect.flatMap(flights.document(request.id), boardingPages),
-		'flights.remove': request => flights.remove(request.id),
-		'flights.watch': () => flights.watch
+export const ridesHandlers = RidesRpcs.toLayer(
+	Effect.map(Rides, rides => ({
+		'rides.document': request => rides.document(request.id),
+		'rides.pages': request => Effect.flatMap(rides.document(request.id), boardingPages),
+		'rides.remove': request => rides.remove(request.id),
+		'rides.watch': () => rides.watch
 	}))
 )
 
 function ticket(made: Effect.Effect<TicketSource, SchemaIssue.Issue>) {
 	return Effect.mapBoth(made, {
-		onFailure: cause => FlightsError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'}),
+		onFailure: cause => RidesError.make({cause: Option.some(cause), message: 'The ticket is empty or too large.'}),
 		onSuccess: source => BookingSource.cases.read.make({source, walletPass: false})
 	})
 }
@@ -38,11 +38,10 @@ export const CaptionedImage = Schema.fromJsonString(
 	})
 )
 
-const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, FlightsError>> = {
+const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.Effect<BookingSource, RidesError>> = {
 	'application/json': bytes =>
 		Effect.mapBoth(Schema.decodeEffect(CaptionedImage)(new TextDecoder().decode(bytes)), {
-			onFailure: cause =>
-				FlightsError.make({cause: Option.some(cause), message: 'The shared image or text is invalid.'}),
+			onFailure: cause => RidesError.make({cause: Option.some(cause), message: 'The shared image or text is invalid.'}),
 			onSuccess: input =>
 				BookingSource.cases.read.make({
 					caption: Option.some(input.text),
@@ -57,10 +56,10 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 }
 
 // A refusal is encoded from the failure's message alone, so Share gets its safe copy and never its cause.
-const refused = HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(FlightsError.fields, ['message'])))
+const refused = HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(RidesError.fields, ['message'])))
 
-export const flightsHttp = layerHttp(
-	Effect.map(Flights, flights => [
+export const ridesHttp = layerHttp(
+	Effect.map(Rides, rides => [
 		route.member(
 			'POST',
 			'/share',
@@ -80,14 +79,13 @@ export const flightsHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				const saved = yield* flights.save((yield* CurrentUser).id, id, source(bytes))
+				const saved = yield* rides.save((yield* CurrentUser).id, id, source(bytes))
 				return yield* HttpServerResponse.schemaJson(
 					Schema.Struct(Struct.pick(SavedImport.fields, ['unmatchedCancellations']))
 				)(saved)
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({
-					FlightsError: error => refused(error, {status: 422}),
 					HttpServerError: error =>
 						Effect.succeed(
 							pipe(
@@ -99,7 +97,8 @@ export const flightsHttp = layerHttp(
 							)
 						),
 					// Share retains an uncertain upload for the traveller to check before sending again.
-					ImportError: error => refused(error, {status: retryable(error) ? 503 : 422})
+					ImportError: error => refused(error, {status: retryable(error) ? 503 : 422}),
+					RidesError: error => refused(error, {status: 422})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(

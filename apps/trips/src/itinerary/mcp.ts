@@ -5,17 +5,16 @@ import {Tool} from 'effect/ai'
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
-import {FlightsError, Mode} from './contract.ts'
-import type {Flight, FlightList} from './contract.ts'
-import {Flights} from './server.ts'
-import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
-
 import {comingOf, feederOf} from '#connections/shared.ts'
 import {tripOf} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, postMove, troubleOf} from '#itinerary/shared.ts'
 import {delayOf, landingDelayOf} from '#journey/shared.ts'
+import {RidesError, Mode} from '#rides/contract.ts'
+import type {Ride, RideList} from '#rides/contract.ts'
+import {Rides} from '#rides/server.ts'
+import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from '#rides/shared.ts'
 
 // The model reads at most this many changed legs; the page lists every coming one.
 const CHANGES = 8
@@ -56,7 +55,7 @@ export const Summary = Schema.Struct({
 const showItinerary = Tool.make('show_itinerary', {
 	description:
 		'Next departure with its platform and how late it runs, and up to eight changed trains. Its view shows the next trip: the time left, then each train’s platform, coach, seats and delay.',
-	failure: FlightsError,
+	failure: RidesError,
 	parameters: Tool.EmptyParams,
 	success: Summary
 })
@@ -66,55 +65,55 @@ const showItinerary = Tool.make('show_itinerary', {
 export const itineraryTools = viewed(showItinerary, {title: 'Itinerary'})
 
 // A leg that landed, or whose last report in the air ran out, is behind the traveller, as the view counts it.
-function behind(flight: Flight, now: DateTime.Utc) {
-	return arrived(flight, now) || airborneReportExpired(flight, now)
+function behind(ride: Ride, now: DateTime.Utc) {
+	return arrived(ride, now) || airborneReportExpired(ride, now)
 }
 
 // Each coming leg with what moved from the plan as booked, in the words the phone uses.
-export function legsOf(flights: FlightList, now: DateTime.Utc) {
+export function legsOf(rides: RideList, now: DateTime.Utc) {
 	// The board's own legs, so the model reads the platform and lateness in the words the screens show.
 	const shown = HashMap.fromIterable(
 		pipe(
-			itinerary(flights, now).days,
+			itinerary(rides, now).days,
 			Array.filter(day => !day.lost),
 			Array.flatMap(day => Array.map(day.legs, leg => Tuple.make(leg.id, leg)))
 		)
 	)
 	return pipe(
-		comingOf(flights, now),
-		Array.filter(flight => HashMap.has(shown, flight.id) && !behind(flight, now)),
-		Array.map(flight => {
-			const leg = HashMap.get(shown, flight.id)
-			const going = !arrived(flight, now)
-			const gate = gateAt(flight, now)
-			const delay = delayOf(flight)
-			const landing = landingDelayOf(flight)
+		comingOf(rides, now),
+		Array.filter(ride => HashMap.has(shown, ride.id) && !behind(ride, now)),
+		Array.map(ride => {
+			const leg = HashMap.get(shown, ride.id)
+			const going = !arrived(ride, now)
+			const gate = gateAt(ride, now)
+			const delay = delayOf(ride)
+			const landing = landingDelayOf(ride)
 			return SummaryLeg.make({
 				changes: Array.getSomes([
-					Option.map(troubleOf(flight, now), Struct.get('reason')),
+					Option.map(troubleOf(ride, now), Struct.get('reason')),
 					Option.liftPredicate(
 						`Leaves ${spanOf(Duration.minutes(delay))} late`,
-						() => going && !cancelledOf(flight) && delay >= 5
+						() => going && !cancelledOf(ride) && delay >= 5
 					),
 					Option.liftPredicate(`Leaves ${spanOf(Duration.minutes(-delay))} early`, () => going && delay <= -5),
 					Option.liftPredicate(
 						`Arrives ${spanOf(Duration.minutes(landing))} late`,
-						() => !cancelledOf(flight) && landing >= 15 && delay < 5
+						() => !cancelledOf(ride) && landing >= 15 && delay < 5
 					),
 					Option.flatMap(gate.previous, previous =>
-						Option.map(gate.current, current => postMove(postOf(flight), previous, current))
+						Option.map(gate.current, current => postMove(postOf(ride), previous, current))
 					),
 					pipe(
-						feederOf(flight, flights),
-						Option.map(feeder => changeWords(feeder, flight)),
+						feederOf(ride, rides),
+						Option.map(feeder => changeWords(feeder, ride)),
 						Option.filter(Struct.get('tight')),
 						Option.map(words => Array.join(Array.getSomes([Option.some(words.label), words.was]), ', '))
 					)
 				]),
-				date: inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday'),
-				departs: clockIn(departureOf(flight), flight.from.timeZone),
+				date: inZone(DateTime.makeZonedUnsafe(departureOf(ride), {timeZone: ride.from.timeZone}), 'weekday'),
+				departs: clockIn(departureOf(ride), ride.from.timeZone),
 				late: Option.flatMap(leg, Struct.get('lateText')),
-				mode: flight.mode,
+				mode: ride.mode,
 				platform: Option.flatMap(leg, found =>
 					Option.map(found.gate, post =>
 						Option.match(post.previous, {
@@ -123,7 +122,7 @@ export function legsOf(flights: FlightList, now: DateTime.Utc) {
 						})
 					)
 				),
-				route: routeOf(flight)
+				route: routeOf(ride)
 			})
 		})
 	)
@@ -150,14 +149,14 @@ export function summaryOf(legs: readonly SummaryLeg[]) {
 }
 
 export const itineraryToolHandlers = itineraryTools.toLayer(
-	Effect.map(Flights, flights =>
+	Effect.map(Rides, rides =>
 		itineraryTools.of({
-			show_itinerary: () => flights.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
+			show_itinerary: () => rides.list.pipe(Effect.zipWith(DateTime.now, legsOf), Effect.map(summaryOf)),
 			// The next trip alone: the time left and a line per leg, read-only and without a code or a name.
 			show_itinerary_view: Effect.fnUntraced(function* () {
 				const now = yield* DateTime.now
 				const trip = pipe(
-					itinerary(yield* flights.list, now).next,
+					itinerary(yield* rides.list, now).next,
 					Option.filter(Struct.get('coming')),
 					Option.map(day => tripOf(day, now))
 				)

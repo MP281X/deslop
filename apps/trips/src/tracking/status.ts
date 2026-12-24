@@ -4,9 +4,9 @@ import {Predicate, Array, DateTime, Duration, Function, Option, Result, String, 
 import type {FaFlight, FaFlights} from './contract.ts'
 import {followed} from './trains.ts'
 
-import {FlightTracking} from '#flights/contract.ts'
-import type {Flight, PlaceCode} from '#flights/contract.ts'
-import {checkEvery, isBooked} from '#flights/shared.ts'
+import {RideTracking} from '#rides/contract.ts'
+import type {Ride, PlaceCode} from '#rides/contract.ts'
+import {checkEvery, isBooked} from '#rides/shared.ts'
 
 const PHASE_ORDER = {
 	airborne: 2,
@@ -16,15 +16,15 @@ const PHASE_ORDER = {
 	diverted: 5,
 	landed: 3,
 	scheduled: 0
-} satisfies Record<FlightTracking['state'], number>
+} satisfies Record<RideTracking['state'], number>
 
-function nearest(matches: readonly FaFlight[], flight: Flight) {
+function nearest(matches: readonly FaFlight[], ride: Ride) {
 	return pipe(
 		matches,
 		Array.filterMap(candidate =>
 			pipe(
 				candidate.scheduledOut,
-				Option.map(out => Duration.abs(DateTime.distance(out, flight.departs))),
+				Option.map(out => Duration.abs(DateTime.distance(out, ride.departs))),
 				Option.filter(gap => Duration.isLessThan(gap, Duration.hours(12))),
 				Option.match({onNone: () => Result.failVoid, onSome: gap => Result.succeed({candidate, gap})})
 			)
@@ -59,58 +59,58 @@ function matchesAirport(
 }
 
 // A known operation can divert; a new match must prove both ends of the booked route.
-export function pickFlight(flights: FaFlights['flights'], flight: Flight) {
+export function pickFlight(flights: FaFlights['flights'], ride: Ride) {
 	return Option.orElse(
 		nearest(
 			Array.filter(
 				flights,
 				candidate =>
-					Option.exists(flight.live, live => Option.contains(live.providerId, candidate.id)) &&
-					matchesAirport(flight.from.code, candidate.origin, {unknown: true}) &&
-					(candidate.diverted || matchesAirport(flight.to.code, candidate.destination, {unknown: true}))
+					Option.exists(ride.live, live => Option.contains(live.providerId, candidate.id)) &&
+					matchesAirport(ride.from.code, candidate.origin, {unknown: true}) &&
+					(candidate.diverted || matchesAirport(ride.to.code, candidate.destination, {unknown: true}))
 			),
-			flight
+			ride
 		),
 		() =>
 			nearest(
 				Array.filter(
 					flights,
 					candidate =>
-						matchesAirport(flight.from.code, candidate.origin, {unknown: false}) &&
-						matchesAirport(flight.to.code, candidate.destination, {unknown: false})
+						matchesAirport(ride.from.code, candidate.origin, {unknown: false}) &&
+						matchesAirport(ride.to.code, candidate.destination, {unknown: false})
 				),
-				flight
+				ride
 			)
 	)
 }
 
 // FlightAware is asked for one designator around the booked departure, independently of the booked route.
-export function designatorOf(flight: Flight) {
-	return `${String.toUpperCase(String.trim(flight.airlineCode))}${flight.number}`
+export function designatorOf(ride: Ride) {
+	return `${String.toUpperCase(String.trim(ride.airlineCode))}${ride.number}`
 }
 
 // Who reports on a ride.
-export function providerOf(ride: Flight) {
+export function providerOf(ride: Ride) {
 	if (ride.mode === 'flight') return 'flightaware'
 	return ride.airline === 'Italo' ? 'italo' : 'trenitalia'
 }
 
 // A report cannot wake tracking; a new operator, route, time or booking can.
 export type TrackingIdentity = ReturnType<typeof trackingIdentity>
-export function trackingIdentity(flight: Flight) {
+export function trackingIdentity(ride: Ride) {
 	return Tuple.make(
-		flight.id,
-		providerOf(flight),
-		designatorOf(flight),
-		flight.departs,
-		flight.from.code,
-		flight.to.code,
-		flight.arrives,
-		isBooked(flight.reservation)
+		ride.id,
+		providerOf(ride),
+		designatorOf(ride),
+		ride.departs,
+		ride.from.code,
+		ride.to.code,
+		ride.arrives,
+		isBooked(ride.reservation)
 	)
 }
 
-export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: Option.Option<FlightTracking>) {
+export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: Option.Option<RideTracking>) {
 	const state = pipe(
 		[
 			['cancelled', answer.cancelled],
@@ -130,7 +130,7 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 	if (Predicate.isNotUndefined(prior) && Option.isSome(same) && PHASE_ORDER[state] < PHASE_ORDER[prior.state]) {
 		return prior
 	}
-	return FlightTracking.make({
+	return RideTracking.make({
 		arrivalActual: Option.orElse(answer.actualIn, () => answer.actualOn),
 		arrivalEstimated: answer.estimatedIn,
 		checkedAt,
@@ -157,12 +157,12 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 }
 
 // How often a ride is asked about now. The operators cost nothing, so a train has one pace on its travel day.
-function paceOf(ride: Flight, now: DateTime.Utc) {
+function paceOf(ride: Ride, now: DateTime.Utc) {
 	if (ride.mode === 'train') return Option.liftPredicate(Duration.minutes(2), () => followed(ride, now))
 	return checkEvery(ride, now)
 }
 
-export function isDue(ride: Flight, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
+export function isDue(ride: Ride, now: DateTime.Utc, attemptedAt: Option.Option<DateTime.Utc>) {
 	return Option.exists(paceOf(ride, now), every =>
 		Array.match(Array.getSomes([Option.map(ride.live, Struct.get('checkedAt')), attemptedAt]), {
 			onEmpty: Function.constTrue,

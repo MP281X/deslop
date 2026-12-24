@@ -6,19 +6,19 @@ import type {SqlClient} from 'effect/sql'
 import {ACTIVITY_NAME, Activity, ActivityPropsJson, RunningActivity} from './contract.ts'
 import type {ActivityProps, ChannelId} from './contract.ts'
 
-import type {FlightId} from '#flights/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {asPushReadError} from '#push/server.ts'
 import {schemeOf} from '#push/shared.ts'
+import type {RideId} from '#rides/contract.ts'
 
 // What an activity shows, naming the channel the phone tells its activities apart by.
 export const contentState = Effect.fn('Running.contentState')(function* (channel: ChannelId, props: ActivityProps) {
 	return {channel, name: ACTIVITY_NAME, props: yield* Schema.encodeEffect(ActivityPropsJson)(props)}
 })
 
-// The day's link: the phone opens the flight the day is at.
+// The day's link: the phone opens the ride the day is at.
 // The Live Activity's tap opens the day at the leg underway or next, with that leg's document open.
-export function dayUrl(bundle: string, id: FlightId) {
+export function dayUrl(bundle: string, id: RideId) {
 	return `${schemeOf(bundle)}://day/${id}?ticket=open`
 }
 
@@ -45,7 +45,7 @@ export const runningOn = Effect.fn('Activities.runningOn')(function* (
 				name: ACTIVITY_NAME,
 				props: activity.props,
 				startedAt: activity.startedAt,
-				url: dayUrl(activity.bundle, activity.flightId)
+				url: dayUrl(activity.bundle, activity.rideId)
 			})
 	)
 })

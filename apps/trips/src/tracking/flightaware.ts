@@ -7,7 +7,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {FaFlights} from './contract.ts'
 
-import {HORIZON} from '#flights/shared.ts'
+import {HORIZON} from '#rides/shared.ts'
 
 export class FlightAware extends Context.Service<FlightAware>()('@deslop/trips/tracking/flightaware', {
 	make: Effect.gen(function* () {

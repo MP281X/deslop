@@ -1,19 +1,19 @@
 import {Array, DateTime, Duration, Function, Number, Option, Order, Result, String, pipe} from 'effect'
 
-import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {afterArrival, arrivalOf, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#flights/shared.ts'
 import type {Journey} from '#journey/shared.ts'
+import type {Ride, RideId, RideList} from '#rides/contract.ts'
+import {afterArrival, arrivalOf, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#rides/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
 
 const BY_BOOKED = pipe(
 	DateTime.Order,
-	Order.mapInput((flight: Flight) => flight.departs),
-	Order.combine(Order.mapInput(String.Order, (flight: Flight) => flight.id))
+	Order.mapInput((ride: Ride) => ride.departs),
+	Order.combine(Order.mapInput(String.Order, (ride: Ride) => ride.id))
 )
 
 // A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way.
-function goesOn(last: Flight, next: Flight) {
+function goesOn(last: Ride, next: Ride) {
 	const wait = DateTime.distance(last.arrives, next.departs)
 	return (
 		!cancelledOf(last) &&
@@ -25,7 +25,7 @@ function goesOn(last: Flight, next: Flight) {
 }
 
 // Whether a ride was cancelled while another one was under way, as when a later train is taken back: it was never next on that day.
-function besides(ride: Flight, rides: FlightList) {
+function besides(ride: Ride, rides: RideList) {
 	return (
 		cancelledOf(ride) &&
 		Array.some(
@@ -39,16 +39,16 @@ function besides(ride: Flight, rides: FlightList) {
 }
 
 // The travel days, soonest first, each whole. One traveller takes one ride at a time, so a day is a run of rides in the order they leave.
-export const journeysOf = Function.memoize((flights: FlightList): readonly Journey[] => {
-	const [apart, rides] = pipe(
-		flights,
+export const journeysOf = Function.memoize((rides: RideList): readonly Journey[] => {
+	const [apart, run] = pipe(
+		rides,
 		Array.sort(BY_BOOKED),
-		Array.partition(ride => (besides(ride, flights) ? Result.succeed(ride) : Result.fail(ride)))
+		Array.partition(ride => (besides(ride, rides) ? Result.succeed(ride) : Result.fail(ride)))
 	)
 	const alone: readonly Journey[] = Array.map(apart, Array.of)
-	if (!Array.isArrayNonEmpty(rides)) return alone
+	if (!Array.isArrayNonEmpty(run)) return alone
 	return pipe(
-		Array.chop(rides, left =>
+		Array.chop(run, left =>
 			Array.splitAtNonEmpty(
 				left,
 				pipe(
@@ -63,20 +63,20 @@ export const journeysOf = Function.memoize((flights: FlightList): readonly Journ
 	)
 })
 
-export function journeyOf(flights: FlightList, id: FlightId) {
-	return Array.findFirst(journeysOf(flights), day => Array.some(day, leg => leg.id === id))
+export function journeyOf(rides: RideList, id: RideId) {
+	return Array.findFirst(journeysOf(rides), day => Array.some(day, leg => leg.id === id))
 }
 
 // The ride before this one on its day.
-export function feederOf(flight: Flight, flights: FlightList) {
-	return Option.flatMap(journeyOf(flights, flight.id), day => Array.findLast(day, leg => BY_BOOKED(leg, flight) < 0))
+export function feederOf(ride: Ride, rides: RideList) {
+	return Option.flatMap(journeyOf(rides, ride.id), day => Array.findLast(day, leg => BY_BOOKED(leg, ride) < 0))
 }
 
 // The days travelled whole, for thirty days after a landing.
-export function pastOf(flights: FlightList, now: DateTime.Utc) {
+export function pastOf(rides: RideList, now: DateTime.Utc) {
 	const since = DateTime.subtractDuration(now, Duration.days(30))
 	return Array.filter(
-		journeysOf(flights),
+		journeysOf(rides),
 		day =>
 			Array.every(day, leg => afterArrival(leg, now)) &&
 			Array.some(day, leg => DateTime.isGreaterThan(arrivalOf(leg), since))
@@ -84,6 +84,6 @@ export function pastOf(flights: FlightList, now: DateTime.Utc) {
 }
 
 // The coming rides, soonest first; one that landed an hour ago leaves the list and the rides after it stay.
-export function comingOf(flights: FlightList, now: DateTime.Utc) {
-	return Array.filter(Array.flatten(journeysOf(flights)), flight => !afterArrival(flight, now))
+export function comingOf(rides: RideList, now: DateTime.Utc) {
+	return Array.filter(Array.flatten(journeysOf(rides)), ride => !afterArrival(ride, now))
 }

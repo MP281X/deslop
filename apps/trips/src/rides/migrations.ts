@@ -95,5 +95,12 @@ export const migrations = {
 		yield* sql`ALTER TABLE import_receipts DROP COLUMN owner`
 		yield* sql`ALTER TABLE import_receipts DROP COLUMN fingerprint`
 		yield* sql`ALTER TABLE import_receipts DROP COLUMN result`
+	}),
+	// A flight, a train and a bus are each a ride.
+	'0022_rides': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE flights RENAME TO rides`
+		yield* sql`ALTER TABLE flight_documents RENAME TO ride_documents`
+		yield* sql`ALTER TABLE ride_documents RENAME COLUMN flightId TO rideId`
 	})
 }

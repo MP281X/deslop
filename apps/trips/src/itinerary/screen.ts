@@ -7,10 +7,10 @@ import {legOf} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
 import {journeyOf, journeysOf, pastOf} from '#connections/shared.ts'
-import type {DocumentId, Flight, FlightDocument, FlightId, FlightList} from '#flights/contract.ts'
-import {afterArrival, airborneReportExpired, byDeparture, titleOf} from '#flights/shared.ts'
 import {legIndexOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
+import type {DocumentId, Ride, RideDocument, RideId, RideList} from '#rides/contract.ts'
+import {afterArrival, airborneReportExpired, byDeparture, titleOf} from '#rides/shared.ts'
 
 const DOCUMENT_KINDS = {
 	'application/pdf': {label: 'Ticket PDF', symbol: 'doc.text'},
@@ -20,51 +20,51 @@ const DOCUMENT_KINDS = {
 
 export type TripDay = ReturnType<typeof daySection>
 export type TripDocument = {
-	// The leg it was shared for, so a day of several legs opens each one's own.
-	readonly flightId: FlightId
 	readonly id: DocumentId
 	readonly label: string
-	readonly mime: FlightDocument['mime']
+	readonly mime: RideDocument['mime']
+	// The leg it was shared for, so a day of several legs opens each one's own.
+	readonly rideId: RideId
 	readonly saved: boolean
 	readonly symbol: SymbolName
 }
 
 // One travel day (trip): the leg it is at and all legs in order.
 function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {readonly coming: boolean}) {
-	const legs = Array.map(day, (_flight, index) => legOf(day, index, now, options))
-	const activeFlight = day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)
+	const legs = Array.map(day, (_ride, index) => legOf(day, index, now, options))
+	const activeRide = day[legIndexOf(day, now)] ?? Array.headNonEmpty(day)
 	return {
-		active: activeFlight.id,
+		active: activeRide.id,
 		coming: options.coming,
 		id: Array.headNonEmpty(day).id,
 		journey: day,
 		legs,
 		// Last heard of in the air long ago, so nobody knows more: it leads nothing.
-		lost: airborneReportExpired(activeFlight, now)
+		lost: airborneReportExpired(activeRide, now)
 	}
 }
 
 // A file can be linked to more than one leg. Only a link to this leg makes it a choice; on a day of several legs each names its train.
 function legDocuments(
-	documents: readonly FlightDocument[],
-	flight: Flight,
+	documents: readonly RideDocument[],
+	ride: Ride,
 	saved: readonly DocumentId[],
 	options: {readonly named: boolean}
 ) {
-	const tickets = Array.filter(documents, doc => doc.flightId === flight.id)
+	const tickets = Array.filter(documents, doc => doc.rideId === ride.id)
 	if (Array.isReadonlyArrayEmpty(tickets)) return []
 	const kept = HashSet.fromIterable(saved)
-	const pass = flight.mode === 'flight' && flight.reservation.boardingPass
-	const prefix = options.named ? `${titleOf(flight)} · ` : ''
+	const pass = ride.mode === 'flight' && ride.reservation.boardingPass
+	const prefix = options.named ? `${titleOf(ride)} · ` : ''
 	return Array.map(tickets, (doc, index) => {
 		const meta = DOCUMENT_KINDS[doc.mime]
 		const label = pass && doc.mime !== 'application/vnd.apple.pkpass' ? 'Boarding pass' : meta.label
 		const kind = tickets.length === 1 ? label : `${meta.label} ${Number.increment(index)}`
 		return {
-			flightId: flight.id,
 			id: doc.id,
 			label: `${prefix}${kind}`,
 			mime: doc.mime,
+			rideId: ride.id,
 			saved: HashSet.has(kept, doc.id),
 			symbol: meta.symbol
 		} satisfies TripDocument
@@ -72,10 +72,10 @@ function legDocuments(
 }
 
 // Every ticket of a travel day, its legs in order; on a day of several with tickets each names its train.
-export function dayDocuments(day: TripDay, documents: readonly FlightDocument[], saved: readonly DocumentId[]) {
-	const shared = HashSet.fromIterable(Array.map(documents, Struct.get('flightId')))
-	const named = Array.countBy(day.journey, flight => HashSet.has(shared, flight.id)) > 1
-	return Array.flatMap(day.journey, flight => legDocuments(documents, flight, saved, {named}))
+export function dayDocuments(day: TripDay, documents: readonly RideDocument[], saved: readonly DocumentId[]) {
+	const shared = HashSet.fromIterable(Array.map(documents, Struct.get('rideId')))
+	const named = Array.countBy(day.journey, ride => HashSet.has(shared, ride.id)) > 1
+	return Array.flatMap(day.journey, ride => legDocuments(documents, ride, saved, {named}))
 }
 
 const BY_DAY = Order.mapInput(byDeparture, (day: TripDay) => Array.headNonEmpty(day.journey))
@@ -84,21 +84,21 @@ export type Itinerary = ReturnType<typeof itinerary>
 
 // Every travel day whole, in the order it is travelled.
 export function itinerary(
-	flights: FlightList,
+	rides: RideList,
 	now: DateTime.Utc,
-	options: UpdateOptions & {readonly target?: Option.Option<FlightId>} = {}
+	options: UpdateOptions & {readonly target?: Option.Option<RideId>} = {}
 ) {
 	const upcoming = pipe(
-		journeysOf(flights),
-		Array.filter(day => Array.some(day, flight => !afterArrival(flight, now))),
+		journeysOf(rides),
+		Array.filter(day => Array.some(day, ride => !afterArrival(ride, now))),
 		Array.map(day => daySection(day, now, {...options, coming: true}))
 	)
-	const past = Array.map(pastOf(flights, now), day => daySection(day, now, {...options, coming: false}))
+	const past = Array.map(pastOf(rides, now), day => daySection(day, now, {...options, coming: false}))
 	const current = Array.filter(upcoming, day => !day.lost)
 	const listed = Array.sort([...past, ...upcoming], BY_DAY)
 	const selected = pipe(
-		options.target ?? Option.none<FlightId>(),
-		Option.flatMap(id => journeyOf(flights, id)),
+		options.target ?? Option.none<RideId>(),
+		Option.flatMap(id => journeyOf(rides, id)),
 		Option.map(journey =>
 			pipe(
 				listed,

@@ -18,12 +18,12 @@ import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import {nativeCall, decodeReply} from '#capture/screen.ts'
 import type {ActivityModule} from '#capture/screen.ts'
-import type {BookingDocument, DocumentId, TicketPage} from '#flights/contract.ts'
-import {NativeShares, settledShares} from '#flights/screen.ts'
-import type {ShareId} from '#flights/screen.ts'
 import {TripsRoute, targetOf} from '#itinerary/contract.ts'
 import {PushBundle} from '#push/contract.ts'
 import {scheme, sessionKey, sessionService} from '#push/shared.ts'
+import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
+import {NativeShares, settledShares} from '#rides/screen.ts'
+import type {ShareId} from '#rides/screen.ts'
 import {makeTickets} from '#tickets/screen.ts'
 import {TicketCode} from '#tickets/shared.ts'
 import {nativeWorkspace} from '#workspace/iphone.ts'
@@ -31,7 +31,7 @@ import {nativeWorkspace} from '#workspace/iphone.ts'
 const scanner = requireNativeModule<{codes: (uri: string) => PromiseLike<unknown>}>('TripsTicket')
 const trips = requireNativeModule<ActivityModule>('TripsActivity')
 
-// The tickets of the flights ahead, kept whole in the app's own files.
+// The tickets of the rides ahead, kept whole in the app's own files.
 const folder = new Directory(Paths.document, 'tickets')
 
 const tickets = makeTickets({

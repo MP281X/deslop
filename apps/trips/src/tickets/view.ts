@@ -9,7 +9,7 @@ import {writeProblem} from '#reads'
 import {TicketCode} from './shared.ts'
 
 import {Handset, TripsReads} from '#board/screen.ts'
-import {DocumentId, FlightId} from '#flights/contract.ts'
+import {DocumentId, RideId} from '#rides/contract.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
 export const OPENING_TICKET = readingOf('ticket')
@@ -59,11 +59,11 @@ export const TicketPreview = Component.define({
 		codes: Schema.Record(Schema.String, Schema.Array(TicketCode)),
 		results: Schema.Record(Schema.String, Preview),
 		// The ride that stood open when a code was opened over the page.
-		ride: Schema.Option(FlightId),
+		ride: Schema.Option(RideId),
 		zoomed: Schema.Option(TicketCode)
 	}),
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean, ride: Schema.Option(FlightId)}),
+	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean, ride: Schema.Option(RideId)}),
 	restore: false
 }).make({
 	init: () => ({codes: {}, results: {}, ride: Option.none(), zoomed: Option.none()}),

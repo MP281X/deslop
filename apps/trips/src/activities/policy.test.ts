@@ -7,9 +7,9 @@ import {activeWindow} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {journeysOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
+import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
 // Monday 23 November: FR 1234 Bergamo → Stansted at 10:30 (09:30Z), 50 min late; FR 206 Stansted → Dublin at 13:40.
 const BERGAMO = Schema.decodeSync(Place)({city: 'Bergamo', code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'})
@@ -25,12 +25,12 @@ function at(time: string) {
 	return DateTime.makeUnsafe(`2026-11-23T${time}:00Z`)
 }
 
-type Booked = {arrives: DateTime.Utc; departs: DateTime.Utc; from: Place; id: FlightId; number: string; to: Place}
+type Booked = {arrives: DateTime.Utc; departs: DateTime.Utc; from: Place; id: RideId; number: string; to: Place}
 
 // A Ryanair flight as booked, with `extra` fields from its pass, as a plain record to spread.
-function flight(booked: Booked, extra: Partial<Flight> = {}) {
+function ride(booked: Booked, extra: Partial<Ride> = {}) {
 	return Struct.pick(
-		Flight.make({
+		Ride.make({
 			airline: 'Ryanair',
 			airlineCode: 'FR',
 			boardingAt: Option.none(),
@@ -40,20 +40,20 @@ function flight(booked: Booked, extra: Partial<Flight> = {}) {
 			...booked,
 			...extra
 		}),
-		Struct.keys(Flight.fields)
+		Struct.keys(Ride.fields)
 	)
 }
 
-function live(fields: Partial<typeof FlightTracking.Encoded>) {
-	return Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 0, state: 'scheduled', ...fields}))
+function live(fields: Partial<typeof RideTracking.Encoded>) {
+	return Option.some(Schema.decodeSync(RideTracking)({checkedAt: 0, state: 'scheduled', ...fields}))
 }
 
-const FIRST = flight(
+const FIRST = ride(
 	{
 		arrives: at('11:35'),
 		departs: at('09:30'),
 		from: BERGAMO,
-		id: FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		number: '1234',
 		to: STANSTED
 	},
@@ -67,21 +67,21 @@ const FIRST = flight(
 		})
 	}
 )
-const SECOND = flight({
+const SECOND = ride({
 	arrives: at('15:00'),
 	departs: at('13:40'),
 	from: STANSTED,
-	id: FlightId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+	id: RideId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 	number: '206',
 	to: DUBLIN
 })
 
 // The first flight as FlightAware tells it at each moment of the day.
-function day(first: Option.Option<FlightTracking>, second = SECOND.live) {
-	return Array.make(Flight.make({...FIRST, live: first}), Flight.make({...SECOND, live: second}))
+function day(first: Option.Option<RideTracking>, second = SECOND.live) {
+	return Array.make(Ride.make({...FIRST, live: first}), Ride.make({...SECOND, live: second}))
 }
 
-function fresh(now: DateTime.Utc, fields: Partial<typeof FlightTracking.Encoded>) {
+function fresh(now: DateTime.Utc, fields: Partial<typeof RideTracking.Encoded>) {
 	return live({...fields, checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.minutes(1)))})
 }
 
@@ -89,25 +89,25 @@ const LATE = {departureEstimated: DateTime.toEpochMillis(at('10:20'))}
 const LANDS = {arrivalEstimated: DateTime.toEpochMillis(at('12:25'))}
 
 it('groups flights that leave from where the one before lands into one day', () => {
-	const later = Flight.make({
+	const later = Ride.make({
 		...SECOND,
 		arrives: DateTime.addDuration(at('23:59'), Duration.hours(3)),
 		departs: DateTime.addDuration(at('23:59'), Duration.hours(2)),
-		id: FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		id: RideId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 	})
 	assert.deepStrictEqual(
-		Array.map(journeysOf([Flight.make(SECOND), Flight.make(FIRST), later]), journey =>
+		Array.map(journeysOf([Ride.make(SECOND), Ride.make(FIRST), later]), journey =>
 			Array.map(journey, Struct.get('number'))
 		),
 		[['1234', '206'], ['206']]
 	)
-	// Once the first flight is cancelled, the second is reached from home and starts a day of its own.
-	const cancelled = Flight.make({
+	// Once the first ride is cancelled, the second is reached from home and starts a day of its own.
+	const cancelled = Ride.make({
 		...FIRST,
 		reservation: Reservation.make(Struct.assign(FIRST.reservation, {status: 'cancelled' as const}))
 	})
 	assert.deepStrictEqual(
-		Array.map(journeysOf([cancelled, Flight.make(SECOND)]), journey => Array.map(journey, Struct.get('number'))),
+		Array.map(journeysOf([cancelled, Ride.make(SECOND)]), journey => Array.map(journey, Struct.get('number'))),
 		[['1234'], ['206']]
 	)
 })
@@ -140,7 +140,7 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 			Option.some(['arrival', '2026-11-23T11:07:00.000Z', '2026-11-23T15:15:00.000Z'])
 		]
 	)
-	// A single flight's day fits one activity: from three hours before departure to a quarter of an hour after landing.
+	// A single ride's day fits one activity: from three hours before departure to a quarter of an hour after landing.
 	assert.deepStrictEqual(
 		Option.map(activeWindow([FIRST], at('09:00')), window => [
 			window.leg,
@@ -154,8 +154,8 @@ it('keeps the day on one activity across the landing, cut only while in the air 
 it('keeps an activity on screen through a long connection, handing over at a moment both activities cover', () => {
 	// 09:00–11:00 to Stansted, then 18:00–20:00 to Dublin: the day runs 06:00–20:15, longer than one activity.
 	const long = Array.make(
-		Flight.make({...FIRST, arrives: at('11:00'), boardingAt: Option.none(), departs: at('09:00')}),
-		Flight.make({...SECOND, arrives: at('20:00'), departs: at('18:00')})
+		Ride.make({...FIRST, arrives: at('11:00'), boardingAt: Option.none(), departs: at('09:00')}),
+		Ride.make({...SECOND, arrives: at('20:00'), departs: at('18:00')})
 	)
 	const windows = Array.map(['06:00', '09:45', '11:00', '13:00', '13:07', '13:08', '20:14'], time =>
 		Option.map(activeWindow(long, at(time)), window => [
@@ -177,7 +177,7 @@ it('keeps an activity on screen through a long connection, handing over at a mom
 
 function phaseAt(journey: Journey, now: DateTime.Utc) {
 	const current = stepOf(journey, now)
-	return [current.flight.number, current.phase]
+	return [current.ride.number, current.phase]
 }
 
 it('trusts FlightAware over the clock: flying past its estimate, and on the ground until takeoff', () => {
@@ -258,8 +258,8 @@ it('keeps a flight still at its gate after its departure where it boards, and sa
 
 it('tells each leg what the phone shows on its own clock: the boarding, the moved time beside the booked one, and the change', () => {
 	const now = at('08:50')
-	const flights = day(fresh(now, {...LATE, ...LANDS}))
-	const props = projection(flights, stepOf(flights, now), now)
+	const rides = day(fresh(now, {...LATE, ...LANDS}))
+	const props = projection(rides, stepOf(rides, now), now)
 	assert.deepStrictEqual(
 		Array.map(props.legs, leg => [
 			leg.departs,
@@ -284,7 +284,7 @@ it('tells each leg what the phone shows on its own clock: the boarding, the move
 })
 
 it('covers every minute of a 28 hour day through repeated ActivityKit handovers', () => {
-	const long = Array.make(Flight.make({...FIRST, arrives: DateTime.addDuration(at('09:30'), Duration.hours(25))}))
+	const long = Array.make(Ride.make({...FIRST, arrives: DateTime.addDuration(at('09:30'), Duration.hours(25))}))
 	assert.isTrue(
 		Array.every(Array.range(0, 28 * 60 + 14), minute => {
 			const now = DateTime.addDuration(at('06:30'), Duration.minutes(minute))
@@ -297,11 +297,11 @@ it('covers every minute of a 28 hour day through repeated ActivityKit handovers'
 
 it('names the platform that holds beside the one it replaced, and drops the leg behind once it landed', () => {
 	const now = at('08:50')
-	const flights = day(
+	const rides = day(
 		fresh(now, {departureGate: 'K42', previousGate: 'K21', ...LATE, ...LANDS}),
 		fresh(now, {departureGate: 'D6'})
 	)
-	assert.deepStrictEqual(posts(projection(flights, stepOf(flights, now), now)), [
+	assert.deepStrictEqual(posts(projection(rides, stepOf(rides, now), now)), [
 		['FR 1234', Option.some('K42'), Option.some('K21')],
 		['FR 206', Option.some('D6'), Option.none()]
 	])
@@ -326,8 +326,8 @@ it('names the platform that holds beside the one it replaced, and drops the leg 
 
 it('says a cancelled train and a connection that is cancelled as problems, never as a healthy change', () => {
 	const now = at('08:50')
-	const flights = day(fresh(now, {}), fresh(now, {state: 'cancelled'}))
-	const before = projection(flights, stepOf(flights, now), now)
+	const rides = day(fresh(now, {}), fresh(now, {state: 'cancelled'}))
+	const before = projection(rides, stepOf(rides, now), now)
 	assert.deepStrictEqual(
 		before.legs[0]?.ahead,
 		Option.some({text: 'Connection cancelled, FR 206', tone: Option.some('error' as const)})
@@ -342,9 +342,9 @@ it('says a cancelled train and a connection that is cancelled as problems, never
 it('projects an escaped multi-leg ticket within APNs limits, from the leg underway', () => {
 	const text = pipe('🚌"\\', Array.replicate(110), Array.join(''))
 	const journey = Array.make(
-		Flight.make(FIRST),
+		Ride.make(FIRST),
 		...Array.map(Array.range(1, 8), hour =>
-			Flight.make({
+			Ride.make({
 				...SECOND,
 				airlineCode: text,
 				arrives: DateTime.addDuration(at('11:40'), Duration.hours(hour)),

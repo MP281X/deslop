@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {Flight, Place, Reservation, tripNumberOf} from './contract.ts'
+import {Ride, Place, Reservation, tripNumberOf} from './contract.ts'
 import type {LocalTime} from './contract.ts'
 import {HOUR, cityOf, isBooked, localDate, printedOn, samePlace, wallTime} from './shared.ts'
 
@@ -92,26 +92,24 @@ function updated(held: Reservation, incoming: Reservation) {
 }
 
 // What names one service: a flight number from one airport on one local date there, as the airline prints it, so BA15's two legs a day and BA801 on two evenings stay apart.
-function serviceOfFlight(flight: Flight) {
-	if (flight.mode === 'bus') {
-		const stops = Array.map([flight.from, flight.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
-		return `FlixBus ${DateTime.toEpochMillis(flight.departs)} ${Array.join(stops, ' → ')}`
+function serviceOfRide(ride: Ride) {
+	if (ride.mode === 'bus') {
+		const stops = Array.map([ride.from, ride.to], place => String.toUpperCase(`${cityOf(place)} · ${place.name}`))
+		return `FlixBus ${DateTime.toEpochMillis(ride.departs)} ${Array.join(stops, ' → ')}`
 	}
-	// A flight saved before numbers were read without leading zeros still meets its other document.
-	const number = tripNumberOf(flight.number)
+	// A ride saved before numbers were read without leading zeros still meets its other document.
+	const number = tripNumberOf(ride.number)
 	const origin =
-		flight.mode === 'train'
-			? String.toUpperCase(flight.from.name)
-			: Option.getOrElse(flight.from.code, () => flight.from.name)
-	return `${flight.mode} ${flight.airlineCode} ${number} ${origin} ${DateTime.formatIsoDateUtc(localDate(flight.departs, flight.from.timeZone))}`
+		ride.mode === 'train' ? String.toUpperCase(ride.from.name) : Option.getOrElse(ride.from.code, () => ride.from.name)
+	return `${ride.mode} ${ride.airlineCode} ${number} ${origin} ${DateTime.formatIsoDateUtc(localDate(ride.departs, ride.from.timeZone))}`
 }
 
-function within(held: Flight, incoming: Flight) {
+function within(held: Ride, incoming: Ride) {
 	return pipe(DateTime.distance(held.departs, incoming.departs), Duration.abs, Duration.isLessThan(Duration.days(2)))
 }
 
-// What says a segment replaces another flight within two days, as a schedule change or a missed connection moves a booking: it leaves from the same airport or lands at the same one. Under one e-ticket any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
-function replaces(incoming: Flight, held: Flight) {
+// What says a segment replaces another ride within two days, as a schedule change or a missed connection moves a booking: it leaves from the same airport or lands at the same one. Under one e-ticket any airport they share will do while both are in the air at once; otherwise the two are legs of one journey, as a connection or a later rebooked leg before it is, and both stay.
+function replaces(incoming: Ride, held: Ride) {
 	if (held.mode !== incoming.mode) return false
 	const crossed = samePlace(held.from, incoming.to) || samePlace(held.to, incoming.from)
 	return (
@@ -128,12 +126,12 @@ function replaces(incoming: Flight, held: Flight) {
 // A ticket's segments merge by departure, then id, so the order a document lists them in never picks which one's schedule and id a shared service keeps.
 const bySegment = pipe(
 	DateTime.Order,
-	Order.mapInput((segment: Flight) => segment.departs),
-	Order.combine(Order.mapInput(Order.String, (segment: Flight) => segment.id))
+	Order.mapInput((segment: Ride) => segment.departs),
+	Order.combine(Order.mapInput(Order.String, (segment: Ride) => segment.id))
 )
 
-// A segment onto the saved flight of its service.
-function joined(found: Flight, item: Flight) {
+// A segment onto the saved ride of its service.
+function joined(found: Ride, item: Ride) {
 	const booked = isBooked(item.reservation)
 	const known = speaksOf(found.reservation, item.reservation)
 	// A cancellation changes no time or gate, and one of another booking changes nothing.
@@ -141,7 +139,7 @@ function joined(found: Flight, item: Flight) {
 	const fields = booked ? item : found
 	// The boarding time and live data survive only while the departure stays within the hour.
 	const same = pipe(DateTime.distance(fields.departs, found.departs), Duration.abs, Duration.isLessThanOrEqualTo(HOUR))
-	return Flight.make(
+	return Ride.make(
 		Struct.assign(fields, {
 			boardingAt: newer(
 				Option.filter(found.boardingAt, at => same && DateTime.isLessThanOrEqualTo(at, fields.departs)),
@@ -166,11 +164,11 @@ function joined(found: Flight, item: Flight) {
 	)
 }
 
-// All segments of one ticket stand together: none replaces another, as an itinerary's two flights on one route never do.
-export function mergeBooking(current: readonly Flight[], incoming: readonly Flight[]) {
+// All segments of one ticket stand together: none replaces another, as an itinerary's two rides on one route never do.
+export function mergeBooking(current: readonly Ride[], incoming: readonly Ride[]) {
 	const segments = Array.sort(incoming, bySegment)
-	const services = HashSet.fromIterable(Array.map(segments, serviceOfFlight))
-	// A pass for a flight saved and still booked under its code or e-ticket says nothing of the rest of the booking, as a confirmation does, so passes alone replace nothing.
+	const services = HashSet.fromIterable(Array.map(segments, serviceOfRide))
+	// A pass for a ride saved and still booked under its code or e-ticket says nothing of the rest of the booking, as a confirmation does, so passes alone replace nothing.
 	const rebooks = Array.some(
 		segments,
 		segment =>
@@ -180,74 +178,69 @@ export function mergeBooking(current: readonly Flight[], incoming: readonly Flig
 				segment.reservation.boardingPass &&
 				Array.some(
 					current,
-					flight =>
-						isBooked(flight.reservation) &&
-						serviceOfFlight(flight) === serviceOfFlight(segment) &&
-						(sameTicket(flight.reservation, segment.reservation) ||
-							agree(printed(flight.reservation.confirmation), printed(segment.reservation.confirmation)))
+					ride =>
+						isBooked(ride.reservation) &&
+						serviceOfRide(ride) === serviceOfRide(segment) &&
+						(sameTicket(ride.reservation, segment.reservation) ||
+							agree(printed(ride.reservation.confirmation), printed(segment.reservation.confirmation)))
 				)
 			)
 	)
-	// The saved flights each segment replaces: those of its e-ticket, or of its reservation when their e-tickets don't differ, still booked, outside the ticket's own services. A segment replaces none while another flight of the reservation near this ticket stands beside every segment, as the way there does beside a pass for the way back.
+	// The saved rides each segment replaces: those of its e-ticket, or of its reservation when their e-tickets don't differ, still booked, outside the ticket's own services. A segment replaces none while another ride of the reservation near this ticket stands beside every segment, as the way there does beside a pass for the way back.
 	const claims = pipe(
 		segments,
 		Array.flatMap(segment => {
 			const held = Array.filter(
 				current,
-				flight =>
+				ride =>
 					rebooks &&
 					isBooked(segment.reservation) &&
-					isBooked(flight.reservation) &&
-					!HashSet.has(services, serviceOfFlight(flight)) &&
-					(sameTicket(flight.reservation, segment.reservation) ||
-						(agree(printed(flight.reservation.confirmation), printed(segment.reservation.confirmation)) &&
-							!differ(ticketOf(flight.reservation), ticketOf(segment.reservation))))
+					isBooked(ride.reservation) &&
+					!HashSet.has(services, serviceOfRide(ride)) &&
+					(sameTicket(ride.reservation, segment.reservation) ||
+						(agree(printed(ride.reservation.confirmation), printed(segment.reservation.confirmation)) &&
+							!differ(ticketOf(ride.reservation), ticketOf(segment.reservation))))
 			)
 			if (
 				Array.some(
 					held,
-					flight =>
-						Array.some(segments, next => within(flight, next)) && !Array.some(segments, next => replaces(next, flight))
+					ride =>
+						Array.some(segments, next => within(ride, next)) && !Array.some(segments, next => replaces(next, ride))
 				)
 			) {
 				return []
 			}
 			return pipe(
 				held,
-				Array.filter(flight => replaces(segment, flight)),
-				Array.map(flight => ({
-					flight,
+				Array.filter(ride => replaces(segment, ride)),
+				Array.map(ride => ({
+					ride,
 					// How many of its airports the segment shares in the same role, none for a leg merely in the air at once.
-					route: Array.countBy(
-						[samePlace(flight.from, segment.from), samePlace(flight.to, segment.to)],
-						Function.identity
-					),
+					route: Array.countBy([samePlace(ride.from, segment.from), samePlace(ride.to, segment.to)], Function.identity),
 					segment
 				}))
 			)
 		}),
-		// A flight two segments could replace goes with the one closer to its route, then the earlier one.
+		// A ride two segments could replace goes with the one closer to its route, then the earlier one.
 		Array.sortWith(Struct.get('route'), Order.flip(Order.Number)),
-		Array.dedupeWith((one, other) => one.flight.id === other.flight.id)
+		Array.dedupeWith((one, other) => one.ride.id === other.ride.id)
 	)
-	const leaving = HashSet.fromIterable(Array.map(claims, claim => claim.flight.id))
-	// A segment replacing several flights takes the codes of the closest one.
+	const leaving = HashSet.fromIterable(Array.map(claims, claim => claim.ride.id))
+	// A segment replacing several rides takes the codes of the closest one.
 	const replaced = HashMap.fromIterable(
-		Array.map(Array.reverse(claims), claim => Tuple.make(claim.segment.id, claim.flight))
+		Array.map(Array.reverse(claims), claim => Tuple.make(claim.segment.id, claim.ride))
 	)
-	const held = Array.filter(current, flight => !HashSet.has(leaving, flight.id))
-	// A service's tickets join its first saved flight, so a second saved row of it keeps its files.
-	const saved = HashMap.fromIterable(
-		Array.map(Array.reverse(held), flight => Tuple.make(serviceOfFlight(flight), flight))
-	)
-	const [merged, changes] = Array.mapAccum(segments, saved, (flights, segment) => {
-		const service = serviceOfFlight(segment)
+	const held = Array.filter(current, ride => !HashSet.has(leaving, ride.id))
+	// A service's tickets join its first saved ride, so a second saved row of it keeps its files.
+	const saved = HashMap.fromIterable(Array.map(Array.reverse(held), ride => Tuple.make(serviceOfRide(ride), ride)))
+	const [merged, changes] = Array.mapAccum(segments, saved, (rides, segment) => {
+		const service = serviceOfRide(segment)
 		const cancelled = !isBooked(segment.reservation)
-		const found = HashMap.get(flights, service)
+		const found = HashMap.get(rides, service)
 		const next = pipe(
 			found,
-			Option.map(flight => joined(flight, segment)),
-			// A flight of its own, unless a cancellation finds none to cancel. The codes of the flight it replaces come along, its seat and pass do not.
+			Option.map(ride => joined(ride, segment)),
+			// A ride of its own, unless a cancellation finds none to cancel. The codes of the ride it replaces come along, its seat and pass do not.
 			Option.orElse(() =>
 				cancelled
 					? Option.none()
@@ -261,33 +254,33 @@ export function mergeBooking(current: readonly Flight[], incoming: readonly Flig
 								})
 							),
 							Option.map(codes =>
-								Flight.make(Struct.assign(segment, {reservation: updated(codes, segment.reservation)}))
+								Ride.make(Struct.assign(segment, {reservation: updated(codes, segment.reservation)}))
 							),
 							Option.orElseSome(() => segment)
 						)
 			)
 		)
 		return Tuple.make(
-			HashMap.modifyAt(flights, service, () => next),
+			HashMap.modifyAt(rides, service, () => next),
 			{
 				id: Option.match(next, {onNone: () => segment.id, onSome: Struct.get('id')}),
-				matched: !cancelled || Option.exists(found, flight => speaksOf(flight.reservation, segment.reservation))
+				matched: !cancelled || Option.exists(found, ride => speaksOf(ride.reservation, segment.reservation))
 			}
 		)
 	})
 	const matched = Array.filter(changes, Struct.get('matched'))
 	return {
-		flights: [
-			...Array.map(held, flight =>
+		rides: [
+			...Array.map(held, ride =>
 				pipe(
-					HashMap.get(merged, serviceOfFlight(flight)),
-					Option.filter(found => found.id === flight.id),
-					Option.getOrElse(() => flight)
+					HashMap.get(merged, serviceOfRide(ride)),
+					Option.filter(found => found.id === ride.id),
+					Option.getOrElse(() => ride)
 				)
 			),
 			...pipe(
 				segments,
-				Array.map(serviceOfFlight),
+				Array.map(serviceOfRide),
 				Array.dedupe,
 				Array.filter(service => !HashMap.has(saved, service)),
 				Array.map(service => HashMap.get(merged, service)),

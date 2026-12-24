@@ -2,9 +2,9 @@ import {Array, Number, Option, Schema} from 'effect'
 
 import type {SymbolName} from '@deslop/components/model'
 
-import {PLACE_WORDS} from '#flights/shared.ts'
 import type {TripDocument} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
+import {PLACE_WORDS} from '#rides/shared.ts'
 import {Message} from '#workspace/screen.ts'
 
 // Names one action of one leg, `<leg>:ticket:<document>`, in every menu that offers it.

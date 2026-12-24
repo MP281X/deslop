@@ -120,7 +120,7 @@ const PLACES = {
 
 function seedTrips(db, now) {
 	const insert = db.prepare(
-		`INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, reservation, mode)
+		`INSERT INTO rides (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, reservation, mode)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'flight')`
 	)
 	const reservation = JSON.stringify({boardingPass: false, confirmation: 'SCR4TC', seat: '12A', status: 'confirmed'})
@@ -474,7 +474,7 @@ export const journeys = {
 		]
 	},
 	trips: {
-		name: 'Open a trip and delete its flight',
+		name: 'Open a trip and delete its ride',
 		servers: [{app: 'trips', seed: seedTrips}],
 		steps: [
 			{label: 'trips', wait: 'a[aria-label*="SA 506"]'},

@@ -9,22 +9,22 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
 
-import {DocumentId, FlightId, FlightsError, ImportError} from '#flights/contract.ts'
-import {SettledShares, ShareId} from '#flights/screen.ts'
+import {DocumentId, RideId, RidesError, ImportError} from '#rides/contract.ts'
+import {SettledShares, ShareId} from '#rides/screen.ts'
 
 // What a write that never answered leaves to do.
 const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
 
-export type FlightsReadFailure = typeof FlightsReadFailure.Type
-export const FlightsReadFailure = Schema.Union([
+export type RidesReadFailure = typeof RidesReadFailure.Type
+export const RidesReadFailure = Schema.Union([
 	AuthError,
-	FlightsError,
+	RidesError,
 	RpcClientError.RpcClientError,
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
 export type WriteFailure = typeof WriteFailure.Type
-export const WriteFailure = Schema.Union([FlightsReadFailure, ImportError, WriteError])
+export const WriteFailure = Schema.Union([RidesReadFailure, ImportError, WriteError])
 
 export type WriteCause = typeof WriteCause.Type
 export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
@@ -41,14 +41,14 @@ export function writeProblem(cause: WriteCause) {
 }
 
 // Deletes a train, only while someone is signed in.
-export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id: FlightId}, error: WriteFailure}) {
+export class Delete extends Command.Service<Delete>()('Trips/Delete', {args: {id: RideId}, error: WriteFailure}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {
 			const reads = yield* TripsReads
 			const registry = yield* AtomRegistry.AtomRegistry
 			return request =>
 				Option.match(registry.get(reads.owner), {
-					onNone: () => Effect.fail(FlightsError.make({message: 'Sign in to delete a train.'})),
+					onNone: () => Effect.fail(RidesError.make({message: 'Sign in to delete a train.'})),
 					onSome: () => reads.remove(request.id)
 				})
 		})
@@ -62,7 +62,7 @@ export const ShareAction = Schema.TaggedUnion({Drop: {id: ShareId}, Retry: {id: 
 // Acts on a queued share, then answers what the queue holds after it.
 export class ActOnShare extends Command.Service<ActOnShare>()('Trips/ActOnShare', {
 	args: {action: ShareAction},
-	error: FlightsError,
+	error: RidesError,
 	success: SettledShares
 }) {
 	static readonly layer = this.toLayer(
@@ -112,7 +112,7 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 // Opens a link in the host, and says what went wrong, if anything.
 export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
 	args: {url: Schema.String},
-	error: FlightsError
+	error: RidesError
 }) {
 	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
 }

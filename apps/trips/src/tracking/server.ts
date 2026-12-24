@@ -14,8 +14,8 @@ import {designatorOf, flightTracking, isDue, pickFlight, providerOf, trackingIde
 import type {TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, italoTracking, lookupTrenitalia} from './trains.ts'
 
-import {Flight, FlightsError} from '#flights/contract.ts'
-import {Flights} from '#flights/server.ts'
+import {Ride, RidesError} from '#rides/contract.ts'
+import {Rides} from '#rides/server.ts'
 
 // FlightAware's personal plan includes $5 a month, a thousand lookups.
 const MONTHLY_LOOKUPS = 1000
@@ -24,7 +24,7 @@ function trainRequest(url: string) {
 	return HttpClientRequest.get(url, {headers: {'user-agent': BROWSER}})
 }
 
-const italo = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
+const italo = Effect.fnUntraced(function* (train: Ride, now: DateTime.Utc) {
 	const answer = yield* fetchDecoded(
 		trainRequest(`https://italoinviaggio.italotreno.com/api/RicercaTrenoService?TrainNumber=${train.number}`),
 		okJson(Italo.fromItalo),
@@ -34,7 +34,7 @@ const italo = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
 })
 
 // Each line names a dated run, "9611 - TORINO PORTA NUOVA - 06/12/26|9611-S00219-1796511600000": its origin and its day; one run must hold the booked leg, and none or several say nothing.
-const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc) {
+const trenitalia = Effect.fnUntraced(function* (train: Ride, now: DateTime.Utc) {
 	const answer = yield* fetchDecoded(
 		trainRequest(`${VIAGGIATRENO}/cercaNumeroTrenoTrenoAutocomplete/${train.number}`),
 		okText,
@@ -53,7 +53,7 @@ const trenitalia = Effect.fnUntraced(function* (train: Flight, now: DateTime.Utc
 export class Tracking extends Context.Service<Tracking>()('@deslop/trips/tracking/server/Tracking', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const flights = yield* Flights
+		const rides = yield* Rides
 		const http = yield* Effect.context<HttpClient.HttpClient>()
 		const byDesignator = (yield* FlightAware).flights
 		if (Option.isNone(byDesignator)) yield* Effect.logWarning('Flight tracking is off: AEROAPI_KEY is not configured.')
@@ -69,26 +69,24 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			`
 		})
 		const providers = {
-			flightaware: Effect.fnUntraced(function* (flight: Flight, now: DateTime.Utc) {
+			flightaware: Effect.fnUntraced(function* (ride: Ride, now: DateTime.Utc) {
 				if (Option.isNone(byDesignator)) return Option.none()
 				const month = String.slice(DateTime.formatIso(now), 0, 7)
 				if (Option.isNone(yield* spend(month))) {
-					return yield* FlightsError.make({
-						message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`
-					})
+					return yield* RidesError.make({message: `FlightAware's ${MONTHLY_LOOKUPS} lookups for ${month} are used up.`})
 				}
-				const answer = yield* byDesignator.value(designatorOf(flight), flight.departs, now)
-				return Option.map(pickFlight(answer.flights, flight), found => flightTracking(found, now, flight.live))
+				const answer = yield* byDesignator.value(designatorOf(ride), ride.departs, now)
+				return Option.map(pickFlight(answer.flights, ride), found => flightTracking(found, now, ride.live))
 			}),
 			italo,
 			trenitalia
 		}
 		const check = Effect.fnUntraced(
-			function* (ride: Flight, now: DateTime.Utc) {
+			function* (ride: Ride, now: DateTime.Utc) {
 				const provider = providerOf(ride)
-				yield* Effect.annotateCurrentSpan({flightId: ride.id, provider})
+				yield* Effect.annotateCurrentSpan({provider, rideId: ride.id})
 				const live = yield* withOutcome(providers[provider](ride, now))
-				if (Option.isSome(live)) yield* flights.replace(ride, Flight.make(Struct.assign(ride, {live})))
+				if (Option.isSome(live)) yield* rides.replace(ride, Ride.make(Struct.assign(ride, {live})))
 			},
 			// The operators are not callers of ours: their requests carry no trace context.
 			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
@@ -99,7 +97,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 
 		// When each ride was last asked about, answered or not; a changed booking counts as a new ride.
 		const attempts = MutableHashMap.empty<TrackingIdentity, DateTime.Utc>()
-		const ask = Effect.fnUntraced(function* (ride: Flight) {
+		const ask = Effect.fnUntraced(function* (ride: Ride) {
 			const now = yield* DateTime.now
 			const identity = trackingIdentity(ride)
 			if (!isDue(ride, now, MutableHashMap.get(attempts, identity))) return false
@@ -110,9 +108,9 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 		// A round that asked anyone is kept, whatever the answer: its spans are the only count of the lookups.
 		yield* everySoOften(
 			'Tracking.round',
-			{every: '30 seconds', failed: 'The rides to track were not read', when: flights.changed},
+			{every: '30 seconds', failed: 'The rides to track were not read', when: rides.changed},
 			Effect.gen(function* () {
-				return Array.contains(yield* Effect.forEach(yield* flights.list, ask, {concurrency: 1}), true)
+				return Array.contains(yield* Effect.forEach(yield* rides.list, ask, {concurrency: 1}), true)
 			})
 		)
 	})

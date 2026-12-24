@@ -1,4 +1,4 @@
 import {ActivitiesRpcs} from '#activities/contract.ts'
-import {FlightsRpcs} from '#flights/contract.ts'
+import {RidesRpcs} from '#rides/contract.ts'
 
-export const RpcContracts = FlightsRpcs.merge(ActivitiesRpcs)
+export const RpcContracts = RidesRpcs.merge(ActivitiesRpcs)
