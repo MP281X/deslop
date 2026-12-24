@@ -1,3 +1,12 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+import {Effect, Schema} from 'effect'
+
+class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {message: Schema.String}) {}
+it.effect('reports a missing note', () => Effect.gen(function* () {
+const missing = yield* Effect.flip(NoteError.make({message: 'gone'}).asEffect())
+assert.strictEqual(missing.message, 'gone') // reported
+}))
 // file: assertions.test.ts
 import {assert} from '@effect/vitest'
 

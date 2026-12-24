@@ -14,6 +14,8 @@ export function failed(h: object, problem: string, dismiss: object) {
 export function failure(text: string, label = 'Couldn’t complete the action') { // reported
 	return {label, open: true, text}
 }
+// file: apps/trips/src/workspace/web.ts
+export const failed = {label: "Couldn't save the leg", open: true} // reported
 // file: apps/opm/src/bookshelf/web.ts
 import {Dialog} from '@deslop/components/web/feedback'
 

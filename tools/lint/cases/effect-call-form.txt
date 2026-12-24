@@ -1,3 +1,19 @@
+// file: steps.ts
+import {Effect, Option, pipe} from 'effect'
+
+declare const task: Effect.Effect<number>
+export const empty = pipe(task)
+export const chained = pipe(pipe(task, Effect.as(1)), Effect.as(2)) // reported 2
+export const nested = Effect.as(Effect.as(Effect.as(task, 1), 2), 3) // reported
+export function load(id: string) { return Effect.gen(function* () { yield* Effect.logDebug(id); return id }) }
+export function apply(reader: {base: number; project: (n: number) => number}) { return pipe(2, reader.project) } // reported
+export function forward(reader: {project: (n: number) => number}, next: () => number) { return pipe(next(), value => reader.project(value)) } // reported
+export function calculate(change: () => number) {
+	let project = (n: number) => n + 1
+	project = n => n * 10
+	return pipe(change(), project) // reported
+}
+export const unwrapped = pipe(Option.some(1), Option.getOrThrow) // reported
 // file: sample.ts
 import {Schema} from 'effect'
 
@@ -17,6 +33,10 @@ export type Count = typeof Count.Type
 export const Count = Schema.withDecodingDefaultTypeKey<typeof Schema.Int>(Effect.succeed(30))(Schema.Int) // reported
 export type PositiveCount = typeof PositiveCount.Type
 export const PositiveCount = Schema.check<typeof Schema.Finite>(Schema.isGreaterThan(0))(Schema.Finite) // reported
+// file: sample.ts
+import {Effect} from 'effect'
+
+export const logged = Effect.flatMap(Effect.succeed('ready'), (state: string) => Effect.gen(function* () { yield* Effect.logDebug(state); return state })) // reported
 // file: sample.ts
 import {Schema, pipe} from 'effect'
 
@@ -92,3 +112,8 @@ export const thunk = Effect.suspend(() => Effect.gen(function* () { return 1 }))
 export const typed = run((id: string) => Effect.gen(function* () { return id })) // reported
 export const block = run(function (id: string) { return Effect.gen(function* () { return id }) }) // reported
 export const contextual = run(id => Effect.gen(function* () { return id }))
+// file: command.ts
+import {pipe} from 'effect'
+import {Command} from 'effect/cli'
+
+export const root = pipe(Command.make('deslop'), Command.withSharedFlags(flags)) // reported

@@ -12,6 +12,9 @@ export function shadowed(MutableRef: {make: <T>(value: T) => T}, Ref: {make: <T>
 const PREFIX = 'note'
 export function prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }
 // file: sample.ts
+const PREFIX = 'note'
+function prefixOf(count: number): string { if (count > 1) return `${PREFIX}s`; return PREFIX } // reported
+// file: sample.ts
 export const ids: string[] = [] // reported
 // file: invalid.ts
 function greet(name: string): string { return `hi ${name}` } // reported

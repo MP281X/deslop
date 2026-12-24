@@ -85,6 +85,18 @@ export function peopleView(h: WebHost, people: readonly {readonly id: string; re
 // file: sample.ts
 export const empty = () => {} // reported
 export const signed = () => -1 // reported
+// file: sample.ts
+const greeting = 'he said `hi`' // reported
+const RATE = 60 * 1000 // reported
+const PROMPT = `line one // reported
+line two`
+const LABEL = 'Rate' // reported
+export function greet(name: string) { return `${greeting} ${name}` }
+export function per(ms: number) { return {LABEL, prompt: PROMPT, rate: ms / RATE} }
+// file: sample.ts
+import {Option} from 'effect'
+
+export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] } // reported 5
 // file: template.ts
 const MARK = '$' // reported
 const LEFT = '{' // reported

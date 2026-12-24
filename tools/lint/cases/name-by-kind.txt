@@ -2,6 +2,12 @@
 import {Schema} from 'effect'
 
 export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {readonly brand: unique symbol}>()('PushError', {message: Schema.String}) {} // reported
+// file: atoms.ts
+import {Atom} from 'effect/reactivity'
+import {Effect, Layer} from 'effect'
+
+export const bad = Atom.runtime(Layer.empty).atom(Effect.void) // reported
+export const goodAtom = Atom.runtime(Layer.empty).atom(Effect.void)
 // file: sample.ts
 const helper = 3 // reported 2
 export function doubledPrice(price: number) { const data = price * 2; return data } // reported
@@ -46,6 +52,14 @@ import {Effect, Schema} from 'effect'
 declare function load(id: number): Effect.Effect<number>
 class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {} // reported
 export const optional = Effect.option(load(1))
+// file: failures.ts
+import {Effect, Function} from 'effect'
+import {Tool} from 'effect/ai'
+
+const toNoteError = Effect.mapError(NoteError.make) // reported
+const asNoteError = Effect.mapError(NoteError.make)
+export const readNote = Tool.make('readNote', {}) // reported
+export const searchNotes = Tool.make('search_notes', {})
 // file: codec.ts
 import {Schema} from 'effect'
 import {Tool} from 'effect/ai'

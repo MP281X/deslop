@@ -1,4 +1,12 @@
 // file: apps/gateway/src/keys/mcp.ts
+import {McpServer} from 'effect/ai'
+
+export const keysPage = McpServer.resource({content: page, name: 'AI keys', uri: 'ui://gateway/ai-keys'}) // reported
+// file: apps/stash/src/notes/mcp.ts
+import {McpServer} from 'effect/ai'
+
+export const notesPage = Layer.effectDiscard(McpServer.registerResource({content: page, name: 'Notes', uri: 'ui://stash/notes'})) // reported
+// file: apps/gateway/src/keys/mcp.ts
 import {renderMcp, viewPage, viewed} from '@deslop/runtime/server/mcp-app' // reported
 
 export const keysPage = Layer.effectDiscard(viewPage('list_ai_keys', 'AI keys', 'body{display:none}'))

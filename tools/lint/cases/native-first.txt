@@ -4,6 +4,19 @@ export const avatar = Modifier.cases.font.make({size: 26}) // reported
 // file: apps/opm/src/reader/iphone.ts
 declare const iphonePalettes: Record<string, {ink: string}>
 export const page = iphonePalettes['dark']?.ink // reported
+// file: apps/trips/src/pass/iphone.ts
+declare const Modifier: {cases: {font: {make: (value: object) => object}; frame: {make: (value: object) => object}}}
+declare const iphonePalettes: Record<string, {ink: string; warning: string}>
+export function leg(scheme: string) {
+	return [
+		Modifier.cases.font.make({textStyle: 'headline'}),
+		Modifier.cases.frame.make({size: 20}),
+		iphonePalettes[scheme]?.ink,
+		Modifier.cases.font.make({size: 13, weight: 'semibold'}), // reported
+		iphonePalettes.light?.warning, // reported
+		iphonePalettes['dark']?.ink // reported
+	]
+}
 // file: apps/stash/src/home/iphone.ts
 declare const Modifier: {cases: {font: {make: (value: object) => object}}}
 declare const iphonePalettes: Record<string, {ink: string}>

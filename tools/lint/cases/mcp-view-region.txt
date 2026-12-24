@@ -8,6 +8,13 @@ export const searchTools = Toolkit.merge(viewed(searchLogs, {title: 'Logs'}), To
 import {Tool} from 'effect/ai'
 
 export const listItems = Tool.make('list_items', {}) // reported
+// file: apps/deploy/src/inventory/mcp.ts
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
+import {appsTable} from '#home/web.ts'
+
+declare const tool: object
+export const tools = viewed(tool, {title: 'Apps'})
+export const draw = renderMcp(h => appsTable(h).attr('data-call', 'restart')) // reported
 // file: apps/stash/src/notes/mcp.ts
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {noteList} from './web.ts'

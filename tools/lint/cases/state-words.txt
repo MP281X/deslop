@@ -5,6 +5,8 @@ export const cause = (noun: string) => `Reconnecting to ${noun}…` // reported
 export const saved = 'Showing saved trips while reconnecting.' // reported
 // file: apps/opm/src/library/screen.ts
 export const CHAPTERS_FAILED = 'Couldn’t load chapters' // reported
+// file: apps/gateway/src/home/screen.ts
+export const label = 'Loading activity…' // reported
 // file: apps/trips/src/previews/screen.ts
 export const OPENING_TICKET = 'Opening ticket…' // reported
 // file: apps/deploy/src/home/iphone.ts
@@ -13,6 +15,8 @@ export const label = 'Loading' // reported
 export const page = 'Reading page…' // reported
 // file: apps/trips/src/day/shared.ts
 export const line = (clock: string) => `Updated ${clock}` // reported
+// file: apps/trips/src/home/web.ts
+export const empty = {title: 'No trips'} // reported
 // file: apps/trips/src/home/screen.ts
 declare function noneOf(plural: string): string
 export const empty = {title: noneOf('trips')}

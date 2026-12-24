@@ -36,6 +36,13 @@ start() // reported
 // file: apps/notes/src/web/main.ts
 declare function mount(): void
 mount()
+// file: packages/notes/src/shared/started.ts
+declare const service: {connect: () => void; start?: () => void}
+service.connect() // reported
+service.start?.() // reported
+void service.connect() // reported
+void service.start?.() // reported
+export function later() { void service.connect() }
 // file: apps/stash/src/notes/view.ts
 import './setup.ts'
 // file: packages/notes/src/shared/started.ts
