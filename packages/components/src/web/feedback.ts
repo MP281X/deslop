@@ -1,19 +1,16 @@
 import './system.css'
 
-import {Array, Effect, Function, Option, Predicate, String} from 'effect'
+import {Array, Function, Option, Predicate} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Button} from './controls.ts'
 import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
-import {UNDO_KEYS} from './menu.ts'
 
-import type {Press, SymbolName} from '#src/shared/model.ts'
+import type {Press, QuestionOptions, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
-import type {UndoOptions} from '#src/shared/undo.ts'
 
 // An empty, failed or waiting place: its symbol, what it is, why, and what to do about it, centred where the content would be.
 export function Empty<M>(
@@ -66,7 +63,7 @@ export function Notice<M>(
 		)
 }
 
-// What just happened, at the foot of the page, with its one action, such as Undo.
+// What just happened, at the foot of the page, with its one action, such as OK.
 export function Toast<M>(
 	h: Html.H<M>,
 	options: {readonly action?: View.Input<M>; readonly text: string; readonly tone?: Tone | undefined}
@@ -82,65 +79,31 @@ export function Toast<M>(
 		)
 }
 
-// ⌘Z, or Ctrl+Z, presses the button it stands on, unless a field is being typed in, whose own undo it is. The listener cancels the key as it is pressed: the browser's own undo would also take back the last edit of a field left before.
-const UndoKey = Mount.make('DeslopUndoKey', {}, (button: HTMLElement) => {
-	function press(event: KeyboardEvent) {
-		if (
-			String.toLowerCase(event.key) !== 'z' ||
-			!(event.metaKey || event.ctrlKey) ||
-			event.shiftKey ||
-			event.altKey ||
-			(event.target instanceof Element && event.target.matches('input, textarea, select, [contenteditable]'))
-		) {
-			return
-		}
-		event.preventDefault()
-		button.click()
-	}
-	return Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => document.addEventListener('keydown', press)),
-			() => Effect.never,
-			() => Effect.sync(() => document.removeEventListener('keydown', press))
-		),
-		Component.noop
-	)
-})
-
-// What a delete leaves behind for eight seconds: what went, and the one press, or ⌘Z, that brings it back. A page draws one, for its latest delete, and a failure takes its place.
-export function UndoToast<M>(h: Html.H<M>, offer: UndoOptions) {
-	return Toast(h, {
-		action: offer
-			.undo(Button(h, {variant: 'ghost'}), 'click')
-			.attr('aria-keyshortcuts', UNDO_KEYS)
-			.onMount(UndoKey({}))
-			.children('Undo'),
-		text: offer.text
-	}).key(`undo:${offer.text}`)
-}
-
 // What is asked over the page: a titled modal with its answers at the foot.
 export type DialogOptions<M> = {
 	readonly actions: View.Input<M>
 	// What the question carries beyond its words, such as the picture of what it deletes.
 	readonly body?: View.Input<M>
-	readonly dismiss: Press
+	readonly dismiss?: Press
 	readonly label: string
 	readonly open: boolean
 	// A write in flight, during which Escape and a click outside leave the dialog open.
 	readonly pending: boolean
+	// A press outside leaves it open, as it does the iPhone's alert, so the second press of a double click never takes it away.
+	readonly stays?: boolean
 	// What the answer does, in a sentence under the body, such as This permanently deletes the original.
 	readonly text?: string | undefined
 }
 
 // The one dialog, a modal over the page.
 export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
+	const closing = options.stays === true ? 'closerequest' : 'any'
 	const dialog = h.dialog
 		.modal(options.open)
-		.attr('closedby', options.pending ? 'none' : 'any')
+		.attr('closedby', options.pending ? 'none' : closing)
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (
-		(options.pending ? dialog : options.dismiss(dialog, 'cancel'))
+		(options.pending || Predicate.isUndefined(options.dismiss) ? dialog : options.dismiss(dialog, 'cancel'))
 			// Its answer returns focus to what opened it, or to the row in its place when the answer took the opener away.
 			.onMount(RestoreSheetFocus({}))
 			.class('ui-dialog')
@@ -151,5 +114,26 @@ export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
 				Predicate.isNotUndefined(options.text) && h.p.children(options.text),
 				h.div.class('ui-dialog-actions').children(options.actions)
 			)
+	)
+}
+
+// The question before something goes for good, over the page: Cancel, where the keyboard starts, and the act in red.
+export function Question<M>(h: Html.H<M>, asked: Option.Option<QuestionOptions>) {
+	return Dialog(
+		h,
+		Option.match(asked, {
+			onNone: () => ({actions: [], label: '', open: false, pending: false}) satisfies DialogOptions<M>,
+			onSome: question => ({
+				actions: [
+					question.dismiss(Button(h), 'click').children('Cancel'),
+					question.confirm(Button(h, {variant: 'danger'}), 'click').children(question.act.label)
+				],
+				dismiss: question.dismiss,
+				label: question.title,
+				open: true,
+				pending: false,
+				stays: true
+			})
+		})
 	)
 }

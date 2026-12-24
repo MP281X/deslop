@@ -73,12 +73,10 @@ const PLACES = {
 
 function seedTrips(db, now) {
 	const insert = db.prepare(
-		`INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, travellers, mode)
+		`INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, boardingAt, live, reservation, mode)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, 'flight')`
 	)
-	const traveller = JSON.stringify([
-		{boardingPass: false, confirmation: 'SCR4TC', name: 'Scratch Traveller', seat: '12A', status: 'confirmed'}
-	])
+	const reservation = JSON.stringify({boardingPass: false, confirmation: 'SCR4TC', seat: '12A', status: 'confirmed'})
 	// Three upcoming trips of three legs and two past ones, each leg a day apart, except the third trip's first change: the same day, booked 90 minutes apart, and running 40 minutes late, so one day holds two deletable legs and a tight change.
 	const trips = [
 		[40, ['MXP', 'LHR'], ['LHR', 'CDG'], ['CDG', 'MXP']],
@@ -108,7 +106,7 @@ function seedTrips(db, now) {
 				departs,
 				departs + 2 * HOUR,
 				late,
-				traveller
+				reservation
 			)
 		})
 	}
@@ -353,6 +351,9 @@ function failing(run, depth) {
 	return run % 9 === 0 && depth === 3
 }
 
+// The red button of the question a delete asks.
+const CONFIRM = 'dialog[open] [data-variant="danger"]'
+
 // Steps with `result` add the time from their input to what they wait for to the run's time to result; `folded: true` runs a step only below 700 px, where the shell shows one column.
 export const journeys = {
 	deploy: {
@@ -408,7 +409,8 @@ export const journeys = {
 		steps: [
 			{label: 'list', wait: 'Scratch save 01: design notes worth keeping'},
 			{click: 'Scratch save 02: typography notes worth keeping', idle: 600, label: 'open'},
-			{gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', press: 'Delete', result: true}
+			{label: 'ask', press: 'Delete', until: CONFIRM},
+			{click: CONFIRM, gone: 'Scratch save 02: typography notes worth keeping', label: 'delete', result: true}
 		]
 	},
 	trips: {
@@ -418,7 +420,8 @@ export const journeys = {
 			{label: 'trips', wait: 'a[aria-label*="London to Venice"]'},
 			{click: 'a[aria-label*="London to Venice"]', label: 'open trip'},
 			{click: 'More for SA 506', label: 'menu'},
-			{click: '~Delete SA 506', gone: 'a[aria-label*="London to Venice"]', label: 'delete', result: true}
+			{click: '~Delete SA 506', label: 'ask', until: CONFIRM},
+			{click: CONFIRM, gone: 'a[aria-label*="London to Venice"]', label: 'delete', result: true}
 		]
 	}
 }

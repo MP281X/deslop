@@ -13,9 +13,8 @@ import {
 } from './contract.ts'
 import type {FlightId} from './contract.ts'
 import type {TicketAttachment} from './import.ts'
-import {SavedFlight} from './saved.ts'
 
-// The ticket files kept per leg, one copy of each file however often it is added. Those of a deleted leg are read again only once it is brought back.
+// The ticket files kept per leg, one copy of each file however often it is added.
 export const makeDocuments = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const random = yield* SecureRandom.SecureRandom
@@ -38,10 +37,7 @@ export const makeDocuments = Effect.gen(function* () {
 			Result: BookingDocument,
 			execute: id => sql`
 				SELECT id, mime, data FROM ${sql(StoredDocument.table)}
-				WHERE id = ${id} AND id IN (
-					SELECT fd.documentId FROM ${sql(FlightDocumentLink.table)} AS fd
-					JOIN ${sql(SavedFlight.table)} AS f ON f.id = fd.flightId AND f.deleteAt IS NULL
-				)
+				WHERE id = ${id}
 			`
 		}),
 		forget: (flightId: FlightId) => sql`DELETE FROM ${sql(FlightDocumentLink.table)} WHERE flightId = ${flightId}`,
@@ -52,7 +48,6 @@ export const makeDocuments = Effect.gen(function* () {
 				SELECT fd.flightId, d.id, d.mime, d.addedAt
 				FROM ${sql(FlightDocumentLink.table)} AS fd
 				JOIN ${sql(StoredDocument.table)} AS d ON d.id = fd.documentId
-				JOIN ${sql(SavedFlight.table)} AS f ON f.id = fd.flightId AND f.deleteAt IS NULL
 				ORDER BY d.addedAt DESC, d.id
 			`
 		}),

@@ -53,7 +53,7 @@ export function replaceWords(provider: AiProvider, options: {readonly saved: boo
 	return {
 		field: `New ${meta.name} key`,
 		hint: `Paste a key starting with ${meta.prefix}`,
-		revoke: `Revoke ${meta.name} key`,
+		revoke: `Delete ${meta.name} key`,
 		// What the key's row says while the new key is on its way.
 		saving: 'Saving…',
 		submit: verb,

@@ -5,13 +5,11 @@ import {Base64Url} from 'effect/encoding'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AccessChange, AuthError, AuthReason, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
-import {CookieSession, IDLE_DAYS, ListedSession, RevokedSession} from './contract.ts'
-import type {SessionRevoke} from './contract.ts'
+import {CookieSession, IDLE_DAYS, ListedSession} from './contract.ts'
 import {sessionsMigrations} from './migrations.ts'
 
 import {ownerId} from '#github/server.ts'
@@ -49,7 +47,7 @@ export class Sessions extends Context.Service<
 	{
 		// Which sessions are still live, answered only to an app on this machine.
 		readonly active: (machine: Machine, ids: readonly SessionId[]) => Effect.Effect<readonly SessionId[], AuthError>
-		// Which sessions each committed change ended or brought back, told only to an app on this machine: nothing first, once it listens, then nothing every 20 seconds as a sign of life.
+		// Which sessions each committed change ended, told only to an app on this machine: nothing first, once it listens, then nothing every 20 seconds as a sign of life.
 		readonly changes: (machine: Machine) => Stream.Stream<Option.Option<AccessChange>>
 		readonly create: (signed: {
 			readonly address: Option.Option<string>
@@ -64,12 +62,8 @@ export class Sessions extends Context.Service<
 		// The same changes, for the pages Gateway itself has open.
 		readonly ended: Stream.Stream<AccessChange>
 		readonly forget: (secret: string) => Effect.Effect<void, AuthError>
-		// Ends a session for good, with no Undo.
+		// Ends a session, and fails when it already ended.
 		readonly remove: (id: string) => Effect.Effect<void, AuthError>
-		// Undoes the revoke it names, only while nothing else has ended the session.
-		readonly restore: (undone: SessionRevoke) => Effect.Effect<void, AuthError>
-		// Ends a session at once, keeping it a moment for the Undo that names this revoke.
-		readonly revoke: (revoked: SessionRevoke) => Effect.Effect<void, AuthError>
 		readonly watch: (secret: Option.Option<string>) => Stream.Stream<readonly ListedSession[], AuthError>
 	}
 >()('@deslop/gateway/sessions/server/Sessions') {
@@ -90,18 +84,6 @@ export class Sessions extends Context.Service<
 					)
 				}
 				const table = sql(CookieSession.table)
-				const revoked = sql(RevokedSession.table)
-				const columns = sql.literal('id, userId, name, address, browser, createdAt, lastSeenAt, lastActivityAt')
-				yield* sweepDeletions(RevokedSession.table, {
-					id: SessionId,
-					keys: ['sessions'],
-					purge: (id, due) =>
-						sql`DELETE FROM ${revoked} WHERE id = ${id} AND deleteAt <= ${DateTime.toEpochMillis(due)}`
-				})
-				const unavailable = AuthError.make({
-					message: 'Session no longer available.',
-					reason: AuthReason.cases.Failed.make({})
-				})
 				const changed = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['sessions'])))
 				const told = yield* PubSub.unbounded<AccessChange>()
 				// Said once the change is committed, so an app that asks right after hears the new answer.
@@ -211,9 +193,6 @@ export class Sessions extends Context.Service<
 					forget: Effect.fn('Sessions.forget')(
 						function* (secret) {
 							const id = yield* hash(secret)
-
-							// Signing out itself also takes back an Undo another browser may still have, in one transaction, so no revoke or Undo lands between the two.
-							yield* sql`DELETE FROM ${revoked} WHERE id = ${id}`
 							if (Array.isReadonlyArrayEmpty(yield* sql`DELETE FROM ${table} WHERE id = ${id} RETURNING id`)) return
 							yield* tell(id)
 						},
@@ -222,48 +201,17 @@ export class Sessions extends Context.Service<
 					),
 					remove: Effect.fn('Sessions.remove')(
 						function* (id) {
-							const removed = yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`
-							// One already revoked can no longer come back either.
-							const waiting = yield* sql`DELETE FROM ${revoked} WHERE id = ${id} AND userId = ${owner} RETURNING id`
-							if (Array.isReadonlyArrayEmpty(removed) && Array.isReadonlyArrayEmpty(waiting)) return yield* unavailable
+							if (
+								Array.isReadonlyArrayEmpty(
+									yield* sql`DELETE FROM ${table} WHERE id = ${id} AND userId = ${owner} RETURNING id`
+								)
+							) {
+								return yield* AuthError.make({
+									message: 'This browser was already signed out.',
+									reason: AuthReason.cases.Failed.make({})
+								})
+							}
 							yield* tell(SessionId.make(id))
-						},
-						sql.withTransaction,
-						asAuthError('Cannot sign out the session; no changes committed')
-					),
-					restore: Effect.fn('Sessions.restore')(
-						function* (undone) {
-							const now = yield* DateTime.now
-							const back = yield* sql`INSERT INTO ${table} (${columns}) SELECT ${columns} FROM ${revoked}
-								WHERE id = ${undone.id} AND userId = ${owner} AND revokeId = ${undone.revoke}
-								AND deleteAt > ${DateTime.toEpochMillis(now)} AND lastSeenAt > ${cutoff(now)} RETURNING id`
-							if (Array.isReadonlyArrayEmpty(back)) {
-								// Asked again for one already back, such as after an answer that was lost, there is nothing left to do.
-								const live = yield* sql`SELECT id FROM ${table}
-									WHERE id = ${undone.id} AND userId = ${owner} AND lastSeenAt > ${cutoff(now)}`
-								if (Array.isReadonlyArrayEmpty(live)) return yield* unavailable
-								return
-							}
-							yield* sql`DELETE FROM ${revoked} WHERE id = ${undone.id}`
-							yield* tell(undone.id)
-						},
-						sql.withTransaction,
-						asAuthError('Cannot bring back the session; no changes committed')
-					),
-					revoke: Effect.fn('Sessions.revoke')(
-						function* (asked) {
-							const until = DateTime.toEpochMillis(yield* undoUntil)
-							const ended = yield* sql`INSERT INTO ${revoked} (${columns}, revokedBy, revokeId, deleteAt)
-								SELECT ${columns}, ${owner}, ${asked.revoke}, ${until} FROM ${table} WHERE id = ${asked.id} AND userId = ${owner} RETURNING id`
-							if (Array.isReadonlyArrayEmpty(ended)) {
-								// Another revoke already ended it: asked for twice, neither Undo may bring it back alone.
-								const twice =
-									yield* sql`DELETE FROM ${revoked} WHERE id = ${asked.id} AND userId = ${owner} AND revokeId <> ${asked.revoke} RETURNING id`
-								if (Array.isReadonlyArrayEmpty(twice)) return yield* unavailable
-								return
-							}
-							yield* sql`DELETE FROM ${table} WHERE id = ${asked.id}`
-							yield* tell(asked.id)
 						},
 						sql.withTransaction,
 						asAuthError('Cannot sign out the session; no changes committed')

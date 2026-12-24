@@ -2,10 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Predicate, Record, Res
 
 import {clockIn} from '@deslop/components/format'
 
-import type {Flight, FlightList, FlightTracking, Mode, Place, Traveller} from './contract.ts'
-
-// Titles a pass prints after a name, which say nothing about who travels.
-const TITLES = ['MR', 'MRS', 'MS', 'MISS', 'MSTR', 'DR']
+import type {Flight, FlightList, FlightTracking, Place, Reservation} from './contract.ts'
 
 // A coach and a place on a map as every surface words them.
 export const PLACE_WORDS = {
@@ -15,13 +12,12 @@ export const PLACE_WORDS = {
 
 export const HOUR = Duration.hours(1)
 
-export function isBooked(traveller: Pick<Traveller, 'status'>) {
-	return traveller.status === 'confirmed'
+export function isBooked(reservation: Pick<Reservation, 'status'>) {
+	return reservation.status === 'confirmed'
 }
 
 export function cancelledOf(flight: Flight) {
-	if (Array.isReadonlyArrayNonEmpty(flight.travellers) && !Array.some(flight.travellers, isBooked)) return true
-	return Option.exists<FlightTracking>(flight.live, live => live.state === 'cancelled')
+	return !isBooked(flight.reservation) || Option.exists<FlightTracking>(flight.live, live => live.state === 'cancelled')
 }
 
 export function labelled(label: string, value: Option.Option<string>) {
@@ -30,49 +26,6 @@ export function labelled(label: string, value: Option.Option<string>) {
 
 export function line(parts: Option.Option<string>[]) {
 	return Array.join(Array.getSomes(parts), ' · ')
-}
-
-// A train saved before coaches were kept holds "7 9A" in its seat; a lone value then could be either, so it stays a seat.
-export function placeOf(traveller: Traveller, mode: Mode) {
-	if (mode !== 'train' || Option.isSome(traveller.coach)) return {coach: traveller.coach, seat: traveller.seat}
-	const parts = pipe(traveller.seat, Option.map(String.split(' ')), Option.getOrElse(Array.empty<string>))
-	if (parts.length < 2) return {coach: Option.none<string>(), seat: traveller.seat}
-	return {coach: Option.some(pipe(parts, Array.dropRight(1), Array.join(' '))), seat: Array.last(parts)}
-}
-
-// The words of a name or a page in any script, without case, accents or titles, so José García and JOSE GARCIA MR read alike.
-export function wordsOf(text: string) {
-	return pipe(
-		text,
-		String.normalize('NFD'),
-		String.replaceAll(/[\u0300-\u036F]/gu, ''),
-		String.normalize('NFC'),
-		String.toUpperCase,
-		String.split(/[^\p{L}\p{M}\p{N}]+/u),
-		Array.filter(word => String.isNonEmpty(word) && !Array.contains(TITLES, word))
-	)
-}
-
-// Everyone booked on a flight, by seat as they sit side by side, whatever order the booking names them in.
-export function ridersOf(flight: Flight) {
-	return pipe(
-		flight.travellers,
-		Array.filter(isBooked),
-		Array.sortWith(rider => placeOf(rider, flight.mode).seat, Option.makeOrder(Order.String))
-	)
-}
-
-// What the travellers still booked share, such as their seats, each told once: "14C, 14D".
-export function travellersLine(flight: Flight, field: (traveller: Traveller) => Option.Option<string>) {
-	return pipe(
-		ridersOf(flight),
-		Array.filterMap(traveller =>
-			Option.match(field(traveller), {onNone: () => Result.failVoid, onSome: Result.succeed})
-		),
-		Array.dedupe,
-		Array.join(', '),
-		Option.liftPredicate(String.isNonEmpty)
-	)
 }
 
 export function departureOf(flight: Flight) {

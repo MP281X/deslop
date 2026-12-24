@@ -12,7 +12,7 @@ import type {ShellScreen} from '#app'
 import {GatewayReadFailure, GatewayRoute} from '#reads'
 
 import {keysFields, keysMessages} from '#ai-proxy/screen.ts'
-import {canRevoke, revokeFields, revokeMessages, shown} from '#revokes/screen.ts'
+import {canRevoke, listed, revokeFields, revokeMessages} from '#revokes/screen.ts'
 import {Revocable} from '#revokes/shared.ts'
 import {seatOf, sessionsFields, sessionsMessages} from '#sessions/screen.ts'
 import {usageFields, usageMessages} from '#usage/screen.ts'
@@ -60,11 +60,10 @@ export const Message = UiSchema.TaggedEnum({
 })
 
 export type GatewayScreen = ReturnType<typeof gatewayScreen>
-// The screen inside the shell: signing out waits for a revoke or its Undo still on its way, so none is cut off unanswered, and a sign-in that came back here says why it failed until the next one does.
+// The screen inside the shell: a sign-in that came back here says why it failed until the next one does.
 export function gatewayScreen(screen: ShellScreen) {
 	return {
 		...screen,
-		accountSignOut: {...screen.accountSignOut, pending: screen.revoking || screen.accountSignOut.pending},
 		problem: Option.map(screen.problem, problem =>
 			Option.match(screen.signInError, {
 				onNone: () => problem,
@@ -92,18 +91,18 @@ export function homeOf(model: Model) {
 
 // The browsers signed in, each with when it was last active and, but for the one in use, which signs out from the account, whether it can be signed out now.
 export function browsersOf(model: Model, now: DateTime.Utc) {
-	return Array.map(shown(model).sessions, session => ({
-		...seatOf(session, now),
-		id: session.id,
-		signOut: pipe(
-			session,
-			Option.liftPredicate(found => !found.current),
-			Option.map(found => ({
-				id: `sign-out:${found.id}`,
-				ready: canRevoke(model, Revocable.cases.Session.make({id: found.id, session: found}))
-			}))
-		)
-	}))
+	return pipe(
+		listed(model),
+		Array.filter(Revocable.isAnyOf(['Session'])),
+		Array.map(row => ({
+			...seatOf(row.session, now),
+			id: row.id,
+			signOut: Option.liftPredicate(
+				{id: `sign-out:${row.id}`, ready: canRevoke(model, row)},
+				() => !row.session.current
+			)
+		}))
+	)
 }
 
 export type Browser = ReturnType<typeof browsersOf>[number]

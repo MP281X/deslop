@@ -91,7 +91,7 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
 export const CHANGES_TYPE = 'application/x-ndjson'
 
-// The sessions one committed change ended or brought back.
+// The sessions one committed change ended.
 export class AccessChange extends Schema.Class<AccessChange, {readonly brand: unique symbol}>('runtime/AccessChange')({
 	sessions: Schema.Array(SessionId)
 }) {}

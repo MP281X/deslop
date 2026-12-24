@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Duration, Number, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
@@ -19,10 +19,8 @@ import {
 	lastKnownGate,
 	mapsLink,
 	moved,
-	placeOf,
 	postOf,
 	reported,
-	ridersOf,
 	titleOf
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf} from '#journey/shared.ts'
@@ -67,15 +65,6 @@ export function troubleOf(flight: Flight, now: DateTime.Utc) {
 // A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
 export function postMove(label: string, from: string, to: string) {
 	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
-}
-
-// Where the travellers sit: each coach and each seat once, side by side as they sit. Never infer a coach for a seat printed without one.
-export function bookedPlaces(flight: Flight) {
-	const riders = ridersOf(flight)
-	return {
-		coaches: Array.dedupe(Array.flatMap(riders, rider => Option.toArray(placeOf(rider, flight.mode).coach))),
-		seats: Array.dedupe(Array.flatMap(riders, rider => Option.toArray(placeOf(rider, flight.mode).seat)))
-	}
 }
 
 // A leg's or a day's state in the system's colours, with its words.
@@ -178,11 +167,6 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 			? lands
 			: arrivalClockOf(flight)
 
-	const carriage = pipe(bookedPlaces(flight).coaches, Array.join(' · '), Option.liftPredicate(String.isNonEmpty))
-
-	// Who travels, each with their own seat.
-	const seats = Array.map(ridersOf(flight), traveller => ({seat: placeOf(traveller, flight.mode).seat, traveller}))
-
 	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
 	const onward = pipe(
 		day,
@@ -204,7 +188,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 			Option.filter(() => step.phase === 'gate' && flight.mode === 'flight'),
 			Option.map(() => clockIn(boardsAt(flight), flight.from.timeZone))
 		),
-		carriage,
+		coach: flight.reservation.coach,
 		departs,
 		departsAt: departureOf(flight),
 		departsWas: Option.liftPredicate(
@@ -224,7 +208,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		past: step.phase === 'landed',
 		// Where it is boarded, as a train's platform or a flight's gate.
 		post: postOf(flight),
-		seats,
+		seat: flight.reservation.seat,
 		// The platform last reported and when, once nobody can say it still holds.
 		seen,
 		state,

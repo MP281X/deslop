@@ -59,5 +59,7 @@ export const migrations = {
 	'0021_no_revoked_key_added': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
-	)
+	),
+	// A deleted key is gone at once: nothing waits for an Undo.
+	'0022_no_revoked_keys': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE revoked_keys`)
 }

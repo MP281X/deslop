@@ -1,20 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Struct,
-	Array,
-	DateTime,
-	Effect,
-	Fiber,
-	HashMap,
-	HashSet,
-	Option,
-	Ref,
-	Result,
-	Schema,
-	Stream,
-	pipe
-} from 'effect'
+import {Struct, Array, DateTime, Effect, Fiber, HashMap, HashSet, Option, Ref, Schema, Stream, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -153,25 +139,17 @@ function turnTo(page: number) {
 	return ReadingIntent.cases.Turn.make({chapter: CHAPTER_240, page})
 }
 
-it('derives the committed place from the intent: a turn keeps a finished chapter finished, Unread forgets it', () => {
+it('derives the committed place from the intent: a turn keeps a finished chapter finished', () => {
 	const done = Option.some(Position.make({done: true, page: 9}))
 	assert.deepStrictEqual(
 		Position.commit(turnTo(3), 10, Option.none()),
-		Result.succeed(Option.some(Position.make({done: false, page: 3})))
+		Option.some(Position.make({done: false, page: 3}))
 	)
-	assert.deepStrictEqual(
-		Position.commit(turnTo(9), 10, Option.none()),
-		Result.succeed(Option.some(Position.make({done: true, page: 9})))
-	)
-	assert.deepStrictEqual(
-		Position.commit(turnTo(3), 10, done),
-		Result.succeed(Option.some(Position.make({done: true, page: 3})))
-	)
-	assert.isTrue(Result.isFailure(Position.commit(turnTo(10), 10, Option.none())))
+	assert.deepStrictEqual(Position.commit(turnTo(9), 10, Option.none()), done)
+	assert.deepStrictEqual(Position.commit(turnTo(3), 10, done), Option.some(Position.make({done: true, page: 3})))
+	assert.isTrue(Option.isNone(Position.commit(turnTo(10), 10, Option.none())))
 	const finish = ReadingIntent.cases.Finish.make({chapter: CHAPTER_240})
-	assert.deepStrictEqual(Position.commit(finish, 10, Option.none()), Result.succeed(done))
-	const unread = ReadingIntent.cases.Mark.make({chapter: CHAPTER_240, read: false})
-	assert.deepStrictEqual(Position.commit(unread, 10, done), Result.succeed(Option.none()))
+	assert.deepStrictEqual(Position.commit(finish, 10, Option.none()), done)
 	assert.strictEqual(Position.reading(Option.some(Position.make({done: false, page: 0}))), 'reading')
 })
 
@@ -289,19 +267,16 @@ it('reports a rejected turn without using it as saved progress or to open the re
 	assert.strictEqual(savedPage(openedPlace(chapter, rejected, Option.some(progress))), 2)
 })
 
-it('shows a mark only while it is on its way and never opens the reader at it', () => {
+it('shows a save as progress only while it is on its way', () => {
 	const chapter = item(240, 8)
-	const key = keyOf(chapter)
-	const read = Option.some(Position.make({done: true, page: 7}))
-	const progress = progressAt(chapter, read, 1)
+	const read = Option.some(Position.make({done: false, page: 2}))
 	const saving = place(
 		chapter,
-		ReadingIntent.cases.Mark.make({chapter: keyOf(chapter), read: false}),
+		ReadingIntent.cases.Finish.make({chapter: keyOf(chapter)}),
 		PlaceState.cases.Saving.make({}),
 		ProgressVersion.make({epoch: 'server', version: 1})
 	)
-	assert.deepStrictEqual(shownReading(Option.some(saving), read), Option.none())
-	assert.strictEqual(savedPage(openedPlace(chapter, HashMap.make([key, saving]), Option.some(progress))), 7)
+	assert.deepStrictEqual(shownReading(Option.some(saving), read), Option.some(Position.make({done: true, page: 7})))
 	const failed = Place.make(Struct.assign(saving, {state: PlaceState.cases.Failed.make({problem: 'Refused'})}))
 	assert.deepStrictEqual(shownReading(Option.some(failed), read), read)
 	assert.isTrue(isPending(saving) && !isPending(failed))

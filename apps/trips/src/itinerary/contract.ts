@@ -7,7 +7,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {Board, FlightId} from '#flights/contract.ts'
 import type {FlightList} from '#flights/contract.ts'
 
-// The most flights a saved board holds, well inside what a device keeps of it even with several travellers on each.
+// The most flights a saved board holds, well inside what a device keeps of it.
 const SAVED_FLIGHTS = 400
 
 export type TripsRoute = typeof TripsRoute.Type
@@ -68,7 +68,7 @@ export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique
 	signOut: Schema.Boolean
 }) {}
 
-// The whole board, travellers and tickets included, so a pass opens with no connection.
+// The whole board, tickets included, so a pass opens with no connection.
 export class SavedTrips extends Board.extend<SavedTrips>('trips/SavedTrips')({
 	flights: Board.fields.flights.check(Schema.isMaxLength(SAVED_FLIGHTS))
 }) {}

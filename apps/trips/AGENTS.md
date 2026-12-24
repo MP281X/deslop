@@ -1,6 +1,6 @@
 # Trips intent
 
-- **One line.** Every trip stands on one vertical line in the order it is travelled: past ones above and quiet, the next one open under the time left, the rest one row each until tapped. A ride shows its platform, coach, seats and code, or on a wide screen its ticket beside the line. A late time is orange; no old time and no name shows. One person travels; a ticket with several codes shows them side by side, the seat under each.
+- **One line.** Every trip stands on one vertical line in the order it is travelled: past ones above and quiet, the next one open under the time left, the rest one row each until tapped. A ride shows its platform, coach, seats and code, or on a wide screen its ticket beside the line. A late time is orange; no old time and no name shows. One person travels, so a ride has one seat and one code; a ticket with several codes for it opens instead.
 - **Updates.** Keep platforms and delays up to date from Trenitalia and Italo. FlixBus rides and flights stay supported; flights track through FlightAware.
 - **Live Activity.** Show the next train, the one under way and what follows it on the Lock Screen and in the Dynamic Island, never a code. Start, update and end it automatically.
 - **Order.** Trains keep their travel-day order; nothing moves under the user as the clock runs or another trip opens.

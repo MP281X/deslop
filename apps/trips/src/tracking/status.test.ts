@@ -5,7 +5,7 @@ import {Number, Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'e
 import {FaAirport, FaFlight} from './contract.ts'
 import {flightTracking, isDue, pickFlight} from './status.ts'
 
-import {FlightId, Flight, Place, ProviderFlightId} from '#flights/contract.ts'
+import {FlightId, Flight, Place, ProviderFlightId, Reservation} from '#flights/contract.ts'
 import {checkEvery, gateAt} from '#flights/shared.ts'
 import {stepOf} from '#journey/shared.ts'
 import {alertsOf} from '#push/policy.ts'
@@ -31,8 +31,8 @@ function flightAt(departs: DateTime.Utc, live: Flight['live'] = Option.none()) {
 		live,
 		mode: 'flight',
 		number: '553',
-		to: Schema.decodeSync(Place)({city: 'London', code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
-		travellers: []
+		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({city: 'London', code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	})
 }
 
@@ -215,8 +215,8 @@ it('keeps the flight it identified before while it is still near the booked time
 		),
 		mode: 'flight',
 		number: '553',
-		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
-		travellers: []
+		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	})
 	const origin = Option.some(FaAirport.make({iata: Option.some('FCO')}))
 	const flights = [

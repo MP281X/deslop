@@ -520,9 +520,10 @@ private struct RowCell: View, Equatable {
       }
       .opacity(content.pending == true || content.dimmed == true ? 0.5 : 1)
       .disabled(content.pending == true)
+      // Red without the destructive role, which takes the row away as it is pressed, before the question is answered.
       .swipeActions(edge: .trailing, allowsFullSwipe: true) {
         ForEach(swiped) { act in
-          Button(act.label, systemImage: act.symbol, role: act.destructive == true ? .destructive : nil) { send.act(row.id, act.id) }
+          Button(act.label, systemImage: act.symbol) { send.act(row.id, act.id) }
             .tint(act.destructive == true ? .red : Color(uiColor: .systemGray))
             .disabled(act.disabled == true)
         }

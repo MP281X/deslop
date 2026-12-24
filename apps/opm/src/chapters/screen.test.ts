@@ -503,7 +503,7 @@ it('shows a rejected turn only in the reader visit that sent it', () => {
 	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, {viewer: true}).saveProblem)
 })
 
-it('uses a committed Unread for fresh turns without jumping the open reader', () => {
+it('uses the live place for fresh turns without jumping the open reader', () => {
 	const chapter = ReadingChapter.make(
 		Struct.assign(manga(253, ['253/1', '253/2', '253/3']), {
 			base: ProgressVersion.make({epoch: 'server', version: 1}),

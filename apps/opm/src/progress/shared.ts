@@ -53,32 +53,28 @@ export function recorded(places: UnsentPlaces, save: PlannedSave, readAt: DateTi
 			onSome: kept => ({base: kept.base, position: Option.some(kept.position), seen: kept.seen, sent: kept.sent})
 		})
 	)
-	return pipe(
-		Position.commit(save.intent, save.pages, Option.map(from.position, positionOf)),
-		Result.getOrElse(Option.none<Position>),
-		Option.match({
-			onNone: () => places,
-			onSome: position =>
-				HashMap.set(
-					places,
+	return Option.match(Position.commit(save.intent, save.pages, Option.map(from.position, positionOf)), {
+		onNone: () => places,
+		onSome: position =>
+			HashMap.set(
+				places,
+				key,
+				Unsent.make({
+					base: from.base,
 					key,
-					Unsent.make({
-						base: from.base,
-						key,
-						// A page turned to again was read later; a Finish that changes nothing leaves the place and its time as they are.
-						position: pipe(
-							from.position,
-							Option.filter(
-								kept => !ReadingIntent.isAnyOf(['Turn'])(save.intent) && Equal.equals(positionOf(kept), position)
-							),
-							Option.getOrElse(() => TimedPosition.make(Struct.assign(position, {readAt: Option.some(readAt)})))
+					// A page turned to again was read later; a Finish that changes nothing leaves the place and its time as they are.
+					position: pipe(
+						from.position,
+						Option.filter(
+							kept => !ReadingIntent.isAnyOf(['Turn'])(save.intent) && Equal.equals(positionOf(kept), position)
 						),
-						seen: from.seen,
-						sent: from.sent
-					})
-				)
-		})
-	)
+						Option.getOrElse(() => TimedPosition.make(Struct.assign(position, {readAt: Option.some(readAt)})))
+					),
+					seen: from.seen,
+					sent: from.sent
+				})
+			)
+	})
 }
 
 // The places the live progress does not show yet. One the server took leaves once its commit arrives.

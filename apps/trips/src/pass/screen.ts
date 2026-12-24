@@ -1,9 +1,8 @@
-import {Array, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import type {SymbolName} from '@deslop/components/model'
 
-import type {Flight} from '#flights/contract.ts'
-import {PLACE_WORDS, isBooked} from '#flights/shared.ts'
+import {PLACE_WORDS} from '#flights/shared.ts'
 import type {TripDay, TripDocument} from '#itinerary/screen.ts'
 import {Message} from '#workspace/screen.ts'
 
@@ -85,17 +84,4 @@ export function legActions(
 				]
 			: [])
 	] satisfies readonly LegAction[]
-}
-
-// What the booking calls itself, for a counter or a call: each reference once.
-export function bookingLine(flight: Flight) {
-	return pipe(
-		flight.travellers,
-		Array.filter(isBooked),
-		Array.map(Struct.get('confirmation')),
-		Array.getSomes,
-		Array.dedupe,
-		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
-		Option.map(found => `Booking ${Array.join(found, ', ')}`)
-	)
 }

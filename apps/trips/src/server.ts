@@ -61,7 +61,7 @@ runApp({
 		layerRegistration,
 		layerMcp({
 			instructions:
-				'Before looking for a flight, train, bus or stay, comparing prices or planning a trip, call read_travel_facts: it says how the user travels, so ask only what it leaves out. show_itinerary shows the coming trains and what changed on them; it never names travellers, booking codes, tickets or documents.',
+				'Before looking for a flight, train, bus or stay, comparing prices or planning a trip, call read_travel_facts: it says how the user travels, so ask only what it leaves out. show_itinerary shows the coming trains and what changed on them; it never names booking codes, tickets or documents.',
 			registrations: Layer.mergeAll(
 				Layer.provide(McpServer.toolkit(itineraryTools), itineraryToolHandlers),
 				itineraryResource,

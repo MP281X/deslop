@@ -9,7 +9,7 @@ import {shellProblem} from '@deslop/components/shell'
 import {Answer} from '@deslop/components/web/answer'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Button, SegmentButton, Segmented} from '@deslop/components/web/controls'
-import {Empty, UndoToast} from '@deslop/components/web/feedback'
+import {Empty, Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
 import {Cell, Table, TableGroup, TableRow} from '@deslop/components/web/table'
@@ -111,13 +111,11 @@ export function Workspace(h: WebHost, screen: GatewayScreen): View.Content<never
 				retry: screen.retry
 			}),
 			replaceDialog(h, screen),
-			// What was just revoked first, since only its Undo runs out; then a failed write, whose row is already back, then a sign-out the server did not confirm. A failed read is the pane's notice.
+			Question(h, screen.question),
+			// A failed write, then a sign-out the server did not confirm. A failed read is the pane's notice.
 			...pipe(
-				Option.map(screen.undo, offer => UndoToast(h, offer)),
-				Option.orElse(() =>
-					Option.map(screen.failure, found =>
-						failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
-					)
+				Option.map(screen.failure, found =>
+					failureToast(h, failureAlert({cause: found.text, dismiss: screen.failureDismiss, title: found.title}))
 				),
 				Option.orElse(() => accountNotice(h, screen.accountSignOut)),
 				Option.toArray

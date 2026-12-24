@@ -6,7 +6,7 @@ import {SIGN_OUT, failureAlert} from '@deslop/components/components'
 import {figureText, noneWithin} from '@deslop/components/format'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
-import {accountAlert} from '@deslop/components/native/confirmation'
+import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
@@ -80,12 +80,14 @@ function spent(screen: GatewayScreen, theme: Theme) {
 	})
 }
 
-// Over the page: the key being replaced, else why the last write failed, else a sign-out the server did not confirm.
+// Over the page: the key being replaced, else what is asked before it goes, else why the last write failed, else a sign-out the server did not confirm.
 function over(h: PhoneHost, screen: GatewayScreen, theme: Theme) {
 	const replacing = Option.getOrUndefined(screen.keys.replacing)
 	if (Predicate.isNotUndefined(replacing)) {
 		return overlay(h, system, {sheet: replaceSheet(h, screen, theme, replacing)})
 	}
+	const question = Option.getOrUndefined(screen.question)
+	if (Predicate.isNotUndefined(question)) return systemQuestion<never>(system, question)
 	const failed = Option.getOrUndefined(screen.failure)
 	if (Predicate.isNotUndefined(failed)) {
 		// Another failure is another alert: the system never opens one it has closed again, nor redraws one that is open.
@@ -120,7 +122,6 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 				over: over(h, screen, theme),
 				range: {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.picked},
 				theme,
-				undo: Option.getOrUndefined(screen.undo),
 				writes: screen.writes
 			})
 		)

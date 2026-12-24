@@ -171,5 +171,14 @@ export const migrations = {
 		yield* sql`CREATE TRIGGER note_tags_insert AFTER INSERT ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_update AFTER UPDATE ON note_tags BEGIN ${changeOf(sql, 'new.noteId')} END`
 		yield* sql`CREATE TRIGGER note_tags_delete AFTER DELETE ON note_tags BEGIN ${changeOf(sql, 'old.noteId')} END`
+	}),
+	// A deleted note is gone at once: nothing waits for an Undo, and readers need no view that leaves it out.
+	'0029_no_waiting_deletions': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`INSERT OR REPLACE INTO retired_notes (id, mergedInto) SELECT id, NULL FROM notes WHERE deleteAt IS NOT NULL`
+		yield* sql`DELETE FROM notes WHERE deleteAt IS NOT NULL`
+		yield* sql`DROP VIEW saved_notes`
+		yield* sql`DROP INDEX notes_by_deletion`
+		yield* sql`ALTER TABLE notes DROP COLUMN deleteAt`
 	})
 }

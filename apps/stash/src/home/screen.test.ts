@@ -8,7 +8,6 @@ import {Socket} from 'effect/socket'
 
 import {dayOf, inZone} from '@deslop/components/format'
 import {PaneRead} from '@deslop/components/panes'
-import {deleteAnswered, deleteRow, undoAnswered, undoDelete, undoExpired} from '@deslop/components/undo'
 
 import {Action, Refused, SavedArticle, SavedStash, ShareId, StashRoute, parentOf} from '#reads'
 
@@ -21,14 +20,11 @@ import {
 	noteRow,
 	paneOf,
 	rereadingNotes,
-	searchMatches,
 	settle,
-	shownNotes,
 	shownShares,
 	tagMatches,
 	unseenRetries,
 	unstuck,
-	valueOf,
 	Waiting,
 	waitingNotes,
 	withTag,
@@ -85,69 +81,37 @@ function searched(model: Model, found: readonly NoteItem[]) {
 	}
 }
 
-// A delete asked from the list, where `shownArticle` is the note beside it.
-function removed(model: Model, id: NoteId) {
-	const gone = Option.getOrThrow(
-		deleteRow(model.deletions, {id, open: shownArticle(model), rows: listedNotes(model, DateTime.makeUnsafe(0))})
-	)
-	return {model: {...model, deletions: gone.deletions} satisfies Model, opens: gone.opens}
-}
-
-it('takes a deleted note out of every list as it is asked, until the server stops listing it', () => {
+it('keeps a deleted note waiting until the notes drop it, and wakes it when the delete fails', () => {
+	const remove = Action.cases.Delete.make({id: ID})
 	const shown = AsyncResult.success([note('ready')])
-	const sent = removed(listing(shown), ID).model
-	assert.deepStrictEqual(shownNotes(sent), [])
+	const sent = asked(listing(shown), remove)
+	assert.isTrue(Option.isNone(begin(sent, remove)))
 	assert.isTrue(writing(sent))
-	assert.deepStrictEqual(shownNotes(landed(sent, shown)), [])
-	const answered = {...sent, deletions: deleteAnswered(sent.deletions, {attempt: 1, failure: Option.none()}).deletions}
+	const answered = answer(sent, remove, Option.none())
 	assert.isFalse(writing(answered))
-	// A list read before the delete landed still names the note: it stays out until a list omits it.
+	// Notes read before the delete landed still list it.
 	const late = landed(answered, shown)
-	assert.deepStrictEqual(shownNotes(late), [])
-	assert.deepStrictEqual(shownNotes(landed(late, AsyncResult.success([]))), [])
-	// A copy that has not loaded lists nothing yet, and says nothing about the note.
-	assert.strictEqual(landed(answered, AsyncResult.initial()).deletions.items.length, 1)
+	assert.deepStrictEqual(waitingNotes(late), [ID])
+	assert.deepStrictEqual(waitingNotes(landed(late, AsyncResult.success([]))), [])
+	assert.deepStrictEqual(waitingNotes(answer(landed(sent, AsyncResult.success([])), remove, Option.none())), [])
+	const failed = answer(sent, remove, Option.some('Stash did not answer in time.'))
+	assert.deepStrictEqual(waitingNotes(failed), [])
+	assert.deepStrictEqual(failed.problem, Option.some('Stash did not answer in time.'))
 })
 
-it('shows a note saved again elsewhere once Undo of its delete is over, though no list ever left it out', () => {
-	const again = AsyncResult.success([
-		NoteItem.make({...note('ready'), createdAt: DateTime.add(note('ready').createdAt, {minutes: 1})})
-	])
-	const sent = landed(removed(listing(AsyncResult.success([note('ready')])), ID).model, again)
-	const answered = deleteAnswered(sent.deletions, {attempt: 1, failure: Option.none()}).deletions
-	assert.deepStrictEqual(shownNotes({...sent, deletions: answered}), [])
-	assert.deepStrictEqual(shownNotes({...sent, deletions: undoExpired(answered, 1)}), valueOf(again))
-})
-
-it('gives the page of a note whose Undo failed to the note after it', () => {
-	const now = DateTime.makeUnsafe(0)
-	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
-	const kept = NoteItem.make({...note('ready'), id: second})
-	const undone = pipe(
-		{
-			...listing(AsyncResult.success([NoteItem.make(note('ready')), kept])),
-			route: StashRoute.Article({params: {id: ID}, search: {}})
-		},
-		open => removed(open, ID).model,
-		gone => ({...gone, deletions: Option.getOrThrow(undoDelete(gone.deletions, 1)).deletions})
-	)
-	function answered(failure: Parameters<typeof undoAnswered>[1]['failure'], listed: readonly NoteItem[]) {
-		return {
-			...undone,
-			deletions: undoAnswered(undone.deletions, {attempt: 1, failure, listed}).deletions,
-			notes: AsyncResult.success(listed)
-		}
-	}
-	const none = {gone: Option.none(), now}
-	const next = Option.some(Option.some(second))
-	assert.deepStrictEqual(leftOpen(undone, answered(Option.some('unsent'), [kept]), none), next)
-	assert.deepStrictEqual(leftOpen(undone, answered(Option.some('refused'), [kept]), none), next)
-	// The server brought it back: it stays open.
-	assert.isTrue(Option.isNone(leftOpen(undone, answered(Option.none(), [kept]), none)))
-	// Refused, it is gone for good, also while a list read earlier still has it.
-	const stale = answered(Option.some('refused'), [NoteItem.make(note('ready')), kept])
-	assert.isTrue(Option.isNone(leftOpen(undone, stale, none)))
-	assert.deepStrictEqual(leftOpen(undone, stale, {gone: Option.some(ID), now}), next)
+it('deletes a note being read again, and ignores the late reply of that read', () => {
+	const retry = Action.cases.Retry.make({id: ID})
+	const reread = asked(listing(AsyncResult.success([note('failed')])), retry)
+	const sent = asked(reread, Action.cases.Delete.make({id: ID}))
+	assert.deepStrictEqual(waitingNotes(sent), [ID])
+	const late = settle(sent, {
+		action: retry,
+		attempt: reread.asked,
+		problem: Option.some('Stash did not answer in time.')
+	})
+	assert.deepStrictEqual(waitingNotes(late), [ID])
+	assert.deepStrictEqual(late.problem, Option.none())
+	assert.deepStrictEqual(late.writes, reread.writes)
 })
 
 it('keeps a deleted share hidden until a read of the shares omits it, and shows it again if the delete fails', () => {
@@ -167,6 +131,18 @@ it('keeps a deleted share hidden until a read of the shares omits it, and shows 
 	assert.deepStrictEqual(shownShares(answer(sent, discard, Option.some('The file is busy.'))), [share])
 })
 
+// What opens once the list drops a note deleted while it was open.
+function opens(model: Model, id: NoteId) {
+	return leftOpen(
+		asked({...model, lastOpen: Option.some(id)}, Action.cases.Delete.make({id})),
+		AsyncResult.map(
+			model.notes,
+			Array.filter(found => found.id !== id)
+		),
+		DateTime.makeUnsafe(0)
+	)
+}
+
 it('lists every note newest first, a failed one in its place, and opens the one that follows a deleted one, also in a search', () => {
 	const second = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const third = NoteId.make('00000000-0000-4000-8000-000000000003')
@@ -174,12 +150,11 @@ it('lists every note newest first, a failed one in its place, and opens the one 
 	const other = NoteItem.make({...note('ready'), id: second})
 	const home = listing(AsyncResult.success([kept, other, NoteItem.make({...note('failed'), id: third})]))
 	assert.deepStrictEqual(Array.map(listedNotes(home, DateTime.makeUnsafe(0)), Struct.get('id')), [ID, second, third])
-	assert.deepStrictEqual(Option.map(Option.flatten(removed(home, ID).opens), Struct.get('id')), Option.some(second))
-	// The last of a search goes back to the one before it, and leaves the results at once.
-
-	const gone = removed(searched({...home, lastOpen: Option.some(second)}, [kept, other]), second)
-	assert.deepStrictEqual(Option.map(Option.flatten(gone.opens), Struct.get('id')), Option.some(ID))
-	assert.deepStrictEqual(Array.map(valueOf(searchMatches(gone.model)), Struct.get('id')), [ID])
+	assert.deepStrictEqual(opens(home, ID), Option.some(Option.some(second)))
+	// The last of a search goes back to the one before it.
+	assert.deepStrictEqual(opens(searched(home, [kept, other]), second), Option.some(Option.some(ID)))
+	// One that left by itself, such as deleted on another device, keeps its page.
+	assert.isTrue(Option.isNone(leftOpen(home, AsyncResult.success([other]), DateTime.makeUnsafe(0))))
 })
 
 it('wakes a retried note at once when its write fails, and says why', () => {
@@ -237,15 +212,6 @@ it('ends a retry whose read already landed when the write answers, and one never
 	const shown = landed(quiet, AsyncResult.success([note('organizing')]))
 	assert.deepStrictEqual(unseenRetries(shown), [])
 	assert.strictEqual(unstuck(shown, ID).length, 1)
-})
-
-it('ignores the late reply of a read again whose note was deleted meanwhile', () => {
-	const retry = Action.cases.Retry.make({id: ID})
-	const reread = asked(listing(AsyncResult.success([note('failed')])), retry)
-	const late = answer({...removed(reread, ID).model, waiting: []}, retry, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(shownNotes(late), [])
-	assert.deepStrictEqual(late.problem, Option.none())
-	assert.deepStrictEqual(late.writes, reread.writes)
 })
 
 it('lets a read the server showed decide its row when the write fails afterwards, and ignores a moved link', () => {

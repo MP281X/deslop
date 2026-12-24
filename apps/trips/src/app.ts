@@ -19,23 +19,22 @@ import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
+import {deleteQuestion} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
-import {NO_DELETIONS} from '@deslop/components/undo'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {undoEnding, undoOffer} from '@deslop/runtime/client/deletes'
 import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 
 import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
 import {legActions} from './pass/screen.ts'
-import {boardingCodes} from './tickets/shared.ts'
+import {boardingCode} from './tickets/shared.ts'
 import type {TicketCode} from './tickets/shared.ts'
 import {TicketPreview} from './tickets/view.ts'
-import {Message, Writes, definition, ownerOf, shownWithout, update} from './workspace/screen.ts'
+import {Message, Writes, askedOf, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId} from '#flights/contract.ts'
@@ -53,10 +52,10 @@ const SETTLE = '2 seconds'
 const Screen = definition.make({
 	init: $ => ({
 		account: AsyncResult.initial(),
+		asking: Option.none(),
 		board: AsyncResult.initial(),
 		copy: Option.none(),
 		copyReady: false,
-		deletions: NO_DELETIONS,
 		document: Option.none(),
 		error: Option.none(),
 		failure: Option.none(),
@@ -75,7 +74,7 @@ const Screen = definition.make({
 			p.props.now,
 			Option.getOrElse(model.woke, () => p.props.now)
 		)
-		const read = shownWithout(model)
+		const read = shownBoard(model)
 		const flights = Option.map(read.snapshot, Struct.get('flights'))
 		const documents = pipe(
 			read.snapshot,
@@ -177,8 +176,8 @@ const Screen = definition.make({
 			),
 			actions: (leg: FlightId) => Array.filter(actions, action => String.startsWith(action.id, `${leg}:`)),
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
-			// The codes a leg is boarded with, one per traveller: none while its tickets are still being read.
-			codes: (leg: FlightId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
+			// The code a leg is boarded with, or that no ticket holds one: none while its tickets are still being read.
+			code: (leg: FlightId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
 				pipe(
 					byId,
 					HashMap.get(leg),
@@ -190,7 +189,7 @@ const Screen = definition.make({
 								Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
 								Option.all
 							),
-							found => boardingCodes(found, flight, Array.fromIterable(HashMap.values(byId)))
+							found => boardingCode(found, flight)
 						)
 					)
 				),
@@ -228,6 +227,13 @@ const Screen = definition.make({
 			opened: pipe(board, Option.flatMap(Struct.get('selected')), Option.map(Struct.get('id'))),
 			openingDocument: model.openingDocument,
 			previewIds,
+			// Asked before a train goes.
+			question: Option.map(askedOf(model), flight =>
+				deleteQuestion(titleOf(flight), {
+					confirm: p.part((el, event: string) => el.on(event, Message.Confirm())),
+					dismiss: p.part((el, event: string) => el.on(event, Message.DismissQuestion()))
+				})
+			),
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
@@ -255,13 +261,6 @@ const Screen = definition.make({
 			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
 			// The ticket opened over the line.
 			ticket,
-			// The trains just deleted, while they can still be brought back.
-			undo: undoOffer(model.deletions, {
-				press: attempt => p.part((el, event: string) => el.on(event, Message.Undo({attempt}))),
-				problem: Option.map(model.failure, Struct.get('text')),
-				title: titleOf,
-				words: ['ride', 'rides']
-			}),
 			writes: model.writes
 		}
 	},
@@ -311,7 +310,6 @@ const Screen = definition.make({
 				? undefined
 				: Subscription.make('waited', Stream.fromEffect(Effect.as(Effect.sleep(SETTLE), Message.Waited()))),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
-			...undoEnding($.model.deletions, attempt => Message.UndoExpired({attempt})),
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))

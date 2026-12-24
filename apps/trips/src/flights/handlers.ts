@@ -23,8 +23,7 @@ export const flightsHandlers = FlightsRpcs.toLayer(
 		'flights.document': request => flights.document(request.id),
 		'flights.events': () => flights.events,
 		'flights.pages': request => Effect.flatMap(flights.document(request.id), boardingPages),
-		'flights.remove': request => flights.remove(request.id),
-		'flights.restore': request => flights.restore(request.id)
+		'flights.remove': request => flights.remove(request.id)
 	}))
 )
 

@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {Flight, FlightId, FlightTracking, Place, Traveller} from './contract.ts'
+import {Flight, FlightId, FlightTracking, Place, Reservation} from './contract.ts'
 import {SummaryLeg, legsOf, summaryOf} from './mcp.ts'
 
 function at(time: string) {
@@ -28,23 +28,19 @@ const BOOKED = {
 	live: Option.some(live),
 	mode: 'flight' as const,
 	number: '1234',
-	to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'}),
-	travellers: [
-		Traveller.make({
-			boardingGroup: Option.some('Priority'),
-			boardingPass: true,
-			coach: Option.none(),
-			confirmation: Option.some('QXZ7PL'),
-			name: Option.some('Ada Traveller'),
-			seat: Option.some('14C'),
-			status: 'confirmed' as const,
-			ticket: Option.some('125 2345678901')
-		})
-	]
+	reservation: Reservation.make({
+		boardingGroup: Option.some('Priority'),
+		boardingPass: true,
+		confirmation: Option.some('QXZ7PL'),
+		seat: Option.some('14C'),
+		status: 'confirmed',
+		ticket: Option.some('125 2345678901')
+	}),
+	to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'})
 }
 const flight = Flight.make(BOOKED)
 
-it('tells a leg by route, times, gate or platform, lateness and what changed, and never who travels or their booking', () => {
+it('tells a leg by route, times, gate or platform, lateness and what changed, and never the seat or the booking', () => {
 	assert.deepStrictEqual(legsOf([flight], now), [
 		SummaryLeg.make({
 			changes: ['Leaves 20\u00a0min late', 'Gate A3 → B12'],

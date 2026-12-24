@@ -37,7 +37,7 @@ export class SignedBrowser extends Schema.Class<SignedBrowser, {readonly brand: 
 }
 
 export type Revocable = typeof Revocable.Type
-// What revoking takes away at the tap, and Undo brings back: a saved key, or a browser signed in.
+// What can be taken away: a saved key, or a browser signed in.
 export const Revocable = Schema.TaggedUnion({
 	Key: {id: AiKeyId, key: AiKeyEntry},
 	Session: {id: SessionId, session: SignedBrowser}

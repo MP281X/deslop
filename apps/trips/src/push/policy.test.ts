@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, HashMap, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
 
 import {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
@@ -10,9 +10,9 @@ import {alertsOf} from './policy.ts'
 import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
-import {expiredActivities, holds, noticeOf, resumed, ridingOf, showPlan} from '#activities/policy.ts'
+import {expiredActivities, holds, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
 import {feederOf} from '#connections/shared.ts'
-import {FlightId, Flight, FlightTracking, Place, Traveller} from '#flights/contract.ts'
+import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {changeWords} from '#itinerary/shared.ts'
 
 const NO_CONTEXT: AlertContext = {flights: []}
@@ -30,24 +30,12 @@ const FLIGHT = Struct.pick(
 		live: Option.none(),
 		mode: 'flight',
 		number: '553',
-		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'}),
-		travellers: []
+		reservation: Reservation.make({boardingPass: false, status: 'confirmed'}),
+		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	}),
 	Struct.keys(Flight.fields)
 )
-// Everyone booked on the flight cancelled their reservation.
-const CANCELLED = [
-	Traveller.make({
-		boardingGroup: Option.none(),
-		boardingPass: false,
-		coach: Option.none(),
-		confirmation: Option.some('ABC123'),
-		name: Option.none(),
-		seat: Option.none(),
-		status: 'cancelled' as const,
-		ticket: Option.none()
-	})
-]
+const CANCELLED = Reservation.make({boardingPass: false, status: 'cancelled'})
 const PHONE = Registered.make({
 	receipts: [],
 	session: Option.none(),
@@ -176,20 +164,11 @@ it('refreshes a covering activity or launches a new one per app while an ended l
 		[[true, 'xyz.mp281x.trips']]
 	)
 	assert.deepStrictEqual(showPlan([STARTER], [], [FLIGHT], window), [{covering: Option.none(), target: STARTER}])
-	const cancelled = Flight.make({...FLIGHT, travellers: CANCELLED})
+	const cancelled = Flight.make({...FLIGHT, reservation: CANCELLED})
 	assert.deepStrictEqual(showPlan([STARTER], [], [cancelled], window), [])
 	assert.deepStrictEqual(showPlan([STARTER], [Activity.make(ACTIVITY)], [cancelled], window), [
 		{covering: Option.some(Activity.make(ACTIVITY)), target: STARTER}
 	])
-})
-
-it('starts a day afresh once a flight of it came back after its activity ended, never one ended since', () => {
-	const other = Flight.make({...FLIGHT, id: FlightId.make('aaaaaaaa-0d0a-4a5e-9d8f-5b2a1c3d4e5f')})
-	const ended = Activity.make({...ACTIVITY, endedAt: Option.some(DEPARTS)})
-	function kept(at: DateTime.Utc) {
-		return resumed([ended], [[FLIGHT, other]], HashMap.make([other.id, at])).length
-	}
-	assert.deepStrictEqual([kept(DateTime.add(DEPARTS, {seconds: 5})), kept(DEPARTS)], [0, 1])
 })
 
 it('ends only running activities whose day or window is gone', () => {
@@ -235,7 +214,7 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 					Flight.make({
 						...boarding,
 						live: Option.some(Schema.decodeSync(FlightTracking)({...live, state: 'scheduled'})),
-						travellers: CANCELLED
+						reservation: CANCELLED
 					}),
 					now,
 					NO_CONTEXT
@@ -344,7 +323,7 @@ it('measures a train that left by its arrival against the booked one, told apart
 	assert.isTrue(owes([alertOf('delay', '30')], alertOf('delay', 'lands 30')))
 })
 
-// FR 1234 from Bergamo at 10:30 on 24 November (09:30 UTC), with Matteo and Anna on it, and the trip to Bergamo saved as two hours.
+// FR 1234 from Bergamo at 10:30 on 24 November (09:30 UTC), and the trip to Bergamo saved as two hours.
 const RYANAIR = Struct.pick(
 	Flight.make({
 		airline: 'Ryanair',
@@ -357,29 +336,13 @@ const RYANAIR = Struct.pick(
 		live: Option.none(),
 		mode: 'flight',
 		number: '1234',
-		to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'Stansted', timeZone: 'Europe/London'}),
-		travellers: [
-			Traveller.make({
-				boardingGroup: Option.none(),
-				boardingPass: false,
-				coach: Option.none(),
-				confirmation: Option.some('ABC123'),
-				name: Option.some('Matteo Rossi'),
-				seat: Option.some('14C'),
-				status: 'confirmed',
-				ticket: Option.none()
-			}),
-			Traveller.make({
-				boardingGroup: Option.none(),
-				boardingPass: false,
-				coach: Option.none(),
-				confirmation: Option.some('ABC123'),
-				name: Option.some('Anna Bianchi'),
-				seat: Option.none(),
-				status: 'confirmed',
-				ticket: Option.none()
-			})
-		]
+		reservation: Reservation.make({
+			boardingPass: false,
+			confirmation: Option.some('ABC123'),
+			seat: Option.some('14C'),
+			status: 'confirmed'
+		}),
+		to: Schema.decodeSync(Place)({city: 'London', code: 'STN', name: 'Stansted', timeZone: 'Europe/London'})
 	}),
 	Struct.keys(Flight.fields)
 )
@@ -520,10 +483,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		from: RYANAIR.to,
 		id: FlightId.make('4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a'),
 		number: '206',
-		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'}),
-		travellers: Array.map(RYANAIR.travellers, traveller =>
-			Traveller.make(Struct.assign(traveller, {boardingPass: true, coach: Option.none(), seat: Option.some('14C')}))
-		)
+		to: Schema.decodeSync(Place)({city: 'Dublin', code: 'DUB', name: 'Dublin', timeZone: 'Europe/Dublin'})
 	})
 	const airborne = liveFor(RYANAIR, {
 		arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
@@ -542,15 +502,7 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 			categories(airborne, '2026-11-23T21:00:00Z'),
 			categories(airborne, '2026-11-24T11:05:00Z'),
 			categories(diverted, '2026-11-24T11:05:00Z'),
-			categories(
-				Flight.make({
-					...RYANAIR,
-					travellers: Array.map(RYANAIR.travellers, traveller =>
-						Traveller.make(Struct.assign(traveller, {status: 'cancelled' as const}))
-					)
-				}),
-				'2026-11-24T11:05:00Z'
-			)
+			categories(Flight.make({...RYANAIR, reservation: CANCELLED}), '2026-11-24T11:05:00Z')
 		],
 		[Option.some(airborne), ['connection'], ['connection'], [], []]
 	)

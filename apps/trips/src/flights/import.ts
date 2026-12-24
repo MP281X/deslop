@@ -28,7 +28,7 @@ import {
 	rejectBookingLink
 } from './contract.ts'
 import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, FlightsError, LocalTime} from './contract.ts'
-import {SavedFlight, SavedTraveller} from './saved.ts'
+import {SavedFlight, SavedReservation} from './saved.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
@@ -80,7 +80,7 @@ const resolve = Effect.fnUntraced(function* (
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
 		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
 	}
-	const reservation = {confirmation: item.confirmation, status: item.status}
+	const boardingPass = item.document === 'boarding-pass' || options.wallet
 	return SavedFlight.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
@@ -92,33 +92,16 @@ const resolve = Effect.fnUntraced(function* (
 		live: Option.none(),
 		mode: 'flight',
 		number: item.flightNumber,
-		to,
-		travellers: Array.match(item.travellers, {
-			onEmpty: () => [
-				SavedTraveller.make({
-					...reservation,
-					boardingGroup: Option.none(),
-					boardingPass: false,
-					coach: Option.none(),
-					name: Option.none(),
-					seat: Option.none(),
-					seatOnPass: Option.none(),
-					ticket: Option.none()
-				})
-			],
-			onNonEmpty: travellers =>
-				Array.map(travellers, traveller => {
-					const boardingPass = traveller.boardingPass || (options.wallet && travellers.length === 1)
-					return SavedTraveller.make({
-						...traveller,
-						...reservation,
-						boardingPass,
-						coach: Option.none(),
-						name: Option.some(traveller.name),
-						seatOnPass: boardingPass && Option.isSome(traveller.seat) ? Option.some(true as const) : Option.none()
-					})
-				})
-		})
+		reservation: SavedReservation.make({
+			...Struct.pick(item, ['boardingGroup', 'confirmation', 'seat', 'status', 'ticket']),
+			boardingPass,
+			seatOnPass: pipe(
+				item.seat,
+				Option.filter(() => boardingPass),
+				Option.as(true as const)
+			)
+		}),
+		to
 	})
 })
 
@@ -169,22 +152,6 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 			SegmentIssue.make({detail: 'Arrival must be after departure.', field: 'arrival', segment})
 		)
 	}
-	const held = {
-		boardingGroup: Option.none(),
-		boardingPass: false,
-		confirmation: item.confirmation,
-		seatOnPass: Option.none(),
-		status: item.status,
-		ticket: Option.none()
-	}
-	// A coach printed without a seat stays a coach, never read as a seat.
-	const passengers = Predicate.hasProperty(item, 'operator')
-		? Array.map(item.travellers, traveller => ({
-				coach: traveller.coach,
-				name: Option.some(traveller.name),
-				seat: traveller.seat
-			}))
-		: Array.map(item.travellers, traveller => ({...traveller, coach: Option.none<string>()}))
 	return SavedFlight.make({
 		...service,
 		arrives,
@@ -192,9 +159,12 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 		departs,
 		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
-		travellers: Array.match(passengers, {
-			onEmpty: () => [SavedTraveller.make({...held, coach: Option.none(), name: Option.none(), seat: Option.none()})],
-			onNonEmpty: travellers => Array.map(travellers, traveller => SavedTraveller.make({...held, ...traveller}))
+		reservation: SavedReservation.make({
+			...Struct.pick(item, ['confirmation', 'seat', 'status']),
+			boardingPass: false,
+			// A coach printed without a seat stays a coach, never read as a seat.
+			coach: Predicate.hasProperty(item, 'operator') ? item.coach : Option.none(),
+			seatOnPass: Option.none()
 		})
 	})
 })
@@ -245,7 +215,7 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 			reason: 'no-flight'
 		})
 	}
-	// A parsed boarding-pass archive can identify its sole traveller and segment without the model inferring evidence.
+	// A parsed boarding-pass archive is a pass for its sole segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
 	return {
 		attachment,

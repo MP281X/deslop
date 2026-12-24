@@ -10,7 +10,7 @@ import {AnswerRows} from '@deslop/components/web/answer'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {SearchInput} from '@deslop/components/web/controls'
-import {Empty, Notice, UndoToast} from '@deslop/components/web/feedback'
+import {Empty, Notice, Question} from '@deslop/components/web/feedback'
 import {List} from '@deslop/components/web/list'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -91,8 +91,8 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 	}))
 	const notes = Array.map(results.rows, note => ({
 		draw: () => entry(h, note, screen),
-		id: note.save,
-		items: () => noteActions(screen, note, {open: false}),
+		id: note.id,
+		items: () => noteActions(screen, note),
 		label: note.title
 	}))
 	return [
@@ -103,7 +103,7 @@ function searchResults(h: WebHost, screen: StashScreen, results: Results) {
 		!nothing &&
 			List(h, {
 				columns: TRACKS,
-				current: Option.map(screen.article, shown => shown.note.save),
+				current: Option.map(screen.article, shown => shown.note.id),
 				groups: [
 					{count: results.tags.length, key: 'tags', rows: tags, title: TAGS},
 					{count: results.rows.length, key: 'notes', rows: notes, title: NOTES}
@@ -214,17 +214,14 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					.attr('name', 'search')
 					.value(screen.searchText)
 			}),
-			Option.getOrUndefined(
-				pipe(
-					// Undo first, since only it runs out; a failure waits its few seconds.
-					Option.map(screen.undo, offer => UndoToast(h, offer)),
-					Option.orElse(() =>
-						Option.map(screen.actionProblem, cause =>
-							failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED}))
-						)
-					),
-					Option.orElse(() => accountNotice(h, screen.accountSignOut))
-				)
+			Question(h, screen.question),
+			pipe(
+				screen.actionProblem,
+				Option.map(cause =>
+					failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem, title: ACTION_FAILED}))
+				),
+				Option.orElse(() => accountNotice(h, screen.accountSignOut)),
+				Option.getOrUndefined
 			)
 		)
 	)

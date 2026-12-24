@@ -16,8 +16,7 @@ import {
 	line,
 	postOf,
 	routeOf,
-	titleOf,
-	travellersLine
+	titleOf
 } from '#flights/shared.ts'
 import {boardsAt, changeOf, delayOf, landingDelayOf} from '#journey/shared.ts'
 
@@ -130,10 +129,7 @@ export function alertsOf(flight: Flight, now: DateTime.Utc, context: AlertContex
 									labelled(postOf(flight), Option.flatMap(fresh, Struct.get('departureGate'))),
 									() => `Check the ${String.toLowerCase(postOf(flight))}`
 								),
-								labelled(
-									'group',
-									travellersLine(flight, traveller => traveller.boardingGroup)
-								)
+								labelled('group', flight.reservation.boardingGroup)
 							]),
 							category: 'boarding',
 							title: `${titleOf(flight)} boards at ${clockIn(at, flight.from.timeZone)}`,

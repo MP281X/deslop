@@ -288,7 +288,6 @@ export function chapterParts(p: Parts, model: Model) {
 			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
 			title: ReadingIntent.match(place.intent, {
 				Finish: finish => `Couldn’t save chapter ${finish.chapter.number}`,
-				Mark: mark => `Couldn’t mark chapter ${mark.chapter.number} ${mark.read ? 'read' : 'unread'}`,
 				Resume: resume => `Couldn’t save chapter ${resume.chapter.number}`,
 				Turn: turn => `Couldn’t save chapter ${turn.chapter.number}`
 			})

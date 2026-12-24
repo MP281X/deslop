@@ -130,7 +130,7 @@ export function trackingIdentity(flight: Flight) {
 		flight.from.code,
 		flight.to.code,
 		flight.arrives,
-		Array.isReadonlyArrayEmpty(flight.travellers) || Array.some(flight.travellers, isBooked)
+		isBooked(flight.reservation)
 	] as const
 }
 
