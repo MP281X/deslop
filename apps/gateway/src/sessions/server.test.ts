@@ -23,7 +23,7 @@ import {Headers} from 'effect/http'
 import {SqlClient} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {Origins} from '@deslop/runtime/server/origins'
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import type {AccessChange, IdentifyPurpose} from '@deslop/runtime/shared/auth'
@@ -59,16 +59,7 @@ const layer = Sessions.layer.pipe(
 	Layer.provide(
 		Layer.merge(
 			ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'})),
-			Layer.succeed(
-				Origins,
-				Origins.of({
-					app: new URL('https://gateway.example.test'),
-					domain: Option.some({
-						gateway: new URL('https://gateway.example.test'),
-						traces: new URL('https://scope.example.test')
-					})
-				})
-			)
+			Layer.succeed(Origins, originsOn('example.test', 'gateway'))
 		)
 	),
 	Layer.provideMerge(

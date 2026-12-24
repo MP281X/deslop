@@ -39,7 +39,7 @@ import {
 	layerTelemetry,
 	layerWeb
 } from '#server/http.ts'
-import {Origins} from '#server/origins.ts'
+import {Origins, originsOn} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {AppError, executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
@@ -87,14 +87,6 @@ const SETTINGS = {
 	},
 	HOST: {description: `Listen address; defaults to ${DEFAULT_HOST}`, flag: 'host', schema: Schema.NonEmptyString}
 } satisfies Record<string, Setting>
-
-// The app's address under its domain, with Gateway and Scope beside it.
-const domainOrigins = Effect.fnUntraced(function* (domain: string) {
-	return Origins.of({
-		app: new URL(`https://${yield* appName}.${domain}`),
-		domain: Option.some({gateway: new URL(`https://gateway.${domain}`), traces: new URL(`https://scope.${domain}`)})
-	})
-})
 
 export type TailnetName = typeof TailnetName.Type
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
@@ -277,7 +269,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 					const port = `${number}`
 					return yield* Effect.gen(function* () {
 						if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
-						return yield* serve(yield* domainOrigins(flags['DOMAIN']))
+						return yield* serve(originsOn(flags['DOMAIN'], yield* appName))
 					}).pipe(
 						Effect.provideService(Installed, installed),
 						Effect.provideService(

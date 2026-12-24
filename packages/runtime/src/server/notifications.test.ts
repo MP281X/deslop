@@ -33,7 +33,7 @@ import {
 	noticePayload,
 	NotificationDevices
 } from './notifications.ts'
-import {Origins} from './origins.ts'
+import {Origins, originsOn} from './origins.ts'
 import {layerMemoryStore} from './store.ts'
 
 import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
@@ -68,16 +68,7 @@ const devicesWith = Effect.fnUntraced(function* (apns: Layer.Layer<Apns>, live: 
 		yield* Layer.build(
 			Layer.provide(Layer.effect(NotificationDevices, NotificationDevices.make), [
 				apns,
-				Layer.succeed(
-					Origins,
-					Origins.of({
-						app: new URL('https://scope.example.test'),
-						domain: Option.some({
-							gateway: new URL('https://example.test'),
-							traces: new URL('https://traces.example.test')
-						})
-					})
-				),
+				Layer.succeed(Origins, originsOn('example.test', 'scope')),
 				Layer.succeed(
 					HttpClient.HttpClient,
 					HttpClient.make(request => {

@@ -6,16 +6,13 @@ import {Effect, Option} from 'effect'
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {serverMiddleware} from './http.ts'
-import {Origins} from './origins.ts'
+import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
 import {CLIENT_HEADER} from '#shared/auth.ts'
 
 const app = new URL('https://app.example.test')
-const PUBLIC = Origins.of({
-	app,
-	domain: Option.some({gateway: new URL('https://gateway.example.test'), traces: new URL('https://scope.example.test')})
-})
+const PUBLIC = originsOn('example.test', 'app')
 const LOCAL = Origins.of({app: new URL('http://localhost:5101'), domain: Option.none()})
 
 // What an app behind the runtime is told of a request that reached the socket from `peer`: the status, and who the app reads as asking.

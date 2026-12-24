@@ -4,7 +4,7 @@ import {Array, ConfigProvider, DateTime, Effect, Layer, MutableRef, Option, Reda
 
 import {Headers} from 'effect/http'
 
-import {Origins} from '@deslop/runtime/server/origins'
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {AuthError, AuthReason, GitHubId, SESSION_COOKIE} from '@deslop/runtime/shared/auth'
 
 import {SignIns, loginCookie} from './server.ts'
@@ -63,18 +63,7 @@ const layer = SignIns.layer.pipe(
 		})
 	),
 	Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'}))),
-	Layer.provide(
-		Layer.succeed(
-			Origins,
-			Origins.of({
-				app: new URL('https://gateway.example.test'),
-				domain: Option.some({
-					gateway: new URL('https://gateway.example.test'),
-					traces: new URL('https://scope.example.test')
-				})
-			})
-		)
-	)
+	Layer.provide(Layer.succeed(Origins, originsOn('example.test', 'gateway')))
 )
 
 it.layer(layer)(test => {
