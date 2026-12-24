@@ -47,6 +47,11 @@ button {
 section {
 	padding-bottom: 18px;
 }
+section > p {
+	margin: -4px 0 12px;
+	color: var(--muted-foreground);
+	text-wrap: pretty;
+}
 section + section {
 	padding-top: 16px;
 	border-top: 1px solid var(--border);
@@ -56,7 +61,7 @@ header {
 	align-items: center;
 	gap: 8px;
 	min-height: 22px;
-	margin-bottom: 8px;
+	margin-bottom: 6px;
 }
 header > b {
 	align-self: flex-start;
@@ -172,6 +177,9 @@ svg {
 	outline: 1.5px dashed var(--agent-line);
 	outline-offset: -1.5px;
 }
+.cards + .box {
+	margin-top: 14px;
+}
 .box .yes {
 	color: var(--agent-text);
 }
@@ -239,6 +247,65 @@ section:has(.pill) .row > small {
 }
 .note {
 	justify-content: start;
+	padding-inline: 0;
+}
+.screen {
+	display: grid;
+	align-content: start;
+	gap: 8px;
+	padding: 8px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+}
+.screen > p {
+	color: var(--muted-foreground);
+	font: 500 12px/16px var(--font-sans);
+	text-align: center;
+}
+.screen > pre {
+	padding: 0 2px 2px;
+	background: none;
+}
+.screen > .row {
+	padding-inline: 2px;
+}
+.screen > .row.new {
+	padding-inline: 8px;
+}
+.tree {
+	font: 500 12px/18px var(--font-mono);
+}
+.tree > div {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	align-items: baseline;
+	column-gap: 18px;
+	padding-block: 3px;
+}
+.tree span {
+	padding-left: calc(var(--depth) * 12px);
+	overflow-wrap: anywhere;
+}
+.tree .folder:not(.yes, .no) {
+	color: var(--muted-foreground);
+}
+.tree .no > span {
+	text-decoration: line-through;
+}
+.shot {
+	position: relative;
+	width: fit-content;
+}
+.shot img {
+	max-height: 300px;
+}
+.shot i {
+	position: absolute;
+	border: 2px solid var(--agent);
+	border-radius: 8px;
+}
+.shot i.no {
+	border-color: var(--destructive);
 }
 .note::before {
 	flex: none;
@@ -256,9 +323,9 @@ section:has(.pill) .row > small {
 
 .bars {
 	display: grid;
-	grid-template-columns: auto minmax(0, 1fr);
+	grid-template-columns: repeat(2, minmax(0, 1fr));
 	align-items: center;
-	gap: 12px;
+	gap: 12px 18px;
 	font-variant-numeric: tabular-nums;
 }
 .bars > div {
@@ -286,6 +353,31 @@ section:has(.pill) .row > small {
 }
 .bars .now i {
 	background: var(--agent);
+}
+.track {
+	position: relative;
+	height: 16px;
+}
+.track::before {
+	position: absolute;
+	inset: 7.5px 0 auto;
+	height: 1px;
+	background: var(--border);
+	content: '';
+}
+.track i,
+.track b {
+	position: absolute;
+	top: 4px;
+	height: 8px;
+	border-radius: 2px;
+	background: var(--agent);
+}
+.track b {
+	width: 8px;
+	border-radius: 50%;
+	background: var(--destructive);
+	transform: translateX(-50%);
 }
 .chart {
 	display: grid;
@@ -331,7 +423,8 @@ section:has(.pill) .row > small {
 	display: grid;
 	position: relative;
 	flex: 1;
-	place-content: center;
+	align-content: start;
+	justify-content: center;
 	justify-items: center;
 	gap: 4px;
 	font: 600 12px/16px var(--font-sans);

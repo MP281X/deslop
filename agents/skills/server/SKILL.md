@@ -1,4 +1,9 @@
-# Maintenance
+---
+name: server
+description: 'Load for work on the machine itself: disk space, updates, failing services, old branches and worktrees, setup.'
+---
+
+# Server
 
 This file is the desired state of `worker` and the only source for the nightly run. A pass, on request or nightly, runs [Update](#update), [Threads](#threads), [Leftovers](#leftovers), [Reconcile](#reconcile) and [Check](#check): install what's missing, remove undeclared recreatable state and recheck. The nightly run fixes what it can and ends silently, even when something couldn't be fixed: no report, question or message. It doesn't watch releases or uploads.
 
@@ -30,7 +35,7 @@ Branches, stashes, scratch checkouts and folders (home folder included), preview
 
 ## State
 
-- **Packages:** Debian required/important/standard; boot/disks (`linux-image-amd64`, `grub-efi-amd64`, `shim-signed`, `mdadm`, `lvm2`, `firmware-amd-graphics`, `firmware-realtek`); core (`openssh-server`, `sudo`, `ufw`, `unattended-upgrades`, `libatomic1`, `curl`, `git`, `ripgrep`, `jq`, `sqlite3`, `btop`, `unzip`, `fd-find`, `python-is-python3`, `python3-yaml`, `imagemagick`, `poppler-utils`, `libarchive-tools`, `xxd`, `yq`, `bubblewrap`); tools without recommends (`python3-pil`, `rsync`, `psmisc`, `bc`, `ffmpeg`); containers (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`, `oras`, `qemu-user-binfmt`); CLIs/net (`gh`, `glab`, `tailscale`, `openvpn3-client`, `gnome-keyring`, `libsecret-tools`, `temurin-25-jre`); Chromium libs/fonts and `xvfb` from `t3 browser setup`; [AWS CLI](setup.md#aws-cli) outside apt. Apt sources on `trixie` (`gh` on `stable`): Debian + security/updates, Docker, GitHub CLI, Tailscale, OpenVPN 3, Adoptium.
+- **Packages:** Debian required/important/standard; boot/disks (`linux-image-amd64`, `grub-efi-amd64`, `shim-signed`, `mdadm`, `lvm2`, `firmware-amd-graphics`, `firmware-realtek`); core (`openssh-server`, `sudo`, `ufw`, `unattended-upgrades`, `libatomic1`, `curl`, `git`, `ripgrep`, `jq`, `sqlite3`, `btop`, `unzip`, `fd-find`, `python-is-python3`, `python3-yaml`, `imagemagick`, `poppler-utils`, `libarchive-tools`, `xxd`, `yq`, `bubblewrap`); tools without recommends (`python3-pil`, `rsync`, `psmisc`, `bc`, `ffmpeg`); containers (`docker-ce`, `docker-ce-cli`, `containerd.io`, `docker-buildx-plugin`, `docker-compose-plugin`, `oras`, `qemu-user-binfmt`); CLIs/net (`gh`, `glab`, `tailscale`, `openvpn3-client`, `gnome-keyring`, `libsecret-tools`, `temurin-25-jre`); Chromium libs/fonts and `xvfb` from `t3 browser setup`; [AWS CLI](references/setup.md#aws-cli) outside apt. Apt sources on `trixie` (`gh` on `stable`): Debian + security/updates, Docker, GitHub CLI, Tailscale, OpenVPN 3, Adoptium.
 - **Units & sysctl:** package units + `pxe-bootfirst.service`, `tmp.mount` masked, `system.control` `MemoryLow` drop-ins; user units `deslop-*`, `deslop.slice`, `t3code.service` (`limits.conf`), `secret-service.service`, `minecraft.service`, `minecraft-console.socket`; `/etc/sysctl.d`: `90-agents.conf`, `90-unprivileged-ports.conf`, `README.sysctl`.
 - **Ports (`sudo ss -ltnup`):** `sshd` 22; Caddy TCP 80/443, UDP 443, admin `127.0.0.1`; Deploy apps `127.0.0.1:51xx`; T3 `127.0.0.1:3773` + `cloudflared`; `tailscaled`; Minecraft 25565.
 - **Home:** `deslop`, `dual`, `dual-plugins`, `minecraft`, `minecraft-backups`, `dumps`, `.deslop`, `.aws`, `.cache`, `.claude`, `.claude.json` (prune `.claude.json.tmp.*`), `.codex`, `.config`, `.docker`, `.gemini`, `.local` (`bin`: `agy`, `claude`, `fd`), `.npm`, `.npmrc`, `.ssh`, `.t3`, `.vite-plus`, dotfiles. Leave `~/.gnupg`, `~/.agent-device`, `~/.expo`, `~/.alchemy` alone.
@@ -38,7 +43,7 @@ Branches, stashes, scratch checkouts and folders (home folder included), preview
 
 ## Update
 
-- **System & CLIs:** `sudo apt-get update && sudo apt-get upgrade -y && sudo apt-get clean`; `vp upgrade`; `agy update`; `gh extension upgrade --all`; [AWS CLI](setup.md#aws-cli) (`--update`); update `glab` `.deb` from GitLab’s latest release permalink when newer.
+- **System & CLIs:** `sudo apt-get update && sudo apt-get upgrade -y && sudo apt-get clean`; `vp upgrade`; `agy update`; `gh extension upgrade --all`; [AWS CLI](references/setup.md#aws-cli) (`--update`); update `glab` `.deb` from GitLab’s latest release permalink when newer.
 - **T3 CLI:** match `t3 --version` to `activeVersion` in `~/.t3/runtime/service-state.json` via `vp install -g t3@<activeVersion>` (never newer).
 - **Config:** when `~/deslop` is clean on `main`, `git -C ~/deslop pull --ff-only`, then rerun [Agent links](#agent-links).
 
@@ -48,7 +53,7 @@ Recreatable state that belongs to no thread. Check that nothing uses it first.
 
 - **Packages & units:** install missing declared packages (`sudo apt-get install -y --no-install-recommends`) and `sudo apt-mark manual` declared ones; `sudo apt-mark auto` undeclared manual packages; check `apt-get -s autoremove --purge` against [State](#state), then run it and purge `rc` packages; disable undeclared units + `daemon-reload`; restart system units holding deleted files (`sudo lsof -l +L1 -nP`), except `user@*.service`.
 - **Caches.** When idle and untouched for 24 hours, prune unused `~/.cache/{ms-playwright,node-gyp,puppeteer,google-chrome-for-testing-headless}`, `~/.npm/_npx`, `~/.bun`, old Claude/T3 versions, `pnpm store prune` and `docker builder prune -a -f --filter until=24h`.
-- **Previews & containers.** Stop orphaned previews, remove `tailscale serve` routes or Deploy exposures with no backing listener, and remove unused testcontainers. A Dual preview's containers name their worktree: labels `alchemy::stack=dualos-local` and `alchemy::stage=wt-<12 hex>` (see [Dual](dual.md#preview)).
+- **Previews & containers.** Stop orphaned previews, remove `tailscale serve` routes or Deploy exposures with no backing listener, and remove unused testcontainers. A Dual preview's containers name their worktree: labels `alchemy::stack=dualos-local` and `alchemy::stage=wt-<12 hex>` (see [Dual](../dual/SKILL.md#preview)).
 - **Git.** Fetch and prune in each project root.
 
 ## Check

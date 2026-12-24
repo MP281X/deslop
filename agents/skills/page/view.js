@@ -18,7 +18,21 @@ const ICONS = {
 	user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
 	web: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M3 9h18"/>'
 }
-const TAGS = ['after', 'bar', 'before', 'chart', 'choice', 'note', 'proceed', 'row', 'step', 'tile']
+const TAGS = [
+	'after',
+	'bar',
+	'before',
+	'chart',
+	'choice',
+	'note',
+	'proceed',
+	'row',
+	'screen',
+	'step',
+	'tile',
+	'track',
+	'tree'
+]
 const SVG = 'http://www.w3.org/2000/svg'
 const faults = []
 const all = (selector, inside = document) => [...inside.querySelectorAll(selector)]
@@ -98,6 +112,29 @@ function readBars(first) {
 		bar.remove()
 	}
 }
+// When something held, from left (0) to right (100): on="0-30 45-100", with a red dot at each of bad="31 44".
+function readTracks(first) {
+	if (!first.isConnected) return
+	const tracks = run(first)
+	const box = make('div', 'bars')
+	first.before(box)
+	for (const track of tracks) {
+		const line = make('div', 'track')
+		for (const part of track.getAttribute('on')?.trim().split(/\s+/u) ?? []) {
+			const [from, to] = part.split('-').map(amount)
+			const piece = make('i')
+			Object.assign(piece.style, {left: `${from}%`, width: `${to - from}%`})
+			line.append(piece)
+		}
+		for (const at of track.getAttribute('bad')?.trim().split(/\s+/u) ?? []) {
+			const dot = make('b')
+			dot.style.left = `${amount(at)}%`
+			line.append(dot)
+		}
+		box.append(make('span', '', track.getAttribute('name') ?? ''), line)
+		track.remove()
+	}
+}
 function readChart(chart) {
 	const lines = ['old', 'new']
 		.filter(key => chart.hasAttribute(key))
@@ -131,6 +168,41 @@ function readChart(chart) {
 	chart.replaceWith(box)
 }
 
+function readScreen(screen) {
+	const name = screen.getAttribute('name')
+	if (!name) faults.push('A <screen> needs a name: the app and the place in it')
+	screen.replaceWith(make('div', 'screen', make('p', '', name ?? ''), ...screen.childNodes))
+}
+// One path a line, indented by its folder: "+" or "-" in place of its first space says added or removed, and what follows two spaces is a remark.
+function readTree(tree) {
+	const box = make('div', 'tree')
+	for (const line of tree.textContent.split('\n').filter(text => text.trim())) {
+		const [, sign, indent, path, remark] = /^([+-]?)(\s*)(\S+(?: \S+)*)(?:\s{2,}(.+))?$/u.exec(line.trimEnd())
+		const row = make(
+			'div',
+			{'+': 'yes', '-': 'no'}[sign] ?? '',
+			make('span', '', path),
+			make('small', '', remark ?? '')
+		)
+		row.classList.toggle('folder', path.endsWith('/'))
+		row.style.setProperty('--depth', Math.floor((indent.length + sign.length) / 2))
+		box.append(row)
+	}
+	tree.replaceWith(box)
+}
+// A real screenshot; mark="left top width height" in percent rings the part that matters.
+function readShot(img) {
+	const shot = make('div', 'shot')
+	img.replaceWith(shot)
+	shot.append(img)
+	const mark = img.getAttribute('mark')?.trim().split(/\s+/u).map(amount)
+	if (!mark) return
+	const ring = make('i', img.hasAttribute('bad') ? 'no' : '')
+	const [left, top, width, height] = mark.map(value => `${value}%`)
+	Object.assign(ring.style, {height, left, top, width})
+	shot.append(ring)
+}
+
 function readCard(card, section) {
 	const side = card.localName !== 'choice'
 	const cards = section.querySelector('.cards') ?? section.appendChild(make('div', 'cards'))
@@ -139,6 +211,10 @@ function readCard(card, section) {
 	const name = side ? [id === 'before' ? 'Before' : 'After'] : [make('b', '', id), card.getAttribute('name') ?? '']
 	const box = make('div', mine ? 'box mine good' : 'box', ...card.childNodes)
 	box.dataset.card = id
+	// When every part is new the marks say nothing.
+	if (all('.row, .tile, .step', box).every(part => part.matches('.new'))) {
+		for (const part of all('.new', box)) part.classList.remove('new')
+	}
 	section.classList.toggle('sides', side)
 	cards.append(make('div', 'card', make('p', mine ? 'mine' : '', ...name), box))
 	card.remove()
@@ -165,6 +241,8 @@ function readBlocks() {
 			}
 		} else if (node.localName === 'h1') {
 			continue
+		} else if (node.localName === 'p' && section?.children.length === 1) {
+			section.append(node)
 		} else if (!section) {
 			faults.push('Put an <h2> before the content')
 		} else if (['after', 'before', 'choice'].includes(node.localName)) {
@@ -190,8 +268,15 @@ all('row').forEach(readRow)
 for (const note of all('note')) {
 	note.replaceWith(marked(note, make('div', 'row note', make('div', '', ...note.childNodes))))
 }
+// A drawing keeps its own size, so its letters match the page's at every width.
+for (const svg of all('main svg[viewBox]'))
+	svg.style.cssText += `;display:block;max-width:100%;width:${svg.viewBox.baseVal.width}px`
+all('screen').forEach(readScreen)
+all('tree').forEach(readTree)
+all('main img').forEach(readShot)
 all('step').forEach(readSteps)
 all('bar').forEach(readBars)
+all('track').forEach(readTracks)
 all('chart').forEach(readChart)
 const ready = document.querySelector('proceed')
 ready?.remove()
@@ -209,7 +294,21 @@ for (const section of all('section')) {
 	const cards = all('.card', section)
 	const picks = all('.mine[data-card]', section).length
 	section.classList.toggle('pair', cards.length === 2)
-	if (section.children.length < 2) faults.push(`"${title}" is empty`)
+	const about = section.querySelector(':scope > p')?.textContent.trim() ?? ''
+	if (!about || about.length > 110) {
+		faults.push(
+			`"${title}" needs one <p> under its <h2>, up to 110 letters: what this is, for someone who read nothing else`
+		)
+	}
+	if (!section.querySelector('.box')) faults.push(`"${title}" is empty`)
+	for (const box of all('.box', section)) {
+		if (
+			!box.querySelector('.screen, .tree, .shot, .flow, .bars, .chart, svg, pre') &&
+			!section.querySelector('.pill')
+		) {
+			faults.push(`"${title}" is only text: show the screen, the files, the steps or the numbers`)
+		}
+	}
 	if (cards.some(card => !card.querySelector('.box').childElementCount)) {
 		faults.push(`"${title}" has an option without a picture`)
 	}

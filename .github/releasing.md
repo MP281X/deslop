@@ -47,7 +47,7 @@ A merge to `main` publishes the changed npm packages and uploads nothing to Appl
 - **Locks.** A newer push cancels the pull request's or npm release's older run, and a merge never cancels a daily or requested upload; TestFlight queues under one lock and each Mac asks for the newest record again before archiving.
 - **npm.** Each package listed with a version in the Publish summary answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release once `/api/runtime` answers 200 with the new version.
-- **Follow-up.** Once authorized, finish what the release needs: Apple Developer identifiers and capabilities and App Store Connect TestFlight groups in the T3 Code browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/worker/references/setup.md#keyring-and-mcp)) for a new or moved MCP server.
+- **Follow-up.** Once authorized, finish what the release needs: Apple Developer identifiers and capabilities and App Store Connect TestFlight groups in the T3 Code browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for a new or moved MCP server.
 - **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Check installed builds and active TestFlight builds before proposing a removal group for [approval](../agents/preferences.md#permissions).
 
 Public TestFlight and App Store release are separate outward actions.

@@ -1,4 +1,4 @@
-// Builds a chat page from plain HTML on stdin and checks it in a browser at phone and open width.
+// Builds a chat page from plain HTML on stdin and checks it in a browser at every width it is read at.
 //   node build.js <out.html> [--from N] <<'HTML'      prints the height for html_render and the next free number
 //   node build.js <out.html> --ink <<'PASTE'          draws a pasted answer's ink back on that page and prints the pictures
 import {readFileSync, writeFileSync} from 'node:fs'
@@ -7,8 +7,8 @@ import {pathToFileURL} from 'node:url'
 
 import {openBrowser} from '../../../tools/proof/browser.js'
 
-const PHONE = 382
-const OPEN = 728
+// The iPhone folded and open, and the desktop.
+const WIDTHS = Object.entries({folded: 382, open: 629, wide: 744})
 const TYPES = {'.gif': 'gif', '.jpeg': 'jpeg', '.jpg': 'jpeg', '.png': 'png', '.svg': 'svg+xml', '.webp': 'webp'}
 // Stands in for the variables T3 sets on the real page.
 const THEME = `:root{--background:#0a0a0a;--foreground:#f5f5f5;--border:#262626;--muted-foreground:#818181;--warning:#fe9a00;--destructive:#fb414a;--success:#10b981;--font-sans:sans-serif;--font-mono:monospace}html{background:#0a0a0a;padding:8px}`
@@ -72,16 +72,18 @@ if (option === '--ink') {
 		)
 	const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><style>${own('page.css')}</style></head><main>${body}</main><footer><button id="copy">Copy</button></footer><script>const FIRST=${first}\n${own('view.js')}</script></html>`
 	writeFileSync(out, html)
-	let phone
-	for (const width of [OPEN, PHONE]) {
+	const looks = []
+	let height = 0
+	let next
+	for (const [name, width] of WIDTHS) {
 		await open(width)
-		phone = await ask('report()')
-		for (const fault of phone.faults) wrong.add(fault)
+		const page = await ask('report()')
+		for (const fault of page.faults) wrong.add(fault)
+		height = Math.max(height, page.height)
+		next = page.next
+		looks.push(await picture(out.replace(/\.html$/u, `-${name}.png`), {height: page.height, width, x: 0, y: 0}))
 	}
-	if (wrong.size === 0) {
-		const look = await picture(out.replace(/\.html$/u, '.png'), {height: phone.height, width: PHONE, x: 0, y: 0})
-		console.log(`height ${phone.height}\nlook ${look}\nnext --from ${phone.next}`)
-	}
+	if (wrong.size === 0) console.log(`height ${height}\nlook ${looks.join(' ')}\nnext --from ${next}`)
 }
 await browser.close()
 if (wrong.size > 0) {
