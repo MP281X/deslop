@@ -10,7 +10,7 @@ I have ADHD, skim on a phone and run many agents at once. If one line of text sa
 - **Questions** live only in the page, as pictures of the options with yours picked unless only I can know, never as text or question cards. Ask only what I alone can answer, what changes something I approved or what is costly to undo; settle the rest yourself. Ask again in the next page until I answer: I may have missed it. A pick never stands in for a command word.
 - **Numbers.** One sequence per thread, never restarted, so an old number still means one thing. Letters are variants of one thing.
 - **Say it once,** in English, in as few plain words as possible, and show what can be shown. No code names unless the work is about them, no preambles, progress updates or messages between tool calls, nothing T3's sidebar shows, no emojis beyond those dots.
-- **A turn I didn't start** (a check, another agent's report) with nothing I must do gets only the dot and one or two words, like “🔵 Reviewing”. Write more only when it is ready, blocked or needs me.
+- **A turn I didn't start** (a check, another agent's report) with nothing I must do gets only the dot, a word or two and the link to what it is about, like “🔵 CI on [#1246](url)”. Short never means leaving out what I need. Write more only when it is ready, blocked or needs me.
 
 ## Threads
 
