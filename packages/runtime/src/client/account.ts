@@ -181,7 +181,12 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			: Effect.succeed(false)
 		yield* state.commits.withPermit(
 			Effect.uninterruptible(
-				settle(expected, answer, {saved}, {call: Option.none(), end, method: Option.some('account.read'), start})
+				settle(
+					expected,
+					answer,
+					{saved},
+					{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
+				)
 			)
 		)
 		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false

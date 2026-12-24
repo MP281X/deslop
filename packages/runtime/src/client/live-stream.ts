@@ -148,6 +148,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 								call: Option.flatMap(call, Struct.get('span')),
 								end: yield* Clock.currentTimeNanos,
 								method: Option.map(call, Struct.get('method')),
+								name: 'Read.firstValue',
 								start
 							})
 						}

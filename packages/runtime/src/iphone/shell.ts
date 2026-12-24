@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Schema, Stream, String} from 'effect'
+import {Effect, Layer, Option, Schema, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -7,8 +7,7 @@ import {requireNativeModule} from 'expo'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {openAuthSessionAsync} from 'expo-web-browser'
 import {fetch} from 'expo/fetch'
-import {AppState, Dimensions, Linking} from 'react-native'
-import NativeSourceCode from 'react-native/Libraries/NativeModules/specs/NativeSourceCode'
+import {Linking} from 'react-native'
 import WebSocket from 'react-native/Libraries/WebSocket/WebSocket'
 
 import {iphoneRouter} from '@deslop/components/native/router'
@@ -160,50 +159,25 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 							{log: 'Warn', message: 'Could not open the URL'}
 						)
 					),
-					layerIPhoneTelemetry({
-						app: options.name,
-						appOrigin: origins.appOrigin,
-						device: {
-							active: () => AppState.currentState === 'active',
-							// One frame starts after the commit reaches the main thread, the next shows it.
-							frame: callback => {
-								requestAnimationFrame(() => {
-									requestAnimationFrame(callback)
-								})
-							},
-							onBackground: callback => {
-								const subscription = AppState.addEventListener('change', state => {
-									if (state !== 'active') callback()
-								})
-								return () => subscription.remove()
-							},
-							// The Simulator runs the app from a folder of its own.
-							simulator: String.includes(NativeSourceCode.getConstants().scriptURL ?? '', 'CoreSimulator'),
-							window: () => Dimensions.get('window')
-						}
-					}).pipe(
-						Layer.provide(FetchHttpClient.layer),
-						Layer.provideMerge(
-							iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-								// A tapped notification opens the screen it names.
-								...(options.notifications === true
-									? {
-											subscribe: go =>
-												requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
-													go(event.path)
-												)
-										}
-									: {}),
-								...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
-								...Option.match(Option.fromUndefinedOr(options.replace), {
-									onNone: () => ({}),
-									onSome: replace => ({
-										replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
-									})
-								})
+					layerIPhoneTelemetry(options.name, origins.appOrigin),
+					iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+						// A tapped notification opens the screen it names.
+						...(options.notifications === true
+							? {
+									subscribe: go =>
+										requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
+											go(event.path)
+										)
+								}
+							: {}),
+						...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
+						...Option.match(Option.fromUndefinedOr(options.replace), {
+							onNone: () => ({}),
+							onSome: replace => ({
+								replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
 							})
-						)
-					)
+						})
+					})
 				)
 			}
 		)
