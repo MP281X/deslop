@@ -6,7 +6,6 @@ import {
 	Number,
 	Option,
 	Order,
-	Predicate,
 	Record,
 	Schema,
 	String,
@@ -19,15 +18,17 @@ import {Tool} from 'effect/ai'
 
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
-import {AppResourceUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory, ResourceSort} from './contract.ts'
+import {AppResourceUsage, HistoryQuery, MachineNow, ResourceSort} from './contract.ts'
 import type {AppSample, HistoryRead, Sample} from './contract.ts'
 import {Metrics} from './server.ts'
-import {bandName, chartWindow, meansOf, roundedPercent} from './shared.ts'
+import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
 import {resourcesAnswer} from './web.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import {tilesByItem} from '#health/tiles.ts'
-import type {AppId, Snapshot} from '#inventory/contract.ts'
+import {helperName} from '#health/tiles.ts'
+import type {Stand} from '#health/tiles.ts'
+import {MACHINE} from '#inventory/contract.ts'
+import type {AppId, InventoryItem, ItemId, Snapshot} from '#inventory/contract.ts'
 import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
@@ -45,13 +46,6 @@ export class ResourceHistoryInput extends Schema.Class<ResourceHistoryInput, {re
 	),
 	limit: ResourceLimit.pipe(Schema.annotateEncoded({description: 'Maximum number of apps to return (1-15).'})),
 	minutes: pipe(HistoryQuery.fields.minutes, Schema.withDecodingDefaultTypeKey(Effect.succeed(Duration.minutes(60)))),
-	series: pipe(
-		Schema.Boolean,
-		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
-		Schema.annotateEncoded({
-			description: 'Include aligned 60-point history with null gaps when timing or spikes matter.'
-		})
-	),
 	sort: pipe(
 		ResourceSort,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed('memory' as const)),
@@ -68,25 +62,8 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 		samples: Schema.Int
 	}
 ) {
-	static of(
-		points: readonly Option.Option<number>[],
-		slots: HistoryRead['slots'],
-		coverage: (sample: Sample) => Duration.Duration
-	) {
-		const weighted = Array.reduce(points, {sum: 0, weight: 0}, (total, point, index) => {
-			const weight = pipe(
-				Array.get(slots, index),
-				Option.flatten,
-				Option.map(coverage),
-				Option.map(Duration.toMillis),
-				Option.getOrElse(Function.constant(0))
-			)
-			return Option.match(point, {
-				onNone: () => total,
-				onSome: reading => ({sum: total.sum + weight * reading, weight: total.weight + weight})
-			})
-		})
-		const values = Array.getSomes(points)
+	static of(samples: readonly Sample[], read: (sample: Sample) => Option.Option<number>) {
+		const values = Array.getSomes(Array.map(samples, sample => Option.map(read(sample), roundedPercent)))
 		return MetricSummary.make({
 			// The newest reading, even when the newest slot has none.
 			last: Array.last(values),
@@ -94,7 +71,7 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 				onEmpty: () => Option.none(),
 				onNonEmpty: measured => Option.some(Array.max(measured, Order.Number))
 			}),
-			mean: weighted.weight > 0 ? Option.some(roundedPercent(weighted.sum / weighted.weight)) : Option.none(),
+			mean: Option.map(mean(samples, read), roundedPercent),
 			min: Array.match(values, {
 				onEmpty: () => Option.none(),
 				onNonEmpty: measured => Option.some(Array.min(measured, Order.Number))
@@ -104,39 +81,24 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 	}
 }
 
-export class AppSeries extends Schema.Class<AppSeries, {readonly brand: unique symbol}>('deploy/AppSeries')({
-	cpuPct: MetricSeries,
-	mib: MetricSeries,
-	name: Schema.String
-}) {}
-
-export class ResourceSeries extends Schema.Class<ResourceSeries, {readonly brand: unique symbol}>(
-	'deploy/ResourceSeries'
-)({
-	apps: Schema.OptionFromOptionalKey(Schema.Array(AppSeries)),
-	cpuPct: MetricSeries,
-	diskPct: MetricSeries,
-	memoryPct: MetricSeries
-}) {}
-
 export class ResourceSummary extends Schema.Class<ResourceSummary, {readonly brand: unique symbol}>(
 	'deploy/ResourceSummary'
-)(
-	ResourceHistory.mapFields(fields => ({
-		...fields,
-		// The focus and ranking it was read with, so its view titles it without the call's arguments.
-		app: Schema.OptionFromOptionalKey(Schema.String),
-		apps: Schema.Array(AppResourceUsage),
-		cpuPct: MetricSummary,
-		diskPct: MetricSummary,
-		host: Schema.String,
-		memoryPct: MetricSummary,
-		// The window it was read over, so its view reads the same one.
-		minutes: HistoryQuery.fields.minutes,
-		series: Schema.OptionFromOptionalKey(ResourceSeries),
-		sort: ResourceSort
-	}))
-) {}
+)({
+	// The focus and ranking it was read with, so its view shows the same without the call's arguments.
+	app: Schema.OptionFromOptionalKey(Schema.String),
+	apps: Schema.Array(AppResourceUsage),
+	cpuPct: MetricSummary,
+	diskPct: MetricSummary,
+	error: Schema.OptionFromOptionalKey(Schema.String),
+	from: Schema.DateTimeUtcFromString,
+	host: Schema.String,
+	memoryPct: MetricSummary,
+	// The window it was read over, so its view reads the same one.
+	minutes: HistoryQuery.fields.minutes,
+	now: Schema.OptionFromOptionalKey(MachineNow),
+	sort: ResourceSort,
+	stale: Schema.OptionFromOptionalKey(Schema.Literal(true))
+}) {}
 
 function gib(bytes: number) {
 	return Number.round(bytes / 1024 ** 3, 1)
@@ -144,10 +106,6 @@ function gib(bytes: number) {
 
 function mib(bytes: number) {
 	return Number.round(bytes / 1024 ** 2, 0)
-}
-
-function measuredCpu(app: AppSample) {
-	return Option.filter(app.cpu, () => !Option.exists(app.cpuCoverage, Duration.isZero))
 }
 
 type RankedApp = {
@@ -171,12 +129,18 @@ const ORDERS = {
 	memory: pipe(memoryOrder, Order.combine(cpuOrder), Order.combine(byName))
 } satisfies Record<ResourceSort, Order.Order<RankedApp>>
 
-// Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter, explicit ranking and limit, and optional aligned 60-point series.
+// Every word an app is found by: its name, its unit or container, its id and what its tile is called.
+function wordsOf(item: InventoryItem) {
+	return Array.map([workloadName(item), item.name, itemOwner(item), helperName(item)], String.toLowerCase)
+}
+
+// Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter and explicit ranking and limit.
 export function focusedResourceHistory(
 	value: {readonly history: HistoryRead; readonly snapshot: Snapshot},
 	input: ResourceHistoryInput
 ) {
 	const labels = ownerNames(value.snapshot)
+	const words = Record.fromIterableWith(value.snapshot.items, item => Tuple.make(itemOwner(item), wordsOf(item)))
 	const samples = Array.getSomes(value.history.slots)
 	const latest = Array.last(samples)
 	const storageTotal = Array.match(value.history.disks, {
@@ -187,18 +151,12 @@ export function focusedResourceHistory(
 	const means = meansOf(samples)
 	const peaks = pipe(
 		samples,
-		Array.flatMap(sample =>
-			pipe(
-				sample.apps,
-				Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-				Option.getOrElse(Array.empty<AppSample>)
-			)
-		),
+		Array.flatMap(sample => Option.getOrElse(sample.apps, Array.empty<AppSample>)),
 		Array.groupBy(Struct.get('id')),
 		Record.map(rows => ({
 			cpuMax: pipe(
 				rows,
-				Array.map(measuredCpu),
+				Array.map(Struct.get('cpu')),
 				Array.getSomes,
 				Array.match({
 					onEmpty: () => Option.none<number>(),
@@ -234,65 +192,36 @@ export function focusedResourceHistory(
 			Option.match(query, {
 				onNone: Function.constTrue,
 				onSome: filter =>
-					Array.some([entry.usage.name, entry.id], text => String.includes(String.toLowerCase(text), filter))
+					pipe(
+						words,
+						Record.get(entry.id),
+						// One no longer on the machine has its name and id alone.
+						Option.getOrElse(() => Array.map([entry.usage.name, entry.id], String.toLowerCase)),
+						Array.some(String.includes(filter))
+					)
 			})
 		),
 		Array.sort(ORDERS[input.sort]),
 		Array.take(input.limit)
 	)
 
-	function series(read: (sample: Sample) => Option.Option<number>) {
-		return Array.map(value.history.slots, slot => pipe(slot, Option.flatMap(read), Option.map(roundedPercent)))
-	}
-
-	const cpuSeries = series(point => point.cpu)
-	const diskSeries = series(point => {
-		const used = Option.getOrUndefined(point.storageUsed)
-		const total = Option.getOrUndefined(storageTotal)
-		if (Predicate.isUndefined(used) || Predicate.isUndefined(total) || total <= 0) return Option.none()
-		return Option.some((used / total) * 100)
-	})
-	const memorySeries = series(point =>
-		point.memoryTotal > 0 ? Option.some((point.memoryUsed / point.memoryTotal) * 100) : Option.none()
-	)
-
-	const slotApps = Array.map(value.history.slots, slot =>
-		pipe(
-			slot,
-			Option.filter(sample => Duration.isPositive(sample.appsCoverage)),
-			Option.flatMap(Struct.get('apps'))
-		)
-	)
-	const focusedSeries =
-		input.series && Option.isSome(query) && Array.isReadonlyArrayNonEmpty(rankedApps)
-			? Option.some(
-					Array.map(rankedApps, entry => {
-						const readings = Array.map(slotApps, apps =>
-							Option.flatMap(
-								apps,
-								Array.findFirst(app => app.id === entry.id)
-							)
-						)
-						return AppSeries.make({
-							cpuPct: Array.map(readings, reading =>
-								pipe(reading, Option.flatMap(measuredCpu), Option.map(roundedPercent))
-							),
-							mib: Array.map(readings, reading => Option.map(reading, app => mib(app.memory))),
-							name: entry.usage.name
-						})
-					})
-				)
-			: Option.none<readonly AppSeries[]>()
-
 	return ResourceSummary.make({
 		app: Option.filter(input.app, String.isNonEmpty),
 		apps: Array.map(rankedApps, Struct.get('usage')),
-		cpuPct: MetricSummary.of(cpuSeries, value.history.slots, Struct.get('cpuCoverage')),
-		diskPct: MetricSummary.of(diskSeries, value.history.slots, Struct.get('storageCoverage')),
+		cpuPct: MetricSummary.of(samples, Struct.get('cpu')),
+		diskPct: MetricSummary.of(samples, point =>
+			pipe(
+				Option.all([point.storageUsed, storageTotal]),
+				Option.filter(disk => disk[1] > 0),
+				Option.map(disk => (disk[0] / disk[1]) * 100)
+			)
+		),
 		error: value.history.error,
 		from: chartWindow(input.minutes, value.history.time).start,
 		host: value.snapshot.host,
-		memoryPct: MetricSummary.of(memorySeries, value.history.slots, Struct.get('memoryCoverage')),
+		memoryPct: MetricSummary.of(samples, point =>
+			Option.liftPredicate((point.memoryUsed / point.memoryTotal) * 100, () => point.memoryTotal > 0)
+		),
 		minutes: input.minutes,
 		now: Option.map(latest, point =>
 			MachineNow.make({
@@ -308,19 +237,23 @@ export function focusedResourceHistory(
 				memoryTotalGiB: gib(point.memoryTotal)
 			})
 		),
-		series: Option.liftPredicate(
-			ResourceSeries.make({apps: focusedSeries, cpuPct: cpuSeries, diskPct: diskSeries, memoryPct: memorySeries}),
-			() => input.series
-		),
 		sort: input.sort,
-		stale: Option.liftPredicate(true as const, () => value.history.stale),
-		stepSeconds: Duration.divideUnsafe(input.minutes, 60)
+		stale: Option.liftPredicate(true as const, () => value.history.stale)
 	})
+}
+
+// A helper's own tile stands after the one that holds it.
+function tileOf(stands: readonly Stand[], id: ItemId) {
+	return pipe(
+		stands,
+		Array.findLast(stand => Array.contains(stand.items, id)),
+		Option.map(Struct.get('tile'))
+	)
 }
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most; disk is the machine’s alone. series adds an app’s own points only when app names it.',
+		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most; disk is the machine’s alone.',
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary
@@ -343,19 +276,17 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					(history, snapshot) => focusedResourceHistory({history, snapshot}, input),
 					{concurrent: true}
 				),
-			// The apps the model was given, over the window it read.
+			// The page's own tiles of what the model was given, over the window it read.
 			read_resource_history_view: Effect.fnUntraced(function* (input) {
-				const [history, snapshot, stands] = yield* Effect.all(
-					[metrics.read(HistoryQuery.make({minutes: input.result.minutes})), machine.snapshot, health.newest],
-					{concurrency: 'unbounded'}
+				const [snapshot, stands] = yield* Effect.all([machine.snapshot, health.newestOver(input.result.minutes)], {
+					concurrency: 'unbounded'
+				})
+				const apps = pipe(
+					snapshot.items,
+					Array.filter(item => item.kind === 'service' || item.kind === 'container'),
+					Array.map(item => ({name: workloadName(item), tile: tileOf(stands, item.id), words: wordsOf(item)}))
 				)
-				const workloads = Array.filter(snapshot.items, item => item.kind === 'service' || item.kind === 'container')
-				const ids = Record.fromIterableWith(workloads, item => Tuple.make(workloadName(item), itemOwner(item)))
-				const standing = tilesByItem(stands)
-				const tiles = Record.getSomes(
-					Record.fromIterableWith(workloads, item => Tuple.make(workloadName(item), Record.get(standing, item.id)))
-				)
-				return yield* renderMcp(h => resourcesAnswer(h, input.result, {history, ids, tiles}))
+				return yield* renderMcp(h => resourcesAnswer(h, input.result, {apps, machine: tileOf(stands, MACHINE)}))
 			})
 		})
 	})

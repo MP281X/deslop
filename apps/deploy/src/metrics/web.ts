@@ -1,162 +1,145 @@
-import {Array, DateTime, Duration, Function, Number, Option, Record, Struct, pipe} from 'effect'
+import {Array, Function, Option, Predicate, String, Struct, pipe} from 'effect'
+import type {Duration} from 'effect'
 
-import {SLOTS, momentOf} from '@deslop/components/board'
-import {percentOf} from '@deslop/components/format'
-import type {Tile} from '@deslop/components/wall'
+import {noneFor, percentOf, windowOf} from '@deslop/components/format'
+import {Tile, Timeline} from '@deslop/components/wall'
+import type {Chart} from '@deslop/components/wall'
 import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
-import {Plot} from '@deslop/components/web/chart'
+import {Empty} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
+import {Graph} from '@deslop/components/web/row'
 import {Mark} from '@deslop/components/web/status'
-import {TileIcon} from '@deslop/components/web/wall'
+import {TONES, TileIcon} from '@deslop/components/web/wall'
 
-import type {AppResourceUsage, HistoryRead, ResourceSort} from './contract.ts'
+import {AppResourceUsage} from './contract.ts'
+import type {ResourceSort} from './contract.ts'
 import {bytesLabel} from './shared.ts'
 
-import type {AppId} from '#inventory/contract.ts'
+import {appsView} from '#health/web.ts'
 
-const MEASURES = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
-
-// The chart names three moments and its end.
-const TICKS = [0, SLOTS / 3, (SLOTS * 2) / 3, Number.decrement(SLOTS)]
-
-export type Percents = {readonly max: Option.Option<number>; readonly mean: Option.Option<number>}
+// The chart of a tile that shows each measure.
+const CHARTS = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
 
 // What read_resource_history answered, as far as its card reads it.
 export type ResourceAnswer = {
 	readonly app: Option.Option<string>
 	readonly apps: readonly AppResourceUsage[]
-	readonly cpuPct: Percents
-	readonly host: string
-	readonly memoryPct: Percents
+	readonly cpuPct: {readonly mean: Option.Option<number>}
+	readonly memoryPct: {readonly mean: Option.Option<number>}
 	readonly minutes: Duration.Duration
 	readonly sort: ResourceSort
 }
 
-function mebibytes(value: number) {
-	return bytesLabel(value * 1024 ** 2)
-}
+// An app of the machine now: its name in an answer, the words it is found by, and its tile over the window if it has one.
+export type AppTile = {readonly name: string; readonly tile: Option.Option<Tile>; readonly words: readonly string[]}
 
-// What an app used on average over the window, and its peak, in the measure asked for.
-function usageOf(app: AppResourceUsage, sort: ResourceSort) {
-	if (sort === 'cpu') {
-		return {mean: Option.map(app.cpu, percentOf), peak: Option.map(app.cpuMax, percentOf)}
-	}
-	return {mean: Option.some(mebibytes(app.mib)), peak: Option.some(mebibytes(app.mibMax))}
-}
-
-function said(sort: ResourceSort, use: ReturnType<typeof usageOf>) {
-	return Option.match(use.mean, {
-		onNone: () => `${MEASURES[sort]} not read`,
-		onSome: mean =>
-			Option.match(use.peak, {
-				onNone: () => `${MEASURES[sort]} ${mean}`,
-				onSome: peak => `${MEASURES[sort]} ${mean} on average, peak ${peak}`
-			})
-	})
-}
-
-// The measure over the window, its scale from nothing to the machine's whole or, for an app's bytes, a round step above its peak.
-function chartOf(h: WebHost, history: HistoryRead, answer: ResourceAnswer, id: Option.Option<AppId>) {
-	const points = Array.map(
-		history.slots,
-		Option.flatMap(sample =>
-			Option.match(id, {
-				onNone: () => (answer.sort === 'cpu' ? sample.cpu : Option.some(sample.memoryUsed)),
-				// An app that a slot read without it used nothing then.
-				onSome: app =>
-					Option.flatMap(sample.apps, apps =>
-						pipe(
-							apps,
-							Array.findFirst(found => found.id === app),
-							Option.match({
-								onNone: () => Option.some(0),
-								onSome: found => (answer.sort === 'cpu' ? found.cpu : Option.some(found.memory))
-							})
-						)
-					)
-			})
-		)
+function chartsOf(tile: Tile, sort: ResourceSort) {
+	return pipe(
+		tile.timeline,
+		Option.map(timeline => Array.filter(timeline.charts, chart => chart.label === CHARTS[sort])),
+		Option.getOrElse(Array.empty<Chart>)
 	)
-	const highest = Array.reduce(Array.getSomes(points), 0, Number.max)
-	const power = 10 ** Math.floor(Math.log10(Number.max(highest, 1)))
-	const step = pipe(
-		[power, 2 * power, 5 * power],
-		Array.findFirst(size => size > highest),
-		Option.getOrElse(() => 10 * power)
-	)
-	const label = answer.sort === 'cpu' ? percentOf : bytesLabel
-	const span = Duration.toMillis(answer.minutes)
-	const first = DateTime.toEpochMillis(history.time) - span
-	return Plot(h, {
-		format: label,
-		label: `${MEASURES[answer.sort]}, peak ${label(highest)}`,
-		points,
-		ticks: Array.map(TICKS, x => ({
-			label: momentOf(
-				span > Duration.toMillis(Duration.days(1)) ? '7d' : '24h',
-				span / SLOTS,
-				first + (Number.increment(x) * span) / SLOTS
+}
+
+// An app's average over the window in the measure asked for, its line beside it, and under its name what is wrong with it.
+function rowOf(h: WebHost, sort: ResourceSort, app: AppResourceUsage, tile: Option.Option<Tile>) {
+	const troubled = Option.filter(tile, found => found.health !== 'fine')
+	return {
+		end: Option.getOrElse(
+			sort === 'cpu' ? Option.map(app.cpu, percentOf) : Option.some(bytesLabel(app.mib * 1024 ** 2)),
+			Function.constant('–')
+		),
+		graph: pipe(
+			tile,
+			Option.flatMap(found => Array.head(chartsOf(found, sort))),
+			Option.map(chart =>
+				Graph(
+					h,
+					Array.map(chart.steps, step => ({reach: Option.map(step, share => share / 100)}))
+				)
 			),
-			x
-		})),
-		top: answer.sort === 'cpu' && Option.isNone(id) ? 100 : step
-	})
+			Option.getOrUndefined
+		),
+		lead: Option.match(tile, {onNone: () => Mark(h, {symbol: 'server.rack'}), onSome: found => TileIcon(h, found)}),
+		line: Option.getOrUndefined(Option.map(troubled, found => `${found.figure} ${found.words}`)),
+		lineTone: Option.getOrUndefined(Option.map(troubled, found => TONES[found.health])),
+		title: Option.match(tile, {onNone: () => app.name, onSome: Struct.get('name')})
+	}
 }
 
-// What read_resource_history answered: one app's use of the measure asked for, or the machine's with the apps that used the most of it, over the window's chart.
+// The machine over the window in the measure asked for alone; what is wrong with it stays its headline.
+function machineOver(tile: Tile, answer: ResourceAnswer) {
+	const [mean, words] =
+		answer.sort === 'cpu' ? ([answer.cpuPct.mean, 'CPU'] as const) : ([answer.memoryPct.mean, 'memory'] as const)
+	return Tile.make(
+		Struct.assign(tile, {
+			...(tile.health === 'fine'
+				? {figure: Option.match(mean, {onNone: Function.constant('–'), onSome: percentOf}), words}
+				: Struct.pick(tile, ['figure', 'words'])),
+			timeline: Option.map(tile.timeline, timeline =>
+				Timeline.make(Struct.assign(timeline, {charts: chartsOf(tile, answer.sort)}))
+			)
+		})
+	)
+}
+
+// What read_resource_history answered: the one app asked for as the page opens it, or the apps found, the heaviest first, under the machine when no app was asked for.
 export function resourcesAnswer(
 	h: WebHost,
 	answer: ResourceAnswer,
-	read: {
-		readonly history: HistoryRead
-		readonly ids: Readonly<Record<string, AppId>>
-		readonly tiles: Readonly<Record<string, Tile>>
-	}
+	tiles: {readonly apps: readonly AppTile[]; readonly machine: Option.Option<Tile>}
 ) {
-	const only = Option.filter(Array.head(answer.apps), () => Option.isSome(answer.app) && answer.apps.length === 1)
-	function titleOf(name: string) {
-		return pipe(read.tiles, Record.get(name), Option.match({onNone: () => name, onSome: Struct.get('name')}))
-	}
-	const whole = answer.sort === 'cpu' ? answer.cpuPct : answer.memoryPct
-	return Option.match(only, {
+	const asked = Option.map(answer.app, String.toLowerCase)
+	// One down for the whole window used nothing, so no answer holds it.
+	const idle = Array.filter(
+		tiles.apps,
+		app =>
+			Array.isReadonlyArrayEmpty(answer.apps) &&
+			Option.isSome(app.tile) &&
+			Option.exists(asked, word => Array.some(app.words, String.includes(word)))
+	)
+	const found = [
+		...Array.map(answer.apps, app => ({
+			app,
+			tile: pipe(
+				tiles.apps,
+				Array.findFirst(known => known.name === app.name && Option.isSome(known.tile)),
+				Option.flatMap(Struct.get('tile'))
+			)
+		})),
+		...Array.map(idle, known => ({
+			app: AppResourceUsage.make({cpu: Option.some(0), cpuMax: Option.none(), mib: 0, mibMax: 0, name: known.name}),
+			tile: known.tile
+		}))
+	]
+	// Two apps can share a name.
+	const rows = AnswerRows(
+		h,
+		Array.map(found, (row, at) => ({...rowOf(h, answer.sort, row.app, row.tile), key: `${at}`}))
+	)
+	return Option.match(answer.app, {
 		onNone: () => [
-			AnswerLead(h, {
-				named: true,
-				note: {
-					text: said(answer.sort, {mean: Option.map(whole.mean, percentOf), peak: Option.map(whole.max, percentOf)}),
-					tone: Option.none()
-				},
-				value: {text: answer.host, tone: Option.none()}
-			}),
-			chartOf(h, read.history, answer, Option.none()),
-			AnswerRows(
-				h,
-				Array.map(answer.apps, app => ({
-					end: Option.getOrElse(usageOf(app, answer.sort).mean, Function.constant('–')),
-					key: app.name,
-					lead: pipe(
-						read.tiles,
-						Record.get(app.name),
-						Option.match({onNone: () => Mark(h, {symbol: 'server.rack'}), onSome: tile => TileIcon(h, tile)})
-					),
-					title: titleOf(app.name)
-				}))
-			)
+			...Array.flatMap(Option.toArray(tiles.machine), tile => appsView(h, [machineOver(tile, answer)], {alone: true})),
+			rows
 		],
-		onSome: app => [
-			AnswerLead(h, {
-				named: true,
-				note: {text: said(answer.sort, usageOf(app, answer.sort)), tone: Option.none()},
-				value: {text: titleOf(app.name), tone: Option.none()}
-			}),
-			// An app no longer on the machine has its figures but no chart: the machine's is not its own.
-			...Option.toArray(
-				pipe(
-					read.ids,
-					Record.get(app.name),
-					Option.map(id => chartOf(h, read.history, answer, Option.some(id)))
-				)
+		onSome: name => {
+			const [first, ...others] = found
+			if (Predicate.isUndefined(first)) return Empty(h, {title: noneFor('apps', name)})
+			return pipe(
+				first.tile,
+				Option.filter(() => Array.isReadonlyArrayEmpty(others)),
+				Option.match({
+					onNone: () => [
+						AnswerLead(h, {
+							named: true,
+							note: {text: `${windowOf(answer.minutes)} average`, tone: Option.none()},
+							value: {text: CHARTS[answer.sort], tone: Option.none()}
+						}),
+						rows
+					],
+					onSome: tile => appsView(h, [tile], {alone: true})
+				})
 			)
-		]
+		}
 	})
 }

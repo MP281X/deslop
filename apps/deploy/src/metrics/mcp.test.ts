@@ -78,15 +78,12 @@ function sampleAt(
 	const time = DateTime.subtract(NOW, {minutes: minutesAgo})
 	return Sample.make({
 		apps: options.apps,
-		appsCoverage: Option.isSome(options.apps) ? MINUTE : Duration.zero,
 		cpu: options.cpu,
-		cpuCoverage: Option.isSome(options.cpu) ? MINUTE : Duration.zero,
-		memoryCoverage: MINUTE,
+		measured: MINUTE,
 		memoryTotal: 16 * GIB,
 		memoryUsed: options.memoryUsed,
 		since: DateTime.subtractDuration(time, STEP),
 		step: STEP,
-		storageCoverage: Option.isSome(options.storageUsed) ? MINUTE : Duration.zero,
 		storageUsed: options.storageUsed,
 		time
 	})
@@ -94,10 +91,10 @@ function sampleAt(
 
 const earlier = sampleAt(2, {
 	apps: Option.some([
-		AppSample.make({cpu: Option.some(40), cpuCoverage: Option.some(MINUTE), id: GATEWAY, memory: 200 * MIB}),
-		AppSample.make({cpu: Option.some(10), cpuCoverage: Option.some(MINUTE), id: T3, memory: 1200 * MIB}),
-		AppSample.make({cpu: Option.some(2), cpuCoverage: Option.some(MINUTE), id: SCOPE, memory: 400 * MIB}),
-		AppSample.make({cpu: Option.none(), cpuCoverage: Option.some(Duration.zero), id: STASH, memory: 100 * MIB})
+		AppSample.make({cpu: Option.some(40), id: GATEWAY, memory: 200 * MIB}),
+		AppSample.make({cpu: Option.some(10), id: T3, memory: 1200 * MIB}),
+		AppSample.make({cpu: Option.some(2), id: SCOPE, memory: 400 * MIB}),
+		AppSample.make({cpu: Option.none(), id: STASH, memory: 100 * MIB})
 	]),
 	cpu: Option.some(60),
 	memoryUsed: 4 * GIB,
@@ -107,9 +104,9 @@ const earlier = sampleAt(2, {
 // Latest sample has gateway idle (absent) and t3code lower CPU, proving ranking uses window-weighted means instead of instant-only readings.
 const latest = sampleAt(0, {
 	apps: Option.some([
-		AppSample.make({cpu: Option.some(6), cpuCoverage: Option.some(MINUTE), id: T3, memory: 1000 * MIB}),
-		AppSample.make({cpu: Option.some(4), cpuCoverage: Option.some(MINUTE), id: SCOPE, memory: 400 * MIB}),
-		AppSample.make({cpu: Option.none(), cpuCoverage: Option.some(Duration.zero), id: STASH, memory: 100 * MIB})
+		AppSample.make({cpu: Option.some(6), id: T3, memory: 1000 * MIB}),
+		AppSample.make({cpu: Option.some(4), id: SCOPE, memory: 400 * MIB}),
+		AppSample.make({cpu: Option.none(), id: STASH, memory: 100 * MIB})
 	]),
 	cpu: Option.some(20),
 	memoryUsed: 8 * GIB,
@@ -124,7 +121,7 @@ const slots: readonly Option.Option<Sample>[] = [
 ]
 
 const history = HistoryRead.make({
-	disks: [Disk.make({mount: '/', total: 100 * GIB, used: 50 * GIB})],
+	disks: [Disk.make({total: 100 * GIB, used: 50 * GIB})],
 	error: Option.none(),
 	latestCpu: Option.some(20),
 	load: [1.2, 0.8, 0.5],
@@ -147,7 +144,6 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	assert.deepStrictEqual(result.apps[1]?.cpuMax, Option.some(10))
 	assert.strictEqual(result.apps[1]?.mib, 1100)
 	assert.strictEqual(result.apps[1]?.mibMax, 1200)
-	assert.deepStrictEqual(result.series, Option.none())
 	assert.deepStrictEqual(
 		result.cpuPct,
 		MetricSummary.make({
@@ -160,42 +156,28 @@ it('aggregates apps across the whole window rather than only the latest sample a
 	)
 })
 
-it('defaults to 60 minutes, memory sort, limit 10 and series false', () => {
+it('defaults to 60 minutes, memory sort and limit 10', () => {
 	const input = Schema.decodeSync(ResourceHistoryInput)({})
 	assert.strictEqual(Duration.toMinutes(input.minutes), 60)
 	assert.strictEqual(input.sort, 'memory')
 	assert.strictEqual(input.limit, 10)
-	assert.isFalse(input.series)
 
 	const result = focusedResourceHistory({history, snapshot}, input)
 	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['T3 Code', 'scope', 'gateway', 'stash'])
 })
 
-it('filters by app substring and adds aligned per-app series only when series=true', () => {
-	const input = Schema.decodeSync(ResourceHistoryInput)({app: 'GATE', minutes: 60, series: true})
-	const result = focusedResourceHistory({history, snapshot}, input)
-
-	assert.deepStrictEqual(Array.map(result.apps, Struct.get('name')), ['gateway'])
-	const series = Option.getOrThrow(result.series)
-	assert.strictEqual(series.cpuPct.length, 60)
-	assert.deepStrictEqual(series.cpuPct[57], Option.some(60))
-	assert.deepStrictEqual(series.cpuPct[58], Option.none())
-	assert.deepStrictEqual(series.cpuPct[59], Option.some(20))
-
-	const appSeries = Option.getOrThrow(series.apps)
-	assert.strictEqual(appSeries.length, 1)
-	assert.strictEqual(appSeries[0]?.name, 'gateway')
-	assert.deepStrictEqual(appSeries[0]?.cpuPct[57], Option.some(40))
-	assert.deepStrictEqual(appSeries[0]?.cpuPct[59], Option.none())
-	assert.deepStrictEqual(appSeries[0]?.mib[57], Option.some(200))
-	assert.deepStrictEqual(appSeries[0]?.mib[59], Option.none())
+it('filters by app substring', () => {
+	const input = Schema.decodeSync(ResourceHistoryInput)({app: 'GATE', minutes: 60})
+	assert.deepStrictEqual(Array.map(focusedResourceHistory({history, snapshot}, input).apps, Struct.get('name')), [
+		'gateway'
+	])
 })
 
 it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 	const zeroCpuSample = sampleAt(0, {
 		apps: Option.some([
-			AppSample.make({cpu: Option.some(0), cpuCoverage: Option.some(MINUTE), id: SCOPE, memory: 50 * MIB}),
-			AppSample.make({cpu: Option.none(), cpuCoverage: Option.some(Duration.zero), id: STASH, memory: 500 * MIB})
+			AppSample.make({cpu: Option.some(0), id: SCOPE, memory: 50 * MIB}),
+			AppSample.make({cpu: Option.none(), id: STASH, memory: 500 * MIB})
 		]),
 		cpu: Option.some(1),
 		memoryUsed: 2 * GIB,
@@ -221,7 +203,7 @@ it('keeps unread CPU below zero CPU when sorting by cpu', () => {
 
 it('weights partial machine slots by measured time and keeps current CPU separate', () => {
 	const full = Sample.make(Struct.assign(earlier, {cpu: Option.some(1)}))
-	const partial = Sample.make(Struct.assign(latest, {cpu: Option.some(61), cpuCoverage: Duration.seconds(1)}))
+	const partial = Sample.make(Struct.assign(latest, {cpu: Option.some(61), measured: Duration.seconds(1)}))
 	const read = HistoryRead.make(
 		Struct.assign(history, {latestCpu: Option.some(90), slots: [Option.some(full), Option.some(partial)]})
 	)
@@ -234,8 +216,8 @@ it('breaks apparent ties on unrounded readings before limiting the result', () =
 	const close = Sample.make(
 		Struct.assign(latest, {
 			apps: Option.some([
-				AppSample.make({cpu: Option.some(1.04), cpuCoverage: Option.some(MINUTE), id: GATEWAY, memory: MIB}),
-				AppSample.make({cpu: Option.some(0.96), cpuCoverage: Option.some(MINUTE), id: SCOPE, memory: 500 * MIB})
+				AppSample.make({cpu: Option.some(1.04), id: GATEWAY, memory: MIB}),
+				AppSample.make({cpu: Option.some(0.96), id: SCOPE, memory: 500 * MIB})
 			])
 		})
 	)

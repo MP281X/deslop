@@ -6,7 +6,7 @@ import {executeProcess} from '@deslop/runtime/server/process'
 import {readAppCgroups} from './cgroups.ts'
 import {Point} from './contract.ts'
 import type {Counters, Disk, MetricSource} from './contract.ts'
-import {appShares, counters, coverageOf, linuxDisks, sample} from './sampling.ts'
+import {appShares, counters, linuxDisks, sample} from './sampling.ts'
 import type {AppReading} from './sampling.ts'
 
 import {DeployError} from '#machine/contract.ts'
@@ -23,7 +23,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		'df',
 		[
 			'-B1',
-			'--output=target,size,used',
+			'--output=size,used',
 			'--exclude-type=tmpfs',
 			'--exclude-type=devtmpfs',
 			'--exclude-type=overlay',
@@ -84,13 +84,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 			const value = yield* Effect.mapError(sample(current, files.memory, disks, old, Option.some(files.load)), cause =>
 				DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
 			)
-			return {
-				current,
-				value: {
-					...value,
-					point: Point.make(Struct.assign(value.point, {apps: shares, appsCoverage: coverageOf(shares)}))
-				}
-			}
+			return {current, value: {...value, point: Point.make(Struct.assign(value.point, {apps: shares}))}}
 		}),
 		refreshStorage,
 		storage

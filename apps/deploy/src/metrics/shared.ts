@@ -1,8 +1,8 @@
-import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
 
 import {memoryOf} from '@deslop/components/format'
 
-import type {Sample} from './contract.ts'
+import type {AppSample, Sample} from './contract.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 
@@ -40,81 +40,54 @@ export function bytesLabel(bytes: number) {
 // A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.
 export type Usage = {readonly cpu: Option.Option<number>; readonly memory: Option.Option<number>}
 
-type Reading = {readonly value: number; readonly weight: Duration.Duration}
-
 // Each reading counts for as long as it was measured, so an hour the sampler was down weighs nothing.
-function weighted(readings: readonly Reading[]) {
-	const total = Number.sumAll(Array.map(readings, reading => Duration.toMillis(reading.weight)))
-	if (total <= 0) return Option.none<number>()
-	return Option.some(
-		Number.sumAll(Array.map(readings, reading => reading.value * Duration.toMillis(reading.weight))) / total
+export function mean<Point extends Pick<Sample, 'measured'>>(
+	points: readonly Point[],
+	read: (point: Point) => Option.Option<number>
+) {
+	const sum = Array.reduce(points, {total: 0, weight: 0}, (known, point) =>
+		Option.match(read(point), {
+			onNone: () => known,
+			onSome: value => {
+				const weight = Duration.toMillis(point.measured)
+				return {total: known.total + value * weight, weight: known.weight + weight}
+			}
+		})
 	)
+	return Option.liftPredicate(sum.total / sum.weight, () => sum.weight > 0)
 }
 
-function known(value: Option.Option<number>, weight: Duration.Duration) {
-	return pipe(
-		value,
-		Option.filter(() => Duration.isPositive(weight)),
-		Option.map(found => ({value: found, weight}) satisfies Reading),
-		Option.toArray
-	)
-}
-
-// The machine's and every app's mean CPU and memory over the samples of a range, which is what the list's columns say. As in a rollup, an app a measured sample doesn't hold used nothing then.
-export function meansOf(samples: readonly Sample[]) {
-	const measuredApps = Array.flatMap(samples, sample =>
+// Every app's mean CPU and memory over the samples that measured apps. One a measured sample doesn't hold used nothing then; one just started has no CPU yet.
+export function appMeans(samples: readonly Sample[]) {
+	const measured = Array.flatMap(samples, sample =>
 		pipe(
 			sample.apps,
-			Option.filter(() => Duration.isPositive(sample.appsCoverage)),
-			Option.map(apps => ({apps: Record.fromIterableBy(apps, Struct.get('id')), coverage: sample.appsCoverage})),
+			Option.map(apps => ({apps: Record.fromIterableBy(apps, Struct.get('id')), measured: sample.measured})),
 			Option.toArray
 		)
 	)
-	return {
-		apps: pipe(
-			measuredApps,
-			Array.flatMap(sample => Record.keys(sample.apps)),
-			Array.dedupe,
-			Array.map(id => {
-				const readings = Array.map(measuredApps, sample => ({
-					app: Record.get(sample.apps, id),
-					coverage: sample.coverage
-				}))
-				return Tuple.make(id, {
-					cpu: weighted(
-						Array.flatMap(readings, reading =>
-							Option.match(reading.app, {
-								onNone: () => known(Option.some(0), reading.coverage),
-								onSome: app =>
-									known(
-										app.cpu,
-										Option.getOrElse(app.cpuCoverage, () => reading.coverage)
-									)
-							})
-						)
-					),
-					memory: weighted(
-						Array.flatMap(readings, reading =>
-							known(
-								Option.some(Option.match(reading.app, {onNone: Function.constant(0), onSome: Struct.get('memory')})),
-								reading.coverage
-							)
-						)
-					)
-				} satisfies Usage)
-			}),
-			Record.fromEntries
-		),
-		machine: {
-			cpu: weighted(Array.flatMap(samples, sample => known(sample.cpu, sample.cpuCoverage))),
-			memory: weighted(
-				Array.flatMap(samples, sample =>
-					known(
-						Option.liftPredicate(sample.memoryUsed, () => sample.memoryTotal > 0),
-						sample.memoryCoverage
-					)
+	return pipe(
+		measured,
+		Array.flatMap(point => Record.keys(point.apps)),
+		Array.dedupe,
+		Array.map(id => {
+			function use(read: (app: AppSample) => Option.Option<number>) {
+				return mean(measured, point =>
+					pipe(point.apps, Record.get(id), Option.match({onNone: () => Option.some(0), onSome: read}))
 				)
-			)
+			}
+			return Tuple.make(id, {cpu: use(Struct.get('cpu')), memory: use(app => Option.some(app.memory))} satisfies Usage)
+		})
+	)
+}
+
+// The machine's and every app's mean CPU and memory over the samples of a range, which is what the list's columns say.
+export function meansOf(samples: readonly Sample[]) {
+	return {
+		apps: Record.fromEntries(appMeans(samples)),
+		machine: {
+			cpu: mean(samples, Struct.get('cpu')),
+			memory: mean(samples, sample => Option.liftPredicate(sample.memoryUsed, () => sample.memoryTotal > 0))
 		} satisfies Usage
 	}
 }

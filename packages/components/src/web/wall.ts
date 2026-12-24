@@ -61,7 +61,7 @@ export type WallPresses = {
 
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
-const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
+export const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {
@@ -449,10 +449,10 @@ export function WallCard<M>(
 		readonly span?: string | undefined
 		readonly tiles: readonly Tile[]
 	}
-) {
+): View.Children<M, never> {
 	const wall = Wall.make({tiles: options.tiles})
 	const [first, ...others] = options.tiles.length === 1 ? options.tiles : rowsOf(wall)
-	if (Predicate.isUndefined(first)) return Empty(h, {title: noneOf(options.noun)})
+	if (Predicate.isUndefined(first)) return [Empty(h, {title: noneOf(options.noun)})]
 	if (Array.isReadonlyArrayNonEmpty(others)) {
 		const tiles = [first, ...others]
 		return [
@@ -465,13 +465,15 @@ export function WallCard<M>(
 		]
 	}
 	const held = Wall.held(wall, first.id)
-	return h.section
-		.class('ui-opened')
-		.style(ink(first, options.app))
-		.children(
-			openedHead(h, first, undefined),
-			...(Array.isReadonlyArrayNonEmpty(held) ? [plainRows(h, held)] : openedParts(h, first, Option.none()))
-		)
+	return [
+		h.section
+			.class('ui-opened')
+			.style(ink(first, options.app))
+			.children(
+				openedHead(h, first, undefined),
+				...(Array.isReadonlyArrayNonEmpty(held) ? [plainRows(h, held)] : openedParts(h, first, Option.none()))
+			)
+	]
 }
 
 // A trouble in the place of a picture on another screen, such as a save that is stuck: its own small picture, how it stands and its last 24 hours.

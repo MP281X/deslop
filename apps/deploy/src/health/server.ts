@@ -24,7 +24,7 @@ import type {WallRange} from '@deslop/components/range'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {readReleases} from './releases.ts'
-import {pastOf, standsOf} from './tiles.ts'
+import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads, Stand} from './tiles.ts'
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since, Trouble} from './trouble.ts'
@@ -97,6 +97,10 @@ const readCauses = Effect.fnUntraced(function* (
 	return Record.getSomes(Record.fromIterableWith(found, read => Tuple.make(read.id, read.cause)))
 })
 
+function newestOf<E>(stands: Stream.Stream<readonly Stand[], E>) {
+	return Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>))
+}
+
 // How the machine, its apps and its helpers stand, worked out once for the web, the iPhone, the tools and the alerts.
 export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/deploy/health/server/MachineHealth', {
 	make: Effect.gen(function* () {
@@ -164,27 +168,28 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			// Held only while someone watches: kept any longer, a read that failed would replay to whoever asks again.
 			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
-		const stands = Stream.map(reads, standsOf)
+		const stands = Stream.map(reads, found => standsOf(found, familyOf))
+		// Over the range a page or an agent asks for, read anew as often as the day.
+		function over(range: Duration.Duration, kindOf: Parameters<typeof standsOf>[1]) {
+			return Stream.zipLatestWith(
+				reads,
+				Stream.mapEffect(Stream.tick('1 minute'), () =>
+					Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
+				),
+				(found, past) => standsOf({...found, past: Option.some(past)}, kindOf)
+			)
+		}
 		return {
 			check,
-			newest: Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>)),
+			newest: newestOf(stands),
+			// Each helper on its own tile, since an agent asks for one by name.
+			newestOver: Effect.fn('MachineHealth.newestOver')((range: Duration.Duration) =>
+				newestOf(over(range, Struct.get('id')))
+			),
 			pressure,
-			// Over the range a page asks for, read anew as often as the day.
 			watch: (asked: Option.Option<WallRange>) =>
 				watchTiles(
-					Option.match(asked, {
-						onNone: () => stands,
-						onSome: name => {
-							const range = RANGE_DURATIONS[name]
-							return Stream.zipLatestWith(
-								reads,
-								Stream.mapEffect(Stream.tick('1 minute'), () =>
-									Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
-								),
-								(found, past) => standsOf({...found, past: Option.some(past)})
-							)
-						}
-					}),
+					Option.match(asked, {onNone: () => stands, onSome: name => over(RANGE_DURATIONS[name], familyOf)}),
 					'The resource history could not be read.'
 				)
 		}

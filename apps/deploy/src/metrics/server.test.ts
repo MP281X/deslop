@@ -87,7 +87,7 @@ it.layer(NodeServices.layer)(test => {
 			const point = Option.getOrThrow(Array.last(Array.getSomes(timedOut.slots)))
 			assert.deepStrictEqual(point.apps, Option.none())
 			assert.deepStrictEqual(point.cpu, Option.some(50))
-			assert.strictEqual(Duration.toSeconds(point.memoryCoverage), 2)
+			assert.strictEqual(Duration.toSeconds(point.measured), 2)
 			assert.strictEqual(point.memoryTotal, 4096 * 1024)
 			assert.strictEqual(point.memoryUsed, 3072 * 1024)
 

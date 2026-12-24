@@ -14,7 +14,7 @@ import {
 	pipe
 } from 'effect'
 
-import {AppMeasurement, Counters, CpuCounters, Disk, LoadAverages, Point} from './contract.ts'
+import {AppSample, Counters, CpuCounters, Disk, LoadAverages, Point} from './contract.ts'
 import type {CgroupPath} from './contract.ts'
 
 import type {AppId} from '#inventory/contract.ts'
@@ -45,18 +45,18 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 
 // A row of `df -B1`, in bytes.
 export const DfDisk = pipe(
-	Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString}),
+	Schema.Struct({total: Schema.FiniteFromString, used: Schema.FiniteFromString}),
 	Schema.decodeTo(Disk)
 )
 
-// Disks from `df -B1 --output=target,size,used`, each nonempty row after its header: the two numbers end the row, so a mount point may hold spaces; a row without them fails the whole reading.
+// Disks from `df -B1 --output=size,used`, each nonempty row after its header; a row without its two numbers fails the whole reading.
 export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: string) {
 	return yield* Effect.forEach(
 		pipe(text, String.trim, String.split('\n'), Array.drop(1), Array.filter(String.isNonEmpty)),
 		Effect.fnUntraced(function* (line) {
 			const fields = yield* pipe(
 				line,
-				String.match(/^\s*(?<mount>.+?)\s+(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
+				String.match(/^\s*(?<total>[0-9]+)\s+(?<used>[0-9]+)\s*$/u),
 				Effect.fromOption,
 				Effect.mapError(() => DeployError.make({message: `df wrote a row without a size and use: ${line}`}))
 			)
@@ -65,11 +65,6 @@ export const linuxDisks = Effect.fn('Sampling.linuxDisks')(function* (text: stri
 		{concurrency: 1}
 	)
 })
-
-// One reading covers its second, or none when it was not read.
-export function coverageOf(value: Option.Option<unknown>) {
-	return Option.match(value, {onNone: () => Duration.zero, onSome: () => Duration.seconds(1)})
-}
 
 // A measurement from `/proc/meminfo`, the last disks read and `/proc/loadavg`: memory in bytes, the disks it measures and up to three load averages.
 export const sample = Effect.fn('Sampling.sample')(function* (
@@ -119,13 +114,10 @@ export const sample = Effect.fn('Sampling.sample')(function* (
 	})
 	const point = Point.make({
 		apps: Option.none(),
-		appsCoverage: Duration.zero,
 		cpu,
-		cpuCoverage: coverageOf(cpu),
-		memoryCoverage: Duration.seconds(1),
+		measured: Duration.seconds(1),
 		memoryTotal,
 		memoryUsed: memoryTotal - values['MemAvailable:'] * 1024,
-		storageCoverage: coverageOf(storageUsed),
 		storageUsed,
 		time: current.time
 	})
@@ -212,7 +204,7 @@ export function appShares(current: AppReading, previous: Option.Option<AppReadin
 					)
 				)
 			)
-			return AppMeasurement.make({
+			return AppSample.make({
 				cpu: pipe(
 					(Number.sumAll(deltas) / 1000 / Duration.toMillis(elapsed)) * 100,
 					Number.clamp({maximum: 100, minimum: 0}),
