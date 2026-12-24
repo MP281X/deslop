@@ -73,7 +73,6 @@ export function layerMcp<E, R>(options: {instructions: string; registrations: La
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const metadata = yield* packageMetadata
-			;(yield* AppRouter).named([{method: '*', path: MCP_PATH}])
 			const icons = [McpSchema.Icon.make({src: new URL('/icon', (yield* Origins).app).href})]
 			const name = yield* appName
 			return Layer.provide(

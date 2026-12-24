@@ -31,11 +31,17 @@ it('names an HTTP server span by its route, and an unrouted one apart from every
 	const rows = spansOf(
 		exported('stash-server', [
 			span({attributes: [...attributes, {key: 'http.route', value: {stringValue: '/api/notes'}}], name: 'GET'}),
-			span({attributes, kind: 2, name: 'GET', spanId: '2222222222222222'})
+			span({attributes, kind: 2, name: 'GET', spanId: '2222222222222222'}),
+			// A handshake asked of an app that serves none.
+			span({attributes, kind: 2, name: 'GET /mcp', spanId: '3333333333333333'})
 		]),
 		RECEIVED
 	)
-	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['GET /api/notes', 'GET (no route)'])
+	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), [
+		'GET /api/notes',
+		'GET (no route)',
+		'GET (no route)'
+	])
 })
 
 it('keeps no credential or person in a name or in the words of a structured log line', () => {

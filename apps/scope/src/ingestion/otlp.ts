@@ -99,7 +99,7 @@ export function senderOf(resource: Option.Option<Resource>) {
 	}
 }
 
-// Effect names an HTTP span by its method alone: its route, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name.
+// Effect names an HTTP span by its method alone, and our apps a handshake by its whole name: the route it reached, or a client's path, says which request it was; unrouted server hits, mostly scanners, share one name.
 function requestName(
 	name: string,
 	kind: Option.Option<number>,
@@ -107,11 +107,11 @@ function requestName(
 	route: Option.Option<string>,
 	path: Option.Option<string>
 ) {
-	if (!Option.contains(method, name)) return name
-	return pipe(
-		route,
-		Option.orElse(() => (Option.contains(kind, 2) ? Option.some('(no route)') : path)),
-		Option.match({onNone: () => name, onSome: found => `${name} ${found}`})
+	const isServer = Option.contains(kind, 2)
+	if (!isServer && !Option.contains(method, name)) return name
+	return Option.match(
+		Option.all({asked: method, found: Option.orElse(route, () => (isServer ? Option.some('(no route)') : path))}),
+		{onNone: () => name, onSome: request => `${request.asked} ${request.found}`}
 	)
 }
 
