@@ -23,7 +23,7 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	// The chapters the address was moved to as reading flowed into them, until the Router answers each: such a move never opens the reader again.
 	following: Schema.Array(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	inView: Schema.Option(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	// The chapter the strip starts with. The address moves on to the chapter in view while this one stays.
+	// The chapter the reader was opened on. The address moves on to the chapter in view while this one stays.
 	opened: ChapterIdentity,
 	page: Schema.OptionFromUndefinedOr(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	pending: Schema.Array(PlannedTurn).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
@@ -68,7 +68,7 @@ export type ChaptersModel = Schema.Struct.Type<typeof chaptersFields> & {
 	readonly route: OpmRoute
 }
 
-// The chapter the reader was opened on, which its strip and its manifest belong to.
+// The chapter the reader was opened on, which `model.manifest` belongs to.
 export function openedOf(model: Pick<ChaptersModel, 'reader'>) {
 	return Option.getOrUndefined(Option.map(model.reader, Struct.get('opened')))
 }
@@ -246,7 +246,6 @@ export function repaired<Model extends ChaptersModel>(model: Model, result: Chap
 		reader: Option.some(
 			ReadingState.make(
 				Struct.assign(reader, {
-					opened: reading,
 					page: Option.map(reader.page, page => Number.min(page - start, last)),
 					pending: Array.filter(reader.pending, turn => !Equal.equals(turn.key, revision.key)),
 					strip

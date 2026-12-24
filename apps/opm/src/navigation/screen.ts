@@ -76,7 +76,7 @@ export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand
 ) {}
 
 export function chapterSubscriptions(model: Model) {
-	// The strip's own chapter, not the address, which moves on as reading does.
+	// The chapter the reader was opened on, not the address, which moves on as reading does.
 	const target = openedOf(model)
 	const next = nextTargetOf(model)
 	const reading = chapterView(model)

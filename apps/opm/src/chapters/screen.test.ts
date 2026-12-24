@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
+import {Function, Predicate, Struct, Array, Cause, DateTime, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -129,7 +129,7 @@ function moved(model: ChaptersModel, direction: number) {
 	return rested(model, Option.getOrThrow(Number.parse(target)))
 }
 
-it('opens straight from its manifest and only takes a revision the next time it opens', () => {
+it('opens straight from its manifest, and a new manifest alone moves nothing', () => {
 	const first = manga(253, ['253/1', '253/2', '253/3'])
 	const progress = progressAt(Option.some(Position.make({done: false, page: 2})), 1)
 	const shortened = ReadingChapter.make(Struct.assign(first, {pages: ['253/new-1'] as const}))
@@ -293,6 +293,10 @@ it('preserves a swipe when other turns reflow and resets it when the visible spr
 	assert.strictEqual(settleTurn(split, {...swipe, from: '3', page: 5}), split)
 })
 
+function waitingTurns(model: ChaptersModel) {
+	return Option.match(model.reader, {onNone: Function.constant(0), onSome: reader => reader.pending.length})
+}
+
 it('starts the strip again at the chapter being read once one of its chapters is repaired', () => {
 	const first = manga(253, ['253/1', '253/2'])
 	const next = manga(254, ['254/1', '254/2'])
@@ -310,6 +314,9 @@ it('starts the strip again at the chapter being read once one of its chapters is
 	const shorter = repaired(onNext, answer(manga(254, ['254/new-1'])))
 	assert.deepStrictEqual(artIn(shorter), ['254/new-1'])
 	assert.strictEqual(pageOf(shorter), 0)
+	// A turn that waited for the replaced pages is never saved.
+	assert.isAbove(waitingTurns(onNext), 0)
+	assert.strictEqual(waitingTurns(shorter), 0)
 	const ahead = repaired(strip, answer(manga(254, ['254/new-1'])))
 	assert.deepStrictEqual(artIn(ahead), ['253/1', '253/2', '254/new-1'])
 	assert.strictEqual(pageOf(ahead), 0)
