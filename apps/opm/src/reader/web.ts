@@ -236,8 +236,8 @@ function navigation(node: HTMLElement, slot: Element, moves: StripMoves, options
 		const frame = requestAnimationFrame(() => {
 			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
-				MutableRef.set(moves.stood, standing(node))
 			}
+			MutableRef.set(moves.stood, standing(node))
 		})
 		return () => {
 			cancelAnimationFrame(frame)
