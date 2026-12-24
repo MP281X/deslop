@@ -1,8 +1,7 @@
-import {DateTime, Effect, Function, Schema, pipe, Array, Number, Option, Record, Struct} from 'effect'
+import {Effect, Schema, pipe, Array, Number, Option, Record, Struct} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {
@@ -19,9 +18,7 @@ import {
 import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
-import {logsView, routesView, tracesView} from '#list/web.ts'
 import {LogCursor} from '#telemetry/contract.ts'
-import {foundRuns} from '#traces/screen.ts'
 
 // search_logs' bounds on one row's text and attributes, resumed with the same filters.
 class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/SearchLogsInput')({
@@ -39,8 +36,7 @@ const searchTraces = Tool.make('search_traces', {
 		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first; subscriptions held open are only in list_operations with streams. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
-	// The window searched as well, which the view's line for no runs names.
-	success: Schema.Struct({...TracesAnswer.fields, since: FindTracesParams.fields.since})
+	success: TracesAnswer
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -50,8 +46,7 @@ const listOperations = Tool.make('list_operations', {
 		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue with nextCursor; the list is live, so a route that grew between two pages can be missed.',
 	failure: TelemetryError,
 	parameters: ListRoutesParams,
-	// The window read as well, which the view's line for no runs names.
-	success: Schema.Struct({...RoutesAnswer.fields, since: ListRoutesParams.fields.since})
+	success: RoutesAnswer
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -69,30 +64,25 @@ const searchLogs = Tool.make('search_logs', {
 				nextAttribute: Schema.OptionFromOptionalKey(Schema.String),
 				nextTextOffset: Schema.OptionFromOptionalKey(Schema.Natural)
 			}))
-		),
-		// What was searched, which the view's line for no logs names.
-		since: SearchLogsParams.fields.since,
-		text: SearchLogsParams.fields.text
+		)
 	})
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const searchTools = Toolkit.merge(
-	viewed(listOperations, {title: 'Scope routes'}),
-	viewed(searchTraces, {title: 'Scope traces'}),
-	viewed(searchLogs, {title: 'Scope logs'}),
-	Toolkit.make(
-		Tool.make('measure_latency', {
-			description:
-				'Measure count, failedSpans, outcomes and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
-			failure: TelemetryError,
-			parameters: MeasureLatencyParams,
-			success: LatencyAnswer
-		})
-			.annotate(Tool.Readonly, true)
-			.annotate(Tool.Strict, true)
-	)
+export const searchTools = Toolkit.make(
+	listOperations,
+	searchTraces,
+	searchLogs,
+	Tool.make('measure_latency', {
+		description:
+			'Measure count, failedSpans, outcomes and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
+		failure: TelemetryError,
+		parameters: MeasureLatencyParams,
+		success: LatencyAnswer
+	})
+		.annotate(Tool.Readonly, true)
+		.annotate(Tool.Strict, true)
 )
 
 const searchLogPage = Effect.fnUntraced(function* (search: typeof Search.Service, input: SearchLogsInput) {
@@ -133,9 +123,7 @@ const searchLogPage = Effect.fnUntraced(function* (search: typeof Search.Service
 		nextCursor:
 			logs.length < answer.logs.length
 				? Option.map(Array.last(logs), log => LogCursor.make({id: log.id, time: log.at}))
-				: answer.nextCursor,
-		since: input.since,
-		text: input.text
+				: answer.nextCursor
 	}
 })
 
@@ -143,32 +131,10 @@ export const searchToolHandlers = searchTools.toLayer(
 	Effect.gen(function* () {
 		const search = yield* Search
 		return searchTools.of({
-			list_operations: input =>
-				Effect.map(search.listRoutes(input), answer => ({
-					nextCursor: answer.nextCursor,
-					routes: answer.routes,
-					since: input.since
-				})),
-			list_operations_view: input => renderMcp(h => routesView(h, input.result.routes, input.result.since)),
+			list_operations: search.listRoutes,
 			measure_latency: search.measureLatency,
 			search_logs: input => searchLogPage(search, input),
-			search_logs_view: input =>
-				renderMcp(h =>
-					logsView(h, input.result.logs, {
-						since: input.result.since,
-						text: Option.getOrElse(input.result.text, Function.constant(''))
-					})
-				),
-			search_traces: input =>
-				Effect.map(search.findTraces(input), answer => ({
-					nextCursor: answer.nextCursor,
-					since: input.since,
-					traces: answer.traces
-				})),
-			search_traces_view: input =>
-				Effect.flatMap(DateTime.now, now =>
-					renderMcp(h => tracesView(h, foundRuns(input.result.traces, now), input.result.since))
-				)
+			search_traces: search.findTraces
 		})
 	})
 )

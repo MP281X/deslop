@@ -1,13 +1,12 @@
 import './system.css'
 
-import {Effect, Number, Option, Predicate, Schema, Stream, String} from 'effect'
+import {Effect, Option, Predicate, Schema, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
 import {Html, HtmlSubscription} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
 
-import type {Figure} from '#src/shared/format.ts'
 import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
 import type {SymbolName} from '#src/shared/model.ts'
 
@@ -23,28 +22,6 @@ export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema
 				online ? undefined : h.span.class('ui-chip').attr('data-tone', 'warning').children(h.span.children('Offline'))
 			)
 })
-
-// A number with its unit, so a column's digits end on one edge.
-function figure<M>(h: Html.H<M>, value: Figure) {
-	return h.span.children(value.prefix, value.value, !String.isEmpty(value.unit) && ` ${value.unit}`)
-}
-
-// A quantity drawn and said: a 4 px bar of its share, then its number.
-export function quantity<M>(
-	h: Html.H<M>,
-	fraction: number,
-	value: Figure,
-	options: {readonly tone?: 'error' | undefined} = {}
-) {
-	const ratio = Number.clamp(fraction, {maximum: 1, minimum: 0})
-	return h.span.class('ui-quantity').children(
-		h.span
-			.class('ui-meter')
-			.attrs({'aria-hidden': 'true', 'data-tone': options.tone})
-			.style({'--amount': `${ratio * 100}%`}),
-		figure(h, value)
-	)
-}
 
 export type MarkTileOptions = MarkOptions & {
 	// As large as a row's picture, to stand in the same column where an item has none.

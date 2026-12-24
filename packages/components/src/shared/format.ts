@@ -7,14 +7,10 @@ import {
 	MutableRef,
 	Number,
 	Option,
-	Predicate,
 	Schema,
 	String,
 	pipe
 } from 'effect'
-
-// A content hash or id, such as a commit, a trace id or a digest: hex with at least one letter, so a long number such as a nanosecond time stays whole, alone or after its algorithm's name, or a UUID.
-const HASH = /^(?<algorithm>[a-z0-9]+:)?(?:(?=[0-9]*[a-f])[0-9a-f]{16,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/iu
 
 // The space between a number and its unit, such as `2 h 03 min` or `25 %`: a line wraps around a figure, never inside it, on every surface.
 const UNIT_SPACE = '\u00a0'
@@ -64,14 +60,6 @@ export const DateKind = Schema.Union([
 	ClockUnit,
 	Schema.Literals(['date', 'day', 'dayWithYear', 'month', 'weekday', 'year'])
 ])
-
-// A hash shown as GitHub shows a commit: its first seven characters, which are unique enough to read and compare. Search, links and copies keep the whole value; any other text is unchanged.
-export function shortHash(value: string) {
-	const found = HASH.exec(value)
-	if (Predicate.isNull(found)) return value
-	const algorithm = found.groups?.['algorithm'] ?? ''
-	return `${algorithm}${String.slice(value, algorithm.length, algorithm.length + 7)}`
-}
 
 export const countFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 0})
 
@@ -257,13 +245,6 @@ export function usdFigure(value: number, digits = 2) {
 		unit: '',
 		value: value > 0 && value < smallest ? smallest.toFixed(digits) : value.toFixed(digits)
 	})
-}
-
-// A long identifier keeps both ends: the start says what it is, the end says which. `keep` counts the ellipsis.
-export function middle(text: string, keep: number) {
-	if (text.length <= keep) return text
-	const head = Math.ceil(Number.decrement(keep) * 0.55)
-	return `${String.slice(text, 0, head)}…${String.slice(text, text.length - (Number.decrement(keep) - head))}`
 }
 
 // The time of day at a place, by its IANA zone: "15:28" at a station.

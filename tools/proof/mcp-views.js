@@ -31,11 +31,10 @@ const HOST = {
 const hex = bytes => randomBytes(bytes).toString('hex')
 const minutesAgo = minutes => BigInt(Date.now() - minutes * 60_000) * 1_000_000n
 
-// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested.
+// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested, which its tiles count.
 function scopeTraces() {
 	const ok = hex(16)
 	const failed = hex(16)
-	const failing = hex(8)
 	const span = (traceId, spanId, parentSpanId, name, start, length, extra = {}) => ({
 		attributes: [{key: 'http.route', value: {stringValue: name}}],
 		endTimeUnixNano: String(minutesAgo(start) + BigInt(length) * 1_000_000n),
@@ -56,39 +55,11 @@ function scopeTraces() {
 		span(ok, hex(8), okRoot, 'sql SELECT legs', 3, 38),
 		span(failed, failedRoot, '', 'POST /trips/sync', 2, 2410, {status: {code: 2, message: 'Upstream answered 502'}}),
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
-		span(failed, failing, failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
+		span(failed, hex(8), failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
 	]
 	const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
 	const scope = {name: 'mcp-views'}
-	const line = (minutes, level, text, ids = {}) => ({
-		body: {stringValue: text},
-		severityNumber: level === 'ERROR' ? 17 : 9,
-		severityText: level,
-		timeUnixNano: String(minutesAgo(minutes)),
-		...ids
-	})
-	return {
-		body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]},
-		failed,
-		failing,
-		logs: {
-			resourceLogs: [
-				{
-					resource,
-					scopeLogs: [
-						{
-							logRecords: [
-								line(2, 'ERROR', 'Upstream answered 502 after 1 retry', {spanId: failing, traceId: failed}),
-								line(2, 'INFO', 'Syncing 3 legs', {spanId: failedRoot, traceId: failed}),
-								line(4, 'INFO', 'Rides cache warmed')
-							],
-							scope
-						}
-					]
-				}
-			]
-		}
-	}
+	return {body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]}, failed}
 }
 
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
@@ -147,11 +118,6 @@ const VIEWS = [
 	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
 	{app: 'scope', args: {}, tool: 'check_apps'},
 	{app: 'scope', args: {app: 'trips'}, name: 'check_apps-one', tool: 'check_apps'},
-	{app: 'scope', args: {}, tool: 'list_operations'},
-	{app: 'scope', args: {}, tool: 'search_traces'},
-	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
-	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), name: 'show_trace-span', tool: 'show_trace'},
-	{app: 'scope', args: {}, tool: 'search_logs'},
 	{
 		app: 'trips',
 		args: {},
@@ -401,7 +367,7 @@ async function clip(browser, base, view, out) {
 async function main() {
 	const args = process.argv.slice(2)
 	const clipAt = args.indexOf('--clip')
-	const clipName = clipAt === -1 ? 'scope/show_trace' : args.splice(clipAt, 2)[1]
+	const clipName = clipAt === -1 ? 'scope/check_apps' : args.splice(clipAt, 2)[1]
 	const [out, ...only] = args
 	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]')
 	mkdirSync(out, {recursive: true})
@@ -414,24 +380,18 @@ async function main() {
 		server.rpc = await openTools(server)
 		console.log(`${app} serving on ${servers.get(app).port}`)
 	}
-	let seed = {}
 	if (servers.has('scope')) {
-		const traces = scopeTraces()
-		for (const [path, body] of [
-			['traces', traces.body],
-			['logs', traces.logs]
-		]) {
-			const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
-				body: JSON.stringify(body),
-				headers: {'content-type': 'application/json'},
-				method: 'POST'
-			})
-			if (!response.ok) throw new Error(`Scope refused the ${path}: ${response.status}`)
-		}
-		seed = traces
+		const {body, failed} = scopeTraces()
+		const {port, rpc} = servers.get('scope')
+		const response = await fetch(`http://127.0.0.1:${port}/v1/traces`, {
+			body: JSON.stringify(body),
+			headers: {'content-type': 'application/json'},
+			method: 'POST'
+		})
+		if (!response.ok) throw new Error(`Scope refused the traces: ${response.status}`)
 		// The intake writes in batches.
 		for (let attempt = 0; attempt < 40; attempt++) {
-			const answer = await servers.get('scope').rpc('tools/call', {arguments: {id: seed.failed}, name: 'show_trace'})
+			const answer = await rpc('tools/call', {arguments: {id: failed}, name: 'show_trace'})
 			if (!answer.result?.isError) break
 			await sleep(500)
 		}
@@ -449,7 +409,7 @@ async function main() {
 		if (!listed) throw new Error(`${view.app} lists no ${view.tool}`)
 		const uri = listed._meta.ui.resourceUri
 		const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
-		const input = typeof view.args === 'function' ? view.args(seed) : (view.args ?? {})
+		const input = view.args ?? {}
 		const result = view.result
 			? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
 			: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result

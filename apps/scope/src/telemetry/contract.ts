@@ -50,7 +50,7 @@ export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: uniq
 		that: {readonly spanId: SpanId; readonly traceId: TraceId}
 	) => self.spanId === that.spanId && self.traceId === that.traceId
 
-	// The text a DOM attribute, a row id or a share button carries; `trace:span`, split again by the MCP App.
+	// The place as one text, `trace:span`, to key records and sets.
 	static readonly key = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) => `${span.traceId}:${span.spanId}`
 }
 
@@ -172,7 +172,7 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 	static readonly table = 'span_links'
 }
 
-// Waterfall geometry and failure messages, without attributes or log bodies.
+// Timings and failure messages, without attributes or log bodies.
 export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	// None while the span is still open.
@@ -207,17 +207,6 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	spanId: Schema.OptionFromNullOr(SpanId),
 	time: StoredLog.fields.time,
 	traceId: Schema.OptionFromNullOr(TraceId)
-}) {}
-
-export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand: unique symbol}>(
-	'scope/OperationTrace'
-)({
-	duration: Schema.DurationFromMillis,
-	failure: Schema.OptionFromOptionalKey(
-		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String})
-	),
-	id: TraceId,
-	start: DateTimeUtcFromFiniteMillis
 }) {}
 
 export type OperationState = typeof OperationState.Type

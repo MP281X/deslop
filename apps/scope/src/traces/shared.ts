@@ -1,10 +1,8 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
-import {durationOf} from '@deslop/components/format'
-
 import {SpanLocator} from '#telemetry/contract.ts'
 import type {TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {brokenSpans, causeOf, diagnosticText, failureMessage, lengthOf, workOf} from '#telemetry/shared.ts'
+import {brokenSpans, diagnosticText, failureMessage, lengthOf, workOf} from '#telemetry/shared.ts'
 
 // One answer carries every key failure and where the time went, without extra calls or tokens.
 const ROWS = 12
@@ -33,7 +31,7 @@ function coveredBy(spans: readonly TraceSpan[]) {
 	)
 }
 
-// What the run a trace is read for came to: when it started, how long it took, and why it failed in the words its route's row uses. A trace can be drawn with others joined to it by links, so only its own spans count, as they do for the row.
+// What the run a trace is read for came to: when it started, how long it took and how it ended. A trace can be read with others joined to it by links, so only its own spans count, as they do for the row.
 export function outcomeOf(trace: TraceTree) {
 	const own = Array.filter(trace.spans, span => span.traceId === trace.id)
 	function ownAt(locator: Option.Option<SpanLocator>) {
@@ -41,22 +39,19 @@ export function outcomeOf(trace: TraceTree) {
 	}
 	const root = Option.orElse(ownAt(trace.root), () => Array.head(own))
 	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
-	const ended = Option.match(root, {
+	const end = Option.match(root, {
 		onNone: () => Duration.zero,
 		onSome: span => Duration.sum(span.offsetMs, span.durationMs)
 	})
-	// What was under way when the run itself ended, as its row counts it.
-	const duration = lengthOf(
-		Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, ended)),
-		from
-	)
-	const failed = ownAt(trace.failure)
 	return {
-		duration,
-		failed,
-		line: Option.match(failed, {
-			onNone: () => `Passed in ${durationOf(duration)}`,
-			onSome: span => causeOf({error: failureMessage(span), span: span.name})
+		// What was under way when the run itself ended, as its row counts it.
+		duration: lengthOf(
+			Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, end)),
+			from
+		),
+		ended: Option.match(ownAt(trace.failure), {
+			onNone: () => (Option.exists(root, span => span.status === 'denied') ? ('denied' as const) : ('passed' as const)),
+			onSome: Function.constant('failed' as const)
 		}),
 		root,
 		start: DateTime.addDuration(trace.start, from)
@@ -150,6 +145,7 @@ export function groupedSteps(tree: TraceTree) {
 		const ms = coveredBy(calls)
 		return {
 			calls: calls.length,
+			denied: Array.some(members, span => span.status === 'denied'),
 			failed,
 			first: Array.min(calls, offsetOrder),
 			ms,
@@ -171,12 +167,13 @@ export function groupedSteps(tree: TraceTree) {
 		return pipe(
 			siblings,
 			Array.map(chainFrom),
-			// Equal steps: the same names in the same place, which failed alike or not at all.
+			// Equal steps: the same names in the same place, which ended alike.
 			Array.groupBy(chain =>
 				pipe(
 					chain,
 					Array.flatMap(span => [
 						span.name,
+						`${span.status === 'denied'}`,
 						isBroken(span) ? Option.getOrElse(failureMessage(span), Function.constant('failed')) : ''
 					]),
 					Array.prependAll([chain[0].service, chain[0].runtime, `${chain[0].streamed}`]),
@@ -223,7 +220,7 @@ export function groupedSteps(tree: TraceTree) {
 			(from, span) => Duration.min(from, span.offsetMs)
 		),
 		omitted: spans.length + tree.omitted - Number.sumAll(Array.map(rows, Struct.get('spans'))),
-		root: outcome.root,
+		outcome,
 		rows,
 		spans: run.length + tree.omitted,
 		startedBy: pipe(

@@ -7,7 +7,7 @@ import {AppName} from '@deslop/runtime/shared/activity'
 import {verdictOf} from './mcp.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {spanFailureText} from '#telemetry/screen.ts'
+import {spanFailureText} from '#telemetry/failure.ts'
 
 function span(
 	id: number,
@@ -286,4 +286,48 @@ it('tells seven downloads in turn inside three wrappers as one step, and equal c
 			['Files.write', Option.some(3), Option.some('together'), 520, false]
 		]
 	)
+})
+
+it('says when the run asked for started and how it ended by its own spans, not those of a run joined to it', () => {
+	const parent = span(1, 0, 2400, Option.none(), {error: Option.some('Timeout')})
+	const id = TraceId.make('00000000000000000000000000000151')
+	function own(found: TraceSpan, status = found.status) {
+		return TraceSpan.make({...Struct.pick(found, Struct.keys(TraceSpan.fields)), status, traceId: id})
+	}
+	const run = own(span(2, 500, 80, Option.some(parent)))
+	// A step of its own that outlasts its root.
+	const late = own(span(3, 540, 460, Option.some(run)))
+	function read(spans: readonly TraceSpan[], failure: Option.Option<TraceSpan>) {
+		const verdict = verdictOf(
+			TraceTree.make({
+				durationMs: parent.durationMs,
+				failure: Option.map(failure, SpanLocator.of),
+				id,
+				spans,
+				start: DateTime.makeUnsafe(0)
+			}),
+			[]
+		)
+		return [DateTime.toEpochMillis(verdict.at), Duration.toMillis(verdict.ms), verdict.ended]
+	}
+	assert.deepStrictEqual(read([parent, run, late], Option.some(parent)), [500, 500, 'passed'])
+	assert.deepStrictEqual(read([run, own(late, 'failed')], Option.some(late)), [500, 500, 'failed'])
+	assert.deepStrictEqual(read([own(run, 'denied'), late], Option.none()), [500, 500, 'denied'])
+})
+
+it('tells a denied step apart from an equal one that passed', () => {
+	const run = span(1, 0, 100, Option.none())
+	const denied = span(2, 0, 30, Option.some(run), {name: 'Identity.caller', status: 'denied'})
+	const passed = span(3, 40, 50, Option.some(run), {name: 'Identity.caller'})
+	const verdict = verdictOf(
+		TraceTree.make({
+			durationMs: run.durationMs,
+			failure: Option.none(),
+			id: run.traceId,
+			spans: [run, denied, passed],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.deepStrictEqual(Array.map(verdict.timeline, Struct.get('denied')), [Option.some(true), Option.none()])
 })

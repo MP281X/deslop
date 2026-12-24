@@ -89,11 +89,6 @@
 	background: none;
 }
 
-.ui-count {
-	color: var(--faint);
-	font-weight: 400;
-}
-
 /* Search: the field under its glass, with the key that focuses it where a keyboard is likely. */
 .ui-search {
 	display: flex;
@@ -205,29 +200,6 @@
 .ui-chip[data-tone='warning'] {
 	--tone: var(--warning);
 }
-/* A share of a whole. */
-.ui-meter {
-	--amount: 0%;
-	display: inline-block;
-	flex: none;
-	width: 48px;
-	height: 4px;
-	background: linear-gradient(to right, currentColor var(--amount), var(--fill) var(--amount));
-	color: var(--muted);
-}
-
-.ui-meter[data-tone='error'] {
-	color: var(--error);
-}
-/* A quantity drawn and said: its bar, then its number in the figures' mono. */
-.ui-quantity {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 8px;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--mono);
-}
 
 /* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
 .ui-mark {
@@ -308,12 +280,6 @@
 	max-width: 100%;
 	background: var(--fill);
 	object-fit: cover;
-}
-
-/* A row's picture keeps an edge where it is as white as the page. */
-.ui-tr .ui-picture {
-	outline: 1px solid var(--line);
-	outline-offset: -1px;
 }
 
 /* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */
@@ -443,10 +409,6 @@
 		position: absolute;
 		/* Measured from inside the button's hairline. */
 		inset: calc((var(--control) - 2px - 44px) / 2) 0;
-	}
-	/* A cell clips what overflows it, so a button in a row's cell, such as Allow or Deny, keeps its whole margin. */
-	.ui-cell:has(> .ui-button) {
-		overflow: visible;
 	}
 	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
 	.ui-search > input {

@@ -64,7 +64,6 @@ export type SymbolName = typeof SymbolName.Type
 export const SymbolName = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
-	'ant',
 	'app',
 	'arrow.clockwise',
 	'arrow.up.right',
@@ -101,7 +100,6 @@ export const SymbolName = Schema.Literals([
 	'person.crop.circle',
 	'phone',
 	'photo',
-	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
 	'questionmark.folder',
 	'rectangle.on.rectangle',
@@ -117,10 +115,8 @@ export const SymbolName = Schema.Literals([
 	'ticket',
 	'tram.fill',
 	'trash',
-	'waveform.path.ecg',
 	'wifi.slash',
-	'xmark',
-	'xmark.octagon'
+	'xmark'
 ])
 
 const ControlFields = {
