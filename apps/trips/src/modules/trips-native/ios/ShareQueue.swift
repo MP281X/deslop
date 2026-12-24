@@ -147,7 +147,7 @@ struct ShareQueue: Sendable {
 // The server's answer to a body, recorded beside it by whichever process heard it. Only what the server said for a
 // person is kept: its JSON or plain-text refusal, else why no answer arrived. Trips turns it into the cause it shows.
 struct ShareAnswer: Codable {
-  // The most of an answer kept: a receipt naming every flight of a long trip.
+  // The most of an answer kept.
   static let maxBytes = 64_000
 
   let message: String

@@ -9,6 +9,7 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Redacted,
 	Result,
 	Schema,
 	Stream,
@@ -18,7 +19,7 @@ import {
 	pipe
 } from 'effect'
 
-import {Digest, SecureRandom} from 'effect/crypto'
+import {SecureRandom} from 'effect/crypto'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
@@ -26,6 +27,7 @@ import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {mergeBooking} from './bookings.ts'
@@ -33,21 +35,19 @@ import {
 	Flight,
 	type DocumentId,
 	Board,
-	BookingImport,
-	FlightChanges,
 	FlightId,
 	FlightsError,
 	ImportError,
-	ImportReceipt,
+	ImportId,
 	Place,
-	PlaceCode
+	PlaceCode,
+	SavedImport
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
 import {importOutage, prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
-import {importReceipts, type ImportIdentity} from './receipts.ts'
 import {byDeparture} from './shared.ts'
 
 import {trackingIdentity} from '#tracking/status.ts'
@@ -134,13 +134,17 @@ function asStorageFlightsError(cause: SqlError.SqlError | Schema.SchemaError) {
 
 const asFlightsError = Effect.mapError(asStorageFlightsError)
 
+// Storage that failed says nothing about the ticket, so the same share is worth sending again.
+const asImportError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
+	importOutage('The booking could not be saved.', Redacted.make(cause))
+)
+
 export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/server/Flights', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const places = yield* Places
 		const extractor = yield* Extractor
 		const random = yield* SecureRandom.SecureRandom
-		const receipts = yield* importReceipts
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
 		// Only committed writes tell the readers.
@@ -166,6 +170,15 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			Request: FlightId,
 			Result: Flight,
 			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
+		})
+		const findImport = SqlSchema.findOneOption({
+			Request: ImportId,
+			Result: SavedImport,
+			execute: id => sql`SELECT * FROM ${sql(SavedImport.table)} WHERE id = ${id}`
+		})
+		const saveImport = SqlSchema.void({
+			Request: SavedImport.insert,
+			execute: row => sql`INSERT INTO ${sql(SavedImport.table)} ${sql.insert(row)}`
 		})
 		const documents = yield* makeDocuments
 		// A flight goes with its links to booking files; the caller prunes files nothing links any more.
@@ -204,36 +217,25 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
 				{concurrency: 1, discard: true}
 			)
-			const files = yield* documents.save(
+			yield* documents.save(
 				attachment,
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
-			if (Array.isArrayNonEmpty(removed) || Array.isArrayNonEmpty(writes) || Array.isReadonlyArrayNonEmpty(files)) {
-				yield* publish
-			}
-			const [inserted, updated] = Array.partition(writes, flight =>
-				Record.has(stored, flight.id) ? Result.fail(flight) : Result.succeed(flight)
-			)
-			const changedById = Record.fromIterableBy(writes, Struct.get('id'))
-			const removedIds = Array.map(removed, Struct.get('id'))
-			const unchanged = Array.filter(
-				Array.dedupe(merged.touched),
-				id => Record.has(kept, id) && !Record.has(changedById, id)
-			)
-			return BookingImport.make({
-				documents: files,
-				receipt: ImportReceipt.make({
-					cancelled: Array.dedupe(merged.cancelled),
-					inserted: FlightChanges.of(Array.map(inserted, Struct.get('id'))),
-					removed: FlightChanges.of(removedIds),
-					unchanged: FlightChanges.of(unchanged),
-					unmatchedCancellations: merged.unmatchedCancellations,
-					updated: FlightChanges.of(Array.map(updated, Struct.get('id')))
-				}),
-				replayed: false,
-				upserted: writes
-			})
+			yield* publish
+			return merged.unmatchedCancellations
 		})
+
+		// The same share can be on its way twice, so the second waits for the first one's answer.
+		const lock = yield* keyedLock<ImportId>()
+		const keep = Effect.fnUntraced(
+			function* (id: ImportId, ticket: Effect.Success<ReturnType<typeof prepare>>) {
+				const answer = SavedImport.make({id, unmatchedCancellations: yield* merge(ticket.flights, ticket.attachment)})
+				yield* saveImport(answer)
+				return answer
+			},
+			sql.withTransaction,
+			asImportError
+		)
 
 		const prepareBooking = Effect.fnUntraced(function* <E, R>(
 			userId: UserId,
@@ -245,7 +247,6 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 					duration: '210 seconds',
 					orElse: () =>
 						ImportError.make({
-							issues: Option.none(),
 							message: 'Reading the booking took too long. No segments were saved.',
 							reason: 'preparation-timeout'
 						})
@@ -306,14 +307,19 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			}),
 			save: Effect.fn('Flights.save')(function* <E, R>(
 				userId: UserId,
-				source: Effect.Effect<BookingSource, E, R>,
-
-				identity: Option.Option<ImportIdentity> = Option.none()
+				id: ImportId,
+				source: Effect.Effect<BookingSource, E, R>
 			) {
 				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
-				const prepareTicket = prepareBooking(userId, source)
 				return yield* withOutcome(
-					receipts.once(identity, userId, prepareTicket, ticket => merge(ticket.flights, ticket.attachment))
+					lock(
+						id,
+						Effect.gen(function* () {
+							const prior = yield* asImportError(findImport(id))
+							if (Option.isSome(prior)) return prior.value
+							return yield* keep(id, yield* prepareBooking(userId, source))
+						})
+					)
 				)
 			}),
 			// The whole board now and after each change; a slow reader skips to the latest.
@@ -326,5 +332,5 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'bookings_migrations'})
 	)
 
-	static readonly layer = Layer.provide(Layer.effect(this, this.make), [this.migrations, Digest.layerWebCrypto])
+	static readonly layer = Layer.provide(Layer.effect(this, this.make), this.migrations)
 }

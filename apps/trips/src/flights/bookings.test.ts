@@ -238,7 +238,7 @@ it('cancels the reservation a cancellation names, and changes nothing for any ot
 	const held = ticket(pass('ONE', Option.some('3A')))
 	const cancelled = mergeBooking([held], [cancellation('ONE')])
 	assert.deepStrictEqual(seating(cancelled.flights), [['553', '3A', 'ONE', true]])
-	assert.deepStrictEqual([cancelled.cancelled, cancelled.unmatchedCancellations], [[held.id], 0])
+	assert.strictEqual(cancelled.unmatchedCancellations, 0)
 	assert.deepStrictEqual(seating(upsert(cancelled.flights, [ticket(booked('ONE'))])), [['553', '3A', 'ONE', false]])
 
 	const other = mergeBooking([held], [cancellation('OTHER')])
@@ -521,17 +521,9 @@ it.prop(
 		const once = mergeBooking(current, incoming)
 		const twice = mergeBooking(once.flights, incoming)
 		assert.deepStrictEqual(byId(twice.flights), byId(once.flights))
-		assert.deepStrictEqual(
-			Array.sort(Array.dedupe(twice.cancelled), Order.String),
-			Array.sort(Array.dedupe(once.cancelled), Order.String)
-		)
 		assert.strictEqual(twice.unmatchedCancellations, once.unmatchedCancellations)
 		const reversed = mergeBooking(current, Array.reverse(incoming))
 		assert.deepStrictEqual(byId(reversed.flights), byId(once.flights))
-		assert.deepStrictEqual(
-			Array.sort(Array.dedupe(reversed.cancelled), Order.String),
-			Array.sort(Array.dedupe(once.cancelled), Order.String)
-		)
 		assert.strictEqual(reversed.unmatchedCancellations, once.unmatchedCancellations)
 		return true
 	}

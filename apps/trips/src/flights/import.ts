@@ -25,7 +25,6 @@ import {
 	Place,
 	PlaceCode,
 	Reservation,
-	SegmentIssue,
 	TicketSource,
 	rejectBookingLink
 } from './contract.ts'
@@ -53,33 +52,33 @@ const resolve = Effect.fnUntraced(function* (
 	segment: number,
 	options: {readonly wallet: boolean}
 ) {
-	function issue(field: SegmentIssue['field'], detail: string) {
-		return SegmentIssue.make({detail, field, segment})
+	function issue(detail: string) {
+		return `Segment ${segment}: ${detail}`
 	}
-	function at(field: SegmentIssue['field'], time: LocalTime, place: Place) {
+	function at(field: string, time: LocalTime, place: Place) {
 		return pipe(
 			instantOf(time, Option.some(place.timeZone)),
 			Effect.fromOption,
-			Effect.mapError(() => issue(field, `The ${field} time could not be read.`))
+			Effect.mapError(() => issue(`The ${field} time could not be read.`))
 		)
 	}
 	// Only an airport the list lacks is the segment's issue; a list that could not be read stops the import as it is.
 	const from = yield* Effect.catchTag(airport(item.from), 'FlightsError', () =>
-		Effect.fail(issue('from', 'The departure airport could not be read.'))
+		Effect.fail(issue('The departure airport could not be read.'))
 	)
 	const to = yield* Effect.catchTag(airport(item.to), 'FlightsError', () =>
-		Effect.fail(issue('to', 'The arrival airport could not be read.'))
+		Effect.fail(issue('The arrival airport could not be read.'))
 	)
 	const departs = yield* at('departure', item.departure, from)
 	const arrives = yield* at('arrival', item.arrival, to)
 	if (!DateTime.isLessThan(departs, arrives)) {
-		return yield* Effect.fail(issue('arrival', 'Arrival must be after departure.'))
+		return yield* Effect.fail(issue('Arrival must be after departure.'))
 	}
 	const boardingAt = yield* Effect.transposeOption(
 		Option.map(item.boarding, boarding => at('boarding', boarding, from))
 	)
 	if (Option.exists(boardingAt, boarding => DateTime.isGreaterThan(boarding, departs))) {
-		return yield* Effect.fail(issue('boarding', 'Boarding must be at or before departure.'))
+		return yield* Effect.fail(issue('Boarding must be at or before departure.'))
 	}
 	const boardingPass = item.document === 'boarding-pass' || options.wallet
 	return Flight.make({
@@ -138,20 +137,18 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 				number: Option.getOrElse(item.line, Function.constant('')),
 				to: busStop(item.to)
 			}
-	function at(field: SegmentIssue['field'], time: LocalTime, place: Place) {
+	function at(field: string, time: LocalTime, place: Place) {
 		return pipe(
 			DateTime.zoneMakeNamed(place.timeZone),
 			Option.flatMap(zone => instantOf(time, Option.some(zone.id))),
 			Effect.fromOption,
-			Effect.mapError(() => SegmentIssue.make({detail: `The ${field} time or zone could not be read.`, field, segment}))
+			Effect.mapError(() => `Segment ${segment}: The ${field} time or zone could not be read.`)
 		)
 	}
 	const departs = yield* at('departure', item.departure, service.from)
 	const arrives = yield* at('arrival', item.arrival, service.to)
 	if (!DateTime.isLessThan(departs, arrives)) {
-		return yield* Effect.fail(
-			SegmentIssue.make({detail: 'Arrival must be after departure.', field: 'arrival', segment})
-		)
+		return yield* Effect.fail(`Segment ${segment}: Arrival must be after departure.`)
 	}
 	return Flight.make({
 		...service,
@@ -205,13 +202,11 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(ground)) {
 		if (extraction.codeOnly) {
 			return yield* ImportError.make({
-				issues: Option.none(),
 				message: 'This message has only the booking code, without a dated journey. Share the ticket PDF.',
 				reason: 'code-only'
 			})
 		}
 		return yield* ImportError.make({
-			issues: Option.none(),
 			message: 'No flight, train or FlixBus found. Copy a confirmation, ticket or boarding pass and try again.',
 			reason: 'no-flight'
 		})
@@ -226,17 +221,12 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 				...Array.map(ground, (item, index) => resolveGround(item, Number.increment(items.length + index)))
 			],
 			Effect.validate(Function.identity),
-			Effect.mapError((failures: readonly (SegmentIssue | ImportError)[]) => {
+			Effect.mapError((failures: readonly (string | ImportError)[]) => {
 				const [stopped, issues] = Array.partition(failures, failure =>
-					Predicate.isTagged(failure, 'ImportError') ? Result.succeed(failure) : Result.fail(failure)
+					Predicate.isString(failure) ? Result.fail(failure) : Result.succeed(failure)
 				)
 				if (Array.isReadonlyArrayNonEmpty(stopped)) return Array.headNonEmpty(stopped)
-				const details = pipe(
-					issues,
-					Array.take(3),
-					Array.map(issue => `Segment ${issue.segment}: ${issue.detail}`),
-					Array.join(' ')
-				)
+				const details = pipe(issues, Array.take(3), Array.join(' '))
 				const more = pipe(
 					` (${issues.length} segments need attention.)`,
 					Option.liftPredicate(() => issues.length > 3),
@@ -244,7 +234,6 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 				)
 				return ImportError.make({
 					cause: Option.some(issues),
-					issues: Option.some(issues),
 					message: `${details}${more} No segments were saved.`,
 					reason: 'invalid-segments'
 				})
@@ -259,5 +248,5 @@ export function retryable(error: ImportError) {
 }
 
 export function importOutage(message: string, cause: unknown) {
-	return ImportError.make({cause: Option.some(cause), issues: Option.none(), message, reason: 'outage'})
+	return ImportError.make({cause: Option.some(cause), message, reason: 'outage'})
 }

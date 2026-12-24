@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Effect, Option, Schema} from 'effect'
+import {Array, Clock, Effect, Option, Schema} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -21,9 +21,9 @@ export const makeDocuments = Effect.gen(function* () {
 
 	const findCopy = SqlSchema.findOneOption({
 		Request: Schema.Struct({data: Schema.Uint8Array, mime: DocumentMime}),
-		Result: Schema.Struct({addedAt: Schema.DateTimeUtcFromMillis, id: DocumentId}),
+		Result: Schema.Struct({id: DocumentId}),
 		execute: file =>
-			sql`SELECT addedAt,id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
+			sql`SELECT id FROM ${sql(StoredDocument.table)} WHERE mime = ${file.mime} AND data = ${file.data} LIMIT 1`
 	})
 
 	const attach = SqlSchema.void({
@@ -56,16 +56,14 @@ export const makeDocuments = Effect.gen(function* () {
 		`,
 		// Links the file to each leg, the copy already kept when the same file was added before.
 		save: Effect.fnUntraced(function* (attachment: Option.Option<TicketAttachment>, linkedIds: readonly FlightId[]) {
-			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) {
-				return Array.empty<FlightDocument>()
-			}
+			if (Option.isNone(attachment) || Array.isReadonlyArrayEmpty(linkedIds)) return
 			const file = attachment.value
 			const copy = yield* Option.match(yield* findCopy(file), {
 				onNone: Effect.fnUntraced(function* () {
 					const fresh = DocumentId.make(yield* random.uuidV4())
 					const addedAt = yield* Clock.currentTimeMillis
 					yield* sql`INSERT INTO ${sql(StoredDocument.table)} (id, mime, data, addedAt) VALUES (${fresh}, ${file.mime}, ${file.data}, ${addedAt})`
-					return {addedAt: DateTime.makeUnsafe(addedAt), id: fresh}
+					return {id: fresh}
 				}),
 				onSome: found => Effect.succeed(found)
 			})
@@ -73,7 +71,6 @@ export const makeDocuments = Effect.gen(function* () {
 				concurrency: 1,
 				discard: true
 			})
-			return Array.map(linkedIds, flightId => FlightDocument.make({flightId, ...copy, mime: file.mime}))
 		})
 	}
 })

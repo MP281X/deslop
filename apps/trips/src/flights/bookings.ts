@@ -270,7 +270,6 @@ export function mergeBooking(current: readonly Flight[], incoming: readonly Flig
 		return Tuple.make(
 			HashMap.modifyAt(flights, service, () => next),
 			{
-				cancelled,
 				id: Option.match(next, {onNone: () => segment.id, onSome: Struct.get('id')}),
 				matched: !cancelled || Option.exists(found, flight => speaksOf(flight.reservation, segment.reservation))
 			}
@@ -278,7 +277,6 @@ export function mergeBooking(current: readonly Flight[], incoming: readonly Flig
 	})
 	const matched = Array.filter(changes, Struct.get('matched'))
 	return {
-		cancelled: pipe(matched, Array.filter(Struct.get('cancelled')), Array.map(Struct.get('id'))),
 		flights: [
 			...Array.map(held, flight =>
 				pipe(
