@@ -158,7 +158,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
 extension Transaction {
   // How the page goes from one ride to another: at once for whoever asked for less motion.
-  fileprivate static func change(still: Bool) -> Transaction {
+  static func change(still: Bool) -> Transaction {
     var change = Transaction(animation: still ? nil : .smooth(duration: 0.35))
     change.disablesAnimations = still
     return change

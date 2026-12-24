@@ -1,6 +1,7 @@
 import DeslopComponents
 import ExpoModulesCore
 import Foundation
+import SwiftUI
 import UIKit
 
 // The background sessions the app holds for queued shares, so an upload the sheet started reports its answer to the
@@ -100,7 +101,9 @@ actor PendingShares {
       let answered = ShareAnswer.read(for: body)
       if answered?.passing != false, now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
         resent[id] = now
-        Task { try? await retry(id) }
+        // Held from here, so a second look at once sees it on its way.
+        retrying.insert(id)
+        Task { try? await send(id) }
         look.sending += 1
         continue
       }
@@ -118,11 +121,13 @@ actor PendingShares {
 
   // Sends the body again now, in the foreground, and records the answer as the background session would.
   func retry(_ id: String) async throws {
-    let queue = try ShareQueue(app: .main)
-    guard let body = Self.body(id, in: queue), let request = queue.request(for: body),
-      retrying.insert(id).inserted
-    else { return }
+    if retrying.insert(id).inserted { try await send(id) }
+  }
+
+  private func send(_ id: String) async throws {
     defer { retrying.remove(id) }
+    let queue = try ShareQueue(app: .main)
+    guard let body = Self.body(id, in: queue), let request = queue.request(for: body) else { return }
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
     let answer: ShareAnswer
     do {
@@ -178,18 +183,28 @@ final class SharedBookings {
   // Looks once, and every three seconds while one is on its way.
   func watch() async {
     repeat {
-      guard let next = try? await PendingShares.shared.settle() else { return }
-      let known = Set(look.shares.map(\.id))
-      if next.landed > 0 { landed += 1 } else if next.shares.contains(where: { !known.contains($0.id) }) { failed += 1 }
-      look = next
+      // A look that fails says nothing new.
+      if let next = try? await PendingShares.shared.settle() {
+        let known = Set(look.shares.map(\.id))
+        if next.landed > 0 { landed += 1 } else if next.shares.contains(where: { !known.contains($0.id) }) { failed += 1 }
+        show(next)
+      }
+      if look.sending == 0 { return }
       try? await Task.sleep(for: .seconds(3))
-    } while !Task.isCancelled && look.sending > 0
+    } while !Task.isCancelled
+  }
+
+  // The line slides to make room for a card, and stays where it stood.
+  private func show(_ next: Look) {
+    withTransaction(.change(still: UIAccessibility.isReduceMotionEnabled)) { look = next }
   }
 
   func settle(_ share: Share, retry: Bool) async {
-    look.shares.removeAll { $0.id == share.id }
+    var next = look
+    next.shares.removeAll { $0.id == share.id }
+    if retry { next.sending += 1 }
+    show(next)
     if retry {
-      look.sending += 1
       try? await PendingShares.shared.retry(share.id)
     } else {
       try? await PendingShares.shared.drop(share.id)

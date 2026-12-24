@@ -93,7 +93,7 @@ export const ridesHttp = layerHttp(
 								Match.orElse(() => HttpServerResponse.text('The transfer was interrupted.', {status: 503}))
 							)
 						),
-					// Share retains an uncertain upload for the traveller to check before sending again.
+					// The iPhone keeps a share that failed here and sends it again; one the ticket is to blame for it does not.
 					ImportError: error => refused(error, {status: 503}),
 					RidesError: error => refused(error, {status: 422})
 				}),

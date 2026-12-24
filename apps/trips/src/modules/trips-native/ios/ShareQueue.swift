@@ -156,6 +156,6 @@ struct ShareAnswer: Codable {
     }
   }
 
-  // Whether asking again may help: no answer, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
-  var passing: Bool { status == 0 || status >= 500 || [401, 403, 408, 429].contains(status) }
+  // Whether asking again may help: no answer of the server's, a session that ran out, a wait or an outage. A ticket Trips refused is refused again.
+  var passing: Bool { !accepted && !(400..<500).contains(status) || [401, 403, 408, 429].contains(status) }
 }
