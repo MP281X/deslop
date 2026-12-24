@@ -2,7 +2,6 @@ import {
 	Array,
 	Config,
 	Console,
-	DateTime,
 	Duration,
 	Effect,
 	Exit,
@@ -30,9 +29,6 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 export class ReleaseError extends Schema.TaggedError<ReleaseError, {readonly brand: unique symbol}>()('ReleaseError', {
 	message: Schema.String
 }) {}
-
-// Receipts outlast their runs' retention and keep them; the job token's budget caps the deletions.
-const RUN_RETENTION_DAYS = 14
 
 // The standard macOS runners an account runs at once. A release takes as long as its busiest Mac.
 export const MAC_RUNNERS = 5
@@ -250,10 +246,6 @@ export class ArtifactList extends Schema.Class<ArtifactList, {readonly brand: un
 	artifacts: Schema.Array(Artifact)
 }) {}
 
-export class RunList extends Schema.Class<RunList, {readonly brand: unique symbol}>('build/RunList')({
-	workflow_runs: Schema.Array(Schema.Struct({id: Schema.Int}))
-}) {}
-
 export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>('build/Build')({
 	app: Schema.String,
 	artifact: Schema.String
@@ -374,49 +366,4 @@ export const receiptBlocker = Effect.fn('ReleaseSteps.receiptBlocker')(function*
 	)
 	if (workflow.run_number >= release) return Option.some(`has a TestFlight receipt for ${workflow.run_number}`)
 	return Option.none<string>()
-})
-
-// Completed runs past retention that hold no live artifact, oldest first, within the deletion budget.
-export function staleRuns(runs: readonly number[], kept: readonly number[]) {
-	return pipe(Array.dedupe(runs), Array.difference(kept), Array.sort(Order.Number), Array.take(300))
-}
-
-// Keeps unexpired builds and receipts.
-export const pruneRuns = Effect.gen(function* () {
-	const repository = yield* Config.String('GITHUB_REPOSITORY')
-	const cutoff = pipe(
-		yield* DateTime.now,
-		DateTime.subtract({days: RUN_RETENTION_DAYS}),
-		DateTime.formatIso,
-		String.replace(/\.\d+Z$/u, 'Z')
-	)
-	const old = staleRuns(
-		Array.flatMap(
-			yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Array(RunList)))(
-				yield* gh(`repos/${repository}/actions/runs?created=%3C${cutoff}&status=completed&per_page=100`, [
-					'--paginate',
-					'--slurp'
-				])
-			),
-			page => Array.map(page.workflow_runs, Struct.get('id'))
-		),
-		pipe(
-			yield* liveArtifacts(repository),
-			Array.map(artifact => Option.map(artifact.workflow_run, Struct.get('id'))),
-			Array.getSomes
-		)
-	)
-	// Each deletion runs even when another fails.
-	const failed = Array.countBy(
-		yield* Effect.forEach(
-			old,
-			id => Effect.exit(gh(`repos/${repository}/actions/runs/${id}`, ['--method', 'DELETE', '--silent'])),
-			{concurrency: 8}
-		),
-		Exit.isFailure
-	)
-	if (failed > 0) {
-		return yield* ReleaseError.make({message: `Could not delete ${failed} of ${old.length} workflow runs`})
-	}
-	yield* appendTo('GITHUB_STEP_SUMMARY', `- Deleted ${old.length} workflow runs from before ${cutoff}`)
 })

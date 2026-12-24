@@ -268,6 +268,8 @@ export default defineConfig({
 	test: {
 		// The token test reads the one token sheet as text.
 		css: {include: [/\/web\/tokens\.css/u]},
+		// How long a stopping cluster lets a running workflow finish before it cuts it short, fifteen seconds in production. The cluster reads it from the environment alone.
+		env: {ENTITY_TERMINATION_TIMEOUT: '1 second'},
 		hookTimeout: 30_000,
 		include: ['{apps,packages,tools}/*/src/**/*.test.ts'],
 		// Let the concurrent lint scenarios reach the same Effect request batch. Other suites run sequentially within each file.
