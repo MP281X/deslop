@@ -15,7 +15,7 @@ A reply, in English and plain words, is one line, or one page built with the `pa
 These words are my consent: they count only when I send them myself, typed or copied from a page's button. “Looks good” isn't one. They cover the items they name and never grow in a brief, summary or relay. Outside a planning thread, a direct request to build something works like `proceed`.
 
 - `proceed`: build it, up to a green, reviewed draft PR.
-- `merge`, `align`: as the `pull-requests` skill says, `merge` only in the thread where I send it.
+- `merge`, `align`: as the `pull-requests` skill says, `merge` only in the thread I send it to, myself or through `handoff`.
 - `away`: I can't answer, and a finished plan counts as `proceed`. Another model family answers what you would ask me, three settle design and what is costly to undo; at the end, one page of those decisions. It covers no `approve` item. A message from me meanwhile is input, not my return.
 - `approve N`: do exactly that item, or a bare `approve` when only one was offered.
 - `handoff`: in a side chat, send the parent the brief, the approved pictures and the other command words I sent with it, naming the items they cover (`t3_thread_send_attachments`). The parent acts on those items only.
