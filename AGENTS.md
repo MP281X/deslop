@@ -10,6 +10,7 @@ One developer, one user: break routes, RPCs, keys and stored shapes rather than 
 - **Dependencies.** Ask before adding one.
 - **Apps.** An app is a server and any mix of web page, iPhone app and MCP tools; web and iPhone share one Effect model. Start from `vp create app -- --name <name>` (`--part web|iphone|mcp`, repeatable) or `vp create package -- --name <name>`, never a copy. Extend `@deslop/components` instead of app-local markup, except a public page with a design of its own, which draws itself in `view.ts` and `view.css`; on iPhone use native Liquid Glass controls. No gradients. See the parts with `vp run --filter @deslop/components gallery`. Design folded and one-handed first, and keep selection, scroll, focus and pending work across folds.
 - **iPhone uploads.** TestFlight only, once a day by themselves. When I ask for one sooner, run `gh workflow run deploy.yaml`.
+- **Agent rules.** Before changing `agents/` or an `AGENTS.md`, read [settled.md](agents/skills/worker/references/settled.md): a rewrite never drops what I settled.
 
 ## Proof
 

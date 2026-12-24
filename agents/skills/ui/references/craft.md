@@ -9,6 +9,18 @@ A repository's design system (`@deslop/components`, `@dual/ui`) is fixed: compos
 3. **Worst data.** Hundreds of rows, more when production holds more (count read-only, invent the content), very long and repeated titles, missing images, errors and the empty screen.
 4. **Build** only the settled direction, in the gallery or the app.
 
+## My taste
+
+Check every screen against these before showing it.
+
+- **Native.** The iPhone app looks like Apple's own, the web like Linear or T3 Code, MCP views minimal, and all apps like one family. Real system controls, never imitations.
+- **Dense, not crowded.** Use the full width and the space the Duo gives for more content, not bigger parts. No empty bands.
+- **Seen, not read.** A meaningful icon, colour or position before a word; official logos. No explaining text, no fact shown twice, no value nobody acts on.
+- **Few taps.** Frequent actions stay in sight. Avoid popups, drawers and extra pages.
+- **Still.** Nothing shifts between states, and icons and rows line up. Empty, loading and error screens get the same care.
+- **Quiet.** Content and each app's own colour bring the colour. No gradients, nested cards, blue tokens or emoji.
+- **Keep what works.** Remove or restyle nothing I approved unless I asked.
+
 ## Restraint
 
 - One focal point per screen. Borders, labels and numbers carry real grouping or order, never decoration.

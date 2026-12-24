@@ -9,7 +9,7 @@ This file is the desired state of `worker` and the only source for the nightly r
 ## Threads
 
 - **Settle** (`t3_thread_organize`) a thread when at least one of its PRs is merged and none is open, nothing is running, queued or scheduled in it or its subagents (`t3_thread_list`, `list_scheduled_tasks`), and its last messages leave no question to the user open. Never settle a planning thread: one that holds a project's or feature's design or started implementation threads. If you can't tell, leave it. Never archive or interrupt a thread.
-- **Names.** Rename cryptic, stale or truncated thread titles (`t3_thread_update`) and group names, and give each group a meaningful Lucide icon in a color no other group uses (`t3_thread_group`, applied to every member), keeping its id and members.
+- **Names.** Rename cryptic, stale or truncated thread titles (`t3_thread_update`) and group names, and give each group an icon and a color of its own (`t3_thread_group`), keeping its id and members.
 
 ## Leftovers
 

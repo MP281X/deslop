@@ -9,7 +9,7 @@ description: 'Delivery, PR/MR tracking, stacks, cleanup, CI, releases, Worker, M
 
 One worktree and branch per deliverable, one draft PR by default. Split into a native stack (at most three layers, same worktree) only when reviewers benefit. Restack with `git rebase --update-refs` and push only your branches, with `--force-with-lease=refs/heads/BRANCH:SHA` on rewrites.
 
-- **Tools.** `gh` / `glab` only where T3 has no tool, such as media uploads, workflow runs and PR search.
+- **Tools.** `gh` / `glab` only where T3 has no tool, such as media uploads and workflow runs.
 - **PR body.** Follow `.github/pull_request_template.md`.
 - **Draft.** On pushback, return to draft and prefix the title with `WIP:`.
 - **Shared changes.** When the diff touches a part several apps use, launch every app that uses it from cold, on each platform it has, on the final code.
@@ -34,4 +34,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Deslop's `.github/releasing.md` has its Simulator builds, for screens and for shares.
 - Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Open a preview on the phone on demand, tailnet only, with `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, and close it with `tailscale serve --https=<port> off`.
 
-[Pools](references/pools.md) for checking the quota and choosing a provider before starting any agent. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for the host and agent links. [Setup](references/setup.md) only to rebuild the machine.
+[Pools](references/pools.md) for checking the quota and choosing a provider before starting any agent. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for the host and agent links. [Setup](references/setup.md) only to rebuild the machine. [Settled](references/settled.md) before changing these rules.
