@@ -1,4 +1,4 @@
-import {Array, Layer, Option, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Option, Record, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -268,6 +268,5 @@ export const StashApp = shellApp({
 	every: '1 minute',
 	name: 'Stash',
 	props: Schema.Struct({route: WallRoute}),
-	screen: Screen,
-	workspace: Layer.empty
+	screen: Screen
 })

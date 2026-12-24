@@ -17,8 +17,6 @@ export function Empty<M>(
 	h: Html.H<M>,
 	options: {
 		readonly actions?: readonly View.Input<M>[]
-		// A wait shows a spinner in place of the symbol.
-		readonly busy?: boolean | undefined
 		readonly cause?: string | undefined
 		readonly symbol?: SymbolName | undefined
 		readonly title: string
@@ -29,13 +27,11 @@ export function Empty<M>(
 		.class('ui-empty')
 		.attr('data-tone', options.tone)
 		.children(
-			options.busy === true
-				? h.span.class('ui-spinner').attr('aria-hidden', 'true')
-				: Option.getOrUndefined(
-						Option.map(Option.fromUndefinedOr(options.symbol), symbol =>
-							h.span.class('ui-mark').attr('aria-hidden', 'true').children(Icon(h, symbol))
-						)
-					),
+			Option.getOrUndefined(
+				Option.map(Option.fromUndefinedOr(options.symbol), symbol =>
+					h.span.class('ui-mark').attr('aria-hidden', 'true').children(Icon(h, symbol))
+				)
+			),
 			h.p.attr('role', 'status').children(options.title),
 			Predicate.isNotUndefined(options.cause) && h.p.children(options.cause),
 			Array.isReadonlyArrayNonEmpty(options.actions ?? []) &&
@@ -104,7 +100,7 @@ export function Dialog<M>(h: Html.H<M>, options: DialogOptions<M>) {
 		.on('cancel', Function.constUndefined, {preventDefault: 'always'})
 	return (
 		(options.pending || Predicate.isUndefined(options.dismiss) ? dialog : options.dismiss(dialog, 'cancel'))
-			// Its answer returns focus to what opened it, or to the row in its place when the answer took the opener away.
+			// Its answer returns focus to what opened it, or to the page's first control when the answer took the opener away.
 			.onMount(RestoreSheetFocus({}))
 			.class('ui-dialog')
 			.attr('aria-label', options.label)

@@ -1,301 +1,12 @@
 import './system.css'
 
-import {Array, Function, Match, Number, Option, Order, Predicate, Queue, Record, String, Struct, pipe} from 'effect'
+import {Array, Function, Match, Number, Option, String, pipe} from 'effect'
 
-import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Hover, barKeys, chartSlider, isHeld, stopsText} from './hover.ts'
-import type {HoverOptions} from './hover.ts'
-import {watch} from './layout.ts'
-
-import {mirrorSpans} from '#src/shared/slots.ts'
-import type {MirrorBar, MirrorTick, PlotPoint} from '#src/shared/slots.ts'
-import type {Tone} from '#src/shared/tokens.ts'
-
-// A bar fills this much of its slot, leaving the rest as the gap to the next.
-const BAR = 0.62
-// The round steps a gridline may take, times a power of ten.
-const STEPS = [1, 2, 2.5, 5, 10]
-
-// A chosen slot, and whether the keyboard chose it.
-export type BarsTap = {readonly index: number; readonly keyed: boolean}
-
-// The slot the chart's range lands on.
-export const Tap = Mount.makeStream('DeslopBarsTap', {args: {}}, (node: unknown) =>
-	watch<BarsTap>(out => {
-		if (!(node instanceof HTMLElement)) throw new TypeError('The bar chart needs an HTML element')
-		const plot = node
-		// The range inside the plot moves by pointer or keys; the last press says which, and whether it moved the range.
-		const press = {keyed: false, moved: false}
-		const keys = barKeys(plot)
-		function offer(event: Event) {
-			if (event.target instanceof HTMLInputElement) {
-				Option.map(Number.parse(event.target.value), index => {
-					Queue.offerUnsafe(out, {index, keyed: press.keyed})
-				})
-			}
-		}
-		function down(event: Event) {
-			if (isHeld(plot)) {
-				if (event instanceof KeyboardEvent && event.key !== 'Tab') event.preventDefault()
-				return
-			}
-			press.keyed = event.type === 'keydown'
-			press.moved = false
-			if (!(event instanceof KeyboardEvent && event.target instanceof HTMLInputElement)) {
-				keys.leave()
-				return
-			}
-			const range = event.target
-			Option.map(keys.press(event, range), index => {
-				range.stepUp(index - range.valueAsNumber)
-				range.dispatchEvent(new Event('input', {bubbles: true}))
-			})
-		}
-		function change(event: Event) {
-			if (isHeld(plot)) return
-			press.moved = true
-			offer(event)
-		}
-		// A tap on the moment already chosen leaves the range where it is, so only its click can name it again.
-		function click(event: Event) {
-			if (!press.moved && !isHeld(plot)) offer(event)
-		}
-		plot.addEventListener('pointerdown', down)
-		plot.addEventListener('keydown', down)
-		plot.addEventListener('input', change)
-		plot.addEventListener('click', click)
-		plot.addEventListener('focusout', keys.leave)
-		return () => {
-			plot.removeEventListener('pointerdown', down)
-			plot.removeEventListener('keydown', down)
-			plot.removeEventListener('input', change)
-			plot.removeEventListener('click', click)
-			plot.removeEventListener('focusout', keys.leave)
-		}
-	})
-)
-
-export type BarsOptions = {
-	readonly down: readonly MirrorBar[]
-	// Round gridlines over a whole chart, each labelled by this, and the bars drawn to that scale.
-	readonly grid?: (value: number) => string
-	// Data that is no longer current: the chart is dimmed, says it is updating and answers no tap or key.
-	readonly held?: boolean
-	// What a slot reads, such as 14:00 · 3 allowed, over its bar under the pointer, or where the arrow keys take it.
-	readonly hover?: HoverOptions | undefined
-	readonly label: string
-	// The moment the chart shows: its slot and what it reads there. Given, the page says where the arrow keys take the chart's slider; none leaves that to what `hover` reads, or without it the chart a picture.
-	readonly moment?: {readonly index: number; readonly text: string}
-	// The slot a tap chose, marked behind its bar.
-	readonly picked?: number | undefined
-	readonly slots: number
-	// Labels under chosen slots; none leaves the time axis out.
-	readonly ticks: readonly MirrorTick[]
-	readonly up: readonly MirrorBar[]
-	// The chart's tap, from a component's part.
-	readonly watch?: View.Part<string, [mount: Mount.Issued<BarsTap, never, unknown, BarsTap>]>
-}
-
-function half<M>(h: Html.H<M>, bars: readonly PlotPoint[], slots: number, options: {readonly up: boolean}) {
-	// Bars of one colour share a path.
-	const groups = Array.groupBy(mirrorSpans(bars), Struct.get('color'))
-	return h
-		.el('svg')
-		.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: `0 0 ${slots} 100`})
-		.children(
-			Array.map(Record.toEntries(groups), entry =>
-				h
-					.el('path')
-					.key(entry[0])
-					.attrs({
-						d: pipe(
-							entry[1],
-							Array.map(span => {
-								const top = options.up ? (1 - span.to) * 100 : span.from * 100
-								// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-								return `M${(span.x + (1 - BAR) / 2).toFixed(2)} ${top.toFixed(2)}h${BAR}v${((span.to - span.from) * 100).toFixed(2)}h-${BAR}z`
-							}),
-							Array.join('')
-						),
-						style: `fill:${entry[0]}`
-					})
-			)
-		)
-}
-
-// Round steps from zero over the tallest stack in a half, such as 0, 1M, 2M and 3M.
-function gridOf(bars: readonly MirrorBar[], format: (value: number) => string, minSteps: number) {
-	const most = Number.max(
-		1,
-		pipe(
-			Array.groupBy(bars, bar => String.String(bar.x)),
-			Record.values,
-			Array.map(column => Number.sumAll(Array.map(column, Struct.get('value')))),
-			Array.reduce(0, Number.max)
-		)
-	)
-	const power = 10 ** Math.floor(Math.log10(most / minSteps))
-	// Counts never step by a fraction, so 2.5 is no step below 10.
-	const step = Number.max(
-		1,
-		pipe(
-			Array.findFirst(STEPS, size => (size * power) % 1 === 0 && size * power >= most / minSteps),
-			Option.getOrElse(Function.constant(10)),
-			size => size * power
-		)
-	)
-	const top = step * Number.max(minSteps, Math.ceil(most / step))
-	return {format, lines: Array.makeBy(Number.increment(Number.round(top / step, 0)), index => index * step), top}
-}
-
-// Each line of a grid carries its label, out in the gutter at the plot's end.
-function gridLines<M>(
-	h: Html.H<M>,
-	grid: {readonly format: (value: number) => string; readonly lines: readonly number[]; readonly top: number}
-) {
-	return Array.map(grid.lines, value =>
-		h.span
-			.key(String.String(value))
-			.style({'--at': String.String(value / grid.top)})
-			.children(h.span.children(grid.format(value)))
-	)
-}
-
-// Labels under chosen slots, the first and the last kept inside the plot.
-function slotTicks<M>(h: Html.H<M>, ticks: readonly MirrorTick[], slots: number) {
-	if (Array.isReadonlyArrayEmpty(ticks)) return undefined
-	return h.div
-		.key('ticks')
-		.class('ui-bars-ticks')
-		.attr('aria-hidden', 'true')
-		.children(
-			Array.map(ticks, tick =>
-				h.span
-					.key(String.String(tick.x))
-					.style({'--at': String.String((tick.x + 0.5) / slots)})
-					.attr(
-						'data-edge',
-						pipe(
-							Match.value(tick.x),
-							Match.when(0, Function.constant('start')),
-							Match.when(Number.decrement(slots), Function.constant('end')),
-							Match.orElse(Function.constUndefined)
-						)
-					)
-					.children(tick.label)
-			)
-		)
-}
-
-// Bars over the range, or two charts back to back about a centre line, such as CPU above and memory below. Every chart drawn with the same slots lines up with the others.
-export function Bars<M>(h: Html.H<M>, options: BarsOptions) {
-	// The chart fills its height with one half, and mirrors about the centre line once the lower half carries bars.
-	const hasDown = Array.some(options.down, bar => bar.y > 0)
-	const grid = Option.map(Option.fromUndefinedOr(options.grid), format => gridOf(options.up, format, 3))
-	const downGrid = Option.flatMap(Option.fromUndefinedOr(options.grid), format =>
-		hasDown ? Option.some(gridOf(options.down, format, 1)) : Option.none()
-	)
-	const up = Option.match(grid, {
-		onNone: () => options.up,
-		onSome: found => Array.map(options.up, bar => ({...bar, y: bar.value / found.top}))
-	})
-	const down = Option.match(downGrid, {
-		onNone: () => options.down,
-		onSome: found => Array.map(options.down, bar => ({...bar, y: bar.value / found.top}))
-	})
-	const upperHalf = h.div
-		.class('ui-bars-half')
-		.children(
-			...Option.toArray(
-				Option.map(grid, found =>
-					h.div.key('grid').class('ui-bars-grid').attr('aria-hidden', 'true').children(gridLines(h, found))
-				)
-			),
-			half(h, up, options.slots, {up: true})
-		)
-	const lowerHalf =
-		hasDown &&
-		h.div.class('ui-bars-half ui-bars-lower').children(
-			...Option.toArray(
-				Option.map(downGrid, found =>
-					h.div
-						.key('down-grid')
-						.class('ui-bars-grid')
-						.attr('aria-hidden', 'true')
-						.children(
-							h.span
-								.key('peak')
-								.style({'--at': '1'})
-								.children(h.span.children(found.format(found.top)))
-						)
-				)
-			),
-			half(h, down, options.slots, {up: false})
-		)
-	const held = options.held === true
-	const stops = pipe(
-		[...options.up, ...options.down],
-		Array.filter(bar => bar.value > 0),
-		Array.map(Struct.get('x')),
-		Array.sort(Order.Number),
-		Array.dedupe
-	)
-	const walks =
-		Predicate.isUndefined(options.moment) &&
-		Predicate.isNotUndefined(options.hover) &&
-		Array.isReadonlyArrayNonEmpty(stops)
-	const label = held ? `${options.label}, updating` : options.label
-	const plot = h.div
-		.class('ui-bars-plot')
-		.attrs({
-			'data-slots': String.String(options.slots),
-			...Option.match(Option.fromUndefinedOr(options.moment), {
-				onNone: () => (walks ? {} : ({'aria-label': label, role: 'img'} as const)),
-				onSome: moment => ({'data-bars': stopsText(stops), 'data-index': String.String(moment.index)})
-			})
-		})
-		.children(
-			Predicate.isNotUndefined(options.picked) &&
-				h.span
-					.key('picked')
-					.class('ui-bars-picked')
-					.attr('aria-hidden', 'true')
-					.style({'--at': String.String(options.picked / options.slots), '--width': String.String(1 / options.slots)}),
-			upperHalf,
-			lowerHalf,
-			Predicate.isNotUndefined(options.hover) &&
-				Hover(h, {
-					...options.hover,
-					band: true,
-					slots: options.slots,
-					walk: walks ? {held, label: options.label, stops} : undefined
-				}),
-			// A held chart keeps its slider in place, so focus on it survives the next read; it reads as updating and moves no more.
-			Predicate.isNotUndefined(options.moment) && chartSlider(h, options, options.moment)
-		)
-	return h.div
-		.class('ui-bars')
-		.attr('data-held', held ? '' : undefined)
-		.attr('data-grid', Option.isSome(grid) ? '' : undefined)
-		.children(
-			Option.match(Option.fromUndefinedOr(options.watch), {
-				onNone: Function.constant(plot),
-				onSome: watching => watching(plot, Tap({}))
-			}),
-			slotTicks(h, options.ticks, options.slots)
-		)
-}
-
-// Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill.
-export function plotPaths(
-	points: readonly Option.Option<number>[],
-	top: number,
-	// `edges` carries the first and the last reading to the plot's own ends, half a slot past their middles; `starts` are the slots a run begins anew in.
-	options: {readonly edges?: boolean; readonly starts?: PlotSeriesOptions['starts']} = {}
-) {
+// Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill, and the first and the last reading reach the plot's own ends, half a slot past their middles.
+function plotPaths(points: readonly Option.Option<number>[], top: number) {
 	const readings = Array.map(points, (point, index) =>
 		Option.map(point, value => ({
 			at: index,
@@ -305,30 +16,21 @@ export function plotPaths(
 	const runs = Array.isReadonlyArrayNonEmpty(readings)
 		? pipe(
 				readings,
-				// Each reading is asked against the first of its run, so one that starts anew ends the run before it.
-				Array.groupWith(
-					(next, first) =>
-						Option.isSome(next) === Option.isSome(first) &&
-						!Option.exists(next, point => Array.contains(options.starts ?? [], point.at))
-				),
+				Array.groupWith((next, first) => Option.isSome(next) === Option.isSome(first)),
 				Array.map(group => Array.getSomes(group)),
-				Array.map(run =>
-					options.edges === true
-						? [
-								...pipe(
-									run,
-									Array.takeWhile(point => point.at === 0),
-									Array.map(point => ({at: -0.5, y: point.y}))
-								),
-								...run,
-								...pipe(
-									run,
-									Array.filter(point => point.at === Number.decrement(points.length)),
-									Array.map(point => ({at: point.at + 0.5, y: point.y}))
-								)
-							]
-						: run
-				)
+				Array.map(run => [
+					...pipe(
+						run,
+						Array.takeWhile(point => point.at === 0),
+						Array.map(point => ({at: -0.5, y: point.y}))
+					),
+					...run,
+					...pipe(
+						run,
+						Array.filter(point => point.at === Number.decrement(points.length)),
+						Array.map(point => ({at: point.at + 0.5, y: point.y}))
+					)
+				])
 			)
 		: []
 	const line = pipe(
@@ -362,180 +64,74 @@ export function plotPaths(
 			),
 			Array.join('')
 		),
-		line,
-		viewBox: `-0.5 0 ${Number.max(1, points.length)} 100`
+		line
 	}
 }
 
-export type SparkOptions = {
-	// A bar per slot instead of a line over its faint area.
-	readonly bars?: boolean | undefined
-	readonly label: string
-	// With bars: the slots to read, such as those with a failed run, in the spark's tone; the others are quiet.
-	readonly marked?: readonly boolean[] | undefined
-	// The value the top of the cell stands for, such as the machine's capacity.
-	readonly max: number
-	// Nothing read yet: a dashed, breathing baseline.
-	readonly pending?: boolean | undefined
-	readonly points: readonly Option.Option<number>[]
-	// A 24 px spark, for a row with room, such as a timeline's.
-	readonly tall?: boolean | undefined
-	readonly tone?: Tone | undefined
-}
+export type PlotTick = {readonly label: string; readonly x: number}
 
-// One bar per slot read; a reading above zero keeps at least `least` of the height, so a slot read small never looks unread.
-function barPath(points: readonly Option.Option<number>[], top: number, least: number) {
-	return pipe(
-		points,
-		Array.map((point, index) =>
-			pipe(
-				point,
-				Option.filter(value => value > 0),
-				Option.match({
-					onNone: Function.constant(''),
-					onSome: value => {
-						const tall = Number.max(least, (Number.min(value, top) / top) * 100)
-						// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- an SVG path's h command after a coordinate, not an hour.
-						return `M${(index + 0.15).toFixed(2)} ${(100 - tall).toFixed(2)}h0.7v${tall.toFixed(2)}h-0.7z`
-					}
-				})
-			)
-		),
-		Array.join('')
-	)
-}
-
-// A small series in a row's cell, at the cell's width: CPU over the last hour, or requests per hour. It reads as one image named by `label`.
-export function Spark<M>(h: Html.H<M>, options: SparkOptions) {
-	const read = Array.isReadonlyArrayNonEmpty(Array.getSomes(options.points))
-	const top = Number.max(options.max, 1e-9)
-	const plot = plotPaths(options.points, top)
-	const slots = Number.max(1, options.points.length)
-	// One pixel of the spark's 16 or 24 px height, in its 100-unit viewBox.
-	const pixel = 100 / (options.tall === true ? 24 : 16)
-	const bars = Array.map(options.points, (point, index) =>
-		Option.filter(point, () => options.marked?.[index] !== false)
-	)
-	const quiet = Array.map(options.points, (point, index) =>
-		Option.filter(point, () => options.marked?.[index] === false)
-	)
-	return h.span
-		.class('ui-spark')
-		.attrs({
-			'aria-label': options.label,
-			'data-empty': !read && options.pending !== true ? '' : undefined,
-			'data-pending': options.pending === true ? '' : undefined,
-			'data-tall': options.tall === true ? '' : undefined,
-			'data-tone': options.tone,
-			role: 'img',
-			title: options.label
-		})
-		.children(
-			read &&
-				h
-					.el('svg')
-					.attrs({
-						'aria-hidden': 'true',
-						preserveAspectRatio: 'none',
-						viewBox: options.bars === true ? `0 0 ${slots} 100` : plot.viewBox
-					})
-					.children(
-						options.bars === true
-							? [
-									Predicate.isNotUndefined(options.marked) &&
-										h
-											.el('path')
-											.key('quiet')
-											.attrs({d: barPath(quiet, top, pixel), 'data-quiet': ''}),
-									h
-										.el('path')
-										.key('bars')
-										.attrs({d: barPath(bars, top, pixel), 'data-bars': ''})
-								]
-							: [
-									h.el('path').key('area').attrs({d: plot.fill, 'data-area': ''}),
-									h.el('path').key('line').attrs({d: plot.line, 'data-line': ''})
-								]
-					)
-		)
-}
-
-// One line of a plot, over its faint area: `quiet` for what it is compared with, such as the whole machine behind one app.
-export type PlotSeriesOptions = {
-	readonly key: string
-	readonly points: readonly Option.Option<number>[]
-	readonly quiet?: boolean | undefined
-	// The slots its line begins again in, such as where an app came back after a restart. It leaves one slot open, where one not read leaves two.
-	readonly starts?: readonly number[] | undefined
-	readonly tone?: Tone | undefined
-}
-
-// Lines over one span on one round scale, such as an app's CPU before its machine's, with three gridlines, the time under them and what it reads under the pointer.
+// A reading over a span on one round scale, such as an app's CPU over a day, with three gridlines and the time under them.
 export function Plot<M>(
 	h: Html.H<M>,
 	options: {
 		readonly format: (value: number) => string
-		readonly hover?: HoverOptions | undefined
 		readonly label: string
-		// Drawn in their order, so the one to read comes last.
-		readonly series: readonly PlotSeriesOptions[]
-		readonly slots: number
-		readonly ticks: readonly MirrorTick[]
+		readonly points: readonly Option.Option<number>[]
+		readonly ticks: readonly PlotTick[]
 		readonly top: number
 	}
 ) {
 	const top = Number.max(options.top, 1e-9)
 	const lines = [0, top / 2, top]
-	// The arrow keys go along the line to read, past what was not read.
-	const stops = pipe(
-		Array.last(options.series),
-		Option.map(series => Array.getSomes(Array.map(series.points, (point, index) => Option.as(point, index)))),
-		Option.getOrElse(Array.empty<number>)
-	)
-	const walks = Predicate.isNotUndefined(options.hover) && Array.isReadonlyArrayNonEmpty(stops)
+	const paths = plotPaths(options.points, top)
 	return h.div
-		.class('ui-bars ui-plot')
-		.attrs({
-			'data-grid': '',
-			'data-wide': Array.some(lines, line => String.length(options.format(line)) > 6) ? '' : undefined
-		})
+		.class('ui-plot')
+		.attr('data-wide', Array.some(lines, line => String.length(options.format(line)) > 6) ? '' : undefined)
 		.children(
 			h.div
-				.class('ui-bars-plot')
-				.attrs(walks ? {} : {'aria-label': options.label, role: 'img'})
+				.class('ui-plot-lines')
+				.attrs({'aria-label': options.label, role: 'img'})
 				.children(
-					h.div.class('ui-bars-half').children(
-						h.div
-							.key('grid')
-							.class('ui-bars-grid')
-							.attr('aria-hidden', 'true')
-							.children(gridLines(h, {format: options.format, lines, top})),
-						Array.map(options.series, series => {
-							const paths = plotPaths(series.points, top, {edges: true, starts: series.starts})
-							return h
-								.el('svg')
-								.key(series.key)
-								.attrs({
-									'aria-hidden': 'true',
-									'data-quiet': series.quiet === true ? '' : undefined,
-									'data-tone': series.tone,
-									preserveAspectRatio: 'none',
-									viewBox: `-0.5 0 ${options.slots} 100`
-								})
-								.children(
-									h.el('path').key('area').attrs({d: paths.fill, 'data-area': ''}),
-									h.el('path').key('line').attrs({d: paths.line, 'data-line': ''})
-								)
-						})
-					),
-					Predicate.isNotUndefined(options.hover) &&
-						Hover(h, {
-							...options.hover,
-							slots: options.slots,
-							walk: walks ? {held: false, label: options.label, stops} : undefined
-						})
+					h.div
+						.class('ui-plot-grid')
+						.attr('aria-hidden', 'true')
+						.children(
+							Array.map(lines, value =>
+								h.span
+									.key(String.String(value))
+									.style({'--at': String.String(value / top)})
+									.children(h.span.children(options.format(value)))
+							)
+						),
+					h
+						.el('svg')
+						.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: `-0.5 0 ${options.points.length} 100`})
+						.children(
+							h.el('path').attrs({d: paths.fill, 'data-area': ''}),
+							h.el('path').attrs({d: paths.line, 'data-line': ''})
+						)
 				),
-			slotTicks(h, options.ticks, options.slots)
+			// The first and the last label stand inside the plot.
+			h.div
+				.class('ui-plot-ticks')
+				.attr('aria-hidden', 'true')
+				.children(
+					Array.map(options.ticks, tick =>
+						h.span
+							.key(String.String(tick.x))
+							.style({'--at': String.String((tick.x + 0.5) / options.points.length)})
+							.attr(
+								'data-edge',
+								pipe(
+									Match.value(tick.x),
+									Match.when(0, Function.constant('start')),
+									Match.when(Number.decrement(options.points.length), Function.constant('end')),
+									Match.orElse(Function.constUndefined)
+								)
+							)
+							.children(tick.label)
+					)
+				)
 		)
 }
 
@@ -548,26 +144,6 @@ export type WaterfallRowOptions = {
 	readonly state?: string | undefined
 	readonly value: string
 	readonly width: number
-}
-
-// A span's name, its bar on the scale and its duration, the cells of every kind of row.
-function waterfallCells<M>(h: Html.H<M>, options: WaterfallRowOptions) {
-	return [
-		h.span.children(options.name),
-		h.span
-			.class('ui-waterfall-track')
-			.attr('aria-hidden', 'true')
-			.children(h.i.style({'--left': `${options.left * 100}%`, '--width': `${options.width * 100}%`})),
-		h.span.children(options.value)
-	]
-}
-
-function waterfallButton<M>(h: Html.H<M>, options: WaterfallRowOptions) {
-	return h.button
-		.class('ui-waterfall-row')
-		.style({'--depth': `${options.depth}`})
-		.attrs({'data-root': options.root ? '' : undefined, 'data-state': options.state, type: 'button'})
-		.children(waterfallCells(h, options))
 }
 
 // A waterfall: the scale's line, then a row per span, each opening what it holds beneath it.
@@ -587,21 +163,19 @@ export const Waterfall = {
 					.class('ui-waterfall-row')
 					.style({'--depth': `${options.depth}`})
 					.attrs({'aria-label': options.label, 'data-root': options.root ? '' : undefined, 'data-state': options.state})
-					.children(waterfallCells(h, options)),
+					.children(
+						h.span.children(options.name),
+						h.span
+							.class('ui-waterfall-track')
+							.attr('aria-hidden', 'true')
+							.children(h.i.style({'--left': `${options.left * 100}%`, '--width': `${options.width * 100}%`})),
+						h.span.children(options.value)
+					),
 				h.div
 					.class('ui-waterfall-more')
 					.style({'--depth': `${options.depth}`})
 					.children(more)
 			),
-	// What a span holds, opened under its row.
-	More: <M>(h: Html.H<M>, options: {readonly depth: number; readonly id: string}) =>
-		h.div
-			.class('ui-waterfall-more')
-			.attr('id', options.id)
-			.style({'--depth': `${options.depth}`}),
-	// The rows of one trace, which the arrow keys walk.
-	Root: <M>(h: Html.H<M>) => h.div.class('ui-waterfall').attrs({'aria-label': 'Spans', role: 'group'}),
-	// One span: its name indented by its depth, its bar and its duration; `wire` gives the button its press, such as opening the span.
-	Row: <M, R>(h: Html.H<M>, options: WaterfallRowOptions, wire: (button: ReturnType<typeof waterfallButton<M>>) => R) =>
-		wire(waterfallButton(h, options))
+	// The rows of one trace.
+	Root: <M>(h: Html.H<M>) => h.div.class('ui-waterfall').attrs({'aria-label': 'Spans', role: 'group'})
 }

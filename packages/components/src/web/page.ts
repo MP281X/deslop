@@ -8,7 +8,7 @@ import {layerKeyboard} from './keyboard.ts'
 export type WebHost<M = never> = Html.H<M>
 export type WebVocabulary = View.Vocabulary<Html.Elements>
 
-// Shows the component `app` builds from the HTML elements in `root`, with the palette and table keys every app shares.
+// Shows the component `app` builds from the HTML elements in `root`, with the command bar and keys every app shares.
 export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
 	app: (
 		elements: WebVocabulary

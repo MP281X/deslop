@@ -16,7 +16,7 @@ import {
 } from 'effect'
 
 import {STATUS, countFormat} from '@deslop/components/format'
-import type {State} from '@deslop/components/tokens'
+import type {Tone} from '@deslop/components/tokens'
 
 import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, ReadingSave, keyOf, readingAt} from './contract.ts'
 import type {ChapterList, ChapterNumber, ReadingChapter} from './contract.ts'
@@ -27,7 +27,7 @@ export const CHAPTER_STATES = {
 	read: {label: 'Read', state: 'healthy'},
 	reading: {label: STATUS.reading, state: 'progress'},
 	unread: {label: 'Unread', state: 'inactive'}
-} as const satisfies Record<string, {readonly label: string; readonly state: State}>
+} as const satisfies Record<string, {readonly label: string; readonly state: Tone}>
 
 // How far into a chapter, counting pages from one: "Page 3 of 20", or a spread's "Page 3–4 of 20".
 export function pageLine(page: number, pages: number, last: number = page) {

@@ -30,6 +30,11 @@
 	color: var(--warning);
 }
 
+/* On a page, unlike in a card, its symbol stands on nothing. */
+.ui-shell .ui-empty > .ui-mark {
+	background: none;
+}
+
 .ui-empty > h2,
 .ui-empty > [role='status'] {
 	margin: 0;
@@ -152,68 +157,6 @@
 	animation: ui-delay 0s 150ms backwards;
 }
 
-.ui-bone {
-	display: flex;
-	align-items: center;
-	gap: 16px;
-	box-sizing: border-box;
-	min-height: var(--row);
-	padding: 0 var(--gutter);
-	border-bottom: 1px solid var(--line);
-}
-
-.ui-bone::before,
-.ui-bone::after {
-	content: '';
-	height: 8px;
-	background: var(--fill);
-}
-
-.ui-bone::before {
-	width: 40%;
-}
-
-.ui-bone::after {
-	width: 16%;
-	margin-inline-start: auto;
-}
-
-.ui-bone:nth-child(even)::before {
-	width: 56%;
-}
-
-/* The table's header line: its height, with quieter labels. */
-.ui-bone[data-head] {
-	min-height: var(--control);
-}
-
-.ui-bone[data-head]::before,
-.ui-bone[data-head]::after {
-	width: 64px;
-	height: 6px;
-}
-
-/* A row's mark, as large as the mark that lands, before its name. */
-.ui-bone > .ui-bone-mark {
-	order: -1;
-	flex: none;
-	width: 20px;
-	height: 20px;
-	background: var(--fill);
-}
-
-/* In a narrow column a row led by a picture stands as tall as its name over its second line. */
-@container pane (width < 480px) {
-	.ui-bone:has(> .ui-bone-mark[data-large]) {
-		min-height: 52px;
-	}
-}
-
-.ui-bone > .ui-bone-mark[data-large] {
-	width: 36px;
-	height: 36px;
-}
-
 /* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */
 .ui-dialog {
 	box-sizing: border-box;
@@ -249,23 +192,6 @@
 
 .ui-dialog p[role='alert'] {
 	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-}
-
-.ui-dialog pre {
-	min-height: 0;
-	margin: 0;
-	padding: 8px;
-	overflow-y: auto;
-	background: var(--fill);
-	font: 400 0.75rem/1rem var(--font);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-}
-
-.ui-dialog form {
-	display: flex;
-	flex-direction: column;
-	gap: 12px;
 }
 
 .ui-dialog-actions {

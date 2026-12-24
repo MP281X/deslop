@@ -11,7 +11,7 @@ import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
 import {ReadStatus} from './status.ts'
 
-import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
+import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
 import type {FailureAlertOptions, PaneLeaf, Press} from '#src/shared/model.ts'
 
@@ -38,14 +38,7 @@ function signInView<M>(h: Html.H<M>, options: SignInOptions) {
 			.children(
 				options.running ? h.span.class('ui-spinner').attr('aria-hidden', 'true') : Icon(h, 'github'),
 				options.running ? SIGN_IN.running : SIGN_IN.action
-			),
-		...Option.toArray(
-			Option.map(options.signOut, signOut =>
-				signOut
-					.press(Button(h, {disabled: signOut.pending, variant: 'ghost'}), 'click')
-					.children(Icon(h, SIGN_OUT.symbol), SIGN_OUT.label)
 			)
-		)
 	)
 }
 
@@ -60,15 +53,13 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				)
 				.children(Icon(h, options.symbol), options.label),
 		layout: (h, options) => Page(h, {content: options.content, status: ReadStatus(h, {}), title: document.title}),
-		// A message with nothing to press is one the screen waits on, such as a sign-in; failed and empty states sit centred in their column.
 		message: (h, options, actions) =>
 			Empty(h, {
 				actions,
-				busy: options.kind === 'busy',
 				cause: options.cause,
-				symbol: options.kind === 'busy' ? undefined : MESSAGE_SYMBOLS[options.kind],
+				symbol: MESSAGE_SYMBOLS[options.kind],
 				title: options.title,
-				tone: options.kind === 'failure' || options.kind === 'refused' ? 'error' : undefined
+				tone: options.kind === 'refused' ? 'error' : undefined
 			}),
 		notice: (h, text) => Notice(h, {text, tone: 'error'}),
 		signIn: signInView

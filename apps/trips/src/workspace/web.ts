@@ -25,7 +25,6 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'trips',
-				back: Option.none(),
 				list: {
 					content: () => ridesPage(h, screen),
 					read: screen.listRead,

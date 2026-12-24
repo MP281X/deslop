@@ -92,12 +92,11 @@ export function Stash(h: WebHost, screen: StashScreen) {
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'stash',
-				back: Option.none(),
 				list: {
-					bones: {rows: 120, tiles: {leads: false, shape: TILE_SHAPE}},
 					content: () => wall(h, screen),
 					read: screen.read,
-					title: 'Stash'
+					title: 'Stash',
+					waiting: {leads: false, rows: 120, shape: TILE_SHAPE}
 				},
 				listKey: 'saves',
 				name: 'Stash',

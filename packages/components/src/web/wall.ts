@@ -452,7 +452,6 @@ export function WallPage(
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: options.app,
-				back: Option.none(),
 				list: {
 					content: () =>
 						Option.getOrUndefined(

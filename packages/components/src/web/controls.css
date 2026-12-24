@@ -1,4 +1,4 @@
-/* Controls: 32 px and square at every pointer. A button and a segmented switch carry a hairline edge over a quiet fill, so stacked rows never fuse into one slab; icon buttons stay bare. The primary action alone is filled in the ink. */
+/* Controls: 32 px and square at every pointer. A button carries a hairline edge over a quiet fill, so stacked buttons never fuse into one slab; icon buttons stay bare. The primary action alone is filled in the ink. */
 .ui-button,
 .ui-icon-button {
 	display: inline-flex;
@@ -50,11 +50,6 @@
 	color: var(--error);
 }
 
-.ui-icon-button:is([aria-expanded='true'], [aria-pressed='true']) {
-	background: var(--press);
-	color: var(--fg);
-}
-
 @media (hover: hover) {
 	.ui-button:hover:not(:disabled, [aria-disabled='true']) {
 		background: color-mix(in srgb, var(--ink) 14%, transparent);
@@ -77,8 +72,7 @@
 	background: var(--muted);
 }
 .ui-icon-button:active:not(:disabled, [aria-disabled='true']),
-.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']),
-.ui-segmented > button:active {
+.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']) {
 	background: var(--press);
 	color: var(--fg);
 }
@@ -93,37 +87,6 @@
 
 .ui-icon-button:is(:disabled, [aria-disabled='true']) {
 	background: none;
-}
-
-/* A choice of views or ranges. */
-.ui-segmented {
-	display: inline-flex;
-	flex: none;
-	box-sizing: border-box;
-	height: var(--control);
-	padding: calc((32px - 28px) / 2);
-	border: 1px solid var(--line);
-	background: var(--fill);
-}
-
-.ui-segmented > button {
-	position: relative;
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 0 8px;
-	border: 0;
-	background: none;
-	color: var(--muted);
-	font: 500 0.75rem/1rem var(--font);
-	text-decoration: none;
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.ui-segmented > [aria-pressed='true'] {
-	background: var(--raised);
-	color: var(--fg);
 }
 
 .ui-count {
@@ -148,11 +111,7 @@
 }
 
 @media (hover: hover) {
-	.ui-segmented > button:hover:not([aria-pressed='true']) {
-		color: var(--fg);
-	}
-	.ui-search:hover:not(:has(> input:disabled)),
-	.ui-input:hover:not(:disabled, [readonly]) {
+	.ui-search:hover:not(:has(> input:disabled)) {
 		background: var(--press);
 	}
 }
@@ -211,52 +170,6 @@
 	background: var(--press);
 	color: var(--muted);
 	font: 400 0.6875rem/1.25rem var(--mono);
-}
-
-/* A form's field: its label over the input, and why the value was refused under it. */
-.ui-field {
-	display: flex;
-	flex-direction: column;
-	gap: 4px;
-	min-width: 0;
-	border: 0;
-	margin: 0;
-	padding: 0;
-}
-
-.ui-field > :is(label, legend) {
-	padding: 0;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--font);
-}
-
-.ui-input {
-	box-sizing: border-box;
-	width: 100%;
-	min-width: 0;
-	height: var(--control);
-	padding: 0 8px;
-	border: 0;
-	background: var(--fill);
-	color: var(--fg);
-	font: 400 0.8125rem/1.25rem var(--font);
-}
-
-.ui-input:focus-visible {
-	outline: 2px solid var(--ink);
-	outline-offset: -2px;
-}
-
-/* A focused invalid field keeps the focus ring; its alert says what is wrong. */
-.ui-input[aria-invalid='true']:not(:focus-visible) {
-	outline: 1px solid var(--error);
-	outline-offset: -1px;
-}
-
-.ui-field > [role='alert'] {
-	margin: 0;
-	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-	font: 400 0.75rem/1rem var(--font);
 }
 
 /* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
@@ -491,7 +404,7 @@
 	color: var(--error);
 }
 
-.ui-menu-item:is(:hover, :focus-visible, [aria-pressed='true']):not(:disabled) {
+.ui-menu-item:is(:hover, :focus-visible):not(:disabled) {
 	background: var(--press);
 }
 
@@ -500,43 +413,17 @@
 	cursor: default;
 }
 
+.ui-more {
+	flex: none;
+}
+
 .ui-menu-separator {
 	height: 1px;
 	margin: 4px -4px;
 	background: var(--line);
 }
 
-/* A row's menu opens where it was asked, which its list sets. */
-.ui-menu[data-list-menu] {
-	position: fixed;
-	margin: 0;
-	position-area: none;
-	position-try-fallbacks: none;
-}
-
-/* A header's actions. A narrow header keeps its first and folds the rest into one More menu. */
-.ui-toolbar {
-	display: flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	min-width: 0;
-}
-
-.ui-toolbar-overflow {
-	display: none;
-}
-
-@container pane (width < 560px) {
-	.ui-toolbar > [data-folds] {
-		display: none;
-	}
-	.ui-toolbar-overflow {
-		display: contents;
-	}
-}
-
-/* Touch screens get a 44 px target around each control. A button, a segmented switch and an icon button keep their drawn 32 px and reach 44 px through an unseen margin, so rows of them never swell into grey slabs or crowd a bar; menu items grow to 44 px themselves. */
+/* Touch screens get a 44 px target around each control. A button and an icon button keep their drawn 32 px and reach 44 px through an unseen margin, so rows of them never swell into grey slabs or crowd a bar; menu items grow to 44 px themselves. */
 @media (pointer: coarse) {
 	.ui-menu-item {
 		min-height: var(--touch);
@@ -549,8 +436,7 @@
 		inset: calc((var(--control) - var(--touch)) / 2);
 		content: '';
 	}
-	.ui-button::after,
-	.ui-segmented > :is(a, button)::after {
+	.ui-button::after {
 		content: '';
 		position: absolute;
 		/* Measured from inside the button's hairline. */
@@ -560,13 +446,8 @@
 	.ui-cell:has(> .ui-button) {
 		overflow: visible;
 	}
-	/* A segment stands 26 px inside its switch's hairline and padding. */
-	.ui-segmented > :is(a, button)::after {
-		inset: calc((26px - 44px) / 2) 0;
-	}
 	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
-	.ui-search > input,
-	.ui-input {
+	.ui-search > input {
 		font-size: 1rem;
 		line-height: 1.5rem;
 	}

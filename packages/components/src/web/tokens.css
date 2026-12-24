@@ -2,7 +2,7 @@
 :root {
 	color-scheme: light dark;
 
-	/* Surfaces: the page and its bar on the panel, the reader on its own canvas, a chosen segment or an overlay on the raised surface. */
+	/* Surfaces: the page and its bar on the panel, the reader on its own canvas, an overlay on the raised surface. */
 	--canvas: light-dark(oklch(0.982 0 0), oklch(0.08 0 0));
 	--panel: light-dark(oklch(1 0 0), oklch(0.145 0 0));
 	--raised: light-dark(oklch(1 0 0), oklch(0.21 0 0));
@@ -18,23 +18,18 @@
 	--fg: color-mix(in srgb, var(--ink) 92%, transparent);
 	--muted: color-mix(in srgb, var(--ink) 66%, transparent);
 	--faint: color-mix(in srgb, var(--ink) 57%, transparent);
-	/* A chart's bars that only stand behind the ones to read, such as the runs that went well. */
+	/* What only stands behind what is read: a request's steps that went well, and a scrollbar. */
 	--quiet: color-mix(in srgb, var(--ink) 30%, transparent);
-	/* Fills for a control at rest and a pressed or current one, the hairline between groups and a selected row. */
+	/* Fills for a control at rest and a pressed or current one, the hairline between groups and an unfolded step. */
 	--fill: color-mix(in srgb, var(--ink) 5%, transparent);
 	--press: color-mix(in srgb, var(--ink) 9%, transparent);
 	--line: color-mix(in srgb, var(--ink) 9%, transparent);
 	--selected: color-mix(in srgb, var(--ink) 7%, var(--panel));
 	--scrim: oklch(0.08 0 0 / 50%);
 
-	/* State: green healthy, amber needs attention, red failed, teal scheduled, grey inactive. Work in progress and new work take the text colour; new is the one filled mark. Nothing is blue. */
-	--healthy: light-dark(oklch(0.6 0.16 150), oklch(0.74 0.17 150));
+	/* State: amber needs attention, red failed. Nothing is blue. */
 	--warning: light-dark(oklch(0.72 0.16 70), oklch(0.8 0.15 75));
 	--error: light-dark(oklch(0.58 0.22 27), oklch(0.7 0.19 25));
-	--progress: var(--ink);
-	--new: var(--ink);
-	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
-	--inactive: var(--muted);
 
 	/* A wall, in the iPhone's own colours: the ground, a tile on it or in a card in T3, the dark square under a symbol as under an app's icon, a broken tile and what stands on it, an unusual number, and the words on a tile's action. */
 	--wall-ground: light-dark(#f2f2f7, #000);
@@ -57,7 +52,6 @@
 	--bar: 48px;
 	--row: 40px;
 	--gutter: 16px;
-	--list: 350px;
 	/* Every chart's height on a page. */
 	--chart: 220px;
 }

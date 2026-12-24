@@ -1,9 +1,9 @@
 import {Array, DateTime, Effect, Equal, Function, Option, Schema, Stream, pipe} from 'effect'
-import type {Duration, Layer} from 'effect'
+import type {Duration} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
-import type {View, Router} from 'effect/ui'
+import type {View} from 'effect/ui'
 
 import {SignedIn} from '@deslop/components/model'
 
@@ -231,8 +231,7 @@ export type AppScreen<Parts extends ScreenParts> = Parts &
 export function shellApp<
 	Props extends {readonly route: {readonly _tag: string}},
 	Parts extends ScreenParts,
-	Needs,
-	Workspace
+	Needs
 >(options: {
 	readonly every: Duration.Input
 	readonly name: string
@@ -240,8 +239,6 @@ export function shellApp<
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>
 	// Why the sign-in that came back to this address failed, said until the next one does.
 	readonly signInError?: (route: Props['route']) => Option.Option<string>
-	// The layer of workspaceNavigation for a list-detail workspace, else Layer.empty.
-	readonly workspace: Layer.Layer<Workspace, never, Router.Router>
 }) {
 	const AppShell = appShell(options)
 	const signInError = options.signInError ?? (() => Option.none<string>())
@@ -249,27 +246,24 @@ export function shellApp<
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: AppScreen<Parts>) => View.Content<never, R>
 	) {
-		return pipe(
-			Component.withElements(elements)({
-				message: Schema.Never,
-				model: Schema.Null,
-				name: 'App',
-				props: options.props
-			}).make({
-				init: Function.constNull,
-				update: Function.constNull,
-				view: h =>
-					AppShell(h, {
-						view: shell =>
-							options.screen(h, {
-								key: `${shell.accountGeneration}`,
-								props: {now: shell.now, route: h.props.route},
-								view: screen =>
-									view(h, {...screen, ...shell, problem: problemOf(screen, shell, signInError(h.props.route))})
-							})
-					})
-			}),
-			Component.provide(options.workspace, {local: true})
-		)
+		return Component.withElements(elements)({
+			message: Schema.Never,
+			model: Schema.Null,
+			name: 'App',
+			props: options.props
+		}).make({
+			init: Function.constNull,
+			update: Function.constNull,
+			view: h =>
+				AppShell(h, {
+					view: shell =>
+						options.screen(h, {
+							key: `${shell.accountGeneration}`,
+							props: {now: shell.now, route: h.props.route},
+							view: screen =>
+								view(h, {...screen, ...shell, problem: problemOf(screen, shell, signInError(h.props.route))})
+						})
+				})
+		})
 	}
 }

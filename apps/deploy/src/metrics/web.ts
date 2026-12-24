@@ -89,8 +89,7 @@ function chartOf(h: WebHost, history: HistoryRead, answer: ResourceAnswer, id: O
 	return Plot(h, {
 		format: label,
 		label: `${MEASURES[answer.sort]}, peak ${label(highest)}`,
-		series: [{key: 'lead', points}],
-		slots: SLOTS,
+		points,
 		ticks: Array.map(TICKS, x => ({
 			label: momentOf(
 				span > Duration.toMillis(Duration.days(1)) ? '7d' : '24h',

@@ -92,15 +92,6 @@ export function timesOf(count: number) {
 	return countOf(count, 'time', 'times')
 }
 
-// Names as a sentence lists them, such as `SA501 and SA502` or `SA501, SA502, and SA503`. Hermes on the iPhone has no Intl.ListFormat.
-export function listOf(names: readonly string[]) {
-	return Array.matchRight(names, {
-		onEmpty: Function.constant(''),
-		onNonEmpty: (init, last) =>
-			init.length < 2 ? Array.join([...init, last], ' and ') : `${Array.join(init, ', ')}, and ${last}`
-	})
-}
-
 export const fractionFormat = new Intl.NumberFormat(NUMBERS, {maximumFractionDigits: 1})
 // A count that may run large: "980", "1.2K", "3.4M". Hermes has no compact notation, so the step is chosen here; a count that rounds up to the next step takes it, as "1M" for 999,990.
 export const compactCountFormat = {

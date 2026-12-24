@@ -1,70 +1,27 @@
 import './system.css'
 
-import {Array, Function, Number, Option, Record, String, pipe} from 'effect'
+import {Array, Function, Option, Record} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Answer, AnswerLead, AnswerRows} from './answer.ts'
+import {AnswerLead, AnswerRows} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
-import {Bars, Plot, Spark, Waterfall} from './chart.ts'
-import {Button, IconButton, Input, Field, Kbd, LinkButton, Search, SegmentButton, Segmented} from './controls.ts'
-import {BlockLabel, Facts, Prose, Stack} from './detail.ts'
+import {Button, IconButton} from './controls.ts'
 import {Empty, Notice, Spinner, Toast} from './feedback.ts'
-import {Icon} from './icon.ts'
-import {List} from './list.ts'
 import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
-import {Avatar, Mark, quantity} from './status.ts'
-import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.ts'
+import {Mark} from './status.ts'
 import {Tiles} from './tiles.ts'
-import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from './trip.ts'
 import {WallView} from './wall.ts'
 
-import {DELETE} from '#src/shared/components.ts'
-import {percentFigure} from '#src/shared/format.ts'
-import {Control, Profile, SignedIn} from '#src/shared/model.ts'
-import type {Press, ToolbarOptions} from '#src/shared/model.ts'
+import {Profile, SignedIn} from '#src/shared/model.ts'
+import type {Press} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
-const COLUMNS = {
-	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
-	memory: {end: true, label: 'Memory', width: 'max-content'},
-	name: {label: 'Name', width: 'minmax(0, 1fr)'}
-} as const
-
-const WAVE = Array.makeBy(60, index => Option.some(30 + 25 * Math.sin(index / 6) + (index % 7) * 3))
-
-const GAPPED = Array.makeBy(60, index => (index > 20 && index < 28 ? Option.none() : Option.some((index * 37) % 90)))
-
-const ROWS = [
-	{cpu: WAVE, memory: '420 MB', meta: '', name: 'Scope', tone: undefined},
-	{cpu: GAPPED, memory: '96 MB', meta: '3 restarts', name: 'Gateway', tone: 'warning'},
-	{
-		cpu: Array.makeBy(60, () => Option.none<number>()),
-		memory: '',
-		meta: 'Next 03:00',
-		name: 'nightly-backup',
-		tone: undefined
-	},
-	{cpu: WAVE, memory: '', meta: 'Exited (1)', name: 'minecraft', tone: 'error'}
-] as const
-
-const NOTES = Array.map(Array.range(1, 200), number => ({id: `note-${number}`, title: `Note ${number}`}))
-
 // A cover at a chapter's shape.
 const COVER = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="80" height="112"><rect width="80" height="112" fill="gray"/></svg>')}`
-
-function remove(id: string) {
-	return Control.cases.Command.make({
-		destructive: true,
-		id: `remove:${id}`,
-		label: DELETE.label,
-		symbol: Option.some(DELETE.symbol)
-	})
-}
 
 const MARKS: Record.ReadonlyRecord<string, TileMark> = {
 	openai: TileMark.cases.Brand.make({brand: 'openai'}),
@@ -103,327 +60,8 @@ function galleryAccount(still: Press) {
 	} satisfies AccountOptions
 }
 
-// The primitives of one kind under their name.
-function part<M>(h: Html.H<M>, label: string, ...content: readonly View.Input<M>[]) {
-	return Stack(h)
-		.key(label)
-		.children(BlockLabel(h, {label}), ...content)
-}
-
-// The primitives in one scheme, in an app's shell: `vp run --filter @deslop/components gallery` stands the light and the dark side by side. `still` is the press every control gets and `choose` every menu's choice, neither going anywhere. A list and a chart's hover are components, so each is drawn under a key of its own.
-export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: ToolbarOptions['choose']) {
-	const controls = part(
-		h,
-		'Controls',
-		h.div
-			.class('ui-wrap')
-			.children(
-				Button(h, {variant: 'primary'}).children('Add item'),
-				Button(h).children('Cancel'),
-				Button(h, {variant: 'ghost'}).children('Details'),
-				Button(h, {variant: 'danger'}).children('Delete'),
-				Button(h, {disabled: true}).children('Disabled'),
-				LinkButton(h, {href: '#'}).children(Icon(h, 'arrow.down.circle'), 'Download'),
-				IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
-				IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
-				IconButton(h, {label: 'Starred', pressed: true, symbol: 'eye'}),
-				Kbd(h, '/')
-			),
-		Segmented(h, 'Filter').children(
-			SegmentButton(h, {current: true, label: 'All'}),
-			SegmentButton(h, {current: false, label: 'Failing'}),
-			SegmentButton(h, {current: false, label: 'Jobs'})
-		),
-		Search(h, h.input.attrs({'aria-label': 'Search', placeholder: 'Search', type: 'search'}), {shortcut: '/'}),
-		Field(h, {
-			control: Input(h, {id: 'gallery-name'}).attr('value', 'deploy-caddy'),
-			id: 'gallery-name',
-			label: 'Name'
-		}),
-		Field(h, {
-			control: Input(h, {id: 'gallery-port', invalid: true}).attr('value', '80'),
-			error: 'Choose a port above 1024',
-			id: 'gallery-port',
-			label: 'Port'
-		})
-	)
-	const status = part(
-		h,
-		'Status',
-		h.div
-			.class('ui-wrap')
-			.children(
-				Mark(h, {symbol: 'terminal'}),
-				Mark(h, {symbol: 'globe'}),
-				Mark(h, {symbol: 'clock'}),
-				quantity(h, 0.42, percentFigure(42)),
-				quantity(h, 0.91, percentFigure(91), {tone: 'error'})
-			)
-	)
-	const table = Table(h, {
-		columns: [COLUMNS.name, COLUMNS.memory, COLUMNS.cpu],
-		groups: [
-			TableGroup(h, {
-				count: ROWS.length,
-				key: 'apps',
-				rows: Array.map(ROWS, (row, index) =>
-					TableRow(h, {key: row.name}).children(
-						Cell(h, COLUMNS.name, {name: true}).children(
-							Mark(h, {symbol: 'terminal'}),
-							RowTarget(h, {href: `#${row.name}`, open: link => link}, {current: index === 0}).children(row.name),
-							// A line that reports a failure takes the error tone.
-							Meta(h, row.meta, Option.none(), {tone: row.tone === 'error' ? 'error' : undefined})
-						),
-						Cell(h, COLUMNS.memory).children(Text(h, {text: row.memory})),
-						Cell(h, COLUMNS.cpu).children(
-							Spark(h, {
-								label: `${row.name} CPU`,
-								max: 100,
-								points: row.cpu,
-								tone: row.tone === 'error' ? 'error' : undefined
-							})
-						)
-					)
-				),
-				title: 'Apps'
-			})
-		],
-		key: 'table',
-		label: 'Apps'
-	})
-	const charts = [
-		part(
-			h,
-			'Requests',
-			Bars(h, {
-				down: Array.makeBy(24, index => ({color: 'var(--error)', value: index % 5, x: index, y: (index % 5) / 20})),
-				hover: {
-					key: `requests:${scheme}`,
-					read: index => [
-						{
-							label: `${String.padStart(String.String(index), 2, '0')}:00`,
-							note: index % 5 > 0 ? ({text: `${index % 5} denied`, tone: 'error'} as const) : undefined,
-							value: `${40 + index} allowed`
-						}
-					]
-				},
-				label: 'Requests per hour',
-				slots: 24,
-				ticks: [
-					{label: '−24h', x: 0},
-					{label: '−12 h', x: 12},
-					{label: 'now', x: 23}
-				],
-				up: Array.makeBy(24, index => ({
-					color: 'var(--muted)',
-					value: 40 + index,
-					x: index,
-					y: 0.3 + 0.6 * Math.abs(Math.sin(index / 4))
-				}))
-			})
-		),
-		part(
-			h,
-			'Trace',
-			Waterfall.Root(h).children(
-				Waterfall.Row(
-					h,
-					{depth: 0, left: 0, name: 'GET /api/apps', root: true, value: '182 ms', width: 1},
-					Function.identity
-				),
-				Waterfall.Row(
-					h,
-					{depth: 1, left: 0.18, name: 'SELECT apps', root: false, state: 'error', value: '40 ms', width: 0.22},
-					Function.identity
-				),
-				Waterfall.Fold(
-					h,
-					{
-						depth: 1,
-						key: 'fold',
-						label: 'render apps, 12 ms at +150 ms',
-						left: 0.82,
-						name: 'render apps',
-						open: true,
-						root: false,
-						value: '12 ms',
-						width: 0.07
-					},
-					BlockLabel(h, {label: 'Opened in place, as in an MCP view'})
-				)
-			)
-		),
-		part(
-			h,
-			'Trip',
-			Rides(h).children(
-				OpenRide(h, {
-					coach: Option.some('Coach 6'),
-					codes: RideCodes(h, {count: 1}).children(CodeTile(h, {label: 'Code', src: Option.none()})),
-					figure: '24',
-					id: 'next',
-					label: 'IC 1021, Olten',
-					line: Option.some('To Olten, 14:32 from Zürich HB'),
-					menu: undefined,
-					past: false,
-					post: Option.some({label: 'platform', seen: false, tone: Option.some('warning'), value: '9'}),
-					seat: Option.some('42A'),
-					terms: 'Olten',
-					tone: Option.none(),
-					words: 'min to leave'
-				}),
-				RideTile(h, {
-					figure: '4',
-					href: '#change',
-					id: 'change',
-					label: 'Olten to Bern, 4 min to change',
-					past: false,
-					symbol: 'tram.fill',
-					terms: 'Bern',
-					tone: Option.some('warning'),
-					words: 'min to change'
-				}),
-				RideTile(h, {
-					figure: '30',
-					href: '#later',
-					id: 'later',
-					label: '30 December, Lugano',
-					past: false,
-					symbol: 'airplane',
-					terms: 'Lugano',
-					tone: Option.none(),
-					words: 'Lugano'
-				})
-			)
-		)
-	]
-	const feedback = part(
-		h,
-		'Feedback',
-		Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'}),
-		Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
-		Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
-		Empty(h, {symbol: 'doc.text', title: 'Nothing saved yet'}),
-		Empty(h, {
-			cause: 'connect ECONNREFUSED',
-			symbol: 'exclamationmark.triangle',
-			title: 'Deploy is unreachable',
-			tone: 'error'
-		}),
-		Spinner(h, 'Loading'),
-		h.dialog
-			.class('ui-dialog')
-			.attrs({'aria-label': 'Delete item', open: ''})
-			.style({position: 'static'})
-			.children(
-				h.h2.children('Delete item'),
-				Prose(h).children(h.p.children('The note and its pictures are removed for good.')),
-				h.div
-					.class('ui-dialog-actions')
-					.children(Button(h).children('Cancel'), Button(h, {variant: 'danger'}).children('Delete'))
-			)
-	)
-	// Rows of any number under headings that stay on top, each offering its menu on a right click.
-	function list(key: string) {
-		return List(h, {
-			columns: [
-				{label: 'Name', width: 'minmax(0, 1fr)'},
-				{end: true, label: 'Saved', width: '48px'}
-			],
-			current: key === 'page' ? Option.none() : Option.some('note-2'),
-			groups: [
-				{
-					always: true,
-					key: 'ada',
-					menu: {choose, items: [remove('ada')], label: 'ada'},
-					rows: [],
-					title: 'ada',
-					trailing: '~$8.70'
-				},
-				{count: 200, key: 'notes', rows: NOTES, title: 'Notes'}
-			],
-			key: `${key}:${scheme}`,
-			label: 'Notes',
-			menu: note => ({
-				choose,
-				items: [
-					Control.cases.Command.make({id: `copy:${note.id}`, label: 'Copy link', symbol: Option.some('link')}),
-					remove(note.id)
-				],
-				label: note.title
-			}),
-			row: note =>
-				TableRow(h, {key: note.id}).children(
-					Cell(h, {label: 'Name', width: 'minmax(0, 1fr)'}, {name: true}).children(
-						RowTarget(
-							h,
-							{href: `#${note.id}`, open: link => link},
-							{current: key !== 'page' && note.id === 'note-2'}
-						).children(note.title)
-					),
-					Cell(h, {end: true, label: 'Saved', width: '48px'}).children(Text(h, {text: '2h'}))
-				)
-		})
-	}
-	function plot(key: string) {
-		return Plot(h, {
-			format: value => `${value}%`,
-			hover: {
-				key: `${key}:${scheme}`,
-				read: slot =>
-					pipe(
-						Array.get(WAVE, slot),
-						Option.flatten,
-						Option.map(value => ({
-							label: `21:${String.padStart(`${slot}`, 2, '0')}`,
-							note: {text: `of ${Number.round(value, 0)}%`},
-							value: `${Number.round(value / 3, 0)}%`
-						})),
-						Option.toArray
-					)
-			},
-			label: 'CPU',
-			series: [
-				{key: 'machine', points: WAVE, quiet: true},
-				{key: 'app', points: Array.map(WAVE, Option.map(Number.multiply(0.3))), starts: [14, 27, 41, 53], tone: 'error'}
-			],
-			slots: 60,
-			ticks: [
-				{label: '21:05', x: 0},
-				{label: '21:35', x: 30},
-				{label: '22:05', x: 59}
-			],
-			top: 100
-		})
-	}
-	const answers = [
-		AnswerRows(h, [
-			{
-				end: [Button(h).children('Deny'), Button(h, {variant: 'primary'}).children('Allow')],
-				key: 'ada',
-				lead: Avatar(h, {initial: 'A', url: Option.none()}),
-				note: '2h',
-				title: 'ada'
-			},
-			{
-				end: '24m',
-				key: 'note',
-				lead: Mark(h, {symbol: 'link'}),
-				line: 'example.com',
-				title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
-			}
-		]).key('rows')
-	]
-	const page = Answer(h).children(
-		AnswerLead(h, {
-			end: 'trips.example.dev',
-			named: true,
-			note: {text: 'Restarted 4 times this hour', tone: Option.some('error')},
-			value: {text: 'Trips', tone: Option.none()}
-		}),
-		plot('page'),
-		answers
-	)
+// The primitives in one scheme: `vp run --filter @deslop/components gallery` stands the light and the dark side by side. `still` is the press every control gets, going nowhere.
+export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 	return h.section
 		.key(scheme)
 		.class('ui-gallery')
@@ -432,68 +70,56 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 		.children(
 			Shell(h, {
 				account: galleryAccount(still),
-				app: 'deploy',
-				back: Option.some({href: '#', label: 'Apps', press: still}),
-				detail: {
+				app: 'opm',
+				list: {
 					content: () =>
-						Answer(h).children(
-							...charts,
-							part(
-								h,
-								'Details',
-								Facts(h, 'facts', [
-									{label: 'Unit', value: 'deslop-scope.service'},
-									{label: 'Port', value: '5101'},
-									{label: 'Restarts', value: Text(h, {text: '3 in 1h', tone: 'warning'})}
-								])
-							)
-						),
-					read: READY,
-					title: 'Scope'
-				},
-				detailKey: Option.some('scope'),
-				list: {
-					content: () => [table, list('apps'), Answer(h).key('parts').children(controls, status, feedback)],
-					controls: Button(h, {variant: 'primary'}).children('Add'),
-					filters: Segmented(h, 'Filter').children(
-						SegmentButton(h, {current: true, label: 'All'}),
-						SegmentButton(h, {current: false, label: 'Failing'})
-					),
-					read: READY,
-					title: 'Apps',
-					waiting: undefined
-				},
-				name: 'Deploy',
-				retry: still
-			}),
-			// What narrows the list after the name, the range at the bar's end, the list at the window's end.
-			Shell(h, {
-				account: galleryAccount(still),
-				app: 'deploy',
-				back: Option.none(),
-				beside: true,
-				detail: {content: () => page, read: READY, title: 'Trips'},
-				detailKey: Option.some('page'),
-				list: {
-					content: () => list('page'),
-					controls: Segmented(h, 'Range').children(
-						Array.map(['10m', '1h', '24h', '7d', '30d'], range =>
-							SegmentButton(h, {current: range === '1h', label: range})
-						)
-					),
-					filters: TagRail(h, 'Tags').children(
-						Array.map(['All', 'design', 'ios', 'agents'], (tag, index) =>
+						Tiles(h, {
+							key: `tiles:${scheme}`,
+							label: 'Chapters',
+							leads: true,
+							rows: Array.makeBy(12, at => ({id: `${at}`})),
+							shape: 0.9,
+							tile: note => ({
+								badge: {label: '211', symbol: note.id === '2' ? ('scroll' as const) : undefined},
+								dimmed: note.id === '9',
+								fresh: note.id === '2' || note.id === '3',
+								href: `#${note.id}`,
+								label: `Chapter ${note.id}`,
+								lost: still,
+								open: Function.identity,
+								progress: note.id === '0' ? 0.4 : undefined,
+								src: Option.liftPredicate(COVER, () => note.id !== '4'),
+								title: `Chapter ${note.id}`
+							})
+						}),
+					filters: TagRail(h, 'Series').children(
+						Array.map(['All', 'Manga', 'Webcomic'], (tag, index) =>
 							TagLink(h, {current: index === 0, href: `#${tag}`, label: tag})
 						)
 					),
 					read: READY,
-					title: 'Notes'
+					title: 'Chapters',
+					waiting: Function.constUndefined
 				},
-				listAtEnd: true,
-				name: 'Deploy',
+				name: 'OPM',
+				notice: 'Showing the last reading from 2 min ago',
 				retry: still
 			}),
-			// An answer in T3 Code: the same parts with nothing around them.
+			Shell(h, {
+				account: {...galleryAccount(still), account: Option.none()},
+				app: 'stash',
+				list: {
+					content: Function.constUndefined,
+					read: LOADING,
+					title: 'Loading',
+					waiting: {leads: false, rows: 12, shape: 0.8}
+				},
+				name: 'Stash',
+				retry: still,
+				searchless: true
+			}),
+			// An answer in T3 Code: its parts with nothing around them.
+			h.div.class('ui-mcp').children(WallView(h, {app: 'gateway', opened: Option.none(), wall: WALL})),
 			h.div
 				.class('ui-mcp')
 				.children(
@@ -501,38 +127,37 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 						note: {text: 'restarted 4 times this hour, out of memory', tone: Option.some('error')},
 						value: {text: 'Trips', tone: Option.none()}
 					}),
-					plot('answer'),
-					answers
+					AnswerRows(h, [
+						{
+							end: '24m',
+							key: 'note',
+							lead: Mark(h, {symbol: 'link'}),
+							line: 'example.com',
+							title: 'A note with a title long enough that it has to end in an ellipsis on a narrow screen'
+						}
+					])
 				),
-			h.div.class('ui-mcp').children(WallView(h, {app: 'gateway', opened: Option.none(), wall: WALL})),
-			Shell(h, {
-				account: {...galleryAccount(still), account: Option.none()},
-				app: 'deploy',
-				back: Option.none(),
-				detail: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
-				detailKey: Option.none(),
-				list: {content: Function.constUndefined, read: LOADING, title: 'Loading'},
-				name: 'Deploy',
-				retry: still
-			}),
-			Tiles(h, {
-				key: `tiles:${scheme}`,
-				label: 'Chapters',
-				leads: true,
-				rows: Array.take(NOTES, 12),
-				shape: 0.9,
-				tile: note => ({
-					badge: {label: '211', symbol: note.id === 'note-2' ? ('scroll' as const) : undefined},
-					dimmed: note.id === 'note-9',
-					fresh: note.id === 'note-2' || note.id === 'note-3',
-					href: `#${note.id}`,
-					label: note.title,
-					lost: still,
-					open: link => link,
-					progress: note.id === 'note-1' ? 0.4 : undefined,
-					src: Option.liftPredicate(COVER, () => note.id !== 'note-4'),
-					title: note.title
-				})
-			})
+			h.div
+				.class('ui-mcp')
+				.children(
+					Button(h, {variant: 'primary'}).children('Add item'),
+					Button(h).children('Cancel'),
+					Button(h, {variant: 'ghost'}).children('Details'),
+					Button(h, {variant: 'danger'}).children('Delete'),
+					Button(h, {disabled: true}).children('Disabled'),
+					IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
+					IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
+					Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'}),
+					Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
+					Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
+					Empty(h, {symbol: 'doc.text', title: 'Nothing saved yet'}),
+					Empty(h, {
+						cause: 'connect ECONNREFUSED',
+						symbol: 'exclamationmark.triangle',
+						title: 'Deploy is unreachable',
+						tone: 'error'
+					}),
+					Spinner(h, 'Loading')
+				)
 		)
 }

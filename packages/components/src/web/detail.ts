@@ -47,16 +47,6 @@ export function ExternalLink<M>(h: Html.H<M>, options: {readonly href: string; r
 	return h.a.attrs({href: options.href, rel: 'noreferrer', target: '_blank', title: options.title})
 }
 
-// Prose an item carries, such as a saved article, set for reading.
-export function Prose<M>(h: Html.H<M>) {
-	return h.div.class('ui-prose')
-}
-
-// Items stacked on the grid, such as a form's fields. With `beside`, only shown while the list stands beside the page or an item is open: folded, where the list follows the page in one scroll, a long part such as every route would push it out of reach.
-export function Stack<M>(h: Html.H<M>, options: {readonly beside?: boolean | undefined} = {}) {
-	return h.div.class('ui-stack').attr('data-beside-list', options.beside === true ? '' : undefined)
-}
-
 // A page of a preview drawn as a picture, such as a ticket's scan.
 export function PreviewImage<M>(h: Html.H<M>, options: {readonly alt: string; readonly src: string}) {
 	return h.img.attrs({alt: options.alt, src: options.src})

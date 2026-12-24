@@ -5,7 +5,7 @@ import {Command, Component, Router} from 'effect/ui'
 
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {goBack, openItem, slide, workspaceNavigation} from '@deslop/runtime/client/workspace'
+import {goBack, openItem, slide} from '@deslop/runtime/client/workspace'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RepairChapter, saveProgress} from '#reads.ts'
@@ -47,19 +47,6 @@ const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
 
 const HOME = OpmRoute.Library({params: {}, search: {}})
-
-// The home is the top level and a chapter below it.
-function routeDepth(route: OpmRoute) {
-	if (!OpmRoute.isAnyOf(['Library'])(route)) return Option.none()
-	return Option.some(Option.isNone(route.search.chapter) ? 0 : 1)
-}
-
-// Returning from a chapter to the home goes back in history when the home is the page before it.
-const navigation = workspaceNavigation(
-	OpmRoute,
-	routeDepth,
-	(previous, target) => Option.contains(routeDepth(previous), 0) && sectionOf(previous) === sectionOf(target)
-)
 
 // Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
 function closeChapter($: Step) {
@@ -314,6 +301,5 @@ export const OpmApp = shellApp({
 	every: '1 minute',
 	name: 'OPM',
 	props: Schema.Struct({route: OpmRoute}),
-	screen: Screen,
-	workspace: navigation.layer
+	screen: Screen
 })

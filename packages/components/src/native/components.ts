@@ -11,7 +11,7 @@ import {systemText} from './recycled.ts'
 import {unavailableView} from './states.ts'
 import {NO_SEPARATOR, hosted, system} from './swift-ui.ts'
 
-import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT, appMarkOf} from '#src/shared/components.ts'
+import {MESSAGE_SYMBOLS, SIGN_IN, appMarkOf} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
 import type {PaneLeaf} from '#src/shared/model.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
@@ -104,23 +104,7 @@ function signInView<M>(options: SignInOptions) {
 						Modifier.cases.accessibilityLabel.make({label: options.running ? SIGN_IN.running : SIGN_IN.action}),
 						Modifier.cases.padding.make({top: Option.some(32)})
 					])
-					.children(label),
-				...Option.toArray(
-					Option.map(options.signOut, signOut =>
-						signOut
-							.press(system.Button<M>(), 'buttonPress')
-							.prop('label', SIGN_OUT.label)
-							.prop('systemImage', SIGN_OUT.symbol)
-							.prop('modifiers', [
-								Modifier.cases.buttonStyle.make({style: 'plain'}),
-								Modifier.cases.font.make({textStyle: Option.some('subheadline')}),
-								SECONDARY,
-								Modifier.cases.disabled.make({disabled: signOut.pending}),
-								Modifier.cases.frame.make({minHeight: Option.some(44)}),
-								Modifier.cases.padding.make({top: Option.some(12)})
-							])
-					)
-				)
+					.children(label)
 			)
 	)
 }
@@ -147,13 +131,8 @@ export function nativeComponents<M>(
 			mount(
 				unavailableView<M>(
 					system,
-					{
-						cause: options.cause,
-						title: options.title,
-						...(options.kind !== 'busy' && {symbol: MESSAGE_SYMBOLS[options.kind]})
-					},
-					// Work under way, such as a sign-in, waits on a spinner; every other message offers its buttons.
-					options.kind === 'busy' ? [system.Progress<M>()] : Array.map(actions, action => hosted(h, system, action))
+					{cause: options.cause, symbol: MESSAGE_SYMBOLS[options.kind], title: options.title},
+					Array.map(actions, action => hosted(h, system, action))
 				)
 			),
 		// A notice reads in the secondary colour, as on the web.

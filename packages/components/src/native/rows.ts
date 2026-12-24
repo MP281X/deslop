@@ -7,7 +7,7 @@ import type {Theme} from './theme.ts'
 
 import {asciiJson} from '#src/shared/format.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
-import type {State} from '#src/shared/tokens.ts'
+import type {Tone} from '#src/shared/tokens.ts'
 import {iphonePalettes} from '#src/shared/tokens.ts'
 import {Hour, Tile, TileRemoval} from '#src/shared/wall.ts'
 
@@ -79,13 +79,13 @@ export type RowPointsEncoded = readonly (number | undefined)[]
 export type RowChartOptions = {
 	readonly bars?: boolean | undefined
 	readonly points: RowPointsEncoded
-	readonly tone?: State | undefined
+	readonly tone?: Tone | undefined
 	// The points in the tone, by their index; all of them by default.
 	readonly toned?: readonly number[] | undefined
 }
 
 // Where the row's part lies within the whole, from 0 to 1, such as a span within its run.
-export type RowSpanOptions = {readonly from: number; readonly to: number; readonly tone?: State | undefined}
+export type RowSpanOptions = {readonly from: number; readonly to: number; readonly tone?: Tone | undefined}
 
 // One row as plain data. Only the title is needed; a part left out takes no room.
 export type RowOptions = {
@@ -103,7 +103,7 @@ export type RowOptions = {
 	// Under the title: a state in its tone, then a quiet `rest`.
 	readonly line?: string | undefined
 	readonly lineMark?: ItemMarkOptions | undefined
-	readonly lineTone?: State | undefined
+	readonly lineTone?: Tone | undefined
 	// How many lines the title may take; one by default.
 	readonly lines?: number | undefined
 	readonly mark?: ItemMarkOptions | undefined
@@ -120,7 +120,7 @@ export type RowOptions = {
 	// A tile whose trouble stands in the place of its picture, made with `tileData`.
 	readonly trouble?: TileData | undefined
 	readonly value?: string | undefined
-	readonly valueTone?: State | undefined
+	readonly valueTone?: Tone | undefined
 }
 
 // Each row as a picture over its whole tile, this many to a line, with its `value` small on it after its `lineMark`'s symbol; one without a picture says its title under its mark.
@@ -151,9 +151,9 @@ export type RowSectionOptions<M> = {
 // The one thing a page says first, large, and the line under it.
 export type RowLeadOptions = {
 	readonly line?: string | undefined
-	readonly lineTone?: State | undefined
+	readonly lineTone?: Tone | undefined
 	readonly title: string
-	readonly tone?: State | undefined
+	readonly tone?: Tone | undefined
 }
 
 type RowListEncoded = {

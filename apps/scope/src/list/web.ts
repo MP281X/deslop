@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Predicate} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import {inZone, middle} from '@deslop/components/format'
@@ -20,15 +20,15 @@ import {logTable} from '#traces/web.ts'
 const SCOPE = 'waveform.path.ecg'
 
 // A route's row: a name with its line, and the figure it answers with.
-const ROW = {
-	figure: {end: true, label: 'Total', width: '72px'},
-	name: {label: 'Name', width: 'minmax(0, 1fr)'}
-} satisfies Record<string, ColumnOptions>
+const ROW = {figure: {end: true, width: '72px'}, name: {width: 'minmax(0, 1fr)'}} satisfies Record<
+	string,
+	ColumnOptions
+>
 
-const RUN = {
-	duration: {end: true, label: 'Duration', width: 'minmax(104px, 168px)'},
-	name: {label: 'Run', width: 'minmax(0, 1fr)'}
-} satisfies Record<string, ColumnOptions>
+const RUN = {duration: {end: true, width: 'minmax(104px, 168px)'}, name: {width: 'minmax(0, 1fr)'}} satisfies Record<
+	string,
+	ColumnOptions
+>
 
 const COLUMNS = [ROW.name, ROW.figure]
 
@@ -36,10 +36,10 @@ const COLUMNS = [ROW.name, ROW.figure]
 function routeRow(h: WebHost, row: RouteFace) {
 	// Ends keeps a short suffix. For a single long token there is no separator to cut at.
 	const ends = Ends(h, row.name)
-	return TableRow(h, {key: row.id, lines: 2, wrap: true}).children(
+	return TableRow(h, {key: row.id, lines: 2}).children(
 		Cell(h, ROW.name, {code: true, name: true}).children(
 			Text(h, {ends: true, full: row.name, text: Predicate.isString(ends) ? middle(ends, 22) : row.name}),
-			Meta(h, row.line, Option.none(), {tone: row.failing ? row.tone : undefined})
+			Meta(h, row.line, {tone: row.failing ? row.tone : undefined})
 		),
 		Cell(h, ROW.figure).children(Text(h, {text: row.figure, tone: row.tone === 'error' ? 'error' : undefined}))
 	)
@@ -55,7 +55,6 @@ export function routesView(h: WebHost, answer: RoutesAnswer['routes'], since: st
 	if (Array.isReadonlyArrayEmpty(answer)) return noRuns(h, since)
 	return Table(h, {
 		columns: COLUMNS,
-		headless: true,
 		key: 'routes',
 		label: 'Routes',
 		rows: Array.map(routeFacesOf(answer), row => routeRow(h, row))
@@ -88,11 +87,10 @@ function runsTable(h: WebHost, runs: readonly ReturnType<typeof runRow>[]) {
 	const longest = Array.reduce(runs, 1, (most, item) => Number.max(most, item.ms))
 	return Table(h, {
 		columns: [RUN.name, RUN.duration],
-		headless: true,
 		key: 'runs',
 		label: 'Runs',
 		rows: Array.map(runs, item =>
-			TableRow(h, {key: item.id, lines: 2, wrap: true}).children(
+			TableRow(h, {key: item.id, lines: 2}).children(
 				Cell(h, RUN.name, {code: true, name: true}).children(Text(h, {text: item.title}), Meta(h, item.line)),
 				Cell(h, RUN.duration).children(
 					quantity(h, item.ms / longest, item.figure, item.state.tone === 'error' ? {tone: 'error'} : {})

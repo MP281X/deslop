@@ -13,17 +13,15 @@ import type {
 } from '#src/shared/model.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
-// What a whole-screen message is about, which picks its symbol: a sign-in to make, a refusal, a link that leads nowhere, a failure, or work under way.
+// What a whole-screen message is about, which picks its symbol: a refusal, or a link that leads nowhere.
 export type MessageKind = typeof MessageKind.Type
-export const MessageKind = Schema.Literals(['busy', 'failure', 'missing', 'refused', 'sign-in'])
+export const MessageKind = Schema.Literals(['missing', 'refused'])
 
-// Each whole-screen message's symbol, the same on the web and the iPhone; work under way draws its spinner instead.
-export const MESSAGE_SYMBOLS = {
-	failure: STATE_SYMBOLS.failed,
-	missing: STATE_SYMBOLS.missing,
-	refused: 'lock',
-	'sign-in': 'person.crop.circle'
-} as const satisfies Record<Exclude<MessageKind, 'busy'>, SymbolName>
+// Each whole-screen message's symbol, the same on the web and the iPhone.
+export const MESSAGE_SYMBOLS = {missing: STATE_SYMBOLS.missing, refused: 'lock'} as const satisfies Record<
+	MessageKind,
+	SymbolName
+>
 
 // A whole-screen message: a short title, and the one-line cause under it.
 export type MessageOptions = {cause?: string | undefined; kind: MessageKind; title: string}
@@ -35,13 +33,12 @@ export const SIGN_IN = {
 	subtitle: 'Sign in with your Gateway account'
 } as const
 
-// An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs. A saved session the server refused can still end here, under the way in.
+// An app's sign-in: its name, such as Deploy, whose mark leads the screen, why the last attempt failed, and the way in, which waits while a sign-in runs.
 export type SignInOptions = {
 	readonly app: string
 	readonly failure: Option.Option<string>
 	readonly press: Press
 	readonly running: boolean
-	readonly signOut: Option.Option<{readonly pending: boolean; readonly press: Press}>
 }
 
 // Sign out, worded and drawn alike wherever a session can end.

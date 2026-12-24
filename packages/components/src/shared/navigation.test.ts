@@ -1,18 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Array, Option, String} from 'effect'
+import {Array} from 'effect'
 
-import {move, routeDecision} from '#src/shared/navigation.ts'
+import {move} from '#src/shared/navigation.ts'
 import type {AppHistory, AppLocation} from '#src/shared/navigation.ts'
-
-const decision = {
-	depth: (path: string) => {
-		if (path === '/') return Option.some(0)
-		if (String.startsWith(path, '/detail/')) return Option.some(1)
-		return Option.none()
-	},
-	equal: (left: string, right: string) => left === right
-}
 
 it('keeps a replaced entry at the start of the history', () => {
 	assert.deepStrictEqual(
@@ -43,10 +34,6 @@ it('keeps the history when Back lands on a route visited twice', () => {
 	assert.deepStrictEqual(back, {base: 0, entries: visited, index: 2, seq: 4})
 	const again = move(back, {action: 'pop', index: 1, seq: 5, url: '/detail/first'})
 	assert.deepStrictEqual(again, {base: 0, entries: visited, index: 1, seq: 5})
-	assert.strictEqual(
-		routeDecision('back', '/detail/first', '/', Array.get(again.entries, Number.decrement(again.index)), decision),
-		'back'
-	)
 })
 
 it('counts entries from where a reloaded history started and starts over before it', () => {
@@ -97,34 +84,6 @@ it('follows the Router index through in-page fragment moves that keep seq', () =
 		'/flight/b',
 		'/flight/c'
 	])
-})
-
-it('pushes only a new selection level and does not navigate from an unhandled URL', () => {
-	assert.strictEqual(routeDecision('select', '/', '/detail/first', Option.none(), decision), 'push')
-	assert.strictEqual(routeDecision('select', '/detail/first', '/detail/second', Option.some('/'), decision), 'replace')
-	assert.isUndefined(routeDecision('select', '/detail/second', '/detail/second', Option.some('/'), decision))
-	assert.isUndefined(routeDecision('select', '/unhandled', '/detail/second', Option.none(), decision))
-	assert.isUndefined(routeDecision('change', '/', '/unhandled', Option.none(), decision))
-})
-
-it('replaces a cold detail on Back, then reuses a known parent after Back and Forward', () => {
-	const first = '/detail/first'
-	const cold = {base: 0, entries: [first], index: 0, seq: 0}
-	function back(state: Parameters<typeof move>[0]) {
-		return routeDecision('back', first, '/', Array.get(state.entries, Number.decrement(state.index)), decision)
-	}
-	assert.strictEqual(back(cold), 'replace')
-
-	const opened = move(move(cold, {action: 'replace', index: 0, seq: 1, url: '/'}), {
-		action: 'push',
-		index: 1,
-		seq: 2,
-		url: '/detail/first'
-	})
-	assert.strictEqual(back(opened), 'back')
-	const popped = move(opened, {action: 'pop', index: 0, seq: 3, url: '/'})
-	assert.strictEqual(popped.index, 0)
-	assert.strictEqual(back(move(popped, {action: 'pop', index: 1, seq: 4, url: '/detail/first'})), 'back')
 })
 
 it('appends a fragment move after a replace, which the Router reports with the replace action and the same seq', () => {

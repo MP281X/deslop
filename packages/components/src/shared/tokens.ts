@@ -12,35 +12,6 @@ export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 
 export type TextTone = typeof TextTone.Type
 export const TextTone = Schema.Literals([...Tone.literals, 'accent'])
 
-// Every state has its own tone beside the five shared ones: scheduled work is teal, and new work takes the text colour as a filled mark.
-export type State = typeof State.Type
-export const State = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
-
-// The web's colour roles, each a variable `tokens.css` defines for light and dark: surfaces, the ink and its text and fill steps, and one hue per state.
-export type Role = typeof Role.Type
-export const Role = Schema.Literals([
-	'canvas',
-	'panel',
-	'raised',
-	'ink',
-	'fg',
-	'muted',
-	'faint',
-	'fill',
-	'press',
-	'line',
-	'selected',
-	'scrim',
-	'healthy',
-	'warning',
-	'error',
-	'progress',
-	'quiet',
-	'new',
-	'scheduled',
-	'inactive'
-])
-
 // Each app's one muted, earthy tint, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
 export const APP_TINTS = {
 	deploy: {dark: '#c49a7a', light: '#7f4a2c'},
@@ -88,27 +59,3 @@ export const iphonePalettes = {
 		warning: '#a62a00'
 	}
 } as const satisfies Record<Scheme, Record<string, string>>
-
-// The web's references to the variables `tokens.css` sets, named for their roles, such as `var(--muted)`.
-export const colors = {
-	canvas: 'var(--canvas)',
-	error: 'var(--error)',
-	faint: 'var(--faint)',
-	fg: 'var(--fg)',
-	fill: 'var(--fill)',
-	healthy: 'var(--healthy)',
-	inactive: 'var(--inactive)',
-	ink: 'var(--ink)',
-	line: 'var(--line)',
-	muted: 'var(--muted)',
-	new: 'var(--new)',
-	panel: 'var(--panel)',
-	press: 'var(--press)',
-	progress: 'var(--progress)',
-	quiet: 'var(--quiet)',
-	raised: 'var(--raised)',
-	scheduled: 'var(--scheduled)',
-	scrim: 'var(--scrim)',
-	selected: 'var(--selected)',
-	warning: 'var(--warning)'
-} as const satisfies Record<Role, `var(--${Role})`>

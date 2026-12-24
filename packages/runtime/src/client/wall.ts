@@ -323,7 +323,6 @@ export function wallApp(name: string) {
 				}
 			}
 		}),
-		signInError: route => route.search.error,
-		workspace: Layer.empty
+		signInError: route => route.search.error
 	})
 }

@@ -22,8 +22,7 @@
 			const gallery = Html.component({message: Schema.Never, model: Schema.Null, name: 'Gallery'}).make({
 				init: Function.constNull,
 				update: Function.constNull,
-				view: h =>
-					h.div.class('ui-galleries').children(Array.map(Scheme.literals, scheme => Gallery(h, scheme, still, still)))
+				view: h => h.div.class('ui-galleries').children(Array.map(Scheme.literals, scheme => Gallery(h, scheme, still)))
 			})
 			document.body.innerHTML = (await Effect.runPromise(HtmlServer.renderToHtml(gallery, {}, {static: true}))).html
 		</script>

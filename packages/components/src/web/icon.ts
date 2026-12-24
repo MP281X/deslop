@@ -5,7 +5,6 @@ import {Schema, String, type Record} from 'effect'
 import airplaneLandingSvg from '@phosphor-icons/core/regular/airplane-landing.svg'
 import airplaneSvg from '@phosphor-icons/core/regular/airplane.svg'
 import appWindowSvg from '@phosphor-icons/core/regular/app-window.svg'
-import arrowCircleDownSvg from '@phosphor-icons/core/regular/arrow-circle-down.svg'
 import arrowClockwiseSvg from '@phosphor-icons/core/regular/arrow-clockwise.svg'
 import arrowUpRightSvg from '@phosphor-icons/core/regular/arrow-up-right.svg'
 import bookSvg from '@phosphor-icons/core/regular/book.svg'
@@ -19,7 +18,6 @@ import caretUpSvg from '@phosphor-icons/core/regular/caret-up.svg'
 import checkCircleSvg from '@phosphor-icons/core/regular/check-circle.svg'
 import checkSvg from '@phosphor-icons/core/regular/check.svg'
 import clockSvg from '@phosphor-icons/core/regular/clock.svg'
-import codeSvg from '@phosphor-icons/core/regular/code.svg'
 import copySvg from '@phosphor-icons/core/regular/copy.svg'
 import cpuSvg from '@phosphor-icons/core/regular/cpu.svg'
 import cubeSvg from '@phosphor-icons/core/regular/cube.svg'
@@ -29,33 +27,28 @@ import deviceMobileSvg from '@phosphor-icons/core/regular/device-mobile.svg'
 import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
-import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
 import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
-import hourglassSvg from '@phosphor-icons/core/regular/hourglass.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
 import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
 import keyboardSvg from '@phosphor-icons/core/regular/keyboard.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
-import listBulletsSvg from '@phosphor-icons/core/regular/list-bullets.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
 import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
 import monitorSvg from '@phosphor-icons/core/regular/monitor.svg'
 import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.svg'
 import pathSvg from '@phosphor-icons/core/regular/path.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
-import plusSvg from '@phosphor-icons/core/regular/plus.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
 import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
-import squaresFourSvg from '@phosphor-icons/core/regular/squares-four.svg'
 import stackSvg from '@phosphor-icons/core/regular/stack.svg'
 import stopSvg from '@phosphor-icons/core/regular/stop.svg'
 import tagSvg from '@phosphor-icons/core/regular/tag.svg'
@@ -64,8 +57,6 @@ import ticketSvg from '@phosphor-icons/core/regular/ticket.svg'
 import trainSvg from '@phosphor-icons/core/regular/train.svg'
 import trashSvg from '@phosphor-icons/core/regular/trash.svg'
 import userCircleSvg from '@phosphor-icons/core/regular/user-circle.svg'
-import userMinusSvg from '@phosphor-icons/core/regular/user-minus.svg'
-import warningCircleSvg from '@phosphor-icons/core/regular/warning-circle.svg'
 import warningSvg from '@phosphor-icons/core/regular/warning.svg'
 import wifiSlashSvg from '@phosphor-icons/core/regular/wifi-slash.svg'
 import xCircleSvg from '@phosphor-icons/core/regular/x-circle.svg'
@@ -86,7 +77,6 @@ const images = {
 	ant: embedded(bugSvg),
 	app: embedded(appWindowSvg),
 	'arrow.clockwise': embedded(arrowClockwiseSvg),
-	'arrow.down.circle': embedded(arrowCircleDownSvg),
 	'arrow.up.right': embedded(arrowUpRightSvg),
 	'book.closed.fill': embedded(bookSvg),
 	bus: embedded(busSvg),
@@ -95,7 +85,6 @@ const images = {
 	'checkmark.circle': embedded(checkCircleSvg),
 	'chevron.down': embedded(caretDownSvg),
 	'chevron.left': embedded(caretLeftSvg),
-	'chevron.left.forwardslash.chevron.right': embedded(codeSvg),
 	'chevron.right': embedded(caretRightSvg),
 	'chevron.up': embedded(caretUpSvg),
 	clock: embedded(clockSvg),
@@ -107,26 +96,20 @@ const images = {
 	'doc.text': embedded(fileTextSvg),
 	ellipsis: embedded(dotsThreeSvg),
 	envelope: embedded(envelopeSvg),
-	'exclamationmark.circle': embedded(warningCircleSvg),
 	'exclamationmark.triangle': embedded(warningSvg),
-	eye: embedded(eyeSvg),
 	globe: embedded(globeSvg),
-	hourglass: embedded(hourglassSvg),
 	'info.circle': embedded(infoSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
 	link: embedded(linkSvg),
-	'list.bullet': embedded(listBulletsSvg),
 	location: embedded(navigationArrowSvg),
 	lock: embedded(lockSvg),
 	magnifyingglass: embedded(magnifyingGlassSvg),
-	'person.badge.minus': embedded(userMinusSvg),
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
-	plus: embedded(plusSvg),
 	'point.topleft.down.to.point.bottomright.curvepath': embedded(pathSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
@@ -136,7 +119,6 @@ const images = {
 	'server.rack': embedded(hardDrivesSvg),
 	sparkles: embedded(sparkleSvg),
 	'square.and.arrow.up': embedded(exportSvg),
-	'square.grid.2x2': embedded(squaresFourSvg),
 	'square.stack.3d.up': embedded(stackSvg),
 	stop: embedded(stopSvg),
 	tag: embedded(tagSvg),

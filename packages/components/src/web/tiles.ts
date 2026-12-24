@@ -11,7 +11,6 @@ import {Icon} from './icon.ts'
 import {holdPlace, observeByFrame, scrollerOf, standingOf, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
-import type {Target} from './table.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 
@@ -27,7 +26,7 @@ const LEAD_LINES = 3
 export type TileBadgeOptions = {readonly label: string; readonly symbol?: SymbolName | undefined}
 
 // One tile: its picture and nothing under it.
-export type TileOptions<M> = Target<M> & {
+export type TileOptions<M> = {
 	readonly badge?: TileBadgeOptions | undefined
 	// Drawn in the picture's place, such as why a save is stuck.
 	readonly content?: View.Input<M>
@@ -35,12 +34,15 @@ export type TileOptions<M> = Target<M> & {
 	readonly dimmed?: boolean | undefined
 	// New to the person: its badge stands in the app's colour.
 	readonly fresh?: boolean | undefined
+	// Where it leads, which a plain click opens in place through `open`.
+	readonly href: string
 	// What a screen reader says for the whole tile.
 	readonly label: string
 	// A picture that failed answers here, so the caller drops its `src` and the title stands in its place.
 	readonly lost: Press
 	// Over the title where there is no picture, such as a site's icon.
 	readonly mark?: View.Input<M>
+	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
 	// How far along it is, from 0 to 1, as a line at the picture's foot.
 	readonly progress?: number | undefined
 	readonly src: Option.Option<string>
