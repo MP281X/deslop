@@ -1,7 +1,7 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, String, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Result, String, pipe} from 'effect'
 
 import type {Flight, FlightId, FlightList} from '#flights/contract.ts'
-import {afterArrival, arrivalOf, cancelledOf, cityOf, daysBetween, samePlace} from '#flights/shared.ts'
+import {afterArrival, arrivalOf, byDeparture, cancelledOf, cityOf, daysBetween, samePlace} from '#flights/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
@@ -24,19 +24,42 @@ function goesOn(last: Flight, next: Flight) {
 	)
 }
 
+// Whether a ride was cancelled while another one was under way, as when a later train is taken back: it was never next on that day.
+function besides(ride: Flight, rides: FlightList) {
+	return (
+		cancelledOf(ride) &&
+		Array.some(
+			rides,
+			other =>
+				!cancelledOf(other) &&
+				DateTime.isLessThanOrEqualTo(other.departs, ride.departs) &&
+				DateTime.isLessThan(ride.departs, other.arrives)
+		)
+	)
+}
+
 // The travel days, soonest first, each whole. One traveller takes one ride at a time, so a day is a run of rides in the order they leave.
 export const journeysOf = Function.memoize((flights: FlightList): readonly Journey[] => {
-	const rides = Array.sort(flights, BY_BOOKED)
-	if (!Array.isArrayNonEmpty(rides)) return []
-	return Array.chop(rides, left =>
-		Array.splitAtNonEmpty(
-			left,
-			pipe(
-				Array.zip(left, Array.drop(left, 1)),
-				Array.findFirstIndex(pair => !goesOn(...pair)),
-				Option.match({onNone: () => left.length, onSome: Number.increment})
+	const [apart, rides] = pipe(
+		flights,
+		Array.sort(BY_BOOKED),
+		Array.partition(ride => (besides(ride, flights) ? Result.succeed(ride) : Result.fail(ride)))
+	)
+	const alone: readonly Journey[] = Array.map(apart, Array.of)
+	if (!Array.isArrayNonEmpty(rides)) return alone
+	return pipe(
+		Array.chop(rides, left =>
+			Array.splitAtNonEmpty(
+				left,
+				pipe(
+					Array.zip(left, Array.drop(left, 1)),
+					Array.findFirstIndex(pair => !goesOn(...pair)),
+					Option.match({onNone: () => left.length, onSome: Number.increment})
+				)
 			)
-		)
+		),
+		Array.appendAll(alone),
+		Array.sortWith(day => day[0], Order.combine(byDeparture, BY_BOOKED))
 	)
 })
 

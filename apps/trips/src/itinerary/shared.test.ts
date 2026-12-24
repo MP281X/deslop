@@ -223,6 +223,25 @@ it('breaks the journey at a cancelled onward leg, never leaving the first one lo
 	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
 })
 
+it('keeps the change when a later ride of the same day was cancelled while the first was under way', () => {
+	const cancelled = edit(flight('33333333', '1236', BERGAMO, STANSTED, at('10:00'), at('12:00')), {
+		live: tracking({state: 'cancelled'})
+	})
+	assert.deepStrictEqual(
+		Array.map(itinerary([FIRST, cancelled, SECOND], at('08:00')).days, day =>
+			Array.map(day.legs, Struct.get('number'))
+		),
+		[['FR 1234', 'FR 206'], ['FR 1236']]
+	)
+})
+
+it('stops trusting a report that still says flying long after the landing', () => {
+	const stuck = edit(FIRST, {
+		live: tracking({checkedAt: at('15:00'), departureGate: Option.some('E38'), state: 'airborne'})
+	})
+	assert.isTrue(Option.isSome(nextGateExpiry([stuck], at('15:00'))))
+})
+
 // Each row as the list draws it under its day: its times and the line under its route, and how many legs are still to come.
 function rows(now: DateTime.Utc) {
 	const list = itinerary([FIRST_AT_GATE, SECOND], now)

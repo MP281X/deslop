@@ -212,12 +212,17 @@ function expiryOf(flight: Flight) {
 			],
 			Array.filter(DateTime.isGreaterThanOrEqualTo(live.checkedAt)),
 			Array.map(start =>
-				Option.map(checkEvery(flight, start), pace =>
-					DateTime.max(
-						start,
-						DateTime.addDuration(
-							live.checkedAt,
-							pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
+				pipe(
+					checkEvery(flight, start),
+					// A flight reported flying long after it was due still had a check due after that one.
+					Option.orElse(() => (knownAirborne(flight) ? Option.some(airbornePace(flight, start)) : Option.none())),
+					Option.map(pace =>
+						DateTime.max(
+							start,
+							DateTime.addDuration(
+								live.checkedAt,
+								pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
+							)
 						)
 					)
 				)

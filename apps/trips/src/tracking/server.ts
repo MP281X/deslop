@@ -105,6 +105,7 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			// The operators are not callers of ours: their requests carry no trace context.
 			Effect.provideService(HttpClient.TracerPropagationEnabled, false),
 			Effect.provideContext(http),
+			Effect.withSpan('Tracking.lookup'),
 			Effect.ignore({log: 'Warn', message: 'A report could not be read'})
 		)
 

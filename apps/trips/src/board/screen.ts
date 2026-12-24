@@ -104,7 +104,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const copyAtom = Atom.keepAlive(Atom.make(Option.none<LocalBoard>()))
 		const refusedAtom = Atom.keepAlive(Atom.make(-1))
 		const boards = Stream.unwrap(Effect.map(Client, call => call('flights.watch', undefined)))
-		const streamAtoms = Atom.family((account: Account['id']) =>
+		const boardAtoms = Atom.family((account: Account['id']) =>
 			shell.stream(Client.runtime, (get, generation) => {
 				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
 				return keepValueThroughOutages(
@@ -130,7 +130,6 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				)
 			})
 		)
-		const boardAtoms = streamAtoms
 		// The saved board belongs to the launch sign-in alone: a refusal, new credentials or a block withdraw it at once.
 		const localAtom = Atom.readable(get => {
 			const generation = get(shell.credentials)
@@ -248,7 +247,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			owner: ownerAtom,
 			reachable: shell.reachable,
 			refresh(registry: AtomRegistry.AtomRegistry) {
-				Option.map(registry.get(ownerAtom), account => registry.refresh(streamAtoms(account)))
+				Option.map(registry.get(ownerAtom), account => registry.refresh(boardAtoms(account)))
 			},
 			register: Stream.merge(
 				restore,

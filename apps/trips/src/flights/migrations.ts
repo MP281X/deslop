@@ -81,10 +81,10 @@ export const migrations = {
 		`
 		yield* sql`ALTER TABLE flights DROP COLUMN travellers`
 	}),
-	// A report keeps only what a screen or an alert reads.
+	// A report keeps only what a screen or an alert reads, and a share's answer no revision of the board.
 	'0020_plain_reports': Effect.gen(function* () {
-		yield* (yield* SqlClient.SqlClient)`
-			UPDATE flights SET live = json_remove(live, '$.aircraft', '$.takeoffActual') WHERE live IS NOT NULL
-		`
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`UPDATE flights SET live = json_remove(live, '$.aircraft', '$.takeoffActual') WHERE live IS NOT NULL`
+		yield* sql`UPDATE import_receipts SET result = json_remove(result, '$.cut')`
 	})
 }
