@@ -44,5 +44,7 @@ export const migrations = {
 				PRIMARY KEY (step, since, app)
 			) STRICT, WITHOUT ROWID
 		`
-	})
+	}),
+	// Nothing reads each workload's disk space any more; the machine's own stays with its samples.
+	'0010_no_app_storage': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE app_storage`)
 }

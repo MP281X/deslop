@@ -221,8 +221,6 @@ export class EndedRun extends Schema.Class<EndedRun, {readonly brand: unique sym
 }
 
 export class ManagedApp extends Schema.Class<ManagedApp, {readonly brand: unique symbol}>('deploy/ManagedApp')({
-	// The disk space it owns at the newest reading, absent for a workload without a directory Deploy may open or before the first reading.
-	diskMib: Schema.OptionFromOptionalKey(Schema.Int),
 	// Its runs that ended in the last hour, the newest first, once the app is named.
 	ended: Schema.OptionFromOptionalKey(Schema.Array(EndedRun)),
 	failure: Schema.OptionFromOptionalKey(Schema.String),

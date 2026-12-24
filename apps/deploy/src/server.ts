@@ -70,7 +70,7 @@ const layerServices = Layer.unwrap(
 			Layer.provideMerge(Machine.layer),
 			// Live exposures read port owners from the inventory.
 			Layer.provideMerge(live ? Exposures.layer(directory) : Exposures.scratch),
-			Layer.provideMerge(Layer.provideMerge(Metrics.layer, Inventory.layer)),
+			Layer.provideMerge(Layer.mergeAll(Metrics.layer, Inventory.layer)),
 			Layer.provide(ToolPath.layer)
 		)
 	})
