@@ -238,6 +238,7 @@ private struct Day {
                 }
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func post(_ post: JourneyProps.Post) -> some View {
