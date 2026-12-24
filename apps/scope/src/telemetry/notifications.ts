@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Number, Option, Schema, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -16,6 +16,8 @@ export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow
 
 // One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
+	// What the incident's notice is known by: its first failure, or zero past a week, as that failure is not kept for ever.
+	chainId: Schema.OptionFromNullOr(Schema.Finite),
 	// The route's latest incident: a chain of failures, each less than ten minutes after the one before, that met the rule once; its first failure and whether it is still going.
 	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
 	error: Schema.OptionFromNullOr(Schema.String),
@@ -85,7 +87,7 @@ export const routeIncidents = Effect.gen(function* () {
 				-- A recovery is told for a day.
 				HAVING max(meets) AND max(start) >= ${end - Duration.toMillis(Duration.days(1))}
 			), chains AS (
-				SELECT service, runtime, name, chainStart, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
+				SELECT service, runtime, name, chainStart, iif(chainEnd - chainStart > ${Duration.toMillis(Duration.weeks(1))}, 0, chainStart) AS chainId, 1 AS incident, ${end} - chainEnd < ${quiet} AS open
 				FROM incidents WHERE position = 1
 			), newest AS (
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version,
@@ -93,6 +95,7 @@ export const routeIncidents = Effect.gen(function* () {
 				FROM runs WHERE failed
 			)
 			SELECT runs.service, runs.runtime, runs.name, CAST(chains.chainStart AS INTEGER) AS chainStart,
+				CAST(chains.chainId AS INTEGER) AS chainId,
 				coalesce(chains.incident, 0) AS incident, coalesce(chains.open, 0) AS open,
 				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
 				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns,
@@ -120,10 +123,10 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 		return Array.getSomes([
 			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 			pipe(
-				route.chainStart,
+				route.chainId,
 				Option.filter(() => route.incident),
-				Option.map(start => {
-					const id = NoticeId.make(`failing:${routeOf(route)}:${DateTime.toEpochMillis(start)}`)
+				Option.map(chain => {
+					const id = NoticeId.make(`failing:${routeOf(route)}:${chain}`)
 					if (!route.open) {
 						return Notice.make({
 							body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,

@@ -385,6 +385,25 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'knows an incident past a week by its route alone, as its first failure expires',
+		Effect.fnUntraced(function* () {
+			const minute = 60_000
+			const opened = 24 * 60 * minute
+			// Eight days, a failure every four minutes.
+			yield* TestClock.setTime(opened + 8 * 24 * 60 * minute)
+			yield* failuresAt(
+				'Endless',
+				Array.makeBy(2880, index => opened + index * 4 * minute)
+			)
+			assert.deepStrictEqual(yield* noticesNow, [
+				['failing:@deslop/stash-server:unknown:Endless:0', 'active', 'Stash: Endless', false]
+			])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'never opens a route whose failures chain on but never meet the rule, for however long',
 		Effect.fnUntraced(function* () {
 			const nine = 9 * 60_000

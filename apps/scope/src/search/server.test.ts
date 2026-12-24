@@ -59,7 +59,7 @@ it.layer(layer)(test =>
 			const id = TraceId.make('fffffffffffffffffffffffffffffff4')
 			const method = {key: 'rpc.method', value: {stringValue: 'notes.watch'}}
 			const root = {
-				attributes: [method, {key: 'outcome', value: {stringValue: 'AuthError'}}],
+				attributes: [method, {key: 'outcome', value: {stringValue: 'AuthError at https://example.com/a'}}],
 				endTimeUnixNano: '20000000',
 				name: 'notes.watch',
 				spanId: '1111111111111111',
@@ -88,7 +88,7 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(yield* serverExport('@deslop/gateway-server', [child]), 'identified')
 			const measured = yield* measure
 			assert.strictEqual(measured.count, 1)
-			assert.deepStrictEqual(measured.outcomes, {AuthError: 1})
+			assert.deepStrictEqual(measured.outcomes, {'AuthError at [URL]': 1})
 			assert.deepStrictEqual(yield* listStreams, [])
 		})
 	)

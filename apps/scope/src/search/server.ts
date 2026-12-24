@@ -11,6 +11,7 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
@@ -136,7 +137,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			Result: LatencyAnswer.mapFields(fields => ({...fields, outcomes: Schema.fromJsonString(fields.outcomes)})),
 			execute: query => sql`
 				WITH sample AS MATERIALIZED (
-				SELECT sample.duration, sample.status, sample.attributes ->> 'outcome' AS outcome
+				SELECT sample.duration, sample.status, iif(json_type(sample.attributes, '$.outcome') = 'text', sample.attributes ->> 'outcome', NULL) AS outcome
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
 				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND ${finite(sql, sql`sample.duration`)} AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${Option.match(Option.fromNullOr(query.services), {
@@ -198,7 +199,12 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				const services = yield* servicesOf(input.app)
 				const measured = yield* readLatency({cutoff, name: input.name, services})
 				return LatencyAnswer.make({
-					...Struct.pick(measured, ['count', 'failedSpans', 'outcomes']),
+					...Struct.pick(measured, ['count', 'failedSpans']),
+					outcomes: pipe(
+						Record.toEntries(measured.outcomes),
+						Array.groupBy(ended => diagnosticText(ended[0])),
+						Record.map(same => Number.sumAll(Array.map(same, Tuple.get(1))))
+					),
 					...pipe(
 						measured,
 						Struct.pick(['maxMs', 'p50Ms', 'p95Ms']),

@@ -46,8 +46,8 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// Keep unrouted HTTP traces searchable, but scanners are not application operations.
 		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'
 			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
-		// A trace whose first span never came waits without a root.
-		const streamTrace = sql`traces.waits AND traces.root IS NOT NULL
+		// A subscription: a trace whose first span never came waits too, without a root, and so does a machine's timer.
+		const streamTrace = sql`traces.waits AND traces.root IS NOT NULL AND traces.name NOT LIKE 'Machine.invoke%'
 			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
 		// Nearest-rank latency of a measured span, zero without samples.
 		const percentiles = sql`
