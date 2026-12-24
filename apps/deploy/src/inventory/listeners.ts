@@ -105,7 +105,7 @@ export function makeListeners(
 	http: Context.Context<HttpClient.HttpClient>,
 	uid: number
 ) {
-	const read = Effect.fnUntraced(function* (probe: Probe) {
+	const read = Effect.fnUntraced(function* (probe: Probe, wanted: (port: number) => boolean) {
 		const sockets = yield* pipe(
 			yield* command('ss', ['-H', '-lntup']),
 			String.trim,
@@ -113,7 +113,9 @@ export function makeListeners(
 			Array.filter(String.isNonEmpty),
 			Array.map(line => Result.fromOption(socketLine(line), Function.constant(line))),
 			readRows,
-			Effect.fromResult
+			Effect.fromResult,
+			// A line that cannot be read may be any port's, so it still counts.
+			Effect.map(found => ({...found, rows: Array.filter(found.rows, socket => wanted(socket.port))}))
 		)
 		const metadata = yield* pipe(
 			sockets.rows,
@@ -202,10 +204,18 @@ export function makeListeners(
 		return {rows, unreadable: sockets.unreadable}
 	})
 	return Effect.map(makeProbe(http), probe => ({
-		withProbes: Effect.map(read(probe), found => ({...found, rows: Array.map(found.rows, Struct.get('item'))})),
-		withoutProbes: Effect.flatMap(
-			read(() => Effect.succeedNone),
-			found => Effect.fromResult(wholeRead(found))
-		)
+		all: Effect.map(read(probe, Function.constTrue), found => ({
+			...found,
+			rows: Array.map(found.rows, Struct.get('item'))
+		})),
+		// Who owns the sockets on these ports alone, without asking what they serve.
+		owners: (ports: readonly number[]) =>
+			Effect.flatMap(
+				read(
+					() => Effect.succeedNone,
+					port => Array.contains(ports, port)
+				),
+				found => Effect.fromResult(wholeRead(found))
+			)
 	}))
 }

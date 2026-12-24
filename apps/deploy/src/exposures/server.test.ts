@@ -132,7 +132,7 @@ const worker = Effect.fnUntraced(function* () {
 				}),
 				validate: () => MutableRef.get(afterCheck)
 			}),
-			Layer.mock(Inventory, {portOwnership: portOwnership()})
+			Layer.mock(Inventory, {portOwnership})
 		),
 		owner,
 		ownershipReads,

@@ -124,9 +124,14 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			const before = yield* Ref.get(loaded)
 			// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
 			const sources = yield* Effect.result(
-				Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
-					? inventory.portOwnership
-					: Effect.succeed({containers: [], listeners: []} satisfies PortSources)
+				pipe(
+					rows,
+					Array.filter(row => row.state === 'active' && Option.isNone(reservedPort(row.port))),
+					Array.match({
+						onEmpty: () => Effect.succeed({containers: [], listeners: []} satisfies PortSources),
+						onNonEmpty: active => inventory.portOwnership(Array.map(active, Struct.get('port')))
+					})
+				)
 			)
 			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A row that cannot be judged is a held decision, so no item fails, and publication needs every one of them.
 			const decided = yield* Effect.forEach(
@@ -230,7 +235,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				const reserved = reservedPort(input.port)
 				if (Option.isSome(reserved)) return yield* DeployError.make({message: reserved.value})
 				const found = yield* listener(
-					portEvidence(yield* Effect.result(inventory.portOwnership), input.port),
+					portEvidence(yield* Effect.result(inventory.portOwnership([input.port])), input.port),
 					input.port
 				)
 				if (Listener.isAnyOf(['Unavailable'])(found)) {

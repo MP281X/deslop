@@ -46,13 +46,30 @@ const TIMERS = `[{"activates":"${JOB}","next":3000000},{"activates":48,"next":nu
 
 const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
+// What systemd writes when a run of the app starts, each run its own.
+function startEntry(minute: number) {
+	return Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))({
+		__REALTIME_TIMESTAMP: `${minute * 60_000_000}`,
+		_BOOT_ID: 'boot',
+		MESSAGE_ID: '39f53479d3a045ac8e11786248231fbf',
+		USER_INVOCATION_ID: `${minute}`,
+		USER_UNIT: APP
+	})
+}
+
 const fixtureHost = Effect.fnUntraced(function* () {
 	const failed = yield* Ref.make(false)
 	const malformed = yield* Ref.make(false)
+	const asked = yield* Ref.make(Array.empty<string>())
+	const journal = yield* Ref.make({cursor: '', failed: false, starts: Array.empty<string>()})
+	const sockets = yield* Ref.make('')
 	const spawner = ChildProcessSpawner.make(
 		Effect.fnUntraced(function* (command) {
 			if (!ChildProcess.isStandardCommand(command)) return yield* Effect.die('Unexpected pipeline')
 			const args = Array.filter(command.args, Predicate.isString)
+			yield* Ref.update(asked, Array.append(Array.join([command.command, ...args], ' ')))
+			const told = yield* Ref.get(journal)
+			const listening = yield* Ref.get(sockets)
 			const code = (yield* Ref.get(failed)) ? 1 : 0
 			const broken = yield* Ref.get(malformed)
 			const user = Array.contains(args, '--user')
@@ -70,6 +87,17 @@ const fixtureHost = Effect.fnUntraced(function* () {
 				}),
 				Match.when(Array.contains('list-timers'), () => ({code: 0, stdout: user ? TIMERS : '[]'})),
 				Match.when(Array.contains('show'), () => ({code, stdout: properties})),
+				Match.when(Array.contains('--show-cursor'), () => ({
+					code: 0,
+					stdout: `${String.repeat(`${APP}\n`, told.starts.length)}-- cursor: ${told.cursor}`
+				})),
+				// The entries before the hour, of which there are none, then those within it.
+				Match.when(Array.contains('--lines=12'), Function.constant({code: 0, stdout: ''})),
+				Match.when(Array.contains('--output=json'), () => ({
+					code: told.failed ? 1 : 0,
+					stdout: Array.join(told.starts, '\n')
+				})),
+				Match.when(Array.contains('-lntup'), () => ({code: 0, stdout: listening})),
 				Match.when(Array.contains('status'), Function.constant({code: 0, stdout: '{}'})),
 				Match.orElse(Function.constant({code: 0, stdout: ''}))
 			)
@@ -92,6 +120,7 @@ const fixtureHost = Effect.fnUntraced(function* () {
 	)
 
 	return {
+		asked,
 		failed,
 		inventory: Context.get(
 			yield* Layer.build(
@@ -115,7 +144,9 @@ const fixtureHost = Effect.fnUntraced(function* () {
 			),
 			Inventory
 		),
-		malformed
+		journal,
+		malformed,
+		sockets
 	}
 })
 
@@ -176,5 +207,49 @@ it.effect(
 		const next = Option.getOrThrow(yield* Stream.runHead(watch))
 		assert.isTrue(DateTime.isGreaterThan(next.time, first.time))
 		assert.isTrue(Array.some(next.sources, source => source.name === 'User services' && Option.isSome(source.error)))
+	}, Effect.scoped)
+)
+
+it.effect(
+	'reads the hour’s restarts again only once an entry comes or leaves, and never keeps a read that failed',
+	Effect.fnUntraced(function* () {
+		const minute = 60_000
+		yield* TestClock.setTime(120 * minute)
+		const fixture = yield* fixtureHost()
+		const read = Effect.gen(function* () {
+			yield* Ref.set(fixture.asked, [])
+			const starts = yield* Effect.flatMap(DateTime.now, fixture.inventory.starts)
+			return {
+				commands: (yield* Ref.get(fixture.asked)).length,
+				restarts: Array.flatMap(starts, app => Array.map(app.at, DateTime.toEpochMillis))
+			}
+		})
+		assert.deepStrictEqual((yield* read).restarts, [])
+		yield* Ref.set(fixture.journal, {cursor: 'a', failed: false, starts: [startEntry(100), startEntry(110)]})
+		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [110 * minute]})
+		yield* TestClock.adjust('30 seconds')
+		assert.deepStrictEqual(yield* read, {commands: 1, restarts: [110 * minute]})
+		// One start leaves the hour as another comes, whose first read fails.
+		const starts = [startEntry(110), startEntry(115)]
+		yield* Ref.set(fixture.journal, {cursor: 'b', failed: true, starts})
+		assert.isTrue(yield* Effect.isFailure(read))
+		yield* Ref.set(fixture.journal, {cursor: 'b', failed: false, starts})
+		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [115 * minute]})
+	}, Effect.scoped)
+)
+
+it.effect(
+	'reads only the listeners on the ports asked about, and fails on a line that may be one of them',
+	Effect.fnUntraced(function* () {
+		const fixture = yield* fixtureHost()
+		const line = 'tcp LISTEN 0 511 127.0.0.1:5101 0.0.0.0:*'
+		yield* Ref.set(fixture.sockets, `${line}\n${String.replace(line, '5101', '5102')}`)
+		const found = yield* fixture.inventory.portOwnership([5102])
+		assert.deepStrictEqual(
+			Array.map(found.listeners, socket => socket.item.port),
+			[Option.some(5102)]
+		)
+		yield* Ref.set(fixture.sockets, `${line}\ntcp LISTEN`)
+		assert.isTrue(yield* Effect.isFailure(fixture.inventory.portOwnership([5101])))
 	}, Effect.scoped)
 )
