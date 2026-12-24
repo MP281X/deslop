@@ -12,7 +12,8 @@ import {
 	Order,
 	Queue,
 	Semaphore,
-	Stream
+	Stream,
+	pipe
 } from 'effect'
 import type {Tracer} from 'effect'
 

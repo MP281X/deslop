@@ -16,7 +16,15 @@ import {
 	stateSymbol,
 	stateWords
 } from '#rules/design.ts'
-import {effectCallForm, everySoOften, isolateItemFailure, optionEarlyReturn, recoverNamedFailures, retryPolicy, serviceMethodSpan} from '#rules/effects.ts'
+import {
+	effectCallForm,
+	everySoOften,
+	isolateItemFailure,
+	optionEarlyReturn,
+	recoverNamedFailures,
+	retryPolicy,
+	serviceMethodSpan
+} from '#rules/effects.ts'
 import {
 	appLayout,
 	featureRpc,

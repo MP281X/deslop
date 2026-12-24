@@ -574,7 +574,7 @@ export const optionEarlyReturn = rule([
 	}
 ])
 
-function reads(context: Context, node: ESTree.Node, name: RegExp) {
+function mentions(context: Context, node: ESTree.Node, name: RegExp) {
 	return Array.some(within(context, node), part => part.type === 'MemberExpression' && name.test(nameOf(part)))
 }
 
@@ -585,27 +585,30 @@ function repeats(context: Context, node: ESTree.Node) {
 		matches(/^Effect\.(?:repeat|schedule)$/u)(called(node)) &&
 		Predicate.isNotUndefined(schedule) &&
 		Array.every(['times', 'until', 'while'], key => Predicate.isUndefined(optionOf(context, schedule, key))) &&
-		reads(context, schedule, /^Schedule\.(?:cron|fixed|spaced|windowed)$/u)
+		mentions(context, schedule, /^Schedule\.(?:cron|fixed|spaced|windowed)$/u)
 	)
 }
 
 // Only a server forks work for its whole life, so a timer in a page or a phone's screen is none of these.
-export const everySoOften = rule([
-	{
-		files: /^(?!.*\.test\.ts$)/u,
-		message:
-			'Run it through everySoOften of @deslop/runtime/server/rounds, which records a round only when it changed something, failed or was slow.',
-		selector: 'MemberExpression[object.name="Effect"][property.name=/^(?:forkDetach|forkIn|forkScoped)$/]',
-		when: (node, context) => {
-			// The step is the fork itself, or a call of it with its scope or options.
-			const step = node.parent?.type === 'CallExpression' && node.parent.callee === node ? node.parent : node
-			const forked = step.parent && among(pipeline(step.parent), step) ? step.parent : step
-			return (
-				reads(context, forked, /^Stream\.tick$/u) ||
+export const everySoOften = visitRule(context => ({
+	'MemberExpression[object.name="Effect"][property.name=/^(?:forkDetach|forkIn|forkScoped)$/]': (
+		node: ESTree.MemberExpression
+	) => {
+		// The step is the fork itself, or a call of it with its scope or options.
+		const step = node.parent.type === 'CallExpression' && node.parent.callee === node ? node.parent : node
+		const forked = among(pipeline(step.parent), step) ? step.parent : step
+		if (
+			!matches(/\.test\.ts$/u)(context.filename) &&
+			(mentions(context, forked, /^Stream\.tick$/u) ||
 				Array.some(within(context, forked), part => repeats(context, part)) ||
-				(reads(context, forked, /^Effect\.forever$/u) &&
-					reads(context, forked, /^Effect\.(?:delay|sleep|timeoutOption|timeoutOrElse)$/u))
-			)
+				(mentions(context, forked, /^Effect\.forever$/u) &&
+					mentions(context, forked, /^Effect\.(?:delay|sleep|timeoutOption|timeoutOrElse)$/u)))
+		) {
+			context.report({
+				message:
+					'Run it through everySoOften of @deslop/runtime/server/rounds, which records a round only when it changed something, failed or was slow.',
+				node: forked
+			})
 		}
 	}
-])
+}))
