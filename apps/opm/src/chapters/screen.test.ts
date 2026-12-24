@@ -77,7 +77,7 @@ function entry(chapter: ReadingChapter) {
 }
 
 function answer(chapter: ReadingChapter) {
-	return AsyncResult.success(Manifest.cases.Selected.make({chapter, key: keyOf(chapter), revision: Option.none()}))
+	return AsyncResult.success(Manifest.cases.Selected.make({chapter, key: keyOf(chapter)}))
 }
 
 function empty() {

@@ -43,7 +43,6 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				number: post.number,
 				pages,
 				postedAt: Option.some(post.postedAt),
-				revisedAt: Option.none(),
 				series: post.series,
 				source: post.link,
 				title: ''

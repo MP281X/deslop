@@ -49,8 +49,7 @@ export const EntryRow = Schema.Struct({
 
 export class ManifestRow extends Schema.Class<ManifestRow, {readonly brand: unique symbol}>('opm/ManifestRow')({
 	...ChapterIdentity.fields,
-	pages: Schema.String,
-	revisedAt: Chapter.select.fields.revisedAt
+	pages: Schema.String
 }) {}
 
 export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
@@ -119,7 +118,7 @@ export const makeCatalogue = Effect.gen(function* () {
 		Request: ChapterIdentity,
 		Result: ManifestRow,
 		execute: chapter => sql`
-			SELECT series, number, pages, revisedAt FROM chapters
+			SELECT series, number, pages FROM chapters
 			WHERE series = ${chapter.series} AND number = ${chapter.number}
 		`
 	})
@@ -177,8 +176,7 @@ export const makeCatalogue = Effect.gen(function* () {
 					if (Predicate.isUndefined(pages)) return Manifest.cases.Missing.make({key})
 					return Manifest.cases.Selected.make({
 						chapter: ReadingChapter.make({number: found.number, pages, series: found.series}),
-						key,
-						revision: found.revisedAt
+						key
 					})
 				}),
 				Stream.changes

@@ -149,7 +149,6 @@ export function chaptersFromIndex(kind: Series, saved: readonly ChapterIdentity[
 								kind === 'webcomic'
 									? Option.none()
 									: pipe(entry[1].release_date, Option.map(Record.values), Option.flatMap(Array.head)),
-							revisedAt: Option.none(),
 							series: kind,
 							source: `https://cubari.moe/read/gist/${INDEXES[kind]}/${entry[0]}/1/`,
 							// The chapter's own name from "Chapter 225: New Blood 3"; a title of only the number or a scanlation note has none.
