@@ -1,20 +1,4 @@
-import {
-	Array,
-	Struct,
-	Cache,
-	Context,
-	Effect,
-	Exit,
-	Function,
-	HashMap,
-	Layer,
-	Option,
-	Predicate,
-	Ref,
-	Result,
-	Schema,
-	pipe
-} from 'effect'
+import {Struct, Cache, Context, Effect, Exit, Function, Layer, Option, Predicate, Result, Schema, pipe} from 'effect'
 import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
@@ -36,7 +20,6 @@ import type {Changes, Follower} from '#server/changes.ts'
 import {Origins} from '#server/origins.ts'
 import {Strangers} from '#server/strangers.ts'
 import {
-	asAuthError,
 	AuthError,
 	AuthReason,
 	CLIENT_HEADER,
@@ -54,12 +37,6 @@ import {
 import type {IdentifyPurpose} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {Account} from '#shared/schema.ts'
-
-// The bodies the identify cache resolves safe keys to; bounded so long-lived servers do not keep every session request.
-function rememberBody(bodies: HashMap.HashMap<string, string>, key: string, body: string) {
-	const next = HashMap.set(bodies, key, body)
-	return HashMap.size(next) > 4096 ? HashMap.set(HashMap.empty<string, string>(), key, body) : next
-}
 
 // What a request carries for Gateway: the address the runtime derived and the shared browser cookie.
 export function identifyRequestOf(headers: Headers.Headers, purpose: IdentifyPurpose) {
@@ -192,29 +169,25 @@ export class Auth extends Context.Service<
 								yield* HttpClientResponse.filterStatusOk(response)
 							)
 						})
-						function identify(body: string) {
-							return fetchDecoded(
-								HttpClientRequest.bodyText(
-									HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
-									body,
-									'application/json'
-								),
-								read,
-								'10 seconds'
-							).pipe(
-								Effect.provideService(HttpClient.HttpClient, client),
-								// Only Gateway's 401 or 403 refuses a caller.
-								outageUnlessRefused('The authorization service is temporarily unavailable')
-							)
-						}
-						// The cache receives the safe key, not the request; the bodies map resolves the key to the JSON sent to Gateway.
-						const bodies = yield* Ref.make(HashMap.empty<string, string>())
+						const identify = Effect.fnUntraced(
+							function* (request: IdentifyRequest) {
+								return yield* fetchDecoded(
+									HttpClientRequest.bodyText(
+										HttpClientRequest.post(new URL(IDENTIFY_PATH, issuer).href),
+										yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request),
+										'application/json'
+									),
+									read,
+									'10 seconds'
+								)
+							},
+							Effect.provideService(HttpClient.HttpClient, client),
+							// Only Gateway's 401 or 403 refuses a caller.
+							outageUnlessRefused('The authorization service is temporarily unavailable')
+						)
+						// Any change heard forgets every reused answer.
 						const answers = yield* Cache.makeWith(
-							Effect.fnUntraced(function* (key: string) {
-								const body = HashMap.get(yield* Ref.get(bodies), key)
-								if (Option.isNone(body)) return yield* Effect.die('No identify request for cache key')
-								return yield* identify(body.value)
-							}),
+							(asked: {readonly changes: number; readonly request: IdentifyRequest}) => identify(asked.request),
 							{
 								capacity: 1024,
 								timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('30 seconds')})
@@ -223,24 +196,11 @@ export class Auth extends Context.Service<
 						function lookup(options: {readonly refresh: boolean}) {
 							return Effect.fn('Auth.account')(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 								const request = identifyRequestOf(headers, purpose)
-								const body = yield* Schema.encodeEffect(Schema.fromJsonString(IdentifyRequest))(request)
-								if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(body)
-								const session = Option.getOrElse(yield* changes.sessionOf(headers), Function.constant(''))
-								const key = Array.join(
-									[
-										// Any change forgets every reused answer.
-										`${yield* changes.count}`,
-										Option.getOrElse(request.address, Function.constant('')),
-										purpose,
-										session
-									],
-									'\u0000'
-								)
-								const stored = yield* Ref.get(bodies)
-								yield* Ref.set(bodies, rememberBody(stored, key, body))
-								if (options.refresh) yield* Cache.invalidate(answers, key)
-								return yield* Cache.get(answers, key)
-							}, asAuthError('The request could not be read'))
+								if (purpose === 'use' && Option.isSome(request.session)) return yield* identify(request)
+								const asked = {changes: yield* changes.count, request}
+								if (options.refresh) yield* Cache.invalidate(answers, asked)
+								return yield* Cache.get(answers, asked)
+							})
 						}
 						return Auth.makeContext(lookup({refresh: false}), lookup({refresh: true}), changes)
 					})

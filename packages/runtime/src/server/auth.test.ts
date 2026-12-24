@@ -125,7 +125,6 @@ function named(answer: Effect.Effect<Account, AuthError>) {
 const gateway = Effect.gen(function* () {
 	const people = MutableRef.make<Readonly<Record<string, number>>>({a: 1, b: 2, 'device-a': 1})
 	const lines = yield* Queue.unbounded<string>()
-	yield* Queue.offer(lines, '\n')
 	const auth = yield* authOver(
 		HttpClient.make(request => {
 			function answer(response: HttpServerResponse.HttpServerResponse) {
@@ -149,6 +148,10 @@ const gateway = Effect.gen(function* () {
 			return answer(HttpServerResponse.jsonUnsafe({admin: true, id: `github:${found}`, name: who, signOut: true}))
 		})
 	)
+	// Hearing Gateway for the first time forgets every answer, so a test starts from there.
+	const follower = yield* auth.follow(Headers.empty)
+	yield* Queue.offer(lines, '\n')
+	yield* follower.connected
 	return {
 		follow: (headers: Readonly<Record<string, string>>) => auth.follow(Headers.fromInput(headers)),
 		lines,
