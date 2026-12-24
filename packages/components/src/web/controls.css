@@ -436,6 +436,7 @@
 
 /* The command bar's No matches. */
 .ui-menu-note {
+	margin: 0;
 	padding: 8px;
 	color: var(--muted);
 }
