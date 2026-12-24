@@ -143,7 +143,7 @@ const VIEWS = [
 		app: 'gateway',
 		args: {},
 		scratch: {
-			apply: `INSERT INTO ai_keys (keyId, owner, provider, secret, last4, lastStatus) VALUES ('proof-anthropic', 'github:0', 'anthropic', 'scratch', 'x7Qa', 200), ('proof-opencode', 'github:0', 'opencode', 'scratch', 'k2Lm', 401)`,
+			apply: `INSERT INTO ai_keys (keyId, owner, provider, secret, last4, lastStatus, refusedCalls, refusedSince) VALUES ('proof-anthropic', 'github:0', 'anthropic', 'scratch', 'x7Qa', 200, 0, NULL), ('proof-opencode', 'github:0', 'opencode', 'scratch', 'k2Lm', 401, 86, ${hoursAhead(-2)})`,
 			undo: `DELETE FROM ai_keys WHERE keyId LIKE 'proof-%'`
 		},
 		tool: 'list_ai_keys'
@@ -184,7 +184,15 @@ const VIEWS = [
 		},
 		tool: 'search_notes'
 	},
-	{app: 'gateway', args: {}, tool: 'list_ai_keys'}
+	{
+		app: 'gateway',
+		args: {range: '30d'},
+		scratch: {
+			apply: `INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown) VALUES ('proof-1', 'github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 'byok', 3.9, 1, 1, 1240000, 1), ('proof-2', 'github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 'balance', 0.8, 1, 0, 210000, 1), ('proof-3', 'github:0', ${hoursAhead(-9)}, 'trips', 'gpt-6.3-astra', 'openai', 'openai', 0.03, 1, 0, 8000, 1)`,
+			undo: `DELETE FROM ai_calls WHERE id LIKE 'proof-%'`
+		},
+		tool: 'read_ai_use'
+	}
 ]
 
 const viewName = view => `${view.app}-${view.name ?? view.tool}`

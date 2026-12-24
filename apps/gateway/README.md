@@ -1,6 +1,6 @@
 # Gateway
 
-Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps, by tailnet device or browser session, signs its owner in with GitHub, holds their masked AI keys and shows their AI spend over the selected range, by app and by model.
+Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps, by tailnet device or browser session, signs its owner in with GitHub, holds their AI keys and shows it all as one screen of tiles: what each app spends on AI, each key, and each browser signed in.
 
 Two things open the apps, and nothing else does:
 
@@ -13,4 +13,4 @@ If `GITHUB_ADMINS` is ever wrong, the tailnet still lets you in: put the right i
 
 Without `--domain` every caller is the developer, so a local Gateway needs no GitHub app.
 
-Gateway's MCP server lists your AI keys. Agents reach other MCP servers through T3, not Gateway.
+Gateway's MCP server says which AI keys are saved and whether they work, and what AI cost by app and model, never a key, a device or a sign-in. Agents reach other MCP servers through T3, not Gateway.

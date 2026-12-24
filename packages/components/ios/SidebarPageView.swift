@@ -55,7 +55,7 @@ final class SidebarPageProps: UIBaseViewProps {
 // `SidebarPage` for an app that draws its page from Effect.
 struct SidebarPageView: ExpoSwiftUI.View {
   @ObservedObject var props: SidebarPageProps
-  @State private var items = SidebarItems([])
+  @State private var items = SidebarItems(rows: [])
   @State private var account: SidebarAccount?
   @State private var controls: [SidebarControl] = []
   @State private var pictures: [String: String] = [:]

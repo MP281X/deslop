@@ -26,7 +26,7 @@ import {TestClock} from 'effect/testing'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
-import type {AccessChange} from '@deslop/runtime/shared/auth'
+import type {AccessChange, IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
 import type {ListedSession} from './contract.ts'
@@ -160,15 +160,16 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('1 second')
 			assert.isTrue(Option.isSome(yield* sessions.current(first, 'use')))
 			const used = yield* Queue.take(a)
+			// The newest stays first, whichever is used.
 			assert.deepStrictEqual(order(used), [
-				['Firefox', true],
-				['Safari', false]
+				['Safari', false],
+				['Firefox', true]
 			])
 			assert.deepStrictEqual(order(yield* Queue.take(b)), [
-				['Firefox', false],
-				['Safari', true]
+				['Safari', true],
+				['Firefox', false]
 			])
-			const active = yield* Effect.fromOption(Array.head(used))
+			const active = yield* Effect.fromOption(Array.last(used))
 			assert.deepStrictEqual(active.lastActivityAt, Option.some(DateTime.makeUnsafe(2001)))
 
 			yield* sessions.forget(second)
@@ -186,6 +187,28 @@ it.layer(layer)(test =>
 			yield* TestClock.adjust('1 minute')
 			assert.deepStrictEqual(yield* Queue.take(a), [])
 			assert.deepStrictEqual(yield* Queue.take(b), [])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'a use marks its hour of the last day, and a check marks none',
+		Effect.fnUntraced(function* () {
+			const sessions = yield* Sessions
+			const secret = yield* sessions.create(browser('Safari'))
+			const marks = Effect.fnUntraced(function* (purpose: IdentifyPurpose) {
+				return (yield* Effect.flatMap(sessions.current(secret, purpose), Effect.fromOption)).activeHours
+			})
+			assert.strictEqual(yield* marks('use'), 0b1)
+			yield* TestClock.adjust('3 hours')
+			assert.strictEqual(yield* marks('verify'), 0b1)
+			assert.strictEqual(yield* marks('use'), 0b1001)
+			// The oldest hour leaves as a day has passed since it.
+			yield* TestClock.adjust('21 hours')
+			assert.strictEqual(yield* marks('use'), Number.increment(2 ** 21))
+			yield* TestClock.adjust('2 days')
+			assert.strictEqual(yield* marks('use'), 0b1)
 		})
 	)
 )

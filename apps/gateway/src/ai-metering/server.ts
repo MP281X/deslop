@@ -1,28 +1,38 @@
-import {Context, Effect, Function, Layer, Option, Schema, Stream, String, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
+import {
+	Array,
+	Clock,
+	Context,
+	DateTime,
+	Duration,
+	Effect,
+	Function,
+	Layer,
+	Number,
+	Option,
+	Schema,
+	String,
+	pipe
+} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import type {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
-import {AiCall, AiCallId} from './contract.ts'
+import {AiCall, AiCallId, AiHour} from './contract.ts'
 import type {AiUsageEntry, SpendSource} from './contract.ts'
 import {observation} from './observation.ts'
-import {SpendBucket, spendWindow} from './report.ts'
 
 import type {AiKeyIdentity} from '#ai-proxy/contract.ts'
-import {UsageRange} from '#usage/contract.ts'
-import type {SpendRange} from '#usage/contract.ts'
-import {shareUsageWindows, usageWindow} from '#usage/window.ts'
 
 // AiProxy's migrations (ai_migrations) own the AI tables.
 
-type UsageScope = {readonly id: UserId; readonly period: SpendRange}
+const HOUR = 3_600_000
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -51,13 +61,13 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 			total(tokens) FILTER (WHERE abs(tokens) < 1e15) AS tokens,
 			max(tokensKnown IS NOT 1 OR tokens IS NULL OR abs(tokens) >= 1e15) AS tokensUncertain
 		`)
-		const listBuckets = SqlSchema.findAll({
-			Request: Schema.Struct({owner: AiCall.fields.owner, span: UsageRange}),
-			Result: SpendBucket,
+		const listHours = SqlSchema.findAll({
+			Request: Schema.Struct({hour: Schema.Int, hours: Schema.Int, owner: AiCall.fields.owner}),
+			Result: AiHour,
 			execute: query => sql`
-				SELECT at - at % ${query.span.size} AS at, app, model, provider, ${sums}
+				SELECT ${query.hour} - at / ${sql.literal(`${HOUR}`)} AS ago, app, model, provider, count(*) AS calls, ${sums}
 				FROM ${sql(AiCall.table)}
-				WHERE owner = ${query.owner} AND at >= ${query.span.from} AND at < ${query.span.to}
+				WHERE owner = ${query.owner} AND at >= ${Number.increment(query.hour - query.hours) * HOUR} AND at < ${Number.increment(query.hour) * HOUR}
 				GROUP BY 1, app, model, provider ORDER BY 1, app, model, provider
 			`
 		})
@@ -97,23 +107,33 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				withReactivity
 			)
 		})
-		const asUsageError = Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
-			AuthError.make({
-				cause: Option.some(cause),
-				message: 'AI usage storage failed',
-				reason: AuthReason.cases.Unavailable.make({})
-			})
-		)
-		const report = Effect.fnUntraced(function* (id: UserId, range: UsageRange) {
-			return spendWindow(range, yield* listBuckets({owner: id, span: range}))
-		}, asUsageError)
-		const reports = yield* shareUsageWindows((scope: UsageScope) =>
-			Stream.map(
-				usageWindow(scope.period, {aiUsage: [scope.id]}, range => report(scope.id, range)),
-				Struct.get('report')
+		// Thirty days is the furthest anything reads; the at index keeps it a range read.
+		yield* everySoOften(
+			'AiMetering.deleteOld',
+			{every: '1 hour', failed: 'Old AI calls could not be deleted'},
+			DateTime.now.pipe(
+				Effect.map(DateTime.subtractDuration(Duration.days(30))),
+				Effect.flatMap(
+					before => sql`DELETE FROM ${sql(AiCall.table)} WHERE at < ${DateTime.toEpochMillis(before)} RETURNING id`
+				),
+				Effect.map(Array.isReadonlyArrayNonEmpty)
 			)
 		)
 		return {
+			// What was used in each of the last hours, whole hours in UTC, the one now included.
+			hours: Effect.fn('AiMetering.hours')(
+				function* (id: UserId, hours: number) {
+					yield* Effect.annotateCurrentSpan({hours, userId: id})
+					return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
+				},
+				Effect.mapError((cause: Schema.SchemaError | SqlError.SqlError) =>
+					AuthError.make({
+						cause: Option.some(cause),
+						message: 'AI usage storage failed',
+						reason: AuthReason.cases.Unavailable.make({})
+					})
+				)
+			),
 			// `accepted`: the provider took the request (2xx), so a direct key's payer is known even if its usage never arrives.
 			observe: Effect.fn('AiMetering.observe')(function* (
 				key: AiKeyIdentity,
@@ -124,11 +144,7 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 				return yield* observation(key.provider, request, response, (entry, payer, final) =>
 					saveUsage(id, key, entry, payer, {finalUsage: final})
 				)
-			}, Effect.uninterruptible),
-			usage: (id: UserId, period: SpendRange) =>
-				Stream.withSpan(reports({id, period}), 'AiMetering.usage', {
-					attributes: {period, 'rpc.stream': true, userId: id}
-				})
+			}, Effect.uninterruptible)
 		}
 	})
 }) {

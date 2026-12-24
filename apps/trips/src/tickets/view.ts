@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Predicate, Record, Schema, Stream} from 'effect'
+import {Array, Effect, Equal, Option, Predicate, Record, Schema, Stream} from 'effect'
 
 import {Component, Subscription, UiSchema} from 'effect/ui'
 
@@ -9,7 +9,7 @@ import {writeProblem} from '#reads'
 import {TicketCode} from './shared.ts'
 
 import {Handset, TripsReads} from '#board/screen.ts'
-import {DocumentId} from '#flights/contract.ts'
+import {DocumentId, FlightId} from '#flights/contract.ts'
 
 // What the ticket's page says while its file opens, on the web and the iPhone.
 export const OPENING_TICKET = readingOf('ticket')
@@ -58,13 +58,15 @@ export const TicketPreview = Component.define({
 	model: Schema.Struct({
 		codes: Schema.Record(Schema.String, Schema.Array(TicketCode)),
 		results: Schema.Record(Schema.String, Preview),
+		// The ride that stood open when a code was opened over the page.
+		ride: Schema.Option(FlightId),
 		zoomed: Schema.Option(TicketCode)
 	}),
 	name: 'TripsTicketPreview',
-	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean}),
+	props: Schema.Struct({ids: Schema.Array(DocumentId), local: Schema.Boolean, ride: Schema.Option(FlightId)}),
 	restore: false
 }).make({
-	init: () => ({codes: {}, results: {}, zoomed: Option.none()}),
+	init: () => ({codes: {}, results: {}, ride: Option.none(), zoomed: Option.none()}),
 	onPropsChange: () => PreviewMessage.Reset(),
 	parts: (p, model) => {
 		function result(id: DocumentId) {
@@ -111,12 +113,15 @@ export const TicketPreview = Component.define({
 					$.model.results,
 					(result, id) => Array.some($.props.ids, key => key === id) && ($.props.local || !Preview.is('Failed')(result))
 				),
-				// A code closes with the ticket it was read off.
-				zoomed: Option.filter($.model.zoomed, code =>
-					Array.some($.props.ids, id => Array.some($.model.codes[id] ?? [], found => found.src === code.src))
+				// A code closes with its ride, and with the ticket it was read off.
+				zoomed: Option.filter(
+					$.model.zoomed,
+					code =>
+						Equal.equals($.model.ride, $.props.ride) &&
+						Array.some($.props.ids, id => Array.some($.model.codes[id] ?? [], found => found.src === code.src))
 				)
 			}),
 		Scanned: ($, message) => $.evolve({codes: Record.set($.model.codes, message.id, message.codes)}),
-		Zoom: ($, message) => $.evolve({zoomed: message.code})
+		Zoom: ($, message) => $.evolve({ride: $.props.ride, zoomed: message.code})
 	}
 })

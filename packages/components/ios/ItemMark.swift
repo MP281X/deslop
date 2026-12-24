@@ -1,8 +1,8 @@
 import SwiftUI
 
-// What stands for an item wherever it is listed, as `native/mark.ts` sends it: a symbol, a logo or a picture, a person, or two short lines such as a day over its month.
+// What stands for an item wherever it is listed, as `native/mark.ts` sends it: a symbol, a logo, a picture or a person.
 public struct ItemMark: Decodable, Equatable, Sendable {
-  enum Kind: String, Decodable, Sendable { case symbol, logo, picture, person, words }
+  enum Kind: String, Decodable, Sendable { case symbol, logo, picture, person }
 
   let kind: Kind
   // The SF Symbol, or the one that stands in while a picture is on its way.
@@ -11,9 +11,8 @@ public struct ItemMark: Decodable, Equatable, Sendable {
   var source: String?
   // A picture the app has not fetched yet: asked for by this name once the mark rests on screen.
   var wants: String?
-  // A person's initials, or the first line.
+  // A person's initials.
   var text: String?
-  var line: String?
   // The symbol's own ink as `#rrggbb`; the row's by default.
   var tint: String?
   // A white logo, which needs a dark tile in light mode.
@@ -24,8 +23,6 @@ public struct ItemMark: Decodable, Equatable, Sendable {
     let source = source ?? ""
     return source.hasPrefix("#") ? pictures[source] ?? "" : source
   }
-
-  public static func words(_ text: String, over line: String) -> ItemMark { ItemMark(kind: .words, text: text, line: line) }
 }
 
 extension EnvironmentValues {
@@ -154,13 +151,6 @@ public struct ItemMarkView: View {
       }
       .frame(width: size, height: size)
       .clipShape(.circle)
-    case .words:
-      VStack(spacing: -1) {
-        Text(mark.text ?? "").font(.system(size: size * 0.65, weight: .semibold))
-        Text(mark.line ?? "").font(.system(size: size * 0.385, weight: .medium)).foregroundStyle(.secondary)
-      }
-      .lineLimit(1)
-      .fixedSize()
     }
   }
 

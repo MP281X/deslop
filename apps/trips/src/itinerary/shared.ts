@@ -23,8 +23,8 @@ import {
 	reported,
 	titleOf
 } from '#flights/shared.ts'
-import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf} from '#journey/shared.ts'
-import type {Journey} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoarding} from '#journey/shared.ts'
+import type {Journey, Step} from '#journey/shared.ts'
 
 export type ProblemStatus = typeof ProblemStatus.Type
 export const ProblemStatus = Schema.Literals(['error', 'warning'])
@@ -96,12 +96,16 @@ export function lateWords(minutes: number) {
 }
 
 // The minutes a leg runs late while its report is fresh, on a live or a saved board alike: its departure until it leaves, then its arrival; nothing for a leg that will not run or whose report went quiet.
-function lateOf(flight: Flight, phase: FlightPhase, now: DateTime.Utc) {
-	if (phase === 'cancelled' || phase === 'diverted' || Option.isNone(reported(flight, now))) {
+function lateOf(step: Step, now: DateTime.Utc) {
+	if (step.phase === 'cancelled' || step.phase === 'diverted' || Option.isNone(reported(step.flight, now))) {
 		return Option.none<number>()
 	}
+	// Past its departure with no new time, nobody knows how late it is, only that it is not on time.
+	if (stillBoarding(step) && delayOf(step.flight) < 1) return Option.none<number>()
 	return Option.some(
-		phase === 'airborne' || phase === 'taxiing' || phase === 'landed' ? landingDelayOf(flight) : delayOf(flight)
+		step.phase === 'airborne' || step.phase === 'taxiing' || step.phase === 'landed'
+			? landingDelayOf(step.flight)
+			: delayOf(step.flight)
 	)
 }
 
@@ -151,7 +155,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		Option.filter(() => going && Option.isNone(gate)),
 		Option.map(last => ({at: last.checked, label: postOf(flight), value: last.value}))
 	)
-	const late = lateOf(flight, step.phase, now)
+	const late = lateOf(step, now)
 	const overdue = Option.filter(
 		step.gate.checkedAt,
 		() => going && step.gate.stale && !airborneReportExpired(flight, now)
@@ -212,6 +216,8 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		// The platform last reported and when, once nobody can say it still holds.
 		seen,
 		state,
+		// Its departure passed and it has not left.
+		still: stillBoarding(step),
 		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
 		toCity: cityOf(flight.to),

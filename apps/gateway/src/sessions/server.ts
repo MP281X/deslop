@@ -15,10 +15,14 @@ import {sessionsMigrations} from './migrations.ts'
 import {ownerId} from '#github/server.ts'
 import type {Machine} from '#tailnet/server.ts'
 
+const HOUR = 3_600_000
+
 // Drop what has expired from the list even when nothing else changes.
 const REFRESH = Duration.minutes(1)
 // An app that misses two takes its connection for dead.
 const SIGN_OF_LIFE = Duration.seconds(20)
+// A bit for each hour of a day.
+const DAY_BITS = 0xff_ff_ff
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
@@ -110,7 +114,7 @@ export class Sessions extends Context.Service<
 					const since = cutoff(yield* DateTime.now)
 					return yield* readable(
 						yield* sql`SELECT * FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${since}
-							ORDER BY coalesce(lastActivityAt, createdAt) DESC, createdAt DESC`
+							ORDER BY createdAt DESC`
 					)
 				}).pipe(Effect.withSpan('Sessions.list'), asAuthError('Cannot list sessions'))
 				return Sessions.of({
@@ -144,6 +148,7 @@ export class Sessions extends Context.Service<
 						const now = yield* DateTime.now
 						yield* insert({
 							...signed,
+							activeHours: 1,
 							createdAt: now,
 							id: yield* hash(secret),
 							lastActivityAt: Option.some(now),
@@ -157,7 +162,12 @@ export class Sessions extends Context.Service<
 						const id = yield* hash(secret)
 						const at = yield* DateTime.now
 						const now = DateTime.toEpochMillis(at)
-						const active = purpose === 'use' ? sql`, lastActivityAt = max(coalesce(lastActivityAt, 0), ${now})` : sql``
+						const passed = sql`(${Math.floor(now / HOUR)} - coalesce(lastActivityAt, 0) / ${sql.literal(`${HOUR}`)})`
+						const active =
+							purpose === 'use'
+								? sql`, lastActivityAt = max(coalesce(lastActivityAt, 0), ${now}),
+									activeHours = iif(${passed} >= 24, 1, ((activeHours << max(${passed}, 0)) | 1) & ${DAY_BITS})`
+								: sql``
 						const found = yield* SqlSchema.findOneOption({
 							Request: Schema.Void,
 							Result: CookieSession,
@@ -215,7 +225,7 @@ export class Sessions extends Context.Service<
 									Stream.map(
 										Array.map(row =>
 											ListedSession.make({
-												...Struct.pick(row, ['address', 'browser', 'createdAt', 'id', 'lastActivityAt']),
+												...Struct.pick(row, ['activeHours', 'address', 'browser', 'createdAt', 'id', 'lastActivityAt']),
 												current: Option.contains(own, row.id)
 											})
 										)

@@ -49,7 +49,6 @@ function container(name: string, index: number) {
 // An hour of the machine, so many hours ago, in which Trips used this share of the processor.
 function hour(back: number, cpu: number, trips: number) {
 	return Sample.make({
-		appStorage: Option.none(),
 		apps: Option.some([
 			AppSample.make({
 				cpu: Option.some(trips),

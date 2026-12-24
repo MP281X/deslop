@@ -75,6 +75,7 @@ it.layer(NodeServices.layer)(test =>
 				Tracking.layer.pipe(
 					Layer.provide(
 						Layer.mock(Flights, {
+							changed: Stream.never,
 							findMany: ids => {
 								const wanted = HashSet.fromIterable(ids)
 								return Effect.succeed(Array.filter(tickets, flight => HashSet.has(wanted, flight.id)))
@@ -124,6 +125,7 @@ it.effect(
 			Tracking.layer.pipe(
 				Layer.provide(
 					Layer.mock(Flights, {
+						changed: Stream.never,
 						findMany: ids => {
 							const wanted = HashSet.fromIterable(ids)
 							return Effect.as(

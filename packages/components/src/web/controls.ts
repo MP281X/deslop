@@ -163,6 +163,7 @@ export function Menu<M>(
 		// Each item's own key at its end, as a row's menu has.
 		keyed?: boolean
 		label: string
+		note?: Option.Option<string>
 	}
 ) {
 	const keys =
@@ -180,6 +181,9 @@ export function Menu<M>(
 		.attrs({'aria-label': options.label, id: options.id, role: 'group'})
 		.onMount(NavigateMenu({}))
 		.children(
+			Option.getOrUndefined(
+				Option.map(options.note ?? Option.none(), note => h.p.class('ui-menu-note').children(note))
+			),
 			Array.flatMap(checkedActions(options.items), (item, index) => {
 				const content = [
 					Option.getOrUndefined(Option.map(item.symbol, symbol => Icon(h, symbol))),
@@ -298,7 +302,10 @@ export function Toolbar<M>(h: Html.H<M>, toolbar: ToolbarOptions) {
 					.attrs({'data-action': action.id, 'data-folds': folds})
 					.children(
 						button.attrs({'aria-controls': id, popovertarget: id}),
-						Menu(h, {choose: toolbar.choose, id, items: action.items, label: action.label}).attr('popover', 'auto')
+						Menu(h, {choose: toolbar.choose, id, items: action.items, label: action.label, note: action.note}).attr(
+							'popover',
+							'auto'
+						)
 					)
 			}),
 			Array.isReadonlyArrayNonEmpty(narrow.items) &&

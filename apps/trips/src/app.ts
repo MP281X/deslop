@@ -1,19 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Effect,
-	HashMap,
-	HashSet,
-	Layer,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Effect, HashMap, HashSet, Layer, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Router, Subscription} from 'effect/ui'
@@ -29,25 +14,38 @@ import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 
-import {TripsReads, activated, keepBoard, registering, reopenBoard, savedDocuments} from './board/screen.ts'
+import {TripsReads, activated, keepBoard, left, registering, reopenBoard, savedDocuments} from './board/screen.ts'
 import {legActions} from './pass/screen.ts'
-import {boardingCode} from './tickets/shared.ts'
+import type {LegAction} from './pass/screen.ts'
+import {boardingCodes} from './tickets/shared.ts'
 import type {TicketCode} from './tickets/shared.ts'
 import {TicketPreview} from './tickets/view.ts'
-import {Message, Writes, askedOf, definition, ownerOf, update} from './workspace/screen.ts'
+import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
 import type {DocumentId, Flight, FlightDocument, FlightId} from '#flights/contract.ts'
 import {ShareId, notCurrent, shownBoard} from '#flights/screen.ts'
 import {nextGateExpiry, titleOf} from '#flights/shared.ts'
-import {TRIPS_WORDS, lineOf} from '#home/screen.ts'
-import type {LineTrip} from '#home/screen.ts'
+import {TRIPS_WORDS, ridesOf} from '#home/screen.ts'
+import type {Ride} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayDocuments, itinerary} from '#itinerary/screen.ts'
+import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
+import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
 import {gateCutover} from '#tracking/screen.ts'
 
 // How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
 const SETTLE = '2 seconds'
+
+// A ride and the day it is on, while the board has it.
+function rideIn(board: Itinerary, ride: Option.Option<FlightId>) {
+	return Option.flatMap(ride, id =>
+		pipe(
+			board.days,
+			Array.findFirst(day => Array.some(day.legs, leg => leg.id === id)),
+			Option.map(day => ({day, id}))
+		)
+	)
+}
 
 const Screen = definition.make({
 	init: $ => ({
@@ -59,9 +57,11 @@ const Screen = definition.make({
 		document: Option.none(),
 		error: Option.none(),
 		failure: Option.none(),
-		opened: [],
+		held: Option.none(),
+		left: Option.none(),
 		openingDocument: Option.none(),
 		reachable: true,
+		returned: false,
 		route: $.props.route,
 		savedDocuments: [],
 		shares: [],
@@ -70,10 +70,7 @@ const Screen = definition.make({
 		writes: Writes.none
 	}),
 	parts: (p, model) => {
-		const now = DateTime.max(
-			p.props.now,
-			Option.getOrElse(model.woke, () => p.props.now)
-		)
+		const now = clockOf(model, p.props.now)
 		const read = shownBoard(model)
 		const flights = Option.map(read.snapshot, Struct.get('flights'))
 		const documents = pipe(
@@ -89,40 +86,40 @@ const Screen = definition.make({
 			Option.filter(() => loaded),
 			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale, target: id}))
 		)
-		// With nothing chosen, or a trip that left, the next one is on show.
-		const selected = Option.flatMap(board, found => Option.orElse(found.selected, () => found.next))
-		const line = Option.match(board, {
-			onNone: Array.empty<LineTrip>,
-			onSome: found => lineOf(found, {now, opened: model.opened})
-		})
-		const open = Array.filter(line, trip => Option.isSome(trip.trip))
-		const openDocuments = Array.map(open, trip => ({
-			day: trip.day,
-			documents: dayDocuments(trip.day, documents, model.savedDocuments)
-		}))
-		const tickets = Array.flatMap(openDocuments, Struct.get('documents'))
-		// A ticket opens only when asked: chosen on an open trip, or by the Live Activity's tap, which opens its train's own, a Wallet pass aside.
 		const linked = Option.isSome(ticketLinkOf(model.route))
+		// The day of the ride on show and that ride: the one chosen, else the one held while the clock runs.
+		const open = Option.flatMap(board, found =>
+			pipe(
+				rideIn(found, linked ? Option.none() : id),
+				Option.orElse(() => rideIn(found, model.held)),
+				Option.orElse(() => rideIn(found, nextRide(found)))
+			)
+		)
+		const tickets = Option.match(open, {
+			onNone: Array.empty<TripDocument>,
+			onSome: shown =>
+				Array.filter(dayDocuments(shown.day, documents, model.savedDocuments), doc => doc.flightId === shown.id)
+		})
+		// A ticket opens only when asked: chosen on the open ride, or by the Live Activity's tap, which opens its train's own, a Wallet pass aside.
 		const ticket = pipe(
 			model.document,
 			Option.flatMap(chosen => Array.findFirst(tickets, doc => doc.id === chosen)),
-			Option.orElse(() =>
-				pipe(
-					board,
-					Option.flatMap(Struct.get('selected')),
-					Option.filter(() => linked),
-					Option.flatMap(day =>
-						Array.findFirst(tickets, doc => doc.flightId === day.active && doc.mime !== 'application/vnd.apple.pkpass')
-					)
-				)
-			)
+			Option.orElse(() => Array.findFirst(tickets, doc => linked && doc.mime !== 'application/vnd.apple.pkpass'))
 		)
 		const writable = !read.local && !read.stale
-		const actions = Array.flatMap(openDocuments, trip =>
-			Array.flatMap(trip.day.legs, (_leg, index) =>
-				legActions(trip.day, index, {documents: trip.documents, live: writable, local: read.local})
-			)
-		)
+		// What the open ride offers.
+		const actions: readonly LegAction[] = Option.match(open, {
+			onNone: Array.empty<LegAction>,
+			onSome: shown =>
+				pipe(
+					shown.day.legs,
+					Array.findFirst(leg => leg.id === shown.id),
+					Option.match({
+						onNone: Array.empty<LegAction>,
+						onSome: leg => legActions(leg, {documents: tickets, live: writable, local: read.local})
+					})
+				)
+		})
 		const messages = Record.fromIterableWith(actions, action =>
 			Tuple.make<[id: string, message: Message]>(action.id, action.message)
 		)
@@ -145,15 +142,9 @@ const Screen = definition.make({
 			Array.groupBy(Struct.get('id')),
 			Record.map(links => Array.getSomes(Array.map(links, link => HashMap.get(byId, link.flightId))))
 		)
-		const standing = pipe(
-			open,
-			Array.flatMap(trip => trip.day.legs),
-			Array.map(Struct.get('id')),
-			HashSet.fromIterable
-		)
 		const previewIds = pipe(
 			readable,
-			Array.filter(doc => HashSet.has(standing, doc.flightId)),
+			Array.filter(doc => Option.exists(open, shown => shown.id === doc.flightId)),
 			Array.map(Struct.get('id')),
 			Array.dedupe
 		)
@@ -174,10 +165,10 @@ const Screen = definition.make({
 					)
 				)
 			),
-			actions: (leg: FlightId) => Array.filter(actions, action => String.startsWith(action.id, `${leg}:`)),
+			actions,
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
-			// The code a leg is boarded with, or that no ticket holds one: none while its tickets are still being read.
-			code: (leg: FlightId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
+			// The codes a leg is boarded with, or that no ticket holds any: none while its tickets are still being read.
+			codes: (leg: FlightId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
 				pipe(
 					byId,
 					HashMap.get(leg),
@@ -189,24 +180,15 @@ const Screen = definition.make({
 								Array.map(doc => Option.map(scanned(doc.id), codes => ({codes, served: served[doc.id] ?? []}))),
 								Option.all
 							),
-							found => boardingCode(found, flight)
+							found => boardingCodes(found, flight)
 						)
 					)
 				),
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			error: model.error,
 			failure: model.failure,
-			// Folds a trip opened on the line, by its id.
-			fold: p.part((el, event: string, idOf: (payload: unknown) => Option.Option<FlightId>) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(Option.map(idOf(payload), chosen => Message.FoldedTrip({id: chosen})))
-				)
-			),
 			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
 			headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
-			// Every trip, in the order it is travelled.
-			line,
-			linked,
 			// Waiting for the board, or the board failed with nothing saved to show.
 			listRead:
 				loading || Option.isSome(read.problem)
@@ -219,12 +201,14 @@ const Screen = definition.make({
 					() => Option.isSome(id) && Option.exists(board, found => Option.isNone(found.selected))
 				)
 			),
-			// Puts a trip on show, by its id.
-			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<{alone: boolean; id: FlightId}>) =>
-				el.on(event, payload => Option.getOrUndefined(Option.map(chosenOf(payload), Message.OpenedTrip)))
+			// Opens a ride where it stands, by its id.
+			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<FlightId>) =>
+				el.on(event, payload =>
+					Option.getOrUndefined(Option.map(chosenOf(payload), ride => Message.OpenedRide({id: ride})))
+				)
 			),
-			// The trip a link or a tap opened, none while the next one is on show by itself.
-			opened: pipe(board, Option.flatMap(Struct.get('selected')), Option.map(Struct.get('id'))),
+			// The ride on show.
+			opened: Option.map(open, Struct.get('id')),
 			openingDocument: model.openingDocument,
 			previewIds,
 			// Asked before a train goes.
@@ -237,9 +221,9 @@ const Screen = definition.make({
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
+			// Every ride, in the order it is travelled.
+			rides: Option.match(board, {onNone: Array.empty<Ride>, onSome: found => ridesOf(found, now)}),
 			routeMissing: notFound,
-			// The trip on show.
-			selected: Option.map(selected, Struct.get('id')),
 			// The way out of a link to nothing.
 			selection: {back: p.part((el, event: string) => el.on(event, Message.Back()))},
 			// What is asked of a share that needs a look: send it again, or let it go.
@@ -259,17 +243,14 @@ const Screen = definition.make({
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
 			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
-			// The ticket opened over the line.
+			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes
 		}
 	},
 	subscriptions: $ => {
 		const account = ownerOf($.model.account)
-		const now = DateTime.max(
-			$.props.now,
-			Option.getOrElse($.model.woke, () => $.props.now)
-		)
+		const now = clockOf($.model, $.props.now)
 		// The board on show, saved or live, so a gate it shows stops being advertised on time.
 		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.flights, now))
 		return [
@@ -314,6 +295,10 @@ const Screen = definition.make({
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))
 			),
+			Subscription.make(
+				'left',
+				Stream.map(left, () => Message.Left())
+			),
 			Option.isSome(account)
 				? queuedShares({sending: Array.some($.model.shares, share => share.state === 'sending')}, settled =>
 						Message.Shares({settled})
@@ -343,7 +328,7 @@ export function TripsApp<V extends View.Elements, R>(
 	return app(elements, (h, screen) =>
 		TicketPreview(h, {
 			key: 'ticket-preview',
-			props: {ids: screen.previewIds, local: screen.local},
+			props: {ids: screen.previewIds, local: screen.local, ride: screen.opened},
 			view: preview =>
 				view(h, {...screen, preview, reload: (el, event) => screen.retry(screen.reload(el, event), event)})
 		})

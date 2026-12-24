@@ -283,6 +283,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			)
 		})
 		return {
+			// Each committed write, and one at first; it reads nothing, so a storage that fails never ends it.
+			changed: reactivity.stream(['flights'], Effect.void),
 			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
 				yield* Effect.annotateCurrentSpan('documentId', id)
 				const found = yield* asFlightsError(documents.find(id))

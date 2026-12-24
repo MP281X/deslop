@@ -1,4 +1,4 @@
-import {Effect, Option, Schedule, Schema, Stream} from 'effect'
+import {Effect, Option, Schedule, Schema, Stream, pipe} from 'effect'
 
 import {AuthError, isDenied} from '@deslop/runtime/shared/auth'
 
@@ -26,11 +26,19 @@ export function restoreActivities<E, R, R2>(
 		),
 		{log: 'Warn', message: 'The Live Activities could not be shown again'}
 	)
+	// Signing out also ends a restore still being tried again.
 	return signedIn.pipe(
 		Stream.changes,
 		Stream.switchMap(
-			Option.match({onNone: () => Stream.empty, onSome: () => Stream.concat(Stream.make(undefined), activation)})
-		),
-		Stream.switchMap(() => Stream.fromEffect(once))
+			Option.match({
+				onNone: () => Stream.empty,
+				onSome: () =>
+					pipe(
+						Stream.make(undefined),
+						Stream.concat(activation),
+						Stream.switchMap(() => Stream.fromEffect(once))
+					)
+			})
+		)
 	)
 }

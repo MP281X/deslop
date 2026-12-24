@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
 
 import {Control} from '@deslop/components/model'
 import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
@@ -6,152 +6,92 @@ import {Button, Toolbar} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {
-	CodeTile,
-	Line,
-	LineChange,
-	LineLead,
-	LineRide,
-	LineRow,
-	LineStop,
-	LineTrip,
-	Ticket
-} from '@deslop/components/web/trip'
+import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding} from './screen.ts'
-import type {LegCard, Trip} from './screen.ts'
+import type {Ride, Trip} from './screen.ts'
 
-import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
+import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
-// A ride's code, or the button that opens a ticket with none.
-function codeOf(h: WebHost, leg: LegCard, screen: TripsScreen) {
-	const ticket = boarding(leg, screen)
-	if (ticket.reading) return CodeTile(h, {label: 'Reading ticket', src: Option.none()})
-	return Option.getOrUndefined(
-		Option.match(ticket.code, {
-			onNone: () =>
-				Option.map(ticket.opens, opens =>
-					screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
-				),
-			onSome: src =>
-				Option.some(
-					screen.preview.zoom(
-						CodeTile(h, {label: Array.join(['Code', ...Option.toArray(leg.seat)], ', '), src: ticket.code}),
-						'click',
-						{src, text: Option.getOrElse(leg.seat, Function.constant(''))}
-					)
+// The open ride's codes, or the button that opens a ticket with none.
+function codesOf(h: WebHost, ride: Ride, screen: TripsScreen) {
+	const ticket = boarding(ride, screen)
+	if (ticket.reading) {
+		return RideCodes(h, {count: 1}).children(CodeTile(h, {label: 'Reading ticket', src: Option.none()}))
+	}
+	const count = ticket.codes.length
+	return RideCodes(h, {count}).children(
+		...Array.map(ticket.codes, (src, index) =>
+			screen.preview
+				.zoom(
+					CodeTile(h, {
+						label: count === 1 ? 'Code' : `Code ${Number.increment(index)} of ${count}`,
+						src: Option.some(src)
+					}),
+					'click',
+					{src, text: Option.getOrElse(ride.seat, Function.constant(''))}
 				)
-		})
-	)
-}
-
-// An open trip: each ride between its two stops, and the time to change before the next.
-function ridesOf(h: WebHost, trip: Trip, screen: TripsScreen, options: {readonly shown: boolean}) {
-	return Array.flatMap(trip.legs, leg => {
-		const rail = leg.id === trip.at && options.shown && Option.isNone(leg.failed) ? ('now' as const) : ('ride' as const)
-		return [
-			Option.getOrUndefined(Option.map(leg.change, change => LineChange(h, change).key(`${leg.id}:change`))),
-			LineStop(h, {name: leg.from, past: leg.past, post: leg.post, rail, starts: true, time: leg.departs}).key(
-				`${leg.id}:from`
-			),
-			LineRide(h, {
-				code: codeOf(h, leg, screen),
-				// What a ride offers beyond what it shows, behind one button: its ticket first, its delete last.
-				controls: Toolbar(h, {
-					actions: [
-						Control.cases.Menu.make({
-							disabled: false,
-							id: `more:${leg.id}`,
-							items: Array.map(screen.actions(leg.id), action =>
-								Option.match(action.href, {
-									onNone: () =>
-										Control.cases.Command.make({
-											destructive: action.destructive,
-											disabled: false,
-											id: action.id,
-											label: action.label,
-											symbol: Option.some(action.symbol)
-										}),
-									onSome: href =>
-										Control.cases.Link.make({
-											disabled: false,
-											href,
-											id: action.id,
-											label: action.label,
-											symbol: Option.some(action.symbol)
-										})
-								})
-							),
-							label: `More for ${leg.number}`,
-							symbol: Option.some('ellipsis')
-						})
-					],
-					choose: screen.act
-				}),
-				past: leg.past,
-				rail,
-				ride: leg
-			}).key(`${leg.id}:ride`),
-			LineStop(h, {name: leg.to, past: leg.past, post: Option.none(), rail, starts: false, time: leg.arrives}).key(
-				`${leg.id}:to`
+				.key(src)
+		),
+		...Option.toArray(
+			Option.map(ticket.opens, opens =>
+				screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
 			)
-		]
-	})
+		)
+	)
 }
 
-// Every trip on one line, and beside it the tickets of the one on show, side by side. Too narrow for both, its code stands beside each train instead.
-export function linePage(h: WebHost, screen: TripsScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.line)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
-	const shown = pipe(
-		screen.line,
-		Array.findFirst(stop => Option.contains(screen.selected, stop.id)),
-		Option.flatMap(Struct.get('trip'))
-	)
-	return Line(h, {
-		tickets: Option.match(shown, {
-			onNone: Array.empty<ReturnType<typeof Ticket<never>>>,
-			onSome: trip => Array.map(trip.legs, leg => Ticket(h, {code: codeOf(h, leg, screen), ride: leg}).key(leg.id))
-		}),
-		trips: Array.map(screen.line, stop => {
-			const showing = Option.contains(screen.selected, stop.id)
-			// A press opens a trip where it stands or brings back its tickets; one on the trip on show folds it.
-			const shows = {href: TripsRoute.print(dayRoute(stop.id)), open: Option.isSome(stop.trip), shown: showing}
-			return LineTrip(h, {
-				key: stop.id,
-				leads: stop.leads,
-				past: stop.past,
-				shown: showing,
-				today: stop.today
-			}).children(
-				pipe(
-					stop.trip,
-					Option.filter(() => stop.leads),
-					Option.match({
+// Every ride as a tile in the order it is travelled, the next one large until another is pressed.
+export function ridesPage(h: WebHost, screen: TripsScreen) {
+	if (Array.isReadonlyArrayEmpty(screen.rides)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
+	// What the open ride offers beyond what it shows, under its booking code: its ticket first, its delete last.
+	const menu = Toolbar(h, {
+		actions: [
+			Control.cases.Menu.make({
+				disabled: false,
+				id: 'more',
+				items: Array.map(screen.actions, action =>
+					Option.match(action.href, {
 						onNone: () =>
-							showing
-								? screen.fold(LineRow(h, {...stop, ...shows, href: TripsRoute.print(home)}), ROW_OPEN, () =>
-										Option.some(stop.id)
-									)
-								: screen.open(LineRow(h, {...stop, ...shows}), ROW_OPEN, () =>
-										Option.some({alone: false, id: stop.id})
-									),
-						onSome: trip => {
-							const lead = LineLead(h, {...trip.lead, href: Option.liftPredicate(shows.href, () => !showing)}).key(
-								'lead'
-							)
-							return showing ? lead : screen.open(lead, ROW_OPEN, () => Option.some({alone: false, id: stop.id}))
-						}
+							Control.cases.Command.make({
+								destructive: action.destructive,
+								disabled: false,
+								id: action.id,
+								label: action.label,
+								symbol: Option.some(action.symbol)
+							}),
+						onSome: href =>
+							Control.cases.Link.make({
+								disabled: false,
+								href,
+								id: action.id,
+								label: action.label,
+								symbol: Option.some(action.symbol)
+							})
 					})
 				),
-				...Option.match(stop.trip, {
-					onNone: Array.empty<ReturnType<typeof ridesOf>[number]>,
-					onSome: trip => ridesOf(h, trip, screen, {shown: showing})
-				})
-			)
-		})
+				label: 'More',
+				note: pipe(
+					screen.rides,
+					Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
+					Option.flatMap(Struct.get('booking'))
+				),
+				symbol: Option.some('ellipsis')
+			})
+		],
+		choose: screen.act
 	})
+	return Rides(h).children(
+		...Array.map(screen.rides, ride =>
+			Option.contains(screen.opened, ride.id)
+				? OpenRide(h, {...ride, ...ride.open, codes: codesOf(h, ride, screen), menu})
+				: screen.open(RideTile(h, {...ride, ...ride.closed, href: TripsRoute.print(dayRoute(ride.id))}), ROW_OPEN, () =>
+						Option.some(ride.id)
+					)
+		)
+	)
 }
 
 // The answer to "when is my train" in a chat: the time left, what needs a look, and a line per leg.

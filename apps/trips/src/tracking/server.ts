@@ -11,13 +11,11 @@ import {
 	HashSet,
 	Layer,
 	Option,
-	Order,
 	Predicate,
 	Record,
 	Ref,
 	Schema,
 	Semaphore,
-	Stream,
 	String,
 	Struct,
 	Tuple,
@@ -39,7 +37,7 @@ import {designatorOf, flightTracking, isDue, lookupGroups, reportOf, trackingIde
 import type {LookupKey, TrackingIdentity} from './status.ts'
 import {BROWSER, Italo, TrenitaliaRun, VIAGGIATRENO, followed, italoTracking, lookupTrenitalia} from './trains.ts'
 
-import {latestBoard, retryBoard} from '#flights/board.ts'
+import {latestBoard} from '#flights/board.ts'
 import {FlightsError, Flight, TripNumber} from '#flights/contract.ts'
 import {Flights} from '#flights/server.ts'
 import {checkEvery} from '#flights/shared.ts'
@@ -216,19 +214,9 @@ export class Tracking extends Context.Service<Tracking>()('@deslop/trips/trackin
 			return Array.isReadonlyArrayNonEmpty(groups)
 		})
 
-		const committed = flights.watch.pipe(
-			Stream.map(board =>
-				pipe(board.flights, Array.sortWith(Struct.get('id'), Order.String), Array.map(trackingIdentity))
-			),
-			Stream.changes,
-			retryBoard,
-			Stream.catch(error =>
-				Stream.fromEffectDrain(Effect.logWarning('Tracking could not follow committed flights', error))
-			)
-		)
 		yield* everySoOften(
 			'Tracking.round',
-			{every: '30 seconds', failed: 'The flights to track were not read', when: committed},
+			{every: '30 seconds', failed: 'The flights to track were not read', when: flights.changed},
 			round
 		)
 	})
@@ -266,8 +254,9 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 			)
 		})
 		const check = Effect.fnUntraced(
-			function* (train: Flight, now: DateTime.Utc) {
+			function* (train: Flight) {
 				yield* Effect.annotateCurrentSpan('flightId', train.id)
+				const now = yield* DateTime.now
 				const provider = train.airline === 'Italo' ? 'italo' : 'trenitalia'
 				const live = yield* Effect.withSpan(
 					withOutcome(
@@ -307,7 +296,7 @@ export class Trains extends Context.Service<Trains>()('@deslop/trips/tracking/se
 				const now = yield* DateTime.now
 				// A round that asked an operator is kept, whatever it answered: its spans are the only count of the lookups.
 				const trains = Array.filter(latest.flights, train => followed(train, now))
-				yield* Effect.forEach(trains, train => check(train, now), {concurrency: 1, discard: true})
+				yield* Effect.forEach(trains, check, {concurrency: 1, discard: true})
 				return Array.isReadonlyArrayNonEmpty(trains)
 			})
 		)

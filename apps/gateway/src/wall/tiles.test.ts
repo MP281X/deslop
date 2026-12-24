@@ -1,0 +1,150 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, DateTime, Option, Struct} from 'effect'
+
+import {AiModelId} from '@deslop/runtime/shared/ai'
+import {SessionId} from '@deslop/runtime/shared/auth'
+
+import {appTiles} from './apps.ts'
+import {deviceTiles} from './devices.ts'
+import {keyTiles} from './keys.ts'
+
+import {AiHour} from '#ai-metering/contract.ts'
+import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
+import {ListedSession} from '#sessions/contract.ts'
+
+const NOW = DateTime.makeUnsafe('2026-12-24T01:30:00Z')
+
+function used(ago: number, costUsd: number, more: Partial<AiHour> = {}) {
+	return AiHour.make({
+		ago,
+		app: Option.some('stash'),
+		calls: 1,
+		costUncertain: false,
+		costUsd,
+		model: Option.some(AiModelId.make('claude-haiku-5-5')),
+		provider: Option.some('anthropic'),
+		tokens: 10,
+		tokensUncertain: false,
+		...more
+	})
+}
+
+function hoursAgo(hours: number) {
+	return DateTime.subtract(NOW, {hours})
+}
+
+function session(id: string, fields: Partial<ListedSession>) {
+	return ListedSession.make({
+		activeHours: 1,
+		address: Option.none(),
+		browser: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15',
+		createdAt: hoursAgo(50),
+		current: false,
+		id: SessionId.make(id),
+		lastActivityAt: Option.some(hoursAgo(2)),
+		...fields
+	})
+}
+
+it('an app is odd only when its last day cost far more than its usual day and more than small change', () => {
+	// Thirty cents over three days is ten cents a day.
+	const [stash] = appTiles([used(0, 4), used(30, 0.1), used(80, 0.2)])
+	assert.deepStrictEqual(
+		Option.map(Option.fromUndefinedOr(stash), Struct.pick(['cause', 'figure', 'health', 'words'])),
+		Option.some({cause: Option.some('$4.00 today'), figure: '40×', health: 'odd', words: 'its usual'})
+	)
+	assert.deepStrictEqual(stash?.hours[23]?.health, 'odd')
+	// The same leap in cents, a quiet rise, a first day, and a second one, which has no usual yet.
+	for (const calls of [
+		[used(0, 0.9), used(80, 0.01)],
+		[used(0, 4), used(80, 3)],
+		[used(0, 4)],
+		[used(0, 4), used(24, 0.1)]
+	]) {
+		assert.deepStrictEqual(Array.map(appTiles(calls), Struct.get('health')), ['fine'])
+	}
+	// Without a usual, a day of real money still stands out, also from calls that name no app.
+	for (const calls of [[used(0, 5)], [used(0, 5), used(80, 0)], [used(0, 5, {app: Option.none()})]]) {
+		assert.deepStrictEqual(Array.map(appTiles(calls), Struct.pick(['figure', 'health'])), [
+			{figure: '$5.00', health: 'odd'}
+		])
+	}
+})
+
+it('an app shows its amounts by model, ~ where any is estimated', () => {
+	const tiles = appTiles([
+		used(1, 1),
+		used(2, 0.5, {costUncertain: true, model: Option.some(AiModelId.make('gpt-4.1-mini'))}),
+		used(3, 0.25, {model: Option.some(AiModelId.make('anthropic/claude-haiku-5-5-20261001'))})
+	])
+	assert.deepStrictEqual(Array.map(tiles, Struct.pick(['facts', 'figure', 'words'])), [
+		{
+			facts: [
+				{label: '30 days', value: '~$1.75'},
+				{label: 'Claude Haiku 5.5', value: '$1.25'},
+				{label: 'GPT-4.1 Mini', value: '~$0.50'}
+			],
+			figure: '~$1.75',
+			words: 'today'
+		}
+	])
+})
+
+it('a refused key is broken since its first refusal, and one never saved still takes a paste', () => {
+	const tiles = keyTiles(
+		[
+			AiKeyEntry.make({
+				id: AiKeyId.make('kept'),
+				last4: '1234',
+				lastStatus: Option.some(401),
+				provider: 'anthropic',
+				refusedCalls: 86,
+				refusedSince: Option.some(hoursAgo(2))
+			})
+		],
+		[used(5, 1)],
+		NOW
+	)
+	assert.deepStrictEqual(
+		Array.map(tiles, tile => [
+			tile.name,
+			`${tile.figure} ${tile.words}`,
+			tile.health,
+			Option.isSome(tile.removal),
+			Option.exists(tile.action, Struct.get('paste')),
+			Array.countBy(tile.hours, hour => hour.health === 'broken')
+		]),
+		[
+			['Anthropic', '86 calls refused', 'broken', true, true, 3],
+			['OpenAI', '0 keys saved', 'fine', false, true, 0],
+			['OpenCode', '0 keys saved', 'fine', false, true, 0]
+		]
+	)
+})
+
+it('a device shows the hours it was used in, and only another one can be signed out', () => {
+	const tiles = deviceTiles(
+		[
+			session('mine', {current: true, lastActivityAt: Option.some(NOW)}),
+			// Used in the hour of its last activity and three hours before it.
+			session('other', {activeHours: 0b1001, address: Option.some('203.0.113.4')})
+		],
+		NOW
+	)
+	assert.deepStrictEqual(
+		Array.map(tiles, tile => [
+			tile.name,
+			tile.figure,
+			tile.words,
+			Option.isSome(tile.removal),
+			Array.flatMap(tile.hours, (hour, at) => (hour.much > 0 ? [at] : []))
+		]),
+		[
+			['This Mac', 'Now', '', false, [23]],
+			['Safari on Mac', '2', 'hours ago', true, [18, 21]]
+		]
+	)
+	// It says that a browser is outside, never its address.
+	assert.deepStrictEqual(Array.map(tiles[1]?.facts ?? [], Struct.get('value')), ['2d ago', 'Outside the tailnet'])
+})

@@ -1,31 +1,22 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {figureText, usdFigure} from '@deslop/components/format'
+import type {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {SessionId} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
+import {tilePath} from '@deslop/runtime/shared/wall'
 
-import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
+import {AiMetering} from './server.ts'
+
+import {AiProvider, PROVIDERS, keyTile} from '#ai-proxy/contract.ts'
 import {ownerId} from '#github/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
 import {isTailnetAddress} from '#tailnet/server.ts'
-
-// Compare the last hour to the previous day's hourly average. Use only priced calls, including final provider estimates.
-export function unusualSpend(recent: number, previous: number) {
-	return recent >= 5 && recent > (3 * previous) / 24
-}
-
-// The last hour of priced spend against the day before, with what spent most of it.
-export class Spend extends Schema.Class<Spend, {readonly brand: unique symbol}>('gateway/Spend')({
-	app: Schema.OptionFromNullOr(Schema.String),
-	estimated: Schema.BooleanFromBit,
-	previous: Schema.Finite,
-	provider: Schema.OptionFromNullOr(AiProvider),
-	recent: Schema.Finite
-}) {}
+import {appTiles} from '#wall/apps.ts'
+import {MONTH_HOURS} from '#wall/shared.ts'
 
 // A browser session made in the last day, wherever it signed in from.
 export class NewSession extends Schema.Class<NewSession, {readonly brand: unique symbol}>('gateway/NewSession')({
@@ -41,46 +32,33 @@ export class RefusedKey extends Schema.Class<RefusedKey, {readonly brand: unique
 // How long a new browser sign-in stays news.
 const NEW_SIGN_IN = Duration.days(1)
 
-// What Gateway owes its owner now: a spending spike, refused keys and sign-ins from outside the tailnet.
+// What Gateway owes its owner now: apps that use far more than their usual, refused keys and sign-ins from outside the tailnet.
 export function gatewayNotices(state: {
+	readonly apps: readonly Tile[]
 	readonly keys: readonly RefusedKey[]
 	readonly sessions: readonly NewSession[]
-	readonly spend: readonly Spend[]
 }) {
 	return [
 		...pipe(
-			state.spend,
-			Array.filter(row => unusualSpend(row.recent, row.previous)),
-			Array.map(row => {
-				const usual = row.previous / 24
-				const what = Array.getSomes([
-					Option.map(row.provider, provider => `mostly ${PROVIDERS[provider].name}`),
-					Option.map(row.app, app => `called by ${String.capitalize(app)}`)
-				])
-				return Notice.make({
-					body: Array.join(
-						[
-							`${row.estimated ? '~' : ''}${figureText(usdFigure(row.recent))} in the last hour`,
-							usual > 0 ? `${Math.floor(row.recent / usual)}× your usual` : 'above your usual',
-							...what
-						],
-						' · '
-					),
-					id: NoticeId.make('spend'),
-					// The spend over the day the spike is in.
-					path: Option.some('/?range=24h'),
-					reopen: Option.some(Duration.hours(3)),
+			state.apps,
+			Array.filter(app => app.health === 'odd'),
+			Array.map(app =>
+				Notice.make({
+					// The running amount stays here, so the day's calls never sound it again.
+					body: Array.join([...Option.toArray(app.cause), `${app.figure} ${app.words}`], ' · '),
+					id: NoticeId.make(`spend:${app.id}`),
+					path: Option.some(tilePath(app.id)),
+					reopen: Option.some(Duration.days(1)),
 					thread: 'spend',
-					// The running amount stays in the body, so the hour's calls never sound it again.
-					title: 'Unusual AI spend'
+					title: `${app.name} uses far more AI than usual`
 				})
-			})
+			)
 		),
 		...Array.map(state.keys, key =>
 			Notice.make({
 				body: `Calls with it fail until you paste a new ${PROVIDERS[key.provider].name} key.`,
 				id: NoticeId.make(`key:${key.provider}`),
-				path: Option.some('/'),
+				path: Option.some(tilePath(keyTile(key.provider))),
 				thread: 'keys',
 				title: `${PROVIDERS[key.provider].name} key stopped working`
 			})
@@ -94,7 +72,7 @@ export function gatewayNotices(state: {
 					body: 'Your account, outside the tailnet · not you? Sign it out.',
 					except: Option.some(session.id),
 					id: NoticeId.make(`session:${session.id}`),
-					path: Option.some('/'),
+					path: Option.some(tilePath(session.id)),
 					subject: Option.some(session.id),
 					thread: 'sessions',
 					title: `New sign-in on ${Array.join(
@@ -110,25 +88,10 @@ export function gatewayNotices(state: {
 const readState = Effect.fnUntraced(function* (owner: UserId) {
 	const sql = yield* SqlClient.SqlClient
 	const now = yield* Clock.currentTimeMillis
-	const since = now - 3_600_000
-	const spend = yield* SqlSchema.findAll({
-		Request: Schema.Void,
-		Result: Spend,
-		execute: () => sql`WITH calls AS (
-				SELECT * FROM ai_calls WHERE owner = ${owner} AND at >= ${since - 86_400_000} AND at <= ${now}
-				AND costKnown AND spendSource IN ('balance', 'byok', 'openai')
-			), lead AS (
-				SELECT provider, app FROM calls WHERE at >= ${since}
-				GROUP BY provider, app ORDER BY total(costUsd) DESC LIMIT 1
-			)
-			SELECT max(estimated) AS estimated, total(costUsd) FILTER (WHERE at >= ${since}) AS recent,
-				total(costUsd) FILTER (WHERE at < ${since}) AS previous, lead.provider, lead.app
-			FROM calls LEFT JOIN lead HAVING count(*) > 0`
-	})()
 	const keys = yield* SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: RefusedKey,
-		execute: () => sql`SELECT provider FROM ai_keys WHERE owner = ${owner} AND lastStatus IN (401, 403)`
+		execute: () => sql`SELECT provider FROM ai_keys WHERE owner = ${owner} AND refusedCalls > 0`
 	})()
 	const sessions = yield* SqlSchema.findAll({
 		Request: Schema.Void,
@@ -136,13 +99,14 @@ const readState = Effect.fnUntraced(function* (owner: UserId) {
 		execute: () => sql`SELECT id, address, browser FROM cookie_sessions
 			WHERE userId = ${owner} AND createdAt >= ${now - Duration.toMillis(NEW_SIGN_IN)}`
 	})()
-	return {keys, sessions, spend}
+	return {keys, sessions}
 })
 
 // Sign out on a notification ends the one session it tells of.
 export const gatewayNotifications = Layer.unwrap(
 	Effect.gen(function* () {
 		const sessions = yield* Sessions
+		const metering = yield* AiMetering
 		const owner = yield* ownerId
 		return layerNotifications({
 			act: Effect.fnUntraced(function* (request) {
@@ -152,7 +116,10 @@ export const gatewayNotifications = Layer.unwrap(
 			app: 'gateway',
 			cooldown: '15 minutes',
 			every: '30 seconds',
-			read: () => Effect.map(readState(owner), gatewayNotices)
+			read: () =>
+				Effect.zipWith(readState(owner), metering.hours(owner, MONTH_HOURS), (state, calls) =>
+					gatewayNotices({...state, apps: appTiles(calls)})
+				)
 		})
 	})
 )

@@ -22,7 +22,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {activeWindow, expiredActivities, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
 import {flightIndex} from '#connections/shared.ts'
-import {latestBoard, retryBoard} from '#flights/board.ts'
+import {latestBoard} from '#flights/board.ts'
 import {Flights} from '#flights/server.ts'
 import {alertsOf} from '#push/policy.ts'
 import {asPushSaveError} from '#push/server.ts'
@@ -89,17 +89,13 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		)
 
 		const registered = yield* Queue.sliding<void>(1)
-		const flown = pipe(
-			flights.watch,
-			retryBoard,
-			Stream.debounce('2 seconds'),
-			Stream.catch(error =>
-				Stream.fromEffectDrain(Effect.logWarning('The flights stopped reaching the push rounds', error))
-			)
-		)
 		yield* everySoOften(
 			'Push.round',
-			{every: '30 seconds', failed: 'The push round failed', when: Stream.merge(flown, Stream.fromQueue(registered))},
+			{
+				every: '30 seconds',
+				failed: 'The push round failed',
+				when: flights.changed.pipe(Stream.debounce('2 seconds'), Stream.merge(Stream.fromQueue(registered)))
+			},
 			tick
 		)
 		return {registered: Effect.asVoid(Queue.offer(registered, undefined)), tick}

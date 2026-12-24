@@ -150,7 +150,6 @@ it.effect(
 		assert.deepStrictEqual(leg?.seen, Option.some({at: '09:14', label: 'Gate', value: 'E38'}))
 		assert.strictEqual(Option.getOrUndefined(list.notice), `No updates since ${inZone(at('08:14'), 'minute')}`)
 		assert.strictEqual(leg?.state.text, '')
-		assert.deepStrictEqual(list.days[0]?.badge, Option.none())
 	})
 )
 

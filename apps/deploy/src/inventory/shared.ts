@@ -23,7 +23,6 @@ import type {InventoryItem, Process, ServiceScope, Snapshot} from './contract.ts
 import {processTrackUsage} from '#metrics/shared.ts'
 
 export const CADDY_UNIT = 'deslop-deploy-caddy.service'
-export const T3_CODE = AppId.make('service:user:t3code.service')
 
 // Why a service stopped once the kernel took its memory back.
 export const OUT_OF_MEMORY = 'Killed, out of memory'

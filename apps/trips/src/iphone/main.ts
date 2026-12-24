@@ -5,6 +5,7 @@ import {requireNativeModule} from 'expo'
 import {Directory, File, Paths} from 'expo-file-system'
 import {AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, deleteItemAsync, getItemAsync, setItemAsync} from 'expo-secure-store'
 import {AppState, Linking} from 'react-native'
+import type {AppStateStatus} from 'react-native'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {secureSession} from '@deslop/runtime/iphone/session'
@@ -62,13 +63,15 @@ function listen(attach: () => {remove: () => void}) {
 	return Effect.acquireRelease(Effect.sync(attach), subscription => Effect.sync(() => subscription.remove()))
 }
 
-const activation = Stream.callback<void>(queue =>
-	listen(() =>
-		AppState.addEventListener('change', state => {
-			if (state === 'active') Queue.offerUnsafe(queue, undefined)
-		})
+function turned(to: AppStateStatus) {
+	return Stream.callback<void>(queue =>
+		listen(() =>
+			AppState.addEventListener('change', state => {
+				if (state === to) Queue.offerUnsafe(queue, undefined)
+			})
+		)
 	)
-)
+}
 
 // An app other than the two the server starts Live Activities on registers nothing.
 const bundle = Schema.decodeUnknownOption(PushBundle)(trips.bundle)
@@ -101,9 +104,10 @@ const layerShell = layerIPhoneShell({
 })
 
 const layerActions = Layer.succeed(Handset, {
-	activation,
+	activation: turned('active'),
 	clearDocuments: Effect.ignore(tickets.clear, {log: 'Warn', message: 'Could not clear offline tickets'}),
 	keepDocuments: tickets.keep,
+	leaving: turned('background'),
 	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
 		const uri = yield* tickets.open(id, read)
 		yield* nativeCall(() => trips.openDocument(uri), 'The booking file could not be opened.')
@@ -124,7 +128,8 @@ const layerActions = Layer.succeed(Handset, {
 		show: (running: typeof RunningActivities.Encoded) =>
 			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
 	})),
-	savedDocuments: tickets.saved,
+	// Looked for again on every return: a launch behind the locked screen may not read the folder yet.
+	savedDocuments: Stream.merge(tickets.saved, Stream.drain(Stream.mapEffect(turned('active'), () => tickets.scan))),
 	// The share sheet queues each booking in the app group; the app reads the queue and sends again what failed.
 	shares: Option.some({
 		drop: (id: ShareId) => nativeCall(() => trips.dropShare(id), 'The shared booking could not be removed.'),

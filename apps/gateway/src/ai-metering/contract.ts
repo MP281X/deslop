@@ -1,14 +1,12 @@
-import {Boolean, Number, Schema, Struct} from 'effect'
+import {Boolean, Effect, Number, Option, Schema, Struct} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
 import {AiApp, AiModelId} from '@deslop/runtime/shared/ai'
-import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
+import {User} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AiProvider} from '#ai-proxy/contract.ts'
-import {SpendRange, UsageRange} from '#usage/contract.ts'
 
 export type SpendSource = typeof SpendSource.Type
 export const SpendSource = Schema.Literals(['balance', 'byok', 'openai', 'free', 'go', 'go-plus'])
@@ -28,30 +26,18 @@ export const UseSum = Struct.makeReducer<AiUse>({
 	tokensUncertain: Boolean.ReducerOr
 })
 
-// Every call one app made to one model on one provider over the span.
-export class AiUsageRoute extends Schema.Class<AiUsageRoute, {readonly brand: unique symbol}>('gateway/AiUsageRoute')({
+// Every call one app made to one model with one key within one hour, as SQLite sums them. A stored name that no longer reads counts as unnamed, so one broken call never hides the others or its own cost.
+export class AiHour extends Schema.Class<AiHour, {readonly brand: unique symbol}>('gateway/AiHour')({
 	...useFields,
-	app: Schema.OptionFromNullOr(AiApp),
+	// How many hours ago, 0 the one now.
+	ago: Schema.Int,
+	app: Schema.OptionFromNullOr(AiApp).pipe(Schema.catchDecoding(() => Effect.succeedSome(Option.none()))),
+	calls: Schema.Int,
+	costUncertain: Schema.BooleanFromBit,
 	model: Schema.OptionFromNullOr(AiModelId),
-	provider: Schema.OptionFromNullOr(AiProvider)
+	provider: Schema.OptionFromNullOr(AiProvider),
+	tokensUncertain: Schema.BooleanFromBit
 }) {}
-
-// What one app's calls cost in each of the range's slots, oldest first.
-export class AppSpend extends Schema.Class<AppSpend, {readonly brand: unique symbol}>('gateway/AppSpend')({
-	app: Schema.OptionFromNullOr(AiApp),
-	slots: Schema.Array(Schema.Finite),
-	// Which of them hold a call whose cost is estimated or missing.
-	uncertain: Schema.Array(Schema.Int)
-}) {}
-
-// A span's spend, by route and by app over time: both sum the same calls, so the figure and its chart always agree.
-export class AiUsageWindow extends Schema.Class<AiUsageWindow, {readonly brand: unique symbol}>(
-	'gateway/AiUsageWindow'
-)({apps: Schema.Array(AppSpend), range: UsageRange, routes: Schema.Array(AiUsageRoute)}) {}
-
-export const AiMeteringRpcs = RpcGroup.make(
-	Rpc.make('ai-metering.usage', {error: AuthError, payload: {range: SpendRange}, stream: true, success: AiUsageWindow})
-).middleware(RpcMember)
 
 export type AiCallId = typeof AiCallId.Type
 export const AiCallId = Schema.NonEmptyString.pipe(Schema.brand('AiCallId'))

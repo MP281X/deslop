@@ -84,7 +84,7 @@ export class ActOnShare extends Command.Service<ActOnShare>()('Trips/ActOnShare'
 	)
 }
 
-// Reloads the board after the iPhone comes to the front.
+// Reloads the board once the person is back.
 export class Reload extends Command.Service<Reload>()('Trips/Reload', {args: {}}) {
 	static readonly layer = this.toLayer(
 		Effect.gen(function* () {

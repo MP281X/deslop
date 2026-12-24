@@ -36,7 +36,6 @@
 		"./web/detail": "./src/web/detail.ts",
 		"./web/drop": "./src/web/drop.ts",
 		"./web/feedback": "./src/web/feedback.ts",
-		"./web/flow": "./src/web/flow.ts",
 		"./web/fonts.css": "./src/web/fonts.css",
 		"./web/fonts/*": "./src/web/fonts/*",
 		"./web/icon.css": "./src/web/icon.css",

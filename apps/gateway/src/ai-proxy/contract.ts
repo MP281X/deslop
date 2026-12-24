@@ -1,11 +1,12 @@
 import {Array, Function, HashMap, Option, Schema, String, Struct, Tuple} from 'effect'
 
-import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {AuthError, RpcMember, User} from '@deslop/runtime/shared/auth'
+import {TileId} from '@deslop/components/wall'
+import {User} from '@deslop/runtime/shared/auth'
 
-const REFUSED_STATUSES = [401, 403]
+// What every provider answers to a key it no longer takes. A 403 is about what was asked, such as a model the key may not use.
+export const REFUSED = 401
 
 export type AiProvider = typeof AiProvider.Type
 export const AiProvider = Schema.Literals(['anthropic', 'openai', 'opencode'])
@@ -27,74 +28,52 @@ export const PROVIDERS = {
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
 } as const satisfies Record<AiProvider, {readonly name: string; readonly prefix: string}>
 
+// A key's tile on the wall; an app's name holds no underscore, so none is ever called this.
+export function keyTile(provider: AiProvider) {
+	return TileId.make(`key_${provider}`)
+}
+
 export function keyProvider(secret: AiKeySecret): AiProvider {
 	if (String.startsWith(secret, 'oc_sk_')) return 'opencode'
 	if (String.startsWith(secret, 'sk-ant-')) return 'anthropic'
 	return 'openai'
 }
 
-export class AiSetKey extends Schema.Class<AiSetKey, {readonly brand: unique symbol}>('gateway/AiSetKey')({
-	secret: Schema.RedactedFromValue(AiKeySecret)
-}) {}
-
-// A key as the keys page lists it.
+// A key as its tile shows it, masked.
 export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique symbol}>('gateway/AiKeyEntry')({
 	id: AiKeyId,
 	last4: Schema.String,
 	lastStatus: Schema.OptionFromNullOr(Schema.Int),
-	provider: AiProvider
+	provider: AiProvider,
+	// How many calls in a row its provider refused, and since when; an accepted one starts over.
+	refusedCalls: Schema.Int,
+	refusedSince: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
 // What a saved key's last answers say of it: nothing yet, or whether its provider took it.
 export type KeyState = typeof KeyState.Type
 export const KeyState = Schema.Literals(['Not set', 'Untested', 'Accepted', 'Refused'])
 
-export function keyState(key: Option.Option<AiKeyEntry>): KeyState {
-	return Option.match(key, {
-		onNone: Function.constant('Not set'),
-		onSome: entry =>
-			Option.match(entry.lastStatus, {
-				onNone: Function.constant<KeyState>('Untested'),
-				onSome: status => (Array.contains(REFUSED_STATUSES, status) ? 'Refused' : 'Accepted')
-			})
-	})
-}
-
-// The status to keep from a provider's answer, when it says anything about the key: refused, or accepted for a call. A rate limit, a provider error or OpenCode's catalogue, which answers anyone, leaves the last one standing.
-export function keyVerdict(method: string, status: number) {
-	return Option.liftPredicate(
-		status,
-		found => Array.contains(REFUSED_STATUSES, found) || (method === 'POST' && found >= 200 && found < 300)
-	)
-}
-
-// A key is saved unless there is none to say anything of.
-export function isSaved(row: FixedKeyRow) {
-	return row.state !== 'Not set'
-}
-
-export type FixedKeyRow = {
-	readonly masked: string
-	readonly name: string
-	readonly provider: AiProvider
-	readonly state: KeyState
-}
-
-// Always lists all three fixed providers, masked when present.
-export function fixedKeyRows(keys: readonly AiKeyEntry[]): readonly FixedKeyRow[] {
-	const byProvider = HashMap.fromIterable(Array.map(keys, entry => Tuple.make(entry.provider, entry)))
+// Each provider with its key, saved or not.
+export function providerKeys(keys: readonly AiKeyEntry[]) {
+	const saved = HashMap.fromIterable(Array.map(keys, key => Tuple.make(key.provider, key)))
 	return Array.map(AiProvider.literals, provider => {
-		const key = HashMap.get(byProvider, provider)
-		return {
-			masked: Option.match(key, {
-				onNone: Function.constant(''),
-				onSome: entry => (String.isEmpty(entry.last4) ? '••••' : `•••• ${entry.last4}`)
-			}),
-			name: PROVIDERS[provider].name,
-			provider,
-			state: keyState(key)
-		} satisfies FixedKeyRow
+		const key = HashMap.get(saved, provider)
+		const state = Option.match(key, {
+			onNone: Function.constant<KeyState>('Not set'),
+			onSome: entry =>
+				Option.match(entry.lastStatus, {
+					onNone: Function.constant<KeyState>('Untested'),
+					onSome: status => (status === REFUSED ? 'Refused' : 'Accepted')
+				})
+		})
+		return {key, name: PROVIDERS[provider].name, provider, state}
 	})
+}
+
+// The status to keep from a provider's answer, when it says anything about the key: refused, whatever was asked, or accepted for a call. A rate limit, a provider error or a catalogue read that works, which OpenCode answers to anyone, leaves the last one standing.
+export function keyVerdict(method: string, status: number) {
+	return Option.liftPredicate(status, found => found === REFUSED || (method === 'POST' && found >= 200 && found < 300))
 }
 
 // A key as an agent sees it: whether it is saved and what its last call said of it, never any of its characters.
@@ -104,13 +83,6 @@ export class AiKeyState extends Schema.Class<AiKeyState, {readonly brand: unique
 	state: KeyState
 }) {}
 
-export const AiProxyRpcs = RpcGroup.make(
-	Rpc.make('ai-proxy.key', {error: AuthError, stream: true, success: Schema.Array(AiKeyEntry)}),
-	// It names the key, so it never reaches one saved in its place.
-	Rpc.make('ai-proxy.removeKey', {error: AuthError, payload: {id: AiKeyId}}),
-	Rpc.make('ai-proxy.setKey', {error: AuthError, payload: AiSetKey})
-).middleware(RpcMember)
-
 // A provider credential; the secret never returns to the page.
 export class AiKey extends Model.Class<AiKey>('AiKey')({
 	keyId: AiKeyId,
@@ -118,6 +90,8 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 	lastStatus: Model.FieldOption(Schema.Int),
 	owner: Model.Sensitive(User.fields.id),
 	provider: AiProvider,
+	refusedCalls: Schema.Int,
+	refusedSince: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	secret: Model.Sensitive(Schema.RedactedFromValue(AiKeySecret))
 }) {
 	static readonly table = 'ai_keys'

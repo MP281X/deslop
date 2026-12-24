@@ -3,14 +3,15 @@ import {Array, Number, Option, Schema} from 'effect'
 import type {SymbolName} from '@deslop/components/model'
 
 import {PLACE_WORDS} from '#flights/shared.ts'
-import type {TripDay, TripDocument} from '#itinerary/screen.ts'
+import type {TripDocument} from '#itinerary/screen.ts'
+import type {Leg} from '#itinerary/shared.ts'
 import {Message} from '#workspace/screen.ts'
 
 // Names one action of one leg, `<leg>:ticket:<document>`, in every menu that offers it.
 export type LegActionId = typeof LegActionId.Type
 export const LegActionId = Schema.NonEmptyString.pipe(Schema.brand('LegActionId'))
 
-// One thing to do with a leg, in its context menu on the iPhone and its More menu on the web.
+// One thing to do with a leg, in its touch menu on the iPhone and its More menu on the web.
 export type LegAction = {
 	readonly destructive: boolean
 	// Where it leads in a browser, which opens it as a link.
@@ -23,12 +24,10 @@ export type LegAction = {
 
 // Everything a leg offers beyond what its card already shows: its ticket as it was sent, its stations in Maps, the operator's own tracker, and its delete, last. A saved board opens only the tickets kept with it and takes no delete.
 export function legActions(
-	day: TripDay,
-	index: number,
+	leg: Leg,
 	options: {readonly documents: readonly TripDocument[]; readonly live: boolean; readonly local: boolean}
 ) {
-	const leg = day.legs[index] ?? Array.headNonEmpty(day.legs)
-	const tickets = Array.filter(options.documents, doc => doc.flightId === leg.id && (!options.local || doc.saved))
+	const tickets = Array.filter(options.documents, doc => !options.local || doc.saved)
 	function idOf(name: string) {
 		return LegActionId.make(`${leg.id}:${name}`)
 	}
