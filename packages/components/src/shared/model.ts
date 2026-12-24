@@ -35,28 +35,6 @@ export type Flag = typeof Flag.Type
 // A flag a constructor may leave out, off unless given.
 export const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
 
-export type Toolbar = typeof Toolbar.Type
-export const Toolbar = Schema.declare(
-	(input): input is ToolbarOptions => Predicate.hasProperty(input, 'actions') && Predicate.hasProperty(input, 'choose')
-)
-
-// What a sheet is for; build one with `SheetKind.cases.<tag>.make`.
-export type SheetKind = typeof SheetKind.Type
-export const SheetKind = Schema.TaggedUnion({
-	// As tall as what it shows, with nothing to submit. One that grows at its end, such as logs, opens at its `anchor` and follows what arrives; `large` lets it expand to full height.
-	Content: {anchor: optional(Schema.Literal('bottom')), large: Flag},
-	// A form in the system's medium and large heights: its ✓ in the bar submits and, while `pending`, waits there as a spinner, while ✕ and the swipe still close the sheet.
-	Form: {pending: Schema.Boolean, toolbar: Toolbar}
-})
-
-export type SheetOptions<Content> = {
-	body: Content | PaneContent<PaneLeaf<Content>>
-	dismiss: Selection['back']
-	kind: SheetKind
-	label: string
-	open: boolean
-}
-
 // A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
 export type FailureAlertOptions = {dismiss: Selection['back']; failure: FailureOptions; label: string}
 
@@ -81,19 +59,7 @@ export type QuestionOptions = QuestionPresses & {
 
 export type QuestionPresses = {readonly confirm: Press; readonly dismiss: Press}
 
-export type PaneContent<Leaf> = Leaf | readonly PaneContent<Leaf>[]
 export type PaneLeaf<Content> = Exclude<Content, readonly unknown[]>
-
-// Effect UI builders flatten one level; app pane slots may compose several lists.
-export function paneChildren<Leaf>(content: Option.Option<PaneContent<Leaf>>): readonly Leaf[] {
-	return Option.match(content, {
-		onNone: Array.empty<Leaf>,
-		onSome: found =>
-			Array.isArray<PaneContent<Leaf>>(found)
-				? Array.flatMap(found, child => paneChildren<Leaf>(Option.some(child)))
-				: Array.of(found)
-	})
-}
 
 export type SymbolName = typeof SymbolName.Type
 export const SymbolName = Schema.Literals([

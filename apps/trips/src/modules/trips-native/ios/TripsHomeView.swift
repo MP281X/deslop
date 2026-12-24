@@ -81,7 +81,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
   }
 
   var body: some View {
-    SidebarPage(account: page?.account, inks: inks, signOut: { props.onSignOut([:]) }, content: content)
+    SidebarPage(account: page?.account, accent: inks.accent, signOut: { props.onSignOut([:]) }, content: content)
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
       withAnimation(page == nil ? nil : reduceMotion ? .easeOut(duration: 0.2) : .spring(duration: 0.45, bounce: 0.1)) {

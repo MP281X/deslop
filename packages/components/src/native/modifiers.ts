@@ -11,13 +11,6 @@ export const Color = Schema.Union([
 	Schema.declare((input): input is NativeColorValue => Predicate.isObject(input))
 ])
 
-export type ShapeStyle = typeof ShapeStyle.Type
-// What fills a foreground, a tint or a background: a colour, or a level of the system's text hierarchy.
-export const ShapeStyle = Schema.Union([
-	Color,
-	Schema.Struct({hierarchical: Schema.Literals(['primary', 'secondary', 'tertiary'])})
-])
-
 export type Shape = typeof Shape.Type
 export const Shape = Schema.Literals(['capsule', 'circle', 'rectangle', 'roundedRectangle'])
 export type TextStyle = typeof TextStyle.Type
@@ -57,66 +50,41 @@ function optional<S extends Schema.Top>(schema: S) {
 // Every SwiftUI modifier a Deslop view applies, by the name and parameters Swift reads; build one with `Modifier.cases.<name>.make`.
 export type Modifier = typeof Modifier.Type
 export const Modifier = Schema.TaggedUnion({
-	accessibilityAddTraits: {traits: Schema.Array(Schema.Literals(['isHeader', 'isSelected']))},
+	accessibilityAddTraits: {traits: Schema.Array(Schema.Literal('isHeader'))},
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
-	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
-	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
-	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
+	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit'])},
+	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: Color},
+	buttonStyle: {style: Schema.Literals(['glass', 'plain'])},
 	clipped: {},
 	contentShape: {shape: Shape},
-	// Where a scroll view opens, and where it stays as its content grows: at the bottom, the newest line in view.
-	defaultScrollAnchor: {anchor: Schema.Literal('bottom')},
 	disabled: {disabled: Schema.Boolean},
-	dynamicTypeSize: {max: Schema.Literals(['large', 'xxxLarge'])},
-	// Deslop's own: a sheet's list sets the sheet as tall as its content, and lets a long one reach the full height.
-	fittedSheet: {},
-	font: {
-		design: optional(Schema.Literals(['default', 'monospaced'])),
-		textStyle: optional(TextStyle),
-		weight: optional(FontWeight)
-	},
-	foregroundStyle: {style: ShapeStyle},
+	font: {textStyle: optional(TextStyle), weight: optional(FontWeight)},
+	foregroundStyle: {style: Color},
 	frame: {
-		alignment: optional(Schema.Literals(['center', 'leading', 'trailing'])),
 		height: optional(Schema.Finite),
 		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxHeight: optional(Schema.Number),
 		// oxlint-disable-next-line effecttsgo/schema-number -- Infinity is SwiftUI's .infinity: fill what the parent offers.
 		maxWidth: optional(Schema.Number),
 		minHeight: optional(Schema.Finite),
-		minWidth: optional(Schema.Finite),
 		width: optional(Schema.Finite)
 	},
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {},
-	keyboardDismiss: {},
-	// A label's symbol alone, for a standard system control only.
-	labelStyle: {style: Schema.Literal('iconOnly')},
-	lineLimit: {limit: Schema.Finite},
-	listRowBackground: {color: Color},
-	listRowSeparator: {visibility: Schema.Literal('hidden')},
-	listStyle: {style: Schema.Literal('insetGrouped')},
-	navigationBarTitleDisplayMode: {displayMode: Schema.Literals(['inline', 'large'])},
-	navigationTitle: {title: Schema.String},
 	padding: {
-		all: optional(Schema.Finite),
 		bottom: optional(Schema.Finite),
 		leading: optional(Schema.Finite),
 		top: optional(Schema.Finite),
 		trailing: optional(Schema.Finite)
 	},
-	presentationDetents: {detents: Schema.Array(Schema.Literals(['medium', 'large']))},
 	// Deslop's own: the reader hides the navigation bars and the home indicator.
 	readerChrome: {hidden: Schema.Boolean},
-	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
-	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
-	tint: {tint: ShapeStyle}
+	tint: {tint: Color}
 })
 
-// Hierarchical secondary compounds the dimming in a List header. Use the same
-// opaque, adaptive ink for the header, row subtitle and trailing figures.
+// The quiet ink of a line under a title, opaque and adaptive.
 const secondary = DynamicColorIOS({dark: iphonePalettes.dark.ink2, light: iphonePalettes.light.ink2})
 export const SECONDARY = Modifier.cases.foregroundStyle.make({
 	style: Schema.is(Color)(secondary) ? secondary : PlatformColor('secondaryLabel')

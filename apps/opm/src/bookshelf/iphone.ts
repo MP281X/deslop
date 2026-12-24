@@ -29,14 +29,11 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
-			const shelf = sidebarPage<never>(h, system, {
+			const shelf = sidebarPage<never>({
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
-				items: seriesItems(screen),
-				main: () => chapterGrid(screen, theme),
-				open: screen.chooseSeries,
-				selected: screen.section,
-				theme
+				main: chapterGrid(screen, theme),
+				sidebar: {items: seriesItems(screen), open: screen.chooseSeries, selected: screen.section}
 			})
 			// The same stack stands with and without a chapter, so the grid behind it is never built again and keeps its place.
 			const stack = system

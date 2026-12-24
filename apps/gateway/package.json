@@ -27,19 +27,7 @@
 	},
 	"config": {
 		"heap": 1024,
-		"iphone": {
-			"ios": {
-				"entitlements": {
-					"aps-environment": "production",
-					"com.apple.developer.usernotifications.time-sensitive": true
-				},
-				"infoPlist": {
-					"UIBackgroundModes": [
-						"remote-notification"
-					]
-				}
-			}
-		},
+		"iphone": {},
 		"port": 5103,
 		"title": "Gateway",
 		"web": {

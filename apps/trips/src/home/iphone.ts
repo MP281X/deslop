@@ -88,14 +88,7 @@ type TripsHomeEncoded = {
 // The whole of Trips on the iPhone, drawn by its own Swift view from Apple's scrolling, menus, gestures and transitions: every ride as a tile, the open one large, and the account in the Duo's sidebar.
 const tripsHome = packageView<TripsHomeEncoded>(
 	'TripsHomeView',
-	{
-		topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
-		topCloseTicket: (node, payload: unknown, host) => host.fire(node, 'closeTicket', payload),
-		topOpenRide: (node, payload: unknown, host) => host.fire(node, 'openRide', payload),
-		topReload: (node, payload: unknown, host) => host.fire(node, 'reload', payload),
-		topSettleShare: (node, payload: unknown, host) => host.fire(node, 'settleShare', payload),
-		topSignOut: (node, payload: unknown, host) => host.fire(node, 'signOut', payload)
-	},
+	['act', 'closeTicket', 'openRide', 'reload', 'settleShare', 'signOut'],
 	'TripsTicket'
 )
 

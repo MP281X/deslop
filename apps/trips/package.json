@@ -30,7 +30,6 @@
 	"config": {
 		"iphone": {
 			"ios": {
-				"appleTeamId": "99K7MQUK7F",
 				"infoPlist": {
 					"NSSupportsLiveActivities": true,
 					"NSSupportsLiveActivitiesFrequentUpdates": true
@@ -40,8 +39,6 @@
 			"plugins": [
 				"expo-secure-store"
 			],
-			"serverPlist": true,
-			"shareIcon": "src/iphone/app.icon/Assets/icon.png",
 			"sharedSwift": {
 				"activities": [
 					"@deslop/components/ios/AppInks.swift",

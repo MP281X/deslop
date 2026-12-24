@@ -5,7 +5,7 @@ import {Equal, Schema} from 'effect'
 
 import {Component, UiSchema} from 'effect/ui'
 import type {View} from 'effect/ui'
-import {Dimensions as SystemDimensions, Appearance as SystemAppearance, PixelRatio} from 'react-native'
+import {Dimensions as SystemDimensions, Appearance as SystemAppearance} from 'react-native'
 
 import {iphonePalettes, Scheme} from '#src/shared/tokens.ts'
 
@@ -18,24 +18,17 @@ export function frame(theme: Theme) {
 	} as const satisfies Native.ViewStyle
 }
 
-// Accessibility text sizes, where rows stack and lines stop clamping.
-function largeText(scale: number) {
-	return scale >= 1.5
-}
-
-// What every native renderer draws from: the colour scheme, whether text is at an accessibility size and the window's size, all following the system.
+// What every native renderer draws from: the colour scheme and the window's size, both following the system.
 export class Theme extends Schema.Class<Theme, {readonly brand: unique symbol}>('components/Theme')({
 	height: Schema.Finite,
-	large: Schema.Boolean,
 	scheme: Scheme,
 	width: Schema.Finite
 }) {
-	// What the system shows now: its colour scheme, text size and window.
+	// What the system shows now: its colour scheme and window.
 	static current(this: void) {
 		const window = SystemDimensions.get('window')
 		return Theme.make({
 			height: window.height,
-			large: largeText(PixelRatio.getFontScale()),
 			scheme: SystemAppearance.getColorScheme() === 'dark' ? 'dark' : 'light',
 			width: window.width
 		})
@@ -45,7 +38,7 @@ export class Theme extends Schema.Class<Theme, {readonly brand: unique symbol}>(
 export type ThemeMessage = typeof ThemeMessage.Type
 export const ThemeMessage = UiSchema.TaggedEnum({
 	Changed: {scheme: Scheme},
-	Resized: {height: Schema.Finite, large: Schema.Boolean, width: Schema.Finite}
+	Resized: {height: Schema.Finite, width: Schema.Finite}
 })
 const Themed = Component.define({message: ThemeMessage, model: Theme, name: 'NativeTheme', restore: false}).make({
 	// The first render reads the system synchronously; the subscriptions follow it from there.
@@ -53,28 +46,15 @@ const Themed = Component.define({message: ThemeMessage, model: Theme, name: 'Nat
 	parts: (_p, model) => model,
 	subscriptions: () => [
 		Appearance.onChange(scheme => ThemeMessage.Changed({scheme})),
-		Dimensions.onChange(size =>
-			ThemeMessage.Resized({
-				height: size.window.height,
-				large: largeText(size.window.fontScale),
-				width: size.window.width
-			})
-		)
+		Dimensions.onChange(size => ThemeMessage.Resized({height: size.window.height, width: size.window.width}))
 	],
 	update: {
 		Changed: ($, message) =>
 			$.model.scheme === message.scheme
 				? $
-				: $.set(
-						Theme.make({height: $.model.height, large: $.model.large, scheme: message.scheme, width: $.model.width})
-					),
+				: $.set(Theme.make({height: $.model.height, scheme: message.scheme, width: $.model.width})),
 		Resized: ($, message) => {
-			const resized = Theme.make({
-				height: message.height,
-				large: message.large,
-				scheme: $.model.scheme,
-				width: message.width
-			})
+			const resized = Theme.make({height: message.height, scheme: $.model.scheme, width: message.width})
 			return Equal.equals($.model, resized) ? $ : $.set(resized)
 		}
 	}

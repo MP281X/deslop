@@ -41,7 +41,7 @@ public class DeslopComponentsModule: Module {
 
     ExpoUIView(RemoteImageView.self)
     ExpoUIView(WallView.self)
-    ExpoUIView(RowListView.self)
+    ExpoUIView(TileListView.self)
     ExpoUIView(SidebarPageView.self)
     ExpoUIView(PagePartView.self)
 
@@ -56,12 +56,6 @@ public class DeslopComponentsModule: Module {
       }
       ViewModifierRegistry.register("readerChrome") { params, appContext, eventDispatcher in
         try ReaderChrome(from: params, appContext: appContext, eventDispatcher: eventDispatcher)
-      }
-      ViewModifierRegistry.register("keyboardDismiss") { params, appContext, _ in
-        try KeyboardDismiss(from: params, appContext: appContext)
-      }
-      ViewModifierRegistry.register("fittedSheet") { params, appContext, _ in
-        try FittedSheet(from: params, appContext: appContext)
       }
     }
   }

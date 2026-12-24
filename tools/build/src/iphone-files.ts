@@ -1,4 +1,4 @@
-import {Array, Effect, FileSystem, Option, Path, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Option, Path, Schema, String} from 'effect'
 
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
@@ -6,6 +6,7 @@ const TARGETS = '.expo/targets'
 const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 const VARIANT_CONFIG = 'src/push/iphone-config.ts'
+const TEAM = '99K7MQUK7F'
 export type JsonValue = typeof JsonValue.Type
 export const JsonValue = Schema.fromJsonString(Schema.Unknown)
 
@@ -19,11 +20,8 @@ export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({
 		config: Schema.Struct({
 			iphone: Schema.Struct({
-				inlineModule: Schema.OptionFromOptional(Schema.Boolean),
 				ios: Schema.Record(Schema.String, Schema.Unknown).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
 				plugins: Schema.OptionFromOptional(Schema.Array(Schema.String)),
-				serverPlist: Schema.OptionFromOptional(Schema.Boolean),
-				shareIcon: Schema.OptionFromOptional(Schema.String),
 				sharedSwift: Schema.OptionFromOptional(Schema.Record(Schema.String, Schema.Array(Schema.String)))
 			}),
 			title: Schema.String
@@ -33,49 +31,63 @@ export const NativeManifest = Schema.fromJsonString(
 )
 type NativeOptions = NativeManifest['config']['iphone']
 
-function expoConfig(
-	slug: string,
-	config: NativeManifest['config'],
-	module: string,
-	present: {readonly targets: boolean; readonly variant: boolean}
-) {
-	const targetsPlugin = present.targets ? `[appleTargets, { root: './${TARGETS}' }],` : ''
+type Parts = {
+	// The app's own Swift, beside its JavaScript rather than in a pod of its own.
+	readonly inline: boolean
+	// A share sheet queues in the app group what the app sends again, and signs in with the app's own session.
+	readonly share: boolean
+	readonly targets: boolean
+	readonly variant: boolean
+}
+
+function expoConfig(slug: string, config: NativeManifest['config'], module: string, parts: Parts) {
+	const bundle = bundleIds(slug).release
+	const keychain = `${TEAM}.group.${bundle}`
+	const targetsPlugin = parts.targets ? `[appleTargets, { root: './${TARGETS}' }],` : ''
 	return `import type { ExpoConfig } from 'expo/config'
 import { iphoneOrigins } from '@deslop/runtime/shared/origins'
-${present.variant ? `import { iphoneVariant } from './${VARIANT_CONFIG}'` : ''}
-${present.targets ? `import { appleTargets } from './${module}/plugins.ts'` : ''}
+${parts.variant ? `import { iphoneVariant } from './${VARIANT_CONFIG}'` : ''}
+${parts.targets ? `import { appleTargets } from './${module}/plugins.ts'` : ''}
 const origins = iphoneOrigins(${encode(slug)})
-const variant: { ios?: NonNullable<ExpoConfig['ios']>; infoPlist?: Record<string, unknown>; name?: string; plugins?: NonNullable<ExpoConfig['plugins']>; scheme?: string } = ${present.variant ? `iphoneVariant(${encode(config.title)})` : '{}'}
+const variant: { entitlements?: Record<string, string>; infoPlist?: Record<string, unknown>; name?: string; scheme?: string } = ${parts.variant ? `iphoneVariant(${encode(config.title)})` : '{}'}
 const ios = ${encode(config.iphone.ios)}
 
 export default {
-	${Option.contains(config.iphone.inlineModule, true) ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
+	${parts.inline ? `experiments: { inlineModules: { watchedDirectories: ['${module}/ios'] } },` : ''}
 	ios: {
+		appleTeamId: ${encode(TEAM)},
 		associatedDomains: ['webcredentials:' + new URL(origins.gatewayOrigin).hostname],
-		bundleIdentifier: ${encode(bundleIds(slug).release)},
+		bundleIdentifier: ${encode(bundle)},
 		deploymentTarget: '27.1',
 		icon: './src/iphone/app.icon',
 		...ios,
-		...variant.ios,
+		entitlements: {
+			'aps-environment': 'production',
+			${
+				parts.share
+					? `'com.apple.security.application-groups': [${encode(`group.${bundle}`)}],
+			'keychain-access-groups': [${encode(keychain)}],`
+					: ''
+			}
+			...${encode(config.iphone.ios['entitlements'] ?? {})},
+			...variant.entitlements
+		},
 		infoPlist: {
 			ITSAppUsesNonExemptEncryption: false,
+			// A silent push takes back a notification that no longer holds.
+			UIBackgroundModes: ['remote-notification'],
+			${parts.share ? `DeslopKeychainGroup: ${encode(keychain)}, DeslopServer: origins.appOrigin,` : ''}
 			...${encode(config.iphone.ios['infoPlist'] ?? {})},
-			${Option.contains(config.iphone.serverPlist, true) ? 'DeslopServer: origins.appOrigin,' : ''}
 			...variant.infoPlist
 		}
 	},
 	name: variant.name ?? ${encode(config.title)},
 	orientation: 'default',
 	platforms: ['ios'],
-	${
-		Option.isSome(config.iphone.plugins) || present.targets || present.variant
-			? `plugins: [
+	plugins: [
 		...${encode(Option.getOrElse(config.iphone.plugins, Array.empty))},
-		...(variant.plugins ?? []),
 		${targetsPlugin}
-	],`
-			: ''
-	}
+	],
 	scheme: variant.scheme ?? origins.scheme,
 	slug: ${encode(slug)},
 	userInterfaceStyle: 'automatic'
@@ -114,6 +126,9 @@ export const configureIPhone = Effect.gen(function* () {
 	const slug = String.replace(manifest.name, /^@[^/]+\//u, '')
 	const module = path.join(MODULE_SOURCES, `${slug}-native`)
 	const targets = yield* (yield* fs.exists(TARGET_SOURCES)) ? fs.readDirectory(TARGET_SOURCES) : Effect.succeed([])
+	const share = Array.contains(targets, 'share')
+	const inline =
+		(yield* fs.exists(path.join(module, 'ios'))) && !(yield* fs.exists(path.join(module, 'expo-module.config.json')))
 	yield* projectTargets(
 		targets,
 		module,
@@ -122,6 +137,8 @@ export const configureIPhone = Effect.gen(function* () {
 	yield* fs.writeFileString(
 		'app.config.ts',
 		expoConfig(slug, manifest.config, module, {
+			inline,
+			share,
 			targets: Array.isArrayNonEmpty(targets),
 			variant: yield* fs.exists(VARIANT_CONFIG)
 		})
@@ -145,11 +162,9 @@ export default NativeMetro.withEffectUi(ExpoMetro.getDefaultConfig(import.meta.d
 		`const options = ${encode({
 			extraSources: [
 				...Array.map(nativeSources, filePath => ({filePath, reasons: ['nativeSource'], type: 'dir'})),
-				...pipe(
-					manifest.config.iphone.shareIcon,
-					Option.map(filePath => ({filePath, reasons: ['nativeTargetIcon'], type: 'file'})),
-					Option.toArray
-				)
+				...(share
+					? [{filePath: 'src/iphone/app.icon/Assets/icon.png', reasons: ['nativeTargetIcon'], type: 'file'}]
+					: [])
 			],
 			ignorePaths: ['ios/**']
 		})}\nexport {options as 'module.exports'}\n`

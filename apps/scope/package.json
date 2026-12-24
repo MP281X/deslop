@@ -28,19 +28,7 @@
 	},
 	"config": {
 		"heap": 2048,
-		"iphone": {
-			"inlineModule": true,
-			"ios": {
-				"entitlements": {
-					"aps-environment": "production"
-				},
-				"infoPlist": {
-					"UIBackgroundModes": [
-						"remote-notification"
-					]
-				}
-			}
-		},
+		"iphone": {},
 		"port": 5106,
 		"title": "Scope"
 	},
