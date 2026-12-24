@@ -17,12 +17,17 @@ public final class TripsTicketModule: Module {
 }
 
 // PDFKit's automatic scale fits width in landscape. Keep the whole ticket
-// visible on entry, preserving any additional pinch zoom through a fold.
+// visible on entry, preserving any additional pinch zoom, and the spot under it, through a fold.
 private final class TicketPDF: PDFView {
     private var fitted = CGSize.zero
     private var fit: CGFloat = 0
 
     override func layoutSubviews() {
+        let pages = subviews.lazy.compactMap { $0 as? UIScrollView }.first
+        let middle = pages.map {
+            CGPoint(x: ($0.contentOffset.x + fitted.width / 2) / max($0.contentSize.width, 1),
+                    y: ($0.contentOffset.y + fitted.height / 2) / max($0.contentSize.height, 1))
+        }
         super.layoutSubviews()
         guard bounds.size != fitted, bounds.width > 0, bounds.height > 0,
               let page = currentPage ?? document?.page(at: 0) else { return }
@@ -36,6 +41,12 @@ private final class TicketPDF: PDFView {
         minScaleFactor = fit
         maxScaleFactor = fit * 18
         scaleFactor = min(maxScaleFactor, fit * factor)
+        guard factor > 1, let pages, let middle else { return }
+        func offset(_ fraction: CGFloat, _ length: CGFloat, _ room: CGFloat) -> CGFloat {
+            length > room ? min(length - room, max(0, fraction * length - room / 2)) : (length - room) / 2
+        }
+        pages.contentOffset = CGPoint(x: offset(middle.x, pages.contentSize.width, bounds.width),
+                                      y: offset(middle.y, pages.contentSize.height, bounds.height))
     }
 }
 
