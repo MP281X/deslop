@@ -18,7 +18,7 @@ import {causeOf, isReliablySlow} from '#telemetry/shared.ts'
 // An app is slower than its own usual when its last hour ran at twice it or more, over enough runs and on enough of them that no single route, however slow, says so alone. One route a hundred times its usual counts as `most`, or it would stand for its whole app.
 const SLOWER = {most: 3, ratio: 2, runs: 20, share: 0.3} as const
 
-export type AppHealth = {
+type AppHealth = {
 	readonly app: AppChoice
 	// Where to look at what broke it.
 	readonly release: Option.Option<ReleaseVersion>

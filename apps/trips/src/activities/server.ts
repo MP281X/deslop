@@ -48,7 +48,7 @@ import type {Ride} from '#rides/contract.ts'
 type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride; window: Span}
 // The change an activity tells as its own alert, and its phone once Apple took it.
 type Riding = Option.Option<{notice: Notice; told: Registered}>
-export type RoundState = {activities: readonly Activity[]; starters: readonly Starter[]}
+type RoundState = {activities: readonly Activity[]; starters: readonly Starter[]}
 
 function freshness(props: ActivityProps) {
 	return Option.match(props.freshUntil, {

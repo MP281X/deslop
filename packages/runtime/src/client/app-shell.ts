@@ -12,6 +12,7 @@ import {clockAtom} from '#client/clock.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signOutPresentation, signedIn} from '#client/sign-out.ts'
+import {NOWHERE} from '#client/workspace.ts'
 import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
 class SessionView extends Schema.Class<SessionView, {readonly brand: unique symbol}>('runtime/SessionView')({
@@ -32,7 +33,6 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 	})
 }
 
-export type ShellMessage = typeof ShellMessage.Type
 export const ShellMessage = UiSchema.TaggedEnum({
 	AcknowledgeSignOutProblem: {},
 	Clock: {now: DateTimeUtcFromFiniteMillis},
@@ -204,10 +204,7 @@ function problemOf(
 ) {
 	return Option.match(shell.problem(screen.reads), {
 		onNone: () =>
-			Option.liftPredicate(
-				{back: true, signIn: false, signInFailed: false, text: 'Nothing is at this link.'},
-				() => screen.routeMissing
-			),
+			Option.liftPredicate({back: true, signIn: false, signInFailed: false, text: NOWHERE}, () => screen.routeMissing),
 		onSome: refusal =>
 			pipe(
 				signInError,
@@ -241,7 +238,7 @@ export function shellApp<
 	readonly signInError?: (route: Props['route']) => Option.Option<string>
 }) {
 	const AppShell = appShell(options)
-	const signInError = options.signInError ?? (() => Option.none<string>())
+	const signInError = options.signInError ?? (() => Option.none())
 	return function App<V extends View.Elements, R>(
 		elements: View.Vocabulary<V>,
 		view: (h: View.WithTags<never, unknown, V>, screen: AppScreen<Parts>) => View.Content<never, R>

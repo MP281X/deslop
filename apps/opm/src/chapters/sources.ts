@@ -66,9 +66,7 @@ export const ARCHIVE_POSTS = Array.map(
 		})
 )
 
-export type JsonString = typeof JsonString.Type
 export const JsonString = Schema.fromJsonString(Schema.String)
-export type JsonPages = typeof JsonPages.Type
 export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
 // MutableHashMap preserves discovery order even for separate posts with equal chapter identities.
@@ -188,7 +186,7 @@ function publicLink(link: string) {
 			onNone: () => Option.some(link),
 			onSome: encoded => Result.getSuccess(Base64Url.decodeString(encoded))
 		}),
-		Option.filter((candidate: string) =>
+		Option.filter(candidate =>
 			Option.exists(
 				Option.fromNullishOr(URL.parse(candidate)),
 				url =>
@@ -209,7 +207,7 @@ function publicLink(link: string) {
 function groupPages(pages: CubariSeries['chapters'][string]['groups'][string]) {
 	return Option.liftPredicate(
 		Array.getSomes(
-			Array.map(pages, (page: CubariSeries['chapters'][string]['groups'][string][number]) => {
+			Array.map(pages, page => {
 				if (Predicate.isString(page)) return publicLink(page)
 				return publicLink(page.src)
 			})

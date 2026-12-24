@@ -32,7 +32,6 @@ import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 
-export type ResourceLimit = typeof ResourceLimit.Type
 export const ResourceLimit = pipe(
 	Schema.Int.check(Schema.isBetween({maximum: 15, minimum: 1})),
 	Schema.withDecodingDefaultTypeKey(Effect.succeed(10))

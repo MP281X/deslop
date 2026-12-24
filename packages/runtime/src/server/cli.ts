@@ -88,7 +88,6 @@ const SETTINGS = {
 	HOST: {description: `Listen address; defaults to ${DEFAULT_HOST}`, flag: 'host', schema: Schema.NonEmptyString}
 } satisfies Record<string, Setting>
 
-export type TailnetName = typeof TailnetName.Type
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
 export const TailnetName = Schema.fromJsonString(
 	Schema.Struct({

@@ -65,9 +65,7 @@ function folders(prefix: string) {
 
 function savedFiles(prefix: string) {
 	return (dir: Directory) =>
-		Array.flatMap(folders(prefix)(dir), entry =>
-			Array.filter(list(entry), (file): file is File => file instanceof File)
-		)
+		Array.flatMap(folders(prefix)(dir), entry => Array.filter(list(entry), file => file instanceof File))
 }
 
 function fileError(cause: unknown) {

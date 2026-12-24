@@ -1,4 +1,4 @@
-import {Array, Effect, MutableRef, Option, pipe} from 'effect'
+import {Array, Effect, MutableRef, Number, Option, pipe} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 
@@ -6,6 +6,8 @@ import {PRESSES} from './menu.ts'
 
 // What moves the wall's parts while the page stays the same.
 const SHIFTS = ['resize', 'scroll'] as const
+// How a finger leaves the page.
+const LET_GO = ['touchcancel', 'touchend'] as const
 // A spring that passes its end by a hair; the id tells these motions from any other.
 const MOVE = {duration: 420, easing: 'linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1)', id: 'wall'} as const
 // A sheet stops at its end, so it never lifts off the page's foot.
@@ -97,6 +99,51 @@ function move(wall: HTMLElement, before: readonly Place[], rest: () => void) {
 		}
 	})
 	return now
+}
+
+// A sheet follows the finger that pulls it down from its top, and closes once let go far enough down or moving fast. Answers how to stop.
+export function followPull(sheet: HTMLElement) {
+	// Where and when the finger came down, and how far it pulled the sheet since.
+	const pull = {at: 0, far: 0, from: 0, held: false}
+	function springBack() {
+		sheet.style.removeProperty('translate')
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+		sheet.animate([{translate: `0 ${pull.far}px`}, {translate: '0 0'}], SLIDE)
+	}
+	function begin(event: TouchEvent) {
+		// A second finger ends the pull.
+		if (pull.held && pull.far > 0) springBack()
+		pull.at = event.timeStamp
+		pull.far = 0
+		pull.from = event.touches[0]?.clientY ?? 0
+		pull.held = event.touches.length === 1 && sheet.scrollTop <= 0 && getComputedStyle(sheet).position === 'fixed'
+	}
+	function follow(event: TouchEvent) {
+		const far = (event.touches[0]?.clientY ?? 0) - pull.from
+		// Up from its top it scrolls as ever.
+		if (far <= 0 && pull.far === 0) pull.held = false
+		if (!pull.held) return
+		event.preventDefault()
+		pull.far = Number.max(0, far)
+		sheet.style.setProperty('translate', `0 ${pull.far}px`)
+	}
+	function release(event: TouchEvent) {
+		if (!pull.held || pull.far === 0) return
+		pull.held = false
+		if (event.type === 'touchend' && (pull.far > 96 || pull.far / (event.timeStamp - pull.at) > 0.5)) {
+			sheet.querySelector<HTMLElement>('[data-close]')?.click()
+			return
+		}
+		springBack()
+	}
+	sheet.addEventListener('touchstart', begin, {passive: true})
+	sheet.addEventListener('touchmove', follow, {passive: false})
+	for (const type of LET_GO) sheet.addEventListener(type, release)
+	return () => {
+		sheet.removeEventListener('touchstart', begin)
+		sheet.removeEventListener('touchmove', follow)
+		for (const type of LET_GO) sheet.removeEventListener(type, release)
+	}
 }
 
 // A wall's tiles travel to where they stand: the opened one grows out of its own and shrinks back to it, the rest move over, and on a phone a sheet slides over them all. The page itself changes at once, so a press shows right away and one that comes while they travel lands.

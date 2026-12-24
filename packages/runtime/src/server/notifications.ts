@@ -144,8 +144,8 @@ export class Receipt extends Schema.Class<Receipt, {readonly brand: unique symbo
 	}
 }
 
+type Step = typeof Step.Type
 // What a phone is owed: a notification sent or replaced, or one withdrawn.
-export type Step = typeof Step.Type
 export const Step = Schema.TaggedUnion({Send: {notice: Notice, receipt: Receipt}, Withdraw: {receipt: Receipt}})
 
 export class Registered extends Schema.Class<Registered, {readonly brand: unique symbol}>('runtime/Registered')({

@@ -23,7 +23,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 		})
 		return Screen(h).children(
 			Shell(h, {
-				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				account: screen.accountSignOut,
 				app: 'trips',
 				list: {
 					content: () => ridesPage(h, screen),

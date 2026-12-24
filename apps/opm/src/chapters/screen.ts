@@ -20,7 +20,6 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	ahead: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// The pager rests on the place of a next chapter whose pages have not arrived.
 	edge: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
-	expired: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// The chapters the address was moved to as reading flowed into them, until the Router answers each: such a move never opens the reader again.
 	following: Schema.Array(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	inView: Schema.Option(ChapterNumber).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -40,9 +39,9 @@ export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique
 
 export const chaptersFields = {
 	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
-	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<number>()))),
+	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	nextManifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	progress: ProgressRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
@@ -50,15 +49,14 @@ export const chaptersFields = {
 	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
 	readerSize: ReaderSize.pipe(Schema.withConstructorDefault(Effect.succeed(ReaderSize.make({})))),
 	shapes: Schema.HashMap(Schema.String, Schema.Finite).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<string, number>()))
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
 	),
-	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>())))
+	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty())))
 }
 
 export const chaptersMessages = {
 	Catalogue: {catalogue: CatalogueRead},
 	CoverFailed: {id: ChapterKey, src: Schema.String},
-	Expired: {chapter: ChapterIdentity},
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	Progress: {progress: ProgressRead},
@@ -73,6 +71,14 @@ export type ChaptersModel = Schema.Struct.Type<typeof chaptersFields> & {
 // The chapter the reader was opened on, which its strip and its manifest belong to.
 export function openedOf(model: Pick<ChaptersModel, 'reader'>) {
 	return Option.getOrUndefined(Option.map(model.reader, Struct.get('opened')))
+}
+
+// Whether the server has no pages for the chapter opened, such as a number that does not exist. It keeps answering, so one that arrives opens by itself.
+export function isUnknown(model: ChaptersModel) {
+	return (
+		Option.exists(model.reader, reader => Option.isNone(reader.page)) &&
+		Option.exists(AsyncResult.value(model.manifest), Manifest.isAnyOf(['Missing']))
+	)
 }
 
 // The chapter being read: the one in view, else the one opened.
@@ -236,7 +242,7 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 	)
 }
 
-export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest): Model {
+export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest) {
 	const revision = Option.getOrUndefined(AsyncResult.value(result))
 	const reader = Option.getOrUndefined(model.reader)
 	if (Predicate.isUndefined(revision) || Predicate.isUndefined(reader)) return model
@@ -261,7 +267,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 			? {...reset, reader: Option.some(restarted(reader))}
 			: model
 	}
-	const chapter: ReadingChapter = revision.chapter
+	const chapter = revision.chapter
 	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model
 	const start = pipe(
 		reader.strip,
@@ -292,7 +298,7 @@ export function manifested<Model extends ChaptersModel>(
 	model: Model,
 	key: ChapterKey,
 	result: ChaptersModel['manifest']
-): Model {
+) {
 	const target = openedOf(model)
 	const next = nextTargetOf(model)
 	if (Predicate.isNotUndefined(target) && Equal.equals(key, target)) {

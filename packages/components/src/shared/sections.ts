@@ -14,11 +14,10 @@ export const STATE_SYMBOLS = {
 	search: 'magnifyingglass'
 } as const satisfies Record<string, SymbolName>
 
-export type Ids = typeof Ids.Type
 export const Ids = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
 
 // An app's sections, checked as the module loads: at least one, with unique ids.
-export function sections<const S extends Array.NonEmptyReadonlyArray<Section>>(list: S): S {
+export function sections<const S extends Array.NonEmptyReadonlyArray<Section>>(list: S) {
 	Ids.make(Array.map(list, Struct.get('id')))
 	return list
 }

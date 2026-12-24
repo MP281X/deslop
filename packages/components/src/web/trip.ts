@@ -9,7 +9,7 @@ import type {Html} from 'effect/ui/html'
 import {IconButton} from './controls.ts'
 import {Icon} from './icon.ts'
 import {scrollerOf} from './layout.ts'
-import {RowLink} from './menu.ts'
+import {ROW_OPEN, RowLink} from './menu.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 import type {Tone} from '#src/shared/tokens.ts'
@@ -40,6 +40,12 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 	// How wide the window is, where the list last came to rest at the open ride, and the ride the person scrolled to since.
 	const place = {rest: 0, width: innerWidth}
 	const looked = MutableRef.make(Option.none<HTMLElement>())
+	// How far down the list stood as a ride in it was pressed, for the way back, and whether that press is still to open it.
+	const way = {left: Option.none<number>(), pressed: false}
+	function press() {
+		way.pressed = true
+		way.left = Option.some(scrollerOf(rides.firstElementChild ?? rides).scrollTop)
+	}
 	function rest(open: HTMLElement) {
 		show(open)
 		place.rest = scrollerOf(rides.firstElementChild ?? rides).scrollTop
@@ -63,16 +69,33 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 		const found = opened()
 		const before = MutableRef.getAndSet(shown, found)
 		if (Option.getOrUndefined(before) === Option.getOrUndefined(found)) return
+		const tile = Option.flatMapNullishOr(before, closed =>
+			rides.querySelector<HTMLElement>(`a[style*="${closed.style.getPropertyValue('--motion')}"]`)
+		)
 		Option.map(found, open => {
 			rest(open)
-			// The tile that was pressed is gone, and its focus with it.
-			if (Option.isSome(before) && document.activeElement === document.body) open.focus({preventScroll: true})
+			const pressed = way.pressed
+			// Back, the list stands where it was left.
+			if (!pressed) {
+				Option.map(way.left, top => {
+					scrollerOf(open).scrollTop = top
+				})
+				way.left = Option.none()
+			}
+			way.pressed = false
+			// What had the focus is gone: it goes to the ride opened, or, back home, to the tile of the one that closed.
+			if (Option.isNone(before) || document.activeElement !== document.body) return
+			Option.getOrElse(
+				pressed || rides.hasAttribute('data-leaves') ? Option.none() : tile,
+				Function.constant(open)
+			).focus({preventScroll: true})
 		})
 	})
 	// Folded or widened, the window lays the rides out anew: it comes back to the ride looked at, else the open one.
 	const folds = new ResizeObserver(() => {
 		if (place.width === innerWidth) return
 		place.width = innerWidth
+		way.left = Option.none()
 		pipe(
 			MutableRef.get(looked),
 			Option.filter(ride => ride.isConnected && !ride.hasAttribute('data-open')),
@@ -96,6 +119,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 				Option.map(MutableRef.get(shown), rest)
 				changes.observe(rides, {childList: true, subtree: true})
 				folds.observe(rides)
+				rides.addEventListener(ROW_OPEN, press, {capture: true})
 				rides.addEventListener('contextmenu', menu)
 				rides.parentElement?.addEventListener('scroll', scrolled, {capture: true, passive: true})
 			}),
@@ -104,6 +128,7 @@ const HoldOpenRide = Mount.make('DeslopHoldOpenRide', {}, (rides: HTMLElement) =
 				Effect.sync(() => {
 					changes.disconnect()
 					folds.disconnect()
+					rides.removeEventListener(ROW_OPEN, press, {capture: true})
 					rides.removeEventListener('contextmenu', menu)
 					rides.parentElement?.removeEventListener('scroll', scrolled, {capture: true})
 				})

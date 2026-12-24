@@ -97,7 +97,7 @@ function delayedBy(minutes: number) {
 }
 const delayed = delayedBy(150)
 
-export type StartOutcome = typeof StartOutcome.Type
+type StartOutcome = typeof StartOutcome.Type
 export const StartOutcome = Schema.Literals(['fails', 'hangs'])
 
 // Apple names a new channel for each start and accepts none; the start of `how` errors, or never answers, instead. Each channel delete is queued for the test to read, waits for `gate`, and is done only for the channels in `deleted`, retried for the rest.

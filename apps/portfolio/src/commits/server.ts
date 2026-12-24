@@ -8,7 +8,6 @@ import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {Commit, CommitApp} from './contract.ts'
 
 // GitHub's answer for one path, cut to the date the page needs.
-export type History = typeof History.Type
 export const History = Schema.Array(
 	Schema.Struct({commit: Schema.Struct({committer: Schema.Struct({date: Schema.DateTimeUtcFromString})})})
 )
@@ -32,29 +31,24 @@ const newest = Effect.fnUntraced(function* (app: CommitApp, kept: readonly Commi
 })
 
 // The newest commit of each app, read from GitHub without an account and off every visitor's path: a page gets the last good read at once, and none before the first.
-export class Commits extends Context.Service<Commits, {readonly latest: Stream.Stream<readonly Commit[]>}>()(
-	'@deslop/portfolio/commits/server/Commits'
-) {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			const latest = yield* SubscriptionRef.make<readonly Commit[]>([])
-			// Twenty reads an hour stay well inside the sixty GitHub allows an address without an account.
-			yield* everySoOften(
-				'Commits.refresh',
-				{every: '15 minutes', failed: 'The newest commits could not be read'},
-				Effect.gen(function* () {
-					const kept = yield* SubscriptionRef.get(latest)
-					const read = Array.getSomes(
-						yield* Effect.forEach(CommitApp.literals, app => newest(app, kept), {
-							concurrency: CommitApp.literals.length
-						})
-					)
-					yield* SubscriptionRef.set(latest, read)
-					return !Equal.equals(kept, read)
-				})
-			)
-			return Commits.of({latest: Stream.filter(SubscriptionRef.changes(latest), Array.isReadonlyArrayNonEmpty)})
-		})
-	)
+export class Commits extends Context.Service<Commits>()('@deslop/portfolio/commits/server/Commits', {
+	make: Effect.gen(function* () {
+		const latest = yield* SubscriptionRef.make<readonly Commit[]>([])
+		// Twenty reads an hour stay well inside the sixty GitHub allows an address without an account.
+		yield* everySoOften(
+			'Commits.refresh',
+			{every: '15 minutes', failed: 'The newest commits could not be read'},
+			Effect.gen(function* () {
+				const kept = yield* SubscriptionRef.get(latest)
+				const read = Array.getSomes(
+					yield* Effect.forEach(CommitApp.literals, app => newest(app, kept), {concurrency: CommitApp.literals.length})
+				)
+				yield* SubscriptionRef.set(latest, read)
+				return !Equal.equals(kept, read)
+			})
+		)
+		return {latest: Stream.filter(SubscriptionRef.changes(latest), Array.isReadonlyArrayNonEmpty)}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

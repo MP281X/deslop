@@ -23,7 +23,7 @@ export const TRIPS_WORDS = {
 export const TRIPS_SYMBOL = 'tram.fill'
 
 // A value that can move while it is watched: as it stands, the one it replaced, and the ink it takes.
-export type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
+type Moving = {readonly tone: Option.Option<Tone>; readonly value: string; readonly was: Option.Option<string>}
 
 function moving(leg: Leg, value: string, was: Option.Option<string>) {
 	return {
@@ -129,8 +129,6 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 		seat: leg.seat
 	}
 }
-
-export type LegCard = ReturnType<typeof legCard>
 
 // The leg the trip is at, as the whole app counts it: the first still to arrive, the last once all have.
 function legNow(day: TripDay, now: DateTime.Utc) {
@@ -243,10 +241,12 @@ function counted(span: string, words: string) {
 // What an open ride that runs leads with: the time left to leave, or to arrive once under way, over a quiet line of where it goes, when and from where; a departure further off, or one travelled, by its clock, where it goes and its day.
 function leading(
 	leg: Leg,
-	card: LegCard,
+	card: ReturnType<typeof legCard>,
 	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean; readonly today: boolean}
 ) {
 	const none = Option.none<string>()
+	const late = Option.orElse(card.departs.tone, () => card.arrives.tone)
+	const arrival = Option.toArray(Option.map(card.arrives.was, was => `arrives ${leg.arrives}, not ${was}`))
 	if (options.past) {
 		return {figure: leg.departs, line: none, tone: Option.none<Tone>(), words: `Went to ${options.name}`}
 	}
@@ -269,22 +269,35 @@ function leading(
 	if (Duration.isGreaterThan(left, COUNTED)) {
 		return {
 			figure: leg.departs,
-			line: Option.liftPredicate(`From ${leg.from}`, () => options.today),
-			tone: card.departs.tone,
+			line: pipe(
+				[...(options.today ? [`From ${leg.from}`] : []), ...arrival],
+				Array.join(', '),
+				String.capitalize,
+				Option.liftPredicate(String.isNonEmpty)
+			),
+			tone: late,
 			words: `To ${options.name}`
 		}
 	}
 	return {
 		...counted(spanOf(left), 'to leave'),
-		line: Option.some(`To ${leg.toCity}, ${leg.departs} from ${leg.from}`),
-		tone: card.departs.tone
+		line: Option.some(Array.join([`To ${leg.toCity}, ${leg.departs} from ${leg.from}`, ...arrival], ', ')),
+		tone: late
 	}
 }
 
 // What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it.
-function closed(leg: Leg, card: LegCard, options: {readonly change: Option.Option<Change>; readonly day: string}) {
+function closed(
+	leg: Leg,
+	card: ReturnType<typeof legCard>,
+	options: {readonly change: Option.Option<Change>; readonly day: string}
+) {
 	const place = {figure: options.day, words: leg.toCity}
-	const moved = Option.orElse(card.departs.tone, () => Option.flatMap(card.post, Struct.get('tone')))
+	const moved = Option.firstSomeOf([
+		card.departs.tone,
+		card.arrives.tone,
+		Option.flatMap(card.post, Struct.get('tone'))
+	])
 	const change = Option.getOrUndefined(options.change)
 	if (Predicate.isUndefined(change)) return {...place, tone: moved}
 	if (change.state === 'broken') return {...place, tone: Option.some(ERROR), words: 'At risk'}
@@ -360,9 +373,7 @@ export function rideCards(board: Itinerary, now: DateTime.Utc) {
 export type RideCard = ReturnType<typeof rideCards>[number]
 
 // A word, or a tone, that the iPhone's Swift views may be sent without.
-export type Told = typeof Told.Type
 export const Told = Schema.OptionFromOptionalKey(Schema.String)
-export type Ink = typeof Ink.Type
 export const Ink = Schema.OptionFromOptionalKey(Tone)
 
 // How a ride is boarded: its codes, or what opens its ticket where none can be read off it.

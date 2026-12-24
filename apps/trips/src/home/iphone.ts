@@ -18,7 +18,7 @@ import {OPENING_TICKET, Preview} from '#tickets/view.ts'
 // A tile's figure and the words under it.
 const said = {figure: Schema.String, tone: Ink, words: Schema.String}
 
-export type Tile = typeof Tile.Type
+type Tile = typeof Tile.Type
 // A ride as its tile, closed or open.
 // oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
 export const Tile = Schema.Struct({
@@ -50,7 +50,6 @@ export const Tile = Schema.Struct({
 	symbol: Schema.String
 })
 
-export type Page = typeof Page.Type
 // Everything the page shows, as one value its Swift view decodes: a change redraws only what it changed.
 export const Page = Schema.fromJsonString(
 	Schema.Struct({

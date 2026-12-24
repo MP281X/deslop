@@ -614,3 +614,35 @@ export const everySoOften = visitRule(context => ({
 		}
 	}
 }))
+
+// Whether a type is an object's shape written out, there or under a name of the same file.
+function writesShape(context: Context, type: Slot) {
+	if (type?.type !== 'TSTypeReference') return type?.type === 'TSTypeLiteral'
+	const named = variableOf(context, type, nameOf(type.typeName))?.defs[0]?.node
+	return named?.type === 'TSTypeAliasDeclaration' && named.typeAnnotation.type === 'TSTypeLiteral'
+}
+
+// A service's shape is what its `make` returns: written by hand, every method stands twice.
+export const inferredService = rule([
+	{
+		message:
+			'Give Context.Service<Self>()(id, {make}) and let `make` supply the shape, with its comments and parameter types beside each method.',
+		selector:
+			'ClassDeclaration > ClassBody > [static=true] CallExpression[callee.object.name="Layer"][callee.property.name="effect"]',
+		when: (node, context) => {
+			const service = Option.getOrUndefined(
+				Array.findFirst(ancestors(node), outer => outer.type === 'ClassDeclaration')
+			)
+			const base = service?.type === 'ClassDeclaration' ? service.superClass : undefined
+			const supplied = node.type === 'CallExpression' ? node.arguments[0] : undefined
+			return (
+				service?.type === 'ClassDeclaration' &&
+				nameOf(base) === 'Context.Service' &&
+				base?.type === 'CallExpression' &&
+				base.callee.type === 'CallExpression' &&
+				(supplied?.type === 'ThisExpression' || nameOf(supplied) === service.id?.name) &&
+				writesShape(context, base.callee.typeArguments?.params[1])
+			)
+		}
+	}
+])

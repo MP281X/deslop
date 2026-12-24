@@ -6,7 +6,6 @@ import {RpcMiddleware} from 'effect/rpc'
 import {LocalCause} from '#shared/cause.ts'
 
 // Why there is no answer, each its own case: the caller must sign in, Gateway named the caller and refused them, Gateway or its storage cannot answer now, or the request failed on its own terms. Only `SignIn` asks for a sign-in.
-export type AuthReason = typeof AuthReason.Type
 export const AuthReason = Schema.TaggedUnion({Failed: {}, Refused: {}, SignIn: {}, Unavailable: {}})
 
 export class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {
@@ -42,10 +41,8 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 
 // Which of the asked sessions still stand, answered by Gateway to the apps on its machine.
 export const ACTIVE_SESSIONS_PATH = '/api/sessions/active'
-export type SessionIds = typeof SessionIds.Type
 export const SessionIds = Schema.Array(SessionId)
 
-export type GitHubId = typeof GitHubId.Type
 export const GitHubId = pipe(Schema.Int, Schema.brand('GitHubId'))
 
 export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({

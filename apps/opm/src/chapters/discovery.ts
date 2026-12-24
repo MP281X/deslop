@@ -31,7 +31,7 @@ const discoveryRound = Effect.fnUntraced(function* (
 	const posts = [...ARCHIVE_POSTS, ...Array.flatten(Array.getSomes(fetched.readers))]
 	// Keep independent failures for the same chapter. A timeout is not evidence that a file is gone.
 	const confirmed = yield* Effect.filter(
-		yield* Ref.getAndSet(reported, HashSet.empty<readonly [ChapterKey, string]>()),
+		yield* Ref.getAndSet(reported, HashSet.empty()),
 		entry => fetched.probe(entry[1]),
 		{concurrency: 4}
 	)

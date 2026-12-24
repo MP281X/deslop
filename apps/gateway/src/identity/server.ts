@@ -25,71 +25,66 @@ function methodOf(request: IdentifyRequest) {
 const signInFirst = AuthError.make({message: 'Sign in first', reason: AuthReason.cases.SignIn.make({})})
 
 // Names the owner or refuses: nobody else ever comes back from here.
-export class Identity extends Context.Service<
-	Identity,
-	{
-		// Gateway's own caller, from the headers the runtime derived.
-		readonly caller: (headers: Headers.Headers, purpose: IdentifyPurpose) => Effect.Effect<Account, AuthError>
-		// The caller an app on this machine names: its address is believed only with that proof.
-		readonly resolve: (machine: Machine, request: IdentifyRequest) => Effect.Effect<Account, AuthError>
-	}
->()('@deslop/gateway/identity/server/Identity') {
-	static readonly layer = Layer.effect(
-		Identity,
-		Effect.gen(function* () {
-			const sessions = yield* Sessions
-			const tailnet = yield* Tailnet
-			const local = Option.isNone((yield* Origins).domain)
-			const owner = yield* ownerId
+export class Identity extends Context.Service<Identity>()('@deslop/gateway/identity/server/Identity', {
+	make: Effect.gen(function* () {
+		const sessions = yield* Sessions
+		const tailnet = yield* Tailnet
+		const local = Option.isNone((yield* Origins).domain)
+		const owner = yield* ownerId
 
-			// The name of whoever asks from this machine or from another device of its owner. Without Tailscale this machine is still itself, so the apps on it keep calling; no other device can be told apart then.
-			const device = Effect.fnUntraced(function* (address: string) {
-				if (isMachine(address)) {
-					const status = Option.getOrUndefined(yield* Effect.option(tailnet.status))
-					if (Predicate.isUndefined(status)) return Option.some<string>(owner)
-					return pipe(
-						status.Self,
-						Option.liftPredicate(isTrusted),
-						Option.flatMap(self => Record.get(status.User, self.UserID)),
-						Option.map(found => Profile.nameOf(found))
-					)
-				}
-				if (!isTailnetAddress(address)) return Option.none()
-				const status = yield* tailnet.status
-				const found = yield* tailnet.whois(address)
-				return isOwn(status.Self, found) ? Option.some(Profile.nameOf(found.UserProfile)) : Option.none()
-			})
-			const identify = Effect.fnUntraced(function* (request: IdentifyRequest) {
-				if (local) {
-					yield* Effect.annotateCurrentSpan({method: 'developer', result: 'allowed'})
-					return Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})
-				}
-				yield* Effect.annotateCurrentSpan({method: methodOf(request), result: 'refused'})
-				const session = Option.getOrUndefined(
-					yield* Option.match(request.session, {
-						onNone: () => Effect.succeedNone,
-						onSome: secret => sessions.current(Redacted.value(secret), request.purpose)
-					})
+		// The name of whoever asks from this machine or from another device of its owner. Without Tailscale this machine is still itself, so the apps on it keep calling; no other device can be told apart then.
+		const device = Effect.fnUntraced(function* (address: string) {
+			if (isMachine(address)) {
+				const status = Option.getOrUndefined(yield* Effect.option(tailnet.status))
+				if (Predicate.isUndefined(status)) return Option.some<string>(owner)
+				return pipe(
+					status.Self,
+					Option.liftPredicate(isTrusted),
+					Option.flatMap(self => Record.get(status.User, self.UserID)),
+					Option.map(found => Profile.nameOf(found))
 				)
-				if (Predicate.isNotUndefined(session)) {
-					// A session from before another account was refused still names it.
-					if (session.userId !== owner) return yield* noAccess
-					yield* Effect.annotateCurrentSpan('result', 'allowed')
-					return Account.make({id: owner, name: String.isNonEmpty(session.name) ? session.name : owner, signOut: true})
-				}
-				const address = Option.getOrUndefined(request.address)
-				if (Predicate.isUndefined(address)) return yield* signInFirst
-				const name = Option.getOrUndefined(yield* device(address))
-				if (Predicate.isUndefined(name)) return yield* signInFirst
-				yield* Effect.annotateCurrentSpan({method: 'tailnet', result: 'allowed'})
-				return Account.make({id: owner, name, signOut: false})
-			}, asAuthError('Cannot identify the caller'))
-			return Identity.of({
-				caller: Effect.fn('Identity.caller')((headers, purpose) =>
-					withOutcome(identify(identifyRequestOf(headers, purpose)))
-				),
-				resolve: Effect.fn('Identity.resolve')((_machine, request) => withOutcome(identify(request)))
-			})
+			}
+			if (!isTailnetAddress(address)) return Option.none()
+			const status = yield* tailnet.status
+			const found = yield* tailnet.whois(address)
+			return isOwn(status.Self, found) ? Option.some(Profile.nameOf(found.UserProfile)) : Option.none()
 		})
-	)
+		const identify = Effect.fnUntraced(function* (request: IdentifyRequest) {
+			if (local) {
+				yield* Effect.annotateCurrentSpan({method: 'developer', result: 'allowed'})
+				return Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})
+			}
+			yield* Effect.annotateCurrentSpan({method: methodOf(request), result: 'refused'})
+			const session = Option.getOrUndefined(
+				yield* Option.match(request.session, {
+					onNone: () => Effect.succeedNone,
+					onSome: secret => sessions.current(Redacted.value(secret), request.purpose)
+				})
+			)
+			if (Predicate.isNotUndefined(session)) {
+				// A session from before another account was refused still names it.
+				if (session.userId !== owner) return yield* noAccess
+				yield* Effect.annotateCurrentSpan('result', 'allowed')
+				return Account.make({id: owner, name: String.isNonEmpty(session.name) ? session.name : owner, signOut: true})
+			}
+			const address = Option.getOrUndefined(request.address)
+			if (Predicate.isUndefined(address)) return yield* signInFirst
+			const name = Option.getOrUndefined(yield* device(address))
+			if (Predicate.isUndefined(name)) return yield* signInFirst
+			yield* Effect.annotateCurrentSpan({method: 'tailnet', result: 'allowed'})
+			return Account.make({id: owner, name, signOut: false})
+		}, asAuthError('Cannot identify the caller'))
+		return {
+			// Gateway's own caller, from the headers the runtime derived.
+			caller: Effect.fn('Identity.caller')((headers: Headers.Headers, purpose: IdentifyPurpose) =>
+				withOutcome(identify(identifyRequestOf(headers, purpose)))
+			),
+			// The caller an app on this machine names: its address is believed only with that proof.
+			resolve: Effect.fn('Identity.resolve')((_machine: Machine, request: IdentifyRequest) =>
+				withOutcome(identify(request))
+			)
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

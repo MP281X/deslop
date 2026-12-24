@@ -17,7 +17,7 @@ export type AppLocation = {
 }
 
 // The Router keeps `seq` on fragment-only moves, so every event is placed by its own history index.
-export function move(history: AppHistory, location: AppLocation): AppHistory {
+export function move(history: AppHistory, location: AppLocation) {
 	if (location.seq < history.seq) return history
 	const index = location.index - history.base
 	// A fragment move after a replace keeps its action and seq but advances to the next unrecorded entry.

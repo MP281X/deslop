@@ -27,7 +27,7 @@ import {shellApp} from '#client/app-shell.ts'
 import {paneNotice, paneRead, readCause} from '#client/pane.ts'
 import {Shell, observeRead} from '#client/shell.ts'
 import {deviceView} from '#client/snapshot.ts'
-import {goBack, openItem} from '#client/workspace.ts'
+import {NOWHERE, goBack, leadsNowhere, openItem} from '#client/workspace.ts'
 import {AuthError} from '#shared/auth.ts'
 import {RpcStream} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
@@ -36,7 +36,6 @@ import {WallError, WallRoute, WallRpcs} from '#shared/wall.ts'
 
 // The screen of an app that is one wall of tiles, on the web and the iPhone alike: its reads, what a tile does and the address of the one opened. The app only says its names; its server describes the wall.
 
-export type ActError = typeof ActError.Type
 export const ActError = Schema.Union([AuthError, RpcClientError.RpcClientError, WallError])
 
 // An empty clipboard, or one the browser keeps from the page.
@@ -44,10 +43,9 @@ const NOTHING_PASTED = 'There was no text to paste. Copy it, then paste again.'
 
 const PRESS = {press: TilePress, tile: TileId}
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-export type WallRead = typeof WallRead.Type
+type WallRead = typeof WallRead.Type
 export const WallRead = AsyncResult.Schema({
 	error: Schema.Union([ActError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Wall
@@ -72,10 +70,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 })
 
-class WallReads extends Context.Service<WallReads, Effect.Success<ReturnType<typeof makeReads>>>()(
-	'@deslop/runtime/client/wall/WallReads'
-) {
-	static readonly layer = Layer.effect(this, makeReads())
+class WallReads extends Context.Service<WallReads>()('@deslop/runtime/client/wall/WallReads', {make: makeReads()}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActError}) {
@@ -104,7 +100,12 @@ function goTo(page: PageBehind) {
 	return Command.asNoop(Router.Retry.make({attempt: Router.Attempt.members[2].make({index: page.index})}))
 }
 
-export type Message = typeof Message.Type
+// The wall itself, in place of what the address names.
+function toWall(route: WallRoute) {
+	return goBack({hasListBehind: false, route}, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
+}
+
+type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Act: PRESS,
@@ -265,15 +266,7 @@ export function wallApp(name: string) {
 						pipe(
 							$.model.behind,
 							Array.findLast(page => Option.isNone(page.tile)),
-							Option.match({
-								onNone: () =>
-									goBack(
-										{hasListBehind: false, route: $.model.route},
-										WallRoute.Home({search: {tile: Option.none()}}),
-										{tile: Option.none()}
-									),
-								onSome: goTo
-							})
+							Option.match({onNone: () => toWall($.model.route), onSome: goTo})
 						)
 					),
 				DismissFailure: $ => $.evolve({failure: Option.none()}),
@@ -316,6 +309,13 @@ export function wallApp(name: string) {
 						asking: stillAsked($.model.asking, removalOf(message.result, $.model.route)),
 						wall: message.result
 					})
+					if (
+						leadsNowhere($.model.route.search.tile, {after: message.result, before: $.model.wall}, (wall, id) =>
+							Array.some(wall.tiles, tile => tile.id === id)
+						)
+					) {
+						return step.evolve({failure: Option.some(NOWHERE)}).run(toWall($.model.route))
+					}
 					return Option.isNone(AsyncResult.value($.model.wall)) ||
 						Equal.equals(layoutOf($.model.wall), layoutOf(message.result))
 						? step

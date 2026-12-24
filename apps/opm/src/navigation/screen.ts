@@ -18,7 +18,7 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads.ts'
 
 import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf, openedOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, isUnknown, nextTargetOf, openedOf} from '#chapters/screen.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
@@ -26,7 +26,6 @@ import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
@@ -40,11 +39,10 @@ export const Model = Schema.Struct({
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
-	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	route: OpmRoute
 })
 
-export type Step = typeof Step.Type
 export const Step = Schema.Union([SectionId, Schema.Literal('back')])
 
 export type Message = typeof Message.Type
@@ -141,14 +139,7 @@ export function chapterSubscriptions(model: Model) {
 		// A web page that failed asks again by itself, as the iPhone's downloads do.
 		...Array.map(undrawnPages(model), page =>
 			Subscription.make(`retry:${page.index}`, page.src, src => Stream.as(pageRetries, Message.PageRetry({src})))
-		),
-		Predicate.isNotUndefined(target) &&
-			// A manifest still on its way is not an unknown chapter.
-			!AsyncResult.isInitial(model.manifest) &&
-			Option.exists(model.reader, reader => Option.isNone(reader.page) && !reader.expired) &&
-			Subscription.make('unknown-chapter', ChapterIdentity.format(target), () =>
-				Stream.fromEffect(Effect.as(Effect.sleep('10 seconds'), Message.Expired({chapter: target})))
-			)
+		)
 	]
 }
 
@@ -161,7 +152,7 @@ function rowParts(p: Parts) {
 		),
 		// The same of the iPhone's grid, which names the chapter itself, and the chapter a tap there opens.
 		coverLost: p.part(
-			lostPicture<Message>(lost =>
+			lostPicture(lost =>
 				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
 			)
 		),
@@ -246,7 +237,7 @@ export function chapterParts(p: Parts, model: Model) {
 		reads,
 		renderer: model.renderer,
 		// A chapters read that failed is what the page shows, before a route it does not answer.
-		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
+		routeMissing: (OpmRoute.isAnyOf(['NotFound'])(model.route) || isUnknown(model)) && !failed,
 		// What a list row answers to: its cover failing, and a press that opens it.
 		row: rowPartsOf(p, model.library),
 		// Each edit of the search.

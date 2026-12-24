@@ -326,8 +326,8 @@ export function CommitTrails<M>(
 		)
 }
 
+type RosterMode = typeof RosterMode.Type
 // How the list of who is looking stands: closed, peeked at by hover or focus, or pinned open by a press.
-export type RosterMode = typeof RosterMode.Type
 export const RosterMode = Schema.Literals(['closed', 'peek', 'pinned'])
 
 // Hover and keyboard focus preview the list of who is looking; a press keeps it open while the pointer moves away; Escape or a press outside closes it.

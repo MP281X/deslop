@@ -241,7 +241,7 @@ export function rested<Model extends ChaptersModel>(
 	model: Model,
 	page: number,
 	options: {readonly verified?: boolean} = {}
-): Model {
+) {
 	const reading = chapterView(model)
 	const reader = Option.getOrUndefined(model.reader)
 	if (Predicate.isUndefined(reader) || Predicate.isUndefined(reading)) return model
@@ -261,7 +261,7 @@ export function rested<Model extends ChaptersModel>(
 }
 
 // A new shape moves the pager only when the turn shown changes its pages. Slots are found by their first page, so a wide page that reflows the turns before or after the one shown leaves a swipe on its way landing where it was going.
-export function reshaped<Model extends ChaptersModel>(before: Model, after: Model): Model {
+export function reshaped<Model extends ChaptersModel>(before: Model, after: Model) {
 	const was = chapterView(before)
 	const now = chapterView(after)
 	if (Predicate.isUndefined(was) || Predicate.isUndefined(now) || was.turn < 0) return after
@@ -434,8 +434,8 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 					turn < 0 &&
 					(!options.viewer ||
 						// The pages can be there before the place to open them at.
-						((!AsyncResult.isFailure(model.manifest) || Option.isSome(AsyncResult.value(model.manifest))) &&
-							Option.exists(model.reader, reader => !reader.expired)))
+						!AsyncResult.isFailure(model.manifest) ||
+						Option.isSome(AsyncResult.value(model.manifest)))
 			}))
 		),
 		section,

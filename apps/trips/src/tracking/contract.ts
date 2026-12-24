@@ -4,10 +4,8 @@ import {Model} from 'effect/schema'
 
 import {ProviderFlightId, nonBlank} from '#rides/contract.ts'
 
-export type FlightAwareText = typeof FlightAwareText.Type
 export const FlightAwareText = nonBlank(Schema.OptionFromOptionalNullOr(Schema.String))
 
-export type Instant = typeof Instant.Type
 export const Instant = Schema.OptionFromOptionalNullOr(Schema.DateTimeUtcFromString)
 
 export class FaAirport extends Schema.Class<FaAirport, {readonly brand: unique symbol}>('trips/FaAirport')({

@@ -64,7 +64,7 @@ const start = Effect.fnUntraced(function* (
 	failure: NotesError = GONE,
 	options: {
 		readonly body?: string
-		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => readonly Linked[]
+		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => Linked[]
 		readonly frames?: Media['Service']['frames']
 		readonly transcriptFailure?: MediaError
 	} = {}

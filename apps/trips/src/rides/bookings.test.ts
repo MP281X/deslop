@@ -467,7 +467,7 @@ export class BookingLeg extends Schema.Class<BookingLeg, {readonly brand: unique
 	status: Schema.Literals(['confirmed', 'cancelled'])
 }) {}
 
-export type BookingSide = typeof BookingSide.Type
+type BookingSide = typeof BookingSide.Type
 export const BookingSide = Schema.Literals(['current', 'incoming'])
 
 function rideId(group: BookingSide, index: number) {

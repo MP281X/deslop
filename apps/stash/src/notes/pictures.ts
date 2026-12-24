@@ -76,7 +76,7 @@ export function pictureRows(sql: SqlClient.SqlClient) {
 			for (const staged of Option.toArray(input)) {
 				yield* insert(
 					Array.map(staged.types, (type, position) => ({
-						fingerprint: position === 0 ? next : Option.none<string>(),
+						fingerprint: position === 0 ? next : Option.none(),
 						folder: staged.folder,
 						noteId: note.id,
 						position,

@@ -68,7 +68,6 @@ export const ReleaseVersion = pipe(Schema.String, Schema.brand('ScopeReleaseVers
 export type Attributes = typeof Attributes.Type
 export const Attributes = Schema.Record(Schema.String, Schema.Json)
 
-export type StoredAttributes = typeof StoredAttributes.Type
 // Attributes as stored: text that is no record of them reads as none, so one such row never fails a page of them.
 export const StoredAttributes = Schema.fromJsonString(Attributes).pipe(
 	Schema.catchDecoding(() => Effect.succeedSome({}))
@@ -276,7 +275,6 @@ export function ourService(service: ServiceName) {
 }
 
 // Trace ids as one JSON parameter, however many a query names.
-export type TraceIds = typeof TraceIds.Type
 export const TraceIds = Schema.fromJsonString(Schema.Array(TraceId))
 
 // A span's link into another trace: the work it started reads as part of the trace that linked it.

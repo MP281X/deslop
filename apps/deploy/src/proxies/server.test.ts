@@ -118,10 +118,10 @@ it.effect(
 )
 
 it.effect(
-	'Caddy’s file loses a withdrawn site and gains no new one when a reload fails',
+	'Caddy’s file loses a withdrawn site and gains no new one when Caddy refuses or fails to load',
 	Effect.fnUntraced(function* () {
 		const files = MutableHashMap.empty<string, string>()
-		const reloads = MutableRef.make(true)
+		const failing = MutableRef.make('nothing')
 		const web = Exposure.make({
 			hostname: 'web.example.com',
 			name: ExposureName.make('web'),
@@ -138,9 +138,10 @@ it.effect(
 						Layer.succeed(
 							ChildProcessSpawner.ChildProcessSpawner,
 							ChildProcessSpawner.make(command => {
-								const reloading =
-									Predicate.isTagged(command, 'StandardCommand') && Array.contains(command.args, 'reload')
-								const code = ChildProcessSpawner.ExitCode(reloading && !MutableRef.get(reloads) ? 1 : 0)
+								const fails =
+									Predicate.isTagged(command, 'StandardCommand') &&
+									Array.contains(command.args, MutableRef.get(failing))
+								const code = ChildProcessSpawner.ExitCode(fails ? 1 : 0)
 								return Effect.succeed(
 									ChildProcessSpawner.makeHandle({
 										all: Stream.empty,
@@ -186,12 +187,15 @@ it.effect(
 		)
 		yield* proxies.apply([web])
 		assert.deepStrictEqual(yield* proxies.served([web, other, Exposure.make(Struct.assign(web, {port: 5174}))]), [web])
-		MutableRef.set(reloads, false)
-		const failing = yield* Effect.forkChild(Effect.exit(proxies.apply([other])))
-		yield* TestClock.adjust('3 seconds')
-		assert.isTrue(Exit.isFailure(yield* Fiber.join(failing)))
+		MutableRef.set(failing, 'validate')
+		assert.isTrue(yield* Effect.isFailure(proxies.apply([other])))
 		assert.deepStrictEqual(yield* proxies.served([web, other]), [])
-		MutableRef.set(reloads, true)
+		MutableRef.set(failing, 'reload')
+		const reload = yield* Effect.forkChild(Effect.exit(proxies.apply([other])))
+		yield* TestClock.adjust('3 seconds')
+		assert.isTrue(Exit.isFailure(yield* Fiber.join(reload)))
+		assert.deepStrictEqual(yield* proxies.served([web, other]), [])
+		MutableRef.set(failing, 'nothing')
 		yield* proxies.apply([other])
 		assert.deepStrictEqual(yield* proxies.served([web, other]), [other])
 	}, Effect.scoped)

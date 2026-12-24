@@ -46,6 +46,8 @@ const SCHEMA_TYPE = '> TSTypeReference[typeName.left.name="Schema"][typeName.rig
 // Methods every schema has that return another schema.
 const METHODS = /^(?:\.(?:annotate|annotateKey|check|mapElements|mapFields|mapMembers|pipe|rebuild))*$/u
 
+// What a type's name stands in where it is used as a type, or exported in a list.
+const TYPE_USE = /^(?:ExportSpecifier|TS(?:ClassImplements|InterfaceHeritage|TypeReference))$/u
 const ABSENT =
 	'Type an absent value as Option.Option<A>. `?:` marks only a key a caller may omit from a parameter’s options object (inline, or a type named …Options); `?:`, `undefined` and `null` describe JSON only in a type named …Encoded, the encoded side of a schema.'
 // Each schema whose decoded value can be missing, alone or around another, and the Option schema with the same encoded side.
@@ -415,6 +417,10 @@ function declarationOf(statement: Slot) {
 	return statement?.type === 'ExportNamedDeclaration' ? statement.declaration : statement
 }
 
+function isTypeOf(node: Slot, name: string) {
+	return (node?.type === 'TSTypeAliasDeclaration' || node?.type === 'TSInterfaceDeclaration') && node.id.name === name
+}
+
 // Whether a value is built from itself, directly or through the values built from it.
 function isCyclic(
 	context: Context,
@@ -439,46 +445,52 @@ function isCyclic(
 	return among(users, value) || (Array.isArrayNonEmpty(users) && isCyclic(context, value, users, [...seen, ...users]))
 }
 
-// What is wrong with a schema and the type before it, which share one name: `inferred` is `typeof Name.Type`, and `paired` any type under it.
-function pairProblem(
-	name: string,
-	pair: {
-		readonly annotated: boolean
-		readonly cyclic: boolean
-		readonly exported: boolean
-		readonly inferred: boolean
-		readonly paired: boolean
-	}
-) {
-	if (pair.cyclic && (pair.inferred || !pair.paired)) {
-		return `Write \`export type ${name} = ...\` by hand immediately before this recursive Schema; typeof ${name}.Type is circular.`
-	}
-	if (pair.cyclic && pair.annotated) return 'Annotate the Schema.suspend thunk, not the recursive Schema.'
-	if (!pair.cyclic && !pair.inferred) {
-		return `Place \`export type ${name} = typeof ${name}.Type\` immediately before this Schema in place of any other \`${name}\` type, and export both.`
-	}
-	return pair.exported ? undefined : `Export both \`type ${name}\` and the \`${name}\` Schema where they are declared.`
-}
-
+// A schema needs a type of its name only where one is used, and fallow reports an unused one; a type that exists is the schema's own.
 export const schemaTypePair = visitRule(context => ({
 	':matches(Program, ExportNamedDeclaration) > VariableDeclaration > VariableDeclarator:first-child[id.name=/^[A-Z]/]':
 		(variable: ESTree.VariableDeclarator) => {
 			const name = nameOf(variable.id)
-			const exported = variable.parent.parent?.type === 'ExportNamedDeclaration'
-			const statement = exported ? variable.parent.parent : variable.parent
-			const before = lastOf(Array.takeWhile(context.sourceCode.ast.body, one => one !== statement))
-			const alias = declarationOf(before)
-			const paired = alias?.type === 'TSTypeAliasDeclaration' && alias.id.name === name
-			const inferred = paired && context.sourceCode.getText(alias.typeAnnotation) === `typeof ${name}.Type`
-			if (Predicate.isNull(variable.init) || !(inferred || definesSchema(context, variable.init))) return
-			const message = pairProblem(name, {
-				annotated: Predicate.isNotNullish(variable.id.typeAnnotation),
-				cyclic: isCyclic(context, variable),
-				exported: exported && before?.type === 'ExportNamedDeclaration',
-				inferred,
-				paired
-			})
-			if (Predicate.isNotUndefined(message)) context.report({message, node: variable})
+			const statement =
+				variable.parent.parent?.type === 'ExportNamedDeclaration' ? variable.parent.parent : variable.parent
+			const type = pipe(
+				context.sourceCode.ast.body,
+				Array.map(declarationOf),
+				Array.findFirst(one => isTypeOf(one, name)),
+				Option.getOrUndefined
+			)
+			// The compiler counts a schema's use as its type's too, and fallow sees exports alone.
+			if (
+				type?.parent?.type === 'Program' &&
+				!Array.some(readsOf(variableOf(context, variable.id)), read => TYPE_USE.test(read.parent.type))
+			) {
+				context.report({message: 'Remove this type: nothing names it.', node: type})
+				return
+			}
+			if (Predicate.isNull(variable.init) || Predicate.isNullish(type) || !definesSchema(context, variable.init)) {
+				return
+			}
+			const placed =
+				type === declarationOf(lastOf(Array.takeWhile(context.sourceCode.ast.body, one => one !== statement)))
+			// The type of a recursive schema is written by hand: the compiler refuses the inferred one as circular.
+			if (isCyclic(context, variable)) {
+				if (Predicate.isNotNullish(variable.id.typeAnnotation)) {
+					context.report({message: 'Annotate the Schema.suspend thunk, not the recursive Schema.', node: variable})
+				}
+				if (!placed) {
+					context.report({message: `Write \`type ${name}\` immediately before its Schema.`, node: variable})
+				}
+				return
+			}
+			if (
+				!placed ||
+				type.type !== 'TSTypeAliasDeclaration' ||
+				context.sourceCode.getText(type.typeAnnotation) !== `typeof ${name}.Type`
+			) {
+				context.report({
+					message: `Infer this type from its Schema: \`type ${name} = typeof ${name}.Type\` immediately before it, in place of any other \`${name}\` type.`,
+					node: variable
+				})
+			}
 		},
 	[`VariableDeclarator > TSSatisfiesExpression ${SCHEMA_TYPE}, VariableDeclarator > Identifier > TSTypeAnnotation ${SCHEMA_TYPE}`]:
 		(node: ESTree.Node) => context.report({message: 'Infer this schema instead of restating Schema.Schema.', node})

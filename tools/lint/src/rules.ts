@@ -18,6 +18,7 @@ import {
 import {
 	effectCallForm,
 	everySoOften,
+	inferredService,
 	isolateItemFailure,
 	optionEarlyReturn,
 	recoverNamedFailures,
@@ -66,6 +67,7 @@ export const RULES = {
 	'every-so-often': everySoOften,
 	'feature-rpc': featureRpc,
 	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
+	'inferred-service': inferredService,
 	'isolate-item-failure': isolateItemFailure,
 	'library-operation': libraryOperation,
 	'mcp-view-primitives': mcpViewPrimitives,

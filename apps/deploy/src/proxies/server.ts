@@ -66,138 +66,130 @@ const readRuntime = Effect.fnUntraced(function* (port: number) {
 })
 
 // This worker's HTTPS front, Caddy, and what a port's server says it is.
-export class Proxies extends Context.Service<
-	Proxies,
-	{
-		// Caddy serves exactly these rows.
-		readonly apply: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
-		// The Deslop runtime a port's server reports, if it answers as one.
-		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
-		// Those of these rows that Caddy loaded and Deploy has not withdrawn since, as its file holds them.
-		readonly served: (rows: readonly Exposure[]) => Effect.Effect<readonly Exposure[], DeployError>
-		// Caddy accepts these rows; nothing changes.
-		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
-	}
->()('@deslop/deploy/proxies/server/Proxies') {
+export class Proxies extends Context.Service<Proxies>()('@deslop/deploy/proxies/server/Proxies', {
 	// The Caddyfile and Caddy's certificates live in `directory`.
-	static readonly layer = (directory: string) =>
-		Layer.effect(
-			this,
-			Effect.gen(function* () {
-				const fs = yield* FileSystem.FileSystem
-				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-				const path = yield* Path.Path
-				const http = yield* Effect.context<HttpClient.HttpClient>()
-				yield* fs.makeDirectory(directory, {mode: 0o700, recursive: true})
-				// A Deploy killed during a reload leaves its staging entry behind; the startup Caddyfile has no dot after its name.
-				yield* Effect.flatMap(
-					fs.readDirectory(directory),
-					Effect.forEach(
-						name =>
-							String.startsWith(name, 'Caddyfile.')
-								? fs.remove(path.join(directory, name), {force: true, recursive: true})
-								: Effect.void,
-						{discard: true}
-					)
-				)
-				// Unpacked on the first public exposure, not on every start.
-				const caddy = (yield* ToolPath)('caddy').pipe(
-					Effect.provideService(FileSystem.FileSystem, fs),
-					Effect.provideService(Path.Path, path)
-				)
-				const configFile = path.join(directory, 'Caddyfile')
-				function run(program: string, args: string[]) {
-					return executeProcess(program, args).pipe(
-						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-						Effect.timeout(Duration.seconds(30))
-					)
-				}
-				// Each call stages in a file of its own, so a validation never overwrites the rows another call is about to load.
-				const written = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
-					const binary = yield* caddy
-					yield* fs.makeDirectory(path.join(directory, 'caddy'), {mode: 0o700, recursive: true})
-					const staged = yield* fs.makeTempFileScoped({directory, prefix: 'Caddyfile.'})
-					yield* fs.chmod(staged, 0o600)
-					// A stop waits at most ten seconds for open connections such as WebSockets, never forever.
-					yield* fs.writeFileString(
-						staged,
-						`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(
-							rows,
-							Array.map(siteOf),
-							Array.join('\n')
-						)}`
-					)
-					yield* run(binary, ['validate', '--config', staged, '--adapter', 'caddyfile'])
-					return {binary, staged}
-				})
-				const served = Effect.fnUntraced(
-					function* (rows: readonly Exposure[]) {
-						if (!(yield* fs.exists(configFile))) return []
-						const file = yield* fs.readFileString(configFile)
-						return Array.filter(rows, row => String.includes(file, `\n${siteOf(row)}`))
-					},
-					Effect.mapError(cause =>
-						DeployError.make({cause: Option.some(cause), message: 'Caddy’s file could not be read'})
-					)
-				)
-				return Proxies.of({
-					apply: Effect.fn('Proxies.apply')(
-						function* (rows) {
-							// Caddy starts from its file, so that loses a withdrawn site before the reload and gains a new one only after it: whatever fails between, the file never holds a site that Caddy did not load or that Deploy withdrew.
-							const kept = yield* Effect.catch(served(rows), error =>
-								Effect.as(Effect.logWarning('Caddy’s file is written anew', error), Array.empty<Exposure>())
-							)
-							yield* fs.rename((yield* written(kept)).staged, configFile)
-							const config = yield* written(rows)
-							// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
-							const pid = yield* run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
-							const outdated = yield* Effect.match(
-								run('cmp', ['--silent', `/proc/${String.trim(pid)}/exe`, config.binary]),
-								{
-									onFailure: cause => Schema.is(AppError)(cause) && Option.contains(cause.exitCode, 1),
-									onSuccess: Function.constFalse
-								}
-							)
-							yield* installService(
-								'deploy-caddy',
-								[config.binary, 'run', '--config', configFile, '--adapter', 'caddyfile'],
-								outdated ? {} : {restart: false}
-							).pipe(
-								Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-								Effect.provideService(FileSystem.FileSystem, fs),
-								Effect.provideService(Path.Path, path)
-							)
-							yield* Effect.retry(
-								run(config.binary, [
-									'reload',
-									'--address',
-									`127.0.0.1:${CADDY_ADMIN_PORT}`,
-									'--config',
-									config.staged,
-									'--adapter',
-									'caddyfile'
-								]),
-								{schedule: Schedule.spaced(Duration.millis(200)), times: 10, while: Schema.is(AppError)}
-							)
-							yield* fs.rename(config.staged, configFile)
-						},
-						Effect.scoped,
-						Effect.mapError(cause =>
-							DeployError.make({cause: Option.some(cause), message: 'Caddy did not load the owned public exposures'})
-						)
-					),
-					runtime: Effect.fn('Proxies.runtime')(port => Effect.provideContext(readRuntime(port), http)),
-					served: Effect.fn('Proxies.served')(served),
-					validate: Effect.fn('Proxies.validate')(
-						function* (rows) {
-							yield* written(rows)
-						},
-						Effect.scoped,
-						Effect.mapError(cause =>
-							DeployError.make({cause: Option.some(cause), message: 'Caddy refused this public exposure'})
-						)
-					)
-				})
-			})
+	make: Effect.fnUntraced(function* (directory: string) {
+		const fs = yield* FileSystem.FileSystem
+		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const path = yield* Path.Path
+		const http = yield* Effect.context<HttpClient.HttpClient>()
+		yield* fs.makeDirectory(directory, {mode: 0o700, recursive: true})
+		// A Deploy killed during a reload leaves its staging entry behind; the startup Caddyfile has no dot after its name.
+		yield* Effect.flatMap(
+			fs.readDirectory(directory),
+			Effect.forEach(
+				name =>
+					String.startsWith(name, 'Caddyfile.')
+						? fs.remove(path.join(directory, name), {force: true, recursive: true})
+						: Effect.void,
+				{discard: true}
+			)
 		)
+		// Unpacked on the first public exposure, not on every start.
+		const caddy = (yield* ToolPath)('caddy').pipe(
+			Effect.provideService(FileSystem.FileSystem, fs),
+			Effect.provideService(Path.Path, path)
+		)
+		const configFile = path.join(directory, 'Caddyfile')
+		function run(program: string, args: string[]) {
+			return executeProcess(program, args).pipe(
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+				Effect.timeout(Duration.seconds(30))
+			)
+		}
+		// Each call stages in a file of its own, so a validation never overwrites the rows another call is about to load.
+		const stage = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+			yield* fs.makeDirectory(path.join(directory, 'caddy'), {mode: 0o700, recursive: true})
+			const staged = yield* fs.makeTempFileScoped({directory, prefix: 'Caddyfile.'})
+			yield* fs.chmod(staged, 0o600)
+			// A stop waits at most ten seconds for open connections such as WebSockets, never forever.
+			yield* fs.writeFileString(
+				staged,
+				`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(
+					rows,
+					Array.map(siteOf),
+					Array.join('\n')
+				)}`
+			)
+			return staged
+		})
+		const written = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+			const binary = yield* caddy
+			const staged = yield* stage(rows)
+			yield* run(binary, ['validate', '--config', staged, '--adapter', 'caddyfile'])
+			return {binary, staged}
+		})
+		const served = Effect.fnUntraced(
+			function* (rows: readonly Exposure[]) {
+				if (!(yield* fs.exists(configFile))) return []
+				const file = yield* fs.readFileString(configFile)
+				return Array.filter(rows, row => String.includes(file, `\n${siteOf(row)}`))
+			},
+			Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: 'Caddy’s file could not be read'}))
+		)
+		return {
+			// Caddy serves exactly these rows.
+			apply: Effect.fn('Proxies.apply')(
+				function* (rows: readonly Exposure[]) {
+					// Caddy starts from its file, so that loses a withdrawn site first of all and gains a new one only after the reload: whatever fails between, the file never holds a site that Caddy did not load or that Deploy withdrew.
+					const kept = yield* Effect.catch(served(rows), error =>
+						Effect.as(Effect.logWarning('Caddy’s file is written anew', error), Array.empty<Exposure>())
+					)
+					yield* fs.rename(yield* stage(kept), configFile)
+					const config = yield* written(rows)
+					// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
+					const pid = yield* run('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
+					const outdated = yield* Effect.match(
+						run('cmp', ['--silent', `/proc/${String.trim(pid)}/exe`, config.binary]),
+						{
+							onFailure: cause => Schema.is(AppError)(cause) && Option.contains(cause.exitCode, 1),
+							onSuccess: Function.constFalse
+						}
+					)
+					yield* installService(
+						'deploy-caddy',
+						[config.binary, 'run', '--config', configFile, '--adapter', 'caddyfile'],
+						outdated ? {} : {restart: false}
+					).pipe(
+						Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+						Effect.provideService(FileSystem.FileSystem, fs),
+						Effect.provideService(Path.Path, path)
+					)
+					yield* Effect.retry(
+						run(config.binary, [
+							'reload',
+							'--address',
+							`127.0.0.1:${CADDY_ADMIN_PORT}`,
+							'--config',
+							config.staged,
+							'--adapter',
+							'caddyfile'
+						]),
+						{schedule: Schedule.spaced(Duration.millis(200)), times: 10, while: Schema.is(AppError)}
+					)
+					yield* fs.rename(config.staged, configFile)
+				},
+				Effect.scoped,
+				Effect.mapError(cause =>
+					DeployError.make({cause: Option.some(cause), message: 'Caddy did not load the owned public exposures'})
+				)
+			),
+			// The Deslop runtime a port's server reports, if it answers as one.
+			runtime: Effect.fn('Proxies.runtime')((port: number) => Effect.provideContext(readRuntime(port), http)),
+			// Those of these rows that Caddy loaded and Deploy has not withdrawn since, as its file holds them.
+			served: Effect.fn('Proxies.served')(served),
+			// Caddy accepts these rows; nothing changes.
+			validate: Effect.fn('Proxies.validate')(
+				function* (rows: readonly Exposure[]) {
+					yield* written(rows)
+				},
+				Effect.scoped,
+				Effect.mapError(cause =>
+					DeployError.make({cause: Option.some(cause), message: 'Caddy refused this public exposure'})
+				)
+			)
+		}
+	})
+}) {
+	static readonly layer = (directory: string) => Layer.effect(this, this.make(directory))
 }

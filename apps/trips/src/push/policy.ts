@@ -32,7 +32,7 @@ function stepOf(delay: number, step: number) {
 }
 
 // The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets, from two days out.
-export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext): Alert[] {
+export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 	if (
 		afterArrival(ride, now) ||
 		(cancelledOf(ride) && DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, Duration.hours(48))))

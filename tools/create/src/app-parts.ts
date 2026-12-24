@@ -51,7 +51,6 @@ export function partLines(content: string, parts: readonly Part[]) {
 	})
 }
 
-export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.fromJsonString(
 	Schema.StructWithRest(
 		Schema.Struct({

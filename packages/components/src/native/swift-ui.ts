@@ -111,7 +111,7 @@ export function isSwiftUI<M, R>(child: Native.NoTextInput<M, R>) {
 export function hosted<M, R>(h: Native.H<M>, ui: SwiftUI, child: Native.NoTextInput<M, R>) {
 	if (child === false || Predicate.isNullish(child)) return undefined
 	if (View.isElementBuilder(child) && isSwiftUI(child)) {
-		const element = View.build<M, R, []>(child, [])
+		const element = View.build(child, [])
 		if (element.tag !== 'swiftUI:HostView') return ui.Group<M>().children(element)
 		// A host inside another draws its controls in the same colour.
 		return ui

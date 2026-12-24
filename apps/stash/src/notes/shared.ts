@@ -98,7 +98,7 @@ export function captureUrl(text: string) {
 	return pipe(
 		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
-			Option.liftThrowable((link: string) => {
+			Option.liftThrowable(link => {
 				const url = new URL(String.replace(link, /\.$/u, ''))
 				// youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
 				const video = pipe(

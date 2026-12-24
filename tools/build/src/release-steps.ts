@@ -75,7 +75,6 @@ export const appendTo = Effect.fn('ReleaseSteps.appendTo')(function* (variable: 
 
 // npm
 
-export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.fromJsonString(Schema.Struct({name: Schema.String}))
 
 // The newest version on npm. A package's first publish by hand has no fingerprint.
@@ -252,7 +251,6 @@ export class Build extends Schema.Class<Build, {readonly brand: unique symbol}>(
 }) {}
 
 // The upload TestFlight holds for an app, as the newest GitHub deployment of `testflight-<app>` records it.
-export type Uploads = typeof Uploads.Type
 export const Uploads = Schema.fromJsonString(
 	Schema.Array(
 		Schema.Struct({

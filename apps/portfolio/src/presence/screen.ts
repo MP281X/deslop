@@ -146,7 +146,6 @@ class Person extends Schema.Class<Person, {readonly brand: unique symbol}>('port
 		)
 	}
 }
-export type RosterRead = typeof RosterRead.Type
 export const RosterRead = AsyncResult.Schema({
 	error: Schema.Union([PresenceError, RpcClientError.RpcClientError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Schema.Array(Person)
@@ -162,7 +161,7 @@ export const PresenceModel = Schema.Struct({
 	scene: Schema.Option(Drawing)
 })
 
-export type PresenceMessage = typeof PresenceMessage.Type
+type PresenceMessage = typeof PresenceMessage.Type
 export const PresenceMessage = UiSchema.TaggedEnum({
 	ColorChanged: {color: Color},
 	CommitsChanged: {commits: Schema.Array(CommitTrail)},

@@ -71,7 +71,6 @@ export function appDetails(command: Command, names: readonly UnitId[]) {
 	)
 }
 
-export type TimerMicros = typeof TimerMicros.Type
 export const TimerMicros = Schema.Finite.check(Schema.isBetween({maximum: Number.decrement(2 ** 53), minimum: 1}))
 
 export const units = Effect.fn('Sources.units')(function* (command: Command, scope: ServiceScope) {
@@ -84,7 +83,7 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 				Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Array(Schema.Unknown)))),
 				Effect.map(Array.filterMap(item => Schema.decodeUnknownResult(Timer)(item))),
 				Effect.map(
-					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer: Timer) =>
+					Array.reduce(HashMap.empty<UnitId, Option.Option<DateTime.Utc>>(), (scheduled, timer) =>
 						pipe(
 							timer.activates,
 							Option.filter(jobUnit),
@@ -218,10 +217,8 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 	} satisfies Read<InventoryItem>
 })
 
-export type CpuTicks = typeof CpuTicks.Type
 export const CpuTicks = Schema.Array(Schema.FiniteFromString)
 
-export type ResidentMemoryFromKiB = typeof ResidentMemoryFromKiB.Type
 export const ResidentMemoryFromKiB = pipe(
 	Schema.FiniteFromString,
 	Schema.decodeTo(Schema.Finite, {

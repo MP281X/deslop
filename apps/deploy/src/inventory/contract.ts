@@ -17,7 +17,6 @@ export type ExposureName = typeof ExposureName.Type
 export const ExposureName = Schema.brand('DeployExposureName')(Schema.String)
 
 // Some collector records require a string key even when there is no value.
-export type TextFromEmpty = typeof TextFromEmpty.Type
 export const TextFromEmpty = pipe(
 	Schema.String,
 	Schema.decodeTo(Schema.Option(Schema.String), {
@@ -26,7 +25,6 @@ export const TextFromEmpty = pipe(
 	})
 )
 
-export type OptionalTextFromEmpty = typeof OptionalTextFromEmpty.Type
 export const OptionalTextFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.String),
 	Schema.decodeTo(Schema.Option(Schema.String), {
@@ -62,7 +60,6 @@ export class ProcessTrack extends Schema.Class<ProcessTrack, {readonly brand: un
 export type ServiceScope = typeof ServiceScope.Type
 export const ServiceScope = Schema.Literals(['user', 'system'])
 
-export type InventoryFields = typeof InventoryFields.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- the fields every inventory kind shares; each kind overrides some inside one Union.
 export const InventoryFields = Schema.Struct({
 	active: pipe(Schema.Boolean, Schema.withConstructorDefault(Effect.succeed(false))),
@@ -159,7 +156,6 @@ export class Snapshot extends Schema.Class<Snapshot, {readonly brand: unique sym
 	time: DateTimeUtcFromFiniteMillis
 }) {}
 
-export type JobName = typeof JobName.Type
 export const JobName = Schema.brand('DeployJobName')(Schema.String)
 
 // Where a list_apps page ended: its section and row, as JSON so no name can collide with a separator. The inventory is live, so rows can come and go between pages.
@@ -260,7 +256,6 @@ export class AppList extends Schema.Class<AppList, {readonly brand: unique symbo
 	jobs: Schema.OptionFromOptionalKey(Schema.Array(Job))
 }) {}
 
-export type ProcessIdFromString = typeof ProcessIdFromString.Type
 export const ProcessIdFromString = pipe(Schema.FiniteFromString, Schema.decodeTo(ProcessId))
 
 export class Timer extends Schema.Class<Timer, {readonly brand: unique symbol}>('deploy/Timer')({

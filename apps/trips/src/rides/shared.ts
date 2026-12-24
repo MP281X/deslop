@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct
 
 import {clockIn, inZone} from '@deslop/components/format'
 
-import type {Ride, RideList, RideTracking, Place, Reservation} from './contract.ts'
+import type {Ride, RideList, Place, Reservation} from './contract.ts'
 
 // A coach and a place on a map as every surface words them.
 export const PLACE_WORDS = {
@@ -17,7 +17,7 @@ export function isBooked(reservation: Pick<Reservation, 'status'>) {
 }
 
 export function cancelledOf(ride: Ride) {
-	return !isBooked(ride.reservation) || Option.exists<RideTracking>(ride.live, live => live.state === 'cancelled')
+	return !isBooked(ride.reservation) || Option.exists(ride.live, live => live.state === 'cancelled')
 }
 
 export function labelled(label: string, value: Option.Option<string>) {

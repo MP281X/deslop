@@ -62,64 +62,60 @@ class Airport extends Schema.Class<Airport, {readonly brand: unique symbol}>('tr
 	tz: Schema.NonEmptyString
 }) {}
 
-export class Places extends Context.Service<
-	Places,
-	// An unknown code is the ticket's; a list that could not be read is not.
-	{readonly airport: (code: string) => Effect.Effect<Place, RidesError | ImportError>}
->()('@deslop/trips/rides/server/Places') {
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			// Only a save reads the open airport dataset with its zone and coordinates, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
-			const index = yield* Effect.cachedWithTTL(
-				fetchDecoded(
-					HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
-					response =>
-						Effect.flatMap(
-							HttpClientResponse.filterStatusOk(response),
-							HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))
+export class Places extends Context.Service<Places>()('@deslop/trips/rides/server/Places', {
+	make: Effect.gen(function* () {
+		// Only a save reads the open airport dataset with its zone and coordinates, and a save already needs the network, so it is fetched again rather than stored: once per start, then monthly.
+		const index = yield* Effect.cachedWithTTL(
+			fetchDecoded(
+				HttpClientRequest.get('https://raw.githubusercontent.com/mwgg/Airports/master/airports.json'),
+				response =>
+					Effect.flatMap(
+						HttpClientResponse.filterStatusOk(response),
+						HttpClientResponse.schemaBodyJson(Schema.Record(Schema.String, Schema.Unknown))
+					),
+				'60 seconds'
+			).pipe(
+				Effect.provideService(HttpClient.TracerPropagationEnabled, false),
+				Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
+				retryRead('2 seconds'),
+				Effect.map(
+					flow(
+						Record.values,
+						Array.filterMap(entry =>
+							Option.match(Schema.decodeUnknownOption(Airport)(entry), {
+								onNone: () => Result.failVoid,
+								onSome: airport => Result.succeed([airport.iata, airport] as const)
+							})
 						),
-					'60 seconds'
-				).pipe(
-					Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-					Effect.provideContext(yield* Effect.context<HttpClient.HttpClient>()),
-					retryRead('2 seconds'),
-					Effect.map(
-						flow(
-							Record.values,
-							Array.filterMap(entry =>
-								Option.match(Schema.decodeUnknownOption(Airport)(entry), {
-									onNone: () => Result.failVoid,
-									onSome: airport => Result.succeed([airport.iata, airport] as const)
-								})
-							),
-							Record.fromEntries
-						)
+						Record.fromEntries
 					)
-				),
-				exit => Exit.match(exit, {onFailure: () => Duration.zero, onSuccess: () => Duration.days(30)})
-			)
+				)
+			),
+			exit => Exit.match(exit, {onFailure: () => Duration.zero, onSuccess: () => Duration.days(30)})
+		)
 
-			return Places.of({
-				airport: Effect.fn('Places.airport')(function* (code) {
-					const airport = yield* pipe(
-						yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
-						Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
-						Effect.fromOption,
-						Effect.mapError(() => RidesError.make({message: `Unknown airport code ${code}.`}))
-					)
-					return Place.make({
-						city: Option.some(airport.city),
-						code: Option.some(airport.iata),
-						latitude: Option.some(airport.lat),
-						longitude: Option.some(airport.lon),
-						name: airport.name,
-						timeZone: airport.tz
-					})
+		return {
+			// An unknown code is the ticket's; a list that could not be read is not.
+			airport: Effect.fn('Places.airport')(function* (code: string) {
+				const airport = yield* pipe(
+					yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
+					Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
+					Effect.fromOption,
+					Effect.mapError(() => RidesError.make({message: `Unknown airport code ${code}.`}))
+				)
+				return Place.make({
+					city: Option.some(airport.city),
+					code: Option.some(airport.iata),
+					latitude: Option.some(airport.lat),
+					longitude: Option.some(airport.lon),
+					name: airport.name,
+					timeZone: airport.tz
 				})
 			})
-		})
-	)
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 declare module 'effect/reactivity/Reactivity' {

@@ -32,7 +32,7 @@ const PAGES = 'https://mangaberri.com/read/one-punch-man/50003'
 const MANGA_INDEX = 'https://cubari.moe/read/api/gist/series/OPM/'
 const WEBCOMIC_INDEX = 'https://cubari.moe/read/api/gist/series/JYHJU/'
 
-export type IndexBody = typeof IndexBody.Type
+type IndexBody = typeof IndexBody.Type
 export const IndexBody = Schema.fromJsonString(Schema.toEncoded(CubariSeries))
 const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
 	chapters: {'160': {groups: {English: ['https://example.com/archive.png']}, title: 'Chapter 160: Archive'}}

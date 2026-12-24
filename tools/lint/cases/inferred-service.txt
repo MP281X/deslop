@@ -1,0 +1,28 @@
+// file: server.ts
+import {Context, Effect, Layer} from 'effect'
+
+type Shape = {readonly now: Effect.Effect<number>}
+export class Clocked extends Context.Service<Clocked, {readonly now: Effect.Effect<number>}>()('app/Clocked') {
+	static readonly layer = Layer.effect(this, Effect.gen(function* () { return {now: yield* clock} })) // reported
+}
+export class Provided extends Context.Service<Provided, Shape>()('app/Provided') {
+	static readonly layer = Layer.provide(Layer.effect(Provided, make), Clock.layer) // reported
+}
+export class Kept extends Context.Service<Kept, {readonly now: Effect.Effect<number>}>()('app/Kept') {
+	static readonly layer = (directory: string) => Layer.effect(this, makeIn(directory)) // reported
+}
+export class Built extends Context.Service<Built, {readonly now: Effect.Effect<number>}>()('app/Built') {
+	static layer() { return Layer.effect(this, make) } // reported
+}
+export class Piped extends Context.Service<Piped, Shape>()('app/Piped') {
+	static readonly layer = make.pipe(Layer.effect(this), Layer.orDie) // reported
+}
+export class Inferred extends Context.Service<Inferred>()('app/Inferred', {
+	make: Effect.gen(function* () { return {now: yield* clock} })
+}) {
+	static readonly layer = Layer.effect(this, this.make)
+}
+export class PerHost extends Context.Service<PerHost, {readonly now: Effect.Effect<number>}>()('app/PerHost') {
+	static readonly text = Layer.effect(Text, read)
+}
+export class Text extends Context.Service<Text, string>()('app/Text') { static readonly layer = Layer.effect(this, read) }

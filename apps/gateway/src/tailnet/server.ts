@@ -24,7 +24,6 @@ import {AppError, executeProcess} from '@deslop/runtime/server/process'
 import {AuthError, AuthReason, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {StatusJson, WhoisJson} from './contract.ts'
-import type {Status, Whois} from './contract.ts'
 
 // Tailscale's address ranges.
 const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
@@ -68,46 +67,39 @@ function unavailable(message: string) {
 	})
 }
 
-export class Tailnet extends Context.Service<
-	Tailnet,
-	{
-		readonly status: Effect.Effect<Status, AuthError>
-		readonly whois: (address: string) => Effect.Effect<Whois, AuthError>
-	}
->()('@deslop/gateway/tailnet/server/Tailnet') {
-	static readonly layer = Layer.effect(
-		Tailnet,
-		Effect.gen(function* () {
-			// An answer is kept a minute; a failure is asked again on the next request.
-			const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
-			const status = yield* Effect.cachedWithTTL(
-				executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}).pipe(
-					Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
-					unavailable('Cannot read the tailnet owner'),
-					Effect.withSpan('Tailnet.status'),
-					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
+export class Tailnet extends Context.Service<Tailnet>()('@deslop/gateway/tailnet/server/Tailnet', {
+	make: Effect.gen(function* () {
+		// An answer is kept a minute; a failure is asked again on the next request.
+		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const status = yield* Effect.cachedWithTTL(
+			executeProcess('tailscale', ['status', '--json'], {timeout: '10 seconds'}).pipe(
+				Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(StatusJson)(text), 'Tailnet.decodeStatus')),
+				unavailable('Cannot read the tailnet owner'),
+				Effect.withSpan('Tailnet.status'),
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner)
+			),
+			Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
+		)
+		const whois = yield* Cache.makeWith(
+			(address: string) =>
+				executeProcess('tailscale', ['whois', '--json', address], {timeout: '10 seconds'}).pipe(
+					Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(WhoisJson)(text), 'Tailnet.decodeWhois')),
+					unavailable('Cannot identify the tailnet caller'),
+					Effect.withSpan('Tailnet.whois')
 				),
-				Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
-			)
-			const whois = yield* Cache.makeWith(
-				(address: string) =>
-					executeProcess('tailscale', ['whois', '--json', address], {timeout: '10 seconds'}).pipe(
-						Effect.flatMap(text => Effect.withSpan(Schema.decodeEffect(WhoisJson)(text), 'Tailnet.decodeWhois')),
-						unavailable('Cannot identify the tailnet caller'),
-						Effect.withSpan('Tailnet.whois')
-					),
-				{
-					capacity: 1024,
-					timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
-				}
-			)
+			{
+				capacity: 1024,
+				timeToLive: Exit.match({onFailure: Function.constant(0), onSuccess: Function.constant('1 minute')})
+			}
+		)
 
-			return Tailnet.of({
-				status,
-				whois(address) {
-					return Cache.get(whois, address)
-				}
-			})
-		})
-	)
+		return {
+			status,
+			whois(address: string) {
+				return Cache.get(whois, address)
+			}
+		}
+	})
+}) {
+	static readonly layer = Layer.effect(this, this.make)
 }

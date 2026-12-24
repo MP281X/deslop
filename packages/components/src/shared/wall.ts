@@ -43,7 +43,6 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 export type TileId = typeof TileId.Type
 export const TileId = Schema.String.pipe(Schema.brand('TileId'))
 
-export type TileActionId = typeof TileActionId.Type
 export const TileActionId = Schema.String.pipe(Schema.brand('TileActionId'))
 
 // What stands for a tile that is no app of the catalog: a company's logo, another picture's data, or a symbol in the screen's own colour.

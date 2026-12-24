@@ -55,8 +55,7 @@ function galleryAccount(still: Press) {
 			SignedIn.make({profile: Option.some(Profile.make({avatar: Option.none(), name: 'Ada'})), signOut: true})
 		),
 		pending: false,
-		press: still,
-		signIn: still
+		press: still
 	} satisfies AccountOptions
 }
 

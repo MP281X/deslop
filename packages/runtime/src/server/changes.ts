@@ -129,8 +129,7 @@ export function makeChanges(digest: Digest.Digest['Service']) {
 					Queue.offerUnsafe(entry.named, undefined)
 				}
 			})
-		},
-		sessionOf
+		}
 	} satisfies Changes & Record<string, unknown>
 }
 

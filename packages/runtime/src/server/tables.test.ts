@@ -109,7 +109,7 @@ function columnOf(ast: SchemaAST.AST): {readonly nullable: boolean; readonly typ
 			types: [
 				Array.some(
 					ast.checks ?? Array.empty<SchemaAST.Check<unknown>>(),
-					(check: SchemaAST.Check<unknown>) => check.annotations?.representation?.id === 'effect/schema/isInt'
+					check => check.annotations?.representation?.id === 'effect/schema/isInt'
 				)
 					? 'INTEGER'
 					: 'REAL'
