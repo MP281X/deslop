@@ -11,7 +11,9 @@ keep() {
 }
 link() {
   if [ -e "$2" ] && [ ! -L "$2" ]; then keep "$2"; fi
-  mkdir -p "$(dirname "$2")"
+  parent=$(dirname "$2")
+  if [ -f "$parent" ]; then keep "$parent"; fi
+  mkdir -p "$parent"
   ln -sfT "$1" "$2"
 }
 for home in ~/.claude "$n"; do
@@ -20,10 +22,9 @@ for home in ~/.claude "$n"; do
   link "$r/skills" "$home/skills"
 done
 # Codex writes its own skills here, so never through a link into the repository.
-if [ -L ~/.codex/skills ] || [ -f ~/.codex/skills ]; then keep ~/.codex/skills; fi
-mkdir -p ~/.codex/skills
-find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
+if [ -L ~/.codex/skills ]; then keep ~/.codex/skills; fi
 for skill in "$r"/skills/*; do link "$skill" ~/.codex/skills/"${skill##*/}"; done
+find ~/.codex/skills -maxdepth 1 -type l -lname "$r/skills/*" ! -exec test -e {} \; -delete
 link "$r/preferences.md" ~/.codex/AGENTS.md
 link "$r/codex/config.toml" ~/.codex/config.toml
 if [ "$(readlink ~/.codex/instructions.md 2>/dev/null || true)" = "$r/preferences.md" ] && ! grep -q '^model_instructions_file' ~/.codex/config.toml; then
@@ -34,10 +35,9 @@ link "$r/skills" ~/.gemini/config/skills
 link "$r/gemini/config.json" ~/.gemini/config/config.json
 link "$r/gemini/hooks.json" ~/.gemini/config/hooks.json
 for d in ~/.t3/userdata/providers/antigravity/*; do
-  [ -d "$d/config" ] || continue
+  if [ ! -d "$d/config" ] || [ ~/.gemini/config -ef "$d/config" ]; then continue; fi
   for file in config.json hooks.json; do
     target="$d/config/$file"
-    if [ ~/.gemini/config/"$file" -ef "$target" ]; then continue; fi
     if [ -e "$target" ] && [ ! -L "$target" ]; then
       echo "Preserved unexpected settings at $target" >&2
       continue
