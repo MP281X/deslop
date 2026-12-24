@@ -11,6 +11,7 @@ import {
 	Layer,
 	MutableRef,
 	Option,
+	Order,
 	Predicate,
 	Queue,
 	Redacted,
@@ -232,6 +233,42 @@ const telling = Effect.sync(() => {
 	}
 })
 
+// Two apps on one phone. Apple takes the updates of the first and never those of the second; `told` is each end and delete it took, and until `settle` it asks for those again.
+const twoApps = Effect.sync(() => {
+	const told = MutableRef.make(Array.empty<string>())
+	const created = MutableRef.make(0)
+	const accepted = ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})
+	const settled = MutableRef.make(false)
+	function closing(what: string) {
+		return Effect.sync(() => {
+			if (!MutableRef.get(settled)) return ApnsAnswer.cases.Retry.make(ANSWER)
+			MutableRef.update(told, Array.append(what))
+			return accepted
+		})
+	}
+
+	return {
+		layer: Layer.mock(Apns, {
+			broadcast: (bundle, channel, aps) => {
+				if (aps.event === 'end') return closing(`end ${channel}`)
+				if (bundle === 'xyz.mp281x.trips') return Effect.succeed(accepted)
+				return Effect.succeed(ApnsAnswer.cases.TooLarge.make({...ANSWER, status: 413}))
+			},
+			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
+			deleteChannel: (_bundle, channel) => closing(`delete ${channel}`),
+			enabled: true,
+			startActivity: () => Effect.succeed(accepted),
+			startHeld: () => Effect.succeedNone
+		}),
+		// Apple takes them from now on, and the worker asks again.
+		settle: Effect.andThen(
+			Effect.sync(() => MutableRef.set(settled, true)),
+			TestClock.adjust('2 minutes')
+		),
+		told
+	}
+})
+
 const open = Effect.tap(Deferred.make<void>(), gate => Deferred.succeed(gate, undefined))
 
 function everyone(devices: readonly Registered[]) {
@@ -287,6 +324,7 @@ const register = Effect.fnUntraced(function* (device: Registered) {
 	return yield* Effect.ignore(rounds.tick, {log: 'Warn', message: 'The push round failed'})
 })
 const registered = register(STARTER)
+const bothRegistered = Effect.andThen(registered, register(DEV_STARTER))
 
 // A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 it.layer(
@@ -628,6 +666,65 @@ it.layer(
 			const updated = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			yield* serve(folder, updated.layer, delayedBy(175), registered)
 			assert.strictEqual(MutableRef.get(updated.attempts), 1)
+		})
+	)
+
+	test.effect(
+		'what Apple answers about one app’s Live Activity changes nothing of the other’s',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const standIn = yield* twoApps
+			yield* serve(folder, standIn.layer, booked, bothRegistered)
+			yield* serve(
+				folder,
+				standIn.layer,
+				delayed,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					yield* bothRegistered
+					const [first, second] = Array.sortWith(yield* activities.list, Struct.get('channel'), Order.String)
+					if (Predicate.isUndefined(first) || Predicate.isUndefined(second)) {
+						return assert.fail('Expected two activities')
+					}
+					assert.isTrue(Option.isSome(first.props.updatedAt) && Option.isNone(first.abandonedUpdate))
+					assert.isTrue(Option.isNone(second.props.updatedAt) && Option.isSome(second.abandonedUpdate))
+					yield* activities.finish(first, yield* DateTime.now)
+					assert.deepInclude(yield* activities.list, second)
+					yield* activities.finish(second, yield* DateTime.now)
+					yield* standIn.settle
+				})
+			)
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['end c1', 'delete c1', 'end c2', 'delete c2'])
+		})
+	)
+
+	test.effect(
+		'an app that signs out takes only its own Live Activity with it',
+		Effect.fnUntraced(function* () {
+			const standIn = yield* twoApps
+			const out = MutableRef.make(false)
+			yield* serve(
+				yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(),
+				standIn.layer,
+				booked,
+				Effect.gen(function* () {
+					const activities = yield* Activities
+					const rounds = yield* Rounds
+					yield* bothRegistered
+					MutableRef.set(out, true)
+					yield* rounds.tick
+					const [first, ...others] = yield* activities.list
+					if (Predicate.isUndefined(first)) return assert.fail('Expected an activity')
+					assert.deepStrictEqual([first.channel, others], ['c1', []])
+					// Its end is still to be sent when the next round finds the other one signed out.
+					yield* activities.finish(first, yield* DateTime.now)
+					yield* rounds.tick
+					yield* standIn.settle
+				}),
+				devices => (MutableRef.get(out) ? Effect.succeed({gone: [DEV_STARTER], kept: [STARTER]}) : everyone(devices))
+			)
+			// The one that signed out is told nothing more: only its channel goes.
+			assert.deepStrictEqual(MutableRef.get(standIn.told), ['end c1', 'delete c1', 'delete c2'])
 		})
 	)
 

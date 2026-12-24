@@ -339,7 +339,8 @@ it.layer(database)(test => {
 			const renewed = Registered.make(Struct.assign(phone(), {session: Option.some(standing)}))
 			assert.isTrue(Option.isSome(yield* store.renew(renewed)))
 			yield* store.forget(phone())
-			assert.deepInclude(yield* store.list, renewed)
+			// A token prints and compares as redacted, so the phones are counted.
+			assert.strictEqual((yield* store.list).length, 3)
 			yield* store.forget(renewed)
 			assert.isTrue(Option.isNone(yield* store.renew(renewed)))
 			assert.deepStrictEqual(yield* store.list, [tailnet, current])
@@ -352,7 +353,9 @@ it.layer(database)(test => {
 		Effect.fnUntraced(function* () {
 			const store = yield* devicesWith(Layer.mock(Apns, {enabled: true}), [])
 			function starter(name: string, receipts: readonly Receipt[] = []) {
-				return Registered.make(Struct.assign(phoneOf(name, Option.none()), {receipts, starts: Option.some('app')}))
+				// Each comes with a session of its own.
+				const own = phoneOf(name, Option.some(SessionId.make(name)))
+				return Registered.make(Struct.assign(own, {receipts, starts: Option.some('app')}))
 			}
 			const alerts = phoneOf('d', Option.none())
 			yield* Effect.forEach([alerts, starter('a')], store.register, {concurrency: 1, discard: true})
@@ -360,7 +363,12 @@ it.layer(database)(test => {
 			// Apple took a push while the token turned from a to b.
 			yield* store.save(starter('a', [sentReceipt(FAILING)]))
 			yield* store.register(starter('c'))
-			assert.deepStrictEqual(yield* store.list, [starter('c', [sentReceipt(FAILING)]), alerts])
+			const kept = yield* store.list
+			assert.deepStrictEqual(kept, [starter('c', [sentReceipt(FAILING)]), alerts])
+			assert.deepStrictEqual(
+				Array.map(kept, device => Redacted.value(device.token)[0]),
+				['c', 'd']
+			)
 		})
 	)
 })

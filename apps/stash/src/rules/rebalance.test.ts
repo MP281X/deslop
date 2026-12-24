@@ -86,10 +86,14 @@ it.layer(fixture)(test =>
 			assert.strictEqual(yield* count('#cooking'), 5)
 			assert.deepStrictEqual(yield* sql`SELECT tag FROM pages`.values, [['cooking']])
 			yield* file(62, 'notebooks')
+			// Every page was written after the note was read.
+			yield* sql`UPDATE tags SET writtenAt = 1000`
 			yield* TestClock.adjust('15 days')
 			yield* Effect.provideContext(balanceTags(), organizer)
 			assert.strictEqual(yield* count('notebooks'), 0)
 			assert.strictEqual(yield* count('laptops'), 31)
+			// Only the tag it joined has a page to write again.
+			assert.deepStrictEqual(yield* sql`SELECT name FROM tags WHERE writtenAt < 1000`.values, [['laptops']])
 			assert.strictEqual(yield* count('#cooking'), 5)
 		})
 	)
