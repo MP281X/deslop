@@ -1,8 +1,12 @@
 import {
 	Number,
 	Array,
+	Cache,
+	Clock,
 	Context,
+	Duration,
 	Effect,
+	Exit,
 	FileSystem,
 	Function,
 	HashSet,
@@ -17,7 +21,6 @@ import {
 	Semaphore,
 	String,
 	Struct,
-	flow,
 	pipe
 } from 'effect'
 
@@ -293,36 +296,41 @@ function* makeReader() {
 		return {author: main.extraction.author, draft: followed.draft, spent: followed.spent}
 	})
 
-	return {
-		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
-		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
-			const url = yield* webUrl(link)
-			const found = yield* readLink(url.href, url.href, {
-				watching: Option.some({
-					step: (_name, _asked, _success, effect) => effect,
-					// Whoever asks waits for the answer, and the words are worth more than the stills.
-					stills: flow(
-						media.frames,
-						Effect.timeoutOrElse({
-							duration: '40 seconds',
-							orElse: () =>
-								Effect.fail(
-									MediaError.make({message: 'The stills took too long for an answer.', reason: Option.none()})
-								)
-						})
-					)
+	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
+	const readFor = Effect.fnUntraced(function* (link: URL, asked: number) {
+		const found = yield* readLink(link.href, link.href, {
+			watching: Option.some({
+				step: (_name, _asked, _success, effect) => effect,
+				stills: Effect.fnUntraced(function* (video) {
+					return yield* Effect.timeoutOrElse(media.frames(video), {
+						duration: Duration.millis(asked + 35_000 - (yield* Clock.currentTimeMillis)),
+						orElse: () =>
+							Effect.fail(MediaError.make({message: 'The stills took too long for an answer.', reason: Option.none()}))
+					})
 				})
 			})
-			// Said first, so a long answer's first piece says it.
-			const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
-			return yield* fetchPictures(
-				section(
-					{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
-					found,
-					{top: true}
-				)
+		})
+		// Said first, so a long answer's first piece says it.
+		const missing = Option.exists(found.video, video => Array.isReadonlyArrayEmpty(video.stills))
+		return yield* fetchPictures(
+			section(
+				{markdown: missing ? '_The stills of this video are missing: they could not be fetched._' : '', sources: []},
+				found,
+				{top: true}
 			)
-		}, Semaphore.withPermit(linksInFlight)),
+		)
+	}, Semaphore.withPermit(linksInFlight))
+	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
+	const answers = yield* Cache.makeWith(
+		Effect.fnUntraced(function* (link: string) {
+			return yield* readFor(yield* webUrl(link), yield* Clock.currentTimeMillis)
+		}),
+		{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
+	)
+
+	return {
+		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
+		readUrl: Effect.fn('Notes.readUrl')((link: string) => Cache.get(answers, link)),
 		// Reads a note whole and files it, unless it changed since that version; nothing of the note changes until every part has succeeded.
 		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, version: number) {
 			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
