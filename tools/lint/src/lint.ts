@@ -233,8 +233,6 @@ export const lint: OxlintConfig & {
 		],
 		'typescript/triple-slash-reference': ['error', {lib: 'never', path: 'never', types: 'never'}],
 		'unicorn/filename-case': ['error', {multipleFileExtensions: false}],
-		// A module may expose a name it uses itself; no-barrel-module rejects forwarding one it does not.
-		'unicorn/prefer-export-from': ['error', {checkUsedVariables: false}],
 		'vite-plus/prefer-vite-plus-imports': 'error',
 		'vitest/consistent-test-it': ['error', {fn: 'it', withinDescribe: 'it'}]
 	}

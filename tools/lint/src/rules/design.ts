@@ -33,8 +33,6 @@ const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(
 const HELPER = '/^(?:id|isRunning|lazy|props)$/'
 const FAILURE =
 	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss, retry})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
-const RE_EXPORT =
-	"Import the web's primitives from @deslop/components where they are used; an app module never hands them on, so a view can't reach one through it."
 // An app's own module that draws a page's regions.
 const PAGE = /^(?:\.{1,2}\/|#)(?:.*\/)?(?:web|view)\.ts$/u
 
@@ -281,14 +279,6 @@ export const mcpViewPrimitives = rule([
 	}
 ])
 
-// An import or a re-export of a web primitive.
-const PRIMITIVE = '[source.value=/^@deslop\\x2Fcomponents\\x2Fweb(?:\\x2F|$)/]'
-function primitive(node: Slot, context: Context) {
-	return (
-		Predicate.isNotNullish(node) && matches(/^@deslop\/components\/web(?:\/|$)/u)(importOf(context, node)?.source ?? '')
-	)
-}
-
 // Whether a renderMcp draws a page's region: `WallView`, the region itself, as in `renderMcp(ReadingSections)`, or a call of it with the screen model.
 function drawsRegion(node: ESTree.Node, context: Context) {
 	const view = node.type === 'CallExpression' ? node.arguments[0] : undefined
@@ -313,19 +303,6 @@ export const mcpViewRegion = rule([
 		message: "Draw a tool's view with the page's own region, from the app's web module, not with rows of its own.",
 		selector: 'CallExpression[callee.name="renderMcp"]',
 		when: (node, context) => !drawsRegion(node, context)
-	},
-	{files: APP, message: RE_EXPORT, selector: `:matches(ExportAllDeclaration, ExportNamedDeclaration)${PRIMITIVE}`},
-	{
-		files: APP,
-		message: RE_EXPORT,
-		selector: 'ExportSpecifier',
-		when: (node, context) => node.type === 'ExportSpecifier' && primitive(node.local, context)
-	},
-	{
-		files: APP,
-		message: RE_EXPORT,
-		selector: 'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator',
-		when: (node, context) => node.type === 'VariableDeclarator' && primitive(node.init, context)
 	}
 ])
 

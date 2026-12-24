@@ -8,6 +8,9 @@ import {APP, rule, visitorOf, visitRule} from '#lib/rule.ts'
 import {APP_FOLDER, ENTRY_POINT} from '#lib/side-effects.ts'
 
 const SIDE_EFFECT = 'Move this initialization into the entry point so importing the module runs no work.'
+// A discarded call has no purpose except its effect.
+const DISCARDED =
+	'ExpressionStatement > CallExpression, ExpressionStatement > :matches(ChainExpression, TSNonNullExpression, UnaryExpression[operator="void"]) > CallExpression, ExpressionStatement > UnaryExpression[operator="void"] > ChainExpression > CallExpression'
 
 // A file named for its kind rather than its topic.
 const GENERIC = '(?:common|constants|helpers|index|lib|types|utils)(?:\\.test|\\.d)?\\.[cm]?[jt]sx?$'
@@ -144,18 +147,11 @@ export const noImportSideEffects = rule([
 		selector: ':matches(AssignmentExpression, ImportExpression, UnaryExpression[operator="delete"], UpdateExpression)',
 		when: runsOnImport
 	},
+	{files: LOADED, message: SIDE_EFFECT, selector: DISCARDED, when: runsOnImport},
 	{
 		files: LOADED,
 		message: SIDE_EFFECT,
-		// A discarded call has no purpose except its effect.
-		selector:
-			'ExpressionStatement > CallExpression, ExpressionStatement > :matches(ChainExpression, TSNonNullExpression, UnaryExpression[operator="void"]) > CallExpression, ExpressionStatement > UnaryExpression[operator="void"] > ChainExpression > CallExpression',
-		when: runsOnImport
-	},
-	{
-		files: LOADED,
-		message: SIDE_EFFECT,
-		selector: ':matches(CallExpression, NewExpression)',
+		selector: `:matches(NewExpression, CallExpression:not(${DISCARDED}))`,
 		when: (node, context) =>
 			matches(
 				/^(?:addEventListener|fetch|requestAnimationFrame|requestIdleCallback|set(?:Immediate|Interval|Timeout)|BroadcastChannel|EventSource|SharedWorker|WebSocket|Worker)$/u

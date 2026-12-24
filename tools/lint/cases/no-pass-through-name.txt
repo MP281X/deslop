@@ -224,3 +224,11 @@ export const one = Effect.gen(function* () {
 	const stored = yield* listed // reported
 	return [...stored, 1]
 })
+// file: apps/stash/src/notes/web.ts
+import {Table} from '@deslop/components/web/table'
+
+export const Grid = Table // reported
+// file: apps/stash/src/notes/web.ts
+import {Table} from '@deslop/components/web/table'
+
+export let Grid = Table // reported

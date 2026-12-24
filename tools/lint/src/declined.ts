@@ -45,6 +45,7 @@ export const DECLINED = {
 			'typescript/require-await',
 			'unicorn/no-negated-condition',
 			'unicorn/no-nested-ternary',
+			'unicorn/prefer-export-from',
 			'unicorn/prefer-global-this',
 			'unicorn/prefer-ternary',
 			'vitest/prefer-called-once',

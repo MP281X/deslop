@@ -16,3 +16,11 @@ export {Option} from 'effect' // reported
 // file: own.ts
 const own = 1
 export {own}
+// file: apps/stash/src/notes/primitives.ts
+export {Table} from '@deslop/components/web/table' // reported
+// file: apps/stash/src/notes/cells.ts
+import {Table} from '@deslop/components/web/table'
+import {rowsOf} from '#notes/screen.ts'
+
+export {Table} // reported
+export {rowsOf} // reported
