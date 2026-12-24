@@ -22,7 +22,7 @@ import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
-import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
+import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -83,28 +83,24 @@ const makeReads = Effect.fnUntraced(function* () {
 	const rounds = yield* Queue.sliding<void>(1)
 
 	function liveRead<A, E>(
-		source: Stream.Stream<A, E, Client>,
+		open: (call: Client['Service']) => Stream.Stream<A, E>,
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
-		return snapshot.shell.stream(Client.runtime, (get, generation) => {
+		return snapshot.shell.stream(Client, (call, get, generation) => {
 			if (Predicate.isNotUndefined(snapshot.device) && Option.isNone(get(signedInAtom))) return Stream.never
-			return keepValueThroughOutages(
-				get,
-				source.pipe(
-					Stream.tap(value => remember(generation, value)),
-					Stream.tapCause(cause => {
-						if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
-						get.set(keptAtom, HashMap.empty())
-						get.set(snapshot.refusedAtom, Option.some(generation))
-						MutableRef.set(snapshot.remembered, {
-							...MutableRef.get(snapshot.remembered),
-							generation,
-							value: NOTHING_SAVED
-						})
-						return snapshot.shell.refuseSnapshot(generation)
+			return Stream.suspend(() => open(call)).pipe(
+				Stream.tap(value => remember(generation, value)),
+				Stream.tapCause(cause => {
+					if (generation !== get.once(snapshot.shell.credentials) || !isDeniedCause(cause)) return Effect.void
+					get.set(keptAtom, HashMap.empty())
+					get.set(snapshot.refusedAtom, Option.some(generation))
+					MutableRef.set(snapshot.remembered, {
+						...MutableRef.get(snapshot.remembered),
+						generation,
+						value: NOTHING_SAVED
 					})
-				),
-				reconnectOnDrop
+					return snapshot.shell.refuseSnapshot(generation)
+				})
 			)
 		})
 	}
@@ -112,33 +108,33 @@ const makeReads = Effect.fnUntraced(function* () {
 	// Each connection opens from what this device already holds, so the server only sends what changed since.
 	const chaptersAtom = Atom.map(
 		liveRead(
-			Stream.unwrap(
-				Effect.map(Client, call => {
-					const held = snapshot.held().catalogue
-					const start = Option.getOrElse(held, Function.constant(NO_CATALOGUE))
-					return call('chapters.events', {held: Option.map(held, Struct.get('revision'))}).pipe(
-						Stream.scan(Function.constant(start), catalogueWith),
-						Stream.drop(1)
-					)
-				})
-			),
+			call => {
+				const held = snapshot.held().catalogue
+				const start = Option.getOrElse(held, Function.constant(NO_CATALOGUE))
+				return call('chapters.events', {held: Option.map(held, Struct.get('revision'))}).pipe(
+					Stream.scan(Function.constant(start), catalogueWith),
+					Stream.drop(1)
+				)
+			},
 			(generation, catalogue) => snapshot.remember(generation, {catalogue})
 		),
 		AsyncResult.map(Struct.get('entries'))
 	)
 	const progressAtom = liveRead(
-		Stream.unwrap(Effect.map(Client, call => call('chapters.progress', undefined))),
+		call => call('chapters.progress', undefined),
 		(generation, progress) => snapshot.remember(generation, {progress})
 	)
 	const manifestAtoms = Atom.family((chapter: ChapterIdentity) => {
 		const key = keyOf(chapter)
-		const updates = Stream.unwrap(Effect.map(Client, call => call('chapters.manifest', chapter)))
 		return snapshot.withCopy(
 			Atom.setIdleTTL(
-				liveRead(updates, (generation, manifest) => {
-					if (Predicate.isUndefined(snapshot.device)) return Effect.void
-					return snapshot.remember(generation, {revision: manifest})
-				}),
+				liveRead(
+					call => call('chapters.manifest', chapter),
+					(generation, manifest) => {
+						if (Predicate.isUndefined(snapshot.device)) return Effect.void
+						return snapshot.remember(generation, {revision: manifest})
+					}
+				),
 				0
 			),
 			saved => savedManifest(saved, key)
@@ -166,16 +162,13 @@ const makeReads = Effect.fnUntraced(function* () {
 			AsyncResult.isSuccess(owner.get(snapshot.shell.account)),
 		recheck: snapshot.shell.recheck
 	}
-	const write = Effect.fnUntraced(function* (update: ReadingSave, active: () => boolean) {
-		const context = yield* AtomRegistry.getResult(owner, Client.runtime)
-		if (!active()) {
-			return yield* AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
-		}
-		return yield* Client.pipe(
-			Effect.flatMap(call => call('chapters.write', update)),
-			Effect.provideContext(context)
+	function write(update: ReadingSave, active: () => boolean) {
+		return snapshot.shell.ask(Client, call =>
+			active()
+				? call('chapters.write', update)
+				: AuthError.make({message: 'The account changed', reason: AuthReason.cases.Refused.make({})})
 		)
-	})
+	}
 
 	// Every page is kept first and sent after, so being out of reach loses none.
 	const save = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedTurn[]}) {
@@ -235,16 +228,11 @@ const makeReads = Effect.fnUntraced(function* () {
 		offline: snapshot.offlineAtom,
 		progressAtom,
 		progressViewAtom,
-		repair: Effect.fnUntraced(function* (chapter: ChapterIdentity, src: string) {
-			const registry = yield* AtomRegistry.AtomRegistry
-			yield* Effect.ignore(
-				Client.pipe(
-					Effect.flatMap(call => call('chapters.repair', {chapter, src})),
-					Effect.provideContext(yield* AtomRegistry.getResult(registry, Client.runtime))
-				),
+		repair: (chapter: ChapterIdentity, src: string) =>
+			Effect.ignore(
+				snapshot.shell.ask(Client, call => call('chapters.repair', {chapter, src})),
 				{log: 'Warn', message: 'The dead page report was not sent'}
-			)
-		}),
+			),
 		save,
 		signedInAtom
 	}
@@ -280,13 +268,7 @@ export class Save extends Command.Service<Save>()('Opm/Save', {
 export class RepairChapter extends Command.Service<RepairChapter>()('Opm/RepairChapter', {
 	args: {chapter: ChapterIdentity, src: Schema.String}
 }) {
-	static readonly layer = this.toLayer(
-		Effect.gen(function* () {
-			const reads = yield* OpmReads
-			const registry = yield* AtomRegistry.AtomRegistry
-			return args => Effect.provideService(reads.repair(args.chapter, args.src), AtomRegistry.AtomRegistry, registry)
-		})
-	)
+	static readonly layer = this.toLayer(OpmReads.useSync(reads => args => reads.repair(args.chapter, args.src)))
 }
 
 export function saveProgress(model: {generation: number}, updates: readonly PlannedTurn[]) {
