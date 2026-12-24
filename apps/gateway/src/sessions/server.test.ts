@@ -39,7 +39,7 @@ function daysAgo(days: number) {
 	return -Duration.toMillis(Duration.days(days))
 }
 
-// The browsers signed in now, as the page first lists them.
+// The browsers signed in now.
 const list = Sessions.use(sessions => sessions.list(Option.none()))
 
 function order(rows: Effect.Success<typeof list>) {

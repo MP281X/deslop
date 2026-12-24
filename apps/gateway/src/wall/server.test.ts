@@ -4,6 +4,7 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	ConfigProvider,
+	Duration,
 	Effect,
 	Layer,
 	MutableRef,
@@ -32,6 +33,7 @@ import {GatewayWall} from './server.ts'
 import {AiMetering} from '#ai-metering/server.ts'
 import {keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
+import {IDLE_DAYS} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
 
@@ -119,18 +121,23 @@ it.layer(
 	)
 )(test =>
 	test.effect(
-		'an open wall hears a sign-in, a use and a sign-out, and no check',
+		'an open wall hears an expiry, a sign-in, a use and a sign-out, and no check',
 		Effect.fnUntraced(function* () {
 			const wall = yield* GatewayWall
 			const sessions = yield* Sessions
 			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login'}
 			const browsers = yield* Queue.unbounded<number>()
+			// Opened a minute before the only browser runs out.
+			yield* sessions.create(browser)
+			yield* TestClock.adjust(Duration.subtract(Duration.days(IDLE_DAYS), Duration.minutes(1)))
 			yield* wall.watch(OWNER, Option.none()).pipe(
 				Stream.map(found => Array.getSomes(Array.map(found.tiles, Struct.get('removal'))).length),
 				Stream.changes,
 				Stream.runForEach(count => Queue.offer(browsers, count)),
 				Effect.forkScoped
 			)
+			assert.strictEqual(yield* Queue.take(browsers), 1)
+			yield* TestClock.adjust('1 minute')
 			assert.strictEqual(yield* Queue.take(browsers), 0)
 			yield* TestClock.adjust('2 seconds')
 			const secret = yield* sessions.create(browser)
