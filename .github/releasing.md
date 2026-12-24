@@ -7,7 +7,7 @@ Actions use their major tag, such as `actions/checkout@v7`, never a commit; `set
 
 ## Pull requests
 
-Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and run every check, build and test in parallel. Shared changes also exercise both generators; a standalone change to Markdown and agent files alone runs `vp run check` and the agent text suite. If a stack splits or loses its tip, rerun the whole run (`gh run rerun <run>`) of each new tip before merging; rerunning the `Verify` job alone repeats none of its parts.
+Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and run every check, build and test in parallel. Shared changes also exercise both generators; a standalone change to agent settings and Markdown alone, except in an app's source or a generator's template, checks format, places, text and manifests. If a stack splits or loses its tip, rerun the whole run (`gh run rerun <run>`) of each new tip before merging; rerunning the `Verify` job alone repeats none of its parts.
 
 `Verify` is the required check and passes only when every part did. It then records that exact content for 14 days, so `main` publishes without a second pass when nothing else landed in between; any other content is checked in full.
 
