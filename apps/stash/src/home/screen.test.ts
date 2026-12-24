@@ -9,18 +9,7 @@ import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Refused, ShareId} from '#reads.ts'
 
-import {
-	Asked,
-	askedAction,
-	begin,
-	fetchedPictures,
-	initialModel,
-	lostKey,
-	notesOf,
-	savesOf,
-	settle,
-	troubleOf
-} from './screen.ts'
+import {Asked, askedAction, begin, initialModel, notesOf, savesOf, settle, troubleOf} from './screen.ts'
 import type {Model} from './screen.ts'
 
 import {NoteId, NoteTile} from '#notes/contract.ts'
@@ -153,13 +142,6 @@ it('turns through every picture of a save, each at the address of the tile’s o
 		`/api/notes/${ID}/pictures/0?v=.read-A1`,
 		`/api/notes/${ID}/pictures/1?v=.read-A1`
 	])
-})
-
-it('finds a picture that would not draw by its key or by the file kept of it', () => {
-	const kept = fetchedPictures({}, [{file: Option.some('file:///a.jpg'), key: '/a'}])
-	assert.deepStrictEqual(lostKey(kept, 'file:///a.jpg'), Option.some('/a'))
-	assert.deepStrictEqual(lostKey(kept, '/a'), Option.some('/a'))
-	assert.deepStrictEqual(lostKey(kept, '/b'), Option.none())
 })
 
 it('shows the shares newest first, and one Stash has taken only as its note', () => {

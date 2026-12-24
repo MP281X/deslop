@@ -140,8 +140,8 @@ struct RemoteImageView: ExpoSwiftUI.View {
   }
 
   // Fetched, decoded for its frame and kept for the next view that draws it there.
-  static func picture(_ url: URL, frame: PictureFrame, scale: CGFloat) async throws -> Decoded {
-    let (data, _) = try await URLSession.shared.data(from: url)
+  static func picture(_ url: URL, frame: PictureFrame, scale: CGFloat, fetch: (@Sendable (String) async throws -> Data)? = nil) async throws -> Decoded {
+    let data = if let fetch { try await fetch(url.absoluteString) } else { try await URLSession.shared.data(from: url).0 }
     let decoded = try await decode(data, frame: frame, scale: scale)
     let cost = decoded.image.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
     DecodedImages.cache.setObject(decoded, forKey: DecodedImages.key(url, frame: frame), cost: cost)

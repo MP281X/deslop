@@ -1,4 +1,4 @@
-import {Array, Equal, Hash, MutableRef, Option, Predicate, Record, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Equal, Option, Predicate, Record, Schema, Struct, pipe} from 'effect'
 
 import {packageView} from './swift-ui.ts'
 
@@ -9,11 +9,6 @@ import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
 const icons: Record.ReadonlyRecord<string, string> = appIcons
-
-// The names of the pictures drawn lately, so one shared by thousands of rows is read once.
-const PICTURE_NAMES = MutableRef.make<Readonly<Record<string, string>>>({})
-// Lists hold a few logos each; past this many the names are worked out again, so pictures long gone are not kept.
-const PICTURES_NAMED = 128
 
 // The last 24 hours of a tile or of one of its numbers.
 function dayOf(hours: Tile['hours']) {
@@ -64,12 +59,10 @@ export const ItemMarkKind = Schema.Literals(['logo', 'picture'])
 // What stands for an item on its tile.
 export type ItemMarkOptions = {
 	readonly kind: ItemMarkKind
-	// Where it is: a file on the device, an address or inline data.
+	// Where it is: an address, or a path the page around the list fetches.
 	readonly source?: string | undefined
 	// The symbol that stands in while there is no picture.
 	readonly symbol?: SFSymbol | undefined
-	// The app’s own name for a picture: without a `source` the list asks for it through `wants` once it rests on screen, and one that fails is told by it.
-	readonly wants?: string | undefined
 }
 
 // Something a picture tile can do behind a long press, heard by the list's `choose` with this id.
@@ -116,11 +109,10 @@ export type TileShapeOptions = {
 
 const tileListView = packageView<{
 	readonly accent: string
-	readonly pictures: string
 	readonly shape: string
 	readonly tiles: string
 	readonly title: string
-}>('TileListView', ['act', 'lost', 'open', 'wants'])
+}>('TileListView', ['act', 'lost', 'open'])
 
 export const PlainData = Schema.fromJsonString(Schema.Unknown)
 
@@ -130,36 +122,14 @@ export function encodeJson(value: object) {
 	return Schema.encodeSync(PlainData)(value)
 }
 
-// A tile's line, and the inline picture it draws, under its name.
-type SentTile = {readonly line: string; readonly picture: Option.Option<readonly [name: string, source: string]>}
-
-const sentTiles = new WeakMap<TileOptions, SentTile>()
-
-// Inline data, such as a bundled logo, crosses once under a name, however many rows draw it. The name is worked out once too: reading a whole picture for each of thousands of rows is most of a second on a phone.
-function pictureName(source: string) {
-	const names = MutableRef.get(PICTURE_NAMES)
-	const known = names[source]
-	if (Predicate.isNotUndefined(known)) return known
-	const name = `#${Hash.string(source)}.${source.length}`
-	MutableRef.set(PICTURE_NAMES, {...(Record.size(names) < PICTURES_NAMED ? names : {}), [source]: name})
-	return name
-}
+const sentTiles = new WeakMap<TileOptions, string>()
 
 function sentTile(item: TileOptions) {
 	const known = sentTiles.get(item)
 	if (Predicate.isNotUndefined(known)) return known
-	const picture = pipe(
-		Option.fromUndefinedOr(item.mark?.source),
-		Option.filter(String.startsWith('data:')),
-		Option.map(source => Tuple.make(pictureName(source), source))
-	)
-	const drawn = Option.match(picture, {
-		onNone: () => item,
-		onSome: named => ({...item, mark: {...item.mark, source: named[0]}})
-	})
-	const sent = {line: `${item.id}\t${asciiJson(encodeJson(drawn))}`, picture} satisfies SentTile
-	sentTiles.set(item, sent)
-	return sent
+	const line = `${item.id}\t${asciiJson(encodeJson(item))}`
+	sentTiles.set(item, line)
+	return line
 }
 
 // The act chosen, as a native view reports it.
@@ -186,39 +156,23 @@ export function tileList<M>(options: {
 	readonly choose?: ToolbarOptions['choose'] | undefined
 	readonly key: string
 	// Hears a picture that would not load, made with `lostPicture`.
-	readonly lost: Press
+	readonly lost?: Press | undefined
 	readonly open: Press
 	readonly shape: TileShapeOptions
 	readonly tiles: readonly TileOptions[]
 	// Over the tiles, such as why they may be out of date.
 	readonly title?: string | undefined
-	// Hears the names of the pictures on screen the app has not fetched, made with `wantPictures`.
-	readonly wants?: Press | undefined
 }) {
-	// Every tile as one text, a line each, and the pictures they share: thousands reach Swift as one value, and the same text again changes nothing. A tile already sent as the same object is not written again, which `tilesOf` keeps true. Pictures are told apart by their short names, never by comparing the pictures of every tile.
-	const sent = Array.map(options.tiles, sentTile)
+	// Every tile as one text, a line each: thousands reach Swift as one value, and the same text again changes nothing. A tile already sent as the same object is not written again, which `tilesOf` keeps true.
 	const opens = options.open(
 		tileListView<M>()
 			.key(options.key)
 			.prop('accent', options.accent)
-			.prop('tiles', pipe(sent, Array.map(Struct.get('line')), Array.join('\n')))
-			.prop(
-				'pictures',
-				pipe(
-					sent,
-					Array.map(Struct.get('picture')),
-					Array.getSomes,
-					Record.fromEntries,
-					Record.toEntries,
-					Array.map(Array.join('\t')),
-					Array.join('\n')
-				)
-			)
+			.prop('tiles', pipe(options.tiles, Array.map(sentTile), Array.join('\n')))
 			.prop('shape', encodeJson(options.shape))
 			.prop('title', options.title ?? ''),
 		'open'
 	)
-	const lost = options.lost(opens, 'lost')
-	const wants = Predicate.isUndefined(options.wants) ? lost : options.wants(lost, 'wants')
-	return Predicate.isUndefined(options.choose) ? wants : options.choose(wants, 'act', chosenAct)
+	const lost = Predicate.isUndefined(options.lost) ? opens : options.lost(opens, 'lost')
+	return Predicate.isUndefined(options.choose) ? lost : options.choose(lost, 'act', chosenAct)
 }

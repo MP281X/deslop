@@ -67,13 +67,6 @@ struct TileRef: Equatable, Identifiable {
   }
 }
 
-extension TileRef {
-  // The pictures many tiles share, sent once: a line each, its name and where it is.
-  static func pictures(_ feed: String) -> [String: String] {
-    Dictionary(tiles(feed).map { ($0.id, String($0.source)) }, uniquingKeysWith: { first, _ in first })
-  }
-}
-
 // How the tiles stand.
 struct TileShape: Decodable, Equatable {
   // How many to a line, where the page has one column and where the open Duo lies wide.
@@ -87,13 +80,11 @@ struct TileShape: Decodable, Equatable {
 
 final class TileListProps: UIBaseViewProps {
   @Field var tiles = ""
-  @Field var pictures = ""
   @Field var shape = ""
   @Field var title = ""
   @Field var accent = ""
   var onOpen = EventDispatcher()
   var onAct = EventDispatcher()
-  var onWants = EventDispatcher()
   var onLost = EventDispatcher()
 }
 
@@ -103,8 +94,6 @@ struct TileListView: ExpoSwiftUI.View {
   @State private var tiles: [TileRef] = []
   @State private var shape: TileShape?
   @State private var title = ""
-  @State private var pictures: [String: String] = [:]
-  @State private var wants: ItemWants?
   @State private var position = ReadingPosition()
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
@@ -189,12 +178,8 @@ struct TileListView: ExpoSwiftUI.View {
       position.save()
       noteLines()
     }
-    .environment(\.itemPictures, pictures)
-    .onChange(of: props.pictures, initial: true) { pictures = TileRef.pictures($1) }
-    .environment(\.itemWants, wants)
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
     .onChange(of: Feed(tiles: props.tiles, shape: props.shape, title: props.title), initial: true) { take($1) }
-    .onAppear { if wants == nil { wants = ItemWants { [props] keys in props.onWants(["keys": keys]) } } }
   }
 
   private var accent: Color { Color(token: props.accent) ?? .primary }
@@ -459,15 +444,12 @@ private struct PictureFace: View {
   @ViewBuilder
   private var picture: some View {
     if let mark = content.mark {
-      Group {
-        if mark.kind == .logo || mark.source == nil && mark.wants == nil {
-          words
-        } else {
-          // Plain while its picture is on its way, so only one without a picture says its title.
-          MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { Color.clear }
-        }
+      if mark.kind == .logo || mark.source == nil {
+        words
+      } else {
+        // Plain while its picture is on its way, so only one without a picture says its title.
+        MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { if $0 { words } }
       }
-      .modifier(Wanted(mark: mark))
     } else {
       words
     }

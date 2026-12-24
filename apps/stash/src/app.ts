@@ -1,4 +1,4 @@
-import {Array, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Option, Predicate, Schema, Stream, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
@@ -7,7 +7,6 @@ import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
 
 import {deleteQuestion} from '@deslop/components/components'
-import {lostPicture, wantPictures} from '@deslop/components/model'
 import {TileId} from '@deslop/components/wall'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -18,19 +17,14 @@ import {NOWHERE, goBack, leadsNowhere, openItem} from '@deslop/runtime/client/wo
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Pictures, Run, Settle, StashReads, activated, dropped} from './reads.ts'
+import {Action, Run, Settle, StashReads, activated, dropped} from './reads.ts'
 
 import {
 	Message,
 	Model,
 	admittedToStash,
 	begin,
-	fetchedPictures,
 	initialModel,
-	keptFile,
-	loadPictures,
-	lostKey,
-	retryPictures,
 	savesOf,
 	settle,
 	actedTile,
@@ -102,17 +96,8 @@ const Screen = Component.define({
 			// The tile a native wall opens.
 			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
 			dismissProblem: p.part(press(Message.DismissProblem())),
-			file: (key: string) => keptFile(model.thumbnails, key),
-			isLost: (key: string) => model.thumbnails[key] === 'failed',
+			isLost: (key: string) => Array.contains(model.lost, key),
 			isWaiting: (id: TileId) => Array.some(model.waiting, action => Option.contains(actedTile(action), id)),
-			// A picture the native wall could not draw stands aside.
-			lostPicture: p.part(
-				lostPicture(lost =>
-					Option.map(lostKey(model.thumbnails, lost.picture), key =>
-						Message.Thumbnails({fetched: [{file: Option.none(), key}]})
-					)
-				)
-			),
 			// Why the saves are not current: a saved copy of them, or a connection lost since they last answered. What was asked meanwhile, such as a link dropped, goes once it is back.
 			notice: pipe(
 				paneNotice([model.notes], 'Stash'),
@@ -120,9 +105,7 @@ const Screen = Component.define({
 				Option.getOrUndefined
 			),
 			opened,
-			pictureFailed: p.part((el, event: string, key: string) =>
-				el.on(event, Message.Thumbnails({fetched: [{file: Option.none(), key}]}))
-			),
+			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
 			problemText: model.problem,
 			// What is asked before a save is deleted, while it is still there to delete.
 			question: pipe(
@@ -155,7 +138,6 @@ const Screen = Component.define({
 				back: p.part(press(Message.Close())),
 				select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
 			},
-			wantPictures: p.part(wantPictures(keys => Message.LoadPictures({keys}))),
 			writes: model.writes,
 			writing: p.isRunning(Run)
 		}
@@ -176,12 +158,6 @@ const Screen = Component.define({
 				result => Message.Notes({result})
 			)
 		),
-		Subscription.make(
-			'arrivals',
-			Stream.unwrap(
-				Pictures.useSync(pictures => Stream.map(pictures.arrivals, fetched => Message.Thumbnails({fetched})))
-			)
-		),
 		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
 			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
@@ -190,7 +166,7 @@ const Screen = Component.define({
 			Stream.map(activated, () => Message.Wake())
 		),
 		// A failed picture can recover while the notes stream stays connected.
-		Record.some($.model.thumbnails, result => result === 'failed') &&
+		Array.isReadonlyArrayNonEmpty($.model.lost) &&
 			Subscription.make(
 				'pictures',
 				pipe(
@@ -225,7 +201,6 @@ const Screen = Component.define({
 			Predicate.isUndefined(captureUrl(input.link))
 				? $.evolve({problem: Option.some('Drop a web link.')})
 				: start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
-		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const model = {...$.model, notes: input.result}
 			const isLost = leadsNowhere(
@@ -238,13 +213,14 @@ const Screen = Component.define({
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			const next =
 				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-					? settleShares(retryPictures(landing))
+					? settleShares(landing.evolve({lost: []}))
 					: landing
 			return isLost ? next.run(goBack($.model, WALL, {tile: Option.none()})) : next
 		},
 		Open: ($, input) => open($, input.tile),
+		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
-		RetryPictures: retryPictures,
+		RetryPictures: $ => $.evolve({lost: []}),
 		Route: ($, input) =>
 			$.evolve({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
@@ -263,8 +239,7 @@ const Screen = Component.define({
 				Option.match({onNone: () => next, onSome: id => open(next, TileId.make(id))})
 			)
 		},
-		Thumbnails: ($, input) => $.evolve({thumbnails: fetchedPictures($.model.thumbnails, input.fetched)}),
-		Wake: $ => settleShares(retryPictures($))
+		Wake: $ => settleShares($.evolve({lost: []}))
 	}
 })
 

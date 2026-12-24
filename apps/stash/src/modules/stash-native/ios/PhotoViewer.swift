@@ -304,7 +304,7 @@ private struct ZoomScroll: UIViewRepresentable {
           // One missing is asked for again for as long as it is on screen.
           try? await Task.sleep(for: .seconds(tries < 3 ? [0, 2, 10][tries] : 30))
           if Task.isCancelled { return }
-          let found = await Thumbnails.image(key: picture, pixels: Thumbnails.viewer)
+          let found = await Thumbnails.image(picture)
           guard let self, !Task.isCancelled else { return }
           if let found {
             self.image?.image = found

@@ -27,131 +27,48 @@ public final class StashNativeModule: Module {
       try await pending.discard(id: id)
     }
 
-    AsyncFunction("thumbnail") { (key: String) in
-      // An icon crosses as inline data, which every tile from its site shares.
-      key.hasPrefix("/api/icons/")
-        ? "data:image/png;base64,\(try await Thumbnails.icon(key: key).base64EncodedString())"
-        : try await Thumbnails.file(key: key)
-    }
-
     ExpoUIView(SavesView.self)
   }
 }
 
-// Says in Scope why a picture is missing.
-private struct PictureRefused: LocalizedError {
-  let status: Int
-  var errorDescription: String? { "Stash answered the picture with status \(status)." }
-}
-
-// Stash's pictures need the session, which the shared picture view never sends, so a tile's picture is fetched here
-// once, sized for the wall and kept in the caches, where iOS may clear it; the tile draws the file. The viewer asks
-// for a larger rendition of the same picture, kept beside it, so a zoomed picture stays sharp.
+// Stash's pictures need the session, which the shared picture view never sends, so they are fetched here once and kept as Stash sent them in the caches, where iOS may clear them. An address names its content, so a kept one never changes.
 enum Thumbnails {
-  // What a tile draws, its longer side: Stash sends it at most 640 on the shorter one, sharp at 213 pt at 3x up to 3:2 and at 180 pt at 9:16.
-  static let tile = 960
-  // The viewer's rendition: a full screen at 3x, zoomed in.
-  static let viewer = 2880
-  private static let pictureKey = try! Regex(
-    #"^/api/(?:icons/[a-z0-9.-]+\?v=[0-9a-f]{64}|notes/[0-9A-Fa-f-]{36}/pictures/[0-9]{1,4}\?v=(?:\.read-[a-zA-Z0-9]+|[0-9A-Fa-f-]{36}))$"#)
+  // The viewer's longer side: a full screen at 3x, zoomed in.
+  private static let viewer = 2880
 
-  private static var folder: URL {
-    FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-      .appendingPathComponent("thumbnails", isDirectory: true)
+  private static func file(_ address: String) -> URL {
+    let name = SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+    return FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("pictures/\(name)")
   }
 
-  private static func digest(_ text: String) -> String {
-    SHA256.hash(data: Data(text.utf8)).prefix(16).map { String(format: "%02x", $0) }.joined()
-  }
-
-  // What Stash answers for one of its own pictures, asked with the session.
-  private static func fetched(_ components: URLComponents) async throws -> Data {
-    var request = try StashServer(app: .main).request(String(components.path.dropFirst()), method: "GET")
-    if let revision = components.queryItems { request.url?.append(queryItems: revision) }
+  // `rest` is how long one not kept yet waits, so that one a scroll only passes is never fetched.
+  static func data(_ address: String, rest: Duration = .zero) async throws -> Data {
+    let file = file(address)
+    if let kept = try? Data(contentsOf: file) { return kept }
+    guard address.hasPrefix("/api/"), let parts = URLComponents(string: address) else { throw URLError(.badURL) }
+    try await Task.sleep(for: rest)
+    var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
+    request.url?.append(queryItems: parts.queryItems ?? [])
     let (data, response) = try await StashServer.foreground.data(for: request)
-    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-    guard status == 200 else { throw PictureRefused(status: status) }
+    guard (response as? HTTPURLResponse)?.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
+    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try data.write(to: file, options: .atomic)
     return data
   }
 
-  private static func named(_ key: String) throws -> URLComponents {
-    guard let components = URLComponents(string: key), (try? key.wholeMatch(of: pictureKey)) != nil
-    else { throw URLError(.badURL) }
-    return components
-  }
-
-  // A site's icon: a few kilobytes that every note from there shares.
-  static func icon(key: String) async throws -> Data {
-    let components = try named(key)
-    let file = folder.appendingPathComponent("\(digest(key)).png")
-    let kept = try? Data(contentsOf: file)
-    let png: Data
-    if let kept { png = kept } else { png = try await fetched(components) }
-    guard UIImage(data: png) != nil else { throw URLError(.cannotDecodeContentData) }
-    if kept == nil {
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-      try png.write(to: file, options: .atomic)
-    }
-    return png
-  }
-
-  private static func place(of key: String, pixels: Int) throws -> (picture: String, file: URL) {
-    let picture = digest(try named(key).path)
-    return (picture, folder.appendingPathComponent("\(picture)-\(digest(key))-\(pixels).jpg"))
-  }
-
-  // The rendition a tile drew, read at once so the viewer grows out of it.
+  // The small one a tile drew, read at once so the viewer grows out of it.
   static func kept(_ key: String) -> UIImage? {
-    (try? place(of: key, pixels: tile)).flatMap { UIImage(contentsOfFile: $0.file.path) }
+    UIImage(contentsOfFile: file("\(key)&size=wall").path)
   }
 
-  // A picture decoded away from the screen's own thread.
-  static func image(key: String, pixels: Int) async -> UIImage? {
-    guard let file = try? await file(key: key, pixels: pixels), let url = URL(string: file) else { return nil }
-    return await Task.detached(priority: .userInitiated) { UIImage(contentsOfFile: url.path)?.preparingForDisplay() }.value
-  }
-
-  static func file(key: String, pixels: Int = tile) async throws -> String {
-    let components = try named(key)
-    let manager = FileManager.default
-    let (picture, file) = try place(of: key, pixels: pixels)
-    if manager.fileExists(atPath: file.path), let cached = CGImageSourceCreateWithURL(file as CFURL, nil),
-      CGImageSourceCopyPropertiesAtIndex(cached, 0, nil) != nil
-    { return file.absoluteString }
-    // A previous read can finish after this one. Only retire files that predate this request.
-    let prior = (try? manager.contentsOfDirectory(atPath: folder.path)) ?? []
-    // The wall asks for the small copy Stash keeps; the address stays the picture's own.
-    var asked = components
-    if pixels == tile { asked.queryItems = (asked.queryItems ?? []) + [URLQueryItem(name: "size", value: "wall")] }
-    let data = try await fetched(asked)
-    let jpeg = try await Task.detached(priority: .utility) { try Thumbnails.small(data, pixels: pixels) }.value
-    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
-    try jpeg.write(to: file, options: .atomic)
-    // A rendition of another size stays: the wall and the viewer keep one each.
-    for old in prior
-    where old.hasPrefix("\(picture)-") && old.hasSuffix("-\(pixels).jpg") && old != file.lastPathComponent {
-      try? manager.removeItem(at: folder.appendingPathComponent(old))
-    }
-    return file.absoluteString
-  }
-
-  // ImageIO decodes the picture straight to its small size, upright, and writes it as a JPEG.
-  private static func small(_ data: Data, pixels: Int) throws -> Data {
-    let options: [CFString: Any] = [
-      kCGImageSourceCreateThumbnailFromImageAlways: true,
-      kCGImageSourceCreateThumbnailWithTransform: true,
-      kCGImageSourceShouldCacheImmediately: true,
-      kCGImageSourceThumbnailMaxPixelSize: pixels,
-    ]
-    let output = NSMutableData()
-    guard
-      let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
-      let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary),
-      let destination = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil)
-    else { throw URLError(.cannotDecodeContentData) }
-    CGImageDestinationAddImage(destination, image, [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
-    guard CGImageDestinationFinalize(destination) else { throw URLError(.cannotDecodeContentData) }
-    return output as Data
+  // A picture for the viewer, decoded away from the screen's own thread.
+  static func image(_ key: String) async -> UIImage? {
+    guard let data = try? await data(key) else { return nil }
+    return await Task.detached(priority: .userInitiated) {
+      let options = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: viewer] as CFDictionary
+      return CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateThumbnailAtIndex($0, 0, options) }.map { UIImage(cgImage: $0) }
+    }.value
   }
 }
 
