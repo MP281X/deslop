@@ -157,7 +157,7 @@ jobs:
             # The generated projects: a whole app and a package through the full check, as their author meets it, then an app of each part alone.
             Generate)
               # A new app's install moves every `latest`: here one the lockfile holds means that version, so a release elsewhere leaves pull requests alone.
-              pins=$(awk -F "[:' ]+" '/:$/ {name = $2} /specifier: latest$/ {getline; sub(/\(.*/, "", $3); print "  \"" name "@latest\": " $3}' pnpm-lock.yaml | sort -u)
+              pins=$(awk -F "[:' ]+" '/:$/ {name = $2} /specifier: latest$/ {getline; sub(/\(.*/, "", $3); print "  \047" name "@latest\047: " $3}' pnpm-lock.yaml | sort -u)
               sed -i '/^overrides:/r /dev/stdin' pnpm-workspace.yaml <<< "$pins"
               vp create app -- --name smoke-app
               vp create package -- --name smoke-package
