@@ -595,7 +595,7 @@ it.effect(
 			startImmediately: true
 		})
 		const refusing = yield* Effect.forkChild(app.lifecycle.refuseSnapshot(generation), {startImmediately: true})
-		const saving = yield* Effect.forkChild(copy.save(generation, 'private'), {startImmediately: true})
+		const saving = yield* Effect.forkChild(Effect.asVoid(copy.save(generation, 'private')), {startImmediately: true})
 		yield* Deferred.succeed(release, undefined)
 		yield* Effect.forEach([writing, refusing, saving], Fiber.join, {concurrency: 1, discard: true})
 		assert.isTrue(Option.isNone(yield* kept))
@@ -619,7 +619,7 @@ it.effect(
 				yield* Effect.forEach(Array.range(1, 10), () => Effect.yieldNow, {concurrency: 1, discard: true})
 			})
 			const early = yield* first === 'answer' ? Effect.andThen(answer, refuse) : Effect.tap(refuse, () => answer)
-			const late = yield* Effect.forkChild(copy.save(generation, 'private'), {startImmediately: true})
+			const late = yield* Effect.forkChild(Effect.asVoid(copy.save(generation, 'private')), {startImmediately: true})
 			yield* Deferred.succeed(held, undefined)
 			yield* Effect.forEach([holding, early, late], Fiber.join, {concurrency: 1, discard: true})
 			assert.isTrue(Option.isNone(yield* kept), first)

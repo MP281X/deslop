@@ -15,6 +15,7 @@ import {
 	Path,
 	Predicate,
 	Record,
+	Runtime,
 	Schedule,
 	Schema,
 	Stdio,
@@ -29,6 +30,7 @@ import type {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
+import {layerHeldOpen} from '#server/held-open.ts'
 import {
 	serverMiddleware,
 	layerIcon,
@@ -198,7 +200,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 	)
 	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
 	// Outside the router: member routes ask Gateway on each request, and the layers that serve them ask it once.
-	return HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware}).pipe(
+	return layerHeldOpen(HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware})).pipe(
 		Layer.provide(auth),
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
 		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
@@ -319,6 +321,8 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 		)
 	})
 	NodeRuntime.runMain(
-		program.pipe(Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform))
+		program.pipe(Effect.scoped, Effect.provideService(Logger.LogToStderr, true), Effect.provide(layerPlatform)),
+		// Told to stop, as at every update, is not a failure to systemd.
+		{teardown: (exit, onExit) => Runtime.defaultTeardown(exit, code => onExit(code === 130 ? 0 : code))}
 	)
 }

@@ -1,7 +1,9 @@
 import {Effect, Layer, Option, Schema} from 'effect'
 
 import {McpServer} from 'effect/ai'
-import {HttpRouter, HttpServerRequest} from 'effect/http'
+import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+
+import {untilStop} from '#server/held-open.ts'
 
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription.
 export const McpStream = HttpRouter.middleware()(app =>
@@ -15,6 +17,12 @@ export const McpStream = HttpRouter.middleware()(app =>
 			)
 		) {
 			yield* Effect.annotateCurrentSpan('rpc.stream', true)
+			const response = yield* app
+			if (!(response.body instanceof HttpBody.Stream)) return response
+			return HttpServerResponse.setBody(
+				response,
+				HttpBody.stream(untilStop(response.body.stream), response.body.contentType)
+			)
 		}
 		return yield* app
 	})
