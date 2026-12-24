@@ -79,8 +79,7 @@ export const ridesHttp = layerHttp(
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
 				yield* rides.save((yield* CurrentUser).id, id, source(bytes))
-				// An iPhone app from before 25 December waits for this count; any answer of success will do once it has updated.
-				return HttpServerResponse.jsonUnsafe({unmatchedCancellations: 0})
+				return HttpServerResponse.empty()
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				Effect.catchTags({

@@ -50,8 +50,8 @@ public final class TripsAppSubscriber: ExpoAppDelegateSubscriber {
   }
 }
 
-// What the queue holds: the shares the server took are let go and counted; every other one waits, as it is
-// sending, interrupted or answered, for Trips to read its cause and offer Retry or Discard. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
+// What the queue holds: the shares the server took are let go and counted; every other one is sending or waits with its
+// cause to be sent again or let go. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
 actor PendingShares {
   static let shared = PendingShares()
   private static let foreground: URLSession = {
@@ -67,34 +67,33 @@ actor PendingShares {
   private var resent: [String: Date] = [:]
   private static let pause: TimeInterval = 300
 
-  func settle() async throws -> [String: Any] {
+  func settle() async throws -> SharedBookings.Look {
     ShareFailure.ask()
     let queue = try ShareQueue(app: .main)
     let manager = FileManager.default
-    guard manager.fileExists(atPath: queue.folder.path) else { return ["accepted": 0, "queued": []] }
-    var accepted = 0
-    var queued: [[String: Any]] = []
+    guard manager.fileExists(atPath: queue.folder.path) else { return SharedBookings.Look() }
+    var look = SharedBookings.Look()
     let now = Date()
     // Trips looks again while anything is sending.
-    for id in queue.finish(before: now.addingTimeInterval(-15)) { queued.append(["_tag": "Sending", "id": id]) }
+    look.sending += queue.finish(before: now.addingTimeInterval(-15)).count
     for body in try manager.contentsOfDirectory(at: queue.folder, includingPropertiesForKeys: [.contentModificationDateKey])
     where ShareQueue.types[body.pathExtension] != nil {
       let id = body.deletingPathExtension().lastPathComponent
       if retrying.contains(id) {
-        queued.append(["_tag": "Sending", "id": id])
+        look.sending += 1
         continue
       }
       // Give the extension time to enqueue every file. A crash between writing and resuming leaves no task.
       if ShareAnswer.read(for: body) == nil {
         let queuedAt = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
         if now.timeIntervalSince(queuedAt) < 15 {
-          queued.append(["_tag": "Sending", "id": id])
+          look.sending += 1
           continue
         }
         let uploading = await ShareSessions.shared.hasUpload(id, queue: queue)
         guard manager.fileExists(atPath: body.path) else { continue }
         if retrying.contains(id) || (uploading && ShareAnswer.read(for: body) == nil) {
-          queued.append(["_tag": "Sending", "id": id])
+          look.sending += 1
           continue
         }
       }
@@ -102,21 +101,19 @@ actor PendingShares {
       if answered?.passing != false, now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
         resent[id] = now
         Task { try? await retry(id) }
-        queued.append(["_tag": "Sending", "id": id])
+        look.sending += 1
         continue
       }
-      guard let answer = answered else {
-        queued.append(["_tag": "Interrupted", "id": id])
-        continue
-      }
-      if answer.accepted {
+      if let answered, answered.accepted {
         Self.remove(body)
-        accepted += 1
+        look.landed += 1
         continue
       }
-      queued.append(["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status])
+      // Without an answer the upload was cut off.
+      let told = answered?.told ?? ("Booking not added yet", "The upload stopped before Trips answered.")
+      look.shares.append(.init(id: id, title: told.0, cause: told.1, retry: answered?.passing != false))
     }
-    return ["accepted": accepted, "queued": queued]
+    return look
   }
 
   // Sends the body again now, in the foreground, and records the answer as the background session would.
@@ -153,5 +150,50 @@ actor PendingShares {
     try? FileManager.default.removeItem(at: body)
     try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
     ShareFailure.settled(ShareUploads.id(body))
+  }
+}
+
+// The bookings shared from other apps, as the cards over the line tell them.
+@MainActor @Observable
+final class SharedBookings {
+  struct Share: Identifiable, Sendable {
+    let id: String
+    let title: String
+    let cause: String
+    // Whether sending it again may help.
+    let retry: Bool
+  }
+
+  struct Look: Sendable {
+    var sending = 0
+    var landed = 0
+    var shares: [Share] = []
+  }
+
+  private(set) var look = Look()
+  // Grows with each booking that landed and each that newly failed, for one haptic each.
+  private(set) var landed = 0
+  private(set) var failed = 0
+
+  // Looks once, and every three seconds while one is on its way.
+  func watch() async {
+    repeat {
+      guard let next = try? await PendingShares.shared.settle() else { return }
+      let known = Set(look.shares.map(\.id))
+      if next.landed > 0 { landed += 1 } else if next.shares.contains(where: { !known.contains($0.id) }) { failed += 1 }
+      look = next
+      try? await Task.sleep(for: .seconds(3))
+    } while !Task.isCancelled && look.sending > 0
+  }
+
+  func settle(_ share: Share, retry: Bool) async {
+    look.shares.removeAll { $0.id == share.id }
+    if retry {
+      look.sending += 1
+      try? await PendingShares.shared.retry(share.id)
+    } else {
+      try? await PendingShares.shared.drop(share.id)
+    }
+    await watch()
   }
 }

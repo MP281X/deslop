@@ -18,18 +18,10 @@ import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
 import {Board} from '#rides/contract.ts'
 import type {BookingDocument, DocumentId, RideId, RidesError, TicketPage} from '#rides/contract.ts'
-import type {SettledShares, ShareId} from '#rides/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
-// The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
-export type ShareQueue = {
-	readonly drop: (id: ShareId) => Effect.Effect<void, RidesError>
-	readonly retry: (id: ShareId) => Effect.Effect<void, RidesError>
-	readonly settle: Effect.Effect<SettledShares, RidesError>
-}
-
-// What each host does on its own: keeping tickets offline, opening tickets, Live Activities and share queue.
+// What each host does on its own: keeping tickets offline, opening tickets and Live Activities.
 export class Handset extends Context.Service<
 	Handset,
 	{
@@ -59,7 +51,6 @@ export class Handset extends Context.Service<
 		}>
 		// The tickets kept on this device, at once and after each change.
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
-		readonly shares: Option.Option<ShareQueue>
 		// Every code on a ticket in reading order, with the text of the page it is on; none when it holds none or cannot be read.
 		readonly ticketCodes: (ticket: {pages: readonly TicketCode[]; uri: string}) => Effect.Effect<readonly TicketCode[]>
 	}

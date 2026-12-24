@@ -21,14 +21,13 @@ import {boardingCodes} from './tickets/shared.ts'
 import type {TicketCode} from './tickets/shared.ts'
 import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './workspace/screen.ts'
 
-import {queuedShares} from '#capture/screen.ts'
 import {tripLines} from '#home/screen.ts'
 import type {TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
-import {ShareId, shownBoard} from '#rides/screen.ts'
+import {shownBoard} from '#rides/screen.ts'
 import {placeAndDay, titleOf} from '#rides/shared.ts'
 
 // A ride and the day it is on, while the board has it.
@@ -63,7 +62,6 @@ const Screen = definition.make({
 		returned: false,
 		route: $.props.route,
 		savedDocuments: [],
-		shares: [],
 		woke: Option.none(),
 		writes: Writes.none
 	}),
@@ -229,77 +227,49 @@ const Screen = definition.make({
 			routeMissing: notFound,
 			// The way out of a link to nothing, and of the ride an address opened.
 			selection: {back: p.part((el, event: string) => el.on(event, Message.Back())), open: Option.isSome(id)},
-			// What is asked of a share that needs a look: send it again, or let it go.
-			settleShare: p.part((el, event: string) =>
-				el.on(event, payload =>
-					Option.getOrUndefined(
-						Option.map(
-							Schema.decodeUnknownOption(Schema.Struct({id: ShareId, retry: Schema.Boolean}))(payload),
-							chosen => (chosen.retry ? Message.RetryShare({id: chosen.id}) : Message.DropShare({id: chosen.id}))
-						)
-					)
-				)
-			),
-			// The shares that need a look, each with its cause, apart from the ones on their way.
-			shares: {
-				answered: Array.filter(model.shares, share => share.state !== 'sending'),
-				sending: Array.countBy(model.shares, share => share.state === 'sending')
-			},
 			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes
 		}
 	},
-	subscriptions: $ => {
-		const account = ownerOf($.model.account)
-		return [
-			Router.subscription(TripsRoute, $.model.route, (route, location) =>
-				Message.Route({index: location.index, route})
-			),
-			Subscription.make(
-				'account',
-				observeRead(
-					TripsReads.useSync(reads => reads.account),
-					result => Message.Account({result})
-				)
-			),
-			Subscription.make(
-				'board',
-				observeRead(
-					TripsReads.useSync(reads => reads.board),
-					result => Message.Board({result})
-				)
-			),
-			Subscription.make(
-				'reachable',
-				Stream.unwrap(
-					TripsReads.useSync(reads => observe(reads.reachable, reachable => Message.Reachable({reachable})))
-				)
-			),
-			Subscription.make(
-				'blocked',
-				Stream.unwrap(TripsReads.useSync(reads => observe(reads.blocked, blocked => Message.Blocked({blocked}))))
-			),
-			Subscription.make('push', registering),
-			Subscription.make(
-				'saved-documents',
-				Stream.map(savedDocuments, ids => Message.SavedDocuments({ids}))
-			),
-			Subscription.make(
-				'foreground',
-				Stream.map(activated, () => Message.Reread({foreground: true}))
-			),
-			Subscription.make(
-				'left',
-				Stream.map(left, () => Message.Left())
-			),
-			Option.isSome(account)
-				? queuedShares({sending: Array.some($.model.shares, share => share.state === 'sending')}, settled =>
-						Message.Shares({settled})
-					)
-				: undefined
-		]
-	},
+	subscriptions: $ => [
+		Router.subscription(TripsRoute, $.model.route, (route, location) => Message.Route({index: location.index, route})),
+		Subscription.make(
+			'account',
+			observeRead(
+				TripsReads.useSync(reads => reads.account),
+				result => Message.Account({result})
+			)
+		),
+		Subscription.make(
+			'board',
+			observeRead(
+				TripsReads.useSync(reads => reads.board),
+				result => Message.Board({result})
+			)
+		),
+		Subscription.make(
+			'reachable',
+			Stream.unwrap(TripsReads.useSync(reads => observe(reads.reachable, reachable => Message.Reachable({reachable}))))
+		),
+		Subscription.make(
+			'blocked',
+			Stream.unwrap(TripsReads.useSync(reads => observe(reads.blocked, blocked => Message.Blocked({blocked}))))
+		),
+		Subscription.make('push', registering),
+		Subscription.make(
+			'saved-documents',
+			Stream.map(savedDocuments, ids => Message.SavedDocuments({ids}))
+		),
+		Subscription.make(
+			'foreground',
+			Stream.map(activated, () => Message.Reread({foreground: true}))
+		),
+		Subscription.make(
+			'left',
+			Stream.map(left, () => Message.Left())
+		)
+	],
 	update
 })
 

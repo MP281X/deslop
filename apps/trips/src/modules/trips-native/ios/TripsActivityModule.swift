@@ -28,19 +28,6 @@ public final class TripsActivityModule: Module {
             presenter.present(controller, animated: true)
         }.runOnQueue(.main)
 
-        // The bookings the share sheet queued: what the server took since the last look, and what still waits.
-        AsyncFunction("settleShares") { () async throws -> [String: Any] in
-            try await PendingShares.shared.settle()
-        }
-
-        AsyncFunction("retryShare") { (id: String) async throws in
-            try await PendingShares.shared.retry(id)
-        }
-
-        AsyncFunction("dropShare") { (id: String) async throws in
-            try await PendingShares.shared.drop(id)
-        }
-
         // A push-to-start can land while the app starts the same channel itself: the later copy ends.
         OnCreate {
             self.arrivals = Task { @MainActor in
