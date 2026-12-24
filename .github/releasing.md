@@ -74,6 +74,13 @@ The default scratch copy uses `xyz.mp281x.scratch.*` ids without entitlements:
 - **`--release`** re-signs with the app's own ids and entitlements, as `<app>dev.app`, like a full CI build.
 - **`--origin <url>`** points the bundle and `DeslopServer` at a tailnet-only preview with a scratch data copy (admits the simulator as the local developer without sign-in). Afterwards, stop the preview and remove its exposure.
 
+A share needs the app and its extension in one app group, which no scratch copy above has. Build it whole on the Mac:
+
+1. `export EXPO_PUBLIC_APP_URL=<url>`, a scratch server's. Without `--domain` it lets everyone in, so Gateway is never asked.
+2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` replace `group.xyz.mp281x.<app>` with `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `CODE_SIGN_IDENTITY=-`.
+3. In the built app, extension first, turn `xyz.mp281x.` into `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
+4. Install it. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` names the scratch group and `DeslopServer` in the app's `Info.plist` is your server.
+
 ## Native tools
 
 To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream Linux x64 release, replace its license file (FFmpeg's names its version and build), then compress the binary with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, below GitHub's 100 MB file limit.
