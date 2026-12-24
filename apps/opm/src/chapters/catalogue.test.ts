@@ -1,49 +1,17 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Option, Struct} from 'effect'
+import {Array, Effect, Layer, Option, Stream, Struct} from 'effect'
 
-import {catalogueEvent, readable} from './catalogue.ts'
-import {ChapterEntry, ChapterNumber, ReadingPosition} from './contract.ts'
-import {Catalogue, catalogueWith} from './shared.ts'
+import {Digest} from 'effect/crypto'
 
-function entry(number: number) {
-	return ChapterEntry.make({
-		cover: Option.none(),
-		number: ChapterNumber.make(number),
-		pageCount: 2,
-		postedAt: Option.none(),
-		series: 'manga',
-		title: ''
-	}) satisfies ChapterEntry
-}
+import {layerMemoryStore} from '@deslop/runtime/server/store'
 
-const current = {
-	change: {removed: [], reset: false, upserted: [entry(3)]},
-	entries: [entry(3), entry(2), entry(1)],
-	previous: 'two chapters',
-	revision: 'three chapters'
-}
+import {makeCatalogue, readable} from './catalogue.ts'
+import {CatalogueEvent, ReadingPosition} from './contract.ts'
+import {Chapters} from './server.ts'
 
-it('brings any reader to the same chapters, sending only what its revision lacks', () => {
-	const older = Catalogue.make({entries: [entry(2), entry(1)], revision: 'two chapters'})
-	const change = catalogueEvent(Option.some(older.revision), current)
-	assert.deepStrictEqual(Array.map(change.upserted, Struct.get('number')), [3])
-	const updated = catalogueWith(older, change)
-	assert.deepStrictEqual(updated, Catalogue.make({entries: current.entries, revision: 'three chapters'}))
-
-	const same = catalogueEvent(Option.some(updated.revision), current)
-	assert.deepStrictEqual(same.upserted, [])
-	assert.strictEqual(catalogueWith(updated, same), updated)
-
-	for (const held of [Option.none<string>(), Option.some('another list')]) {
-		const whole = catalogueEvent(held, current)
-		assert.isTrue(whole.reset)
-		assert.deepStrictEqual(
-			catalogueWith(Catalogue.make({entries: [entry(9)], revision: 'another list'}), whole),
-			updated
-		)
-	}
-})
+// The revision that names an empty list: the SHA-256 of `[]`.
+const EMPTY_REVISION = '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'
 
 it.effect(
 	'leaves out a stored row that does not decode or whose number names no chapter',
@@ -54,3 +22,20 @@ it.effect(
 		assert.deepStrictEqual(Array.map(read, Struct.get('number')), [0, 236.5])
 	})
 )
+
+it.layer(Layer.merge(Layer.provideMerge(Chapters.migrations, layerMemoryStore), Digest.layerWebCrypto))(test => {
+	test.effect(
+		'sends the whole list to a reader that holds none or an older one, and only its revision to one that holds it',
+		Effect.fnUntraced(function* () {
+			const catalogue = yield* makeCatalogue
+			const [whole, older, same] = yield* Effect.forEach(
+				[Option.none(), Option.some('older'), Option.some(EMPTY_REVISION)],
+				held => Effect.flatMap(Stream.runHead(catalogue.events({held})), Effect.fromOption),
+				{concurrency: 1}
+			)
+			assert.deepStrictEqual(whole, CatalogueEvent.make({entries: Option.some([]), revision: EMPTY_REVISION}))
+			assert.deepStrictEqual(older, whole)
+			assert.deepStrictEqual(same, CatalogueEvent.make({entries: Option.none(), revision: EMPTY_REVISION}))
+		})
+	)
+})

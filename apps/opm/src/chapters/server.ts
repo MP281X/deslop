@@ -6,7 +6,6 @@ import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
-import {notificationMigrations} from '@deslop/runtime/server/notification-migrations'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
@@ -140,15 +139,12 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 		return {...catalogueReads, repair}
 	})
 }) {
-	// The chapters ledger hands its phones to the shared one, so it runs after it, and the reading ledger after both.
+	// The reading ledger points at the chapters, so it runs after theirs.
 	static readonly migrations = Layer.provide(
 		Layer.effectDiscard(
 			Migrator.make({})({loader: Migrator.fromRecord(readingMigrations), table: 'reading_migrations'})
 		),
-		Layer.provideMerge(
-			Layer.effectDiscard(Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'chapters_migrations'})),
-			notificationMigrations
-		)
+		Layer.effectDiscard(Migrator.make({})({loader: Migrator.fromRecord(migrations), table: 'chapters_migrations'}))
 	)
 
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), Digest.layerWebCrypto)

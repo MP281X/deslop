@@ -19,9 +19,6 @@ import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {listEvents} from '@deslop/runtime/shared/list'
-import type {ListEvent} from '@deslop/runtime/shared/list'
-
 import {
 	Chapter,
 	CatalogueEvent,
@@ -37,8 +34,7 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
-import type {ChapterKey, ReadingSave} from './contract.ts'
-import {reduceChapters} from './shared.ts'
+import type {ReadingSave} from './contract.ts'
 
 export type EntryRow = typeof EntryRow.Type
 export const EntryRow = Schema.Struct({
@@ -87,25 +83,6 @@ function readError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
 }
 
-// A reader that holds the revision before or after the last change is sent that change or nothing; any other is sent the list.
-export function catalogueEvent(
-	held: Option.Option<string>,
-	current: {
-		readonly change: ListEvent<ChapterEntry, ChapterKey>
-		readonly entries: readonly ChapterEntry[]
-		readonly previous: string
-		readonly revision: string
-	}
-) {
-	const unchanged = {removed: [], reset: false, upserted: []}
-	const whole = {removed: [], reset: true, upserted: current.entries}
-	const step = Option.contains(held, current.previous) ? current.change : whole
-	return CatalogueEvent.make({
-		...(Option.contains(held, current.revision) ? unchanged : step),
-		revision: current.revision
-	})
-}
-
 export const makeCatalogue = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const reactivity = yield* Reactivity.Reactivity
@@ -121,20 +98,16 @@ export const makeCatalogue = Effect.gen(function* () {
 		`,
 		readable(EntryRow)
 	)
-	// The list, the change that led to it and the revision on either side. Its content names a revision, so one a reader kept through a server restart still matches.
-	const catalogue = yield* listEvents(
-		Stream.mapError(sql.reactive(['chapters'], listCatalogue), readError),
-		keyOf
-	).pipe(
-		Stream.mapAccumEffect(
-			() => ({entries: Array.empty<ChapterEntry>(), revision: ''}),
-			Effect.fnUntraced(function* (before, change: ListEvent<ChapterEntry, ChapterKey>) {
-				const entries = reduceChapters(before.entries, change)
-				const text = yield* Effect.mapError(Schema.encodeEffect(EntriesJson)(entries), readError)
-				const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
-				return Tuple.make({entries, revision}, [{change, entries, previous: before.revision, revision}])
+	// The list and the revision its content names, so one a reader kept through a server restart still matches.
+	const catalogue = yield* sql.reactive(['chapters'], listCatalogue).pipe(
+		Stream.mapEffect(
+			Effect.fnUntraced(function* (entries) {
+				const text = yield* Schema.encodeEffect(EntriesJson)(entries)
+				return {entries, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
 			})
 		),
+		Stream.mapError(readError),
+		Stream.changesWith((before, after) => before.revision === after.revision),
 		Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 	)
 	// One reader stays on the list, so a connection finds it read. A failed read lets it go, and the next one reads it afresh.
@@ -187,7 +160,13 @@ export const makeCatalogue = Effect.gen(function* () {
 				Stream.buffer({capacity: 1, strategy: 'sliding'}),
 				Stream.mapAccum(
 					() => request.held,
-					(held, current) => Tuple.make(Option.some(current.revision), [catalogueEvent(held, current)])
+					(held, current) =>
+						Tuple.make(Option.some(current.revision), [
+							CatalogueEvent.make({
+								entries: Option.liftPredicate(current.entries, () => !Option.contains(held, current.revision)),
+								revision: current.revision
+							})
+						])
 				)
 			),
 		manifest: (chapter: ChapterIdentity) => {

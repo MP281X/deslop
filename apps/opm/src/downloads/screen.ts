@@ -18,7 +18,7 @@ import {
 
 import {Command, Component} from 'effect/ui'
 
-import type {CompletedFileError, CompletedFiles} from '@deslop/runtime/iphone/completed-files'
+import type {CompletedFileError, CompletedFiles} from './iphone.ts'
 
 import {ChapterIdentity, Manifest} from '#chapters/contract.ts'
 import type {PageAddress} from '#chapters/shared.ts'

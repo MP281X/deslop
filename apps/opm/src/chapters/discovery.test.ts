@@ -39,12 +39,7 @@ const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
 })
 
 function releasePost(number: number, at: string, link: string) {
-	return Post.make({
-		links: [link],
-		number: ChapterNumber.make(number),
-		postedAt: DateTime.makeUnsafe(at),
-		series: 'manga'
-	})
+	return Post.make({link, number: ChapterNumber.make(number), postedAt: DateTime.makeUnsafe(at), series: 'manga'})
 }
 
 function chapter(series: Series, number: number) {
@@ -81,10 +76,9 @@ it('tries the first post of a new chapter and the newest post of a repaired one 
 					releasePost(242, '2026-11-18T09:03:00Z', 'https://cubari.moe/read/imgchest/repost-242/')
 				],
 				[chapter('manga', 243), chapter('manga', 242)],
-				[],
 				HashSet.make(keyOf({number: ChapterNumber.make(243), series: 'manga'}))
 			),
-			group => [group[0], Array.map(group[1], candidate => candidate.links[0])]
+			group => [group[0], Array.map(group[1], Struct.get('link'))]
 		),
 		[
 			[

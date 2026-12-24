@@ -86,7 +86,8 @@ export const chapterSources = Effect.fn('Providers.chapterSources')(function* (
 			},
 			{concurrency: 'unbounded'}
 		)),
-		chapter: Effect.fnUntraced(function* (post: Post, link: string, now: DateTime.Utc, gone: HashSet.HashSet<string>) {
+		chapter: Effect.fnUntraced(function* (post: Post, now: DateTime.Utc, gone: HashSet.HashSet<string>) {
+			const link = post.link
 			const source = CUBARI.exec(link)?.groups
 			const details = yield* Predicate.isUndefined(source)
 				? pipe(
