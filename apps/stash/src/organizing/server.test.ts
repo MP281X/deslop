@@ -325,10 +325,25 @@ it.layer(NodeServices.layer)(test => {
 					Effect.mapError(() => GONE)
 				)
 			)
+			// Another spelling of the tag it was offered is that tag.
+			yield* Ref.set(tag, 'interfaces')
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			assert.strictEqual((yield* server.settled()).status, 'ready')
 			const tags = yield* server.notes.tagEntries()
 			assert.deepStrictEqual(Array.map(tags, Struct.pick(['count', 'name'])), [{count: 2, name: 'layout'}])
+		})
+	)
+
+	test.effect(
+		'files a new note once when the last note under its tag is deleted meanwhile',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
+			yield* server.settled(0, SECOND)
+			yield* Ref.set(server.meanwhile, server.notes.remove(SECOND))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			assert.strictEqual((yield* server.settled()).status, 'ready')
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS])
 		})
 	)
 

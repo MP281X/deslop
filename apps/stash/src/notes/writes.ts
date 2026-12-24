@@ -108,6 +108,11 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		Result: NoteTag.select.mapFields(Struct.pick(['tag'])),
 		execute: id => sql`SELECT tag FROM ${sql(NoteTag.table)} WHERE noteId = ${id} LIMIT 1`
 	})
+	const tagNames = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Tag.select.mapFields(Struct.pick(['name'])),
+		execute: () => sql`SELECT name FROM ${sql(Tag.table)}`
+	})
 
 	function findNote(id: NoteId) {
 		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
@@ -163,13 +168,13 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		const readAt = yield* asNotesError(nextReadAt)
 		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
 		if (Option.isNone(yield* filed(id))) {
-			const inUse = Array.map(yield* listTagEntries(), Struct.get('name'))
-			const tags = reconcileOrganization(input.organization, inUse).tags
+			const known = Array.map(yield* tagNames(), Struct.get('name'))
+			const tags = reconcileOrganization(input.organization, [...input.offered, ...known]).tags
 			// Filed under a tag split meanwhile, it is asked again, so the tag does not come back beside its halves.
 			if (
 				pipe(
 					Array.map(tags, Struct.get('name')),
-					Array.intersection(Array.difference(input.offered, inUse)),
+					Array.intersection(Array.difference(input.offered, known)),
 					Array.isReadonlyArrayNonEmpty
 				)
 			) {

@@ -27,7 +27,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					Stream.buffer({capacity: 1, strategy: 'sliding'}),
 					Stream.mapEffect(
 						Effect.fnUntraced(function* (_, sent) {
-							// The answer to a write goes out first, and writes close together make one list.
+							// The answer to a write goes out first, and writes close together make two lists at most.
 							if (sent > 0) yield* Effect.sleep('20 millis')
 							const notes = Array.map(
 								yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
