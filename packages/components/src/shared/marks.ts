@@ -34,4 +34,4 @@ export const brandMarks = {
 export type MarkOptions = {readonly brand?: Brand; readonly pixel?: boolean; readonly source?: string}
 
 export type Brand = typeof Brand.Type
-export const Brand = Schema.Literals(['anthropic', 'claude', 'dual', 'mobbin', 'openai', 'opencode', 't3'])
+export const Brand = Schema.Literals(['anthropic', 'claude', 'dual', 'mobbin', 'opencode', 't3'])

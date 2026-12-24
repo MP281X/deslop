@@ -138,7 +138,7 @@ const VIEWS = [
 	{
 		app: 'gateway',
 		args: {range: '30d'},
-		scratch: `INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown) VALUES ('proof-1', 'github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 'byok', 3.9, 1, 1, 1240000, 1), ('proof-2', 'github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 'balance', 0.8, 1, 0, 210000, 1), ('proof-3', 'github:0', ${hoursAhead(-9)}, 'trips', 'gpt-6.3-astra', 'openai', 'openai', 0.03, 1, 0, 8000, 1)`,
+		scratch: `INSERT INTO ai_calls (owner, at, app, model, provider, costUsd, costUncertain, tokens, tokensUncertain) VALUES ('github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 3.9, 1, 1240000, 0), ('github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 0.8, 0, 210000, 0), ('github:0', ${hoursAhead(-9)}, 'trips', 'claude-haiku-5-5', 'anthropic', 0.03, 1, 8000, 0)`,
 		tool: 'read_ai_use'
 	}
 ]
