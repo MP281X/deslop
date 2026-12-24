@@ -204,11 +204,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 								(SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
 									ORDER BY start + coalesce(duration, 0) DESC LIMIT 1)
 								ELSE (SELECT max(work.start + coalesce(work.duration, 0)) FROM spans AS work WHERE work.trace = traces.id
-									AND work.start <= root.start + coalesce(root.duration, 0) AND NOT EXISTS (
+									AND work.start <= root.start + coalesce(root.duration, 0) AND (work.id = root.id OR NOT EXISTS (
 										WITH RECURSIVE above(parent, kind) AS (
 											SELECT work.parent, work.kind
 											UNION SELECT up.parent, up.kind FROM above JOIN spans AS up ON up.trace = work.trace AND up.span = above.parent
-										) SELECT 1 FROM above WHERE kind = 1))
+										) SELECT 1 FROM above WHERE kind = 1)))
 								END AS at
 							FROM traces JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
 							WHERE traces.id IN (SELECT value FROM json_each(${ids}))

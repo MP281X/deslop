@@ -33,6 +33,8 @@ type Held = {
 	// Open until it ends, and `worth` whether something in it already says to keep it.
 	readonly kept: MutableRef.MutableRef<Option.Option<boolean>>
 	lead: Option.Option<Tracer.Span>
+	// Whether an earlier part of a stream was kept, so the stream itself is too.
+	told: boolean
 	worth: boolean
 }
 
@@ -77,6 +79,7 @@ export function layerRounds(app: {readonly everything: boolean}) {
 								held: MutableList.make(),
 								kept: MutableRef.make(Option.none()),
 								lead: Option.none(),
+								told: false,
 								worth: false
 							})
 						)
@@ -102,7 +105,9 @@ export function layerRounds(app: {readonly everything: boolean}) {
 							trace.ended = true
 							const slow = !isStream(trace) && Duration.isGreaterThan(Duration.nanos(endTime - options.startTime), SLOW)
 							const changed = span.attributes.get('changed') === true
-							if (Option.isNone(MutableRef.get(trace.kept))) decide(trace, {kept: trace.worth || slow || changed})
+							if (Option.isNone(MutableRef.get(trace.kept))) {
+								decide(trace, {kept: trace.worth || trace.told || slow || changed})
+							}
 						}
 						function release() {
 							sampling.sampled = true
@@ -115,7 +120,9 @@ export function layerRounds(app: {readonly everything: boolean}) {
 								if (trace.held.length < HELD) return
 								if (!isStream(trace)) return decide(trace, {kept: true})
 								const held = MutableList.takeAll(trace.held)
-								if (trace.worth) Array.forEach(held, step => step())
+								if (!trace.worth) return
+								Array.forEach(held, step => step())
+								trace.told = true
 								trace.worth = false
 							},
 							onSome: kept => {

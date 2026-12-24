@@ -129,7 +129,7 @@ it.effect('keeps only the slow and failed work of an app that holds everything, 
 			assert.deepStrictEqual(spans.names(), ['Spec.step', 'Spec.failed', 'Spec.step', 'Spec.slow'])
 			const seen = spans.names().length
 			const steps = pipe(step, Array.replicate(999), Effect.forEach(Function.identity, {concurrency: 1, discard: true}))
-			// Only the thousand steps of a stream that hold a failure, and all of a request that takes as many.
+			// Only the thousand steps of a stream that hold a failure, then its last ones with the stream itself, and all of a request that takes as many.
 			yield* steps.pipe(
 				Effect.andThen(step),
 				Effect.andThen(Effect.exit(Effect.withSpan(Effect.fail('no'), 'Spec.failed'))),
@@ -137,9 +137,9 @@ it.effect('keeps only the slow and failed work of an app that holds everything, 
 				Effect.andThen(steps),
 				Effect.withSpan('Spec.stream', {attributes: {'rpc.stream': true}})
 			)
-			assert.strictEqual(spans.names().length, seen + 1000)
+			assert.strictEqual(spans.names().length, seen + 2000)
 			yield* steps.pipe(Effect.andThen(step), Effect.withSpan('Spec.request'))
-			assert.strictEqual(spans.names().length, seen + 2001)
+			assert.strictEqual(spans.names().length, seen + 3001)
 			// A request says its route and status only while its span is sampled.
 			assert.isTrue((yield* Effect.withSpan(Effect.currentSpan, 'Spec.request', {kind: 'server'})).sampled)
 		})
