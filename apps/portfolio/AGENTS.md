@@ -1,5 +1,5 @@
 # Portfolio intent
 
-- A public page with a design of its own.
-- Keep the public profile and printable CV usable without sign-in or live presence. Never persist visitor data: `strangers` in `server.ts` keeps what names them out of Scope.
-- Presence stays on the web. Reloads and sibling tabs share one guest cursor until the last tab closes.
+- Custom-designed public page.
+- Public profile and printable CV work without sign-in or live presence. Never persist visitor data; `strangers` in `server.ts` keeps identifying fields out of Scope.
+- Web-only presence: reloads and sibling tabs share one guest cursor until the last tab closes.

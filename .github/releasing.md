@@ -1,29 +1,29 @@
 # Releasing
 
-Actions use their major tag, such as `actions/checkout@v7`, never a commit; `setup-vp` names its latest release, since its `v1` tag stopped at 1.15.
+Actions use major tags (e.g. `actions/checkout@v7`), never commits; `setup-vp` pins its latest release (`v1` stopped at 1.15).
 
-- **npm.** `matteo_paludgnach` approves a first publish's URL.
-- **Apple.** Release cloud-signs via the App Store Connect team API key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`; needs the Admin role — if Apple denies signing access, the user checks the role and replaces the secrets). No registered device, local distribution certificate or Apple sign-in.
+- **npm.** `matteo_paludgnach` approves first-publish URLs.
+- **Apple.** Cloud-signed via App Store Connect team API key (`ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8`; needs Admin role — if denied, user checks role and replaces secrets). No registered device, local distribution cert or Apple sign-in.
 
 ## Pull requests
 
-Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and run every check, build and test in parallel. Shared changes also exercise both generators; a standalone change to Markdown and agent files alone runs `vp run check` and the agent text suite. If a stack splits or loses its tip, rerun the whole run (`gh run rerun <run>`) of each new tip before merging; rerunning the `Verify` job alone repeats none of its parts.
+Push restacked branches together so the stack tip has every lower head. Lower layers run `vp check`; standalone PRs and stack tips merge `main` and run checks, builds and tests in parallel. Shared changes test both generators; Markdown/agent-only PRs run `vp run check` and agent-text tests. If a stack splits or loses its tip, rerun the full run (`gh run rerun <run>`) on each new tip before merging (rerunning `Verify` alone reruns nothing).
 
-`Verify` is the required check and passes only when every part did. It then records that exact content for 14 days, so `main` publishes without a second pass when nothing else landed in between; any other content is checked in full.
+`Verify` is required and passes only when all parts pass; it caches exact content for 14 days so `main` publishes without re-running if nothing landed in between.
 
-PR edits never start Verify. After changing the base branch, push a commit or reopen the PR to verify the new merge result before merging.
+PR edits never trigger Verify. After changing base branch, push a commit or reopen the PR to verify the new merge.
 
 ## A new app
 
-1. Only for an app with an iPhone part: before the first upload, group ID registrations, capability changes, app and group creation and access grants for [approval](../agents/preferences.md#permissions). Use the T3 Code browser. Match the app and extension IDs to their entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, a free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In its TestFlight tab, add an internal group with access to all builds and the other apps' testers.
-2. First npm publish, packed as Release does:
+1. iPhone apps only: before first upload, group ID registrations, capability changes, app/group creation and access grants for [approval](../agents/preferences.md#permissions). Use T3 browser. Match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In TestFlight tab, add an internal group with access to all builds and existing testers.
+2. First npm publish (packed like Release):
 
 ```bash
 PACK=$(node tools/build/src/release.ts pack <name>)
 vpx --package "$PACK" <name> --help
 ```
 
-3. Publish and trust print npmjs.com approval URLs that last about five minutes: run each in the background and show its URL. Merge within two days, or the trust record expires unused; then `npm trust list @deslop/<name>` shows its id, `npm trust revoke @deslop/<name> --id=<id>` removes it, and trust runs again.
+3. Publish and trust print npmjs.com URLs (~5 min TTL): run each in background and show URL. Merge within 2 days or trust expires; inspect with `npm trust list @deslop/<name>`, revoke with `npm trust revoke @deslop/<name> --id=<id>`, and re-run trust.
 
 ```bash
 npm whoami || script -qefc 'npm login --auth-type=web' /dev/null
@@ -31,48 +31,48 @@ script -qefc "npm publish $PACK --auth-type=web" /dev/null
 script -qefc 'npm trust github @deslop/<name> --file deploy.yaml --repo MP281X/deslop --allow-publish --yes' /dev/null
 ```
 
-A publishable tool uses `tools/lint`’s publish fields and `pack.deps`, starts at `0.1.0`, joins `tools/lint` in `publish` in [`release-steps.ts`](../tools/build/src/release-steps.ts), and packs with `vp -C tools/<name> pm pack` for its first publish. Generated libraries are bundled into their consumers, not published.
+Publishable tools copy `tools/lint`'s publish fields and `pack.deps`, start at `0.1.0`, join `publish` in [`release-steps.ts`](../tools/build/src/release-steps.ts), and pack via `vp -C tools/<name> pm pack`. Generated libraries bundle into consumers, not published.
 
 ## Follow a release
 
-A merge to `main` publishes the changed npm packages and uploads nothing to Apple, which caps uploads per day. iPhone apps upload in three ways, always only those changed since their last upload and without publishing npm packages:
+Merging to `main` publishes changed npm packages and skips Apple (daily upload cap). Changed iPhone apps upload without npm in three ways:
 
-- **Daily.** Every morning at 04:23 UTC, from `main`.
-- **On request.** `gh workflow run deploy.yaml`, from `main`.
-- **Before merging.** Push a `testflight/<name>` branch; the next daily run puts `main`'s build back.
+- **Daily:** 04:23 UTC from `main`.
+- **On request:** `gh workflow run deploy.yaml` from `main`.
+- **Pre-merge:** push `testflight/<name>`; next daily restores `main`.
 
-- **By hand.** `gh workflow run deploy.yaml -f servers=true` releases the npm packages from `main` without a merge.
-- **Reruns.** A rerun keeps its run's number, so it skips npm or TestFlight once a later run has shipped there; its summary says which.
-- **Apple.** Up to five Macs archive and upload changed apps in parallel; each Mac's summary lists its apps as uploaded, skipped or failed at a stage, and one app's failure leaves the others to ship. Each accepted upload is recorded at once as a GitHub deployment of `testflight-<app>` with the build's fingerprint; it counts for 85 days, so an unchanged app uploads again just before its build expires at 90. Apple refuses a build number twice, so a run that ended after upload without its record can't be retried; the next daily run uploads that fingerprint again. Uploaded is not processed: check the app's TestFlight tab.
-- **Locks.** A newer push cancels the pull request's or npm release's older run, and a merge never cancels a daily or requested upload; TestFlight queues under one lock and each Mac asks for the newest record again before archiving.
-- **npm.** Each package listed with a version in the Publish summary answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
-- **Production.** Each app's update timer installed the release once `/api/runtime` answers 200 with the new version.
-- **Follow-up.** Once authorized, finish what the release needs: Apple Developer identifiers and capabilities and App Store Connect TestFlight groups in the T3 Code browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for a new or moved MCP server.
-- **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Check installed builds and active TestFlight builds before proposing a removal group for [approval](../agents/preferences.md#permissions).
+- **Manual npm:** `gh workflow run deploy.yaml -f servers=true` from `main`.
+- **Reruns:** keep their run number, skipping npm or TestFlight if a later run already shipped (summary says which).
+- **Apple:** up to 5 Macs archive/upload changed apps in parallel; summaries list uploaded/skipped/failed per stage, and one failure doesn't block others. Accepted uploads record a `testflight-<app>` GitHub deployment with build fingerprint (valid 85 days so unchanged apps re-upload before 90-day expiry). Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next daily re-uploads it. Uploaded ≠ processed: check TestFlight tab.
+- **Locks:** newer pushes cancel older PR or npm runs; merges never cancel daily/requested uploads. TestFlight serializes under one lock, re-checking latest records before archiving.
+- **npm:** published versions appear via `npm view @deslop/<name> version` (registry may lag several minutes).
+- **Production:** update timer installed the release once `/api/runtime` returns 200 with the new version.
+- **Follow-up:** once authorized, finish Apple Developer IDs/capabilities and App Store Connect TestFlight groups in T3 browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for new/moved MCP servers.
+- **Audit:** list Apple Developer capabilities, profiles, IDs and App Groups unused by any entitlement under `apps/`. Check installed and active TestFlight builds before proposing removal for [approval](../agents/preferences.md#permissions).
 
-Public TestFlight and App Store release are separate outward actions.
+Public TestFlight and App Store releases are separate outward actions.
 
 ## Simulator builds
 
-For screens, run `.github/simulator.sh <app>` from the worktree; it reuses the Mac's cached base (or downloads a matching one), swaps in the worktree's JS and assets (including uncommitted edits) on `SIMULATOR_MAC` and prints the `.app` path to install with device tools. Pushes never build Simulator bases. If a base is missing, dispatch one from a pushed branch with the native changes, then rerun the script once it finishes (bases expire after 15 days):
+For screens, run `.github/simulator.sh <app>` from the worktree: reuses cached Mac base (or downloads matching), swaps worktree JS/assets (including uncommitted edits) on `SIMULATOR_MAC`, and prints `.app` path for device tools. Pushes never build bases. If missing, dispatch from a pushed branch with native changes, then rerun (bases expire after 15 days):
 
 ```bash
 gh workflow run simulator.yaml --ref "$(git branch --show-current)" -f apps=stash,trips
 ```
 
-The default scratch copy uses `xyz.mp281x.scratch.*` ids without entitlements:
+Default scratch copy uses `xyz.mp281x.scratch.*` IDs without entitlements:
 
-- **`--quick`** compiles with Hermes `-Og` instead of Release's `-O`.
-- **`--release`** re-signs with the app's own ids and entitlements, as `<app>dev.app`, like a full CI build.
-- **`--origin <url>`** points the bundle and `DeslopServer` at a tailnet-only preview with a scratch data copy (admits the simulator as the local developer without sign-in). Afterwards, stop the preview and remove its exposure.
+- `--quick`: Hermes `-Og` instead of Release `-O`.
+- `--release`: re-sign with app's own IDs/entitlements as `<app>dev.app` (like CI).
+- `--origin <url>`: point bundle and `DeslopServer` at a tailnet-only preview with scratch data (admits simulator as local dev without sign-in). Stop preview and remove exposure after.
 
-A share needs the app and its extension in one app group, which no scratch copy above has. Build it whole on the Mac, in one shell so every step knows the server:
+Shares need app and extension in one app group (no scratch copy above has it). Build whole on Mac in one shell:
 
-1. `export EXPO_PUBLIC_APP_URL=http://127.0.0.1:<port>`: a scratch server without `--domain`, which lets everyone in and never asks Gateway, brought to the Mac with `ssh -R`. Stash takes plain HTTP from that address only.
-2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` turn the `com.apple.security.application-groups` entry, and nothing else, into `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `xcodebuild … CODE_SIGN_IDENTITY=-`, not from Xcode's window.
-3. In the built app, extensions first, turn `xyz.mp281x.` into `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
-4. Install it. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` names the scratch group, and both `DeslopServer` in the app's `Info.plist` and its `main.jsbundle` name your server.
+1. `export EXPO_PUBLIC_APP_URL=http://127.0.0.1:<port>`: scratch server without `--domain` (no Gateway auth), forwarded via `ssh -R`. Stash allows plain HTTP from that address only.
+2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds); right after `prepare`, change only `com.apple.security.application-groups` to `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build via `xcodebuild … CODE_SIGN_IDENTITY=-` (not Xcode UI).
+3. In built app (extensions first), change `xyz.mp281x.` to `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
+4. Install. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` shows the scratch group and both `Info.plist` `DeslopServer` and `main.jsbundle` name your server.
 
 ## Native tools
 
-To update Stash's FFmpeg, ffprobe or yt-dlp or Deploy's Caddy, take the upstream Linux x64 release, replace its license file (FFmpeg's names its version and build), then compress the binary with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, below GitHub's 100 MB file limit.
+Update Stash FFmpeg/ffprobe/yt-dlp or Deploy Caddy from upstream Linux x64 release, replace license file (FFmpeg's names version/build), compress with `zstd -19 --long=27` into `apps/stash/src/media/` or `apps/deploy/src/proxies/`, under GitHub's 100 MB limit.

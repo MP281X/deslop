@@ -235,18 +235,18 @@ pre {
 .row > small {
 	text-align: right;
 }
-section:has(.pill) .row {
-	justify-content: start;
+.box > .row:not(.note) {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 18px;
+	padding-inline: 0;
 }
-section:has(.pill) .row > span {
-	flex: none;
-	min-width: 52px;
-}
-section:has(.pill) .row > small {
+.box > .row > small {
 	text-align: left;
 }
 .note {
 	justify-content: start;
+	gap: 8px;
 	padding-inline: 0;
 }
 .screen {
@@ -256,6 +256,9 @@ section:has(.pill) .row > small {
 	padding: 8px;
 	border: 1px solid var(--border);
 	border-radius: 10px;
+}
+.card > .box:has(> .screen:only-child) {
+	align-content: stretch;
 }
 .screen > p {
 	color: var(--muted-foreground);
@@ -462,7 +465,7 @@ section:has(.pill) .row > small {
 }
 footer {
 	display: flex;
-	gap: 8px;
+	gap: 18px;
 	padding-top: 16px;
 	border-top: 1px solid var(--border);
 }

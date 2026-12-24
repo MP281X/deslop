@@ -1,5 +1,5 @@
 # Scope intent
 
-- One screen: each app over its last 24 hours, a row on the web and a tile on the iPhone. Lists, search, run pages and time ranges stay out; the tools answer everything deeper, and whatever a tile shows, a tool explains from the same read.
-- Broken is a route that keeps failing, by the rule its alert uses. Odd is an app over its own usual, each route weighted by how often it ran.
-- A failure names the failing span; its diagnostic adds context instead of repeating it.
+- One screen: each app's last 24h (row on web, tile on iPhone). No lists, search, run pages or time ranges; tools answer deeper queries and explain any tile from the same read.
+- Broken: a route repeatedly failing by its alert rule. Odd: an app above its baseline, routes weighted by run count.
+- Failures name the failing span; diagnostics add context without repeating it.

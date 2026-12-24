@@ -5,9 +5,9 @@ description: 'Answers the user with a page. Load before any reply longer than on
 
 # Page
 
-A reply longer than one line is one page. It is sketched in minutes and shows a direction, not an exact copy.
+Replies longer than one line are one page: sketched in minutes to show direction, not pixel-exact.
 
-1. Build and check it in one command, with the thread's next free number:
+1. Build and check with the thread's next free number:
 
    ```bash
    node ~/.claude/skills/page/build.js <scratch>/page.html --from 12 <<'HTML'
@@ -19,41 +19,41 @@ A reply longer than one line is one page. It is sketched in minutes and shows a 
    HTML
    ```
 
-   It prints what to fix, or the `height`, the page folded, open and on the desktop, and the next free number. Look at the open one: the user reads there most.
+   Prints fixes needed, or `height`, folded/open/desktop previews, and next free number. Inspect the open preview (user's primary view).
 
-2. `html_render` with that `path` and `height`. No `html_preview`: the build already checked every width.
+2. Call `html_render` with `path` and `height`. Skip `html_preview` (build checks all widths).
 
 ## Blocks
 
-Every `<h2>` opens a numbered block. Under it one `<p>` says what this is and where the user meets it, for someone who read nothing else. Then comes a picture of the thing itself, never a list of coloured words:
+Each `<h2>` opens a numbered block. Follow with one `<p>` stating what this is and where the user sees it, standalone. Then show the thing itself, never a list of coloured words:
 
-- **A screen:** the real screenshot, `<img src="/abs/path.png" mark="5 80 70 12">`, where `mark` rings a part (left, top, width, height in percent). Only when it doesn't exist yet, a sketch: `<screen name="App, place">` with `<tile label="Arrives">11:40</tile>` and `<row>London <small>Gate 9</small></row>`; `<div class="two">` puts two side by side.
-- **Files:** `<tree>` with a path a line, indented two spaces a folder, `+` or `-` in place of the first space, and a remark after two spaces.
-- **What happens:** `<step icon="train">Railway</step>`, joined by arrows. The build lists the icons.
-- **Numbers:** `<bar name="Open" old="1.9 s" new="0.6 s">` or `value` alone; bars in a row share one scale. `<chart old="10 14 9" new="6 7 5">` draws lines.
-- **When:** `<track name="Rule" on="0-30 45-100" bad="31 44">`, from left to right in percent, with a red dot at each `bad`.
-- **Words** that change, such as a message or a rule: `<pre>` with the real text.
+- **Screen:** real screenshot `<img src="/abs/path.png" mark="5 80 70 12">` (`mark`: left top width height %). Only if nonexistent, sketch: `<screen name="App, place">` with `<tile label="Arrives">11:40</tile>` and `<row>London <small>Gate 9</small></row>`; `<div class="two">` pairs two.
+- **Files:** `<tree>`, one path per line, 2-space indent per folder, `+`/`-` replacing first space, remark after two spaces.
+- **Flow:** `<step icon="train">Railway</step>`, arrow-joined. Build lists icons.
+- **Numbers:** `<bar name="Open" old="1.9 s" new="0.6 s">` or `value` alone (same row shares scale). `<chart old="10 14 9" new="6 7 5">` draws lines.
+- **Timeline:** `<track name="Rule" on="0-30 45-100" bad="31 44">`, percent left-to-right, red dot at each `bad`.
+- **Text** changes (messages, rules): `<pre>` with exact text.
 
-Around them:
+Wrappers:
 
-- `<before>`, `<after>`: two sides, After already picked.
-- `<choice name="Whole trip" pick>`: variants side by side, lettered by themselves, your pick first. `<h2 ask>` when only the user can know and nothing is picked.
-- `<h2 approve>Alert 4 people</h2>`: one `approve` item with its button. Show the exact target, then who it reaches, when, and whether it can be undone, a `<row>` each.
-- `<proceed>`: adds "Copy and proceed", only when every point is settled.
-- `new` marks what you changed and `bad` what is wrong, on a tile, row or step. Green is you, yellow is the user, red is wrong.
+- `<before>`, `<after>`: comparison, After preselected.
+- `<choice name="Whole trip" pick>`: side-by-side variants, auto-lettered, pick first. Use `<h2 ask>` when only the user knows (nothing picked).
+- `<h2 approve>Alert 4 people</h2>`: one `approve` item with button; one `<row>` each for exact target, audience, timing, reversibility.
+- `<proceed>`: adds "Copy and proceed" when all points are settled.
+- `new` marks changes, `bad` marks faults (tile/row/step). Green=you, yellow=user, red=wrong.
 
 ## Rules
 
-- Everything is visible at once: no tabs, toggles or folded parts. Over 2000px the build refuses: say less, or send the rest next time.
-- Never change the page's layout, colours or tags while answering; only its content is yours.
-- A title is one to four words, nothing is said twice, and what Before and After share appears on neither.
-- A question makes sense without the chat: name things as the user sees them, not by your short name for them.
-- Sketch with the hardest real data. Both sides of a comparison have the same task, data and crop.
-- Theme variables only for your own HTML. No gradients, shadows, animations, big text or cards around the content.
+- Show all at once: no tabs, toggles or collapsed sections. Build rejects >2000px: cut content or split across turns.
+- Edit content only; never alter page layout, colours or tags.
+- Titles: 1–4 words. No repetition; omit what Before and After share.
+- Questions stand alone: use the user's names, not internal shorthand.
+- Sketch with hardest real data; comparisons share task, data and crop.
+- Custom HTML: theme variables only; no gradients, shadows, animations, large text or wrapper cards.
 
 ## Reading the answer
 
-`12 after`, `13 A, C` and `approve 15` name blocks and picks. A line like `14 drawing 366:…` is Pencil ink: pass the pasted answer to the page it came from and look at the pictures it prints before you reply.
+`12 after`, `13 A, C`, `approve 15` name blocks/picks. `14 drawing 366:…` is Pencil ink: feed the pasted answer to its page and inspect output images before replying.
 
 ```bash
 node ~/.claude/skills/page/build.js <scratch>/page.html --ink <<'ANSWER'

@@ -1,32 +1,32 @@
 # Deslop
 
-One developer, one user: break routes, RPCs, keys and stored shapes rather than keeping aliases.
+One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 
-- **Conventions.** Apply a pattern to all apps and generators and enforce it in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and its fix. Prefer Effect modules over local wrappers.
-- **Less code.** None for impossible cases. Handle errors and loading once per independent part of a screen, unless splitting makes the screen better. A rare case is handled in the shared part or left out.
-- **Data.** Change service tables only through a new numbered migration in that service, library tables through the library's own. Narrowing a stored schema, JSON included, needs one too. Run it on a production copy (`sqlite3 -readonly` `.backup`), compare row counts and decode every affected row. Non-SQL data is disposable.
-- **Spans.** A span is one wait, named `Module.action`; its attributes say on what (app, port, host, command), how many, and whether it was kept or fetched, never anything private.
-- **Access.** Only Gateway identifies callers, by tailnet device or GitHub sign-in. Keep private documents, credentials and visitor details out of model context.
+- **Conventions.** Apply patterns to all apps and generators; enforce in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and fix. Prefer Effect modules over local wrappers.
+- **Less code.** Skip impossible cases. Handle errors and loading once per independent screen part unless splitting improves it. Handle rare cases in shared code or omit them.
+- **Data.** Change service tables via a new numbered migration in that service, library tables in that library; narrowing stored schemas (JSON included) needs one too. Test on a production copy (`sqlite3 -readonly` `.backup`): compare row counts and decode every affected row. Non-SQL data is disposable.
+- **Spans.** One wait per span, named `Module.action`; attributes state target (app, port, host, command), count, and kept vs fetched; nothing private.
+- **Access.** Only Gateway identifies callers (tailnet device or GitHub sign-in). Keep private documents, credentials and visitor details out of model context.
 - **Dependencies.** Ask before adding one.
-- **Apps.** An app is a server and any mix of web page, iPhone app and MCP tools; web and iPhone share one Effect model. Start from `vp create app -- --name <name>` (`--part web|iphone|mcp`, repeatable) or `vp create package -- --name <name>`, never a copy. Extend `@deslop/components` instead of app-local markup, except a public page with a design of its own, which draws itself in `view.ts` and `view.css`. See the parts with `vp run --filter @deslop/components gallery`. Design folded and one-handed first, and keep selection, scroll, focus and pending work across folds.
-- **iPhone uploads.** TestFlight only, once a day by themselves. When I ask for one sooner, run `gh workflow run deploy.yaml`.
-- **Agent rules.** When a change to `agents/` or an `AGENTS.md` would drop a rule, show me that rule and let me decide.
+- **Apps.** Server plus any mix of web, iPhone and MCP; web and iPhone share one Effect model. Scaffold with `vp create app -- --name <name>` (`--part web|iphone|mcp`, repeatable) or `vp create package -- --name <name>`, never by copying. Extend `@deslop/components` over app-local markup, except custom-designed public pages (`view.ts`, `view.css`). View parts: `vp run --filter @deslop/components gallery`. Design folded, one-handed first; keep selection, scroll, focus and pending work across folds.
+- **iPhone uploads.** TestFlight only, automatic daily. For an earlier one on request, run `gh workflow run deploy.yaml`.
+- **Agent rules.** Show me any rule a change to `agents/` or `AGENTS.md` would drop and let me decide.
 
 ## My taste
 
-- **Native.** The iPhone app looks like Apple's own, the web like Linear or T3 Code, MCP views minimal, and all apps like one family. Real system controls, never imitations.
-- **Dense, not crowded.** Use the full width and the space the Duo gives for more content, not bigger parts. No empty bands.
-- **Seen, not read.** A meaningful icon, colour or position before a word; official logos. No explaining text, no fact shown twice, no value nobody acts on.
-- **Few taps.** Frequent actions stay in sight. Avoid popups, drawers and extra pages.
-- **Dark first.** I only use the dark theme, so show that one.
-- **Over time.** A trend beats the value of this instant.
-- **Still.** Nothing shifts between states, a skeleton has the shape of what it stands for, and icons and rows line up. Empty, loading and error screens get the same care. Motion only answers an action.
-- **Quiet.** Content and each app's own colour bring the colour. No gradients, nested cards, blue tokens, emoji or decoration.
+- **Native.** iPhone matches Apple, web matches Linear or T3 Code, MCP views minimal, all one family. Real system controls only.
+- **Dense, not crowded.** Use full width and Duo space for more content, not bigger parts. No empty bands.
+- **Seen, not read.** Icon, colour or position before words; official logos. No explaining text, duplicate facts, or unactionable values.
+- **Few taps.** Keep frequent actions visible. Avoid popups, drawers and extra pages.
+- **Dark first.** I only use dark theme; show that one.
+- **Over time.** Prefer trends over instant values.
+- **Still.** No layout shifts between states; skeletons match content shape; icons and rows align. Give empty, loading and error states equal care. Motion only answers actions.
+- **Quiet.** Colour comes from content and app accent. No gradients, nested cards, blue tokens, emoji or decoration.
 
 ## Proof
 
-- **Tests.** Our own logic only, with Effect layer stand-ins. No UI, request or regression tests, but a rule that reads the request itself (keys, addresses, limits) is asked with one built in memory.
-- **Contracts.** Serve changed RPCs and tools on scratch data with `node apps/<app>/dist/server.js` after `vp run build`; `tools/proof/servers.js` starts one and calls its tools.
-- **Web.** 1512×982 and 466×678 (Safari width 382); shell and layout also 3440×1440 and 669×951. Speed: `node tools/proof/vitals.js --keep <dir>` on the base build, `--before <dir>` on the change (`--viewport 382x678` for the phone).
+- **Tests.** Our logic only, with Effect layer stand-ins. No UI, request or regression tests; test request-reading rules (keys, addresses, limits) with in-memory requests.
+- **Contracts.** Serve changed RPCs/tools on scratch data via `node apps/<app>/dist/server.js` after `vp run build`; `tools/proof/servers.js` starts one and calls its tools.
+- **Web.** 1512×982 and 466×678 (Safari width 382); shell/layout also 3440×1440 and 669×951. Speed: `node tools/proof/vitals.js --keep <dir>` on base, `--before <dir>` on change (`--viewport 382x678` for phone).
 - **MCP views.** `node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]`.
-- **iPhone.** Duo Simulator, light and dark, reduced motion and transparency. For fold-sensitive changes, fold mid-gesture, reverse and resume, and record folded, open landscape and open portrait.
+- **iPhone.** Duo Simulator, light and dark, reduced motion and transparency. Fold-sensitive changes: fold mid-gesture, reverse and resume; record folded, open landscape and open portrait.

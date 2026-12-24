@@ -1,12 +1,12 @@
 # OPM intent
 
-- Discover new English chapters the day they appear. Follow communities, not one translator. No pasted sources. Prioritise manga over webcomic.
-- Highlight a chapter as New while it is unread and after the last finished chapter of its series; before one is finished, nothing is New. Never interrupt reading for discovery.
-- Turn right to left, one page at a time. Show whole pages without bars, cropping or zoom. Spreads share a scale, meet at the spine and never cross chapters. Keep the saved page through turns and folds. Flow straight into the next chapter.
-- Keep pages read out of reach and send them on reconnect. A chapter counts as begun once a page of it is turned. A change made elsewhere meanwhile wins, never the higher page.
-- Send one release notification per chapter. No registration backlog.
+- Discover new English chapters the same day; follow communities, not one translator. No pasted sources. Prioritise manga over webcomic.
+- Mark a chapter New while unread and after the series' last finished chapter; before any chapter is finished, mark none. Never interrupt reading for discovery.
+- Turn right-to-left, one page at a time. Show full pages without bars, cropping or zoom. Spreads share scale, meet at the spine, never cross chapters. Keep saved page across turns and folds. Flow straight into the next chapter.
+- Queue offline reads and sync on reconnect. A chapter is begun once one page is turned. Concurrent changes elsewhere win over higher page numbers.
+- One release notification per chapter; no registration backlog.
 
-Local settings go in this app’s untracked `.env`:
+Untracked `.env`:
 
 ```dotenv
 APNS_KEY=
