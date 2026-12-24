@@ -65,12 +65,12 @@ export const Model = Schema.Struct({
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
-	// Whether the page before the open ride's is home.
-	hasListBehind: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.OptionFromUndefinedOr(RideId),
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
+	// The list the page before is: home, or the trips travelled.
+	listBehind: Schema.OptionFromUndefinedOr(TripsRoute),
 	// Ticket currently being opened, so its menu shows in-flight state.
 	openingDocument: Schema.OptionFromUndefinedOr(DocumentId),
 	// Whether the latest attempt to reach the server got an answer.
@@ -176,6 +176,22 @@ function wasTravelled($: Step, id: RideId) {
 	)
 }
 
+// What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
+function listOf($: Step) {
+	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
+}
+
+function isBehind(model: Model, list: TripsRoute) {
+	return Option.exists(model.listBehind, behind => behind._tag === list._tag)
+}
+
+// To the list, through the browser's own Back where it is the page before.
+function backTo($: Component.Step<Model, Message, never>, list: TripsRoute) {
+	return $.evolve({listBehind: Option.none()}).run(
+		goBack({hasListBehind: isBehind($.model, list), route: $.model.route}, list, {})
+	)
+}
+
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
 function answeredAt(board: Model['board']) {
 	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
@@ -200,7 +216,7 @@ function withBoard($: Step, board: BoardRead) {
 	// The first rides simply stand there, and so do the same ones.
 	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
-		: settled.viewTransition(['design-rides'])
+		: settled.viewTransition(['design-page'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -243,21 +259,20 @@ export const update = {
 		})
 	},
 	// Asked twice, as by a double press, it still goes back once.
-	Back: $ => $.evolve({hasListBehind: false}).run(goBack($.model, home, {})),
+	Back: $ => backTo($, listOf($)),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
-	// Goes home, where the next ride stands open, or to the trips travelled for one of them, once a new answer lacks the ride at the address.
+	// Goes back once a new answer lacks the ride at the address.
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
 		const board = message.result
 		const target = targetOf($.model.route)
-		const list = Option.exists(target, id => wasTravelled($, id)) ? past : home
 		const shown = leadsNowhere(target, {after: board, before: $.model.board}, (found, id) => hasRide(found.rides, id))
 			? next.evolve({error: Option.some(NOWHERE)})
 			: next
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
 			Option.exists(target, id => !hasRide(board.value.rides, id))
-			? shown.evolve({hasListBehind: false}).run(goBack($.model, list, {}))
+			? backTo(shown, listOf($))
 			: shown
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
@@ -310,8 +325,7 @@ export const update = {
 			)
 		}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
-	Looked: ($, message) =>
-		$.run(Command.asNoop(message.past ? Router.push(TripsRoute, past) : Router.replace(TripsRoute, home))),
+	Looked: ($, message) => (message.past ? $.run(Command.asNoop(Router.push(TripsRoute, past))) : backTo($, home)),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
@@ -330,7 +344,7 @@ export const update = {
 		$.evolve({document: Option.none()}).run(
 			// The next ride is home's own.
 			Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
-				? goBack($.model, home, {})
+				? goBack({hasListBehind: isBehind($.model, home), route: $.model.route}, home, {})
 				: navigateTo($.model.route, dayRoute(message.id))
 		),
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
@@ -345,7 +359,7 @@ export const update = {
 			onNone: () => asked,
 			onSome: left => {
 				const settled = asked.evolve({held: heldRide(asked.model, $.props), left: Option.none(), returned: true})
-				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-rides'])
+				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-page'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
@@ -365,16 +379,19 @@ export const update = {
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
-			hasListBehind:
-				Option.isSome(targetOf(message.route)) &&
-				($.model.hasListBehind || TripsRoute.isAnyOf(['Home'])($.model.route)),
+			listBehind: pipe(
+				Option.liftPredicate($.model.route, TripsRoute.isAnyOf(['Home', 'Past'])),
+				// Another ride opened in its place keeps what is behind.
+				Option.orElse(() => $.model.listBehind),
+				Option.filter(() => !Equal.equals(message.route, home))
+			),
 			route: message.route
 		})
 		return (
 			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 				? next
 				: next.evolve({held: heldRide(next.model, $.props)})
-		).viewTransition(['design-rides'])
+		).viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),

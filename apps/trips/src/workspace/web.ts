@@ -6,14 +6,14 @@ import {accountNotice, failureToast, webComponents} from '@deslop/components/web
 import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
-import {RidesBones} from '@deslop/components/web/trip'
+import {LineBones} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app.ts'
 
-import {ridesPage} from '#home/web.ts'
+import {linesPage, pastButton} from '#home/web.ts'
 import {openedTicket} from '#tickets/web.ts'
 
-// Trips' one screen: the next ride large, and every other as a tile. Bookings arrive by sharing them, so there is no Add.
+// Trips' one screen: every travel day as a line, with the next ride open on it. Bookings arrive by sharing them, so there is no Add.
 export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () => {
@@ -26,10 +26,11 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				account: screen.accountSignOut,
 				app: 'trips',
 				list: {
-					content: () => ridesPage(h, screen),
+					aside: (screen.past.any || screen.past.shown) && pastButton(h, screen),
+					content: () => linesPage(h, screen),
 					read: screen.listRead,
-					title: 'Trips',
-					waiting: () => RidesBones(h)
+					title: screen.past.shown ? 'Past trips' : 'Trips',
+					waiting: () => LineBones(h)
 				},
 				name: 'Trips',
 				notice: Option.getOrUndefined(screen.notice),

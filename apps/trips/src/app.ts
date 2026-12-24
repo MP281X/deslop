@@ -23,14 +23,14 @@ import type {TicketCode} from './tickets/shared.ts'
 import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
-import {rideCards, tripLines} from '#home/screen.ts'
-import type {RideCard, TripLine} from '#home/screen.ts'
+import {tripLines} from '#home/screen.ts'
+import type {TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayDocuments, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {ShareId, shownBoard} from '#rides/screen.ts'
-import {nextGateExpiry, placeAndDay} from '#rides/shared.ts'
+import {nextGateExpiry, placeAndDay, titleOf} from '#rides/shared.ts'
 import {gateCutover} from '#tracking/screen.ts'
 
 // A ride and the day it is on, while the board has it.
@@ -63,9 +63,9 @@ const Screen = definition.make({
 		document: Option.none(),
 		error: Option.none(),
 		failure: Option.none(),
-		hasListBehind: false,
 		held: Option.none(),
 		left: Option.none(),
+		listBehind: Option.none(),
 		openingDocument: Option.none(),
 		reachable: true,
 		returned: false,
@@ -210,9 +210,18 @@ const Screen = definition.make({
 					Option.getOrUndefined(Option.map(chosenOf(payload), ride => Message.OpenedRide({id: ride})))
 				)
 			),
-			// The ride on show.
-			opened: Option.map(open, Struct.get('id')),
+			// The ride that stands open: among the trips travelled only one that was chosen.
+			opened: pipe(
+				open,
+				Option.filter(() => !past || Option.isSome(id)),
+				Option.map(Struct.get('id'))
+			),
 			openingDocument: model.openingDocument,
+			// The lines of the other page, which a search finds too.
+			others: Option.match(board, {
+				onNone: Array.empty<TripLine>,
+				onSome: found => tripLines(found, now, {past: !past})
+			}),
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
 				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
@@ -222,7 +231,7 @@ const Screen = definition.make({
 			previewIds,
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), ride =>
-				deleteQuestion(placeAndDay(ride), {
+				deleteQuestion(`${titleOf(ride)} to ${placeAndDay(ride)}`, {
 					confirm: p.part((el, event) => el.on(event, Message.Confirm())),
 					dismiss: p.part((el, event) => el.on(event, Message.DismissQuestion()))
 				})
@@ -230,8 +239,6 @@ const Screen = definition.make({
 			// A route the page does not answer comes before whatever failed to load.
 			reads: notFound ? Array.empty<AsyncResult.AsyncResult<unknown, unknown>>() : [model.account, model.board],
 			reload: p.part((el, event: string) => el.on(event, Message.Reread({foreground: false}))),
-			// Every ride, in the order it is travelled.
-			rides: Option.match(board, {onNone: Array.empty<RideCard>, onSome: found => rideCards(found, now)}),
 			routeMissing: notFound,
 			// The way out of a link to nothing, and of the ride an address opened.
 			selection: {back: p.part((el, event: string) => el.on(event, Message.Back())), open: Option.isSome(id)},

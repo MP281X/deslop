@@ -3,10 +3,11 @@ import {Array, Option, pipe} from 'effect'
 import {LinkButton} from '@deslop/components/web/controls'
 import {PreviewFrame, PreviewImage} from '@deslop/components/web/detail'
 import type {WebHost} from '@deslop/components/web/page'
-import {TicketViewer} from '@deslop/components/web/trip'
+import {BoardingCode, TicketViewer} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app.ts'
 
+import {boarding} from '#home/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 
 // What opens over the trip: a code as large as the window allows, or the ticket as it was sent.
@@ -15,8 +16,15 @@ export function openedTicket(h: WebHost, screen: TripsScreen) {
 		pipe(
 			screen.preview.zoomed,
 			Option.map(code =>
-				TicketViewer(h, 'Code', screen.preview.close, {caption: code.text, code: true}).children(
-					PreviewImage(h, {alt: 'Code', src: code.src})
+				TicketViewer(h, 'Code', screen.preview.close, {code: true}).children(
+					// The others of its ride follow, each on a page of its own with whose it is, so no scanner reads two.
+					...Array.map(
+						Array.dedupe([
+							code.src,
+							...Array.flatMap(Option.toArray(screen.opened), id => boarding({id}, screen).codes)
+						]),
+						src => BoardingCode(h, {caption: code.text, src}).key(src)
+					)
 				)
 			),
 			Option.orElse(() =>

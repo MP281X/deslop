@@ -1,281 +1,410 @@
-/* Rides in the order they are travelled, as tiles that fill the width; the open one takes the window but for one row of what follows it. Colour is only a state's. */
-.ui-rides {
-	display: flex;
-	flex-wrap: wrap;
+/* Every travel day is one thick line that bends at each change, the stations on it and the words beside it. The open ride is in ink, every other one in grey; colour is only a state's. */
+.ui-lines {
+	grid-column: 1 / -1;
+	container-type: inline-size;
+	padding-block: 16px 32px;
+	color: var(--ink);
+	font-variant-numeric: tabular-nums;
+}
+
+.ui-line {
+	scroll-margin-top: 16px;
+	/* How far apart the lanes are, and where the first one runs. */
+	/* The widest lane still leaves the minutes to change on one row. */
+	--step: round(min(15cqi, 72px, calc((100cqi - 36px - 32px - var(--gutter) - 176px) / 2)), 1px);
+	--edge: 36px;
+
+	&[data-changes='1'] {
+		--step: round(min(24cqi, 88px), 1px);
+	}
+	& + & {
+		margin-top: 32px;
+	}
+	> h2 {
+		margin: 0;
+		padding: 0 var(--gutter) 16px;
+		color: var(--muted);
+		font: 500 1rem/1.5rem var(--font);
+	}
+}
+
+.ui-stretch {
+	/* Its own lane, the next one's, and where the words beside the wider of them start. */
+	--x: calc(var(--edge) + var(--lane) * var(--step));
+	--to: calc(var(--edge) + var(--next) * var(--step));
+	--words: calc(var(--x) + 32px);
+	/* The room its bend takes at the foot of a ride. */
+	--tail: calc(var(--step) * 1.6);
+
+	display: grid;
+	scroll-margin-top: 16px;
+	color: inherit;
+	text-decoration: none;
+	outline-offset: -2px;
+	-webkit-tap-highlight-color: transparent;
+}
+/* It says by its size that it is the one. */
+.ui-stretch[aria-current] {
+	outline: none;
+}
+.ui-stretch:active:not([aria-current]) {
+	color: var(--muted);
+}
+
+/* A row of it: its part of the line under the words. */
+:is(.ui-stop, .ui-wait, .ui-ridden) {
+	position: relative;
+	display: grid;
 	align-content: start;
-	gap: 8px;
-	box-sizing: border-box;
-	max-width: 1200px;
-	margin: 0 auto;
-	padding: 8px;
-	/* A tile's height, and the open one's. */
-	--tile: min(22cqh, calc(44px * 4));
-	--room: calc(100cqh - var(--tile) - 24px);
+	padding-inline: var(--words) var(--gutter);
 }
-
-.ui-pane-body:has(> .ui-rides) {
-	scrollbar-gutter: auto;
-	container-type: size;
-}
-/* A tile that moves passes under the bar. */
-.ui-shell:has(.ui-rides) > .ui-bar {
-	view-transition-name: rides-bar;
-}
-::view-transition-group(rides-bar) {
-	z-index: 2;
-}
-
-.ui-ride {
+.ui-way {
+	position: absolute;
+	inset-block: 0;
+	left: calc(var(--x) - 10px);
 	display: flex;
-	flex: 1 0 calc((100% - 16px) / 3);
 	flex-direction: column;
 	align-items: center;
-	justify-content: space-evenly;
-	box-sizing: border-box;
-	min-width: 0;
-	height: var(--tile);
-	padding: 8px;
-	border: 1px solid var(--frame);
-	background: var(--panel);
-	color: var(--ink);
-	container: ride / size;
-	font-variant-numeric: tabular-nums;
-	text-decoration: none;
+	width: 20px;
 }
-/* The tapped tile grows above the rest, which dissolve to their new places, so nothing goes blank and no two ever cross. */
-:active-view-transition-type(design-rides) .ui-ride:is([data-open], :hover, :focus) {
-	view-transition-class: ride;
-	view-transition-name: var(--motion);
-}
-:active-view-transition-type(design-rides) {
-	&::view-transition-group(.ride) {
-		z-index: 1;
-		animation-duration: 420ms;
-		animation-timing-function: linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1);
-	}
-	/* What stands on a tile keeps its size as the tile changes. */
-	&::view-transition-old(.ride),
-	&::view-transition-new(.ride) {
-		height: 100%;
-		overflow: clip;
-		object-fit: none;
-		object-position: 0 0;
-	}
-	&::view-transition-old(*),
-	&::view-transition-new(*) {
-		animation-duration: 240ms;
+:is(.ui-track, .ui-bend) {
+	overflow: visible;
+	fill: none;
+	stroke: var(--line-ink);
+	stroke-width: 20px;
+	--line-ink: var(--ink);
+
+	&[data-ink='rest'] {
+		--line-ink: var(--rest);
 	}
 }
-a.ui-ride {
-	transition: scale 160ms ease-out;
+.ui-lines {
+	--rest: color-mix(in srgb, var(--ink) 40%, var(--panel));
 }
-a.ui-ride:active {
-	scale: 0.97;
+.ui-track {
+	flex: 1;
+	width: 20px;
+	min-height: 0;
+	/* A hair over each end, so no gap shows between two pieces. */
+	margin-block: calc(-1 * 1px);
 }
-/* Bones show only for a wait worth telling. */
-.ui-ride[data-waiting] {
-	animation: ui-delay 0s 150ms backwards;
+.ui-track[data-dashed] {
+	stroke-dasharray: 3px 9px;
+}
+/* The dashes under a station end where those of the row below it start. */
+.ui-stop > .ui-way > .ui-track[data-dashed]:last-child {
+	stroke-dashoffset: 3px;
+	scale: 1 -1;
+}
+.ui-bend {
+	position: absolute;
+	bottom: 0;
+	left: 10px;
+	width: var(--step);
+	height: var(--tail);
+	vector-effect: non-scaling-stroke;
+
+	> path {
+		vector-effect: non-scaling-stroke;
+	}
 }
 
-.ui-ride > .ui-icon {
-	flex: none;
-	width: 28px;
-	height: 28px;
-	color: var(--accent);
+/* The states' colours, on the line and in the words. */
+.ui-lines [data-ink='healthy'] {
+	--line-ink: var(--healthy);
 }
-
-.ui-ride-figure {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr);
-	justify-items: center;
-	gap: 8px;
-	max-width: 100%;
-	margin: 0;
-	text-align: center;
+.ui-lines [data-ink='warning'] {
+	--line-ink: var(--warning-text);
 }
-.ui-ride-figure > strong {
-	font: 600 min(calc(92cqi / var(--figures)), 28cqb) / 28cqb var(--font);
-	letter-spacing: -0.04em;
-	white-space: nowrap;
+.ui-lines [data-ink='error'] {
+	--line-ink: var(--error-text);
 }
-.ui-ride-figure > span {
-	color: var(--muted);
-	/* Room for a long name, so the figures of a row stand on one line. */
-	min-height: 40px;
-	font: 600 min(0.875rem, 15cqi) / 1.43 var(--font);
-	overflow-wrap: anywhere;
+.ui-lines [data-tone='healthy'] {
+	color: var(--healthy);
 }
-/* What moved keeps its line, and a long name is cut to one. */
-.ui-ride-figure > span[data-noted] {
-	max-width: 100%;
-
-	> span {
-		display: block;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-	/* Thirteen letters, as in `arrives 11:40`, always fit. */
-	> span + span {
-		font-size: min(0.875rem, 12.5cqi);
-	}
-}
-.ui-ride :is(strong, span):is([data-tone='warning'] > *) {
+.ui-lines [data-tone='warning'] {
 	color: var(--warning-text);
 }
-.ui-ride :is(strong, span):is([data-tone='error'] > *) {
+.ui-lines [data-tone='error'] {
 	color: var(--error-text);
 }
 
-/* Travelled: all of it stands back. */
-a.ui-ride[data-past] :is(.ui-icon, strong, span) {
+/* A station: a ring on the line, its name and its time, which takes a line of its own where both do not fit. */
+.ui-stop {
+	min-height: 44px;
+	padding-block: 4px 8px;
 	color: var(--muted);
-}
 
-/* The open ride. */
-.ui-ride[data-open] {
-	flex-basis: 100%;
-	align-items: stretch;
-	justify-content: space-between;
-	gap: 16px;
-	height: auto;
-	min-height: var(--room);
-	/* A rim of what came before it shows. */
-	scroll-margin-block: 16px 8px;
-	padding: 24px;
-	container-type: inline-size;
+	&[data-walks] {
+		padding-bottom: 32px;
+	}
+	&[data-lit] {
+		color: inherit;
+	}
+	> .ui-way > :first-child {
+		flex: 0 0 20px;
+		margin-bottom: 0;
+	}
+	> .ui-way > b {
+		position: absolute;
+		z-index: 1;
+		top: 4px;
+		box-sizing: border-box;
+		width: 32px;
+		height: 32px;
+		border: 7px solid var(--rest);
+		border-radius: 50%;
+		background: var(--panel);
+	}
+	&[data-lit] > .ui-way > b {
+		border-color: var(--ink);
+	}
+	> small {
+		color: var(--muted);
+		font: 400 0.875rem/1.25rem var(--font);
+	}
 }
-.ui-ride[data-open]:last-child {
-	--room: calc(100cqh - 24px);
-}
-
-.ui-ride > header {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	gap: 8px 16px;
-}
-.ui-ride > footer {
+:is(.ui-stop-name, .ui-ride-name) {
 	display: flex;
+	flex-wrap: wrap;
+	align-items: baseline;
 	justify-content: space-between;
+	gap: 0 12px;
+	min-width: 0;
+	font: 600 1.25rem/1.75rem var(--font);
+	letter-spacing: -0.02em;
+
+	/* It takes more rows before its time leaves the end of the first. */
+	> strong {
+		flex: 1 1 min-content;
+		min-width: 0;
+		font: inherit;
+		overflow-wrap: break-word;
+	}
+	s {
+		margin-inline-end: 8px;
+		color: var(--muted);
+		font: 400 0.875rem/1.25rem var(--font);
+	}
+}
+/* Only where the open ride leaves: any other keeps its size and its rows as rides open and close. */
+.ui-stop[data-leaves] > .ui-stop-name {
+	font-size: 1.5rem;
+}
+
+/* The time left, the largest there is, on the dashes that lead to the ride; on board, after the station it left. */
+.ui-wait {
+	padding-block: 0 8px;
+
+	&[data-aboard] {
+		padding-block: 16px 0;
+	}
+	> .ui-left {
+		font: 600 2.5rem/2.5rem var(--font);
+		/* As large as it fits on one line. */
+		font-size: clamp(1.5rem, calc((100cqi - var(--words) - var(--gutter)) / var(--figures) / 0.58), 2.5rem);
+		letter-spacing: -0.04em;
+		overflow-wrap: anywhere;
+	}
+	> .ui-way > b {
+		position: relative;
+		z-index: 1;
+		flex: none;
+		box-sizing: content-box;
+		width: 24px;
+		height: 24px;
+		margin-block: calc((24px - 32px) / 2);
+		border: 4px solid var(--panel);
+		border-radius: 50%;
+		background: var(--line-ink);
+	}
+}
+
+/* The ride itself. Closed, its number clears the bend beside it; open, the bend has the room under its facts. */
+.ui-ridden {
+	min-height: var(--tail);
+	padding-block: 16px;
+	color: var(--muted);
+
+	&[data-last] {
+		min-height: calc(40px + 24px);
+	}
+	&:not([data-last]) {
+		--words: calc(max(var(--x), var(--to)) + 32px);
+	}
+	&:not([data-last]) > .ui-way > .ui-track {
+		margin-bottom: calc(var(--tail) - 1px);
+	}
+	> .ui-ride-name {
+		font-size: 1rem;
+	}
+	> small {
+		font: 400 0.875rem/1.25rem var(--font);
+	}
+}
+/* Back a lane, the bend leans the other way. */
+.ui-stretch[data-back-lane] .ui-bend {
+	left: calc(10px - var(--step));
+	scale: -1 1;
+}
+.ui-stretch[aria-current] > .ui-ridden {
+	--words: calc(var(--x) + 32px);
+
 	gap: 16px;
-}
-.ui-ride[data-open] > footer .ui-icon-button {
-	width: 44px;
-	height: 44px;
-	background: var(--fill);
+	padding-bottom: 32px;
 	color: inherit;
 
-	&:hover {
-		background: color-mix(in srgb, var(--panel), var(--ink) 14%);
+	&:not([data-last]) {
+		padding-bottom: var(--tail);
 	}
-	&:active {
-		background: color-mix(in srgb, var(--panel), var(--ink) 22%);
-	}
-	> .ui-icon {
-		width: 20px;
-		height: 20px;
+	> .ui-ride-name {
+		flex-wrap: nowrap;
+		align-items: center;
+		/* What the words' side leaves beside the menu, at the width of its letters. */
+		font-size: clamp(
+			1.5rem,
+			calc((100cqi - var(--words) - var(--gutter) - var(--control) - 0.75rem) / var(--figures) / 0.58),
+			2.5rem
+		);
+		line-height: 2.5rem;
+		letter-spacing: -0.04em;
 	}
 }
-.ui-ride > header > .ui-ride-figure {
-	justify-items: start;
-	text-align: start;
-}
-.ui-ride > header > .ui-ride-figure > strong {
-	font-size: min(calc(100cqi / var(--figures)), 28cqi, 16dvh);
-	line-height: 1;
-}
-.ui-ride > header > .ui-ride-figure > span {
-	min-height: 0;
+/* The way to its ticket, its maps and its delete. */
+.ui-ride-name > .ui-more {
 	color: inherit;
-	font: 600 1.5rem/1.75rem var(--font);
+	letter-spacing: normal;
+
+	> button {
+		color: inherit;
+	}
+	> button > .ui-icon {
+		width: 24px;
+		height: 24px;
+	}
+}
+.ui-ride-facts {
+	display: flex;
+	flex-wrap: wrap;
+	/* Closer on a far lane, so three stand side by side. */
+	gap: 8px clamp(12px, calc((100cqi - var(--words)) / 16), 32px);
+	margin: 0;
+
+	dt {
+		color: var(--muted);
+		font: 400 0.875rem/1.25rem var(--font);
+	}
+	dd {
+		margin: 0;
+		font: 600 1.5rem/1.75rem var(--font);
+	}
+	> [data-quiet] > dd {
+		color: var(--muted);
+	}
+	> [data-tone] > dt {
+		color: var(--muted);
+	}
 }
 
-/* Where it goes, when and from where, quiet under the time left. Its room comes off the code's. */
-.ui-ride:has(> header > .ui-ride-line) {
-	--line-room: 28px;
+@media (hover: hover) {
+	a.ui-stretch:hover :is(.ui-ridden, .ui-stop) {
+		color: var(--fg);
+	}
 }
-.ui-ride-line {
+
+/* The line before the first answer; it shows only for a wait worth telling. */
+.ui-line-bones {
+	display: grid;
+	grid-template-columns: 20px minmax(0, 1fr);
+	gap: 24px;
+	box-sizing: border-box;
+	max-width: var(--list);
+	height: 100%;
+	padding: 16px var(--gutter) 0 24px;
+	animation: ui-delay 0s 150ms backwards;
+
+	i {
+		background: var(--fill);
+	}
+	> span {
+		display: grid;
+		align-content: start;
+		gap: 16px;
+
+		> i {
+			height: 40px;
+		}
+	}
+}
+
+/* The code's way in on a phone: under the thumb, at the foot of the page, which the line passes under. */
+.ui-split-list:has(> .ui-thumb) {
+	/* What the focus moves to stays clear of the button. */
+	scroll-padding-bottom: calc(48px + 24px);
+	grid-template-rows: 1fr;
+	align-content: stretch;
+}
+.ui-thumb {
+	position: sticky;
+	bottom: 0;
+	z-index: 1;
 	grid-column: 1 / -1;
 	margin: 0;
-	color: var(--muted);
-	font: 600 1rem/1.25rem var(--font);
-	overflow-wrap: anywhere;
-}
-.ui-ride:has(> header > .ui-ride-line + .ui-ride-line) {
-	--line-room: 56px;
-}
-.ui-ride-line[data-late] {
-	color: var(--warning-text);
+	padding: 12px var(--gutter);
+	border: 0;
+	border-top: 1px solid var(--frame);
+	background: var(--panel);
+	color: inherit;
+	font: 600 1rem/1.5rem var(--font);
+	cursor: pointer;
+
+	> span {
+		display: block;
+		padding: 12px;
+		background: var(--ink);
+		color: var(--panel);
+	}
+	&[disabled] > span {
+		background: var(--press);
+		color: var(--muted);
+	}
 }
 
-.ui-ride-post {
-	display: grid;
-	flex: none;
-	justify-items: end;
-	align-content: start;
-	gap: 8px;
-	margin: 0;
-}
-.ui-ride-post > strong {
-	font: 600 min(16cqi, 5.5rem) / 1 var(--font);
-	letter-spacing: -0.04em;
-}
-.ui-ride-post > span {
-	font: 600 1rem/1.25rem var(--font);
-}
-.ui-ride-post[data-quiet] {
-	color: var(--muted);
-}
-
-.ui-ride > footer {
-	align-items: center;
-	min-height: var(--control);
-	font: 600 1.5rem/1.75rem var(--font);
-}
-.ui-ride > footer > span {
-	flex: 1;
-	min-width: 0;
-	overflow-wrap: anywhere;
-}
-.ui-ride > footer > span:last-child {
-	text-align: end;
-}
-
-/* Its codes, on white whatever the page is: one as large as the tile allows, several side by side. */
+/* The open ride's codes beside its line, on white whatever the page is: one as large as the window allows, several side by side. */
 .ui-codes {
 	display: grid;
-	flex: 1;
+	box-sizing: border-box;
+	min-height: 100%;
+	padding-block: 24px;
 	grid-template-columns: minmax(0, 1fr);
 	place-content: center stretch;
 	place-items: center;
+	gap: 16px;
+}
+/* In the middle of their side, however wide. */
+.ui-opened > :is(.ui-codes, .ui-empty) {
+	max-width: none;
+}
+/* Whose they are, wherever the line has been scrolled to. */
+.ui-codes > p {
+	grid-column: 1 / -1;
+	margin: 0;
+	color: var(--muted);
+	font: 600 1rem/1.5rem var(--font);
 }
 .ui-code {
 	display: block;
 	box-sizing: border-box;
-	/* What the time, the seat and the space around them leave. */
-	width: min(100%, 440px, max(calc(var(--room) - 160px - var(--line-room, 0px) - min(28cqi, 160px)), 200px));
-	padding: 12px;
+	width: min(100%, calc(100dvh - var(--bar) - 48px - 40px), 480px);
+	padding: 16px;
 	border: 0;
 	background: var(--paper);
 	cursor: zoom-in;
-	transition: scale 120ms ease-out;
 }
-.ui-codes[data-several] {
-	grid-template-columns: repeat(2, minmax(0, 1fr));
-	gap: 8px;
-}
-.ui-codes[data-several] > .ui-code {
-	/* Two rows of them fit too. */
-	width: min(100%, 320px, max(calc((var(--room) - 168px - var(--line-room, 0px) - min(28cqi, 160px)) / 2), 160px));
-	padding: 8px;
-}
-.ui-codes[data-several] > .ui-code:last-child:nth-child(odd) {
-	grid-column: 1 / -1;
-	max-width: 50%;
-}
-
-.ui-code:active:not([disabled]) {
-	scale: 0.98;
+@media (width >= 1200px) {
+	.ui-codes[data-several] {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
 }
 .ui-code[disabled] {
 	cursor: default;
@@ -290,52 +419,12 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	background: color-mix(in srgb, var(--print) 6%, transparent);
 }
 
-/* Wide: the open ride stands still beside the rest, which scroll on their own and fill the height. */
-@media (width >= 640px) and (min-aspect-ratio: 1/1) {
-	.ui-pane-body:has(> .ui-rides) {
-		position: relative;
-		overflow: hidden;
+@media (width >= 640px) {
+	.ui-split-list:has(> .ui-thumb) {
+		scroll-padding-bottom: 0;
 	}
-	.ui-rides {
-		--width: min(100cqi, 1200px);
-		--open: calc(var(--width) * 0.6);
-		--high: min(100cqh, 880px);
-		--room: calc(var(--high) - 16px);
-		/* Five rows of them fill it. */
-		--tile: calc((var(--room) - 32px) / 5);
-
-		align-content: stretch;
-		width: var(--width);
-		height: var(--high);
-		margin-block: calc((100cqh - var(--high)) / 2);
-		padding-inline-start: var(--open);
-		overflow-y: auto;
-	}
-	.ui-ride:not([data-open]) {
-		flex-basis: 40%;
-		height: auto;
-		min-height: var(--tile);
-		scroll-margin: 8px;
-	}
-	/* What follows the open ride starts a row of its own. */
-	.ui-ride:has(+ [data-open]:nth-child(even)) {
-		flex-basis: 100%;
-	}
-	.ui-ride[data-open],
-	.ui-ride[data-open]:last-child {
-		position: absolute;
-		top: calc((100cqh - var(--high)) / 2 + 8px);
-		left: calc((100cqi - var(--width)) / 2 + 8px);
-		/* The last one is as tall as the rest here. */
-		--room: inherit;
-
-		width: calc(var(--open) - 16px);
-		height: var(--room);
-		min-height: 0;
-		overflow-y: auto;
-	}
-	.ui-ride[data-open]:only-child {
-		width: calc(var(--width) - 16px);
+	.ui-thumb {
+		display: none;
 	}
 }
 
@@ -391,15 +480,29 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	color: var(--print);
 }
 
-.ui-ticket-viewer[data-code] > img {
-	width: min(80dvw, 64dvh);
-	height: auto;
-	margin-block: auto 16px;
-	image-rendering: pixelated;
+.ui-ticket-viewer[data-code] {
+	scroll-snap-type: y mandatory;
 }
 
-.ui-ticket-viewer[data-code] > p {
-	order: 1;
-	margin: 0 0 auto;
+/* As tall as the window under the button, so only one shows at a time. */
+.ui-ticket-viewer > figure {
+	display: grid;
+	flex: none;
+	align-content: center;
+	justify-items: center;
+	gap: 16px;
+	box-sizing: border-box;
+	width: 100%;
+	height: calc(100dvh - 44px - 12px);
+	margin: 0;
+	padding-inline: var(--gutter);
+	scroll-snap-align: end;
 	font: 600 1.5rem/2rem var(--font);
+	text-align: center;
+	white-space: pre-line;
+
+	> img {
+		width: min(88dvw, 72dvh);
+		image-rendering: pixelated;
+	}
 }

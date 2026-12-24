@@ -1,27 +1,58 @@
 import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
 
+import {noneOf} from '@deslop/components/format'
 import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from '@deslop/components/web/trip'
+import {Opened, Split} from '@deslop/components/web/split'
+import {
+	ClosedRide,
+	CodeTile,
+	HiddenRide,
+	HiddenRides,
+	Line,
+	Lines,
+	OpenRide,
+	PastButton,
+	RideCodes,
+	ThumbButton,
+	closedStretch,
+	openStretch
+} from '@deslop/components/web/trip'
 
 import type {TripsScreen} from '#app.ts'
 
-import {TRIPS_SYMBOL, TRIPS_WORDS, boarding} from './screen.ts'
-import type {RideCard, Trip} from './screen.ts'
+import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, noLines} from './screen.ts'
+import type {LineRide, Trip, TripLine} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
-// The open ride's codes, or the button that opens a ticket with none.
-function codesOf(h: WebHost, ride: RideCard, screen: TripsScreen) {
+function hrefOf(ride: LineRide) {
+	return TripsRoute.print(dayRoute(ride.id))
+}
+
+// Whose code it is, and where to sit.
+function captionOf(ride: LineRide) {
+	return Array.join([ride.number, ...Option.toArray(ride.place)], '\n')
+}
+
+function labelOf(line: TripLine, ride: LineRide) {
+	return Array.join([...Option.toArray(line.date), ride.label], ', ')
+}
+
+// What the open ride is boarded with, beside its line: its codes, or the button that opens a ticket with none.
+function codesOf(h: WebHost, ride: LineRide, screen: TripsScreen) {
 	const ticket = boarding(ride, screen)
 	if (ticket.reading) {
-		return RideCodes(h, {count: 1}).children(CodeTile(h, {label: 'Reading ticket', src: Option.none()}))
+		return RideCodes(h, {codes: [CodeTile(h, {label: 'Reading ticket', src: Option.none()})], number: ride.number})
+	}
+	if (Array.isReadonlyArrayEmpty(ticket.codes) && Option.isNone(ticket.opens)) {
+		return Empty(h, {title: noneOf('ticket')})
 	}
 	const count = ticket.codes.length
-	return RideCodes(h, {count}).children(
+	const codes = [
 		...Array.map(ticket.codes, (src, index) =>
 			screen.preview
 				.zoom(
@@ -30,7 +61,7 @@ function codesOf(h: WebHost, ride: RideCard, screen: TripsScreen) {
 						src: Option.some(src)
 					}),
 					'click',
-					{src, text: Option.getOrElse(ride.seat, Function.constant(''))}
+					{src, text: captionOf(ride)}
 				)
 				.key(src)
 		),
@@ -39,32 +70,106 @@ function codesOf(h: WebHost, ride: RideCard, screen: TripsScreen) {
 				screen.act(Button(h), 'click', () => Option.some(opens.id)).children(opens.label)
 			)
 		)
-	)
+	]
+	return RideCodes(h, {codes, number: ride.number})
 }
 
-// Every ride as a tile in the order it is travelled, the next one large until another is pressed.
-export function ridesPage(h: WebHost, screen: TripsScreen) {
-	if (Array.isReadonlyArrayEmpty(screen.rides)) return Empty(h, {...TRIPS_WORDS.noTrips, symbol: TRIPS_SYMBOL})
-	// What the open ride offers beyond what it shows, under its booking code: its ticket first, its delete last.
-	const menu = MoreMenu(h, {
-		choose: screen.act,
-		items: screen.actions,
-		note: pipe(
-			screen.rides,
-			Array.findFirst(ride => Option.contains(screen.opened, ride.id)),
-			Option.flatMap(Struct.get('booking'))
-		)
-	})
-	const rides = Rides(h)
-	return (screen.selection.open ? screen.selection.back(rides.attr('data-leaves', ''), LEAVE) : rides).children(
-		...Array.map(screen.rides, ride =>
-			Option.contains(screen.opened, ride.id)
-				? OpenRide(h, {...ride, ...ride.open, codes: codesOf(h, ride, screen), menu})
-				: screen.open(RideTile(h, {...ride, ...ride.closed, href: TripsRoute.print(dayRoute(ride.id))}), ROW_OPEN, () =>
-						Option.some(ride.id)
-					)
+// Escape closes a ride its address opened, then the trips travelled.
+function leaving(screen: TripsScreen, lines: ReturnType<typeof Lines<never>>) {
+	if (screen.selection.open) return screen.selection.back(lines.attr('data-leaves', ''), LEAVE)
+	return screen.past.shown ? screen.past.look(lines.attr('data-leaves', ''), LEAVE) : lines
+}
+
+// The way to the trips travelled, and back.
+export function pastButton(h: WebHost, screen: TripsScreen) {
+	return screen.past.look(PastButton(h, {shown: screen.past.shown}), 'click')
+}
+
+// Every day's line under the last, the open ride's codes beside it or, on a phone, under the thumb.
+export function linesPage(h: WebHost, screen: TripsScreen) {
+	const others = HiddenRides(h).children(
+		...Array.flatMap(screen.others, line =>
+			Array.map(line.rides, ride =>
+				screen.open(
+					HiddenRide(h, {href: hrefOf(ride), id: ride.id, label: labelOf(line, ride), terms: ride.terms}),
+					ROW_OPEN,
+					() => Option.some(ride.id)
+				)
+			)
 		)
 	)
+	if (Array.isReadonlyArrayEmpty(screen.lines)) {
+		return [Empty(h, {...noLines(screen.past), symbol: TRIPS_SYMBOL}), others]
+	}
+	const opened = pipe(
+		screen.lines,
+		Array.flatMap(Struct.get('rides')),
+		Array.findFirst(ride => Option.contains(screen.opened, ride.id))
+	)
+	const lines = Lines(h)
+		.key(screen.past.shown ? 'past' : 'ahead')
+		.children(
+			...Array.map(screen.lines, line =>
+				Line(h, {changes: Number.decrement(line.rides.length), date: line.date})
+					.key(line.id)
+					.children(
+						...Array.map(line.rides, (ride, leg) => {
+							const open = Option.contains(screen.opened, ride.id)
+							const last = leg === Number.decrement(line.rides.length)
+							const place = {id: ride.id, label: labelOf(line, ride), last, leg, terms: ride.terms}
+							const before = pipe(
+								line.rides,
+								Array.get(Number.decrement(leg)),
+								Option.map(found => ({open: Option.contains(screen.opened, found.id), ride: found}))
+							)
+							if (!open) {
+								return screen
+									.open(ClosedRide(h, {...place, href: hrefOf(ride)}), ROW_OPEN, () => Option.some(ride.id))
+									.children(...closedStretch(h, ride, {before, last}))
+							}
+							// What it offers beyond what it shows, under its booking code: its ticket first, its delete last.
+							const menu = MoreMenu(h, {choose: screen.act, items: screen.actions, note: ride.booking})
+							return OpenRide(h, place).children(...openStretch(h, ride, {before, last, menu}))
+						})
+					)
+			)
+		)
+	return Split(h, {
+		key: Option.none(),
+		label: 'Trips',
+		leave: Option.none(),
+		opened: pipe(
+			opened,
+			Option.map(ride =>
+				Opened(h, {chosen: false, href: hrefOf(ride), label: ride.number, within: false}).children(
+					codesOf(h, ride, screen)
+				)
+			),
+			Option.getOrUndefined
+		),
+		rows: [
+			leaving(screen, lines),
+			// The same under the thumb on a phone, whose page the line fills.
+			Option.getOrUndefined(
+				Option.flatMap(opened, ride => {
+					const ticket = boarding(ride, screen)
+					return Option.firstSomeOf([
+						Option.map(ticket.opens, opens =>
+							screen.act(ThumbButton(h, {disabled: false, label: 'Ticket'}), 'click', () => Option.some(opens.id))
+						),
+						Option.map(Array.head(ticket.codes), src =>
+							screen.preview.zoom(ThumbButton(h, {disabled: false, label: 'Code'}), 'click', {
+								src,
+								text: captionOf(ride)
+							})
+						),
+						Option.liftPredicate(ThumbButton(h, {disabled: true, label: 'Code'}), () => ticket.reading)
+					])
+				})
+			),
+			others
+		]
+	})
 }
 
 // The answer to "when is my train" in a chat: the time left, what needs a look, and a line per leg.
