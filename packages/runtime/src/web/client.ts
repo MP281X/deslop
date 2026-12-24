@@ -8,11 +8,10 @@ import {layerWebTelemetry} from './telemetry.ts'
 
 import {readAccount} from '#client/account.ts'
 import {layerSocketProtocol} from '#client/protocol.ts'
-import type {SignInMode} from '#client/shell.ts'
 import {SignOutOutcome, askAgainUnanswered} from '#client/sign-out.ts'
 import {SnapshotError} from '#client/snapshot.ts'
-import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
-import {isSignOutConfirmed, signInUrl} from '#shared/auth.ts'
+import type {SnapshotEntry, SnapshotHostOptions, SnapshotStorage} from '#client/snapshot.ts'
+import {isSignOutConfirmed} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {RPC_PATH, SIGN_OUT_PATH} from '#shared/schema.ts'
 
@@ -45,31 +44,6 @@ export function addPageTelemetry(applicationName: string) {
 	Atom.runtime.addGlobalLayer(Layer.provide(layerWebTelemetry(applicationName), FetchHttpClient.layer))
 }
 
-// A sign-in that leaves the page by `leave`, and stays running until the page is gone; a page the browser brings back from its cache ends it unsigned, so the button returns.
-export const leaveForSignIn = Effect.fn('Client.leaveForSignIn')((leave: () => void) =>
-	Effect.callback<boolean>(resume => {
-		function shown(event: PageTransitionEvent) {
-			if (event.persisted) resume(Effect.succeed(false))
-		}
-		addEventListener('pageshow', shown)
-		leave()
-		return Effect.sync(() => removeEventListener('pageshow', shown))
-	})
-)
-
-// A manual sign-in leaves the app in Back history; an automatic redirect must not bring the caller back into it.
-export function pageSignIn(
-	page: {readonly assign: (url: string) => void; readonly href: string; readonly replace: (url: string) => void},
-	signIn: SignInMode
-) {
-	const target = signInUrl(page.href)
-	if (signIn === 'automatic') {
-		page.replace(target)
-		return
-	}
-	page.assign(target)
-}
-
 export function pageSnapshots(name: string) {
 	function key(entry: SnapshotEntry) {
 		return `deslop.${name}.snapshot.${entry}`
@@ -87,7 +61,7 @@ export function pageSnapshots(name: string) {
 		write: (entry, text) =>
 			Effect.try({catch: cause => SnapshotError.make({cause}), try: () => localStorage.setItem(key(entry), text)})
 	} satisfies SnapshotStorage
-	return {app: name, hasSession: Option.none(), origin: location.origin, storage}
+	return {app: name, hasSession: Effect.succeed(true), origin: location.origin, storage} satisfies SnapshotHostOptions
 }
 
 export const enableOfflineShell = Effect.fn('Client.enableOfflineShell')(function* (routes: readonly string[]) {

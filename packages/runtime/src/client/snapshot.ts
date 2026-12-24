@@ -35,10 +35,6 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 	{cause: Schema.Defect()}
 ) {}
 
-// When a saved read may show the live one: at once, or only after the account is admitted.
-export type ReadStart = typeof ReadStart.Type
-export const ReadStart = Schema.Literals(['immediately', 'afterAdmission'])
-
 export type SnapshotEntry = typeof SnapshotEntry.Type
 export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'signOut'])
 
@@ -51,7 +47,7 @@ export type SnapshotStorage = {
 export type SnapshotHostOptions = {
 	readonly app: string
 	readonly clearFiles?: Effect.Effect<void, SnapshotError>
-	readonly hasSession: Option.Option<Effect.Effect<boolean, AuthError>>
+	readonly hasSession: Effect.Effect<boolean, AuthError>
 	readonly origin: string
 	readonly storage: SnapshotStorage
 }
@@ -124,9 +120,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 					const found = Option.getOrUndefined(Schema.decodeOption(Text)(text.value))
 					if (Predicate.isUndefined(found)) return Option.none()
 					const matches = Binding.belongsTo(found.key, host, first.value)
-					const session = yield* matches && found.key.signOut && Option.isSome(host.hasSession)
-						? host.hasSession.value
-						: Effect.succeed(true)
+					const session = yield* matches && found.key.signOut ? host.hasSession : Effect.succeed(true)
 					const [epoch, last] = yield* Effect.all([storage.read('epoch'), signedOut], {concurrency: 'unbounded'})
 					if (!Option.contains(epoch, first.value) || Option.isSome(last)) return Option.none()
 					if (matches && session) return Option.some(found)
@@ -317,15 +311,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					!registry.get(shell.blocked) &&
 					registry.get(refusedAtom) !== current.generation
 				) {
-					registry.set(
-						copyAtom,
-						Option.some({
-							generation: current.generation,
-							savedAt: yield* DateTime.now,
-							signOut: account.value.signOut,
-							value
-						})
-					)
+					registry.set(copyAtom, Option.some({generation: current.generation, savedAt: yield* DateTime.now, value}))
 				}
 				// After a write that failed the disk may hold any copy or none, so whatever comes next is written.
 				MutableRef.set(
@@ -340,16 +326,10 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 	)
 
 	return {
-		read<B, E>(
-			live: Atom.Atom<AsyncResult.AsyncResult<B, E>>,
-			project: (value: A, signOut: boolean) => Option.Option<B>,
-			start: ReadStart = 'immediately'
-		) {
+		read<B, E>(live: Atom.Atom<AsyncResult.AsyncResult<B, E>>, project: (value: A) => Option.Option<B>) {
 			return Atom.readable(
 				get => {
-					const answer = get(shell.account)
-					const result =
-						start === 'afterAdmission' && !AsyncResult.isSuccess(answer) ? AsyncResult.initial<B, E>() : get(live)
+					const result = get(live)
 					if (
 						Option.isSome(AsyncResult.value(result)) ||
 						(AsyncResult.isFailure(result) && isDeniedCause(result.cause))
@@ -360,7 +340,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 					if (Predicate.isUndefined(found)) {
 						return result
 					}
-					return Option.match(project(found.value, found.signOut), {
+					return Option.match(project(found.value), {
 						onNone: () => result,
 						onSome: value => {
 							const waiting =
@@ -371,7 +351,6 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 				},
 				() => registry.refresh(live)
 			)
-		},
-		signOut: Atom.map(availableAtom, found => found?.signOut === true)
+		}
 	}
 })

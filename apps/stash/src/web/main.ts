@@ -25,9 +25,6 @@ const layerDevice = Layer.succeed(Device, {
 mountPage(WallRoute, root =>
 	Layer.provide(
 		mountWeb(elements => StashApp(elements, Stash), Router.props(WallRoute), root),
-		Layer.provideMerge(
-			layerStash,
-			Layer.mergeAll(layerDevice, layerWebShell('stash', {signIn: 'manual', snapshots: ['/']}))
-		)
+		Layer.provideMerge(layerStash, Layer.mergeAll(layerDevice, layerWebShell('stash', {snapshots: ['/']})))
 	)
 )

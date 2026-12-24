@@ -80,8 +80,6 @@ export const Model = Schema.Struct({
 	route: TripsRoute,
 	// The tickets this device holds, so trips show which open with no connection.
 	savedDocuments: Schema.Array(DocumentId),
-	// Whether a sign-out can end the session the saved board was kept under.
-	savedSignOut: Schema.Boolean,
 	// The bookings shared from other apps that the server has not taken yet.
 	shares: Schema.Array(QueuedShare),
 	// A foreground wake; the shell clock catches up within a minute.
@@ -117,7 +115,6 @@ export const Message = UiSchema.TaggedEnum({
 	RetryShare: {id: ShareId},
 	Route: {index: Schema.Finite, route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
-	SavedSignOut: {value: Schema.Boolean},
 	// Opens a ticket over the trip, as it was sent.
 	Select: {id: DocumentId},
 	Shares: {settled: SettledShares}
@@ -374,7 +371,6 @@ export const update = {
 		).viewTransition(['design-page'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
-	SavedSignOut: ($, message) => $.evolve({savedSignOut: message.value}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),
 	// A share the server took is a finished write, and so is one that newly failed.
 	Shares: ($, message) => {

@@ -1,5 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
+import type {Predicate} from 'effect'
 import {
 	Struct,
 	Number,
@@ -14,7 +15,6 @@ import {
 	Layer,
 	MutableRef,
 	Option,
-	Predicate,
 	Queue,
 	Schema,
 	Stream,
@@ -28,7 +28,6 @@ import type {RpcMessage} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
 
-import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
@@ -36,16 +35,6 @@ import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, DEVELOPER} from '#shared/auth.ts'
 import {layerRpcStreamClient} from '#shared/rpc.ts'
 import {Account} from '#shared/schema.ts'
-
-function isSignOut(payload: unknown) {
-	return Predicate.hasProperty(payload, 'id') && payload.id === 'sign-out'
-}
-
-it('routes only the matching toolbar payload to sign-out', () => {
-	assert.strictEqual(signOutMessage({id: 'sign-out'}, isSignOut)?._tag, 'SignOut')
-	assert.isUndefined(signOutMessage({id: 'retry'}, isSignOut))
-	assert.isUndefined(signOutMessage(undefined, isSignOut))
-})
 
 const Frames = Data.taggedEnum<RpcMessage.FromClientEncoded>()
 
@@ -69,19 +58,20 @@ const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseErr
 
 function testHost(read: Effect.Effect<Account, AuthError>) {
 	return Layer.provide(
-		layerShell(
-			transport,
-			{
-				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Option.none(),
-				leavesForSignIn: false,
-				read,
-				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
-			},
-			'automatic'
-		),
+		layerShell(transport, {
+			acceptSignIn: Effect.succeedNone,
+			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
+			hasSession: Effect.succeed(true),
+			leavesForSignIn: false,
+			read,
+			recordFirstValue: Function.constant(Effect.void),
+			snapshot: {
+				app: 'app',
+				hasSession: Effect.succeed(true),
+				origin: 'https://app.example',
+				storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void}
+			}
+		}),
 		Layer.succeed(
 			HttpClient.HttpClient,
 			HttpClient.make(() => Effect.die('No HTTP expected'))
@@ -180,28 +170,9 @@ it.layer(host)(test => {
 	)
 
 	test.effect(
-		'a pane can ask the shell to sign in even when the account read succeeded',
-		Effect.fnUntraced(function* () {
-			const shell = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
-
-			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isSuccess)
-
-			yield* (yield* mount(
-				observeRead(
-					Atom.make(Effect.fail(AuthError.make({message: 'The pane asks for sign-in', reason: 'SignIn'}))),
-					Function.identity
-				)
-			)).until(AsyncResult.isFailure)
-			assert.isTrue(registry.get(shell.signInRequested))
-		})
-	)
-
-	test.effect(
 		'a mounted refusal clears its value and only an authorized answer lifts it',
 		Effect.fnUntraced(function* () {
 			const shell = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
 			const first = yield* Queue.unbounded<string, AuthError>()
 			const next = yield* Queue.unbounded<string, AuthError>()
 			const attempts = MutableRef.make(0)
@@ -218,25 +189,11 @@ it.layer(host)(test => {
 			const refused = yield* pane.next
 			assert.isTrue(Option.isNone(AsyncResult.value(refused)))
 			assert.isTrue(refused.pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
-			assert.isFalse(registry.get(shell.signInRequested))
 
 			yield* Effect.sync(shell.retry)
 			assert.isTrue((yield* pane.until(AsyncResult.isWaiting)).pipe(blockingFailure, Option.getOrThrow, isDeniedCause))
 			yield* Queue.offer(next, 'authorized')
 			assert.strictEqual(Option.getOrThrow(AsyncResult.value(yield* pane.until(AsyncResult.isSuccess))), 'authorized')
-		})
-	)
-})
-
-it.layer(testHost(Effect.fail(AuthError.make({message: 'Sign in first', reason: 'SignIn'}))))(test => {
-	test.effect(
-		'the account asking for sign-in sends the shell to sign in',
-		Effect.fnUntraced(function* () {
-			const shell = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
-
-			yield* (yield* mount(observeRead(shell.account, Function.identity))).until(AsyncResult.isFailure)
-			assert.isTrue(registry.get(shell.signInRequested))
 		})
 	)
 })
@@ -289,7 +246,7 @@ it.effect(
 		yield* AtomRegistry.mount(registry, readAtom)
 		yield* TestClock.adjust('1 second')
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer 0')
-		shell.returned()
+		yield* shell.readmit(0)
 		const answer = yield* AtomRegistry.toStream(registry, readAtom).pipe(
 			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
 			Stream.runHead

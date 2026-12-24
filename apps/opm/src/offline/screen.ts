@@ -51,12 +51,10 @@ export const chapterSnapshot = Effect.gen(function* () {
 		}
 		return copy
 	})
-	// Whether the screen is the saved copy rather than an admitted account, and that copy's sign-out marker.
-	const offlineAtom = Atom.readable(get => {
-		const found = get(availableAtom)
-		if (Predicate.isNotUndefined(found) && !AsyncResult.isSuccess(get(shell.account))) return Option.some(found.signOut)
-		return Option.none()
-	})
+	// Whether the screen is the saved copy rather than an admitted account.
+	const offlineAtom = Atom.readable(
+		get => Predicate.isNotUndefined(get(availableAtom)) && !AsyncResult.isSuccess(get(shell.account))
+	)
 
 	return {
 		// What this device holds for the credentials in use, which a new connection continues from.

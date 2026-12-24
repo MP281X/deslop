@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, DateTime, Effect, Layer, MutableHashMap, Option, Ref} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, MutableHashMap, Ref} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {AtomRegistry} from 'effect/reactivity'
@@ -38,13 +38,13 @@ it.effect(
 					{
 						acceptSignIn: Effect.succeedNone,
 						endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-						hasSession: Option.none(),
+						hasSession: Effect.succeed(true),
 						leavesForSignIn: false,
 						read: Effect.succeed(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
 						recordFirstValue: () => Effect.void,
-						snapshot: Option.some({
+						snapshot: {
 							app: 'opm',
-							hasSession: Option.none(),
+							hasSession: Effect.succeed(true),
 							origin: 'https://one.example',
 							storage: {
 								read: entry => Effect.sync(() => MutableHashMap.get(disk, entry)),
@@ -58,9 +58,8 @@ it.effect(
 									MutableHashMap.set(disk, entry, text)
 								})
 							}
-						})
-					},
-					'manual'
+						}
+					}
 				),
 				Layer.succeed(
 					HttpClient.HttpClient,

@@ -12,7 +12,6 @@ import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {observe} from '@deslop/runtime/client/atom'
 import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {signedIn} from '@deslop/runtime/client/sign-out'
 
 import {TripsReads, activated, left, registering, savedDocuments} from './board/screen.ts'
 import {legActions} from './pass/screen.ts'
@@ -64,7 +63,6 @@ const Screen = definition.make({
 		returned: false,
 		route: $.props.route,
 		savedDocuments: [],
-		savedSignOut: false,
 		shares: [],
 		woke: Option.none(),
 		writes: Writes.none
@@ -247,9 +245,6 @@ const Screen = definition.make({
 				answered: Array.filter(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
-			signedIn: loaded
-				? signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut})
-				: Option.none(),
 			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes
@@ -274,10 +269,6 @@ const Screen = definition.make({
 					TripsReads.useSync(reads => reads.board),
 					result => Message.Board({result})
 				)
-			),
-			Subscription.make(
-				'savedSignOut',
-				Stream.unwrap(TripsReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
 			),
 			Subscription.make(
 				'reachable',
@@ -316,7 +307,7 @@ export type TripsScreen = AppScreen<Component.Headless.Parts<typeof Screen>> & {
 	readonly preview: Component.Headless.Parts<typeof TicketPreview>
 }
 
-const app = shellApp({every: '1 minute', name: 'Trips', props: Schema.Struct({route: TripsRoute}), screen: Screen})
+const app = shellApp({name: 'Trips', props: Schema.Struct({route: TripsRoute}), screen: Screen})
 
 export function TripsApp<V extends View.Elements, R>(
 	elements: View.Vocabulary<V>,

@@ -1,5 +1,4 @@
 import {Array, DateTime, Effect, Equal, Function, Option, Schema, Stream, pipe} from 'effect'
-import type {Duration} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Command, Component, Subscription, UiSchema} from 'effect/ui'
@@ -8,7 +7,6 @@ import type {View} from 'effect/ui'
 import {SignedIn} from '@deslop/components/model'
 
 import {observe} from '#client/atom.ts'
-import {clockAtom} from '#client/clock.ts'
 import {isDeniedCause, needsSignInCause} from '#client/live-stream.ts'
 import {Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signOutPresentation, signedIn} from '#client/sign-out.ts'
@@ -40,27 +38,11 @@ export const ShellMessage = UiSchema.TaggedEnum({
 	Session: {session: SessionView},
 	SignIn: {},
 	SignInFailed: {text: Schema.String},
-	SignInRequested: {},
 	SignOut: {}
 })
 
-export function signOutMessage<Payload>(payload: Payload, matches: (payload: Payload) => boolean) {
-	if (!matches(payload)) return undefined
-	return ShellMessage.SignOut()
-}
-
-function authenticate() {
-	return pipe(
-		Authenticate.make({}),
-		Command.match({
-			onFailure: error => ShellMessage.SignInFailed({text: error.message}),
-			onSuccess: Function.constant(Component.noop)
-		})
-	)
-}
-
 // The part of every app's screen that is not its own: the clock, the sign-in, the retry and the refusals. `view` draws the app and gets the parts to put in its screen.
-function appShell(options: {readonly every: Duration.Input; readonly name: string}) {
+function appShell(options: {readonly name: string}) {
 	return Component.define({
 		message: ShellMessage,
 		model: Schema.Struct({
@@ -68,7 +50,6 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			acknowledged: Schema.Option(Schema.String),
 			authError: Schema.Option(Schema.String),
 			now: DateTimeUtcFromFiniteMillis,
-			redirected: Schema.Boolean,
 			session: SessionView
 		}),
 		name: `${options.name}Shell`
@@ -77,7 +58,6 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 			acknowledged: Option.none(),
 			authError: Option.none(),
 			now: DateTime.nowUnsafe(),
-			redirected: false,
 			session: SessionView.initial
 		}),
 		parts: (p, model) => ({
@@ -88,10 +68,6 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
 				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
-				// A shared control, such as a toolbar menu, signs out only for the payload `matches` accepts.
-				pressWhen: p.part((el, event: string, matches: (payload: unknown) => boolean) =>
-					el.on(event, payload => signOutMessage(payload, matches))
-				),
 				problem: Option.filter(model.session.problem, text => !Option.contains(model.acknowledged, text))
 			},
 			appName: options.name,
@@ -121,7 +97,7 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 		subscriptions: () => [
 			Subscription.make(
 				'clock',
-				observe(clockAtom(options.every), now => ShellMessage.Clock({now}))
+				Stream.mapEffect(Stream.tick('1 minute'), () => Effect.map(DateTime.now, now => ShellMessage.Clock({now})))
 			),
 			Subscription.make(
 				'account-session',
@@ -141,19 +117,6 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 						)
 					)
 				)
-			),
-			Subscription.make(
-				'signIn',
-				Stream.unwrap(
-					Effect.map(Shell, shell =>
-						shell.signIn === 'automatic'
-							? observe(shell.signInRequested, Function.identity).pipe(
-									Stream.filter(Function.identity),
-									Stream.map(() => ShellMessage.SignInRequested())
-								)
-							: Stream.empty
-					)
-				)
 			)
 		],
 		update: {
@@ -171,12 +134,17 @@ function appShell(options: {readonly every: Duration.Input; readonly name: strin
 				}
 				return step.viewTransition(['design-page'])
 			},
-			SignIn: $ => $.evolve({authError: Option.none()}).run(authenticate()),
+			SignIn: $ =>
+				$.evolve({authError: Option.none()}).run(
+					pipe(
+						Authenticate.make({}),
+						Command.match({
+							onFailure: error => ShellMessage.SignInFailed({text: error.message}),
+							onSuccess: Function.constant(Component.noop)
+						})
+					)
+				),
 			SignInFailed: ($, message) => $.evolve({authError: Option.some(message.text)}),
-			SignInRequested: $ => {
-				if ($.model.redirected) return $.model
-				return $.evolve({redirected: true}).run(authenticate())
-			},
 			// A new attempt forgets the problem he closed, so the same problem from this attempt is said again.
 			SignOut: $ => {
 				if ($.model.session.signingOut) return $.model
@@ -230,7 +198,6 @@ export function shellApp<
 	Parts extends ScreenParts,
 	Needs
 >(options: {
-	readonly every: Duration.Input
 	readonly name: string
 	readonly props: Schema.Codec<Props, unknown>
 	readonly screen: Component.Headless<{readonly now: DateTime.Utc; readonly route: Props['route']}, never, Parts, Needs>

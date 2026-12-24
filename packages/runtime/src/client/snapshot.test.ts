@@ -60,7 +60,7 @@ it.effect(
 		const storage = snapshotFixture()
 		const from = deviceSnapshots({
 			app: 'trips',
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			origin: 'https://one.example',
 			storage
 		}).snapshot(Schema.String)
@@ -69,7 +69,7 @@ it.effect(
 		assert.deepStrictEqual(
 			yield* deviceSnapshots({
 				app: 'trips',
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				origin: 'https://two.example',
 				storage
 			}).snapshot(Schema.String).load,
@@ -79,7 +79,7 @@ it.effect(
 		yield* from.save(OWNER, 'Board while signed in')
 		const signedOut = deviceSnapshots({
 			app: 'trips',
-			hasSession: Option.some(Effect.succeed(false)),
+			hasSession: Effect.succeed(false),
 			origin: 'https://one.example',
 			storage
 		}).snapshot(Schema.String)
@@ -107,7 +107,12 @@ it.effect(
 				return old
 			})
 		} satisfies SnapshotStorage
-		const device = deviceSnapshots({app: 'trips', hasSession: Option.none(), origin: 'https://one.example', storage})
+		const device = deviceSnapshots({
+			app: 'trips',
+			hasSession: Effect.succeed(true),
+			origin: 'https://one.example',
+			storage
+		})
 		const copy = device.snapshot(Schema.String)
 		yield* copy.save(OWNER, 'Last flight')
 		const reading = yield* Effect.forkChild(copy.load, {startImmediately: true})
@@ -123,7 +128,7 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const device = deviceSnapshots({
 			app: 'trips',
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			origin: 'https://one.example',
 			storage: snapshotFixture()
 		})
@@ -142,7 +147,7 @@ it.effect(
 		const host = {
 			app: 'trips',
 			clearFiles: Ref.update(cleared, Number.increment),
-			hasSession: Option.some(Effect.succeed(true)),
+			hasSession: Effect.succeed(true),
 			origin: 'https://one.example',
 			storage
 		}
@@ -151,9 +156,7 @@ it.effect(
 		yield* board.save(OWNER, 'B12')
 		const locked = AuthError.make({message: 'Locked', reason: 'Unavailable'})
 		assert.isTrue(
-			Option.isNone(
-				yield* deviceSnapshots({...host, hasSession: Option.some(Effect.fail(locked))}).snapshot(Schema.String).load
-			)
+			Option.isNone(yield* deviceSnapshots({...host, hasSession: Effect.fail(locked)}).snapshot(Schema.String).load)
 		)
 		const unavailable = deviceSnapshots({
 			...host,
@@ -203,13 +206,12 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 				{
 					acceptSignIn: Effect.succeedNone,
 					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-					hasSession: Option.none(),
+					hasSession: Effect.succeed(true),
 					leavesForSignIn: false,
 					read: Effect.succeed(OWNER),
 					recordFirstValue: Function.constant(Effect.void),
-					snapshot: Option.some({app: 'stash', hasSession: Option.none(), origin: 'https://one.example', storage})
-				},
-				'manual'
+					snapshot: {app: 'stash', hasSession: Effect.succeed(true), origin: 'https://one.example', storage}
+				}
 			),
 			Layer.succeed(
 				HttpClient.HttpClient,

@@ -84,7 +84,7 @@ function chooseSection($: Step, id: SectionId) {
 }
 
 function reportPage($: Step, image: {index: number; src: string}) {
-	if (!live($.model.catalogue) || Option.isSome($.model.offline) || HashSet.has($.model.reported, image.src)) return $
+	if (!live($.model.catalogue) || $.model.offline || HashSet.has($.model.reported, image.src)) return $
 	const page = chapterView($.model)?.pages[image.index]
 	if (page?.src !== image.src) return $
 	if (!HashMap.has($.model.library.entries, page.chapter)) return $
@@ -274,9 +274,4 @@ const Screen = Component.define({
 
 export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const OpmApp = shellApp({
-	every: '1 minute',
-	name: 'OPM',
-	props: Schema.Struct({route: OpmRoute}),
-	screen: Screen
-})
+export const OpmApp = shellApp({name: 'OPM', props: Schema.Struct({route: OpmRoute}), screen: Screen})

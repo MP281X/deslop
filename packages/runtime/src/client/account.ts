@@ -37,11 +37,11 @@ export function readAccount(origin: string, headers: Headers.Input) {
 export type AccountHost<R = never> = {
 	readonly acceptSignIn: Effect.Effect<Option.Option<Effect.Effect<void, AuthError>>, AuthError>
 	readonly endSession: Effect.Effect<SignOutOutcome, never, R>
-	readonly hasSession: Option.Option<Effect.Effect<boolean, AuthError>>
+	readonly hasSession: Effect.Effect<boolean, AuthError>
 	readonly leavesForSignIn: boolean
 	readonly read: Effect.Effect<Account, AuthError, R>
 	readonly recordFirstValue: (value: FirstValue) => Effect.Effect<void>
-	readonly snapshot: Option.Option<SnapshotHostOptions>
+	readonly snapshot: SnapshotHostOptions
 }
 
 const unavailable = AuthError.make({message: 'Account change in progress', reason: 'Unavailable'})
@@ -71,10 +71,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			)
 			return
 		}
-		const clearSnapshot = Option.isSome(state.snapshots)
-		if (Option.isSome(kept) || (clearSnapshot && MutableRef.get(state.copyAllowed))) state.verify()
+		if (Option.isSome(kept) || MutableRef.get(state.copyAllowed)) state.verify()
 		const expected = registry.get(state.credentialsAtom)
-		if (clearSnapshot) yield* state.clearCopy
+		yield* state.clearCopy
 		const outcome = Option.getOrUndefined(registry.get(state.outcomeAtom))
 		if (error.reason === 'SignIn' && registry.get(state.sealedAtom) && Predicate.isNotUndefined(outcome)) {
 			yield* state.rememberSignOut(outcome, {sealed: false})
@@ -100,7 +99,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (!state.isCurrent(expected)) return
 		Atom.batch(() => {
 			MutableRef.set(state.confirmed, Option.some(answer))
-			if (Option.isSome(state.snapshots)) MutableRef.set(state.copiedFrom, Option.some(answer.id))
+			MutableRef.set(state.copiedFrom, Option.some(answer.id))
 			registry.set(state.currentAtom, AsyncResult.success(answer))
 			registry.set(state.savedSessionAtom, false)
 			registry.set(state.sealedAtom, false)
@@ -128,9 +127,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 	})
 
 	const restoreSignOut = Effect.fnUntraced(function* (expected: number) {
-		const store = Option.getOrUndefined(state.localSignOut)
-		if (expected !== 0 || Option.isSome(MutableRef.get(state.locallySignedOut)) || Predicate.isUndefined(store)) return
-		const marker = yield* Effect.map(store.read, Option.getOrUndefined)
+		if (expected !== 0 || Option.isSome(MutableRef.get(state.locallySignedOut))) return
+		const marker = yield* Effect.map(state.localSignOut.read, Option.getOrUndefined)
 		if (!state.isCurrent(expected)) return
 		MutableRef.set(state.locallySignedOut, Option.some(Predicate.isNotUndefined(marker)))
 		if (Predicate.isUndefined(marker)) return
@@ -140,8 +138,6 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(state.currentAtom, signedOut)
 		})
 	})
-
-	const signInRequestedAtom = Atom.make(false)
 
 	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
@@ -172,10 +168,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 				{call: Option.none(), end, method: Option.some('account.read'), name: 'Read.firstValue', start}
 			)
 		)
-		if (!state.isCurrent(expected) || Result.isSuccess(answer)) return false
-		if (isDenied(answer.failure)) return false
-		// A page that shows nothing until its caller is named again keeps asking, copy or not.
-		return Option.isSome(state.snapshots) || registry.get(state.verifyingAtom)
+		return state.isCurrent(expected) && Result.isFailure(answer) && !isDenied(answer.failure)
 	}, Effect.uninterruptible)
 
 	// One at a time: a newer check asks only once an answer that arrived before it is settled, so the newest answer is always the last word.
@@ -309,7 +302,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		},
 		refuseSnapshot: (expected: number) =>
 			Effect.suspend(() => {
-				if (registry.get(state.credentialsAtom) !== expected || Option.isNone(state.snapshots)) return Effect.void
+				if (registry.get(state.credentialsAtom) !== expected) return Effect.void
 				MutableRef.set(state.copyAllowed, false)
 				// The sign-in did not change, so a save would still pass for this person's. It has no owner until the server names them again, not by an answer already waiting its turn.
 				const disown = Effect.sync(() => MutableRef.set(state.confirmed, Option.none()))
@@ -318,17 +311,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 					message: 'The credential epoch changed during refusal'
 				})
 			}),
-		// Asks for a sign-in unless this device just signed out itself.
-		requestSignIn: () => {
-			if (Option.isNone(registry.get(state.outcomeAtom))) registry.set(signInRequestedAtom, true)
-		},
-		returned: () => {
-			if (registry.get(state.changingAtom)) return
-			state.verify()
-			check()
-		},
 		savedSession: state.savedSessionAtom,
-		signInRequested: signInRequestedAtom,
 		signOut: Effect.uninterruptible(
 			Effect.gen(function* () {
 				if (registry.get(state.changingAtom)) return yield* unavailable
@@ -341,8 +324,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 							yield* state.rememberSignOut(SignOutOutcome.ending, {sealed: true})
 							const copyProblem = yield* state.clearCopy
 							const ended = yield* host.endSession
-							const sealed =
-								ended.local === 'unconfirmed' || (Option.isSome(state.localSignOut) && ended.local === 'sealed')
+							const sealed = ended.local !== 'ended'
 							const result = Option.match(copyProblem, {
 								onNone: () => ended,
 								onSome: problem => SignOutOutcome.make(Struct.assign(ended, {cleanup: Option.some(problem)}))
@@ -357,10 +339,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 							Atom.batch(() => {
 								registry.set(state.sealedAtom, sealed)
 								registry.set(state.outcomeAtom, Option.some(outcome))
-								if (Option.isSome(state.localSignOut)) {
-									MutableRef.set(state.locallySignedOut, Option.some(true))
-									registry.set(state.currentAtom, signedOut)
-								}
+								MutableRef.set(state.locallySignedOut, Option.some(true))
+								registry.set(state.currentAtom, signedOut)
 							})
 							return outcome
 						})

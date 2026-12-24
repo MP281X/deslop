@@ -194,7 +194,6 @@ export function stillAsked(asked: Option.Option<TileRemoval>, offered: Option.Op
 // An app's root when its screen is a wall. `name` is what it is called, such as Scope.
 export function wallApp(name: string, options: WallOptions) {
 	return shellApp({
-		every: '1 minute',
 		name,
 		props: Schema.Struct({route: WallRoute}),
 		screen: Component.define({

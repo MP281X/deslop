@@ -9,7 +9,6 @@ import {PaneRead} from '@deslop/components/panes'
 import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
-import {signedIn} from '@deslop/runtime/client/sign-out'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -36,7 +35,7 @@ export const Model = Schema.Struct({
 	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	...nativeArtFields,
-	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	offline: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
@@ -46,12 +45,7 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...chaptersMessages,
-	Account: {
-		generation: Schema.Natural,
-		native: Schema.Boolean,
-		offline: Schema.OptionFromUndefinedOr(Schema.Boolean),
-		result: AccountRead
-	},
+	Account: {generation: Schema.Natural, native: Schema.Boolean, offline: Schema.Boolean, result: AccountRead},
 	Back: {},
 	Chosen: {id: SectionId},
 	Image: {...chaptersMessages.Image, renderer: Schema.Natural, uri: Schema.OptionFromOptionalKey(Schema.String)},
@@ -183,17 +177,14 @@ export function chapterParts(p: Parts, model: Model) {
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
 	const failure = Option.liftPredicate(
-		paneRead(
-			[
-				...(Option.isNone(model.offline) ? [model.account] : []),
-				...(Predicate.isUndefined(target) ? [model.catalogue] : [])
-			],
-			{app: 'OPM', noun: 'chapters'}
-		),
+		paneRead([...(model.offline ? [] : [model.account]), ...(Predicate.isUndefined(target) ? [model.catalogue] : [])], {
+			app: 'OPM',
+			noun: 'chapters'
+		}),
 		PaneRead.isAnyOf(['Failed', 'Outdated'])
 	)
 	const failed = Option.isSome(failure)
-	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
+	const chapters = chaptersScreen(model, p.props.now, {viewer: model.offline || Option.isSome(viewer)})
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
 		...chapters,
@@ -211,7 +202,7 @@ export function chapterParts(p: Parts, model: Model) {
 		// What the saved copy on screen says about its age, once the live read stopped waiting.
 		notice,
 		// The chapters on screen are the copy saved on this device, as the account is not admitted.
-		offline: Option.isSome(model.offline),
+		offline: model.offline,
 		// What the search looks for, across both series.
 		query: model.query,
 		// The reader's edge swipe, as the shared chrome reports it: a synthesized one never starts the system's, so this goes back.
@@ -271,7 +262,6 @@ export function chapterParts(p: Parts, model: Model) {
 		),
 		// The section's list: the chapter to pick up, then what is new, then the rest; or what a search found.
 		shelf: shelfOf(chapters.shelves, chapters.section, model.query),
-		signedIn: signedIn({account: AsyncResult.value(model.account), saved: Option.contains(model.offline, true)}),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)
@@ -286,7 +276,7 @@ export function chapterParts(p: Parts, model: Model) {
 					...page,
 					downloadFailed: Option.exists(file, found => Option.isNone(found.uri)),
 					file: Option.flatMap(file, Struct.get('uri')),
-					offline: Option.isSome(model.offline)
+					offline: model.offline
 				}
 			})
 		})),

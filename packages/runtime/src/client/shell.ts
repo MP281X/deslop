@@ -22,14 +22,7 @@ import {Command} from 'effect/ui'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {refreshFailed} from '#client/atom.ts'
-import {
-	isDeniedCause,
-	isDropped,
-	isOutdated,
-	isReadmittedCause,
-	keepValueThroughOutages,
-	needsSignInCause
-} from '#client/live-stream.ts'
+import {isDeniedCause, isDropped, isOutdated, isReadmittedCause, keepValueThroughOutages} from '#client/live-stream.ts'
 import {writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
@@ -41,10 +34,6 @@ const retired = RpcClientError.RpcClientError.make({
 	reason: Socket.SocketOpenError.make({cause: 'The account changed', kind: 'Unknown'})
 })
 
-// Whether the shell sends the caller to sign in by itself, or the app draws a link for it.
-export type SignInMode = typeof SignInMode.Type
-export const SignInMode = Schema.Literals(['automatic', 'manual'])
-
 type LiveRead = Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>
 
 // An app's RPC client, made with `AtomRpc.Service` on the shell's protocol.
@@ -53,7 +42,6 @@ type Client<Self, Call> = Pick<Context.Service<Self, Call>, 'useSync'> & {readon
 function makeShell(
 	transport: ReturnType<typeof layerSocketProtocol>,
 	host: AccountHost,
-	signIn: SignInMode,
 	registry: AtomRegistry.AtomRegistry
 ) {
 	const observers = MutableHashMap.empty<LiveRead, number>()
@@ -133,7 +121,6 @@ function makeShell(
 			lifecycle.check()
 			reads.refresh()
 		},
-		signIn,
 		// A live read of the account signed in now. `open` runs once and its stream again for each connection. Isolate each atom's previous success even when a saved view wraps the stream.
 		stream<Self, Call, A, E>(
 			client: Client<Self, Call>,
@@ -191,11 +178,7 @@ export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: 
 }
 
 // The host gives the shell its transport and account operations; the commands share the same lifecycle and registry.
-export function layerShell(
-	protocol: ReturnType<typeof layerSocketProtocol>,
-	host: AccountHost<HttpClient.HttpClient>,
-	signIn: SignInMode
-) {
+export function layerShell(protocol: ReturnType<typeof layerSocketProtocol>, host: AccountHost<HttpClient.HttpClient>) {
 	return Layer.mergeAll(
 		Refresh.layer,
 		Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
@@ -226,7 +209,6 @@ export function layerShell(
 							endSession: Effect.provideService(host.endSession, HttpClient.HttpClient, client),
 							read: Effect.provideService(host.read, HttpClient.HttpClient, client)
 						},
-						signIn,
 						registry
 					)
 					yield* AtomRegistry.mount(registry, shell.account)
@@ -263,7 +245,6 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 						// A socket that failed to open says nothing of the origin: ask it over HTTP again.
 						if (!account && Option.exists(Cause.findErrorOption(value.cause), isDropped)) yield* shell.checkDrop
 						if (!isDeniedCause(value.cause)) return
-						if (needsSignInCause(value.cause)) shell.requestSignIn()
 						if (!account && AsyncResult.isSuccess(registry.get(shell.account))) shell.recheck()
 					})
 				),
