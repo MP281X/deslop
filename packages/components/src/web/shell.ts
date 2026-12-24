@@ -263,18 +263,13 @@ export function Shell<M>(
 }
 
 // A page with one column and no bar, such as a sign-in or a problem: its title over what it says.
-export function Page<M>(
-	h: Html.H<M>,
-	options: {readonly content: View.Input<M>; readonly status?: View.Input<M>; readonly title: string}
-) {
+export function Page<M>(h: Html.H<M>, options: {readonly content: View.Input<M>; readonly title: string}) {
 	return h.main.class('ui-lone').children(
 		h.section
 			.class('ui-pane')
 			.attr('aria-labelledby', 'ui-title-page')
 			.children(
-				h.header
-					.class('ui-head')
-					.children(h.h1.attrs({id: 'ui-title-page', tabindex: '-1'}).children(options.title), options.status),
+				h.header.class('ui-head').children(h.h1.attrs({id: 'ui-title-page', tabindex: '-1'}).children(options.title)),
 				h.div.class('ui-pane-body').children(options.content)
 			)
 	)

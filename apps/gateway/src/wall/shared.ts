@@ -1,6 +1,6 @@
 import {Array, DateTime, Function, Number, Option, Order, Record, String, Struct, pipe} from 'effect'
 
-import {compactCountFormat, figureText, usdFigure} from '@deslop/components/format'
+import {compactCountFormat, usdOf} from '@deslop/components/format'
 import {HOURS, Hour} from '@deslop/components/wall'
 import {aiModelName} from '@deslop/runtime/shared/ai'
 
@@ -16,7 +16,7 @@ export const MONTH_HOURS = 720
 export function spendText(use: AiUse) {
 	if (use.costUncertain && use.costUsd === 0) return 'Unknown'
 	// Grouping the same calls another way leaves sub-nanodollar roundoff that can tip a half cent.
-	return `${use.costUncertain ? '~' : ''}${figureText(usdFigure(Number.round(use.costUsd, 10)))}`
+	return `${use.costUncertain ? '~' : ''}${usdOf(Number.round(use.costUsd, 10))}`
 }
 
 export function tokensText(use: AiUse) {

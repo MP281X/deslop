@@ -6,8 +6,9 @@ import type {Html} from 'effect/ui/html'
 
 import {AnswerLead, AnswerRows} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
+import {failureToast, webComponents} from './components.ts'
 import {Button, IconButton} from './controls.ts'
-import {Empty, Notice, Spinner, Toast} from './feedback.ts'
+import {Empty, Spinner} from './feedback.ts'
 import {Shell} from './shell.ts'
 import type {AccountOptions} from './shell.ts'
 import {Mark} from './status.ts'
@@ -138,14 +139,14 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 				.children(
 					Button(h, {variant: 'primary'}).children('Add item'),
 					Button(h).children('Cancel'),
-					Button(h, {variant: 'ghost'}).children('Details'),
 					Button(h, {variant: 'danger'}).children('Delete'),
 					Button(h, {disabled: true}).children('Disabled'),
 					IconButton(h, {label: 'Refresh', symbol: 'arrow.clockwise'}),
 					IconButton(h, {danger: true, label: 'Delete', symbol: 'trash'}),
-					Notice(h, {text: 'Showing the last reading from 2m ago', tone: 'warning'}),
-					Notice(h, {action: Button(h).children('Retry'), text: 'The machine did not answer', tone: 'error'}),
-					Toast(h, {text: 'Saved'}).style({position: 'static', transform: 'none'}),
+					webComponents<M>().notice(h, 'The machine did not answer'),
+					failureToast(h, {cause: 'The machine did not answer', dismiss: still, label: 'Couldn’t delete FR 206'}).style(
+						{position: 'static', transform: 'none'}
+					),
 					Empty(h, {symbol: 'doc.text', title: 'Nothing saved yet'}),
 					Empty(h, {
 						cause: 'connect ECONNREFUSED',

@@ -34,7 +34,7 @@ const OWN_VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/[^/]+\/vi
 // What the view helper offers besides elements: element ids, a Command's run, a cached node and the props.
 const HELPER = '/^(?:id|isRunning|lazy|props)$/'
 const FAILURE =
-	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss, retry})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
+	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
 // An app's own module that draws a page's regions.
 const PAGE = /^(?:\.{1,2}\/|#)(?:.*\/)?(?:web|view)\.ts$/u
 
@@ -124,7 +124,7 @@ export const stateSymbol = rule([
 	{
 		files: APP,
 		message:
-			"Draw an empty or failed state with its section's symbol, `sectionOf(SECTIONS, id).symbol`, or a shared `STATE_SYMBOLS` entry (search, missing, offline, failed), so one state reads one way in every app.",
+			'Draw an empty or failed state with the symbol of what it would hold, a constant such as `CHAPTERS.symbol`, or a shared `STATE_SYMBOLS` entry (search, missing, offline, failed), so one state reads one way in every app.',
 		selector: 'CallExpression',
 		when: (node, context) =>
 			node.type === 'CallExpression' &&
@@ -236,14 +236,8 @@ function failureTitle(context: Context, node: Slot) {
 	return Array.some(openings(context, node), matches(/^Couldn[’']t /u))
 }
 
-// An app draws a failed write one way: never a Toast of its own, an error Notice with a button, or a dialog titled with the failure.
+// An app draws a failed write one way: never something of its own titled with the failure.
 export const oneFailureSurface = rule([
-	{
-		files: APP,
-		message: FAILURE,
-		selector:
-			'ImportDeclaration[source.value="@deslop/components/web/feedback"] > ImportSpecifier[imported.name="Toast"]'
-	},
 	{
 		files: APP,
 		message: FAILURE,
@@ -255,25 +249,6 @@ export const oneFailureSurface = rule([
 		message: FAILURE,
 		selector: 'ObjectExpression > Property[key.name="label"]',
 		when: (node, context) => node.type === 'Property' && failureTitle(context, node.value)
-	},
-	{
-		files: APP,
-		message: FAILURE,
-		selector: 'CallExpression[callee.type="Identifier"]',
-		// A Notice in the failure's tone with something to press is a failed write asking to be dismissed or retried; a read's failure says so without one.
-		when: (node, context) => {
-			if (node.type !== 'CallExpression') return false
-			const name = importOf(context, node.callee)?.name
-			const options = node.arguments[1]
-			return (
-				(name === 'Notice' &&
-					Predicate.isNotUndefined(optionOf(context, options, 'action')) &&
-					// A tone chosen by state, such as a note's, is that state's notice, not a failed write.
-					Array.join(openings(context, optionOf(context, options, 'tone')), ' ') === 'error') ||
-				(name === 'Dialog' &&
-					Array.some(['label', 'title'], key => failureTitle(context, optionOf(context, options, key))))
-			)
-		}
 	}
 ])
 
@@ -520,20 +495,6 @@ function controlFinding(context: Context, node: ESTree.CallExpression) {
 // Every action shows an SF Symbol beside its word, and VoiceOver reads the word. Only a standard system control whose symbol is unambiguous, such as Close or Back, draws its symbol alone.
 export const actionSymbol = visitRule(context => ({
 	CallExpression: node => {
-		if (matches(/^Control\.cases\.(?:Command|Link|Menu)\.make$/u)(nameOf(node.callee))) {
-			const options = node.arguments[0]
-			const action = spelled(context, options)
-			const symbols = Array.filter(action.properties, property => propertyName(property) === 'symbol')
-			if (
-				(action.complete || Array.isArrayNonEmpty(symbols)) &&
-				Array.every(symbols, property => called(property.value) === 'Option.none')
-			) {
-				context.report({
-					message: 'Give the action an SF Symbol: set `symbol` beside its `label`.',
-					node: options ?? node
-				})
-			}
-		}
 		if (matches(/\.(?:Button|Menu)$/u)(nameOf(node.callee)) && Array.isArrayEmpty(node.arguments)) {
 			Option.map(controlFinding(context, node), message => context.report({message, node}))
 		}

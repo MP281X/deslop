@@ -13,7 +13,7 @@ import {
 	pipe
 } from 'effect'
 
-import {capacityFigure, figureText, memoryFigure, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
@@ -150,7 +150,7 @@ export type Crash = {
 }
 
 function gigabytes(bytes: number) {
-	return figureText(capacityFigure(bytes / 1e9))
+	return capacityOf(bytes / 1e9)
 }
 
 // The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
@@ -178,7 +178,7 @@ export function deployNotices(state: {
 
 			const stopped = pipe(
 				Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
-				Option.map(bytes => `killed at ${figureText(memoryFigure(bytes / 1e6))}`),
+				Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
 				Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
 			)
 			return Notice.make({

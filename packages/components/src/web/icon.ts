@@ -33,7 +33,6 @@ import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
-import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
@@ -94,7 +93,6 @@ const images = {
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.triangle': embedded(warningSvg),
 	globe: embedded(globeSvg),
-	'info.circle': embedded(infoSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
 	laptopcomputer: embedded(laptopSvg),

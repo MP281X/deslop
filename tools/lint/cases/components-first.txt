@@ -28,13 +28,13 @@ import type {Html} from 'effect/ui/html'
 
 export function ProseParts(h: Html.H<never>) { return [h.div.class('ui-prose'), h.hr] }
 // file: apps/trips/src/workspace/web.ts
-import {Dialog} from '@deslop/components/web/feedback'
+import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 
 import {Screen, Shell} from '@deslop/components/web/shell'
 
 export function page(h: WebHost, note: string) {
-	return Screen(h).children(Shell(h, {app: 'trips'}), Dialog(h, {label: 'Failed', text: note}))
+	return Screen(h).children(Shell(h, {app: 'trips'}), Question(h, {title: note}))
 }
 // file: apps/stash/src/notes/web.ts
 export function grid(options: {rows: readonly string[]}) { const {rows} = options; return rows }

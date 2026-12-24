@@ -30,11 +30,6 @@
 	color: var(--panel);
 }
 
-.ui-button[data-variant='ghost'] {
-	border-color: transparent;
-	background: none;
-}
-
 .ui-button[data-variant='danger'] {
 	color: var(--error);
 }
@@ -57,8 +52,7 @@
 	.ui-button[data-variant='primary']:hover:not(:disabled, [aria-disabled='true']) {
 		background: var(--fg);
 	}
-	.ui-icon-button:hover:not(:disabled, [aria-disabled='true']),
-	.ui-button[data-variant='ghost']:hover:not(:disabled, [aria-disabled='true']) {
+	.ui-icon-button:hover:not(:disabled, [aria-disabled='true']) {
 		background: var(--fill);
 		color: var(--fg);
 	}
@@ -71,8 +65,7 @@
 .ui-button[data-variant='primary']:active:not(:disabled, [aria-disabled='true']) {
 	background: var(--muted);
 }
-.ui-icon-button:active:not(:disabled, [aria-disabled='true']),
-.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']) {
+.ui-icon-button:active:not(:disabled, [aria-disabled='true']) {
 	background: var(--press);
 	color: var(--fg);
 }
@@ -136,40 +129,6 @@
 .ui-search > input::-webkit-search-cancel-button,
 .ui-search > input:placeholder-shown ~ [data-search-clear] {
 	display: none;
-}
-
-/* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
-.ui-chip {
-	--tone: var(--muted);
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	box-sizing: border-box;
-	max-width: 100%;
-	height: 20px;
-	padding: 0 8px;
-	background: color-mix(in srgb, var(--tone) 13%, transparent);
-	color: light-dark(color-mix(in srgb, var(--tone), var(--ink) 35%), var(--tone));
-	font: 500 0.75rem/1rem var(--font);
-	white-space: nowrap;
-}
-
-.ui-chip::before {
-	content: '';
-	flex: none;
-	width: 6px;
-	height: 6px;
-	background: var(--tone);
-}
-
-.ui-chip > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.ui-chip[data-tone='warning'] {
-	--tone: var(--warning);
 }
 
 /* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
@@ -238,27 +197,13 @@
 	background: none;
 }
 
-/* A white logo keeps a dark square in light mode. */
-.ui-mark[data-pale] {
-	background: light-dark(var(--ink), var(--fill));
-}
-
-/* A picture at the size it is given, such as a cover or a ticket. */
-/* A picture given a size, such as a cover, fills exactly that box, cropped to it. */
+/* A picture fills exactly the box it is given, cropped to it. */
 .ui-picture {
 	display: block;
 	flex: none;
 	max-width: 100%;
 	background: var(--fill);
 	object-fit: cover;
-}
-
-/* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */
-.ui-picture:not([height]) {
-	align-self: flex-start;
-	width: auto;
-	max-height: min(40dvh, 320px);
-	background: none;
 }
 
 /* Menus: a raised list over the page, its destructive commands after a separator. */

@@ -1,11 +1,6 @@
-import {Array, Schema, Struct} from 'effect'
-
 import type {SymbolName} from '#src/shared/model.ts'
 
-// One of an app's sections, declared once in its `SECTIONS`: the iPhone's tabs and the section's empty states read it, so one place names it and draws it.
-export type Section<Id extends string = string> = {readonly id: Id; readonly label: string; readonly symbol: SymbolName}
-
-// The symbol a pane's own state draws where no section names it, the same on the web and the iPhone: a search that found nothing, a link to something gone, a read that needs the network, a read that failed, all well. Any other empty state draws its section's symbol.
+// The symbol a pane's own state draws where the app names none, the same on the web and the iPhone: a search that found nothing, a link to something gone, a read that needs the network, a read that failed, all well. Any other empty state draws the symbol of what it would hold.
 export const STATE_SYMBOLS = {
 	failed: 'exclamationmark.triangle',
 	missing: 'questionmark.folder',
@@ -13,11 +8,3 @@ export const STATE_SYMBOLS = {
 	ok: 'checkmark.circle',
 	search: 'magnifyingglass'
 } as const satisfies Record<string, SymbolName>
-
-export const Ids = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
-
-// An app's sections, checked as the module loads: at least one, with unique ids.
-export function sections<const S extends Array.NonEmptyReadonlyArray<Section>>(list: S) {
-	Ids.make(Array.map(list, Struct.get('id')))
-	return list
-}

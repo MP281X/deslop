@@ -4,25 +4,24 @@ import {Array, DateTime, Duration, Schema} from 'effect'
 
 import {
 	asciiJson,
-	capacityFigure,
+	capacityOf,
 	clockIn,
 	inZone,
 	compactCountFormat,
 	countOf,
-	durationFigure,
-	figureText,
+	durationOf,
 	agoOf,
 	isSameDay,
-	memoryFigure,
+	memoryOf,
 	noneFor,
 	noneOf,
 	noneWithin,
 	noneYetOf,
 	nounOf,
-	percentFigure,
+	percentOf,
 	spanOf,
 	timesOf,
-	usdFigure
+	usdOf
 } from '#src/shared/format.ts'
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
@@ -50,26 +49,23 @@ it('writes a large count in its step, rounding up into the next', () => {
 	)
 })
 
-it('puts each unit in its slot and keeps one precision per unit', () => {
+it('writes each number with its unit and keeps one precision per unit', () => {
 	assert.deepStrictEqual(
-		Array.map(
-			[
-				percentFigure(0.0084),
-				percentFigure(6.62),
-				percentFigure(99.98),
-				memoryFigure(0.4),
-				memoryFigure(86.2),
-				memoryFigure(5400),
-				memoryFigure(150_000),
-				capacityFigure(433.06),
-				capacityFigure(1836.5),
-				durationFigure(Duration.millis(0.2)),
-				durationFigure(Duration.millis(29_520_000)),
-				usdFigure(0.031),
-				usdFigure(0.0004)
-			],
-			figureText
-		),
+		[
+			percentOf(0.0084),
+			percentOf(6.62),
+			percentOf(99.98),
+			memoryOf(0.4),
+			memoryOf(86.2),
+			memoryOf(5400),
+			memoryOf(150_000),
+			capacityOf(433.06),
+			capacityOf(1836.5),
+			durationOf(Duration.millis(0.2)),
+			durationOf(Duration.millis(29_520_000)),
+			usdOf(0.031),
+			usdOf(0.0004)
+		],
 		[
 			'<0.1\u00a0%',
 			'6.6\u00a0%',

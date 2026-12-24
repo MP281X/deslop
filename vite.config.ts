@@ -108,7 +108,7 @@ const WORDING_SYNTAX = [
 	},
 	{
 		message:
-			'Write a figure with its formatter from @deslop/components/format, such as rangeLabel, spanOf, memoryFigure or percentOf: it joins the number and its unit with a no-break space, so a line never splits them.',
+			'Write a figure with its formatter from @deslop/components/format, such as rangeLabel, spanOf, memoryOf or percentOf: it joins the number and its unit with a no-break space, so a line never splits them.',
 		// A number written out with its unit, `in 1 h`, or a unit after an interpolated number, `${mib} MB` or `${cpu}%`; a stylesheet's own percentages, as in `inset(${top}% …)`, stay.
 		selector:
 			'Literal[value=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement[value.raw=/\\d (?:ms|s|min|h|d|KB|MB|GB|TB|%)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ ?(?:KB|MB|GB|TB)(?![\\w])/u], TemplateElement:not(:first-child)[value.raw=/^ %/u], TemplateElement:last-child:not(:first-child)[value.raw=/^%$/u]'

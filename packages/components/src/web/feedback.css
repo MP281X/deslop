@@ -25,17 +25,11 @@
 	color: var(--error);
 }
 
-.ui-empty[data-tone='warning'] > .ui-mark {
-	background: color-mix(in srgb, var(--warning) 13%, transparent);
-	color: var(--warning);
-}
-
 /* On a page, unlike in a card, its symbol stands on nothing. */
 .ui-shell .ui-empty > .ui-mark {
 	background: none;
 }
 
-.ui-empty > h2,
 .ui-empty > [role='status'] {
 	margin: 0;
 	font: 500 0.8125rem/1.25rem var(--font);
@@ -115,11 +109,7 @@
 	font-size: 0.8125rem;
 }
 
-.ui-sign-in > .ui-button[data-variant='ghost'] {
-	margin-block-start: 12px;
-}
-
-/* A notice: a quiet line about the data under it, such as a saved copy, with its one action. */
+/* A notice: a quiet line about the data under it, such as why it is a saved copy. */
 .ui-notice {
 	display: flex;
 	align-items: center;
@@ -139,12 +129,8 @@
 	overflow-wrap: anywhere;
 }
 
-.ui-notice[data-tone='error'] > .ui-icon {
+.ui-notice > .ui-icon {
 	color: var(--error);
-}
-
-.ui-notice[data-tone='warning'] > .ui-icon {
-	color: var(--warning);
 }
 
 /* A notice across a column's top runs edge to edge under its bar. */
@@ -157,7 +143,7 @@
 	animation: ui-delay 0s 150ms backwards;
 }
 
-/* A dialog: a raised surface over a scrim, its title, what it asks and its answers at the foot. */
+/* A dialog: a raised surface over a scrim, what it asks and its answers at the foot. */
 .ui-dialog {
 	box-sizing: border-box;
 	flex-direction: column;
@@ -184,16 +170,6 @@
 	font: 600 0.8125rem/1.25rem var(--font);
 }
 
-.ui-dialog p {
-	margin: 0;
-	color: var(--muted);
-	text-wrap: pretty;
-}
-
-.ui-dialog p[role='alert'] {
-	color: var(--error-text);
-}
-
 .ui-dialog-actions {
 	display: flex;
 	justify-content: flex-end;
@@ -201,11 +177,7 @@
 	padding-block-start: 4px;
 }
 
-.ui-dialog-actions:empty {
-	display: none;
-}
-
-/* A toast: what just happened, at the foot of the page, with its one action. */
+/* A toast: what just happened, at the foot of the page, with its OK. */
 .ui-toast {
 	display: flex;
 	align-items: center;
@@ -233,7 +205,7 @@
 	overflow-wrap: anywhere;
 }
 
-.ui-toast[data-tone='error'] > .ui-icon {
+.ui-toast > .ui-icon {
 	color: var(--error);
 }
 

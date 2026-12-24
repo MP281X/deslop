@@ -6,10 +6,9 @@ import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {Button} from './controls.ts'
-import {Empty, Notice, Toast} from './feedback.ts'
+import {Empty} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {Page} from './shell.ts'
-import {ReadStatus} from './status.ts'
 
 import {MESSAGE_SYMBOLS, SIGN_IN, SIGN_OUT_FAILED, appMarkOf, failureAlert} from '#src/shared/components.ts'
 import type {Components, SignInOptions} from '#src/shared/components.ts'
@@ -54,7 +53,7 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				// What Escape presses on a page of its own.
 				.attr('data-back', options.symbol === 'chevron.left' ? '' : undefined)
 				.children(Icon(h, options.symbol), options.label),
-		layout: (h, options) => Page(h, {content: options.content, status: ReadStatus(h, {}), title: document.title}),
+		layout: (h, options) => Page(h, {content: options.content, title: document.title}),
 		message: (h, options, actions) =>
 			Empty(h, {
 				actions,
@@ -63,21 +62,25 @@ export function webComponents<M>(): Components<Html.H<M>, PaneLeaf<View.Input<M>
 				title: options.title,
 				tone: options.kind === 'refused' ? 'error' : undefined
 			}),
-		notice: (h, text) => Notice(h, {text, tone: 'error'}),
+		notice: (h, text) =>
+			h.div
+				.class('ui-notice')
+				.children(Icon(h, 'exclamationmark.triangle', 14), h.p.attr('role', 'status').children(text)),
 		signIn: signInView
 	}
 }
 
-// A failed write, the one way every app's web says so: the iPhone's `failureAlert` as a toast at the page's foot, its title and cause in one line, OK to close it and Retry when asking again can help.
+// A failed write, the one way every app's web says so: the iPhone's `failureAlert` as a toast at the page's foot, its title and cause in one line, and OK to close it. It interrupts, as the alert does.
 export function failureToast<M>(h: Html.H<M>, alert: FailureAlertOptions) {
-	return Toast(h, {
-		action: [
-			alert.dismiss(Button(h), 'click').children('OK'),
-			Predicate.isNotUndefined(alert.failure.retry) && alert.failure.retry(Button(h), 'click').children('Retry')
-		],
-		text: Predicate.isUndefined(alert.failure.cause) ? alert.label : `${alert.label}. ${alert.failure.cause}`,
-		tone: 'error'
-	})
+	return h.div
+		.class('ui-toast')
+		.children(
+			Icon(h, 'exclamationmark.triangle', 14),
+			h.p
+				.attr('role', 'alert')
+				.children(Predicate.isUndefined(alert.cause) ? alert.label : `${alert.label}. ${alert.cause}`),
+			alert.dismiss(Button(h), 'click').children('OK')
+		)
 }
 
 // A sign-out the server did not confirm can leave an admitted account usable: the failed write's toast, where the iPhone shows `accountAlert`.

@@ -23,7 +23,6 @@ import type {Component} from 'effect/ui'
 
 import {DELETE} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
-import {sections} from '@deslop/components/sections'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -438,8 +437,8 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 	]
 }
 
-// The one section, and a tile's width over its height.
-export const SECTIONS = sections([{id: 'saves', label: 'Saves', symbol: 'photo'}])
+// What the page holds, and a tile's width over its height.
+export const SAVES = {label: 'Saves', symbol: 'photo'} as const
 export const TILE_SHAPE = 0.91
 
 // What the viewer offers under a save, in the words of every surface.
