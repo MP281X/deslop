@@ -38,7 +38,7 @@ export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schem
 export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
 
 export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique symbol}>('scope/CompactLog')({
-	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 log timestamp.'}),
+	at: Schema.DateTimeUtcFromString,
 	level: LogLevel,
 	message: Schema.String,
 	span: Schema.OptionFromOptionalKey(SpanLocator)
@@ -206,7 +206,9 @@ export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique sym
 	),
 	failure: Schema.OptionFromOptionalKey(
 		Schema.Struct({
-			at: Schema.DateTimeUtcFromString.annotate({description: 'When the newest failing run started.'}),
+			at: Schema.annotateEncoded<typeof Schema.DateTimeUtcFromString>({
+				description: 'When the newest failing run started.'
+			})(Schema.DateTimeUtcFromString),
 			error: Schema.OptionFromOptionalKey(Schema.String),
 			span: Schema.String,
 			trace: TraceId
@@ -218,12 +220,16 @@ export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique sym
 	runs: Schema.Int,
 	side: Schema.OptionFromOptionalKey(Side),
 	slowest: TraceId,
-	totalMs: DurationFromFiniteMillis.annotate({description: 'What all its runs took together, in ms.'}),
-	usualMs: Schema.OptionFromOptionalKey(
-		DurationFromFiniteMillis.annotate({
+	totalMs: Schema.annotateEncoded<typeof DurationFromFiniteMillis>({
+		description: 'What all its runs took together, in ms.'
+	})(DurationFromFiniteMillis),
+	usualMs: pipe(
+		DurationFromFiniteMillis,
+		Schema.annotateEncoded({
 			description:
 				'75th percentile duration in ms of the last 100 passing runs in the preceding seven days, omitted below five runs.'
-		})
+		}),
+		Schema.OptionFromOptionalKey
 	)
 }) {}
 
@@ -234,12 +240,12 @@ export class RoutesAnswer extends Schema.Class<RoutesAnswer, {readonly brand: un
 
 export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique symbol}>('scope/TraceRow')({
 	app: AppName,
-	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 trace start timestamp.'}),
+	at: Schema.DateTimeUtcFromString,
 	failure: Schema.OptionFromOptionalKey(
 		Schema.String.annotate({description: 'Failing span name and error message, not a span id.'})
 	),
 	id: TraceId,
-	ms: DurationFromFiniteMillis.annotate({description: 'Trace duration in milliseconds.'}),
+	ms: DurationFromFiniteMillis,
 	route: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),
 	spans: Schema.Int
