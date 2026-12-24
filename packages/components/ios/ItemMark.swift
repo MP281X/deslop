@@ -216,15 +216,15 @@ struct MarkPicture<Rest: View>: View {
       .task(id: "\(source) \(frame.width)") {
         guard !source.hasPrefix("data:"), frame.width > 0, let url = URL(string: source) else { return }
         // Held from here on: the shared store may let go of it.
-        if let known {
-          loaded = (source, known)
+        if let ready = DecodedImages.serving(url, frame: frame) {
+          loaded = (source, ready.image)
           return
         }
         do {
           let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale)
           if !Task.isCancelled { loaded = (source, decoded.image) }
         } catch {
-          if !Task.isCancelled { lost?.tell(id, mark.wants ?? source) }
+          if !Task.isCancelled, known == nil { lost?.tell(id, mark.wants ?? source) }
         }
       }
   }

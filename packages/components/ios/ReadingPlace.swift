@@ -85,12 +85,12 @@ final class ReadingPosition {
 
   // Where the list stands now, however it was scrolled there; just after a fold, where the reader left it. On its way somewhere, such as to the top, it holds none.
   func held() -> Place? {
-    guard let list, !returning, !list.isScrollAnimating else { return nil }
-    if CACurrentMediaTime() - folded < 1 { return read }
-    let now = place(of: list)
+    guard let list, !returning else { return nil }
+    let stands = read?.row.flatMap { rows?.index(of: $0) }
+    if CACurrentMediaTime() - folded < 1 { return read.map { (stands ?? $0.index, $0.fraction, $0.row) } }
+    if list.isScrollAnimating { return nil }
     // While its line is still on top the same tile is held, or tiles arriving one by one would each push it a place further.
-    guard let now, let row = read?.row, rows?.index(of: row) == now.index else { return now }
-    return (now.index, now.fraction, row)
+    return place(of: list).map { $0.index == stands ? ($0.index, $0.fraction, read?.row) : $0 }
   }
 
   // Rows came or went, or a line of words above them: the row that was held stays where it was. A fold's own place comes first.
