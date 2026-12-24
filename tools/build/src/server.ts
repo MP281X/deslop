@@ -62,6 +62,18 @@ function houseDocument(config: AppConfig['config']) {
 `
 }
 
+// An app opened every day keeps the libraries it starts with across releases, which leave their file as it was.
+const splitLibraries: Plugin = {
+	config: () => ({
+		build: {
+			rolldownOptions: {
+				output: {codeSplitting: {groups: [{name: 'library', tags: ['$initial'], test: /node_modules/u}]}}
+			}
+		}
+	}),
+	name: 'split-libraries'
+}
+
 // A page with a design of its own exports it as `document`: the whole HTML, and what else its build adds.
 type OwnDocument = {readonly html: Effect.Effect<string>; readonly plugins: Plugin[]}
 
@@ -79,7 +91,7 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 				catch: cause => BuildError.make({cause, message: `Failed to import ${own}`}),
 				try: () => import(own)
 			})
-		: Effect.succeed({document: {html: Effect.succeed(houseDocument(config)), plugins: []}})
+		: Effect.succeed({document: {html: Effect.succeed(houseDocument(config)), plugins: [splitLibraries]}})
 	const html = yield* page.document.html
 	const indexPath = path.resolve('index.html')
 	const icon = yield* fs.readFile('src/web/apple-touch-icon.png')
@@ -91,12 +103,7 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 		// Browsers with a native light-dark(): an older target lowers it to a prefers-color-scheme query, so a page whose scheme its host or gallery sets would still follow the device.
 		try: () =>
 			build({
-				build: {
-					cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'],
-					outDir: 'dist/client',
-					// Libraries in a file of their own, which most releases leave as it was.
-					rolldownOptions: {output: {codeSplitting: {groups: [{name: 'library', test: /node_modules/u}]}}}
-				},
+				build: {cssTarget: ['chrome123', 'edge123', 'firefox120', 'safari17.5'], outDir: 'dist/client'},
 				plugins: [
 					{
 						buildStart() {

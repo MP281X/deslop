@@ -61,7 +61,6 @@ export const Modifier = Schema.TaggedUnion({
 	accessibilityHidden: {hidden: Schema.Boolean},
 	accessibilityLabel: {label: Schema.String},
 	aspectRatio: {contentMode: Schema.Literals(['fill', 'fit']), ratio: optional(Schema.Finite)},
-	autocorrectionDisabled: {disabled: Schema.Boolean},
 	background: {cornerRadius: optional(Schema.Finite), shape: optional(Shape), style: ShapeStyle},
 	buttonStyle: {style: Schema.Literals(['bordered', 'glass', 'glassProminent', 'plain'])},
 	clipped: {},
@@ -92,7 +91,6 @@ export const Modifier = Schema.TaggedUnion({
 	// Around `sidebarPage` as the root of a `Navigation` that pushes over it: the page then finds the Duo's strip itself.
 	ignoreSafeArea: {},
 	keyboardDismiss: {},
-	keyboardType: {keyboardType: Schema.Literals(['decimal-pad', 'url'])},
 	// A label's symbol alone, for a standard system control only.
 	labelStyle: {style: Schema.Literal('iconOnly')},
 	lineLimit: {limit: Schema.Finite},
@@ -114,7 +112,6 @@ export const Modifier = Schema.TaggedUnion({
 	// The system's placeholder look: text and pictures drawn as grey shapes of their size, so a first read keeps the rows it will fill.
 	redacted: {reasons: Schema.Array(Schema.Literal('placeholder'))},
 	resizable: {},
-	textInputAutocapitalization: {autocapitalization: Schema.Literal('never')},
 	tint: {tint: ShapeStyle}
 })
 

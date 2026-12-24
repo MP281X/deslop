@@ -1,15 +1,16 @@
-import {Array, Context, Effect, Layer, Option, Schema} from 'effect'
+import {Array, Context, Effect, Layer, Option, Schema, Struct} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {Model} from 'effect/schema'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
+import {SymbolName} from '@deslop/components/model'
 import {Tile, TileAction, TileActionId, TileId, TileMark, Wall} from '@deslop/components/wall'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {migrations} from './migrations.ts'
 
-class Item extends Model.Class<Item>('Item')({count: Schema.Int, id: TileId, name: Schema.String}) {
+class Item extends Model.Class<Item>('Item')({count: Schema.Int, id: TileId, name: Schema.String, symbol: SymbolName}) {
 	static readonly table = 'items'
 }
 
@@ -37,7 +38,7 @@ export class Items extends Context.Service<Items>()('@deslop/template-app/items/
 								health: 'fine',
 								hours: [],
 								id: item.id,
-								mark: Option.some(TileMark.cases.Symbol.make({symbol: 'doc.text'})),
+								mark: Option.some(TileMark.cases.Symbol.make(Struct.pick(item, ['symbol']))),
 								name: item.name,
 								words: 'counted'
 							})

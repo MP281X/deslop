@@ -27,10 +27,12 @@ export const itemToolHandlers = itemTools.toLayer(
 		itemTools.of({
 			list_items: () =>
 				Effect.map(items.wall, wall => ({items: Array.map(wall.tiles, Struct.pick(['figure', 'name', 'words']))})),
-			// The card draws the page's own wall.
+			// The card draws the page's own wall, its first tile opened since nothing there can be pressed.
 			list_items_view: () =>
 				Effect.flatMap(items.wall, wall =>
-					renderMcp(h => WallView(h, {app: 'template-app', opened: Option.none(), wall}))
+					renderMcp(h =>
+						WallView(h, {app: 'template-app', opened: Option.map(Array.head(wall.tiles), Struct.get('id')), wall})
+					)
 				)
 		})
 	)
