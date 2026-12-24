@@ -193,7 +193,10 @@ export function leftOpen(before: Model, notes: Model['notes'], now: DateTime.Utc
 	return pipe(
 		shownArticle(before),
 		Option.filter(
-			id => Array.contains(waitingNotes(before), id) && !Array.some(valueOf(notes), note => note.id === id)
+			id =>
+				AsyncResult.isSuccess(notes) &&
+				Array.contains(waitingNotes(before), id) &&
+				!Array.some(notes.value, note => note.id === id)
 		),
 		Option.map(id => {
 			const [above, below] = Array.span(listedNotes(before, now), note => note.id !== id)

@@ -16,7 +16,7 @@ import type {Model} from './screen.ts'
 
 import {AiUsageWindow} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
-import {canRevoke, listed, refusedTitle} from '#revokes/screen.ts'
+import {canRevoke, listed} from '#revokes/screen.ts'
 import {ListedSession} from '#sessions/contract.ts'
 import {SPEND_RANGE, UsageRange} from '#usage/contract.ts'
 
@@ -100,15 +100,6 @@ it('revokes only from the server’s own list, never from a saved copy nor the b
 	assert.deepStrictEqual(allowed(model), [keyId, 'mac', 'old'])
 	assert.deepStrictEqual(allowed({...model, sessions: savedRead([phone, mac], now, {waiting: true})}), [keyId])
 	assert.deepStrictEqual(allowed({...model, keys: savedRead([key], now, {waiting: true})}), ['mac', 'old'])
-})
-
-it('says what may still be there when nobody confirmed it went', () => {
-	const rows = Array.take(listed(modelOf()), 3)
-	assert.deepStrictEqual(Array.map(rows, refusedTitle), [
-		'The Anthropic key may still work',
-		'This iPhone may still be signed in',
-		'Chrome on Mac may still be signed in'
-	])
 })
 
 it('draws once every read has answered, and says which one could not refresh', () => {

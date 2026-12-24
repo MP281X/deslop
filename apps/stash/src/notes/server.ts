@@ -294,7 +294,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 					{concurrency: 1, discard: true}
 				)
 			}, withReactivity),
-			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back; one already gone is deleted.
+			// Deletes a note and its files for good, retiring its id so queued resends do not bring it back; one already gone fails.
 			remove: Effect.fn('Notes.remove')(
 				function* (id: NoteId) {
 					const gone = yield* pipe(

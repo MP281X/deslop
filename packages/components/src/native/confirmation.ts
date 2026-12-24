@@ -1,35 +1,55 @@
-import {Option} from 'effect'
+import {Option, Predicate} from 'effect'
 
+import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import {SIGN_OUT_FAILED} from '#src/shared/components.ts'
 import type {FailureOptions, Press, QuestionOptions} from '#src/shared/model.ts'
 
-// A failed action, as the system's alert over the whole screen in Liquid Glass: what failed as its title, the cause under it, OK, and Retry when asking again can help.
-export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
+// The system's alert over the whole screen, in Liquid Glass.
+function systemAlert<M>(
+	ui: SwiftUI,
+	options: {
+		readonly actions: readonly Leaf<M>[]
+		readonly key: string
+		readonly message?: string
+		readonly title: string
+	}
+) {
 	return ui
 		.Alert<M>()
-		.key('alert')
+		.key(options.key)
 		.prop('isPresented', true)
-		.prop('title', title)
+		.prop('title', options.title)
 		.children(
 			ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', '')),
 			ui
 				.Slot<M>()
 				.prop('name', 'actions')
-				.children(
-					dismiss(
-						ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK').prop('systemImage', 'checkmark'),
-						'buttonPress'
-					),
-					...Option.toArray(
-						Option.map(Option.fromUndefinedOr(failure.retry), retry =>
-							retry(ui.Button<M>().prop('label', 'Retry').prop('systemImage', 'arrow.clockwise'), 'buttonPress')
-						)
-					)
-				),
-			ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', failure.cause))
+				.children(...options.actions),
+			Predicate.isNotUndefined(options.message) &&
+				ui.Slot<M>().prop('name', 'message').children(ui.Text<M>().prop('text', options.message))
 		)
+}
+
+// A failed action: what failed as its title, the cause under it, OK, and Retry when asking again can help.
+export function systemFailure<M>(ui: SwiftUI, title: string, dismiss: Press, failure: FailureOptions) {
+	return systemAlert<M>(ui, {
+		actions: [
+			dismiss(
+				ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'OK').prop('systemImage', 'checkmark'),
+				'buttonPress'
+			),
+			...Option.toArray(
+				Option.map(Option.fromUndefinedOr(failure.retry), retry =>
+					retry(ui.Button<M>().prop('label', 'Retry').prop('systemImage', 'arrow.clockwise'), 'buttonPress')
+				)
+			)
+		],
+		key: 'alert',
+		message: failure.cause,
+		title
+	})
 }
 
 // A sign-out Gateway did not confirm can leave an admitted account usable: the system's alert says so, and OK keeps it closed until the problem changes.
@@ -42,31 +62,24 @@ export function accountAlert<M>(
 	)
 }
 
-// The question before something goes for good, as the system's alert: Cancel, and the act in red.
+// The question before something goes for good: Cancel, and the act in red.
 export function systemQuestion<M>(ui: SwiftUI, question: QuestionOptions) {
-	return ui
-		.Alert<M>()
-		.key('question')
-		.prop('isPresented', true)
-		.prop('title', question.title)
-		.children(
-			ui.Slot<M>().prop('name', 'trigger').children(ui.Text<M>().prop('text', '')),
-			ui
-				.Slot<M>()
-				.prop('name', 'actions')
-				.children(
-					question.dismiss(
-						ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel').prop('systemImage', 'xmark'),
-						'buttonPress'
-					),
-					question.confirm(
-						ui
-							.Button<M>()
-							.prop('buttonRole', 'destructive')
-							.prop('label', question.act.label)
-							.prop('systemImage', question.act.symbol),
-						'buttonPress'
-					)
-				)
-		)
+	return systemAlert<M>(ui, {
+		actions: [
+			question.dismiss(
+				ui.Button<M>().prop('buttonRole', 'cancel').prop('label', 'Cancel').prop('systemImage', 'xmark'),
+				'buttonPress'
+			),
+			question.confirm(
+				ui
+					.Button<M>()
+					.prop('buttonRole', 'destructive')
+					.prop('label', question.act.label)
+					.prop('systemImage', question.act.symbol),
+				'buttonPress'
+			)
+		],
+		key: 'question',
+		title: question.title
+	})
 }

@@ -17,7 +17,7 @@ import {AiProvider, fixedKeyRows} from '#ai-proxy/contract.ts'
 import {PASTED_LENGTH, replaceOutcome} from '#ai-proxy/screen.ts'
 import type {KeyEntryDraft} from '#ai-proxy/screen.ts'
 import {Message, Model, Writes, browsersOf, failureOf, homeOf} from '#home/screen.ts'
-import {canRevoke, listed, refusedTitle, replacedKey, revokeQuestion} from '#revokes/screen.ts'
+import {asked, canRevoke, listed, refusedTitle, replacedKey, revokeQuestion} from '#revokes/screen.ts'
 import {SignOut} from '#revokes/shared.ts'
 import {SPEND_RANGE, SpendRange} from '#usage/contract.ts'
 import {usageShown} from '#usage/screen.ts'
@@ -111,7 +111,7 @@ const Screen = Component.define({
 			pickRange: p.part(chooseToolbar(SpendRange, choice => Message.PickRange({range: choice.id}))),
 			pickSpan: p.part((el, event: string, span: SpendRange) => el.on(event, Message.PickRange({range: span}))),
 			picked,
-			question: Option.map(model.asking, row =>
+			question: Option.map(asked(model), row =>
 				revokeQuestion(row, {
 					confirm: p.part((el, event: string) => el.on(event, Message.Revoke())),
 					dismiss: p.part((el, event: string) => el.on(event, Message.DismissQuestion()))
@@ -248,8 +248,8 @@ const Screen = Component.define({
 		},
 		// The row stays until the live list drops it.
 		Revoke: $ =>
-			Option.match($.model.asking, {
-				onNone: () => $.model,
+			Option.match(asked($.model), {
+				onNone: () => $.evolve({asking: Option.none()}),
 				onSome: row =>
 					$.evolve({asking: Option.none()}).run(
 						Command.match(Revoke.make({row}), {

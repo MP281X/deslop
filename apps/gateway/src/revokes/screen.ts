@@ -70,10 +70,14 @@ export function revokeQuestion(row: Revocable, presses: QuestionPresses) {
 	}) satisfies QuestionOptions
 }
 
-// Refused, unsent or never answered: whatever the reason, nobody should take it for gone.
+// What is asked about, while its list still holds it.
+export function asked(model: Model) {
+	return Option.filter(model.asking, row => Array.some(listed(model), found => found.id === row.id))
+}
+
 export function refusedTitle(row: Revocable) {
 	return Revocable.match(row, {
-		Key: found => `The ${PROVIDERS[found.key.provider].name} key may still work`,
-		Session: found => `${found.session.title} may still be signed in`
+		Key: found => `Couldn’t delete the ${PROVIDERS[found.key.provider].name} key`,
+		Session: found => `Couldn’t sign out ${found.session.title}`
 	})
 }
