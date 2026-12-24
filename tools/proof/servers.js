@@ -16,32 +16,37 @@ export async function startServer(app) {
 		stdio: ['ignore', 'ignore', 'pipe']
 	})
 	const url = `http://127.0.0.1:${port}`
+	let ended = false
+	const exit = once(child, 'exit').then(([code]) => {
+		ended = true
+		return code
+	})
 	let log = ''
 	child.stderr.on('data', chunk => {
 		log += chunk
 	})
 	// How it exits; one that never does is killed, which leaves no code.
 	async function stop() {
-		if (child.exitCode !== null) return child.exitCode
 		child.kill()
 		const late = setTimeout(() => child.kill('SIGKILL'), 10_000)
-		const [code] = await once(child, 'exit')
+		const code = await exit
 		clearTimeout(late)
 		return code
 	}
-	for (let attempt = 0; ; attempt++) {
-		if (child.exitCode !== null) throw new Error(`${app} exited:\n${log}`)
+	const deadline = Date.now() + 60_000
+	while (true) {
+		if (ended) throw new Error(`${app} exited:\n${log}`)
 		try {
 			// A server answers 503 until its layers are up.
 			if ((await fetch(`${url}/icon`, {signal: AbortSignal.timeout(5000)})).ok) break
 		} catch {}
-		if (attempt > 240) {
+		if (Date.now() > deadline) {
 			await stop()
 			throw new Error(`${app} never answered:\n${log}`)
 		}
 		await sleep(250)
 	}
-	return {app, child, port, stop, url}
+	return {app, port, stop, url}
 }
 
 // An MCP session with it: `rpc('tools/call', {arguments, name})` answers what the server sent.

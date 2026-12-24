@@ -438,11 +438,14 @@ async function main() {
 		written = []
 	}
 	const stop = async () => {
-		mend()
-		await browser?.close()
-		http?.close()
-		for (const server of servers.values()) server.child.kill()
-		rmSync(profile, {force: true, recursive: true})
+		try {
+			mend()
+			await browser?.close()
+			http?.close()
+		} finally {
+			await Promise.all([...servers.values()].map(server => server.stop()))
+			rmSync(profile, {force: true, recursive: true})
+		}
 	}
 	process.once('SIGINT', async () => {
 		await stop()
