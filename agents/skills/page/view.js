@@ -97,7 +97,9 @@ function readBars(first) {
 			.map(key => ({key, text: bar.getAttribute(key)}))
 	}))
 	const texts = bars.flatMap(({values}) => values.map(({text}) => text))
-	const top = Math.max(...texts.map(amount)) || 1
+	// Only the same unit shares a scale: 5 KB is not a twentieth of 99%.
+	const unit = text => text.replace(/^[\d.,\s]+/u, '')
+	const top = text => Math.max(...texts.filter(other => unit(other) === unit(text)).map(amount)) || 1
 	const room = Math.max(...texts.map(text => text.length)) + 2
 	const box = make('div', 'bars')
 	first.before(box)
@@ -105,7 +107,7 @@ function readBars(first) {
 		if (values.length === 0) faults.push('A <bar> needs old and new, or value')
 		const lines = values.map(({key, text}) => {
 			const line = make('i')
-			line.style.width = `calc((100% - ${room}ch) * ${amount(text) / top})`
+			line.style.width = `calc((100% - ${room}ch) * ${amount(text) / top(text)})`
 			return make('div', key === 'new' ? 'now' : '', line, text)
 		})
 		box.append(make('span', '', bar.getAttribute('name') ?? ''), make('div', '', ...lines))
