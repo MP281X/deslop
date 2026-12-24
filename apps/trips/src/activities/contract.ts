@@ -89,7 +89,6 @@ export const ChannelId = pipe(Schema.String, Schema.brand('ChannelId'))
 
 // One row of `activities`: a Live Activity the server started for one window of a ride on one app, updated and ended through its broadcast channel.
 export class Activity extends Model.Class<Activity>('Activity')({
-	abandonedUpdate: Model.FieldOption(Schema.String),
 	bundle: Schema.String,
 	channel: ChannelId,
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),

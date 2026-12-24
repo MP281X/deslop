@@ -1,19 +1,9 @@
-import {Number, Array, DateTime, Effect, Function, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+import {Number, Array, DateTime, Effect, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
-import {
-	Ride,
-	RideExtraction,
-	RideId,
-	absent,
-	RidesError,
-	Place,
-	PlaceCode,
-	Reservation,
-	TicketSource
-} from './contract.ts'
+import {Ride, RideExtraction, RideId, absent, RidesError, Place, Reservation, TicketSource} from './contract.ts'
 import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, ImportError, LocalTime} from './contract.ts'
 
 // Italian trains run on Rome's clock.
@@ -103,14 +93,9 @@ const resolve = Effect.fnUntraced(function* (
 	})
 })
 
-// A station is told by its name, its city and its province code.
+// A station is told by its name and its city.
 function stationOf(station: ExtractedTrain['from']) {
-	return Place.make({
-		city: Option.some(station.city),
-		code: Option.some(PlaceCode.make(String.toUpperCase(station.code))),
-		name: station.name,
-		timeZone: ROME
-	})
+	return Place.make({city: Option.some(station.city), name: station.name, timeZone: ROME})
 }
 
 function busStop(stop: ExtractedBus['from']) {

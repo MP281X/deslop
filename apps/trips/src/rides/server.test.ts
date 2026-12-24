@@ -697,10 +697,10 @@ it.layer(ridesLayer)(test =>
 						coach: ' 7 ',
 						confirmation: 'PNR123',
 						departure: '2026-11-23T06:00',
-						from: {city: 'Milano', code: 'MI', name: 'Milano Centrale'},
+						from: {city: 'Milano', name: 'Milano Centrale'},
 						operator: 'Trenitalia',
 						status: 'confirmed',
-						to: {city: 'Roma', code: 'RM', name: 'Roma Termini'},
+						to: {city: 'Roma', name: 'Roma Termini'},
 						trainNumber: '9505'
 					}
 				]

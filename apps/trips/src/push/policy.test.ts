@@ -44,7 +44,6 @@ const PHONE = Registered.make({
 })
 const STARTER = {bundle: 'xyz.mp281x.trips', device: PHONE}
 const ACTIVITY = {
-	abandonedUpdate: Option.none<string>(),
 	bundle: 'xyz.mp281x.trips' as const,
 	channel: ChannelId.make('current'),
 	endedAt: Option.none<DateTime.Utc>(),

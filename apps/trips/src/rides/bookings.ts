@@ -154,8 +154,8 @@ function joined(found: Ride, item: Ride) {
 					providerOf(found) === providerOf(fields) &&
 					found.airlineCode === fields.airlineCode &&
 					tripNumberOf(found.number) === tripNumberOf(fields.number) &&
-					Equal.equals(found.from.code, fields.from.code) &&
-					Equal.equals(found.to.code, fields.to.code)
+					samePlace(found.from, fields.from) &&
+					samePlace(found.to, fields.to)
 			),
 			number: String.isEmpty(fields.number) ? found.number : fields.number,
 			reservation: known ? updated(found.reservation, item.reservation) : item.reservation,

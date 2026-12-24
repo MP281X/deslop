@@ -49,5 +49,13 @@ export const migrations = {
 	'0023_plain_receipts': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`ALTER TABLE import_receipts DROP COLUMN unmatchedCancellations`
+	}),
+	// A station has no code of its own.
+	'0024_plain_stations': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			UPDATE rides SET "from" = json_remove("from", '$.code'), "to" = json_remove("to", '$.code')
+			WHERE mode = 'train'
+		`
 	})
 }

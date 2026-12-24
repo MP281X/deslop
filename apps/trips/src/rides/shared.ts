@@ -327,16 +327,14 @@ export function mapsLink(place: Place) {
 	return `https://maps.apple.com/?${new URLSearchParams(pinned ? {ll: target, q: place.name} : {q: target})}`
 }
 
-// A province code can represent several stations. Match actual stations, even for bus and rail at one stop.
+// Airports by their code; stations and stops by their name, even for bus and rail at one stop.
 export function samePlace(left: Place, right: Place) {
-	const airports = Option.all([left.code, right.code])
-	if (Option.exists(airports, codes => codes[0].length === 3 && codes[1].length === 3)) {
-		return Option.exists(airports, codes => codes[0] === codes[1])
-	}
-	return (
-		String.toUpperCase(cityOf(left)) === String.toUpperCase(cityOf(right)) &&
-		String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name))
-	)
+	return Option.match(Option.all([left.code, right.code]), {
+		onNone: () =>
+			String.toUpperCase(cityOf(left)) === String.toUpperCase(cityOf(right)) &&
+			String.toUpperCase(String.trim(left.name)) === String.toUpperCase(String.trim(right.name)),
+		onSome: codes => codes[0] === codes[1]
+	})
 }
 
 export function moved(booked: DateTime.Utc, latest: DateTime.Utc) {
