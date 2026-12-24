@@ -126,9 +126,10 @@ private struct Day {
         }
     }
 
-    // How late it leaves, which only a leg still to leave tells in place of the time left.
-    private func late(_ leg: Leg, _ window: Window) -> Int? {
-        window.moment == .waiting ? leg.late : nil
+    // What the red says, for VoiceOver to add to the minutes left.
+    private func late(_ leg: Leg, _ window: Window) -> String {
+        guard window.moment == .waiting, let late = leg.late else { return "" }
+        return "\(late) \(late == 1 ? "minute" : "minutes") late"
     }
 
     // MARK: Held open, and the Lock Screen
@@ -164,13 +165,11 @@ private struct Day {
     private func hero(_ leg: Leg, _ window: Window) -> some View {
         if let problem = leg.problem {
             Text(problem)
-        } else if let late = late(leg, window) {
-            Text("\(late) min late")
         } else if window.moment == .over || props.held != nil {
             Text(props.done.verb)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Minutes(goal: goal(leg, window), size: 32, alignment: .trailing)
+                Minutes(goal: goal(leg, window), size: 32, alignment: .trailing).accessibilityValue(late(leg, window))
                 Text("min").accessibilityHidden(true)
             }
         }
@@ -268,16 +267,11 @@ private struct Day {
         .font(.system(size: 17, weight: .bold))
     }
 
-    // The minutes left in a ring that empties with them: over the last hour before it leaves, over the ride on board; in
-    // red, how late it is.
+    // The minutes left in a ring that empties with them: over the last hour before it leaves, over the ride on board.
     var ring: some View {
         now { leg, window in
             tinted(leg, window) {
-                if leg.problem == nil, let late = late(leg, window) {
-                    ProgressView(value: min(1, Double(late) / 60)).overlay {
-                        Text("\(late)").font(.system(size: late < 100 ? 13 : 9, weight: .bold)).accessibilityLabel("\(late) minutes late")
-                    }
-                } else if leg.problem != nil || window.moment == .over || props.held != nil {
+                if leg.problem != nil || window.moment == .over || props.held != nil {
                     ProgressView(value: 1).overlay {
                         Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
                             .font(.system(size: 13, weight: .bold))
@@ -294,7 +288,7 @@ private struct Day {
                     .overlay {
                         // A number that opens with three digits is smaller.
                         let most = goal.timeIntervalSince(max(window.opens ?? .now, .now))
-                        Minutes(goal: goal, size: most < 99.5 * 60 ? 13 : 9, alignment: .center)
+                        Minutes(goal: goal, size: most < 99.5 * 60 ? 13 : 9, alignment: .center).accessibilityValue(late(leg, window))
                     }
                 }
             }

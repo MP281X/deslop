@@ -64,7 +64,7 @@ struct JourneyProps: Decodable {
         let from: String
         let glyph: String
         let goAt: Date
-        // The minutes it leaves late.
+        // The minutes it leaves late, which VoiceOver adds to the time left.
         let late: Int?
         let onward: Onward?
         let paces: Paces
