@@ -52,8 +52,8 @@ function scopeTraces() {
 	const okRoot = hex(8)
 	const failedRoot = hex(8)
 	const spans = [
-		span(ok, okRoot, '', 'GET /flights', 3, 182),
-		span(ok, hex(8), okRoot, 'flights.list', 3, 140),
+		span(ok, okRoot, '', 'GET /rides', 3, 182),
+		span(ok, hex(8), okRoot, 'rides.list', 3, 140),
 		span(ok, hex(8), okRoot, 'sql SELECT legs', 3, 38),
 		span(failed, failedRoot, '', 'POST /trips/sync', 2, 2410, {status: {code: 2, message: 'Upstream answered 502'}}),
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
@@ -81,7 +81,7 @@ function scopeTraces() {
 							logRecords: [
 								line(2, 'ERROR', 'Upstream answered 502 after 1 retry', {spanId: failing, traceId: failed}),
 								line(2, 'INFO', 'Syncing 3 legs', {spanId: failedRoot, traceId: failed}),
-								line(4, 'INFO', 'Flights cache warmed')
+								line(4, 'INFO', 'Rides cache warmed')
 							],
 							scope
 						}
@@ -161,8 +161,8 @@ const VIEWS = [
 		app: 'trips',
 		args: {},
 		scratch: {
-			apply: `INSERT INTO flights (id, airline, airlineCode, number, "from", "to", departs, arrives, live, reservation, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A'))}, 'train')`,
-			undo: `DELETE FROM flights WHERE id IN (${SCRATCH_LEGS.map(quoted)})`
+			apply: `INSERT INTO rides (id, airline, airlineCode, number, "from", "to", departs, arrives, live, reservation, mode) VALUES ('${SCRATCH_LEGS[0]}', 'Trenitalia', 'FR', '9737', ${quoted(PLACES.milan)}, ${quoted(PLACES.verona)}, ${hoursAhead(0.1)}, ${hoursAhead(1.3)}, ${quoted(report({arrivalEstimated: hoursAhead(1.5), departureEstimated: hoursAhead(0.3), departureGate: '9', previousGate: '7'}))}, ${quoted(seated('8', '7B'))}, 'train'), ('${SCRATCH_LEGS[1]}', 'Trenitalia', 'RV', '3522', ${quoted(PLACES.verona)}, ${quoted(PLACES.udine)}, ${hoursAhead(1.65)}, ${hoursAhead(3.6)}, ${quoted(report({departureGate: '2'}))}, ${quoted(seated('4', '12A'))}, 'train')`,
+			undo: `DELETE FROM rides WHERE id IN (${SCRATCH_LEGS.map(quoted)})`
 		},
 		tool: 'show_itinerary'
 	},

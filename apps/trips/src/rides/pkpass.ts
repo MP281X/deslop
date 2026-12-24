@@ -18,8 +18,8 @@ import {Zip} from 'effect/encoding'
 
 import {
 	ExtractedFlight,
-	FlightExtraction,
-	FlightsError,
+	RideExtraction,
+	RidesError,
 	LocalTime,
 	Name,
 	Short,
@@ -96,7 +96,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 			entry.body.pipe(
 				Stream.mapAccumEffect(Function.constant(0), (total, chunk) =>
 					(entry.header.size ?? 0) > MAX_PASS_BYTES || total + chunk.length > MAX_PASS_BYTES
-						? Effect.fail(FlightsError.make({message: 'The Wallet pass is too large.'}))
+						? Effect.fail(RidesError.make({message: 'The Wallet pass is too large.'}))
 						: Effect.succeed([total + chunk.length, [chunk]] as const)
 				),
 				Stream.decodeText,
@@ -105,7 +105,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 		),
 		Stream.runHead,
 		Effect.catchTag('ZipError', cause =>
-			FlightsError.make({
+			RidesError.make({
 				cause: Option.some(cause),
 				message: pipe(
 					Match.value(cause.kind),
@@ -119,19 +119,19 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 		)
 	)
 	if (Option.isNone(read)) {
-		return yield* FlightsError.make({message: 'The Wallet pass has no pass.json.'})
+		return yield* RidesError.make({message: 'The Wallet pass has no pass.json.'})
 	}
 	return yield* pipe(
 		read.value,
 		Schema.decodeEffect(Schema.fromJsonString(Pass)),
 		Effect.mapError(cause =>
-			FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass JSON could not be read.'})
+			RidesError.make({cause: Option.some(cause), message: 'The Wallet pass JSON could not be read.'})
 		)
 	)
 })
 
 // An airline boarding pass whose semantic tags give its flight is saved from them; any other pass sends the AI only its printed fields. Either way the pass itself is kept as the ticket.
-export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Uint8Array) {
+export const passBooking = Effect.fn('Rides.passBooking')(function* (bytes: Uint8Array) {
 	const pass = yield* readPass(bytes)
 	const fields = pipe(
 		Option.firstSomeOf([pass.boardingPass, pass.eventTicket, pass.generic, pass.coupon, pass.storeCard]),
@@ -203,7 +203,7 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 	})
 	if (Option.isSome(typed)) {
 		return BookingSource.cases.typed.make({
-			extraction: FlightExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []}),
+			extraction: RideExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []}),
 			pass: Option.some(bytes)
 		})
 	}
@@ -222,7 +222,7 @@ export const passBooking = Effect.fn('Flights.passBooking')(function* (bytes: Ui
 				'\n'
 			)
 		}),
-		cause => FlightsError.make({cause: Option.some(cause), message: 'The Wallet pass prints no booking.'})
+		cause => RidesError.make({cause: Option.some(cause), message: 'The Wallet pass prints no booking.'})
 	)
 	return BookingSource.cases.read.make({pass: Option.some(bytes), source, walletPass: Option.isSome(pass.boardingPass)})
 })

@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Number, Option, Order, Record, String, Struct
 
 import {clockIn, inZone} from '@deslop/components/format'
 
-import type {Flight, FlightList, FlightTracking, Place, Reservation} from './contract.ts'
+import type {Ride, RideList, RideTracking, Place, Reservation} from './contract.ts'
 
 // A coach and a place on a map as every surface words them.
 export const PLACE_WORDS = {
@@ -16,8 +16,8 @@ export function isBooked(reservation: Pick<Reservation, 'status'>) {
 	return reservation.status === 'confirmed'
 }
 
-export function cancelledOf(flight: Flight) {
-	return !isBooked(flight.reservation) || Option.exists<FlightTracking>(flight.live, live => live.state === 'cancelled')
+export function cancelledOf(ride: Ride) {
+	return !isBooked(ride.reservation) || Option.exists<RideTracking>(ride.live, live => live.state === 'cancelled')
 }
 
 export function labelled(label: string, value: Option.Option<string>) {
@@ -28,19 +28,19 @@ export function line(parts: Option.Option<string>[]) {
 	return Array.join(Array.getSomes(parts), ' · ')
 }
 
-export function departureOf(flight: Flight) {
+export function departureOf(ride: Ride) {
 	return pipe(
-		flight.live,
+		ride.live,
 		Option.flatMap(live => Option.orElse(live.departureActual, () => live.departureEstimated)),
-		Option.getOrElse(() => flight.departs)
+		Option.getOrElse(() => ride.departs)
 	)
 }
 
-export function arrivalOf(flight: Flight) {
+export function arrivalOf(ride: Ride) {
 	return pipe(
-		flight.live,
+		ride.live,
 		Option.flatMap(live => Option.orElse(live.arrivalActual, () => live.arrivalEstimated)),
-		Option.getOrElse(() => flight.arrives)
+		Option.getOrElse(() => ride.arrives)
 	)
 }
 
@@ -77,9 +77,9 @@ export function daysBetween(from: DateTime.Utc, fromZone: string, to: DateTime.U
 }
 
 // The days a clock lands after or before the day it set out, as boarding passes print it: " +1", " −1" or nothing.
-export function arrivalClockOf(flight: Flight) {
-	const clock = clockIn(arrivalOf(flight), flight.to.timeZone)
-	const days = daysBetween(departureOf(flight), flight.from.timeZone, arrivalOf(flight), flight.to.timeZone)
+export function arrivalClockOf(ride: Ride) {
+	const clock = clockIn(arrivalOf(ride), ride.to.timeZone)
+	const days = daysBetween(departureOf(ride), ride.from.timeZone, arrivalOf(ride), ride.to.timeZone)
 	if (days === 0) return clock
 	if (days > 0) return `${clock} +${days}`
 	return `${clock} −${-days}`
@@ -89,20 +89,18 @@ export function arrivalClockOf(flight: Flight) {
 export const byDeparture = Order.mapInput(DateTime.Order, departureOf)
 
 // Where a leg is boarded once posted: a flight's gate, a train's platform.
-export function postOf(flight: Flight) {
-	if (flight.mode === 'bus') return 'Bay'
-	return flight.mode === 'train' ? 'Platform' : 'Gate'
+export function postOf(ride: Ride) {
+	if (ride.mode === 'bus') return 'Bay'
+	return ride.mode === 'train' ? 'Platform' : 'Gate'
 }
 
 // A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
-export function titleOf(flight: Flight) {
-	if (String.isEmpty(flight.number)) return flight.airline
+export function titleOf(ride: Ride) {
+	if (String.isEmpty(ride.number)) return ride.airline
 	const number = String.trim(
-		String.startsWith(flight.number, flight.airlineCode)
-			? String.slice(flight.number, flight.airlineCode.length)
-			: flight.number
+		String.startsWith(ride.number, ride.airlineCode) ? String.slice(ride.number, ride.airlineCode.length) : ride.number
 	)
-	return String.trim(`${flight.airlineCode} ${number}`)
+	return String.trim(`${ride.airlineCode} ${number}`)
 }
 
 export function cityOf(place: Place) {
@@ -110,19 +108,19 @@ export function cityOf(place: Place) {
 }
 
 // Where a ride goes: the city, or the station when it stays in the one it left.
-export function destinationOf(flight: Flight) {
-	return cityOf(flight.from) === cityOf(flight.to) ? flight.to.name : cityOf(flight.to)
+export function destinationOf(ride: Ride) {
+	return cityOf(ride.from) === cityOf(ride.to) ? ride.to.name : cityOf(ride.to)
 }
 
 // A ride as its tile names it, where it goes and its day: `Milan, Sun 27 Dec`.
-export function placeAndDay(flight: Flight) {
-	return `${destinationOf(flight)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')}`
+export function placeAndDay(ride: Ride) {
+	return `${destinationOf(ride)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(ride), {timeZone: ride.from.timeZone}), 'weekday')}`
 }
 
 // "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".
-export function routeOf(flight: Flight) {
-	if (cityOf(flight.from) === cityOf(flight.to)) return `${flight.from.name} → ${flight.to.name}`
-	return `${cityOf(flight.from)} → ${cityOf(flight.to)}`
+export function routeOf(ride: Ride) {
+	if (cityOf(ride.from) === cityOf(ride.to)) return `${ride.from.name} → ${ride.to.name}`
+	return `${cityOf(ride.from)} → ${cityOf(ride.to)}`
 }
 
 export const HORIZON = Duration.hours(47)
@@ -143,8 +141,8 @@ const BEFORE_LANDING = Duration.minutes(45)
 const AFTER_LANDING = Duration.minutes(15)
 
 // In the air every quarter hour, and every five minutes from 45 minutes before the landing to a quarter hour after it.
-function airbornePace(flight: Flight, now: DateTime.Utc) {
-	const lands = arrivalOf(flight)
+function airbornePace(ride: Ride, now: DateTime.Utc) {
+	const lands = arrivalOf(ride)
 	if (
 		DateTime.isGreaterThan(now, DateTime.subtractDuration(lands, BEFORE_LANDING)) &&
 		DateTime.isLessThan(now, DateTime.addDuration(lands, AFTER_LANDING))
@@ -155,50 +153,47 @@ function airbornePace(flight: Flight, now: DateTime.Utc) {
 }
 
 // A flight it never reported landing is let go two hours after it was due.
-function trackingEnded(flight: Flight, now: DateTime.Utc) {
-	return DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), Duration.hours(2)))
+function trackingEnded(ride: Ride, now: DateTime.Utc) {
+	return DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), Duration.hours(2)))
 }
 
 // The pace of checks by how far the flight is: sparse while little can change, every two minutes in the last 90 minutes until the gate is posted, and none once it landed; at most about a hundred lookups a flight against FlightAware's thousand a month.
-export function checkEvery(flight: Flight, now: DateTime.Utc) {
-	if (flight.mode === 'bus') return Option.none<Duration.Duration>()
-	const state = Option.map(flight.live, Struct.get('state'))
+export function checkEvery(ride: Ride, now: DateTime.Utc) {
+	if (ride.mode === 'bus') return Option.none<Duration.Duration>()
+	const state = Option.map(ride.live, Struct.get('state'))
 	if (
-		cancelledOf(flight) ||
+		cancelledOf(ride) ||
 		Option.contains(state, 'diverted') ||
 		Option.contains(state, 'landed') ||
 		Option.contains(state, 'arrived')
 	) {
 		return Option.none<Duration.Duration>()
 	}
-	if (DateTime.isLessThan(now, DateTime.subtractDuration(flight.departs, TRACKED)) || trackingEnded(flight, now)) {
+	if (DateTime.isLessThan(now, DateTime.subtractDuration(ride.departs, TRACKED)) || trackingEnded(ride, now)) {
 		return Option.none<Duration.Duration>()
 	}
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
 	if (
 		Option.contains(state, 'airborne') ||
-		DateTime.isGreaterThanOrEqualTo(now, DateTime.addDuration(departureOf(flight), AFTER_DEPARTURE))
+		DateTime.isGreaterThanOrEqualTo(now, DateTime.addDuration(departureOf(ride), AFTER_DEPARTURE))
 	) {
-		return Option.some(airbornePace(flight, now))
+		return Option.some(airbornePace(ride, now))
 	}
 
 	// On the ground the pace quickens at each cutover, inclusive: every two minutes only from 90 minutes out, while the gate is unknown and before the booked departure, then every five.
-	const left = DateTime.distance(now, departureOf(flight))
+	const left = DateTime.distance(now, departureOf(ride))
 	if (Duration.isGreaterThan(left, CHECK_CUTS.day)) return Option.some(Duration.hours(6))
 	if (Duration.isGreaterThan(left, CHECK_CUTS.sixHours)) return Option.some(Duration.hours(3))
 	if (Duration.isGreaterThan(left, CHECK_CUTS.near)) return Option.some(Duration.minutes(30))
 	if (Duration.isGreaterThan(left, CHECK_CUTS.ready)) return Option.some(Duration.minutes(10))
-	if (
-		DateTime.isLessThan(now, flight.departs) &&
-		!Option.exists(flight.live, live => Option.isSome(live.departureGate))
-	) {
+	if (DateTime.isLessThan(now, ride.departs) && !Option.exists(ride.live, live => Option.isSome(live.departureGate))) {
 		return Option.some(Duration.minutes(2))
 	}
 	return Option.some(Duration.minutes(5))
 }
 
-export function knownAirborne(flight: Flight) {
-	return !cancelledOf(flight) && Option.exists(flight.live, live => live.state === 'airborne')
+export function knownAirborne(ride: Ride) {
+	return !cancelledOf(ride) && Option.exists(ride.live, live => live.state === 'airborne')
 }
 
 function firstInstant(times: readonly DateTime.Utc[]) {
@@ -208,24 +203,24 @@ function firstInstant(times: readonly DateTime.Utc[]) {
 	})
 }
 
-// When a report stops describing its flight: two of the checks due after it were missed, at the pace of its reading or a quicker one since. The first missed cutoff is final, even if the pace later slows; an arrival never expires.
-function expiryOf(flight: Flight) {
-	return Option.flatMap(flight.live, live => {
-		const departure = departureOf(flight)
+// When a report stops describing its ride: two of the checks due after it were missed, at the pace of its reading or a quicker one since. The first missed cutoff is final, even if the pace later slows; an arrival never expires.
+function expiryOf(ride: Ride) {
+	return Option.flatMap(ride.live, live => {
+		const departure = departureOf(ride)
 		return pipe(
 			[
 				live.checkedAt,
-				DateTime.subtractDuration(flight.departs, TRACKED),
+				DateTime.subtractDuration(ride.departs, TRACKED),
 				...Array.map(Record.values(CHECK_CUTS), before => DateTime.subtractDuration(departure, before)),
 				DateTime.addDuration(departure, AFTER_DEPARTURE),
-				pipe(arrivalOf(flight), DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
+				pipe(arrivalOf(ride), DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
 			],
 			Array.filter(DateTime.isGreaterThanOrEqualTo(live.checkedAt)),
 			Array.map(start =>
 				pipe(
-					checkEvery(flight, start),
+					checkEvery(ride, start),
 					// A flight reported flying long after it was due still had a check due after that one.
-					Option.orElse(() => (knownAirborne(flight) ? Option.some(airbornePace(flight, start)) : Option.none())),
+					Option.orElse(() => (knownAirborne(ride) ? Option.some(airbornePace(ride, start)) : Option.none())),
 					Option.map(pace =>
 						DateTime.max(
 							start,
@@ -243,24 +238,24 @@ function expiryOf(flight: Flight) {
 	})
 }
 
-function staleAt(flight: Flight, now: DateTime.Utc) {
-	return Option.exists(expiryOf(flight), DateTime.isLessThanOrEqualTo(now))
+function staleAt(ride: Ride, now: DateTime.Utc) {
+	return Option.exists(expiryOf(ride), DateTime.isLessThanOrEqualTo(now))
 }
 
 // What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
-export function reported(flight: Flight, now: DateTime.Utc) {
-	return Option.filter(flight.live, () => !staleAt(flight, now))
+export function reported(ride: Ride, now: DateTime.Utc) {
+	return Option.filter(ride.live, () => !staleAt(ride, now))
 }
 
 // A flight still reported flying once checks stopped no longer leads a coming leg.
-export function airborneReportExpired(flight: Flight, now: DateTime.Utc) {
-	return trackingEnded(flight, now) && knownAirborne(flight) && staleAt(flight, now)
+export function airborneReportExpired(ride: Ride, now: DateTime.Utc) {
+	return trackingEnded(ride, now) && knownAirborne(ride) && staleAt(ride, now)
 }
 
-export function nextGateExpiry(flights: FlightList, now: DateTime.Utc) {
+export function nextGateExpiry(rides: RideList, now: DateTime.Utc) {
 	return pipe(
-		flights,
-		Array.filter(flight => Option.exists(flight.live, live => Option.isSome(live.departureGate))),
+		rides,
+		Array.filter(ride => Option.exists(ride.live, live => Option.isSome(live.departureGate))),
 		Array.map(expiryOf),
 		Array.getSomes,
 		Array.filter(at => DateTime.isGreaterThan(at, now)),
@@ -269,43 +264,43 @@ export function nextGateExpiry(flights: FlightList, now: DateTime.Utc) {
 }
 
 // Only a fresh check can advertise a gate. The last-known value stays separate from it.
-export function gateAt(flight: Flight, now: DateTime.Utc) {
-	const stale = staleAt(flight, now)
-	const lastKnown = Option.flatMap(flight.live, Struct.get('departureGate'))
-	const current = flight.mode === 'bus' ? flight.from.bay : Option.filter(lastKnown, () => !stale)
+export function gateAt(ride: Ride, now: DateTime.Utc) {
+	const stale = staleAt(ride, now)
+	const lastKnown = Option.flatMap(ride.live, Struct.get('departureGate'))
+	const current = ride.mode === 'bus' ? ride.from.bay : Option.filter(lastKnown, () => !stale)
 	return {
-		checkedAt: Option.map(flight.live, Struct.get('checkedAt')),
+		checkedAt: Option.map(ride.live, Struct.get('checkedAt')),
 		current,
 		lastKnown,
-		previous: Option.flatMap(current, () => Option.flatMap(flight.live, Struct.get('previousGate'))),
+		previous: Option.flatMap(current, () => Option.flatMap(ride.live, Struct.get('previousGate'))),
 		stale
 	}
 }
 
 // Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed.
-export function arrived(flight: Flight, now: DateTime.Utc) {
-	if (Option.exists(flight.live, live => live.state === 'arrived' || live.state === 'landed')) return true
-	if (knownAirborne(flight)) return false
-	return Option.isNone(reported(flight, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(flight))
+export function arrived(ride: Ride, now: DateTime.Utc) {
+	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
+	if (knownAirborne(ride)) return false
+	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 }
 
 // The gate last reported and when it was checked, for a leg still to board whose gate is no longer current or whose board is saved or kept through an outage. Expiry still withdraws the current gate, and a report that dropped the gate leaves nothing to show.
-export function lastKnownGate(flight: Flight, now: DateTime.Utc, options: {readonly current?: boolean}) {
-	const gate = gateAt(flight, now)
-	if (flight.mode === 'bus' || cancelledOf(flight) || arrived(flight, now)) return Option.none()
+export function lastKnownGate(ride: Ride, now: DateTime.Utc, options: {readonly current?: boolean}) {
+	const gate = gateAt(ride, now)
+	if (ride.mode === 'bus' || cancelledOf(ride) || arrived(ride, now)) return Option.none()
 	if (options.current !== false && !gate.stale) return Option.none()
 	return Option.map(Option.all({checked: gate.checkedAt, value: gate.lastKnown}), found => ({
-		checked: clockIn(found.checked, flight.from.timeZone),
-		label: `Last known ${String.toLowerCase(postOf(flight))}`,
+		checked: clockIn(found.checked, ride.from.timeZone),
+		label: `Last known ${String.toLowerCase(postOf(ride))}`,
 		value: found.value
 	}))
 }
 
 // A ticket without a live arrival retains the booked/estimated cutover, except when the provider saw it take off.
-export function afterArrival(flight: Flight, now: DateTime.Utc) {
+export function afterArrival(ride: Ride, now: DateTime.Utc) {
 	return (
-		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(flight), HOUR)) &&
-		(arrived(flight, now) || cancelledOf(flight) || Option.exists(flight.live, live => live.state === 'diverted'))
+		DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), HOUR)) &&
+		(arrived(ride, now) || cancelledOf(ride) || Option.exists(ride.live, live => live.state === 'diverted'))
 	)
 }
 

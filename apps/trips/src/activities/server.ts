@@ -35,8 +35,6 @@ import {UNSTARTED, retirements} from './retirements.ts'
 import {contentState, dayUrl, runningOn} from './running.ts'
 import {startAnswers} from './start.ts'
 
-import {FlightId} from '#flights/contract.ts'
-import type {Flight} from '#flights/contract.ts'
 import {stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {PushBundle} from '#push/contract.ts'
@@ -44,16 +42,11 @@ import {PushError} from '#push/contract.ts'
 import {migrations} from '#push/migrations.ts'
 import type {Alert} from '#push/policy.ts'
 import {asPushReadError, asPushSaveError} from '#push/server.ts'
+import {RideId} from '#rides/contract.ts'
+import type {Ride} from '#rides/contract.ts'
 
-// The day an activity shows, and the flight it is at.
-type Showing = {
-	flight: Flight
-	journey: Journey
-	leg: ActivityLeg
-	now: DateTime.Utc
-	props: ActivityProps
-	window: Span
-}
+// The day an activity shows, and the ride it is at.
+type Showing = {journey: Journey; leg: ActivityLeg; now: DateTime.Utc; props: ActivityProps; ride: Ride; window: Span}
 // The change an activity tells as its own alert, and its phone once Apple took it.
 type Riding = Option.Option<{notice: Notice; told: Registered}>
 export type RoundState = {activities: readonly Activity[]; starters: readonly Starter[]}
@@ -94,7 +87,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			Result: Activity,
 			execute: row => sql`
 				SELECT * FROM ${sql(Activity.table)}
-				WHERE flightId = ${row.flightId} AND leg = ${row.leg} AND bundle = ${row.bundle} AND endedAt IS NULL
+				WHERE rideId = ${row.rideId} AND leg = ${row.leg} AND bundle = ${row.bundle} AND endedAt IS NULL
 			`
 		})
 		const finishRunning = SqlSchema.findOneOption({
@@ -121,10 +114,10 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			`
 		})
 		const forgetEnded = SqlSchema.void({
-			Request: Schema.Struct({before: Schema.DateTimeUtcFromMillis, days: Schema.Array(FlightId)}),
+			Request: Schema.Struct({before: Schema.DateTimeUtcFromMillis, days: Schema.Array(RideId)}),
 			execute: asked => sql`
 				DELETE FROM ${sql(Activity.table)}
-				WHERE endedAt < ${asked.before} OR (endedAt IS NOT NULL AND flightId NOT IN ${sql.in(asked.days)})
+				WHERE endedAt < ${asked.before} OR (endedAt IS NOT NULL AND rideId NOT IN ${sql.in(asked.days)})
 			`
 		})
 		// The activities of a phone whose session ended go, and their channels are deleted with no final push to it. The phone keeps what it was told, so signing in again repeats nothing.
@@ -226,9 +219,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						bundle: target.bundle,
 						channel,
 						endedAt: Option.none(),
-						flightId: Array.headNonEmpty(showing.journey).id,
 						leg: showing.leg,
 						props: showing.props,
+						rideId: Array.headNonEmpty(showing.journey).id,
 						startedAt: showing.now
 					}
 					yield* channels
@@ -266,9 +259,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			const body: Parameters<Apns['Service']['startActivity']>[3] = {
 				aps: {
 					alert: alertText(
-						Option.match(riding, {onNone: () => startAlert(showing.flight, showing.now), onSome: Struct.get('notice')})
+						Option.match(riding, {onNone: () => startAlert(showing.ride, showing.now), onSome: Struct.get('notice')})
 					),
-					// The day's link: the phone opens the flight the day is at when it is tapped, since an activity's attributes never change.
+					// The day's link: the phone opens the ride the day is at when it is tapped, since an activity's attributes never change.
 					attributes: {
 						startedAt: DateTime.toEpochMillis(showing.now),
 						url: dayUrl(target.bundle, Array.headNonEmpty(showing.journey).id)
@@ -375,11 +368,11 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 				const current = stepOf(journey, now)
 
 				const showing = {
-					flight: current.flight,
 					journey,
 					leg: window.leg,
 					now,
 					props: projection(journey, current, now),
+					ride: current.ride,
 					window
 				} satisfies Showing
 				const id = Array.headNonEmpty(journey).id
@@ -388,7 +381,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					state.activities,
 					Array.filter(
 						activity =>
-							activity.flightId === id &&
+							activity.rideId === id &&
 							activity.leg === window.leg &&
 							Option.isNone(activity.endedAt) &&
 							!holds(activity, window)
@@ -406,8 +399,8 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					Array.filter(end => Result.isFailure(end.result)),
 					Array.map(Struct.get('bundle'))
 				)
-				const due = Array.flatMap(journey, flight =>
-					Array.cartesianWith([flight.id], context.alerts[flight.id] ?? [], noticeOf)
+				const due = Array.flatMap(journey, ride =>
+					Array.cartesianWith([ride.id], context.alerts[ride.id] ?? [], noticeOf)
 				)
 				const outcomes = yield* Effect.forEach(
 					showPlan(state.starters, state.activities, journey, window),

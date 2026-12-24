@@ -39,7 +39,7 @@ export const retirements = Effect.fn('Retirements.retirements')(function* (
 ) {
 	const apns = yield* Apns
 	const sql = yield* SqlClient.SqlClient
-	// Push rounds can wake repeatedly for the same flight. A failed target waits from the answer, not the round's start.
+	// Push rounds can wake repeatedly for the same ride. A failed target waits from the answer, not the round's start.
 	const retries = yield* Cache.make<RetryKey, void>({capacity: 1024, lookup: () => Effect.void, timeToLive: '1 minute'})
 	const listRetirements = SqlSchema.findAll({
 		Request: Schema.Void,

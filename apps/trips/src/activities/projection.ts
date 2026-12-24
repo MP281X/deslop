@@ -6,12 +6,12 @@ import type {State} from '@deslop/components/tokens'
 import {ActivityProps, ActivityPropsJson} from './contract.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
-import type {Flight} from '#flights/contract.ts'
-import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#flights/shared.ts'
 import {lateWords, legOf} from '#itinerary/shared.ts'
 import type {Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, boardsAt, delayOf, divertedOf, landingDelayOf, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
+import type {Ride} from '#rides/contract.ts'
+import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#rides/shared.ts'
 
 const encoder = new TextEncoder()
 function size(value: string) {
@@ -43,8 +43,8 @@ export function alertText(alert: {body: string; title: string}) {
 	return {body: brief(alert.body, 240), title: brief(alert.title, 150)}
 }
 
-function ending(journey: Journey, last: Flight, current: Step, options: {held: boolean}) {
-	if (cancelledOf(current.flight) || divertedOf(current.flight)) return dayDoneOf([current.flight])
+function ending(journey: Journey, last: Ride, current: Step, options: {held: boolean}) {
+	if (cancelledOf(current.ride) || divertedOf(current.ride)) return dayDoneOf([current.ride])
 	if (options.held) {
 		return {
 			glyph: 'exclamationmark.triangle.fill' as const,
@@ -56,7 +56,7 @@ function ending(journey: Journey, last: Flight, current: Step, options: {held: b
 }
 
 // The one line a leg needs most: a change that no longer works or is tight, then how late it runs, then a change with time to spare.
-function noteOf(leg: Leg, flight: Flight, options: {readonly aboard: boolean; readonly live: boolean}) {
+function noteOf(leg: Leg, ride: Ride, options: {readonly aboard: boolean; readonly live: boolean}) {
 	const change = Option.map(leg.onward, onward => {
 		if (onward.state === 'broken') return {text: `${onward.text}, ${onward.number}`, tone: Option.some<State>('error')}
 		return {
@@ -66,7 +66,7 @@ function noteOf(leg: Leg, flight: Flight, options: {readonly aboard: boolean; re
 	})
 	// A flight is counted down to its boarding, so its departure is told here.
 	// Each moment tells its own lateness, since the phone turns to it with no word from the server: the departure's before it, the arrival's on board.
-	const late = options.aboard ? landingDelayOf(flight) : delayOf(flight)
+	const late = options.aboard ? landingDelayOf(ride) : delayOf(ride)
 	const leaves = leg.mode === 'flight' && !options.aboard ? `, leaves ${leg.departs}` : ''
 	return Option.firstSomeOf([
 		Option.filter(change, found => Option.isSome(found.tone)),
@@ -87,26 +87,26 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	// A live report can contradict the clock in either direction. A landing ends this leg even before its estimate.
 	const held =
 		stillBoarding(current) ||
-		(current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.flight)))
+		(current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.ride)))
 	const remaining = Array.drop(journey, current.index)
 	function project(count: number, limit: number) {
-		const last = remaining[Number.decrement(count)] ?? current.flight
+		const last = remaining[Number.decrement(count)] ?? current.ride
 		return ActivityProps.make({
-			delay: Duration.minutes(delayOf(current.flight)),
+			delay: Duration.minutes(delayOf(current.ride)),
 			done: ending(journey, last, current, {held}),
 			freshUntil: nextGateExpiry(Array.take(remaining, Number.increment(count)), now),
 			held: Option.liftPredicate(0, () => held),
 			legs: pipe(
 				remaining,
 				Array.take(count),
-				Array.map((flight, place) => {
+				Array.map((ride, place) => {
 					const leg = legOf(journey, current.index + place, now, {})
-					const live = Option.isSome(reported(flight, now))
+					const live = Option.isSome(reported(ride, now))
 					function cut(text: Option.Option<string>) {
 						return Option.map(text, found => brief(found, limit))
 					}
 					function note(options: {readonly aboard: boolean}) {
-						return Option.map(noteOf(leg, flight, {...options, live}), found => ({
+						return Option.map(noteOf(leg, ride, {...options, live}), found => ({
 							...found,
 							text: brief(found.text, limit + 40)
 						}))
@@ -118,9 +118,9 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 						arrivesAt: leg.arrivesAt,
 						arrivesWas: leg.arrivesWas,
 						boards: pipe(
-							flight.boardingAt,
-							Option.filter(() => flight.mode === 'flight'),
-							Option.map(() => ({at: boardsAt(flight), clock: clockIn(boardsAt(flight), flight.from.timeZone)}))
+							ride.boardingAt,
+							Option.filter(() => ride.mode === 'flight'),
+							Option.map(() => ({at: boardsAt(ride), clock: clockIn(boardsAt(ride), ride.from.timeZone)}))
 						),
 						departs: leg.departs,
 						departsAt: leg.departsAt,
@@ -152,7 +152,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 		})
 	}
 	// Nothing follows a leg that will not run until the next look finds the way on.
-	const most = cancelledOf(current.flight) || divertedOf(current.flight) ? 1 : Number.min(remaining.length, 5)
+	const most = cancelledOf(current.ride) || divertedOf(current.ride) ? 1 : Number.min(remaining.length, 5)
 	// The next legs matter more than long names. The next round replenishes them on landing.
 	for (const count of Array.reverse(Array.range(1, most))) {
 		for (const limit of [80, 24, 12]) {

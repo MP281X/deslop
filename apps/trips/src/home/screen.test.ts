@@ -2,11 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Function, Option, Schema, String, Struct} from 'effect'
 
-import {ridesOf, tripOf} from './screen.ts'
+import {rideCards, tripOf} from './screen.ts'
 
-import {Flight, FlightId, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
+import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
 function at(time: string, day = 23) {
 	return DateTime.makeUnsafe(`2026-11-${day}T${time}:00Z`)
@@ -27,20 +27,20 @@ function train(
 		readonly arrives: DateTime.Utc
 		readonly departs: DateTime.Utc
 		readonly from?: Place
-		readonly live?: FlightTracking
+		readonly live?: RideTracking
 		readonly number: string
 		readonly reservation?: Reservation
 		readonly to?: Place
 	}
 ) {
-	return Flight.make({
+	return Ride.make({
 		airline: 'Trenitalia',
 		airlineCode: 'R',
 		arrives: options.arrives,
 		boardingAt: Option.none(),
 		departs: options.departs,
 		from: options.from ?? UDINE,
-		id: FlightId.make(`00000000-0000-4000-8000-${String.padStart(id, 12, '0')}`),
+		id: RideId.make(`00000000-0000-4000-8000-${String.padStart(id, 12, '0')}`),
 		live: Option.fromUndefinedOr(options.live),
 		mode: 'train',
 		number: options.number,
@@ -53,7 +53,7 @@ function train(
 const ON_BOARD = train('1', {
 	arrives: at('10:16'),
 	departs: at('06:16'),
-	live: Schema.decodeSync(FlightTracking)({
+	live: Schema.decodeSync(RideTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('10:17')),
 		checkedAt: DateTime.toEpochMillis(NOW),
 		departureActual: DateTime.toEpochMillis(at('06:16')),
@@ -85,12 +85,12 @@ it('says lateness in whole minutes, or on time', () => {
 
 // Today's trip with a change: FR 9737 at 22:10, twelve minutes late and moved from platform 7 to 9, then RV 3522 from Verona.
 const VERONA = Schema.decodeSync(Place)({city: 'Verona', code: 'VR', name: 'Verona Porta Nuova', timeZone: 'UTC'})
-function first(live: Partial<typeof FlightTracking.Encoded> = {}) {
+function first(live: Partial<typeof RideTracking.Encoded> = {}) {
 	return train('3', {
 		arrives: at('23:22'),
 		departs: at('22:10'),
 		from: MILANO,
-		live: Schema.decodeSync(FlightTracking)({
+		live: Schema.decodeSync(RideTracking)({
 			arrivalEstimated: DateTime.toEpochMillis(at('23:34')),
 			checkedAt: DateTime.toEpochMillis(at('22:05')),
 			departureEstimated: DateTime.toEpochMillis(at('22:22')),
@@ -105,26 +105,26 @@ function first(live: Partial<typeof FlightTracking.Encoded> = {}) {
 	})
 }
 
-function second(state: FlightTracking['state'] = 'scheduled') {
+function second(state: RideTracking['state'] = 'scheduled') {
 	return train('4', {
 		arrives: at('01:40', 24),
 		departs: at('23:42'),
 		from: VERONA,
-		live: Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('22:05')), state}),
+		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('22:05')), state}),
 		number: '3522',
 		reservation: seated(Option.some('8'), Option.some('7B')),
 		to: UDINE
 	})
 }
 
-function shown(flights: readonly Flight[], now: DateTime.Utc) {
-	return tripOf(Option.getOrThrow(itinerary(flights, now).next), now)
+function shown(rides: readonly Ride[], now: DateTime.Utc) {
+	return tripOf(Option.getOrThrow(itinerary(rides, now).next), now)
 }
 
 it('counts nobody on board while a report made since the departure has the train at its platform', () => {
 	const waiting = first({checkedAt: DateTime.toEpochMillis(at('22:23'))})
 	const now = at('22:24')
-	const [ride] = ridesOf(itinerary([waiting], now), now)
+	const [ride] = rideCards(itinerary([waiting], now), now)
 	assert.deepStrictEqual(
 		[ride?.open.figure, ride?.open.words, ride?.post],
 		[
@@ -197,20 +197,20 @@ it('counts whole days ahead, and names a travelled trip by its date', () => {
 
 const GONE = train('5', {arrives: at('11:00', 20), departs: at('09:00', 20), number: '9701'})
 
-function tiles(flights: readonly Flight[], now: DateTime.Utc) {
-	return ridesOf(itinerary(flights, now), now)
+function tiles(rides: readonly Ride[], now: DateTime.Utc) {
+	return rideCards(itinerary(rides, now), now)
 }
 
-function closed(flights: readonly Flight[], now: DateTime.Utc) {
-	return Array.map(tiles(flights, now), ride => [
+function closed(rides: readonly Ride[], now: DateTime.Utc) {
+	return Array.map(tiles(rides, now), ride => [
 		ride.closed.figure,
 		ride.closed.words,
 		Option.getOrElse(ride.closed.tone, Function.constant(''))
 	])
 }
 
-function open(flights: readonly Flight[], now: DateTime.Utc) {
-	return Array.map(tiles(flights, now), ride => [
+function open(rides: readonly Ride[], now: DateTime.Utc) {
+	return Array.map(tiles(rides, now), ride => [
 		ride.open.figure,
 		ride.open.words,
 		Option.getOrElse(ride.open.line, Function.constant(''))
@@ -257,8 +257,8 @@ it('leads an open ride with the minutes left over where it goes, then with its c
 })
 
 it('says the platform in orange once it changed, and when it was last seen once nobody can vouch for it', () => {
-	function post(flight: Flight) {
-		return Array.map(tiles([flight], at('22:05')), Struct.get('post'))
+	function post(ride: Ride) {
+		return Array.map(tiles([ride], at('22:05')), Struct.get('post'))
 	}
 	assert.deepStrictEqual(post(first()), [
 		Option.some({label: 'platform', seen: false, tone: Option.some('warning' as const), value: '9'})
@@ -268,8 +268,8 @@ it('says the platform in orange once it changed, and when it was last seen once 
 	])
 })
 
-function leads(flights: readonly Flight[], now: DateTime.Utc) {
-	return nextRide(itinerary(flights, now))
+function leads(rides: readonly Ride[], now: DateTime.Utc) {
+	return nextRide(itinerary(rides, now))
 }
 
 it('leads with a cancelled ride only until one that runs takes its place', () => {
@@ -284,7 +284,7 @@ it('never leads with a flight last heard of in the air long ago', () => {
 	const lost = train('8', {
 		arrives: at('09:00'),
 		departs: at('07:00'),
-		live: Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('07:30')), state: 'airborne'}),
+		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('07:30')), state: 'airborne'}),
 		number: '1'
 	})
 	const board = itinerary([lost, LATER], at('21:00'))
@@ -293,7 +293,7 @@ it('never leads with a flight last heard of in the air long ago', () => {
 
 function facts(code: string, reservation = seated()) {
 	const ride = train('9', {arrives: at('12:00'), departs: at('10:00'), number: '1', reservation})
-	return shown([Flight.make({...Struct.pick(ride, Struct.keys(Flight.fields)), airlineCode: code})], NOW).legs[0].places
+	return shown([Ride.make({...Struct.pick(ride, Struct.keys(Ride.fields)), airlineCode: code})], NOW).legs[0].places
 }
 
 it('says any seat only on a regional train sold without one', () => {

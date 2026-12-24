@@ -5,10 +5,10 @@ import {Number, Array, DateTime, Duration, Option, Schema, Struct, pipe} from 'e
 import {FaAirport, FaFlight} from './contract.ts'
 import {flightTracking, isDue, pickFlight} from './status.ts'
 
-import {FlightId, Flight, Place, ProviderFlightId, Reservation} from '#flights/contract.ts'
-import {checkEvery, gateAt} from '#flights/shared.ts'
 import {stepOf} from '#journey/shared.ts'
 import {alertsOf} from '#push/policy.ts'
+import {RideId, Ride, Place, ProviderFlightId, Reservation} from '#rides/contract.ts'
+import {checkEvery, gateAt} from '#rides/shared.ts'
 
 const ANSWER = Schema.decodeSync(FaFlight.fromFlightAware)({
 	cancelled: false,
@@ -19,15 +19,15 @@ const ANSWER = Schema.decodeSync(FaFlight.fromFlightAware)({
 	scheduled_out: '2026-10-28T15:40:00Z',
 	terminal_origin: '3'
 })
-function flightAt(departs: DateTime.Utc, live: Flight['live'] = Option.none()) {
-	return Flight.make({
+function rideAt(departs: DateTime.Utc, live: Ride['live'] = Option.none()) {
+	return Ride.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
 		arrives: DateTime.addDuration(departs, Duration.hours(2.5)),
 		boardingAt: Option.none(),
 		departs,
 		from: Schema.decodeSync(Place)({city: 'Rome', code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
-		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live,
 		mode: 'flight',
 		number: '553',
@@ -38,12 +38,12 @@ function flightAt(departs: DateTime.Utc, live: Flight['live'] = Option.none()) {
 
 it('carries a provider cancellation into the island and one cancellation alert', () => {
 	const now = DateTime.makeUnsafe(0)
-	const flight = flightAt(
+	const ride = rideAt(
 		DateTime.addDuration(now, Duration.hours(3)),
 		Option.some(flightTracking(FaFlight.make(Struct.assign(ANSWER, {cancelled: true})), now, Option.none()))
 	)
-	assert.deepStrictEqual(checkEvery(flight, now), Option.none())
-	assert.deepStrictEqual(Array.map(alertsOf(flight, now, {flights: []}), Struct.get('category')), ['cancelled'])
+	assert.deepStrictEqual(checkEvery(ride, now), Option.none())
+	assert.deepStrictEqual(Array.map(alertsOf(ride, now, {rides: []}), Struct.get('category')), ['cancelled'])
 })
 
 it('keeps the gate a flight left for the change it shows', () => {
@@ -80,7 +80,7 @@ it('checks a flight on a pace that quickens toward departure and stops at landin
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 	function paceAt(before: Duration.Duration, live: Option.Option<Partial<FaFlight>> = Option.none()) {
 		const now = DateTime.subtractDuration(departs, before)
-		const flight = flightAt(
+		const ride = rideAt(
 			departs,
 			Option.map(live, answer =>
 				flightTracking(
@@ -90,7 +90,7 @@ it('checks a flight on a pace that quickens toward departure and stops at landin
 				)
 			)
 		)
-		return Option.map(checkEvery(flight, now), Duration.toMinutes)
+		return Option.map(checkEvery(ride, now), Duration.toMinutes)
 	}
 	const onTime = Option.some({estimatedOut: Option.some(departs)})
 	const gate = Option.some({estimatedOut: Option.some(departs), gate: Option.some('B12')})
@@ -131,27 +131,27 @@ it('checks a flight on a pace that quickens toward departure and stops at landin
 
 it('takes the faster pace at each cutover itself', () => {
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
-	const flight = flightAt(departs)
+	const ride = rideAt(departs)
 	assert.deepStrictEqual(
 		Array.map([Duration.hours(24), Duration.hours(6), Duration.hours(3), Duration.minutes(90)], before =>
-			Option.map(checkEvery(flight, DateTime.subtractDuration(departs, before)), Duration.toMinutes)
+			Option.map(checkEvery(ride, DateTime.subtractDuration(departs, before)), Duration.toMinutes)
 		),
 		[Option.some(180), Option.some(30), Option.some(10), Option.some(2)]
 	)
 })
 
 it('bounds the lookups of a flight that never reports', () => {
-	const flight = Flight.make({
-		...Struct.pick(flightAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z')), Struct.keys(Flight.fields)),
+	const ride = Ride.make({
+		...Struct.pick(rideAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z')), Struct.keys(Ride.fields)),
 		arrives: DateTime.makeUnsafe('2026-10-28T17:40:00Z')
 	})
 
-	const start = DateTime.subtractDuration(flight.departs, Duration.hours(48))
+	const start = DateTime.subtractDuration(ride.departs, Duration.hours(48))
 	assert.strictEqual(
 		pipe(
 			Array.makeBy(2 * 60 * (48 + 2 + 3), index => DateTime.addDuration(start, Duration.seconds(30 * index))),
 			Array.reduce({attempted: Option.none<DateTime.Utc>(), lookups: 0}, (state, now) => {
-				if (!isDue(flight, now, state.attempted)) return state
+				if (!isDue(ride, now, state.attempted)) return state
 				return {attempted: Option.some(now), lookups: Number.increment(state.lookups)}
 			}),
 			state => state.lookups
@@ -163,9 +163,9 @@ it('bounds the lookups of a flight that never reports', () => {
 it('waits from the saved report after a restart forgot the last attempt', () => {
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 	const checkedAt = DateTime.subtractDuration(departs, Duration.minutes(70))
-	const flight = flightAt(departs, Option.some(flightTracking(ANSWER, checkedAt, Option.none())))
+	const ride = rideAt(departs, Option.some(flightTracking(ANSWER, checkedAt, Option.none())))
 	function after(since: Duration.Duration) {
-		return isDue(flight, DateTime.addDuration(checkedAt, since), Option.none())
+		return isDue(ride, DateTime.addDuration(checkedAt, since), Option.none())
 	}
 	// The gate is posted, so the pace is five minutes.
 	assert.deepStrictEqual(
@@ -178,7 +178,7 @@ it('calls live data stale after two missed checks, but never an arrival', () => 
 	const departs = DateTime.makeUnsafe('2026-10-28T15:40:00Z')
 	const now = DateTime.subtractDuration(departs, Duration.minutes(30))
 	function live(checkedAt: DateTime.Utc, answer: FaFlight = ANSWER) {
-		return flightAt(departs, Option.some(flightTracking(answer, checkedAt, Option.none())))
+		return rideAt(departs, Option.some(flightTracking(answer, checkedAt, Option.none())))
 	}
 	assert.deepStrictEqual(
 		[
@@ -198,14 +198,14 @@ it('calls live data stale after two missed checks, but never an arrival', () => 
 })
 
 it('keeps the flight it identified before while it is still near the booked time', () => {
-	const booked = Flight.make({
+	const booked = Ride.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
 		arrives: DateTime.makeUnsafe('2026-10-28T18:10:00Z'),
 		boardingAt: Option.none(),
 		departs: DateTime.makeUnsafe('2026-10-28T15:40:00Z'),
 		from: Schema.decodeSync(Place)({code: 'FCO', name: 'Fiumicino', timeZone: 'Europe/Rome'}),
-		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.some(
 			flightTracking(
 				FaFlight.make(Struct.assign(ANSWER, {id: ProviderFlightId.make('previous')})),
@@ -244,7 +244,7 @@ it('keeps the flight it identified before while it is still near the booked time
 	)
 	assert.deepStrictEqual(
 		Option.map(
-			pickFlight(flights, Flight.make({...Struct.pick(booked, Struct.keys(Flight.fields)), live: Option.none()})),
+			pickFlight(flights, Ride.make({...Struct.pick(booked, Struct.keys(Ride.fields)), live: Option.none()})),
 			Struct.get('id')
 		),
 		Option.some(ProviderFlightId.make('other'))
@@ -252,7 +252,7 @@ it('keeps the flight it identified before while it is still near the booked time
 })
 
 it('requires both booked airports, skips a closer wrong route and leaves ambiguous operations untracked', () => {
-	const booked = flightAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z'))
+	const booked = rideAt(DateTime.makeUnsafe('2026-10-28T15:40:00Z'))
 	const origin = Option.some(FaAirport.make({iata: Option.some('FCO')}))
 	const right = FaFlight.make(
 		Struct.assign(ANSWER, {
@@ -290,7 +290,7 @@ it('ignores a newer check of a pre-takeoff snapshot, but accepts a real landing'
 	const unchanged = flightTracking(ANSWER, DateTime.addDuration(tookOff, Duration.minutes(4)), Option.some(airborne))
 	assert.deepStrictEqual(unchanged, airborne)
 	const late = DateTime.addDuration(departs, Duration.hours(4))
-	assert.strictEqual(stepOf([flightAt(departs, Option.some(unchanged))], late).phase, 'airborne')
+	assert.strictEqual(stepOf([rideAt(departs, Option.some(unchanged))], late).phase, 'airborne')
 	const landed = flightTracking(
 		FaFlight.make(Struct.assign(ANSWER, {actualOn: Option.some(late)})),
 		late,

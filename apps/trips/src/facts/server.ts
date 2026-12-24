@@ -6,11 +6,11 @@ import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import {TravelFact} from './contract.ts'
 import {migrations} from './migrations.ts'
 
-import {FlightsError} from '#flights/contract.ts'
+import {RidesError} from '#rides/contract.ts'
 
 function asFactsError(message: string) {
 	return Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-		FlightsError.make({cause: Option.some(cause), message})
+		RidesError.make({cause: Option.some(cause), message})
 	)
 }
 

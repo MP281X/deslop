@@ -5,7 +5,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {paneNotice, readCause} from '@deslop/runtime/client/pane'
 
-import {FlightsError} from './contract.ts'
+import {RidesError} from './contract.ts'
 import type {Board} from './contract.ts'
 
 import type {LocalBoard} from '#itinerary/contract.ts'
@@ -46,7 +46,7 @@ export function shownBoard(model: {
 		failureReason: AsyncResult.isFailure(model.board)
 			? pipe(
 					Cause.findErrorOption(model.board.cause),
-					Option.filter(Schema.is(FlightsError)),
+					Option.filter(Schema.is(RidesError)),
 					Option.map(Struct.get('message')),
 					Option.getOrUndefined
 				)

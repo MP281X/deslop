@@ -4,7 +4,7 @@ import {Array, DateTime, Effect, Option, Schema, Struct} from 'effect'
 
 import {Italo, TrenitaliaCall, TrenitaliaRun, italoTracking, lookupTrenitalia, trenitaliaTracking} from './trains.ts'
 
-import {Flight, FlightId, Place, Reservation} from '#flights/contract.ts'
+import {Ride, RideId, Place, Reservation} from '#rides/contract.ts'
 
 // Rome's midnight on 6 Dec 2026, the day ViaggiaTreno keys FR 9505 by.
 const MIDNIGHT = 1_796_511_600_000
@@ -31,14 +31,14 @@ const RUN = Schema.decodeSync(Schema.fromJsonString(TrenitaliaRun.fromTrenitalia
 )
 
 function train(airline: string, from: string, departs: number, arrives: number) {
-	return Flight.make({
+	return Ride.make({
 		airline,
 		airlineCode: 'FR',
 		arrives: DateTime.makeUnsafe(arrives),
 		boardingAt: Option.none(),
 		departs: DateTime.makeUnsafe(departs),
 		from: Schema.decodeSync(Place)({city: 'Milano', code: 'MI', name: from, timeZone: 'Europe/Rome'}),
-		id: FlightId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('7f0c8f8e-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none(),
 		mode: 'train',
 		number: '9505',

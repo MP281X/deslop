@@ -7,7 +7,7 @@ import type {Apns} from '@deslop/runtime/server/apns'
 
 import {PushError} from './contract.ts'
 
-import type {FlightsError} from '#flights/contract.ts'
+import type {RidesError} from '#rides/contract.ts'
 
 export function asPushError(message: string) {
 	return Effect.mapError(
@@ -15,7 +15,7 @@ export function asPushError(message: string) {
 			cause:
 				| SqlError.SqlError
 				| Schema.SchemaError
-				| FlightsError
+				| RidesError
 				| PushError
 				| Effect.Error<ReturnType<typeof Apns.Service.startActivity>>
 		) => PushError.make({cause: Option.some(cause), message})

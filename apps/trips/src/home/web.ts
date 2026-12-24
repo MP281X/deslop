@@ -11,12 +11,12 @@ import {CodeTile, OpenRide, RideCodes, RideTile, Rides} from '@deslop/components
 import type {TripsScreen} from '#app'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding} from './screen.ts'
-import type {Ride, Trip} from './screen.ts'
+import type {RideCard, Trip} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
 // The open ride's codes, or the button that opens a ticket with none.
-function codesOf(h: WebHost, ride: Ride, screen: TripsScreen) {
+function codesOf(h: WebHost, ride: RideCard, screen: TripsScreen) {
 	const ticket = boarding(ride, screen)
 	if (ticket.reading) {
 		return RideCodes(h, {count: 1}).children(CodeTile(h, {label: 'Reading ticket', src: Option.none()}))

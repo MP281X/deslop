@@ -5,8 +5,8 @@ import {Subscription} from 'effect/ui'
 import type {RunningActivities} from '#activities/contract.ts'
 import {Handset} from '#board/screen.ts'
 import type {ShareQueue} from '#board/screen.ts'
-import {FlightsError} from '#flights/contract.ts'
-import type {SettledShares, ShareId} from '#flights/screen.ts'
+import {RidesError} from '#rides/contract.ts'
+import type {SettledShares, ShareId} from '#rides/screen.ts'
 
 export type ActivityModule = {
 	addListener: (event: 'activityToken', callback: (reply: {value: unknown}) => void) => {remove: () => void}
@@ -23,18 +23,18 @@ export type ActivityModule = {
 }
 
 export const nativeCall = Effect.fn('Capture.nativeCall')(<A>(read: () => PromiseLike<A>, message: string) =>
-	Effect.tryPromise({catch: cause => FlightsError.make({cause: Option.some(cause), message}), try: read})
+	Effect.tryPromise({catch: cause => RidesError.make({cause: Option.some(cause), message}), try: read})
 )
 
 export function decodeReply<S extends Schema.ConstraintDecoder<unknown>>(schema: S, message: string) {
 	return (reply: unknown) =>
 		Effect.mapError(Schema.decodeUnknownEffect(schema)(reply), cause =>
-			FlightsError.make({cause: Option.some(cause), message})
+			RidesError.make({cause: Option.some(cause), message})
 		)
 }
 
 // One look at the queue; a look that fails is logged and the last one stands.
-const settled = Effect.fnUntraced(function* (settle: Effect.Effect<SettledShares, FlightsError>) {
+const settled = Effect.fnUntraced(function* (settle: Effect.Effect<SettledShares, RidesError>) {
 	return yield* Effect.option(
 		Effect.tapError(settle, error => Effect.logWarning('Trips could not read its share queue', error))
 	)

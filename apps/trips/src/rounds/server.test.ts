@@ -33,11 +33,11 @@ import {SessionId} from '@deslop/runtime/shared/auth'
 import {Rounds} from './server.ts'
 
 import {Activities} from '#activities/server.ts'
-import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
-import {Flights} from '#flights/server.ts'
+import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
+import {Rides} from '#rides/server.ts'
 
-const ID = FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
-const OTHER = FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e')
+const ID = RideId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d')
+const OTHER = RideId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e')
 function starter(bundle: string, token: string) {
 	return Registered.make({
 		receipts: [],
@@ -50,9 +50,9 @@ const STARTER = starter('xyz.mp281x.trips', 'a')
 const DEV_STARTER = starter('xyz.mp281x.trips.dev', 'b')
 const ANSWER = {channel: Option.none(), reason: Option.none(), status: 503}
 
-// A flight two hours out, inside the three hours its Live Activity shows.
-function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) {
-	return Flight.make({
+// A ride two hours out, inside the three hours its Live Activity shows.
+function rideAt(now: DateTime.Utc, id: RideId, seat: Option.Option<string>) {
+	return Ride.make({
 		airline: 'British Airways',
 		airlineCode: 'BA',
 		arrives: DateTime.addDuration(now, Duration.hours(3)),
@@ -67,13 +67,13 @@ function flightAt(now: DateTime.Utc, id: FlightId, seat: Option.Option<string>) 
 		to: Schema.decodeSync(Place)({code: 'LHR', name: 'Heathrow', timeZone: 'Europe/London'})
 	})
 }
-const booked = Effect.map(DateTime.now, now => [flightAt(now, ID, Option.none())])
-// The same flight with its gate posted just now.
+const booked = Effect.map(DateTime.now, now => [rideAt(now, ID, Option.none())])
+// The same ride with its gate posted just now.
 const gated = Effect.map(DateTime.now, now => [
-	Flight.make({
-		...Struct.pick(flightAt(now, ID, Option.some('12B')), Struct.keys(Flight.fields)),
+	Ride.make({
+		...Struct.pick(rideAt(now, ID, Option.some('12B')), Struct.keys(Ride.fields)),
 		live: Option.some(
-			Schema.decodeSync(FlightTracking)({
+			Schema.decodeSync(RideTracking)({
 				checkedAt: DateTime.toEpochMillis(now),
 				departureGate: 'B12',
 				state: 'scheduled'
@@ -83,10 +83,10 @@ const gated = Effect.map(DateTime.now, now => [
 ])
 function delayedBy(minutes: number) {
 	return Effect.map(DateTime.now, now => [
-		Flight.make({
-			...Struct.pick(flightAt(now, ID, Option.none()), Struct.keys(Flight.fields)),
+		Ride.make({
+			...Struct.pick(rideAt(now, ID, Option.none()), Struct.keys(Ride.fields)),
 			live: Option.some(
-				Schema.decodeSync(FlightTracking)({
+				Schema.decodeSync(RideTracking)({
 					checkedAt: DateTime.toEpochMillis(now),
 					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(minutes))),
 					state: 'scheduled'
@@ -278,11 +278,11 @@ function nobody(devices: readonly Registered[]) {
 	return Effect.succeed({gone: [...devices], kept: Array.empty<Registered>()})
 }
 
-// One run of the server on the folder, stopped when `body` ends; its first round has read the flights before `body` acts, and a registration in `body` runs its own round after it.
+// One run of the server on the folder, stopped when `body` ends; its first round has read the rides before `body` acts, and a registration in `body` runs its own round after it.
 const serve = Effect.fnUntraced(function* <A, E>(
 	folder: string,
 	apns: Layer.Layer<Apns>,
-	list: Flights['Service']['list'],
+	list: Rides['Service']['list'],
 	body: Effect.Effect<A, E, Activities | NotificationDevices | Rounds>,
 	// Gateway's word on which phones are still signed in.
 	signedIn: (
@@ -307,7 +307,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 			),
 			Layer.provide(apns),
 			Layer.provide(
-				Layer.mock(Flights, {changed: Stream.never, list: Effect.as(Deferred.succeed(listed, undefined), snapshot)})
+				Layer.mock(Rides, {changed: Stream.never, list: Effect.as(Deferred.succeed(listed, undefined), snapshot)})
 			),
 			Layer.provide(layerDataStore(folder))
 		)
@@ -316,7 +316,7 @@ const serve = Effect.fnUntraced(function* <A, E>(
 	return yield* Effect.provideContext(body, context)
 }, Effect.scoped)
 
-// The phone registers, and the round that follows starts the flight's Live Activity on it.
+// The phone registers, and the round that follows starts the ride's Live Activity on it.
 const register = Effect.fnUntraced(function* (device: Registered) {
 	const devices = yield* NotificationDevices
 	const rounds = yield* Rounds
@@ -338,7 +338,7 @@ it.layer(
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			yield* serve(folder, (yield* apple([], yield* open, Option.none())).layer, booked, registered)
-			// The flight left while the server was down; the channel Apple kept for it did not.
+			// The ride left while the server was down; the channel Apple kept for it did not.
 			const throttled = yield* apple([], yield* open, Option.none())
 			assert.strictEqual(yield* serve(folder, throttled.layer, Effect.succeed([]), Queue.take(throttled.asked)), 'c1')
 			const answered = yield* apple(['c1'], yield* open, Option.none())
@@ -419,17 +419,17 @@ it.layer(
 	)
 
 	test.effect(
-		'a channel Apple kept after its ended activity does not hold the start of another flight',
+		'a channel Apple kept after its ended activity does not hold the start of another ride',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const kept = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			yield* serve(folder, kept.layer, booked, registered)
-			// The flight left while the server was down, and the end Apple took left its channel to delete.
+			// The ride left while the server was down, and the end Apple took left its channel to delete.
 			assert.strictEqual(yield* serve(folder, kept.layer, Effect.succeed([]), Queue.take(kept.asked)), 'c1')
 			yield* serve(
 				folder,
 				kept.layer,
-				Effect.map(DateTime.now, now => [flightAt(now, OTHER, Option.none())]),
+				Effect.map(DateTime.now, now => [rideAt(now, OTHER, Option.none())]),
 				registered
 			)
 			assert.strictEqual(MutableRef.get(kept.created), 2)
@@ -445,15 +445,15 @@ it.layer(
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const standIn = yield* running(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 			const journey = Effect.map(DateTime.now, now => {
-				const first = flightAt(now, ID, Option.none())
+				const first = rideAt(now, ID, Option.none())
 				return [
-					Flight.make({
-						...Struct.pick(first, Struct.keys(Flight.fields)),
+					Ride.make({
+						...Struct.pick(first, Struct.keys(Ride.fields)),
 						arrives: DateTime.addDuration(now, Duration.minutes(1)),
 						departs: DateTime.subtractDuration(now, Duration.minutes(45))
 					}),
-					Flight.make({
-						...Struct.pick(first, Struct.keys(Flight.fields)),
+					Ride.make({
+						...Struct.pick(first, Struct.keys(Ride.fields)),
 						arrives: DateTime.addDuration(now, Duration.minutes(50)),
 						departs: DateTime.addDuration(now, Duration.minutes(20)),
 						from: first.to,

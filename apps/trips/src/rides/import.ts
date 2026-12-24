@@ -17,9 +17,9 @@ import {SecureRandom} from 'effect/crypto'
 
 import {instantOf} from './bookings.ts'
 import {
-	Flight,
-	FlightExtraction,
-	FlightId,
+	Ride,
+	RideExtraction,
+	RideId,
 	absent,
 	ImportError,
 	Place,
@@ -28,7 +28,7 @@ import {
 	TicketSource,
 	rejectBookingLink
 } from './contract.ts'
-import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, FlightsError, LocalTime} from './contract.ts'
+import type {DocumentMime, ExtractedBus, ExtractedFlight, ExtractedTrain, RidesError, LocalTime} from './contract.ts'
 
 // Italian trains run on Rome's clock.
 const ROME = 'Europe/Rome'
@@ -42,12 +42,12 @@ export const BookingSource = Schema.TaggedUnion({
 		source: TicketSource,
 		walletPass: Schema.Boolean
 	},
-	typed: {extraction: FlightExtraction, pass: absent(Schema.Uint8Array)}
+	typed: {extraction: RideExtraction, pass: absent(Schema.Uint8Array)}
 })
 
 // Resolve each field in its own airport's zone and check the resulting instants, not the printed clock times.
 const resolve = Effect.fnUntraced(function* (
-	airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>,
+	airport: (code: string) => Effect.Effect<Place, RidesError | ImportError>,
 	item: ExtractedFlight,
 	segment: number,
 	options: {readonly wallet: boolean}
@@ -63,10 +63,10 @@ const resolve = Effect.fnUntraced(function* (
 		)
 	}
 	// Only an airport the list lacks is the segment's issue; a list that could not be read stops the import as it is.
-	const from = yield* Effect.catchTag(airport(item.from), 'FlightsError', () =>
+	const from = yield* Effect.catchTag(airport(item.from), 'RidesError', () =>
 		Effect.fail(issue('The departure airport could not be read.'))
 	)
-	const to = yield* Effect.catchTag(airport(item.to), 'FlightsError', () =>
+	const to = yield* Effect.catchTag(airport(item.to), 'RidesError', () =>
 		Effect.fail(issue('The arrival airport could not be read.'))
 	)
 	const departs = yield* at('departure', item.departure, from)
@@ -81,14 +81,14 @@ const resolve = Effect.fnUntraced(function* (
 		return yield* Effect.fail(issue('Boarding must be at or before departure.'))
 	}
 	const boardingPass = item.document === 'boarding-pass' || options.wallet
-	return Flight.make({
+	return Ride.make({
 		airline: item.airlineName,
 		airlineCode: item.airlineCode,
 		arrives,
 		boardingAt,
 		departs,
 		from,
-		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
+		id: RideId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
 		mode: 'flight',
 		number: item.flightNumber,
@@ -150,12 +150,12 @@ const resolveGround = Effect.fnUntraced(function* (item: ExtractedTrain | Extrac
 	if (!DateTime.isLessThan(departs, arrives)) {
 		return yield* Effect.fail(`Segment ${segment}: Arrival must be after departure.`)
 	}
-	return Flight.make({
+	return Ride.make({
 		...service,
 		arrives,
 		boardingAt: Option.none(),
 		departs,
-		id: FlightId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
+		id: RideId.make(yield* SecureRandom.SecureRandom.use(random => random.uuidV4())),
 		live: Option.none(),
 		reservation: Reservation.make({
 			...Struct.pick(item, ['confirmation', 'seat', 'status']),
@@ -185,8 +185,8 @@ function attachmentOf(booking: BookingSource) {
 
 export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 	input: Effect.Effect<BookingSource, E, R>,
-	read: (input: typeof BookingSource.cases.read.Type) => Effect.Effect<FlightExtraction, FlightsError | ImportError>,
-	airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>
+	read: (input: typeof BookingSource.cases.read.Type) => Effect.Effect<RideExtraction, RidesError | ImportError>,
+	airport: (code: string) => Effect.Effect<Place, RidesError | ImportError>
 ) {
 	const booking = yield* input
 	const attachment = attachmentOf(booking)
@@ -208,14 +208,14 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 		}
 		return yield* ImportError.make({
 			message: 'No flight, train or FlixBus found. Copy a confirmation, ticket or boarding pass and try again.',
-			reason: 'no-flight'
+			reason: 'no-ride'
 		})
 	}
 	// A parsed boarding-pass archive is a pass for its sole segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
 	return {
 		attachment,
-		flights: yield* pipe(
+		rides: yield* pipe(
 			[
 				...Array.map(items, (item, index) => resolve(airport, item, Number.increment(index), {wallet})),
 				...Array.map(ground, (item, index) => resolveGround(item, Number.increment(items.length + index)))

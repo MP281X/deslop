@@ -10,9 +10,9 @@ import type {TripsScreen} from '#app'
 import {Ink, TRIPS_WORDS, Told, boarding} from './screen.ts'
 
 import {sendingLabel} from '#capture/screen.ts'
-import {DocumentId, FlightId} from '#flights/contract.ts'
-import {ShareId} from '#flights/screen.ts'
 import {LegActionId} from '#pass/screen.ts'
+import {DocumentId, RideId} from '#rides/contract.ts'
+import {ShareId} from '#rides/screen.ts'
 import {OPENING_TICKET, Preview} from '#tickets/view.ts'
 
 // A tile's figure and the words under it.
@@ -23,7 +23,7 @@ export type Tile = typeof Tile.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- encoded inside the JSON its Swift view decodes
 export const Tile = Schema.Struct({
 	closed: Schema.Struct(said),
-	id: FlightId,
+	id: RideId,
 	label: Schema.String,
 	open: Schema.OptionFromOptionalKey(
 		Schema.Struct({
@@ -168,7 +168,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: LegActionId}))(payload), Struct.get('id'))
 	)
 	const opening = screen.open(acting, 'openRide', payload =>
-		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: FlightId}))(payload), Struct.get('id'))
+		Option.map(Schema.decodeUnknownOption(Schema.Struct({id: RideId}))(payload), Struct.get('id'))
 	)
 	const settling = screen.settleShare(
 		screen.reload(screen.closeTicket(opening, 'closeTicket'), 'reload'),

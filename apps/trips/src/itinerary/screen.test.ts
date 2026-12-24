@@ -7,17 +7,8 @@ import {TestClock} from 'effect/testing'
 import {keptTickets, savedTrips} from './contract.ts'
 import {dayDocuments, itinerary} from './screen.ts'
 
-import {
-	Board,
-	DocumentId,
-	FlightDocument,
-	FlightId,
-	Flight,
-	FlightTracking,
-	Place,
-	Reservation
-} from '#flights/contract.ts'
-import {lastKnownGate} from '#flights/shared.ts'
+import {Board, DocumentId, RideDocument, RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
+import {lastKnownGate} from '#rides/shared.ts'
 
 const BOARDING = Reservation.make({boardingPass: false, status: 'confirmed'})
 
@@ -32,22 +23,22 @@ const BOOKED = {
 	boardingAt: Option.some(at('08:30')),
 	departs: at('09:00'),
 	from: Schema.decodeSync(Place)({code: 'BGY', name: 'Milan Bergamo', timeZone: 'Europe/Rome'}),
-	id: FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+	id: RideId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 	mode: 'flight' as const,
 	number: '1234',
 	reservation: BOARDING,
 	to: Schema.decodeSync(Place)({code: 'STN', name: 'London Stansted', timeZone: 'Europe/London'})
 }
 
-function status(time: string, state: FlightTracking['state'], departure: string) {
+function status(time: string, state: RideTracking['state'], departure: string) {
 	const now = at(time)
-	const live = Schema.decodeSync(FlightTracking)({
+	const live = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(now),
 		departureEstimated: DateTime.toEpochMillis(at(departure)),
 		state
 	})
-	const flight = Flight.make({...BOOKED, live: Option.some(live)})
-	return itinerary([flight], now).days[0]?.legs[0]?.state
+	const ride = Ride.make({...BOOKED, live: Option.some(live)})
+	return itinerary([ride], now).days[0]?.legs[0]?.state
 }
 
 it('shows the operational phase without repeating a changed time or delay', () => {
@@ -72,15 +63,15 @@ it('shows the operational phase without repeating a changed time or delay', () =
 })
 
 it('marks an untracked ride past after arrival', () => {
-	const ride = Flight.make({...BOOKED, live: Option.none(), mode: 'train'})
+	const ride = Ride.make({...BOOKED, live: Option.none(), mode: 'train'})
 	const before = itinerary([ride], at('10:00')).days[0]
 	const after = itinerary([ride], at('12:05')).days[0]
 	assert.strictEqual(before?.legs[0]?.past, false)
 	assert.strictEqual(after?.legs[0]?.past, true)
 })
 
-function leg(id: FlightId, arrives: DateTime.Utc) {
-	return Flight.make({
+function leg(id: RideId, arrives: DateTime.Utc) {
+	return Ride.make({
 		...BOOKED,
 		arrives,
 		departs: DateTime.subtractDuration(arrives, Duration.hours(2)),
@@ -89,17 +80,17 @@ function leg(id: FlightId, arrives: DateTime.Utc) {
 	})
 }
 
-function ticket(flightId: FlightId, id: string, addedAt = at('08:00')) {
-	return FlightDocument.make({addedAt, flightId, id: DocumentId.make(id), mime: 'application/pdf'})
+function ticket(rideId: RideId, id: string, addedAt = at('08:00')) {
+	return RideDocument.make({addedAt, id: DocumentId.make(id), mime: 'application/pdf', rideId})
 }
 
 it.effect(
-	'keeps the tickets of flights ahead and of those landed within the day',
+	'keeps the tickets of rides ahead and of those landed within the day',
 	Effect.fnUntraced(function* () {
 		yield* TestClock.setTime(DateTime.toEpochMillis(at('12:00')))
-		const landed = FlightId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-		const old = FlightId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-		const ahead = FlightId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const landed = RideId.make('11111111-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const old = RideId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+		const ahead = RideId.make('33333333-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 		const kept = yield* keptTickets(
 			Board.make({
 				documents: [
@@ -107,7 +98,7 @@ it.effect(
 					ticket(old, 'bbbbbbbb-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 					ticket(ahead, 'cccccccc-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
 				],
-				flights: [
+				rides: [
 					leg(landed, at('09:00')),
 					leg(old, DateTime.subtractDuration(at('09:00'), Duration.days(2))),
 					leg(ahead, DateTime.addDuration(at('09:00'), Duration.days(3)))
@@ -119,13 +110,13 @@ it.effect(
 )
 
 it('keeps a cancelled leg under its own day, named in its colour', () => {
-	const today = FlightId.make('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-	const cancelled = FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
-	const live = Schema.decodeSync(FlightTracking)({checkedAt: DateTime.toEpochMillis(at('06:00')), state: 'cancelled'})
+	const today = RideId.make('44444444-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+	const cancelled = RideId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f')
+	const live = Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('06:00')), state: 'cancelled'})
 	const list = itinerary(
 		[
 			leg(today, at('11:00')),
-			Flight.make({
+			Ride.make({
 				...BOOKED,
 				arrives: DateTime.addDuration(at('11:00'), Duration.days(1)),
 				departs: DateTime.addDuration(at('09:00'), Duration.days(1)),
@@ -144,7 +135,7 @@ it('keeps a cancelled leg under its own day, named in its colour', () => {
 })
 
 it('keeps an overnight bus transfer on the same day and selects tickets in date order', () => {
-	const inbound = Flight.make({
+	const inbound = Ride.make({
 		...BOOKED,
 		arrives: at('23:30'),
 		departs: at('21:00'),
@@ -158,7 +149,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 			timeZone: 'Europe/London'
 		})
 	})
-	const coach = Flight.make({
+	const coach = Ride.make({
 		...BOOKED,
 		airline: 'FlixBus',
 		airlineCode: 'FlixBus',
@@ -166,7 +157,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 		boardingAt: Option.none(),
 		departs: DateTime.addDuration(at('00:25'), Duration.days(1)),
 		from: Schema.decodeSync(Place)({bay: 'B5', city: 'London', name: 'Victoria', timeZone: 'Europe/London'}),
-		id: FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none(),
 		mode: 'bus',
 		number: 'N542',
@@ -190,7 +181,7 @@ it('keeps an overnight bus transfer on the same day and selects tickets in date 
 })
 
 it('keeps an overnight flight and coach as one travel day, with the station change after the flight, past ones whole', () => {
-	const inbound = Flight.make({
+	const inbound = Ride.make({
 		...BOOKED,
 		arrives: at('23:30'),
 		departs: at('21:00'),
@@ -204,7 +195,7 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 			timeZone: 'Europe/London'
 		})
 	})
-	const coach = Flight.make({
+	const coach = Ride.make({
 		...BOOKED,
 		airline: 'FlixBus',
 		airlineCode: 'FlixBus',
@@ -212,7 +203,7 @@ it('keeps an overnight flight and coach as one travel day, with the station chan
 		boardingAt: Option.none(),
 		departs: DateTime.addDuration(at('00:25'), Duration.days(1)),
 		from: Schema.decodeSync(Place)({bay: 'B5', city: 'London', name: 'Victoria', timeZone: 'Europe/London'}),
-		id: FlightId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
+		id: RideId.make('55555555-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
 		live: Option.none(),
 		mode: 'bus',
 		number: 'N542',
@@ -248,49 +239,49 @@ function uuid(index: number) {
 	return `${String.padStart(index.toString(16), 8, '0')}-0d0a-4a5e-9d8f-5b2a1c3d4e5f`
 }
 
-it('saves every trip ahead and only the recent history that fits, with the tickets of the flights kept', () => {
+it('saves every trip ahead and only the recent history that fits, with the tickets of the rides kept', () => {
 	const now = at('12:00')
-	const ahead = leg(FlightId.make(uuid(0)), DateTime.addDuration(now, Duration.days(3)))
+	const ahead = leg(RideId.make(uuid(0)), DateTime.addDuration(now, Duration.days(3)))
 	// Twelve hundred past legs: more than the copy may hold.
 	const history = Array.makeBy(1200, index => {
 		const arrives = DateTime.subtractDuration(now, Duration.days(Number.sum(index, 2)))
-		return Flight.make({
+		return Ride.make({
 			...BOOKED,
 			arrives,
 			departs: DateTime.subtractDuration(arrives, Duration.hours(2)),
-			id: FlightId.make(uuid(Number.increment(index))),
+			id: RideId.make(uuid(Number.increment(index))),
 			live: Option.none()
 		})
 	})
 	const board = Board.make({
 		documents: [
 			ticket(ahead.id, uuid(9000)),
-			...Array.map(history, (flight, index) => ticket(flight.id, uuid(10_000 + index)))
+			...Array.map(history, (ride, index) => ticket(ride.id, uuid(10_000 + index)))
 		],
-		flights: [...history, ahead]
+		rides: [...history, ahead]
 	})
 	const saved = savedTrips(board, now)
-	const kept = HashSet.fromIterable(Array.map(saved.flights, Struct.get('id')))
+	const kept = HashSet.fromIterable(Array.map(saved.rides, Struct.get('id')))
 	assert.isTrue(HashSet.has(kept, ahead.id), 'The trip ahead was dropped')
-	assert.strictEqual(saved.flights.length, 400)
+	assert.strictEqual(saved.rides.length, 400)
 	// The history kept is the most recent, newest first as it was built.
 	assert.deepStrictEqual(
 		pipe(
-			saved.flights,
-			Array.filter(flight => flight.id !== ahead.id),
+			saved.rides,
+			Array.filter(ride => ride.id !== ahead.id),
 			Array.map(Struct.get('id'))
 		),
-		pipe(history, Array.take(Number.decrement(saved.flights.length)), Array.map(Struct.get('id')))
+		pipe(history, Array.take(Number.decrement(saved.rides.length)), Array.map(Struct.get('id')))
 	)
-	assert.isTrue(Array.every(saved.documents, doc => HashSet.has(kept, doc.flightId)))
-	assert.isTrue(Array.some(saved.documents, doc => doc.flightId === ahead.id))
+	assert.isTrue(Array.every(saved.documents, doc => HashSet.has(kept, doc.rideId)))
+	assert.isTrue(Array.some(saved.documents, doc => doc.rideId === ahead.id))
 	// Saving the saved board again keeps it whole.
 	assert.deepStrictEqual(savedTrips(saved, now), saved)
 	// With all 1,201 departures still ahead, the first departures take priority.
 	const future = savedTrips(board, DateTime.subtractDuration(now, Duration.days(1300)))
 	assert.deepStrictEqual(
-		Array.map(future.flights, Struct.get('id')),
-		pipe(history, Array.takeRight(future.flights.length), Array.map(Struct.get('id')))
+		Array.map(future.rides, Struct.get('id')),
+		pipe(history, Array.takeRight(future.rides.length), Array.map(Struct.get('id')))
 	)
 })
 
@@ -298,27 +289,27 @@ it.effect(
 	'keeps a ticket filed under two legs once',
 	Effect.fnUntraced(function* () {
 		yield* TestClock.setTime(DateTime.toEpochMillis(at('12:00')))
-		const first = leg(FlightId.make(uuid(1)), DateTime.addDuration(at('12:00'), Duration.days(1)))
-		const second = leg(FlightId.make(uuid(2)), DateTime.addDuration(at('12:00'), Duration.days(2)))
+		const first = leg(RideId.make(uuid(1)), DateTime.addDuration(at('12:00'), Duration.days(1)))
+		const second = leg(RideId.make(uuid(2)), DateTime.addDuration(at('12:00'), Duration.days(2)))
 		const kept = yield* keptTickets(
-			Board.make({documents: [ticket(first.id, uuid(7)), ticket(second.id, uuid(7))], flights: [first, second]})
+			Board.make({documents: [ticket(first.id, uuid(7)), ticket(second.id, uuid(7))], rides: [first, second]})
 		)
 		assert.deepStrictEqual(kept, [uuid(7)])
 	})
 )
 
 function gated(gate: Option.Option<string>, checked: string) {
-	const live = Schema.decodeSync(FlightTracking)({
+	const live = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(at(checked)),
 		state: 'scheduled',
 		...Option.match(gate, {onNone: () => ({}), onSome: departureGate => ({departureGate})})
 	})
-	return Flight.make({...BOOKED, live: Option.some(live)})
+	return Ride.make({...BOOKED, live: Option.some(live)})
 }
 
 // The day's first leg as the list draws it.
-function legOn(flight: Flight, options: {readonly current: boolean}) {
-	return Option.getOrThrow(Array.head(itinerary([flight], at('08:05'), {current: options.current}).days[0]?.legs ?? []))
+function legOn(ride: Ride, options: {readonly current: boolean}) {
+	return Option.getOrThrow(Array.head(itinerary([ride], at('08:05'), {current: options.current}).days[0]?.legs ?? []))
 }
 
 it('keeps the last reported gate in place on a saved board and withdraws a dropped gate', () => {
@@ -342,7 +333,7 @@ it('keeps the last reported gate in place on a saved board and withdraws a dropp
 })
 
 it('marks only the changed values, including early arrivals and moved boarding, on live and saved trips', () => {
-	const live = Schema.decodeSync(FlightTracking)({
+	const live = Schema.decodeSync(RideTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('10:58')),
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
 		departureEstimated: DateTime.toEpochMillis(at('09:20')),
@@ -350,7 +341,7 @@ it('marks only the changed values, including early arrivals and moved boarding, 
 		previousGate: 'B12',
 		state: 'scheduled'
 	})
-	const moved = Flight.make({...BOOKED, live: Option.some(live)})
+	const moved = Ride.make({...BOOKED, live: Option.some(live)})
 	const fresh = legOn(moved, {current: true})
 	assert.deepStrictEqual(
 		fresh.gate,
@@ -371,13 +362,13 @@ it('marks only the changed values, including early arrivals and moved boarding, 
 })
 
 it('tells a saved platform as last seen and keeps operational alerts separate', () => {
-	const live = Schema.decodeSync(FlightTracking)({
+	const live = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
 		departureGate: '9',
 		previousGate: '4',
 		state: 'scheduled'
 	})
-	const ride = Flight.make({...BOOKED, live: Option.some(live), mode: 'train'})
+	const ride = Ride.make({...BOOKED, live: Option.some(live), mode: 'train'})
 	const saved = legOn(ride, {current: false})
 	assert.deepStrictEqual(saved.gate, Option.none())
 	assert.deepStrictEqual(saved.seen, Option.some({at: '09:00', label: 'Platform', value: '9'}))
@@ -385,21 +376,21 @@ it('tells a saved platform as last seen and keeps operational alerts separate', 
 		legOn(ride, {current: true}).gate,
 		Option.some({changed: true, label: 'Platform', previous: Option.some('4'), value: '9'})
 	)
-	const diverted = Flight.make({
+	const diverted = Ride.make({
 		...BOOKED,
-		live: Option.some(FlightTracking.make(Struct.assign(live, {state: 'diverted' as const})))
+		live: Option.some(RideTracking.make(Struct.assign(live, {state: 'diverted' as const})))
 	})
 	assert.deepStrictEqual(legOn(diverted, {current: false}).state, {state: 'error', text: 'Diverted'})
 })
 
 it('opens the day of the chosen train, keeps its trains in journey order and offers each train’s own tickets', () => {
-	const first = leg(FlightId.make(uuid(1)), at('11:00'))
-	const second = Flight.make({
+	const first = leg(RideId.make(uuid(1)), at('11:00'))
+	const second = Ride.make({
 		...BOOKED,
 		arrives: at('15:00'),
 		departs: at('12:45'),
 		from: first.to,
-		id: FlightId.make(uuid(2)),
+		id: RideId.make(uuid(2)),
 		live: Option.none(),
 		to: first.from
 	})
@@ -414,7 +405,7 @@ it('opens the day of the chosen train, keeps its trains in journey order and off
 	// Both trains carry tickets, so each names its train; the one shared for both appears under each, and the ones on this device say so.
 	const documents = dayDocuments(day, files, [shared.id])
 	assert.deepStrictEqual(
-		Array.map(documents, doc => [doc.flightId, doc.id, doc.saved]),
+		Array.map(documents, doc => [doc.rideId, doc.id, doc.saved]),
 		[
 			[first.id, extra.id, false],
 			[first.id, shared.id, true],
@@ -442,16 +433,16 @@ function dayTrain(
 	id: string,
 	ends: readonly [Place, Place],
 	times: readonly [string, string],
-	live: Option.Option<FlightTracking>
+	live: Option.Option<RideTracking>
 ) {
-	return Flight.make({
+	return Ride.make({
 		airline: 'Trenitalia',
 		airlineCode: 'RV',
 		arrives: rome(times[1]),
 		boardingAt: Option.none(),
 		departs: rome(times[0]),
 		from: ends[0],
-		id: FlightId.make(id),
+		id: RideId.make(id),
 		live,
 		mode: 'train',
 		number: String.slice(id, -4),
@@ -466,13 +457,13 @@ const SAMPLE_DAY = [
 		'a1000000-0000-4000-8000-000000002018',
 		[TORINO, MILANO],
 		['14:50', '15:56'],
-		Option.some(Schema.decodeSync(FlightTracking)({checkedAt: CHECKED, state: 'arrived'}))
+		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, state: 'arrived'}))
 	),
 	dayTrain(
 		'a1000000-0000-4000-8000-000000009741',
 		[MILANO, VERONA],
 		['16:19', '18:22'],
-		Option.some(Schema.decodeSync(FlightTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
+		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
 	),
 	dayTrain(
 		'a1000000-0000-4000-8000-000000003414',
@@ -565,7 +556,7 @@ it('tells an old platform as last seen and when, never as the platform now', () 
 		'a1000000-0000-4000-8000-000000009741',
 		[MILANO, VERONA],
 		['16:19', '18:22'],
-		Option.some(Schema.decodeSync(FlightTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
+		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
 	)
 	function posts(now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
 		const found = itinerary([ride], now, options).days[0]?.legs[0]

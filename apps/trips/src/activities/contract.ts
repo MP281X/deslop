@@ -7,8 +7,8 @@ import {State} from '@deslop/components/tokens'
 import {RpcMember} from '@deslop/runtime/shared/auth'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {absent, DurationFromMinutes, FlightId, FlightPhase} from '#flights/contract.ts'
 import {PushBundle, PushError} from '#push/contract.ts'
+import {absent, DurationFromMinutes, RideId, RidePhase} from '#rides/contract.ts'
 
 // The symbols a leg is drawn with, on the Live Activity and in the lists.
 export type Glyph = typeof Glyph.Type
@@ -66,7 +66,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 		})
 	),
 	// Where the day stood when the server last looked, which makes a change urgent.
-	phase: FlightPhase,
+	phase: RidePhase,
 	// Only a broadcast carries a version. Older rows and the initial start have none.
 	updatedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis).pipe(
 		Schema.withConstructorDefault(Effect.succeedNone)
@@ -84,16 +84,16 @@ export const ActivityPropsJson = Schema.fromJsonString(ActivityProps)
 export type ChannelId = typeof ChannelId.Type
 export const ChannelId = pipe(Schema.String, Schema.brand('ChannelId'))
 
-// One row of `activities`: a Live Activity the server started for one window of a flight on one app, updated and ended through its broadcast channel.
+// One row of `activities`: a Live Activity the server started for one window of a ride on one app, updated and ended through its broadcast channel.
 export class Activity extends Model.Class<Activity>('Activity')({
 	abandonedUpdate: Model.FieldOption(Schema.String),
 	bundle: Schema.String,
 	channel: ChannelId,
 	endedAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
-	flightId: FlightId,
 	leg: ActivityLeg,
 	// What it last showed, so only a change is pushed, and urgently only when its urgency changed.
 	props: Model.JsonFromString(ActivityProps),
+	rideId: RideId,
 	// ActivityKit's eight hours count from here.
 	startedAt: Schema.DateTimeUtcFromMillis
 }) {

@@ -38,7 +38,7 @@ export const PlaceCode = pipe(Schema.String, Schema.brand('PlaceCode'))
 export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
-export class FlightsError extends Schema.TaggedError<FlightsError, {readonly brand: unique symbol}>()('FlightsError', {
+export class RidesError extends Schema.TaggedError<RidesError, {readonly brand: unique symbol}>()('RidesError', {
 	cause: LocalCause,
 	message: Schema.String
 }) {}
@@ -46,12 +46,12 @@ export class FlightsError extends Schema.TaggedError<FlightsError, {readonly bra
 export class ImportError extends Schema.TaggedError<ImportError, {readonly brand: unique symbol}>()('ImportError', {
 	cause: LocalCause,
 	message: Schema.String,
-	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
+	reason: Schema.Literals(['bare-url', 'no-ride', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
 }) {}
 
 export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 
-export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
+export const rejectBookingLink = Effect.fn('Rides.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
 		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
@@ -67,8 +67,8 @@ export const TicketSource = Schema.TaggedUnion({
 	text: {text: Schema.NonEmptyString.check(Schema.isMaxLength(60_000))}
 })
 
-export type FlightId = typeof FlightId.Type
-export const FlightId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('FlightId'))
+export type RideId = typeof RideId.Type
+export const RideId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('RideId'))
 
 export type DocumentId = typeof DocumentId.Type
 export const DocumentId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('DocumentId'))
@@ -77,11 +77,14 @@ export type DocumentMime = typeof DocumentMime.Type
 export const DocumentMime = Schema.Literals(['application/pdf', 'application/vnd.apple.pkpass', 'image/jpeg'])
 
 // One saved ticket file attached to a leg, carried on the board without its bytes.
-export class FlightDocument extends Schema.Class<FlightDocument, {readonly brand: unique symbol}>(
-	'trips/FlightDocument'
-)({addedAt: DateTimeUtcFromFiniteMillis, flightId: FlightId, id: DocumentId, mime: DocumentMime}) {
-	static key(this: void, row: FlightDocument) {
-		return Tuple.make(row.flightId, row.id)
+export class RideDocument extends Schema.Class<RideDocument, {readonly brand: unique symbol}>('trips/RideDocument')({
+	addedAt: DateTimeUtcFromFiniteMillis,
+	id: DocumentId,
+	mime: DocumentMime,
+	rideId: RideId
+}) {
+	static key(this: void, row: RideDocument) {
+		return Tuple.make(row.rideId, row.id)
 	}
 }
 
@@ -115,10 +118,8 @@ export const TrackingState = Schema.Literals([
 	'diverted'
 ])
 
-// What the flight provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
-export class FlightTracking extends Schema.Class<FlightTracking, {readonly brand: unique symbol}>(
-	'trips/FlightTracking'
-)({
+// What the ride's provider reports; every field is absent until the provider knows it, and each check replaces the whole record.
+export class RideTracking extends Schema.Class<RideTracking, {readonly brand: unique symbol}>('trips/RideTracking')({
 	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
 	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
 	checkedAt: DateTimeUtcFromFiniteMillis,
@@ -148,22 +149,22 @@ export class Reservation extends Schema.Class<Reservation, {readonly brand: uniq
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['flight', 'train', 'bus'])
 
-// One service, a flight, train or bus ride; places, the reservation and the provider's latest report are values of the flight, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
-export class Flight extends Model.Class<Flight>('Flight')({
+// One service, a flight, train or bus ride; places, the reservation and the provider's latest report are values of the ride, kept as JSON. Absent is `Option.none()` in code, NULL in the row and a missing key on the wire.
+export class Ride extends Model.Class<Ride>('Ride')({
 	airline: Schema.String,
 	airlineCode: Schema.String,
 	arrives: Schema.DateTimeUtcFromMillis,
 	boardingAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
 	departs: Schema.DateTimeUtcFromMillis,
 	from: Model.JsonFromString(Place),
-	id: FlightId,
-	live: Model.FieldOption(Model.JsonFromString(FlightTracking)),
+	id: RideId,
+	live: Model.FieldOption(Model.JsonFromString(RideTracking)),
 	mode: Mode,
 	number: Schema.String,
 	reservation: Model.JsonFromString(Reservation),
 	to: Model.JsonFromString(Place)
 }) {
-	static readonly table = 'flights'
+	static readonly table = 'rides'
 }
 
 export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument')({
@@ -175,30 +176,22 @@ export class StoredDocument extends Model.Class<StoredDocument>('StoredDocument'
 	static readonly table = 'documents'
 }
 
-export class FlightDocumentLink extends Model.Class<FlightDocumentLink>('FlightDocumentLink')({
+export class RideDocumentLink extends Model.Class<RideDocumentLink>('RideDocumentLink')({
 	documentId: DocumentId,
-	flightId: FlightId
+	rideId: RideId
 }) {
-	static readonly table = 'flight_documents'
+	static readonly table = 'ride_documents'
 }
 
 // Where the day stands: at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
-export type FlightPhase = typeof FlightPhase.Type
-export const FlightPhase = Schema.Literals([
-	'gate',
-	'boarding',
-	'taxiing',
-	'airborne',
-	'landed',
-	'cancelled',
-	'diverted'
-])
+export type RidePhase = typeof RidePhase.Type
+export const RidePhase = Schema.Literals(['gate', 'boarding', 'taxiing', 'airborne', 'landed', 'cancelled', 'diverted'])
 
-export type FlightList = readonly Flight[]
+export type RideList = readonly Ride[]
 
 export class Board extends Schema.Class<Board, {readonly brand: unique symbol}>('trips/Board')({
-	documents: Schema.Array(FlightDocument),
-	flights: Schema.Array(Flight.json)
+	documents: Schema.Array(RideDocument),
+	rides: Schema.Array(Ride.json)
 }) {}
 
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
@@ -294,8 +287,8 @@ export class ExtractedBus extends Schema.Class<ExtractedBus, {readonly brand: un
 	to: BusStation
 }) {}
 
-export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly brand: unique symbol}>(
-	'trips/FlightExtraction'
+export class RideExtraction extends Schema.Class<RideExtraction, {readonly brand: unique symbol}>(
+	'trips/RideExtraction'
 )({
 	buses: Schema.Array(ExtractedBus),
 	codeOnly: Schema.Boolean,
@@ -320,9 +313,9 @@ export class TicketPage extends Schema.Class<TicketPage, {readonly brand: unique
 	text: Schema.String
 }) {}
 
-export const FlightsRpcs = RpcGroup.make(
-	Rpc.make('flights.pages', {error: FlightsError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
-	Rpc.make('flights.document', {error: FlightsError, payload: {id: DocumentId}, success: BookingDocument}),
-	Rpc.make('flights.remove', {error: FlightsError, payload: {id: FlightId}}),
-	Rpc.make('flights.watch', {error: FlightsError, stream: true, success: Board})
+export const RidesRpcs = RpcGroup.make(
+	Rpc.make('rides.pages', {error: RidesError, payload: {id: DocumentId}, success: Schema.Array(TicketPage)}),
+	Rpc.make('rides.document', {error: RidesError, payload: {id: DocumentId}, success: BookingDocument}),
+	Rpc.make('rides.remove', {error: RidesError, payload: {id: RideId}}),
+	Rpc.make('rides.watch', {error: RidesError, stream: true, success: Board})
 ).middleware(RpcMember)

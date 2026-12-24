@@ -15,9 +15,9 @@ import {
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {FlightTracking, ProviderFlightId, nonBlank} from '#flights/contract.ts'
-import type {Flight} from '#flights/contract.ts'
-import {arrivalOf, cancelledOf, localDate, wallTime} from '#flights/shared.ts'
+import {RideTracking, ProviderFlightId, nonBlank} from '#rides/contract.ts'
+import type {Ride} from '#rides/contract.ts'
+import {arrivalOf, cancelledOf, localDate, wallTime} from '#rides/shared.ts'
 
 const ROME = 'Europe/Rome'
 // Only whole platforms are numeric. A suffix such as 1A distinguishes a different platform.
@@ -185,7 +185,7 @@ function platform(value: Option.Option<string>) {
 }
 
 // Prefer an observed move over the printed timetable. Keep the warning on subsequent identical reports.
-function previousPlatform(train: Flight, current: Option.Option<string>, planned: Option.Option<string>) {
+function previousPlatform(train: Ride, current: Option.Option<string>, planned: Option.Option<string>) {
 	const observed = platform(Option.flatMap(train.live, Struct.get('departureGate')))
 	const previous = platform(Option.flatMap(train.live, Struct.get('previousGate')))
 	return Option.flatMap(current, now =>
@@ -198,7 +198,7 @@ function previousPlatform(train: Flight, current: Option.Option<string>, planned
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
-export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: string, now: DateTime.Utc) {
+export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string, now: DateTime.Utc) {
 	const late = Option.getOrElse(run.late, Function.constant(Duration.zero))
 	return pipe(
 		Array.findFirstIndex(run.calls, call => atMinute(call.departure, train.departs)),
@@ -219,7 +219,7 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 		Option.map(leg => {
 			const departed = leg.board.departed
 			const departureGate = platform(leg.board.platform)
-			return FlightTracking.make({
+			return RideTracking.make({
 				arrivalActual: leg.off.arrived,
 				arrivalEstimated: Option.map(leg.off.arrival, DateTime.addDuration(late)),
 				checkedAt: now,
@@ -248,7 +248,7 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Flight, key: strin
 
 // A train can start the night before boarding. Match the actual stops after narrowing the operator's dated runs.
 export const lookupTrenitalia = Effect.fn('Trains.lookupTrenitalia')(function* <E, R>(
-	train: Flight,
+	train: Ride,
 	now: DateTime.Utc,
 	answer: string,
 	read: (origin: string, day: number) => Effect.Effect<TrenitaliaRun, E, R>
@@ -284,7 +284,7 @@ export const lookupTrenitalia = Effect.fn('Trains.lookupTrenitalia')(function* <
 })
 
 // An Italo clock on the day that puts it between six hours before the departure and eighteen after, so a train leaving around midnight keeps its night and a late arrival its day; a clock Rome skips or shows twice on that day says nothing.
-function italoAt(clock: Option.Option<string>, train: Flight) {
+function italoAt(clock: Option.Option<string>, train: Ride) {
 	const booked = localDate(train.departs, ROME)
 	return Option.flatMap(clock, found => {
 		const days = Option.match(
@@ -300,7 +300,7 @@ function italoAt(clock: Option.Option<string>, train: Flight) {
 }
 
 // Italo's train running now applied to the booked leg, at its calls at the booked times; no information, or information not updated, says nothing about the train, least of all that it is cancelled.
-export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
+export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 	return pipe(
 		answer.schedule,
 		Option.filter(schedule => !answer.empty && !schedule.disruption.warning),
@@ -311,7 +311,7 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 			const from = Array.findFirstIndex(calls, call => atMinute(italoAt(call.departure, train), train.departs))
 			const board = Option.flatMap(from, index => Array.get(calls, index))
 			const off = Array.findFirst(calls, call => atMinute(italoAt(call.arrival, train), train.arrives))
-			if (Option.isNone(board) && Option.isNone(off)) return Option.none<FlightTracking>()
+			if (Option.isNone(board) && Option.isNone(off)) return Option.none<RideTracking>()
 			const departureGate = platform(Option.flatMap(board, Struct.get('platform')))
 			const departed = Option.flatMap(board, call => italoAt(call.departed, train))
 			const arrived = pipe(
@@ -332,10 +332,10 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 			// Italo names no day: a run that did something later than now is another day's, with that day's platform and delay. Its clocks leave the seconds out.
 			const latest = DateTime.addDuration(now, Duration.minutes(1))
 			if (Array.some(Array.getSomes([departed, arrived, ...reached]), DateTime.isGreaterThan(latest))) {
-				return Option.none<FlightTracking>()
+				return Option.none<RideTracking>()
 			}
 			return Option.some(
-				FlightTracking.make({
+				RideTracking.make({
 					arrivalActual: arrived,
 					arrivalEstimated: pipe(
 						train.arrives,
@@ -359,7 +359,7 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 }
 
 // A train is followed on its travel day only, from three hours before it leaves to half an hour after it arrives.
-export function followed(train: Flight, now: DateTime.Utc) {
+export function followed(train: Ride, now: DateTime.Utc) {
 	return (
 		train.mode === 'train' &&
 		!cancelledOf(train) &&

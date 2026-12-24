@@ -36,11 +36,11 @@ import {UserId} from '@deslop/runtime/shared/auth'
 
 import {
 	ExtractedFlight,
-	Flight,
-	FlightTracking,
-	FlightExtraction,
+	Ride,
+	RideTracking,
+	RideExtraction,
 	ImportId,
-	FlightsError,
+	RidesError,
 	ImportError,
 	Place,
 	PlaceCode,
@@ -51,7 +51,7 @@ import type {Board, ExtractedFlights} from './contract.ts'
 import {Extractor, extractionFailure} from './extractor.ts'
 import {BookingSource, importOutage, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
-import {Flights, Places} from './server.ts'
+import {Rides, Places} from './server.ts'
 
 import {FaFlight, FaFlights} from '#tracking/contract.ts'
 import {FlightAware} from '#tracking/flightaware.ts'
@@ -86,7 +86,7 @@ const TYPED_PASS = `{
 const USER = UserId.make('github:1')
 const PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
 
-function flight(number: string, from: string, to: string, departure: string, confirmation: string) {
+function ride(number: string, from: string, to: string, departure: string, confirmation: string) {
 	return ExtractedFlight.make({
 		airlineCode: 'BA',
 		airlineName: 'British Airways',
@@ -108,7 +108,7 @@ function flight(number: string, from: string, to: string, departure: string, con
 // A pass for FR 1234, which prints when boarding starts.
 function pass(confirmation: string, seat: string) {
 	return ExtractedFlight.make(
-		Struct.assign(flight('1234', 'BGY', 'STN', '2026-11-23T15:30', confirmation), {
+		Struct.assign(ride('1234', 'BGY', 'STN', '2026-11-23T15:30', confirmation), {
 			boarding: Option.some('2026-11-23T15:00'),
 			document: 'boarding-pass' as const,
 			seat: Option.some(seat)
@@ -116,16 +116,16 @@ function pass(confirmation: string, seat: string) {
 	)
 }
 
-const next = MutableRef.make<Effect.Effect<ExtractedFlights, FlightsError | ImportError>>(Effect.succeed([]))
+const next = MutableRef.make<Effect.Effect<ExtractedFlights, RidesError | ImportError>>(Effect.succeed([]))
 
 // The test sets what the next shared ticket reads as; each test gets its own scratch database.
-const flightsLayer = Flights.layer.pipe(
+const ridesLayer = Rides.layer.pipe(
 	Layer.provide(
 		Layer.mock(Extractor, {
 			read: () =>
 				Effect.map(
 					Effect.suspend(() => MutableRef.get(next)),
-					flights => FlightExtraction.make({buses: [], codeOnly: false, flights, trains: []})
+					flights => RideExtraction.make({buses: [], codeOnly: false, flights, trains: []})
 				)
 		})
 	),
@@ -134,7 +134,7 @@ const flightsLayer = Flights.layer.pipe(
 			airport: Effect.fnUntraced(function* (code: string) {
 				if (code === 'SLOW') return yield* Effect.never
 				if (code === 'DOWN') return yield* importOutage('The airport list could not be read.', 'offline')
-				if (code === 'NONE') return yield* FlightsError.make({message: 'Unknown code'})
+				if (code === 'NONE') return yield* RidesError.make({message: 'Unknown code'})
 				return Place.make({
 					bay: Option.none(),
 					city: Option.none(),
@@ -164,8 +164,8 @@ function newShare() {
 }
 
 function submit(text: string) {
-	return Effect.flatMap(Flights, flights =>
-		flights.save(
+	return Effect.flatMap(Rides, rides =>
+		rides.save(
 			USER,
 			newShare(),
 			Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.text.make({text}), walletPass: false}))
@@ -173,8 +173,8 @@ function submit(text: string) {
 	)
 }
 
-const newestFile = Effect.flatMap(Flights, flights =>
-	Effect.map(Stream.runHead(flights.watch), board => Option.getOrThrow(Array.head(Option.getOrThrow(board).documents)))
+const newestFile = Effect.flatMap(Rides, rides =>
+	Effect.map(Stream.runHead(rides.watch), board => Option.getOrThrow(Array.head(Option.getOrThrow(board).documents)))
 )
 
 function share(document: ExtractedFlights) {
@@ -184,16 +184,16 @@ function share(document: ExtractedFlights) {
 	)
 }
 
-function timeError(error: FlightsError | ImportError) {
+function timeError(error: RidesError | ImportError) {
 	if (!Schema.is(ImportError)(error)) return assert.fail('The import did not fail with an ImportError')
 	return error
 }
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'both the extractor and the airport lookup fit inside the preparation budget',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const started = yield* Deferred.make<void>()
 			MutableRef.set(next, Effect.andThen(Deferred.succeed(started, undefined), Effect.never))
 			const pending = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
@@ -202,14 +202,14 @@ it.layer(flightsLayer)(test =>
 			assert.isUndefined(pending.pollUnsafe())
 			yield* TestClock.adjust('1 second')
 			assert.strictEqual(timeError(yield* Fiber.join(pending)).reason, 'preparation-timeout')
-			assert.deepStrictEqual(yield* flights.list, [])
+			assert.deepStrictEqual(yield* rides.list, [])
 
 			const read = yield* Deferred.make<void>()
 			MutableRef.set(
 				next,
 				Effect.sleep('150 seconds').pipe(
 					Effect.andThen(Deferred.succeed(read, undefined)),
-					Effect.as([flight('553', 'FCO', 'SLOW', '2026-11-23T15:40', 'BOARD')])
+					Effect.as([ride('553', 'FCO', 'SLOW', '2026-11-23T15:40', 'BOARD')])
 				)
 			)
 			const shared = yield* Effect.forkScoped(Effect.flip(submit('ticket')))
@@ -218,12 +218,12 @@ it.layer(flightsLayer)(test =>
 			assert.isUndefined(shared.pollUnsafe())
 			yield* TestClock.adjust('1 second')
 			assert.strictEqual(timeError(yield* Fiber.join(shared)).reason, 'preparation-timeout')
-			assert.deepStrictEqual(yield* flights.list, [])
+			assert.deepStrictEqual(yield* rides.list, [])
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a bare link never calls the reader, while one inside booking text imports',
 		Effect.fnUntraced(function* () {
@@ -232,7 +232,7 @@ it.layer(flightsLayer)(test =>
 				next,
 				Effect.sync(() => {
 					MutableRef.increment(reads)
-					return [flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
+					return [ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
 				})
 			)
 			assert.strictEqual(
@@ -241,18 +241,18 @@ it.layer(flightsLayer)(test =>
 			)
 			assert.strictEqual(MutableRef.get(reads), 0)
 			yield* submit('Reservation ref BOARD — https://example.test/ticket')
-			assert.lengthOf(yield* Effect.flatMap(Flights, Struct.get('list')), 1)
+			assert.lengthOf(yield* Effect.flatMap(Rides, Struct.get('list')), 1)
 			assert.strictEqual(MutableRef.get(reads), 1)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'any impossible segment prevents a commit, and issues name the original segment and field',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			const valid = flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
+			const rides = yield* Rides
+			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
 			const bad = yield* Effect.flip(
 				share([
 					valid,
@@ -265,11 +265,11 @@ it.layer(flightsLayer)(test =>
 				Array.map([...String.matchAll(timeError(bad).message, /Segment \d/gu)], match => match[0]),
 				['Segment 2', 'Segment 3', 'Segment 4']
 			)
-			assert.deepStrictEqual(yield* flights.list, [])
+			assert.deepStrictEqual(yield* rides.list, [])
 			yield* share([ExtractedFlight.make(Struct.assign(valid, {boarding: Option.some(valid.departure)}))])
-			assert.lengthOf(yield* flights.list, 1)
+			assert.lengthOf(yield* rides.list, 1)
 			yield* share([ExtractedFlight.make(Struct.assign(valid, {departure: '2026-11-23T15:10'}))])
-			const after = yield* flights.list
+			const after = yield* rides.list
 			assert.deepStrictEqual(Array.map(after, Struct.get('boardingAt')), [Option.none()])
 			assert.deepStrictEqual(
 				Array.map(after, saved => DateTime.formatIso(saved.departs)),
@@ -279,23 +279,23 @@ it.layer(flightsLayer)(test =>
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a ticket shared again changes nothing, and only a cancellation of another booking is unmatched',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const booking = pass('ONE', '3A')
 			yield* share([booking])
-			const first = yield* flights.list
+			const first = yield* rides.list
 			yield* share([booking])
-			assert.deepStrictEqual(yield* flights.list, first)
+			assert.deepStrictEqual(yield* rides.list, first)
 			yield* share([ExtractedFlight.make(Struct.assign(booking, {flightNumber: '543'}))])
-			const [replacement, ...others] = yield* flights.list
+			const [replacement, ...others] = yield* rides.list
 			if (Predicate.isUndefined(replacement)) return assert.fail('The replacement flight was not written.')
 			assert.deepStrictEqual([replacement.number, others], ['543', []])
-			const gate = yield* Schema.decodeEffect(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
-			const tracked = Flight.make(Struct.assign(replacement, {live: Option.some(gate)}))
-			yield* flights.replace(replacement, tracked)
+			const gate = yield* Schema.decodeEffect(RideTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
+			const tracked = Ride.make(Struct.assign(replacement, {live: Option.some(gate)}))
+			yield* rides.replace(replacement, tracked)
 			const cancellation = ExtractedFlight.make(
 				Struct.assign(booking, {
 					boarding: Option.none(),
@@ -309,21 +309,21 @@ it.layer(flightsLayer)(test =>
 				ExtractedFlight.make(Struct.assign(cancellation, {confirmation: Option.some('OTHER')}))
 			])
 			assert.strictEqual(wrong.unmatchedCancellations, 1)
-			assert.deepStrictEqual(yield* flights.list, [tracked])
+			assert.deepStrictEqual(yield* rides.list, [tracked])
 			assert.strictEqual((yield* share([cancellation])).unmatchedCancellations, 0)
 			assert.deepStrictEqual(
-				Array.map(yield* flights.list, leg => [leg.id, leg.reservation.status, leg.live]),
+				Array.map(yield* rides.list, leg => [leg.id, leg.reservation.status, leg.live]),
 				[[replacement.id, 'cancelled', Option.some(gate)]]
 			)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a document is a boarding pass by its kind or as a Wallet pass, not by a seat or a boarding time',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const passes = yield* Effect.forEach(
 				[
 					{document: 'boarding-pass' as const, flightNumber: '1', walletPass: false},
@@ -334,14 +334,14 @@ it.layer(flightsLayer)(test =>
 					const printed = Struct.assign(pass('MIX', '3A'), Struct.pick(read, ['document', 'flightNumber']))
 					MutableRef.set(next, Effect.succeed([ExtractedFlight.make(printed)]))
 					const source = TicketSource.cases.text.make({text: 'ticket'})
-					// Each replaces the one before it, as the same reservation on another flight.
+					// Each replaces the one before it, as the same reservation on another ride.
 					return Effect.andThen(
-						flights.save(
+						rides.save(
 							USER,
 							newShare(),
 							Effect.succeed(BookingSource.cases.read.make({source, walletPass: read.walletPass}))
 						),
-						flights.list
+						rides.list
 					)
 				},
 				{concurrency: 1}
@@ -354,21 +354,21 @@ it.layer(flightsLayer)(test =>
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a typed Wallet pass imports while the AI is down, stored or deflated, and an untyped one still asks it',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			const down = FlightsError.make({message: 'The AI is down.'})
+			const rides = yield* Rides
+			const down = RidesError.make({message: 'The AI is down.'})
 			MutableRef.set(next, Effect.fail(down))
 			for (const method of ['Store', 'Deflate'] as const) {
 				const bytes = yield* Stream.make(Zip.file('pass.json', TYPED_PASS, {method})).pipe(
 					Stream.pipeThroughChannel(Zip.encode()),
 					Stream.mkUint8Array
 				)
-				yield* flights.save(USER, newShare(), passBooking(bytes))
+				yield* rides.save(USER, newShare(), passBooking(bytes))
 				assert.deepStrictEqual(
-					Array.map(yield* flights.list, leg => ({
+					Array.map(yield* rides.list, leg => ({
 						airline: leg.airline,
 						arrives: DateTime.formatIso(leg.arrives),
 						departs: DateTime.formatIso(leg.departs),
@@ -395,8 +395,8 @@ it.layer(flightsLayer)(test =>
 					]
 				)
 				// The pass itself is the leg's ticket, so Wallet opens it with no connection.
-				const files = Option.getOrThrow(yield* Stream.runHead(flights.watch)).documents
-				const kept = yield* Effect.forEach(files, file => flights.document(file.id), {concurrency: 1})
+				const files = Option.getOrThrow(yield* Stream.runHead(rides.watch)).documents
+				const kept = yield* Effect.forEach(files, file => rides.document(file.id), {concurrency: 1})
 				assert.isTrue(
 					Array.some(kept, file => file.mime === 'application/vnd.apple.pkpass' && Equal.equals(file.data, bytes))
 				)
@@ -404,73 +404,73 @@ it.layer(flightsLayer)(test =>
 			const untyped = yield* Stream.make(
 				Zip.file('pass.json', '{"boardingPass":{"primaryFields":[{"key":"f","label":"Flight","value":"FR 1234"}]}}')
 			).pipe(Stream.pipeThroughChannel(Zip.encode()), Stream.mkUint8Array)
-			assert.strictEqual(yield* Effect.flip(flights.save(USER, newShare(), passBooking(untyped))), down)
+			assert.strictEqual(yield* Effect.flip(rides.save(USER, newShare(), passBooking(untyped))), down)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
-		'a delete removes only the flight it names and its ticket file, and asked again fails and changes nothing',
+		'a delete removes only the ride it names and its ticket file, and asked again fails and changes nothing',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const file = Effect.fnUntraced(function* (ticket: ExtractedFlight, pdf: Uint8Array) {
 				MutableRef.set(next, Effect.succeed([ticket]))
 				const source = BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false})
-				yield* flights.save(USER, newShare(), Effect.succeed(source))
+				yield* rides.save(USER, newShare(), Effect.succeed(source))
 				// The newest file comes first.
 				yield* TestClock.adjust('1 second')
 				return yield* newestFile
 			})
-			const first = yield* file(flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE'), PDF)
+			const first = yield* file(ride('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE'), PDF)
 			// Another ticket is shared while the phone still shows the first.
-			const second = yield* file(flight('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
-			const before = yield* flights.document(second.id)
-			yield* flights.remove(first.flightId)
-			yield* Effect.flip(flights.remove(first.flightId))
-			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['554'])
-			assert.deepStrictEqual(yield* flights.document(second.id), before)
+			const second = yield* file(ride('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
+			const before = yield* rides.document(second.id)
+			yield* rides.remove(first.rideId)
+			yield* Effect.flip(rides.remove(first.rideId))
+			assert.deepStrictEqual(Array.map(yield* rides.list, Struct.get('number')), ['554'])
+			assert.deepStrictEqual(yield* rides.document(second.id), before)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'only the flight report that matches the stored flight refreshes the list',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			yield* share([flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
-			const stored = yield* flights.list
+			const rides = yield* Rides
+			yield* share([ride('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
+			const stored = yield* rides.list
 			if (!Array.isReadonlyArrayNonEmpty(stored)) return assert.fail('The ticket was not saved.')
 			const before = Array.headNonEmpty(stored)
 			function report(departureGate: string) {
-				return Flight.make(
+				return Ride.make(
 					Struct.assign(before, {
-						live: Option.some(Schema.decodeSync(FlightTracking)({checkedAt: 1, departureGate, state: 'scheduled'}))
+						live: Option.some(Schema.decodeSync(RideTracking)({checkedAt: 1, departureGate, state: 'scheduled'}))
 					})
 				)
 			}
 			const after = report('B12')
 			const refreshes = MutableRef.make(0)
-			;(yield* Reactivity.Reactivity).registerUnsafe(['flights'], () => {
+			;(yield* Reactivity.Reactivity).registerUnsafe(['rides'], () => {
 				MutableRef.increment(refreshes)
 			})
-			yield* flights.replace(before, after)
-			yield* flights.replace(before, report('B13'))
-			assert.deepStrictEqual(yield* flights.list, [after])
+			yield* rides.replace(before, after)
+			yield* rides.replace(before, report('B13'))
+			assert.deepStrictEqual(yield* rides.list, [after])
 			assert.strictEqual(MutableRef.get(refreshes), 1)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a reissued pass changes the seat for the same reservation without needing the original text',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			function save(text: string, seat: string) {
 				MutableRef.set(next, Effect.succeed([pass('SAM123', seat)]))
-				return flights.save(
+				return rides.save(
 					USER,
 					newShare(),
 					Effect.succeed(
@@ -480,7 +480,7 @@ it.layer(flightsLayer)(test =>
 			}
 			yield* save('Boarding pass SAM123 for Sam Example, seat 12A', '12A')
 			yield* save('Sam Example · reissued boarding pass SAM123 · seat 14C', '14C')
-			const saved = yield* flights.list
+			const saved = yield* rides.list
 			assert.deepStrictEqual(
 				Array.map(saved, leg => leg.reservation.seat),
 				[Option.some('14C')]
@@ -489,16 +489,16 @@ it.layer(flightsLayer)(test =>
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'two board readers get the same committed documents and gate, but never rolled-back rows',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const sql = yield* SqlClient.SqlClient
 			const reactivity = yield* Reactivity.Reactivity
 			const refreshes = MutableRef.make(0)
-			MutableRef.set(next, Effect.succeed([flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]))
-			yield* flights.save(
+			MutableRef.set(next, Effect.succeed([ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]))
+			yield* rides.save(
 				USER,
 				newShare(),
 				Effect.succeed(
@@ -506,52 +506,52 @@ it.layer(flightsLayer)(test =>
 				)
 			)
 			const doc = yield* newestFile
-			const fetched = yield* flights.document(doc.id)
+			const fetched = yield* rides.document(doc.id)
 			assert.strictEqual(fetched.mime, 'application/pdf')
 			assert.deepStrictEqual(fetched.data, PDF)
 
 			const a = yield* Queue.unbounded<Board>()
 			const b = yield* Queue.unbounded<Board>()
-			yield* flights.watch.pipe(
+			yield* rides.watch.pipe(
 				Stream.runForEach(event => Queue.offer(a, event)),
 				Effect.forkScoped
 			)
 			const first = yield* Queue.take(a)
-			yield* flights.watch.pipe(
+			yield* rides.watch.pipe(
 				Stream.runForEach(event => Queue.offer(b, event)),
 				Effect.forkScoped
 			)
 			assert.deepStrictEqual(yield* Queue.take(b), first)
 			assert.deepStrictEqual(first.documents, [doc])
-			const unsubscribe = reactivity.registerUnsafe(['flights'], () => {
+			const unsubscribe = reactivity.registerUnsafe(['rides'], () => {
 				MutableRef.increment(refreshes)
 			})
 			yield* Effect.addFinalizer(() => Effect.sync(unsubscribe))
 
-			const saved = Option.getOrUndefined(Array.head(first.flights))
+			const saved = Option.getOrUndefined(Array.head(first.rides))
 			if (Predicate.isUndefined(saved)) return assert.fail('No saved leg in the board.')
-			const reported = Flight.make(
+			const reported = Ride.make(
 				Struct.assign(saved, {
 					live: Option.some(
-						yield* Schema.decodeEffect(FlightTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
+						yield* Schema.decodeEffect(RideTracking)({checkedAt: 1, departureGate: 'B12', state: 'scheduled'})
 					)
 				})
 			)
-			yield* flights
+			yield* rides
 				.replace(saved, reported)
 				.pipe(Effect.andThen(Effect.fail('roll back change')), sql.withTransaction, Effect.flip)
 			assert.strictEqual(MutableRef.get(refreshes), 0)
 
-			yield* flights.replace(saved, reported)
+			yield* rides.replace(saved, reported)
 			const change = yield* Queue.take(a)
 			assert.deepStrictEqual(yield* Queue.take(b), change)
-			assert.deepStrictEqual(Array.map(change.flights, Struct.get('live')), [reported.live])
+			assert.deepStrictEqual(Array.map(change.rides, Struct.get('live')), [reported.live])
 
 			// Removing the leg also prunes its attached booking document.
-			yield* flights.remove(saved.id)
+			yield* rides.remove(saved.id)
 			const gone = yield* Queue.take(a)
 			assert.deepStrictEqual(gone.documents, [])
-			assert.isTrue(Schema.is(FlightsError)(yield* Effect.flip(flights.document(doc.id))))
+			assert.isTrue(Schema.is(RidesError)(yield* Effect.flip(rides.document(doc.id))))
 		})
 	)
 )
@@ -559,16 +559,16 @@ it.layer(flightsLayer)(test =>
 function trackingTicket(seat: string) {
 	return [
 		ExtractedFlight.make(
-			Struct.assign(flight('553', 'FCO', 'LHR', '1970-01-01T01:40', 'TRACK'), {seat: Option.some(seat)})
+			Struct.assign(ride('553', 'FCO', 'LHR', '1970-01-01T01:40', 'TRACK'), {seat: Option.some(seat)})
 		)
 	]
 }
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a gate reaches the board after a new ticket changes the seat during the provider check',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const sql = yield* SqlClient.SqlClient
 			const calls = MutableRef.make(0)
 			const asked = yield* Deferred.make<void>()
@@ -594,11 +594,11 @@ it.layer(flightsLayer)(test =>
 			})
 			yield* Layer.build(Layer.provide(Tracking.layer, Layer.merge(provider, FetchHttpClient.layer)))
 			const watched = yield* Queue.unbounded<Board>()
-			yield* flights.watch.pipe(
+			yield* rides.watch.pipe(
 				Stream.runForEach(event => Queue.offer(watched, event)),
 				Effect.forkScoped
 			)
-			assert.deepStrictEqual((yield* Queue.take(watched)).flights, [])
+			assert.deepStrictEqual((yield* Queue.take(watched)).rides, [])
 
 			const booked = trackingTicket('14C')
 			const reseated = trackingTicket('14D')
@@ -609,12 +609,12 @@ it.layer(flightsLayer)(test =>
 			yield* share(booked)
 			yield* Deferred.await(asked)
 			assert.strictEqual(MutableRef.get(calls), 1)
-			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
+			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).rides, Struct.get('live')), [Option.none()])
 			yield* share(reseated)
-			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).flights, Struct.get('live')), [Option.none()])
+			assert.deepStrictEqual(Array.map((yield* Queue.take(watched)).rides, Struct.get('live')), [Option.none()])
 			yield* Deferred.succeed(answered, undefined)
 			assert.deepStrictEqual(
-				Array.map((yield* Queue.take(watched)).flights, leg => [
+				Array.map((yield* Queue.take(watched)).rides, leg => [
 					Option.flatMap(leg.live, Struct.get('departureGate')),
 					leg.reservation.seat
 				]),
@@ -628,12 +628,12 @@ it.layer(flightsLayer)(test =>
 	)
 )
 
-it.layer(flightsLayer)(test => {
+it.layer(ridesLayer)(test => {
 	test.effect(
 		'an overnight bus lands the next morning and keeps its bay and line',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			const extraction = yield* Schema.decodeEffect(FlightExtraction)({
+			const rides = yield* Rides
+			const extraction = yield* Schema.decodeEffect(RideExtraction)({
 				buses: [
 					{
 						arrival: '2026-11-24T05:30',
@@ -650,8 +650,8 @@ it.layer(flightsLayer)(test => {
 				flights: [],
 				trains: []
 			})
-			yield* flights.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
-			const [leg] = yield* flights.list
+			yield* rides.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
+			const [leg] = yield* rides.list
 			if (Predicate.isUndefined(leg)) return assert.fail('Missing overnight bus')
 			assert.deepStrictEqual(
 				[leg.mode, leg.from.bay, leg.number, DateTime.formatIso(leg.arrives), leg.live],
@@ -661,11 +661,11 @@ it.layer(flightsLayer)(test => {
 	)
 })
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a share sent twice at once and once more is read once and always gets its first answer',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
+			const rides = yield* Rides
 			const booking = pass('ONE', '3A')
 			MutableRef.set(
 				next,
@@ -683,7 +683,7 @@ it.layer(flightsLayer)(test =>
 			)
 			const id = newShare()
 			const opened = MutableRef.make(0)
-			const send = flights.save(
+			const send = rides.save(
 				USER,
 				id,
 				Effect.gen(function* () {
@@ -700,17 +700,17 @@ it.layer(flightsLayer)(test =>
 			const answers = [...(yield* Fiber.join(both)), yield* send]
 			assert.deepStrictEqual(Array.map(answers, Struct.get('unmatchedCancellations')), [1, 1, 1])
 			assert.strictEqual(MutableRef.get(opened), 1)
-			assert.lengthOf(yield* flights.list, 1)
+			assert.lengthOf(yield* rides.list, 1)
 		})
 	)
 )
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		"an airport list or AI that could not answer stops the import as worth retrying, while an unknown airport is the ticket's",
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			const valid = flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
+			const rides = yield* Rides
+			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
 			const down = timeError(
 				yield* Effect.flip(
 					share([valid, ExtractedFlight.make(Struct.assign(valid, {flightNumber: '554', to: 'DOWN'}))])
@@ -719,7 +719,7 @@ it.layer(flightsLayer)(test =>
 			assert.deepStrictEqual([down.reason, retryable(down)], ['outage', true])
 			const unknown = timeError(yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'NONE'}))])))
 			assert.deepStrictEqual([unknown.reason, retryable(unknown)], ['invalid-segments', false])
-			assert.deepStrictEqual(yield* flights.list, [])
+			assert.deepStrictEqual(yield* rides.list, [])
 
 			MutableRef.set(next, Effect.fail(importOutage('The AI is busy.', 'rate limited')))
 			assert.isTrue(retryable(timeError(yield* Effect.flip(submit('ticket')))))
@@ -735,7 +735,7 @@ it('reads an AI refusal of the ticket as final and every other AI failure as wor
 			reason: AiError.ContentPolicyError.make({description: 'Refused'})
 		})
 	)
-	assert.isTrue(Schema.is(FlightsError)(refused))
+	assert.isTrue(Schema.is(RidesError)(refused))
 	for (const cause of [
 		AiError.make({
 			method: 'generateObject',
@@ -756,12 +756,12 @@ it('reads an AI refusal of the ticket as final and every other AI failure as wor
 	}
 })
 
-it.layer(flightsLayer)(test =>
+it.layer(ridesLayer)(test =>
 	test.effect(
 		'a train ticket that prints only a coach saves the coach, never a seat',
 		Effect.fnUntraced(function* () {
-			const flights = yield* Flights
-			const extraction = yield* Schema.decodeEffect(FlightExtraction)({
+			const rides = yield* Rides
+			const extraction = yield* Schema.decodeEffect(RideExtraction)({
 				buses: [],
 				codeOnly: false,
 				flights: [],
@@ -780,9 +780,9 @@ it.layer(flightsLayer)(test =>
 					}
 				]
 			})
-			yield* flights.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
+			yield* rides.save(USER, newShare(), Effect.succeed(BookingSource.cases.typed.make({extraction})))
 			assert.deepStrictEqual(
-				Array.map(yield* flights.list, leg => [leg.reservation.coach, leg.reservation.seat]),
+				Array.map(yield* rides.list, leg => [leg.reservation.coach, leg.reservation.seat]),
 				[[Option.some('7'), Option.none()]]
 			)
 		})

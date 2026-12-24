@@ -5,10 +5,10 @@ import {State} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay} from '#flights/shared.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Change, Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, legIndexOf} from '#journey/shared.ts'
+import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay} from '#rides/shared.ts'
 
 const ERROR: State = 'error'
 const WARNING: State = 'warning'
@@ -38,7 +38,7 @@ function moving(leg: Leg, value: string, was: Option.Option<string>) {
 
 // One leg as every surface shows it: its service, where to stand, when, and where to sit.
 function legCard(day: TripDay, leg: Leg, index: number) {
-	const flight = day.journey[index] ?? Array.headNonEmpty(day.journey)
+	const ride = day.journey[index] ?? Array.headNonEmpty(day.journey)
 	// Where it is boarded: the platform, gate or bay that holds now, or the one last seen and when, dimmed, once nobody can say it still holds.
 	const post = pipe(
 		leg.gate,
@@ -58,20 +58,20 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 	// Regional trains sell no seats: with none on the ticket, any will do. On any other train a missing seat is only one Trips could not read.
 	const anySeat =
 		leg.mode === 'train' &&
-		Array.contains(['R', 'RE', 'REG', 'RV'], flight.airlineCode) &&
+		Array.contains(['R', 'RE', 'REG', 'RV'], ride.airlineCode) &&
 		Option.isNone(leg.coach) &&
 		Option.isNone(leg.seat)
 	const facts = Array.getSomes([
 		Option.liftPredicate(ANY_SEAT, () => anySeat),
 		Option.map(leg.boarding, at => `Boards ${at}`),
 		pipe(
-			flight.live,
+			ride.live,
 			Option.flatMap(Struct.get('departureTerminal')),
 			Option.filter(() => flying && !leg.past),
 			Option.map(terminal => `Terminal ${terminal}`)
 		),
 		pipe(
-			flight.reservation.boardingGroup,
+			ride.reservation.boardingGroup,
 			Option.filter(() => flying && !leg.past),
 			Option.map(group => `Group ${group}`)
 		)
@@ -81,12 +81,12 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 	const departs = moving(
 		leg,
 		leg.departs,
-		Option.filter(leg.departsWas, () => DateTime.isGreaterThan(leg.departsAt, flight.departs))
+		Option.filter(leg.departsWas, () => DateTime.isGreaterThan(leg.departsAt, ride.departs))
 	)
 	const arrives = moving(
 		leg,
 		leg.arrives,
-		Option.filter(leg.arrivesWas, () => DateTime.isGreaterThan(leg.arrivesAt, flight.arrives))
+		Option.filter(leg.arrivesWas, () => DateTime.isGreaterThan(leg.arrivesAt, ride.arrives))
 	)
 	return {
 		anySeat,
@@ -288,48 +288,48 @@ function closed(leg: Leg, card: LegCard, options: {readonly change: Option.Optio
 }
 
 // Every ride in the order it is travelled, one tile each, closed and open.
-export function ridesOf(board: Itinerary, now: DateTime.Utc) {
+export function rideCards(board: Itinerary, now: DateTime.Utc) {
 	return pipe(
 		board.days,
 		Array.flatMap(day => Array.map(day.legs, (leg, index) => ({day, index, leg}))),
-		Array.map(ride => {
-			const card = legCard(ride.day, ride.leg, ride.index)
-			const flight = ride.day.journey[ride.index] ?? Array.headNonEmpty(ride.day.journey)
-			const departs = DateTime.makeZonedUnsafe(ride.leg.departsAt, {timeZone: flight.from.timeZone})
+		Array.map(placed => {
+			const card = legCard(placed.day, placed.leg, placed.index)
+			const ride = placed.day.journey[placed.index] ?? Array.headNonEmpty(placed.day.journey)
+			const departs = DateTime.makeZonedUnsafe(placed.leg.departsAt, {timeZone: ride.from.timeZone})
 			// Quiet once it arrived, or once nobody knows more of it.
-			const past = ride.leg.past || !ride.day.coming || ride.day.lost
+			const past = placed.leg.past || !placed.day.coming || placed.day.lost
 			const weekday = inZone(departs, 'weekday')
 			const change = pipe(
-				Array.get(ride.day.legs, Number.decrement(ride.index)),
-				Option.filter(() => ride.index > 0 && !past),
+				Array.get(placed.day.legs, Number.decrement(placed.index)),
+				Option.filter(() => placed.index > 0 && !past),
 				Option.flatMap(Struct.get('onward'))
 			)
 			const date = `${DateTime.getPart(departs, 'day')}`
-			const name = placeAndDay(flight)
-			const today = daysBetween(now, flight.from.timeZone, ride.leg.departsAt, flight.from.timeZone) === 0
+			const name = placeAndDay(ride)
+			const today = daysBetween(now, ride.from.timeZone, placed.leg.departsAt, ride.from.timeZone) === 0
 			return {
 				// Heads its menu on the iPhone, for a counter or a call.
-				booking: labelled('Booking', flight.reservation.confirmation),
+				booking: labelled('Booking', ride.reservation.confirmation),
 				closed: Option.match(card.failed, {
-					onNone: () => closed(ride.leg, card, {change, day: date}),
+					onNone: () => closed(placed.leg, card, {change, day: date}),
 					onSome: words => ({figure: date, tone: Option.some(ERROR), words})
 				}),
-				coach: Option.map(ride.leg.coach, PLACE_WORDS.coach),
-				id: ride.leg.id,
+				coach: Option.map(placed.leg.coach, PLACE_WORDS.coach),
+				id: placed.leg.id,
 				label: Array.join([weekday, card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
 				open: Option.match(card.failed, {
-					onNone: () => leading(ride.leg, card, {name, now, past, today}),
+					onNone: () => leading(placed.leg, card, {name, now, past, today}),
 					onSome: figure => ({
 						figure,
-						line: Option.some(`To ${ride.leg.toCity} from ${ride.leg.from}`),
+						line: Option.some(`To ${placed.leg.toCity} from ${placed.leg.from}`),
 						tone: Option.some(ERROR),
-						words: `${ride.leg.departs}, ${weekday}`
+						words: `${placed.leg.departs}, ${weekday}`
 					})
 				}),
 				past,
 				post: Option.map(card.post, post => ({
 					label: Array.join(
-						[String.toLowerCase(ride.leg.post), ...Option.toArray(Option.map(post.seenAt, at => `at ${at}`))],
+						[String.toLowerCase(placed.leg.post), ...Option.toArray(Option.map(post.seenAt, at => `at ${at}`))],
 						' '
 					),
 					seen: Option.isSome(post.seenAt),
@@ -338,22 +338,19 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 				})),
 				// Beside its coach a seat is told by its place alone.
 				seat: pipe(
-					ride.leg.seat,
-					Option.map(seat => (Option.isSome(ride.leg.coach) ? seat : `Seat ${seat}`)),
+					placed.leg.seat,
+					Option.map(seat => (Option.isSome(placed.leg.coach) ? seat : `Seat ${seat}`)),
 					Option.orElse(() => Option.liftPredicate(ANY_SEAT, () => card.anySeat))
 				),
-				symbol: ride.leg.symbol,
+				symbol: placed.leg.symbol,
 				// What a search also finds it by.
-				terms: Array.join(
-					[cityOf(flight.from), cityOf(flight.to), ...Option.toArray(flight.reservation.confirmation)],
-					' '
-				)
+				terms: Array.join([cityOf(ride.from), cityOf(ride.to), ...Option.toArray(ride.reservation.confirmation)], ' ')
 			}
 		})
 	)
 }
 
-export type Ride = ReturnType<typeof ridesOf>[number]
+export type RideCard = ReturnType<typeof rideCards>[number]
 
 // A word, or a tone, that the iPhone's Swift views may be sent without.
 export type Told = typeof Told.Type
@@ -362,7 +359,7 @@ export type Ink = typeof Ink.Type
 export const Ink = Schema.OptionFromOptionalKey(State)
 
 // How a ride is boarded: its codes, or what opens its ticket where none can be read off it.
-export function boarding(ride: Ride, screen: TripsScreen) {
+export function boarding(ride: RideCard, screen: TripsScreen) {
 	const codes = screen.codes(ride.id, screen.preview.codes)
 	return {
 		codes: Option.getOrElse(codes, Array.empty<string>),

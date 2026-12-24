@@ -2,8 +2,8 @@ import {Array, Effect, Option, FileSystem, Path, Stream, String, pipe} from 'eff
 
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
-import {TicketPage} from '#flights/contract.ts'
-import type {BookingDocument} from '#flights/contract.ts'
+import {TicketPage} from '#rides/contract.ts'
+import type {BookingDocument} from '#rides/contract.ts'
 
 // Browsers without PDF support can show the boarding pages using the host's
 // Poppler tools. Never log ticket contents or persist the rendered copies.

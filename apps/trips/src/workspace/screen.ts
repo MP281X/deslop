@@ -10,7 +10,7 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {
 	ActOnShare,
 	Delete,
-	FlightsReadFailure,
+	RidesReadFailure,
 	OpenDocument,
 	OpenUrl,
 	Reload,
@@ -19,20 +19,20 @@ import {
 	writeProblem
 } from '#reads'
 
-import {DocumentId, FlightId, Board} from '#flights/contract.ts'
-import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
-import {placeAndDay} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
 	dayRoute,
-	hasFlight,
+	hasRide,
 	home,
 	navigateTo,
 	targetOf,
 	ticketLinkOf
 } from '#itinerary/contract.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
+import {DocumentId, RideId, Board} from '#rides/contract.ts'
+import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
+import {placeAndDay} from '#rides/shared.ts'
 
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
 const GLANCED = Duration.minutes(10)
@@ -41,7 +41,7 @@ export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
 export type BoardRead = typeof BoardRead.Type
-export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
+export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})
 
 // A delete that failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
 export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
@@ -66,7 +66,7 @@ export type Model = typeof Model.Type
 export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
-	asking: Schema.OptionFromUndefinedOr(FlightId),
+	asking: Schema.OptionFromUndefinedOr(RideId),
 	board: BoardRead,
 	copy: Schema.OptionFromUndefinedOr(LocalBoard),
 	copyReady: Schema.Boolean,
@@ -74,7 +74,7 @@ export const Model = Schema.Struct({
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
-	held: Schema.OptionFromUndefinedOr(FlightId),
+	held: Schema.OptionFromUndefinedOr(RideId),
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	// Ticket currently being opened, so its menu shows in-flight state.
@@ -106,7 +106,7 @@ export const Message = UiSchema.TaggedEnum({
 	// Deletes the train asked about.
 	Confirm: {},
 	// Asks before a train goes.
-	DeleteLeg: {id: FlightId},
+	DeleteLeg: {id: RideId},
 	Deleted: {error: Schema.OptionFromUndefinedOr(WriteCause), name: Schema.String},
 	DismissQuestion: {},
 	DocumentOpened: {error: Schema.OptionFromUndefinedOr(WriteCause), id: DocumentId},
@@ -116,7 +116,7 @@ export const Message = UiSchema.TaggedEnum({
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	// Opens a ride where it stands.
-	OpenedRide: {id: FlightId},
+	OpenedRide: {id: RideId},
 	Reachable: {reachable: Schema.Boolean},
 	Reopened: {copy: Schema.OptionFromUndefinedOr(LocalBoard)},
 	Reported: {error: WriteCause},
@@ -163,15 +163,15 @@ export function clockOf(model: Pick<Model, 'woke'>, now: DateTime.Utc) {
 	)
 }
 
-function shownFlights(model: Model) {
-	return Option.map(shownBoard(model).snapshot, Struct.get('flights'))
+function shownRides(model: Model) {
+	return Option.map(shownBoard(model).snapshot, Struct.get('rides'))
 }
 
 // The ride that stands large by itself is chosen anew when rides came or went, when the person comes back and when the Live Activity's link comes or goes; never by the clock.
 function heldRide(model: Model, props: Step['props']) {
 	const read = shownBoard(model)
 	return Option.flatMap(read.snapshot, board => {
-		const found = itinerary(board.flights, clockOf(model, props.now), {
+		const found = itinerary(board.rides, clockOf(model, props.now), {
 			current: !read.local && !read.stale,
 			target: ticketLinkOf(model.route)
 		})
@@ -197,16 +197,15 @@ function withBoard($: Step, changed: Partial<Model>) {
 	const next = $.evolve(changed)
 	const answered = next.model.returned && newlyAnswered($.model, next.model)
 	const same = Option.exists(
-		Option.all({after: shownFlights(next.model), before: shownFlights($.model)}),
+		Option.all({after: shownRides(next.model), before: shownRides($.model)}),
 		found =>
-			found.before.length === found.after.length &&
-			Array.every(found.before, flight => hasFlight(found.after, flight.id))
+			found.before.length === found.after.length && Array.every(found.before, ride => hasRide(found.after, ride.id))
 	)
 	const live = Option.isSome(AsyncResult.value($.model.board)) === Option.isSome(AsyncResult.value(next.model.board))
 	if (same && live && !answered) return next
 	const settled = next.evolve({held: heldRide(next.model, $.props), returned: next.model.returned && !answered})
 	// The first rides simply stand there, and so do the same ones.
-	return Option.isNone(shownFlights($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
+	return Option.isNone(shownRides($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
 		: settled.viewTransition(['design-rides'])
 }
@@ -224,8 +223,8 @@ function showTicket($: Step, document: Model['document']) {
 
 // The train a question is about, while the board has it.
 export function askedOf(model: Model) {
-	return Option.flatMap(Option.all({flights: shownFlights(model), id: model.asking}), asked =>
-		Array.findFirst(asked.flights, flight => flight.id === asked.id)
+	return Option.flatMap(Option.all({id: model.asking, rides: shownRides(model)}), asked =>
+		Array.findFirst(asked.rides, ride => ride.id === asked.id)
 	)
 }
 
@@ -258,7 +257,7 @@ export const update = {
 		const board = message.result
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
-			Option.exists(targetOf($.model.route), id => !hasFlight(board.value.flights, id))
+			Option.exists(targetOf($.model.route), id => !hasRide(board.value.rides, id))
 			? next.run(Command.asNoop(Router.replace(TripsRoute, home)))
 			: next
 	},
@@ -269,10 +268,10 @@ export const update = {
 		const answered = $.evolve({asking: Option.none()})
 		return Option.match(askedOf($.model), {
 			onNone: () => answered,
-			onSome: flight => {
-				const name = placeAndDay(flight)
+			onSome: ride => {
+				const name = placeAndDay(ride)
 				return answered.run(
-					Command.match(Delete.make({id: flight.id}), {
+					Command.match(Delete.make({id: ride.id}), {
 						onFailure: error => Message.Deleted({error: Option.some(Cause.fail(error)), name}),
 						onSuccess: () => Message.Deleted({error: Option.none(), name})
 					})

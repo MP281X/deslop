@@ -10,9 +10,9 @@ import {layerTrips} from '#reads'
 
 import {Handset} from '#board/screen.ts'
 import {ticketCodes} from '#code/web.ts'
-import {FlightsError} from '#flights/contract.ts'
-import type {BookingDocument, DocumentId, TicketPage} from '#flights/contract.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
+import {RidesError} from '#rides/contract.ts'
+import type {BookingDocument, DocumentId, TicketPage} from '#rides/contract.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 import {TripsPage} from '#workspace/web.ts'
 
@@ -95,7 +95,7 @@ const layerActions = Layer.succeed(Handset, {
 const forgetTickets = Layer.effectDiscard(
 	Effect.ignore(
 		Effect.tryPromise({
-			catch: cause => FlightsError.make({cause: Option.some(cause), message: 'Old tickets could not be removed.'}),
+			catch: cause => RidesError.make({cause: Option.some(cause), message: 'Old tickets could not be removed.'}),
 			try: () => caches.delete('trips-tickets-v1')
 		}),
 		{log: 'Warn', message: 'Old tickets could not be removed'}

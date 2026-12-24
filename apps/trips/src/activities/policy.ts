@@ -4,11 +4,11 @@ import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notific
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
-import type {Flight, FlightId} from '#flights/contract.ts'
-import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#flights/shared.ts'
 import {autoStartOf, stepOf} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Alert} from '#push/policy.ts'
+import type {Ride, RideId} from '#rides/contract.ts'
+import {cancelledOf, departureOf, gateAt, HOUR, labelled, line, postOf, routeOf, titleOf} from '#rides/shared.ts'
 
 // ActivityKit ends a Live Activity after eight hours; half an hour stays in reserve for delays.
 const ACTIVITY_LIFETIME = Duration.hours(7.5)
@@ -37,7 +37,7 @@ export function holds(activity: Activity, window: Span) {
 }
 
 // An alert as the phone's receipts know it: a delay and a connection count down in steps, each told once, however the estimate drifts back; the others are told again when their value changes.
-export function noticeOf(id: FlightId, alert: Alert) {
+export function noticeOf(id: RideId, alert: Alert) {
 	const value = Option.getOrElse(alert.value, Function.constant(''))
 	const steps = alert.category === 'delay' || alert.category === 'connection'
 	return Notice.make({
@@ -78,7 +78,7 @@ export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	const start = autoStartOf(journey)
 	const landed = dayEndOf(journey)
 	const end = pipe(
-		stepOf(journey, now).flight.live,
+		stepOf(journey, now).ride.live,
 		Option.filter(live => live.state === 'cancelled'),
 		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
 		Option.getOrElse(() => landed)
@@ -100,7 +100,7 @@ export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	}
 	const cut = pipe(
 		journey,
-		Array.map(flight => DateTime.addDuration(departureOf(flight), Duration.minutes(45))),
+		Array.map(ride => DateTime.addDuration(departureOf(ride), Duration.minutes(45))),
 		Array.filter(at => DateTime.between(at, {maximum: latest, minimum: earliest})),
 		Array.last,
 		Option.getOrElse(() =>
@@ -116,7 +116,7 @@ export function activeWindow(journey: Journey, now: DateTime.Utc) {
 	)
 }
 
-// Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every flight is cancelled only shows its cancellation on a running one. A day's activities are kept under its first flight.
+// Per app: refresh the activity that covers the window, or start one with the app's push-to-start token; an ended one stays ended, and a day whose every ride is cancelled only shows its cancellation on a running one. A day's activities are kept under its first ride.
 export function showPlan(
 	starters: readonly Starter[],
 	activities: readonly Activity[],
@@ -129,7 +129,7 @@ export function showPlan(
 		Array.map(target => ({
 			covering: Array.findFirst(
 				activities,
-				item => item.bundle === target.bundle && item.flightId === id && item.leg === window.leg && holds(item, window)
+				item => item.bundle === target.bundle && item.rideId === id && item.leg === window.leg && holds(item, window)
 			),
 			target
 		})),
@@ -150,7 +150,7 @@ export function expiredActivities(activities: readonly Activity[], journeys: rea
 			Option.isNone(activity.endedAt) &&
 			!pipe(
 				journeys,
-				Array.findFirst(journey => Array.headNonEmpty(journey).id === activity.flightId),
+				Array.findFirst(journey => Array.headNonEmpty(journey).id === activity.rideId),
 				Option.flatMap(journey => activeWindow(journey, now)),
 				Option.exists(window => window.leg === activity.leg)
 			)
@@ -158,10 +158,10 @@ export function expiredActivities(activities: readonly Activity[], journeys: rea
 }
 
 // The notification that comes with an activity the server starts; iOS shows none without one.
-export function startAlert(flight: Flight, now: DateTime.Utc) {
+export function startAlert(ride: Ride, now: DateTime.Utc) {
 	return {
-		body: line([Option.some(routeOf(flight)), labelled(postOf(flight), gateAt(flight, now).current)]),
-		title: titleOf(flight)
+		body: line([Option.some(routeOf(ride)), labelled(postOf(ride), gateAt(ride, now).current)]),
+		title: titleOf(ride)
 	}
 }
 

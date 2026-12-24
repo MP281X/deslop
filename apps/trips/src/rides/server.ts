@@ -32,11 +32,11 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {mergeBooking} from './bookings.ts'
 import {
-	Flight,
+	Ride,
 	type DocumentId,
 	Board,
-	FlightId,
-	FlightsError,
+	RideId,
+	RidesError,
 	ImportError,
 	ImportId,
 	Place,
@@ -65,8 +65,8 @@ class Airport extends Schema.Class<Airport, {readonly brand: unique symbol}>('tr
 export class Places extends Context.Service<
 	Places,
 	// An unknown code is the ticket's; a list that could not be read is not.
-	{readonly airport: (code: string) => Effect.Effect<Place, FlightsError | ImportError>}
->()('@deslop/trips/flights/server/Places') {
+	{readonly airport: (code: string) => Effect.Effect<Place, RidesError | ImportError>}
+>()('@deslop/trips/rides/server/Places') {
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
@@ -106,7 +106,7 @@ export class Places extends Context.Service<
 						yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
 						Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
 						Effect.fromOption,
-						Effect.mapError(() => FlightsError.make({message: `Unknown airport code ${code}.`}))
+						Effect.mapError(() => RidesError.make({message: `Unknown airport code ${code}.`}))
 					)
 					return Place.make({
 						city: Option.some(airport.city),
@@ -124,22 +124,22 @@ export class Places extends Context.Service<
 
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
-		readonly flights: never
+		readonly rides: never
 	}
 }
 
-function asStorageFlightsError(cause: SqlError.SqlError | Schema.SchemaError) {
-	return FlightsError.make({cause: Option.some(cause), message: 'The trips storage failed.'})
+function asStorageRidesError(cause: SqlError.SqlError | Schema.SchemaError) {
+	return RidesError.make({cause: Option.some(cause), message: 'The trips storage failed.'})
 }
 
-const asFlightsError = Effect.mapError(asStorageFlightsError)
+const asRidesError = Effect.mapError(asStorageRidesError)
 
 // Storage that failed says nothing about the ticket, so the same share is worth sending again.
 const asImportError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	importOutage('The booking could not be saved.', Redacted.make(cause))
 )
 
-export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/server/Flights', {
+export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/Rides', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const places = yield* Places
@@ -148,28 +148,20 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		// Writes tell this Reactivity of their commits, so callers need none of their own.
 		const reactivity = yield* Reactivity.Reactivity
 		// Only committed writes tell the readers.
-		const publish = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['flights'])))
+		const publish = sql.afterCommit(Effect.sync(() => reactivity.invalidateUnsafe(['rides'])))
 
-		const flights = yield* SqlModel.makeRepository(Flight, {
-			idColumn: 'id',
-			spanPrefix: 'Flights',
-			tableName: Flight.table
-		})
+		const rides = yield* SqlModel.makeRepository(Ride, {idColumn: 'id', spanPrefix: 'Rides', tableName: Ride.table})
 
 		// Soonest first, live delays included, as the phone lists them.
 		const listAll = Effect.map(
-			SqlSchema.findAll({
-				Request: Schema.Void,
-				Result: Flight,
-				execute: () => sql`SELECT * FROM ${sql(Flight.table)}`
-			})(),
+			SqlSchema.findAll({Request: Schema.Void, Result: Ride, execute: () => sql`SELECT * FROM ${sql(Ride.table)}`})(),
 			Array.sort(byDeparture)
 		)
 
 		const find = SqlSchema.findOneOption({
-			Request: FlightId,
-			Result: Flight,
-			execute: id => sql`SELECT * FROM ${sql(Flight.table)} WHERE id = ${id}`
+			Request: RideId,
+			Result: Ride,
+			execute: id => sql`SELECT * FROM ${sql(Ride.table)} WHERE id = ${id}`
 		})
 		const findImport = SqlSchema.findOneOption({
 			Request: ImportId,
@@ -181,40 +173,35 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			execute: row => sql`INSERT INTO ${sql(SavedImport.table)} ${sql.insert(row)}`
 		})
 		const documents = yield* makeDocuments
-		// A flight goes with its links to booking files; the caller prunes files nothing links any more.
-		function forget(id: FlightId) {
-			return Effect.andThen(documents.forget(id), flights.delete(id))
+		// A ride goes with its links to booking files; the caller prunes files nothing links any more.
+		function forget(id: RideId) {
+			return Effect.andThen(documents.forget(id), rides.delete(id))
 		}
 		const board = sql.withTransaction(
-			Effect.map(Effect.all({documents: documents.list(), flights: listAll}, {concurrency: 1}), rows =>
-				Board.make(rows)
-			)
+			Effect.map(Effect.all({documents: documents.list(), rides: listAll}, {concurrency: 1}), rows => Board.make(rows))
 		)
 		const watch = yield* sql
-			.reactive(['flights'], board)
+			.reactive(['rides'], board)
 			.pipe(
-				Stream.mapError(asStorageFlightsError),
-				Stream.withSpan('Flights.watch', {attributes: {'rpc.stream': true}}),
+				Stream.mapError(asStorageRidesError),
+				Stream.withSpan('Rides.watch', {attributes: {'rpc.stream': true}}),
 				Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 			)
 
-		// Every segment merges into the flights as they are inside the caller's write transaction, so two saves never lose each other's merge; a flight rebooked onto another goes.
-		const merge = Effect.fnUntraced(function* (
-			incoming: readonly Flight[],
-			attachment: Option.Option<TicketAttachment>
-		) {
+		// Every segment merges into the rides as they are inside the caller's write transaction, so two saves never lose each other's merge; a ride rebooked onto another goes.
+		const merge = Effect.fnUntraced(function* (incoming: readonly Ride[], attachment: Option.Option<TicketAttachment>) {
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, Struct.get('id'))
 			const merged = mergeBooking(current, incoming)
-			const kept = Record.fromIterableBy(merged.flights, Struct.get('id'))
-			const removed = Array.filter(current, flight => !Record.has(kept, flight.id))
-			const writes = Array.filter(merged.flights, flight => !Equal.equals(stored[flight.id], flight))
+			const kept = Record.fromIterableBy(merged.rides, Struct.get('id'))
+			const removed = Array.filter(current, ride => !Record.has(kept, ride.id))
+			const writes = Array.filter(merged.rides, ride => !Equal.equals(stored[ride.id], ride))
 
-			yield* Effect.forEach(removed, flight => forget(flight.id), {concurrency: 1, discard: true})
+			yield* Effect.forEach(removed, ride => forget(ride.id), {concurrency: 1, discard: true})
 			if (Array.isReadonlyArrayNonEmpty(removed)) yield* documents.prune
 			yield* Effect.forEach(
 				writes,
-				flight => (Record.has(stored, flight.id) ? flights.updateVoid(flight) : flights.insertVoid(flight)),
+				ride => (Record.has(stored, ride.id) ? rides.updateVoid(ride) : rides.insertVoid(ride)),
 				{concurrency: 1, discard: true}
 			)
 			yield* documents.save(
@@ -229,7 +216,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		const lock = yield* keyedLock<ImportId>()
 		const keep = Effect.fnUntraced(
 			function* (id: ImportId, ticket: Effect.Success<ReturnType<typeof prepare>>) {
-				const answer = SavedImport.make({id, unmatchedCancellations: yield* merge(ticket.flights, ticket.attachment)})
+				const answer = SavedImport.make({id, unmatchedCancellations: yield* merge(ticket.rides, ticket.attachment)})
 				yield* saveImport(answer)
 				return answer
 			},
@@ -252,19 +239,19 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 		})
 		return {
 			// Each committed write, and one at first; it reads nothing, so a storage that fails never ends it.
-			changed: reactivity.stream(['flights'], Effect.void),
-			document: Effect.fn('Flights.document')(function* (id: DocumentId) {
+			changed: reactivity.stream(['rides'], Effect.void),
+			document: Effect.fn('Rides.document')(function* (id: DocumentId) {
 				yield* Effect.annotateCurrentSpan('documentId', id)
-				const found = yield* asFlightsError(documents.find(id))
+				const found = yield* asRidesError(documents.find(id))
 				if (Option.isNone(found)) {
-					return yield* FlightsError.make({message: 'The booking file was not found.'})
+					return yield* RidesError.make({message: 'The booking file was not found.'})
 				}
 				return found.value
 			}),
-			list: listAll.pipe(asFlightsError, Effect.withSpan('Flights.list')),
-			// Deletes the flight and the files only it had; one already gone, such as rebooked meanwhile, fails.
-			remove: Effect.fn('Flights.remove')(function* (id: FlightId) {
-				yield* Effect.annotateCurrentSpan('flightId', id)
+			list: listAll.pipe(asRidesError, Effect.withSpan('Rides.list')),
+			// Deletes the ride and the files only it had; one already gone, such as rebooked meanwhile, fails.
+			remove: Effect.fn('Rides.remove')(function* (id: RideId) {
+				yield* Effect.annotateCurrentSpan('rideId', id)
 				if (
 					!(yield* pipe(
 						Effect.gen(function* () {
@@ -275,15 +262,15 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 							return true
 						}),
 						sql.withTransaction,
-						asFlightsError
+						asRidesError
 					))
 				) {
-					return yield* FlightsError.make({message: 'It was already gone.'})
+					return yield* RidesError.make({message: 'It was already gone.'})
 				}
 			}),
-			// A status check owns only the live fields. Save it onto the current ticket unless the flight or report changed.
-			replace: Effect.fn('Flights.replace')(function* (before: Flight, after: Flight) {
-				yield* Effect.annotateCurrentSpan('flightId', before.id)
+			// A status check owns only the live fields. Save it onto the current ticket unless the ride or report changed.
+			replace: Effect.fn('Rides.replace')(function* (before: Ride, after: Ride) {
+				yield* Effect.annotateCurrentSpan('rideId', before.id)
 				yield* pipe(
 					Effect.gen(function* () {
 						const current = yield* Effect.map(find(before.id), Option.getOrUndefined)
@@ -295,14 +282,14 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						) {
 							return
 						}
-						yield* flights.updateVoid(Flight.make(Struct.assign(current, {live: after.live})))
+						yield* rides.updateVoid(Ride.make(Struct.assign(current, {live: after.live})))
 						yield* publish
 					}),
 					sql.withTransaction,
-					asFlightsError
+					asRidesError
 				)
 			}),
-			save: Effect.fn('Flights.save')(function* <E, R>(
+			save: Effect.fn('Rides.save')(function* <E, R>(
 				userId: UserId,
 				id: ImportId,
 				source: Effect.Effect<BookingSource, E, R>

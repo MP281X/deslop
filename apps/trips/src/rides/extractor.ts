@@ -7,7 +7,7 @@ import type {HttpClient} from 'effect/http'
 import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
 
-import {FlightExtraction, FlightsError, TicketSource} from './contract.ts'
+import {RideExtraction, RidesError, TicketSource} from './contract.ts'
 import type {ImportError} from './contract.ts'
 import {importOutage} from './import.ts'
 import type {BookingSource} from './import.ts'
@@ -18,7 +18,7 @@ const TICKET_REFUSALS = ['ContentPolicyError', 'InvalidUserInputError']
 // Only a refusal of this ticket's content repeats; an outage, a limit, a timeout or a reply out of shape is worth another try.
 export function extractionFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
 	if (Predicate.isTagged(cause, 'AiError') && Array.contains(TICKET_REFUSALS, cause.reason._tag)) {
-		return FlightsError.make({cause: Option.some(Redacted.make(cause)), message: 'Trips could not read this ticket.'})
+		return RidesError.make({cause: Option.some(Redacted.make(cause)), message: 'Trips could not read this ticket.'})
 	}
 	return importOutage(
 		Option.getOrElse(aiFailure(cause), Function.constant('Trips could not read this ticket now. Try again later.')),
@@ -31,9 +31,9 @@ export class Extractor extends Context.Service<
 	{
 		readonly read: (
 			booking: typeof BookingSource.cases.read.Type
-		) => Effect.Effect<FlightExtraction, FlightsError | ImportError>
+		) => Effect.Effect<RideExtraction, RidesError | ImportError>
 	}
->()('@deslop/trips/flights/extractor') {
+>()('@deslop/trips/rides/extractor') {
 	static readonly layer = Layer.effect(
 		this,
 		Effect.gen(function* () {
@@ -114,9 +114,9 @@ Return empty lists when the text confirms no flight, train or FlixBus booking. N
 								}
 							],
 							// The fields alone, so the schema the model reads carries no class definition beside them.
-							schema: Schema.Struct(FlightExtraction.fields)
+							schema: Schema.Struct(RideExtraction.fields)
 						})
-						return FlightExtraction.make(answer.value)
+						return RideExtraction.make(answer.value)
 					},
 					Effect.timeout('75 seconds'),
 					// A timeout may already have incurred a charge. Keep the booking queued for an explicit resend.

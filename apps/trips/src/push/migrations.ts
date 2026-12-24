@@ -78,5 +78,10 @@ export const migrations = {
 		yield* sql`DROP TABLE deliveries`
 		yield* sql`DROP TABLE devices`
 		yield* sql`ALTER TABLE activities DROP COLUMN phone`
+	}),
+	// An activity names its ride as every other table does.
+	'0020_ride_id': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE activities RENAME COLUMN flightId TO rideId`
 	})
 }
