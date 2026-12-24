@@ -38,7 +38,6 @@ struct SidebarPageView: ExpoSwiftUI.View {
   @State private var items: [SidebarItem] = []
   @State private var account: SidebarAccount?
   @State private var returns = 0
-  @State private var shared = SharedPlace()
 
   init(props: SidebarPageProps) {
     self.props = props
@@ -56,7 +55,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
       parts.first { !$0.props.over }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))
-        .environment(\.pageReturns, returns).environment(\.sharedPlace, shared)
+        .environment(\.pageReturns, returns)
     }
     .background { ForEach(Array(parts.filter(\.props.over).enumerated()), id: \.offset) { $1 } }
     .onChange(of: props.items, initial: true) { items = Self.decoded($1) ?? [] }

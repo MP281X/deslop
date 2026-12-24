@@ -39,7 +39,7 @@ function daySection(day: Journey, now: DateTime.Utc, options: UpdateOptions & {r
 		id: Array.headNonEmpty(day).id,
 		journey: day,
 		legs,
-		// Last heard of in the air long ago, so nobody knows more: it leads nothing.
+		// Last heard of in the air long ago, so nobody knows more: it leads only when nothing else can.
 		lost: airborneReportExpired(activeRide, now)
 	}
 }
@@ -133,26 +133,30 @@ export function itinerary(
 	}
 }
 
-// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place.
+// The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place. One last heard of in the air stands there when it is all there is.
 export function nextRide(board: Itinerary) {
-	return Option.flatMap(board.next, trip => {
-		const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
-		return pipe(
-			leg,
-			Option.filter(found => found.state.state === 'error' && !found.boards),
-			Option.flatMap(failed =>
-				pipe(
-					board.days,
-					Array.filter(day => day.coming && !day.lost),
-					Array.flatMap(Struct.get('legs')),
-					Array.findFirst(
-						other =>
-							!other.past && other.state.state !== 'error' && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
+	return pipe(
+		board.next,
+		Option.orElse(() => Array.findLast(board.days, Struct.get('lost'))),
+		Option.flatMap(trip => {
+			const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
+			return pipe(
+				leg,
+				Option.filter(found => found.state.state === 'error' && !found.boards),
+				Option.flatMap(failed =>
+					pipe(
+						board.days,
+						Array.filter(day => day.coming && !day.lost),
+						Array.flatMap(Struct.get('legs')),
+						Array.findFirst(
+							other =>
+								!other.past && other.state.state !== 'error' && DateTime.isLessThan(other.departsAt, failed.arrivesAt)
+						)
 					)
-				)
-			),
-			Option.orElse(() => leg),
-			Option.map(Struct.get('id'))
-		)
-	})
+				),
+				Option.orElse(() => leg),
+				Option.map(Struct.get('id'))
+			)
+		})
+	)
 }

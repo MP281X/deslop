@@ -224,6 +224,8 @@ private struct ZoomablePicture: View {
 
   var body: some View {
     ZoomScroll(picture: picture, name: name, near: near, zoomed: $zoomed, missing: $missing)
+      // Come back to, it is asked for afresh.
+      .onChange(of: near) { missing = false }
       .overlay {
         if missing { Text("Picture unavailable").foregroundStyle(.white.opacity(0.7)).accessibilityHidden(true) }
       }
@@ -269,7 +271,7 @@ private struct ZoomScroll: UIViewRepresentable {
     let coordinator = context.coordinator
     coordinator.zoomed = $zoomed
     coordinator.missing = $missing
-    coordinator.image?.accessibilityLabel = name
+    coordinator.image?.accessibilityLabel = missing ? "\(name), picture unavailable" : name
     coordinator.show(near ? picture : nil, in: scroll)
     // A page turned away from is shown whole again.
     if !zoomed, scroll.zoomScale > 1 { scroll.setZoomScale(1, animated: false) }
