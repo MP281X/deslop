@@ -78,3 +78,10 @@ const toNoteError = Effect.mapError(NoteError.make) // reported
 const asNoteError = Effect.mapError(NoteError.make)
 export const readNote = Tool.make('readNote', {}) // reported
 export const searchNotes = Tool.make('search_notes', {})
+// file: codec.ts
+import {Schema} from 'effect'
+import {Tool} from 'effect/ai'
+
+export function sent(frame: Frame) { const wire = Schema.toCodecJson(Frame); return Schema.encodeSync(wire)(frame) } // reported
+export function guard(value: unknown) { const isFrame = Schema.is(Frame); return isFrame(value) }
+export function tool() { const listNotes = Tool.make('list_notes', {}).annotate(Tool.Readonly, true); return [listNotes, listNotes] }

@@ -140,3 +140,8 @@ export const thunk = Effect.suspend(() => Effect.gen(function* () { return 1 }))
 export const typed = run((id: string) => Effect.gen(function* () { return id })) // reported
 export const block = run(function (id: string) { return Effect.gen(function* () { return id }) }) // reported
 export const contextual = run(id => Effect.gen(function* () { return id }))
+// file: command.ts
+import {pipe} from 'effect'
+import {Command} from 'effect/cli'
+
+export const root = pipe(Command.make('deslop'), Command.withSharedFlags(flags)) // reported

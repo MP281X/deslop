@@ -2,6 +2,7 @@
 import * as effect from 'effect'
 import {Array, Function, Number, Predicate, String, Struct, type Record} from 'effect'
 
+import {Command} from 'effect/cli'
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.
 import * as http from 'effect/http'
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.
@@ -18,7 +19,8 @@ const MODULES: Record.ReadonlyRecord<string, unknown> = {
 	...Struct.omit(effect, ['Deferred', 'Metric', 'RcMap']),
 	...http,
 	...reactivity,
-	...testing
+	...testing,
+	Command
 }
 // The code of what Function.dual makes for two, three and more parameters, however a bundler rewrote it.
 const DUALS = Array.map([2, 3, 4], arity => Function.dual(arity, Array.make).toString())

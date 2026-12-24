@@ -32,6 +32,7 @@ import {
 import type {FunctionNode, Slot} from '#lib/node.ts'
 import {rule, visitRule} from '#lib/rule.ts'
 import type {FindingOptions} from '#lib/rule.ts'
+import {definesSchema} from '#rules/schemas.ts'
 
 const BOOLEAN = '[id.name=/^(?:can|has|is|should)[A-Z0-9]/]'
 const UNDOES = [
@@ -108,30 +109,6 @@ function isUsedOnce(context: Context, node: ESTree.VariableDeclarator) {
 	)
 }
 
-const SCHEMA = matches(
-	/^(?:Schema\.(?!(?:is|make|to|decode|encode|asserts|resolve|standard|equivalence|arbitrary)(?:[A-Z]|$)(?<!to(?:Type|Encoded|TaggedUnion)$))\w+|UiSchema\.TaggedEnum|AsyncResult\.Schema)$/u
-)
-
-// Whether a value is a schema: a constructor or a combinator over one, or a schema's own method.
-function isSchema(context: Context, node: ESTree.Node): boolean {
-	const value = resolve(context, node)
-	const [subject, ...applied] = pipeline(value)
-	if (Predicate.isNotUndefined(subject)) {
-		return (
-			isSchema(context, subject) ||
-			(Array.isArrayNonEmpty(applied) && Array.every(applied, step => SCHEMA(nameOf(step))))
-		)
-	}
-	if (SCHEMA(nameOf(value))) return true
-	if (value.type !== 'CallExpression' || value.callee.type !== 'MemberExpression') return false
-	return (
-		matches(/^(?:annotate|annotateKey|check|mapElements|mapFields|mapMembers|rebuild)$/u)(propertyName(value.callee)) &&
-		(isSchema(context, value.callee.object) ||
-			(matches(/^[A-Z]/u)(nameOf(value.callee.object)) &&
-				Predicate.isNotUndefined(importOf(context, value.callee.object))))
-	)
-}
-
 const LISTED = matches(/^:\s*(?:readonly\s+)?(?:string$|(?:Readonly)?Array<|\[|.*\[\]$)/u)
 
 // Whether a value plainly is no boolean, by its syntax or its written type.
@@ -179,7 +156,7 @@ export const nameByKind = rule([
 	),
 	named('one PascalCase schema/type name', 'VariableDeclarator[id.name=/^[^A-Z]/]', {
 		when: (node, context) =>
-			node.type === 'VariableDeclarator' && Predicate.isNotNull(node.init) && isSchema(context, node.init)
+			node.type === 'VariableDeclarator' && Predicate.isNotNull(node.init) && definesSchema(context, node.init)
 	}),
 	named(
 		'the module constant in UPPER_CASE directly under the imports',

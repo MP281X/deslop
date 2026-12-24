@@ -394,19 +394,19 @@ export const schemaClass = visitRule(context => ({
 }))
 
 // A schema this file defines: a schema constructor, a combinator over one, or a schema method on a schema this module defines or imports.
-function definesSchema(context: Context, init: ESTree.Node): boolean {
+export function definesSchema(context: Context, init: ESTree.Node): boolean {
 	const node = resolve(context, init)
 	const [subject, ...applied] = pipeline(node)
 	const built = Array.isArrayNonEmpty(applied) && Array.every(applied, step => BUILDER.test(nameOf(step)))
 	if (Predicate.isNotUndefined(subject)) return built || definesSchema(context, subject)
-	const name = nameOf(node)
-	const found = Option.getOrUndefined(String.match(name, BUILDER))
+	const found = Option.getOrUndefined(String.match(nameOf(node), BUILDER))
 	if (Predicate.isNotUndefined(found)) return METHODS.test(found.groups?.['methods'] ?? '')
 	if (node.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return false
 	if (!METHODS.test(`.${propertyName(node.callee)}`)) return false
-	const root = pipe(name, String.split('.'), Array.headNonEmpty)
 	return (
-		(matches(/^[A-Z]/u)(root) && Predicate.isNotUndefined(importOf(context, rootOf(node) ?? node))) ||
+		// A name another module exports, or a member of one: `Title` or `Model.json`, but no call such as `Tool.make(…)`.
+		(matches(/^[A-Z][\w.]*$/u)(context.sourceCode.getText(node.callee.object)) &&
+			Predicate.isNotUndefined(importOf(context, rootOf(node) ?? node))) ||
 		definesSchema(context, node.callee.object)
 	)
 }
