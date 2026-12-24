@@ -265,6 +265,6 @@ export const restrictedSyntax = [
 	{
 		message: "Pair the app's live reads with deviceView so its home screen can open from a saved copy.",
 		selector:
-			'Program:has(CallExpression[callee.object.name="shell"][callee.property.name="stream"]):not(:has(CallExpression[callee.name="deviceView"], CallExpression[callee.object.name="shell"][callee.property.name="snapshot"], ImportDeclaration[source.value="@effect/vitest"]))'
+			'Program:has(CallExpression[callee.property.name="stream"][arguments.0.name="Client"]):not(:has(CallExpression[callee.name="deviceView"], CallExpression[callee.property.name=/^(?:snapshot|withCopy)$/]))'
 	}
 ]

@@ -20,6 +20,11 @@ export const run = Effect.gen(function* () { const client = yield* HttpClient.Ht
 export const page = Effect.flatMap(HttpClient.get('https://example.test'), response => response.text) // reported
 // file: reads.ts
 export const items = shell.stream(Client, call => call('items.watch', undefined)) // reported
+// file: held.ts
+export const items = device.shell.stream(Client, call => call('items.watch', undefined)) // reported
+// file: copied.ts
+const saved = shell.snapshot(SavedItems)
+export const items = saved.shell.stream(Client, call => call('items.watch', undefined))
 // file: sample.ts
 let total = 1 // reported
 export const count = total

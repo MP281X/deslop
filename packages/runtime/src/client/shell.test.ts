@@ -23,10 +23,12 @@ import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError, RpcSerialization} from 'effect/rpc'
 import type {RpcMessage} from 'effect/rpc'
+import {Socket} from 'effect/socket'
 import {TestClock} from 'effect/testing'
 
 import {signOutMessage} from '#client/app-shell.ts'
 import {blockingFailure, isDeniedCause, keepValueThroughOutages} from '#client/live-stream.ts'
+import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
 import {SignOutOutcome} from '#client/sign-out.ts'
 import {AuthError, AuthReason, DEVELOPER} from '#shared/auth.ts'
@@ -57,9 +59,11 @@ const transport = Layer.mergeAll(
 )
 
 // What an app's RPC client is to the shell: a service and the runtime that holds it.
-class Client extends Context.Service<Client, string>()('@deslop/runtime/client/shell.test/Client') {
+class Answering extends Context.Service<Answering, string>()('@deslop/runtime/client/shell.test/Answering') {
 	static readonly runtime = Atom.runtime(Layer.succeed(this, 'answer'))
 }
+
+const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseError.make({code: 1006})})
 
 function testHost(read: Effect.Effect<Account, AuthError>) {
 	return Layer.provide(
@@ -257,7 +261,7 @@ it.effect(
 			{startImmediately: true}
 		)
 		const original = registry.get(shell.credentials)
-		const sourceAtom = shell.stream(Client, (_call, _get, generation) =>
+		const sourceAtom = shell.stream(Answering, (_call, _get, generation) =>
 			generation === original ? Stream.concat(Stream.succeed('private'), Stream.never) : Stream.never
 		)
 		const wrappedAtom = Atom.readable(get => get(sourceAtom))
@@ -272,17 +276,22 @@ it.effect(
 )
 
 it.effect(
-	'a live read opens again when its page starts over in the middle of an answer',
+	'a live read opens again after a dropped connection and when its page starts over in the middle of an answer',
 	Effect.fnUntraced(function* () {
 		const services = yield* Layer.build(host)
 		const shell = Context.get(services, Shell)
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
-		const readAtom = shell.stream(Client, (call, _get, generation) =>
-			Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
+		const dropped = MutableRef.make(false)
+		const readAtom = shell.stream(Answering, (call, _get, generation) =>
+			Stream.suspend(() => {
+				if (!MutableRef.getAndSet(dropped, true)) return Stream.fail(CLOSED)
+				return Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
+			})
 		)
 		yield* shell.trackRead(readAtom)
 		yield* AtomRegistry.mount(registry, readAtom)
+		yield* TestClock.adjust('1 second')
 		assert.strictEqual(yield* AtomRegistry.getResult(registry, readAtom), 'answer 0')
 		shell.returned()
 		const answer = yield* AtomRegistry.toStream(registry, readAtom).pipe(
@@ -290,6 +299,20 @@ it.effect(
 			Stream.runHead
 		)
 		assert.deepStrictEqual(answer, Option.some('answer 1'))
+	})
+)
+
+it.effect(
+	'a failed write says whether the change may have been made',
+	Effect.fnUntraced(function* () {
+		const shell = Context.get(yield* Layer.build(host), Shell)
+		const unopened = RpcClientError.RpcClientError.make({
+			reason: Socket.SocketOpenError.make({cause: 'The socket did not open', kind: 'Timeout'})
+		})
+		const unsent = yield* Effect.flip(shell.write(Answering, () => Effect.fail(unopened)))
+		const unanswered = yield* Effect.flip(shell.write(Answering, () => Effect.fail(CLOSED)))
+		assert.strictEqual(Schema.is(WriteError)(unsent) && unsent.outcome, 'unchanged')
+		assert.strictEqual(Schema.is(WriteError)(unanswered) && unanswered.outcome, 'uncertain')
 	})
 )
 
