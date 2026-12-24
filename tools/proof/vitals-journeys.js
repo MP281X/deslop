@@ -167,7 +167,7 @@ function page(n) {
 
 function seedOpm(db, now) {
 	const insert = db.prepare(
-		'INSERT INTO chapters (series, number, title, pages, revisedAt, source, postedAt) VALUES (?, ?, ?, ?, NULL, ?, ?)'
+		'INSERT INTO chapters (series, number, title, pages, source, postedAt) VALUES (?, ?, ?, ?, ?, ?)'
 	)
 	for (let number = 1; number <= 30; number++) {
 		insert.run(
@@ -186,20 +186,21 @@ function seedOpm(db, now) {
 // A month of made-up AI calls, and the browsers signed in.
 function seedGateway(db, now) {
 	const call = db.prepare(
-		`INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown)
-			VALUES (?, 'github:0', ?, ?, ?, ?, ?, ?, 1, 0, 9000, 1)`
+		`INSERT INTO ai_calls (owner, at, app, model, provider, costUsd, costUncertain, tokens, tokensUncertain)
+			VALUES ('github:0', ?, ?, ?, ?, ?, ?, 9000, 0)`
 	)
 	const uses = [
-		['stash', 'claude-opus-5-6', 'anthropic', 'byok', 0.11],
-		['stash', 'gpt-6.3-astra', 'openai', 'openai', 0.04],
-		['trips', 'gpt-6.3-astra', 'openai', 'openai', 0.05],
-		['opm', 'gemini-4-neon', 'opencode', 'balance', 0.03]
+		['stash', 'claude-haiku-5-5', 'anthropic', 0.11],
+		['stash', 'gemini-3.5-flash-lite', 'opencode', 0.04],
+		['trips', 'claude-haiku-5-5', 'anthropic', 0.05],
+		['opm', 'gemini-4-neon', 'opencode', 0.03]
 	]
 	// Ten rounds a day, as many calls as a busy month really holds, for the 29 days that always fall within the last 30 dates.
 	for (let round = 0; round < 290; round++) {
-		uses.forEach(([app, model, provider, payer, cost], index) => {
+		uses.forEach(([app, model, provider, cost], index) => {
 			const at = now - Math.round(round * 2.4 * HOUR) - index * 60_000
-			call.run(`scratch-call-${round}-${index}`, at, app, model, provider, payer, cost * (1 + ((round * 7) % 10) / 10))
+			// Claude's cost is always an estimate.
+			call.run(at, app, model, provider, cost * (1 + ((round * 7) % 10) / 10), provider === 'anthropic' ? 1 : 0)
 		})
 	}
 	const session = db.prepare(

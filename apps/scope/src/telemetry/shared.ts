@@ -1,8 +1,8 @@
-import {Array, Duration, Function, HashSet, Number, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Duration, Function, HashSet, Option, Predicate, Record, String, pipe} from 'effect'
 import type {Schema} from 'effect'
 
 import {LOG_LEVELS, SpanLocator} from './contract.ts'
-import type {LogLevel, OperationState, TraceSpan} from './contract.ts'
+import type {LogLevel, TraceSpan} from './contract.ts'
 
 const CAUSES = [
 	[
@@ -42,8 +42,6 @@ export const HTTP_REASONS: Readonly<Record<string, string>> = {
 export const BASELINE_MIN_SAMPLES = 5
 // Historical lookback for the usual baseline duration (7 days).
 export const BASELINE_DAYS = 7
-// How many passes in a row say that a route which failed now and then is well again.
-export const RECOVERY_PASSES = 3
 // Reliable operation-level slowness thresholds.
 export const SLOW_RATIO = 1.5
 export const SLOW_MIN_EXCESS_MS = 50
@@ -60,32 +58,6 @@ export function isReliablySlow(duration: Duration.Duration, usual: Option.Option
 		if (count >= 2) return currentMs >= usualMs * SLOW_RATIO && excess >= SLOW_MIN_EXCESS_MS
 		return currentMs >= usualMs * SINGLE_SLOW_RATIO && excess >= SINGLE_SLOW_MIN_EXCESS_MS
 	})
-}
-
-// Classify an operation from settled window outcomes and a reliable usual baseline:
-// - failing: all runs failed, or an unbroken streak of 2+ failures at the tail.
-// - recovered: failed earlier in the window, then cleanly recovered (no interleaved flapping, or enough consecutive trailing passes).
-// - partial: mixed passes and failures that are neither fully down nor cleanly recovered.
-// - slow: all runs passed, and duration reliably exceeds usual.
-// - healthy: all runs passed within usual duration (or insufficient baseline to claim slow).
-export function classifyOperationState(stats: {
-	readonly count: number
-	readonly failures: number
-	readonly interleavedPasses: number
-	readonly p50Ms: Duration.Duration
-	readonly trailingFailures: number
-	readonly trailingPasses: number
-	readonly usualMs: Option.Option<Duration.Duration>
-}): OperationState {
-	if (stats.failures > 0) {
-		if (stats.failures === stats.count || stats.trailingFailures >= 2) return 'failing'
-		if (stats.trailingPasses >= 1) {
-			if (stats.interleavedPasses === 0 || stats.trailingPasses >= RECOVERY_PASSES) return 'recovered'
-			return 'partial'
-		}
-		return 'partial'
-	}
-	return isReliablySlow(stats.p50Ms, stats.usualMs, stats.count) ? 'slow' : 'healthy'
 }
 
 // The complete diagnostic before presentation formatting.
@@ -184,36 +156,18 @@ export function publicText(text: string) {
 	)
 }
 
-// The same boundary for result text, timeline logs and expanded details, which leave out whole addresses too.
+// The same boundary for result text and timeline logs, which leave out whole addresses too.
 export function diagnosticText(text: string) {
 	return pipe(text, String.replaceAll(/https?:\/\/[^\s]+/giu, '[URL]'), publicText)
 }
 
-function clipped(limit: number) {
-	return (text: string) =>
-		text.length <= limit ? text : `${String.trimEnd(String.slice(text, 0, Number.decrement(limit)))}…`
-}
-
-// A clause as words for a person: without the marks left where an address or something private stood, and none at all where what is left is data or code, not a sentence.
-function wordsOf(clause: string) {
-	return pipe(
-		clause,
-		String.replaceAll(/\s*(?:\b(?:at|by|for|from|of|to|via)\s+)?\[(?:URL|private)\]/giu, ''),
-		String.trim,
-		Option.liftPredicate(text => Option.isSome(String.match(text, /^[\p{L}\p{N}“‘'"][^{}<>]*$/u)))
-	)
-}
-
 // Prefer the actual error over progress, retries, command arguments and stack frames.
 export function failureSummary(raw: string) {
-	const text = pipe(
+	const lines = pipe(
 		raw,
 		// oxlint-disable-next-line no-control-regex -- Strip the ANSI colour sequences emitted by command-line tools.
 		String.replaceAll(/\u001b\[[\d;]*m/gu, ''),
-		diagnosticText
-	)
-	const lines = pipe(
-		text,
+		diagnosticText,
 		String.split(/[\r\n]+/u),
 		Array.map(String.trim),
 		Array.filter(
@@ -238,59 +192,37 @@ export function failureSummary(raw: string) {
 		String.replace(/^curl:?\s*\(\d+\)\s*/iu, ''),
 		String.trim
 	)
-	const parts = String.split(message, /(?:[.;]\s+|:\s+|\s+\(caused by|\s+at \S+\s*\()/iu)
-	const clause = Option.getOrElse(wordsOf(parts[0]), Function.constant('Operation failed'))
+	const [first] = String.split(message, /(?:[.;]\s+|:\s+|\s+\(caused by|\s+at \S+\s*\()/iu)
+	// Words for a person: without the marks left where an address or something private stood, and none at all where what is left is data or code, not a sentence.
+	const clause = pipe(
+		first,
+		String.replaceAll(/\s*(?:\b(?:at|by|for|from|of|to|via)\s+)?\[(?:URL|private)\]/giu, ''),
+		String.trim,
+		Option.liftPredicate(words => Option.isSome(String.match(words, /^[\p{L}\p{N}“‘'"][^{}<>]*$/u))),
+		Option.getOrElse(Function.constant('Operation failed'))
+	)
 	const status = Option.getOrUndefined(
 		String.match(
 			message,
 			/(?:\bHTTP(?:\/\d(?:\.\d)?| Error)?\s+|StatusCode error \(|returned error: |^(?=[45]\d\d$))(?<code>[45]\d\d)\b/iu
 		)
 	)?.groups?.['code']
-	const headline = pipe(
+	return pipe(
 		CAUSES,
 		Array.findFirst(pair => Option.isSome(String.match(line, pair[0]))),
 		Option.match({
-			onNone: () => (Predicate.isUndefined(status) ? clipped(60)(clause) : httpStatusLabel(status)),
+			onNone: () => {
+				if (Predicate.isNotUndefined(status)) return httpStatusLabel(status)
+				return clause.length <= 60 ? clause : `${String.trimEnd(String.slice(clause, 0, 59))}…`
+			},
 			onSome: pair => pair[1]
 		})
 	)
-	const curl = Option.getOrUndefined(String.match(line, /curl:?\s*\((?<code>\d+)\)/iu))?.groups?.['code']
-	const youtube = Option.isSome(String.match(text, /yt-dlp|\[youtube\]/iu))
-	const issuer = Option.isSome(String.match(line, /unable to get local issuer/iu))
-	const reason = headline === clipped(60)(clause) ? parts[1] : message
-	const context = Predicate.isNotUndefined(status) && String.startsWith(message, 'HTTP') ? undefined : reason
-	return {
-		detail: pipe(
-			[
-				youtube
-					? `yt-dlp: ${clause}`
-					: pipe(Option.fromUndefinedOr(context), Option.flatMap(wordsOf), Option.getOrUndefined),
-				issuer ? 'Missing issuer' : undefined,
-				Predicate.isUndefined(curl) ? undefined : `curl ${curl}`
-			],
-			Array.filter(Predicate.isNotUndefined),
-			Array.filter(value => String.isNonEmpty(value) && String.toLowerCase(value) !== String.toLowerCase(headline)),
-			Array.join(' · '),
-			clipped(68),
-			Option.liftPredicate(String.isNonEmpty)
-		),
-		headline
-	}
 }
 
-export function logSummary(message: string, level: string) {
-	if (level === 'error') return failureSummary(message).headline
-	const text = diagnosticText(message)
-	if (Option.isNone(String.match(text, /[\r\n]/u))) return text
-	return pipe(text, String.split(/[\r\n]+/u), Array.headNonEmpty, clipped(68))
-}
-
-// Rows name the cause alone. The waterfall identifies the span, or it stands in here when there is no message.
+// A tile and an alert name the cause alone; the span stands in where there is no message.
 export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
-	return Option.match(failure.error, {
-		onNone: () => publicText(failure.span),
-		onSome: error => failureSummary(error).headline
-	})
+	return Option.match(failure.error, {onNone: () => publicText(failure.span), onSome: failureSummary})
 }
 
 // The spans that say how long a run took: it is over when its work is, not when a subscription it opened closes, unless it is one itself.

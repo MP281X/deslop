@@ -1,28 +1,62 @@
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
+import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
 
-import {RuntimeConfig} from '@deslop/runtime/shared/schema'
+import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
+import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
+import type {ExposeInput} from './contract.ts'
 
-import {PortOwner} from '#inventory/contract.ts'
-import {CADDY_ADMIN_PORT} from '#proxies/server.ts'
+import {ExposureName, ProcessIdFromString} from '#inventory/contract.ts'
+import type {ProcessId} from '#inventory/contract.ts'
+import type {socketLine, unitProperties} from '#inventory/parse.ts'
+import {ipv4Reachable} from '#inventory/shared.ts'
+import {DeployError} from '#machine/contract.ts'
 
-// Why a port is never published whatever listens on it, known without connecting to it; none for any other port.
-export function reservedPort(port: number) {
+// One site as the Caddyfile holds it. Caddy serves the port only while the app of this name answers there. It looks every five seconds and holds a request for ten, so a restart is a wait. A closed port or another name counts at once and only silence gets the long wait: a busy app was once quiet for 42 seconds. The header keeps these looks out of Scope.
+export function siteOf(row: Exposure) {
+	return `${row.hostname} {
+	encode
+	reverse_proxy 127.0.0.1:${row.port} {
+		lb_try_duration 10s
+		health_uri ${RUNTIME_PATH}
+		health_interval 5s
+		health_timeout 45s
+		health_status 200
+		health_body \`"name":"${row.name}"\`
+		health_headers {
+			traceparent 00-00000000000000000000000000000001-0000000000000001-00
+		}
+	}
+}
+`
+}
+
+// The sites a configuration Caddy runs holds, by its own account.
+export function sitesIn(config: string) {
 	return pipe(
-		port,
-		Option.liftPredicate(candidate => candidate === CADDY_ADMIN_PORT),
-		Option.map(Function.constant('Caddy’s admin port is never published'))
+		String.matchAll(
+			config,
+			/"dial":"127\.0\.0\.1:(?<port>\d+)"[^"]*"match":\[\{"host":\["(?<hostname>(?<name>[^."]+)[^"]*)"/gu
+		),
+		Array.fromIterable,
+		Array.map(match =>
+			Exposure.makeOption({
+				hostname: match.groups?.['hostname'] ?? '',
+				name: ExposureName.make(match.groups?.['name'] ?? ''),
+				port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0))
+			})
+		),
+		Array.getSomes
 	)
 }
 
-// Only a fresh, unambiguous owner and a definitive local HTTP probe are publication evidence.
-export type Listener = typeof Listener.Type
-export const Listener = Schema.TaggedUnion({
-	Absent: PortOwner.cases.Absent.fields,
-	Found: {...PortOwner.cases.Found.fields, runtime: Schema.Option(RuntimeConfig)},
-	Unavailable: PortOwner.cases.Unavailable.fields
-})
+// Whether two configurations say the same; Caddy writes its own in another order than it adapts one.
+export function sameConfig(a: string, b: string) {
+	return Option.exists(
+		Schema.decodeOption(Schema.fromJsonString(Schema.Tuple([Schema.Json, Schema.Json])))(`[${a},${b}]`),
+		both => Equal.equals(both[0], both[1])
+	)
+}
 
 // Where a public app is served: its own name on the domain its Gateway answers on; none for an app without a domain.
 export function publicHost(runtime: RuntimeConfig) {
@@ -34,75 +68,114 @@ export function publicHost(runtime: RuntimeConfig) {
 	)
 }
 
-// The saved hostname pattern admits any label length, while DNS carries at most 63 characters per label.
-export function publishable(fields: Parameters<typeof Exposure.makeOption>[0]) {
-	return Option.filter(Exposure.makeOption(fields), exposure =>
-		pipe(
-			exposure.hostname,
-			String.split('.'),
-			Array.every(label => label.length <= 63)
+export function unitOf(app: Pick<ExposeInput, 'name'>) {
+	return `deslop-${app.name}.service`
+}
+
+// What a port said: whether anything took a connection, and what answered there as a Deslop app.
+export type Answer = {readonly connects: boolean; readonly runtime: Option.Option<RuntimeConfig>}
+
+// What a public app's port showed: its answer, the processes behind each of its listeners and the main process of the app's own service.
+export type Seen = Answer & {
+	readonly listeners: readonly (readonly ProcessId[])[]
+	readonly main: Option.Option<ProcessId>
+}
+
+export function seenOf(
+	app: ExposeInput | Exposure,
+	answer: Answer,
+	read: {
+		readonly sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[]
+		readonly units: ReturnType<typeof unitProperties>
+	}
+): Seen {
+	return {
+		...answer,
+		listeners: pipe(
+			read.sockets,
+			Array.filter(socket => socket.protocol === 'tcp' && socket.port === app.port && ipv4Reachable(socket.address)),
+			Array.map(socket => Array.map(socket.processes, Struct.get('pid')))
+		),
+		main: pipe(
+			read.units,
+			Array.findFirst(unit => unit['Id'] === unitOf(app)),
+			Option.flatMap(unit => Schema.decodeOption(ProcessIdFromString)(unit['MainPID'] ?? ''))
 		)
+	}
+}
+
+// Whether anything but the main process of the app's own service is behind its port. A container's port names no process this account can see, and a connection nothing listed here listens for is taken elsewhere, such as a container behind a forwarding rule.
+function isForeign(seen: Seen) {
+	if (Array.isReadonlyArrayEmpty(seen.listeners)) return seen.connects
+	return Array.some(
+		seen.listeners,
+		processes =>
+			Array.isReadonlyArrayEmpty(processes) || Array.some(processes, process => !Option.contains(seen.main, process))
 	)
 }
 
-// Why `exposure` may not be published over what now listens on its port; none when it may.
-export function refusal(exposure: Exposure, listener: typeof Listener.cases.Found.Type) {
-	const reserved = reservedPort(exposure.port)
-	if (Option.isSome(reserved)) return reserved
-	// A managed unit and its runtime must name the same app; the runtime alone can name a preview.
-	const owner = pipe(
-		listener.owner,
-		String.match(/^user:deslop-(?<unit>[a-z0-9-]+?)(?:\.service)?$/u),
-		Option.flatMap(match => Option.fromUndefinedOr(match.groups?.['unit']))
-	)
-	if (Option.exists(listener.runtime, runtime => Option.exists(owner, unit => runtime.name !== unit))) {
-		return Option.some(`The runtime on port ${exposure.port} does not match its service`)
-	}
-	return pipe(
-		listener.runtime,
-		Option.flatMap(runtime => Option.map(publicHost(runtime), hostname => ({hostname, name: runtime.name}))),
-		Option.match({
-			onNone: () => Option.some('Only an app that runs with a domain can be public, at its own name on that domain'),
-			onSome: own => {
-				if (exposure.name !== own.name) {
-					return Option.some(`Port ${exposure.port} belongs to ${own.name}; publish it only under the name ${own.name}`)
-				}
-				if (exposure.hostname !== own.hostname) return Option.some(`Publish ${own.name} only at ${own.hostname}`)
-				return Option.none()
-			}
+// Why an app is not served as saved. What `passes` is how an app that restarts or is busy looks, and Caddy waits for it. Anything else has no place at this address, so the site is closed.
+export type Trouble = {readonly passes: boolean; readonly reason: string}
+
+export function trouble(row: Exposure, seen: Seen): Option.Option<Trouble> {
+	if (isForeign(seen)) {
+		return Option.some({
+			passes: false,
+			reason: `Port ${row.port} is not held by ${unitOf(row)} alone, so ${row.hostname} is closed until it is`
 		})
+	}
+	return Option.match(seen.runtime, {
+		onNone: () =>
+			Option.some({
+				passes: true,
+				reason: Array.isReadonlyArrayEmpty(seen.listeners)
+					? `Nothing listens on 127.0.0.1:${row.port}`
+					: `${row.name} does not answer on 127.0.0.1:${row.port}`
+			}),
+		onSome: runtime =>
+			Option.contains(publicHost(runtime), row.hostname)
+				? Option.none()
+				: Option.some({
+						passes: false,
+						reason: `Port ${row.port} no longer answers as ${row.hostname}, so that is closed until it does`
+					})
+	})
+}
+
+// What is said of each app while its port cannot be read.
+export function unread(rows: readonly Exposure[], reason: string): Record<ExposureName, Trouble> {
+	return Record.fromIterableWith(rows, row => Tuple.make(row.name, {passes: true, reason}))
+}
+
+// The exposure this app may be saved as over what its port showed, or why none.
+export function admit(app: ExposeInput, seen: Seen) {
+	return pipe(
+		seen.runtime,
+		Result.fromOption(() =>
+			Array.isReadonlyArrayEmpty(seen.listeners) && !seen.connects
+				? `Nothing listens on 127.0.0.1:${app.port}; start it before publishing it`
+				: 'Could not verify what answers on the local port'
+		),
+		Result.filterOrFail(
+			runtime => runtime.name === app.name,
+			runtime => `Port ${app.port} belongs to ${runtime.name}; publish it only under the name ${runtime.name}`
+		),
+		Result.flatMap(runtime =>
+			Result.fromOption(
+				publicHost(runtime),
+				Function.constant('Only an app that runs with a domain can be public, at its own name on that domain')
+			)
+		),
+		Result.flatMap(hostname =>
+			Result.fromOption(
+				Exposure.makeOption({hostname, name: app.name, port: app.port}),
+				() => `${hostname} is not a name DNS can publish`
+			)
+		),
+		Result.filterOrFail(
+			() => !isForeign(seen),
+			() => `Port ${app.port} is not held by ${unitOf(app)} alone, and only an installed app can be public`
+		),
+		Result.mapError(message => DeployError.make({message}))
 	)
-}
-
-// Why `exposure` may not be saved beside the owned ones: its name is taken, or an owned exposure holds its hostname; none when it may.
-export function ownedConflict(owned: readonly Exposure[], exposure: Exposure) {
-	if (Array.some(owned, row => row.name === exposure.name)) {
-		return Option.some('Remove the existing owned exposure, and let its removal finish, before changing it')
-	}
-	if (Array.some(owned, row => row.hostname === exposure.hostname)) {
-		return Option.some('This hostname already has an owned exposure')
-	}
-	return Option.none()
-}
-
-// A fresh owner mismatch is definitive even when the new listener's HTTP probe cannot answer.
-export function restoreRefusal(row: Exposure, listener: PortOwner) {
-	if (PortOwner.isAnyOf(['Unavailable'])(listener)) return Option.some(listener.reason)
-	if (PortOwner.isAnyOf(['Absent'])(listener)) {
-		return Option.some(`Nothing listens on 127.0.0.1:${row.port}, so it is not published until its owner does`)
-	}
-	if (row.owner === listener.owner) return Option.none()
-	// A bare executable's ownership stamp is private, not a process label.
-	if (String.startsWith(row.owner, 'process:') || String.startsWith(listener.owner, 'process:')) {
-		return Option.some(
-			`Port ${row.port} now has a different listener, so Deploy withdraws this site; it returns when its saved owner listens again`
-		)
-	}
-	return Option.some(
-		`Port ${row.port} now belongs to ${listener.owner}, not ${row.owner}, so Deploy withdraws this site; it returns when ${row.owner} listens again`
-	)
-}
-
-export function exposureUrl(row: Exposure) {
-	return `https://${row.hostname}`
 }

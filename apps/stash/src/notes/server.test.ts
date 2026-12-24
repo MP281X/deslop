@@ -52,7 +52,7 @@ const notesLayer = Layer.provideMerge(
 
 const found = Effect.fnUntraced(function* (query: string) {
 	return Array.map(
-		(yield* (yield* Listing).list({cursor: Option.none(), limit: 10, query, status: Option.none()})).items,
+		(yield* (yield* Listing).list({limit: 10, offset: 0, query, status: Option.none()})).items,
 		Struct.get('id')
 	)
 })
@@ -97,11 +97,16 @@ it.layer(notesLayer)(test =>
 			const listing = yield* Listing
 			yield* notes.capture(Capture.make({id: FIRST, text: 'Lentils with cumin'}))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Cumin history'}))
-			const first = yield* listing.list({cursor: Option.none(), limit: 1, query: 'CUMIN', status: Option.none()})
+			const first = yield* listing.list({limit: 1, offset: 0, query: 'CUMIN', status: Option.none()})
 			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[SECOND], 2])
 			assert.deepStrictEqual(
 				Array.map(
-					(yield* listing.list({cursor: first.next, limit: 1, query: 'cumin', status: Option.none()})).items,
+					(yield* listing.list({
+						limit: 1,
+						offset: Option.getOrThrow(first.next),
+						query: 'cumin',
+						status: Option.none()
+					})).items,
 					Struct.get('id')
 				),
 				[FIRST]
@@ -123,21 +128,6 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual(yield* found(String.normalize('NFD')('ガラス')), [FIRST])
 			assert.deepStrictEqual(yield* found('c++'), [SECOND])
 			assert.deepStrictEqual(yield* found('c'), [THIRD, SECOND])
-		})
-	)
-)
-
-it.layer(notesLayer)(test =>
-	test.effect(
-		'joins a share of a saved link to its note, and a resend of that share changes nothing',
-		Effect.fnUntraced(function* () {
-			const notes = yield* Notes
-			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/gear first'}))
-			const share = Capture.make({id: SECOND, text: 'https://example.com/gear?utm_source=review second'})
-			assert.deepStrictEqual(yield* notes.capture(share), {changed: true, id: FIRST})
-			assert.deepStrictEqual(yield* notes.capture(share), {changed: false, id: FIRST})
-			assert.deepStrictEqual(yield* found(''), [FIRST])
-			assert.include((yield* notes.get(FIRST)).text, 'second')
 		})
 	)
 )
@@ -196,7 +186,7 @@ it.layer(notesLayer)(test =>
 			function drawn(draw: Effect.Effect<Uint8Array, MediaError>) {
 				return notes.picture(FIRST, 0, {...WHOLE, draw: Option.some({as: 'wall', make: () => draw})})
 			}
-			const broken = Effect.fail(MediaError.make({message: 'No picture.', reason: Option.none()}))
+			const broken = Effect.fail(MediaError.make({message: 'No picture.'}))
 			const small = {image: Image.make({bytes: new Uint8Array([9]), type: 'image/webp'}), small: true}
 			assert.deepStrictEqual((yield* drawn(broken)).image.bytes, new Uint8Array([1]))
 			assert.deepStrictEqual(yield* drawn(Effect.succeed(small.image.bytes)), small)
@@ -352,7 +342,7 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'keeps each comment once as written, and query and hash routes apart',
+		'keeps each comment once as written',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const first = yield* notes.capture(Capture.make({id: FIRST, text: 'https://x.com/alias/status/9 not final'}))
@@ -364,21 +354,7 @@ it.layer(notesLayer)(test =>
 				{changed: false, id: first.id}
 			)
 			assert.strictEqual((yield* notes.get(FIRST)).text, 'https://x.com/alias/status/9 not final\ndo not publish')
-			const apart = [
-				'https://x.com/search?q=type',
-				'https://x.com/search?q=color',
-				'https://example.org/#/a',
-				'https://example.org/#/b',
-				'https://example.org/page?rev=1',
-				'https://example.org/page?rev=2'
-			]
-			const kept = yield* Effect.forEach(
-				apart,
-				(text, index) => notes.capture(Capture.make({id: fresh(index), text})),
-				{concurrency: 1}
-			)
-			assert.isTrue(Array.every(kept, Struct.get('changed')))
-			assert.strictEqual((yield* found('')).length, 1 + apart.length)
+			assert.deepStrictEqual(yield* found(''), [FIRST])
 		})
 	)
 )
@@ -485,49 +461,6 @@ it.layer(notesLayer)(test =>
 
 it.layer(notesLayer)(test =>
 	test.effect(
-		'reads the latest saved note directly, optionally filtered by source and tag',
-		Effect.fnUntraced(function* () {
-			const notes = yield* Notes
-			const empty = yield* Effect.flip(notes.latest({source: Option.none(), tag: Option.none()}))
-			assert.instanceOf(empty, NotesError)
-			yield* notes.capture(Capture.make({id: FIRST, text: 'https://www.tiktok.com/@lena/video/1'}))
-			yield* readWith(notes, [], 'interface')
-			yield* notes.capture(Capture.make({id: SECOND, text: 'https://x.com/lena/status/2'}))
-			yield* notes.read(SECOND, {
-				author: Option.none(),
-				document: 'An X post',
-				organization: Organization.make({
-					definitions: [],
-					lessons: [],
-					summary: 'X summary',
-					tags: [TagName.make('typography')],
-					title: 'X title'
-				}),
-				pictures: [],
-				version: yield* notes.revision(SECOND)
-			})
-			yield* notes.capture(Capture.make({id: THIRD, text: 'Plain latest note'}))
-			assert.strictEqual((yield* notes.latest({source: Option.none(), tag: Option.none()})).id, THIRD)
-			assert.strictEqual((yield* notes.latest({source: Option.some('X'), tag: Option.none()})).id, SECOND)
-			assert.strictEqual((yield* notes.latest({source: Option.some('TikTok'), tag: Option.none()})).id, FIRST)
-			assert.strictEqual(
-				(yield* notes.latest({source: Option.none(), tag: Option.some(TagName.make('#Interface'))})).id,
-				FIRST
-			)
-			assert.strictEqual(
-				(yield* notes.latest({source: Option.some('X'), tag: Option.some(TagName.make('typography'))})).id,
-				SECOND
-			)
-			const unmatched = yield* Effect.flip(
-				notes.latest({source: Option.some('TikTok'), tag: Option.some(TagName.make('typography'))})
-			)
-			assert.instanceOf(unmatched, NotesError)
-		})
-	)
-)
-
-it.layer(notesLayer)(test =>
-	test.effect(
 		'starts with a damaged note without letting go of any saved picture',
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
@@ -569,13 +502,12 @@ it.layer(notesLayer)(test =>
 					yield* found('#interface'),
 					Array.map(yield* notes.tagEntries(), Struct.get('name')),
 					Option.isSome(yield* notes.findNote(FIRST)),
-					Option.isSome(yield* Effect.option(notes.picture(FIRST, 0))),
-					Option.isSome(yield* Effect.option(notes.latest({source: Option.none(), tag: Option.none()})))
+					Option.isSome(yield* Effect.option(notes.picture(FIRST, 0)))
 				]
 			})
-			assert.deepStrictEqual(yield* seen(), [[FIRST], [FIRST], ['interface'], true, true, true])
+			assert.deepStrictEqual(yield* seen(), [[FIRST], [FIRST], ['interface'], true, true])
 			yield* notes.remove(FIRST)
-			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false, false])
+			assert.deepStrictEqual(yield* seen(), [[], [], [], false, false])
 			// Deleted again, such as from another device, it says so.
 			yield* Effect.flip(notes.remove(FIRST))
 		})

@@ -34,7 +34,6 @@ import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {NoteId, NoteTile, NotesRpcs} from '#notes/contract.ts'
 import type {ListVersion, NotesError} from '#notes/contract.ts'
-import {CaptureOffer} from '#notes/shared.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
@@ -63,11 +62,6 @@ const newestFirst = listReducer(
 	Order.String
 )
 
-// What this device shows offline: the newest notes, their pictures kept apart from them.
-export class SavedStash extends Schema.Class<SavedStash, {readonly brand: unique symbol}>('stash/SavedStash')({
-	notes: Schema.Array(NoteTile)
-}) {}
-
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 
@@ -93,24 +87,19 @@ const makeReads = Effect.fnUntraced(function* () {
 			}
 		)
 	})
-	const saved = yield* deviceView(
-		shell,
-		SavedStash,
-		WallRoute,
-		read => Option.map(read(notes), found => SavedStash.make({notes: Array.take(found, OFFLINE_NOTES)})),
-		// If a large library overflows the copy, still reopen the newest notes.
-		{compact: copy => SavedStash.make({notes: Array.take(copy.notes, 250)})}
+	// What this device shows offline: the newest notes, their pictures kept apart from them.
+	const saved = yield* deviceView(shell, Schema.Array(NoteTile), WallRoute, read =>
+		Option.map(read(notes), Array.take(OFFLINE_NOTES))
 	)
 
 	return {
 		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
-		notes: saved.read(notes, copy => Option.some(copy.notes)),
+		notes: saved.read(notes, Option.some),
 		// Asks Gateway again unless a check for this account is already on its way, as on every activation.
 		recheck: shell.recheck,
 		remove: (id: NoteId) => shell.write(Client, call => call('notes.remove', {id})),
-		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id})),
-		savedSignOut: saved.signOut
+		retry: (id: NoteId) => shell.write(Client, call => call('notes.retry', {id}))
 	}
 })
 
@@ -125,7 +114,7 @@ export class Device extends Context.Service<
 		readonly activation: Stream.Stream<void>
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
-		readonly drop: Option.Option<(available: boolean) => Stream.Stream<CaptureOffer>>
+		readonly drop: Option.Option<(available: boolean) => Stream.Stream<string>>
 		// The saves Stash refused or couldn’t take, after the ones it took are let go.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 		// Only a host whose picture view cannot send the session keeps pictures: a local file for a Stash path, by its key.
@@ -252,8 +241,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						orElse: () =>
 							WriteError.make({
 								cause: 'timeout',
-								message: 'Stash could not confirm the action. Check your notes before repeating it.',
-								outcome: 'uncertain'
+								message: 'Stash could not confirm the action. Check your notes before repeating it.'
 							})
 					}),
 					Effect.matchCause({
@@ -263,22 +251,6 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 				)
 		)
 	)
-}
-
-const readLink = {
-	onFailure: (cause: Cause.Cause<unknown>) => ({link: Option.none<string>(), problem: Option.some(problemText(cause))}),
-	onSuccess: (link: string) => ({link: Option.some(link), problem: Option.none<string>()})
-}
-
-// Reads a drop before sending anything, so an unreadable one says why without a request.
-export class ReadDrop extends Command.Service<ReadDrop>()('Stash/ReadDrop', {
-	args: {offer: CaptureOffer},
-	success: Schema.Struct({
-		link: Schema.OptionFromOptional(Schema.String),
-		problem: Schema.OptionFromOptional(Schema.String)
-	})
-}) {
-	static readonly layer = this.toLayer(Effect.succeed(request => Effect.matchCause(request.offer.read, readLink)))
 }
 
 // The saves the share extension queued, once the account answers: the outstanding ones keep their original capture ids. None when the queue could not be read, so the last look stands. The account check joins one already on its way, so an activation reads it once.
@@ -310,6 +282,6 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 }
 
 export const layerStash = Layer.provideMerge(
-	Layer.mergeAll(LoadPictures.layer, Run.layer, ReadDrop.layer, Settle.layer),
+	Layer.mergeAll(LoadPictures.layer, Run.layer, Settle.layer),
 	Layer.merge(StashReads.layer, Pictures.layer)
 )

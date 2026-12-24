@@ -40,7 +40,7 @@ import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
 import {Linked} from '#sources/document.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, Spent} from '#tags/server.ts'
+import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const POST = 'https://example.com/article'
@@ -67,12 +67,13 @@ const start = Effect.fnUntraced(function* (
 		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => Linked[]
 		readonly frames?: Media['Service']['frames']
 		readonly transcriptFailure?: MediaError
+		readonly view?: Media['Service']['view']
 	} = {}
 ) {
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
 	// What happens to the notes while the next one is organized.
-	const meanwhile = yield* Ref.make<Effect.Effect<unknown>>(Effect.void)
+	const meanwhile = yield* Ref.make<Effect.Effect<unknown, NotesError>>(Effect.void)
 	const offered = yield* Ref.make(Array.empty<readonly Linked[]>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
@@ -99,28 +100,25 @@ const start = Effect.fnUntraced(function* (
 					choose: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['choose']>) {
 						yield* Ref.update(budgets, Array.append(input.budget))
 						yield* Ref.update(offered, Array.append(input.links))
-						return {
-							chosen: Predicate.isNotUndefined(options.choose)
-								? options.choose(input)
-								: Array.filter(input.links, (link: Linked) => link.text === 'Docs'),
-							spent: Spent.none
-						}
+						return Predicate.isNotUndefined(options.choose)
+							? options.choose(input)
+							: Array.filter(input.links, (link: Linked) => link.text === 'Docs')
 					}),
 					organize: Effect.fnUntraced(function* () {
 						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
-						return {
-							organization: Organization.make({
-								definitions: [],
-								lessons: [],
-								summary: 'Summary',
-								tags: [TagName.make(yield* Ref.get(tag))],
-								title: 'An article'
-							}),
-							spent: Spent.none
-						}
+						return Organization.make({
+							definitions: [],
+							lessons: [],
+							summary: 'Summary',
+							tags: [TagName.make(yield* Ref.get(tag))],
+							title: 'An article'
+						})
 					})
 				}),
-				Layer.mock(Media, {frames: options.frames ?? (() => Effect.succeed([]))}),
+				Layer.mock(Media, {
+					frames: options.frames ?? (() => Effect.succeed([])),
+					view: options.view ?? (image => Effect.succeed(new Uint8Array(image.bytes)))
+				}),
 				Layer.mock(Transcripts, {
 					read: () =>
 						Predicate.isNotUndefined(options.transcriptFailure)
@@ -215,6 +213,25 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'never files a shared photo the AI could not be shown, and asks again',
+		Effect.fnUntraced(function* () {
+			const shrinking = yield* Ref.make(false)
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				view: Effect.fnUntraced(function* (image) {
+					if (yield* Ref.get(shrinking)) return new Uint8Array(image.bytes)
+					return yield* MediaError.make({message: 'Shrinking the picture took too long.'})
+				})
+			})
+			yield* server.notes.captureFile({body: Stream.make(new Uint8Array([7])), id: FIRST, type: 'image/jpeg'})
+			const failed = yield* server.settled()
+			assert.deepStrictEqual([failed.status, Option.isSome(failed.retryAt)], ['failed', true])
+			yield* Ref.set(shrinking, true)
+			yield* TestClock.adjust('11 minutes')
+			assert.strictEqual((yield* server.settled(1)).status, 'ready')
+		})
+	)
+
+	test.effect(
 		'asks a failed note again by itself ten minutes after it failed',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
@@ -222,6 +239,19 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual((yield* server.settled()).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
+		})
+	)
+
+	test.effect(
+		'asks a failed AI step again by itself, and none it already has the answer of',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			yield* Ref.set(server.meanwhile, Effect.fail(NotesError.make({message: 'The AI step failed.'})))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			assert.strictEqual((yield* server.settled()).status, 'failed')
+			yield* TestClock.adjust('11 minutes')
+			assert.strictEqual((yield* server.settled(1)).status, 'ready')
+			assert.deepStrictEqual(yield* Ref.get(server.budgets), [29, 28])
 		})
 	)
 
@@ -251,8 +281,8 @@ it.layer(NodeServices.layer)(test => {
 			}
 			assert.strictEqual((yield* server.settled(3)).status, 'failed')
 			assert.deepStrictEqual(
-				Array.map(yield* server.exhausted, notice => [notice.id, notice.subject, notice.path]),
-				[[`save:${FIRST}`, Option.some(FIRST), Option.some(`/?tile=${FIRST}`)]]
+				Array.map(yield* server.exhausted, notice => [notice.id, notice.path]),
+				[[`save:${FIRST}`, Option.some(`/?tile=${FIRST}`)]]
 			)
 			yield* server.notes.retry(FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
@@ -349,18 +379,6 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'leaves a lost paid answer for an explicit new read',
-		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
-				transcriptFailure: MediaError.make({message: 'Lost response', reason: Option.some('Unconfirmed')})
-			})
-			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
-			const failed = yield* server.settled()
-			assert.deepStrictEqual([failed.failure, failed.retryAt], [Option.some('Permanent'), Option.none()])
-		})
-	)
-
-	test.effect(
 		'preserves Gateway Refused transcription instructions as Unavailable, and keeps other media errors generic',
 		Effect.fnUntraced(function* () {
 			const refused = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {transcriptFailure: REFUSAL})
@@ -372,7 +390,7 @@ it.layer(NodeServices.layer)(test => {
 			)
 
 			const broken = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
-				transcriptFailure: MediaError.make({message: 'yt-dlp crashed', reason: Option.none()})
+				transcriptFailure: MediaError.make({message: 'yt-dlp crashed'})
 			})
 			yield* broken.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
 			const transient = yield* broken.settled()

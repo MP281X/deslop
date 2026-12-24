@@ -26,9 +26,8 @@ import {ChildProcessSpawner} from 'effect/process'
 
 import {inventorySources} from './collection.ts'
 import {APP_LIFECYCLE_MESSAGES, Snapshot, SourceRead} from './contract.ts'
-import {dockerSource} from './docker.ts'
 import {makeListeners} from './listeners.ts'
-import {appUnit, startsByApp, wholeRead} from './parse.ts'
+import {appUnit, startsByApp} from './parse.ts'
 import {attachProcesses, ownerOf} from './shared.ts'
 import {processReadings, processes, commandRunner} from './sources.ts'
 
@@ -51,8 +50,8 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 		const processState = yield* Ref.make(Option.none<ReturnType<typeof processReadings>>())
 		const uid = userInfo().uid
 		const host = Array.headNonEmpty(String.split(hostname(), '.'))
-		const listeners = yield* makeListeners(command, fs, http, uid)
-		const machineSources = yield* inventorySources(command, listeners.all)
+		const listeners = yield* makeListeners(command, fs, http)
+		const machineSources = yield* inventorySources(command, listeners)
 		const services = yield* Effect.cachedWithTTL(machineSources.services, '4 seconds')
 		const measuredProcesses = processes(processOwner).pipe(
 			Effect.provideService(FileSystem.FileSystem, fs),
@@ -147,22 +146,6 @@ export class Inventory extends Context.Service<Inventory>()('@deslop/deploy/inve
 						`--user-unit=${of.unit}`
 					],
 					'3 seconds'
-				)
-			),
-			// Who listens on these ports. Ownership never consults a last-known display snapshot.
-			portOwnership: Effect.fn('Inventory.portOwnership')(
-				(ports: readonly number[]) =>
-					Effect.all(
-						{
-							containers: Effect.flatMap(dockerSource(command, {times: false}), found =>
-								Effect.fromResult(wholeRead(found))
-							),
-							listeners: listeners.owners(ports)
-						},
-						{concurrency: 'unbounded'}
-					),
-				Effect.mapError(cause =>
-					DeployError.make({cause: Option.some(cause), message: 'Docker bindings or listening ports could not be read'})
 				)
 			),
 			serviceSnapshot: Effect.gen(function* () {

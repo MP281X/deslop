@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Option, Predicate, Schema} from 'effect'
+import {Array, Option, Schema} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -8,41 +8,29 @@ import {Button as KitButton} from 'effect/ui/kit'
 
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
-import {keyLabel} from './platform.ts'
 
 import type {SymbolName, ToolbarOptions} from '#src/shared/model.ts'
 
 const MORE = 'ui-more-menu'
 
-// A button's weight: the default fill, the primary action in the ink, a ghost with no fill, or a destructive one in the failure colour.
+// A button's weight: the primary action in the ink, or a destructive one in the failure colour; any other keeps the quiet fill.
 export type ButtonVariant = typeof ButtonVariant.Type
-export const ButtonVariant = Schema.Literals(['default', 'ghost', 'primary', 'danger'])
+export const ButtonVariant = Schema.Literals(['primary', 'danger'])
 
 export type ButtonOptions = {readonly disabled?: boolean | undefined; readonly variant?: ButtonVariant | undefined}
-
-function variantOf(variant: Option.Option<ButtonVariant>) {
-	return Option.getOrUndefined(Option.filter(variant, chosen => chosen !== 'default'))
-}
 
 // The one button: 32 px, its label after an optional symbol.
 export function Button<M>(h: Html.H<M>, options: ButtonOptions = {}) {
 	return KitButton(h, {props: {disabled: options.disabled === true}})
 		.class('ui-button')
-		.attr('data-variant', variantOf(Option.fromUndefinedOr(options.variant)))
+		.attr('data-variant', options.variant)
 }
 
 // A link that looks like a button, such as Download; `external` opens it in a new tab.
-export function LinkButton<M>(
-	h: Html.H<M>,
-	options: {readonly external?: boolean; readonly href: string; readonly variant?: ButtonVariant}
-) {
+export function LinkButton<M>(h: Html.H<M>, options: {readonly external?: boolean; readonly href: string}) {
 	return h.a
 		.class('ui-button')
-		.attrs({
-			'data-variant': variantOf(Option.fromUndefinedOr(options.variant)),
-			href: options.href,
-			...(options.external === true && {rel: 'noreferrer', target: '_blank'})
-		})
+		.attrs({href: options.href, ...(options.external === true && {rel: 'noreferrer', target: '_blank'})})
 }
 
 // A button that is only its symbol; its label names it for VoiceOver and on hover.
@@ -61,32 +49,26 @@ export function IconButton<M>(
 		.children(Icon(h, options.symbol))
 }
 
-// A key that does something, such as / for search, written as this platform writes it.
-export function Kbd<M>(h: Html.H<M>, key: string) {
-	return h.kbd.class('ui-kbd').attr('aria-hidden', 'true').children(keyLabel(key))
-}
-
-// The search over a list: the field the screen wires, under its glass, with the key that focuses it and, once it holds a query, the ✕ that clears it, which a finger reaches too.
-export function Search<M>(h: Html.H<M>, input: View.Input<M>, options: {readonly shortcut?: string} = {}) {
+// The search over a list: the field the screen wires, under its glass, with the ✕ that clears it once it holds a query, which a finger reaches too.
+export function Search<M>(h: Html.H<M>, input: View.Input<M>) {
 	return h.label
 		.class('ui-search')
 		.attr('role', 'search')
 		.children(
 			Icon(h, 'magnifyingglass', 14),
 			input,
-			IconButton(h, {label: 'Clear search', symbol: 'xmark'}).attrs({'data-search-clear': '', tabindex: '-1'}),
-			Predicate.isNotUndefined(options.shortcut) && Kbd(h, options.shortcut)
+			IconButton(h, {label: 'Clear search', symbol: 'xmark'}).attrs({'data-search-clear': '', tabindex: '-1'})
 		)
 }
 
-// The search field a screen wires inside `Search`, named by `label`, which is its placeholder unless it has one.
-export function SearchInput<M>(h: Html.H<M>, options: {readonly label: string; readonly placeholder?: string}) {
+// The search field a screen wires inside `Search`, named by `label`, which is its placeholder.
+export function SearchInput<M>(h: Html.H<M>, label: string) {
 	return h.input.attrs({
-		'aria-label': options.label,
+		'aria-label': label,
 		autocapitalize: 'none',
 		autocomplete: 'off',
 		enterkeyhint: 'search',
-		placeholder: options.placeholder ?? options.label,
+		placeholder: label,
 		spellcheck: 'false',
 		type: 'search'
 	})

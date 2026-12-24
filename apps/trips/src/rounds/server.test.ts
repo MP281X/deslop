@@ -131,8 +131,7 @@ const apple = Effect.fnUntraced(function* (
 					}
 					if (Option.contains(how, 'hangs')) return Effect.andThen(Deferred.succeed(sent, undefined), Effect.never)
 					return Effect.succeed(ApnsAnswer.cases.Retry.make(ANSWER))
-				}),
-			startHeld: () => Effect.succeedNone
+				})
 		}),
 		sent
 	}
@@ -173,8 +172,7 @@ const running = Effect.fnUntraced(function* (update: ApnsAnswer) {
 				return ApnsAnswer.cases.Retry.make(ANSWER)
 			}),
 			enabled: true,
-			startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200})),
-			startHeld: () => Effect.succeedNone
+			startActivity: () => Effect.succeed(ApnsAnswer.cases.Accepted.make({...ANSWER, status: 200}))
 		}),
 		updated
 	}
@@ -220,14 +218,13 @@ const telling = Effect.sync(() => {
 					)
 					return accepted
 				}),
-			startActivity: (_target, _leg, _channel, body) =>
+			startActivity: (_target, _channel, body) =>
 				Effect.sync(() => {
 					Option.map(Schema.decodeUnknownOption(Titled)(body.aps.alert), alert =>
 						MutableRef.update(started, Array.append(alert.title))
 					)
 					return accepted
-				}),
-			startHeld: () => Effect.succeedNone
+				})
 		}),
 		sent,
 		started,
@@ -259,8 +256,7 @@ const twoApps = Effect.sync(() => {
 			createChannel: () => Effect.sync(() => `c${MutableRef.incrementAndGet(created)}`),
 			deleteChannel: (_bundle, channel) => closing(`delete ${channel}`),
 			enabled: true,
-			startActivity: () => Effect.succeed(accepted),
-			startHeld: () => Effect.succeedNone
+			startActivity: () => Effect.succeed(accepted)
 		}),
 		// Apple takes them from now on, and the worker asks again.
 		settle: Effect.andThen(

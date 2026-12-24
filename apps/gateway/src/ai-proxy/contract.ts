@@ -9,11 +9,11 @@ import {User} from '@deslop/runtime/shared/auth'
 export const REFUSED = 401
 
 export type AiProvider = typeof AiProvider.Type
-export const AiProvider = Schema.Literals(['anthropic', 'openai', 'opencode'])
+export const AiProvider = Schema.Literals(['anthropic', 'opencode'])
 export type AiKeySecret = typeof AiKeySecret.Type
 export const AiKeySecret = Schema.String.check(
-	Schema.isPattern(/^(?:oc_sk_|sk-)[A-Za-z0-9_-]+$/u, {
-		message: 'Enter an OpenCode (oc_sk_), Anthropic (sk-ant-), or OpenAI (sk-) key.'
+	Schema.isPattern(/^(?:oc_sk_|sk-ant-)[A-Za-z0-9_-]+$/u, {
+		message: 'Enter an OpenCode (oc_sk_) or Anthropic (sk-ant-) key.'
 	})
 )
 
@@ -24,7 +24,6 @@ export const AiKeyId = Schema.NonEmptyString.pipe(Schema.brand('AiKeyId'))
 // Each fixed provider's name and required secret prefix.
 export const PROVIDERS = {
 	anthropic: {name: 'Anthropic', prefix: 'sk-ant-'},
-	openai: {name: 'OpenAI', prefix: 'sk-'},
 	opencode: {name: 'OpenCode', prefix: 'oc_sk_'}
 } as const satisfies Record<AiProvider, {readonly name: string; readonly prefix: string}>
 
@@ -34,9 +33,7 @@ export function keyTile(provider: AiProvider) {
 }
 
 export function keyProvider(secret: AiKeySecret): AiProvider {
-	if (String.startsWith(secret, 'oc_sk_')) return 'opencode'
-	if (String.startsWith(secret, 'sk-ant-')) return 'anthropic'
-	return 'openai'
+	return String.startsWith(secret, 'oc_sk_') ? 'opencode' : 'anthropic'
 }
 
 // A key as its tile shows it, masked.
@@ -71,9 +68,9 @@ export function providerKeys(keys: readonly AiKeyEntry[]) {
 	})
 }
 
-// The status to keep from a provider's answer, when it says anything about the key: refused, whatever was asked, or accepted for a call. A rate limit, a provider error or a catalogue read that works, which OpenCode answers to anyone, leaves the last one standing.
-export function keyVerdict(method: string, status: number) {
-	return Option.liftPredicate(status, found => found === REFUSED || (method === 'POST' && found >= 200 && found < 300))
+// The status to keep from a provider's answer, when it says anything about the key: refused, or accepted. A rate limit or a provider error leaves the last one standing.
+export function keyVerdict(status: number) {
+	return Option.liftPredicate(status, found => found === REFUSED || (found >= 200 && found < 300))
 }
 
 // A key as an agent sees it: whether it is saved and what its last call said of it, never any of its characters.
@@ -97,16 +94,7 @@ export class AiKey extends Model.Class<AiKey>('AiKey')({
 	static readonly table = 'ai_keys'
 }
 
-export class AiKeyIdentity extends Schema.Class<AiKeyIdentity, {readonly brand: unique symbol}>(
-	'gateway/AiKeyIdentity'
-)(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider'])) {}
-
-// A request Gateway answers itself, without reaching the provider.
-export class AiRefusalError extends Schema.TaggedError<AiRefusalError, {readonly brand: unique symbol}>()(
-	'AiRefusalError',
-	{message: Schema.String, status: Schema.Int}
-) {}
-
-export type JsonBody = typeof JsonBody.Type
-// An inference request's body, as both the model policy and the provider read it.
-export const JsonBody = Schema.JsonObject
+// Which saved key a call was made with.
+export type AiKeyIdentity = typeof AiKeyIdentity.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- a whole saved key passes as one
+export const AiKeyIdentity = Schema.Struct(Struct.pick(AiKey.fields, ['keyId', 'owner', 'provider']))

@@ -138,7 +138,7 @@ function runsOnImport(node: ESTree.Node) {
 
 // The sources whose loading may start no work: every one but the entry points, which exist to start it.
 const LOADED = new RegExp(
-	`^(?!.*(?:\\.test\\.ts|/(?:${ENTRY_POINT}))$).*/(?:(?:apps|packages|tools)/[^/]+|tools/create/(?:app|package)/template)/src/`,
+	`^(?!.*(?:\\.test\\.ts|/(?:${ENTRY_POINT}))$).*/(?:(?:apps|packages|tools)/[^/]+|tools/create/app/template)/src/`,
 	'u'
 )
 // The style sheets a module loads with itself, and the native setup.

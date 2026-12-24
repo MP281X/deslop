@@ -23,7 +23,6 @@ import type {Component} from 'effect/ui'
 
 import {DELETE} from '@deslop/components/components'
 import {STATUS} from '@deslop/components/format'
-import {sections} from '@deslop/components/sections'
 import {HOURS, Hour, Tile, TileId} from '@deslop/components/wall'
 import {isDeniedCause} from '@deslop/runtime/client/live-stream'
 import {AuthError} from '@deslop/runtime/shared/auth'
@@ -34,7 +33,7 @@ import {Action, Fetched, LoadPictures, Refused} from '#reads.ts'
 import type {Run} from '#reads.ts'
 
 import {NoteId, NoteTile, NotesError} from '#notes/contract.ts'
-import {CaptureOffer, captureTarget} from '#notes/shared.ts'
+import {captureTarget} from '#notes/shared.ts'
 import {sourceMark, titleOf} from '#tiles/shared.ts'
 import type {SourceMark} from '#tiles/shared.ts'
 
@@ -74,7 +73,6 @@ export const Model = Schema.Struct({
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
 	refused: Schema.Array(Refused),
 	route: WallRoute,
-	savedSignOut: Schema.Boolean,
 	// The pictures this device keeps, by their key, as local files: the iPhone draws them offline and never sends its session to fetch them while drawing.
 	thumbnails: Schema.Record(Schema.String, Thumbnail),
 	waiting: Schema.Array(Waiting),
@@ -92,8 +90,7 @@ export const Message = UiSchema.TaggedEnum({
 	Confirm: {},
 	DismissProblem: {},
 	DismissQuestion: {},
-	DropRead: {link: Schema.OptionFromOptional(Schema.String), problem: Schema.OptionFromOptional(Schema.String)},
-	Dropped: {offer: CaptureOffer},
+	Dropped: {link: Schema.String},
 	// The pictures of the tiles on screen, asked for together.
 	LoadPictures: {keys: Schema.Array(Schema.String)},
 	Notes: {result: Model.fields.notes},
@@ -102,7 +99,6 @@ export const Message = UiSchema.TaggedEnum({
 	RetryPictures: {},
 	Route: {route: WallRoute},
 	Run: {action: Action},
-	SavedSignOut: {value: Schema.Boolean},
 	Settled: {action: Action, problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)},
 	// Pictures that arrived, or could not be kept or drawn, since the last ones.
 	Thumbnails: {fetched: Schema.Array(Fetched)},
@@ -120,7 +116,6 @@ export function initialModel(route: WallRoute): Model {
 		problem: Option.none(),
 		refused: [],
 		route,
-		savedSignOut: false,
 		thumbnails: {},
 		waiting: [],
 		writes: {count: 0, feedback: 'success'}
@@ -442,8 +437,8 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 	]
 }
 
-// The one section, and a tile's width over its height.
-export const SECTIONS = sections([{id: 'saves', label: 'Saves', symbol: 'photo'}])
+// What the page holds, and a tile's width over its height.
+export const SAVES = {label: 'Saves', symbol: 'photo'} as const
 export const TILE_SHAPE = 0.91
 
 // What the viewer offers under a save, in the words of every surface.

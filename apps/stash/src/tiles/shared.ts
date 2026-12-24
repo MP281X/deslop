@@ -1,45 +1,13 @@
-import {Array, Function, Option, Schema, String, pipe} from 'effect'
+import {Option, Schema, String, pipe} from 'effect'
 
-import {NoteTile, PHOTO_TOO_LARGE} from '#notes/contract.ts'
+import {NoteTile} from '#notes/contract.ts'
 import type {NoteItem} from '#notes/contract.ts'
-import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED, openTarget, siteOf, sourceOf} from '#notes/shared.ts'
-
-// Stash's own reasons a save failed that help its owner, word for word. A stored reason can also hold a provider's or a tool's answer, which can name people or links, so any other text shows as the general reason.
-const SHOWN_REASONS = [
-	UNCONFIRMED,
-	'Loading the picture took too long.',
-	'Stash could not hear the video.',
-	'The link names no post.',
-	'The note changed while it was being read.',
-	'The picture is not a JPEG, PNG, WebP or GIF image.',
-	'The picture is too large.',
-	'The short link leads to no post.',
-	'The source answered in an unknown format.',
-	'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
-	'Only public web links can be read.',
-	'Tagging stopped before it finished.',
-	'The link could not be loaded.',
-	'The link host could not be found.',
-	'The link points to a private network.',
-	'The link redirects too often.',
-	PHOTO_TOO_LARGE,
-	'The site answered with a bot check.',
-	'The site blocks automated reading.',
-	'The source is too large to read.',
-	'This note was deleted after it was saved.'
-]
+import {openTarget, siteOf, sourceOf} from '#notes/shared.ts'
 
 // Why a failed note could not be read, for its owner and for agents alike; any other note has no reason.
 export function reasonOf(note: NoteItem) {
 	if (note.status !== 'failed') return Option.none<string>()
-	if (Option.contains(note.failure, 'Unavailable')) return Option.some('Check your AI key in Gateway.')
-	const issue = Option.getOrElse(note.issue, Function.constant(''))
-	if (issue === 'An update interrupted this read. Retry to finish it.') {
-		return Option.some('An update interrupted this read.')
-	}
-	if (Option.isSome(String.match(issue, /InsufficientPermissions|HTTP 403/iu))) return Option.some(ORGANIZER_DENIED)
-	if (Option.isSome(String.match(issue, /^The link answered with status \d{3}\.$/u))) return Option.some(issue)
-	return Option.some(Array.contains(SHOWN_REASONS, issue) ? issue : ORGANIZER_FAILED)
+	return Option.contains(note.failure, 'Unavailable') ? Option.some('Check your AI key in Gateway.') : note.issue
 }
 
 // A site or a kind of save in words, and its symbol.

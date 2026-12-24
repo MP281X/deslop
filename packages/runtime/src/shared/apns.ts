@@ -61,7 +61,7 @@ export function apnsAnswer(answer: {channel: Option.Option<string>; reason: Opti
 		return ApnsAnswer.cases.TooLarge.make(answer)
 	}
 	if (Option.contains(answer.reason, 'ChannelNotRegistered')) return ApnsAnswer.cases.ChannelGone.make(answer)
-	// An expired provider token is our signature's fault: the token is renewed and the device kept.
+	// An expired provider token is our signature's fault: the device is kept.
 	if (Option.contains(answer.reason, 'ExpiredProviderToken')) return ApnsAnswer.cases.Retry.make(answer)
 	if (
 		answer.status === 410 ||

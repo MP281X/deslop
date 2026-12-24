@@ -1,4 +1,4 @@
-import {Array, Console, Effect, FileSystem, Function, Path, pipe} from 'effect'
+import {Array, Console, Effect, FileSystem, Path, pipe} from 'effect'
 
 import {CliError} from 'effect/cli'
 
@@ -22,8 +22,8 @@ const copyEntry = Effect.fnUntraced(function* (input: {
 
 export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (input: {
 	from: string
-	// Whether a file of the template is copied; every one by default.
-	keep?: (entry: string) => boolean
+	// Whether a file of the template is copied.
+	keep: (entry: string) => boolean
 	rewrite: Rewrite
 	to: string
 }) {
@@ -46,7 +46,7 @@ export const copyTemplate = Effect.fn('CopyTemplate.copyTemplate')(function* (in
 
 			yield* pipe(
 				yield* fs.readDirectory(input.from, {recursive: true}),
-				Array.filter(input.keep ?? Function.constTrue),
+				Array.filter(input.keep),
 				// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed copy must abort before the temporary tree is renamed to the destination.
 				Effect.forEach(entry => copyEntry({directory: input.from, entry, rewrite: input.rewrite, root}), {
 					concurrency: 'unbounded'

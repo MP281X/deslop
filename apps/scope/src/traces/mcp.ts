@@ -1,19 +1,17 @@
-import {Array, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
-import {Tool} from 'effect/ai'
+import {Tool, Toolkit} from 'effect/ai'
 
-import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {brokenSetOf, groupedSteps, outcomeOf} from './shared.ts'
-import {traceView} from './web.ts'
+import {brokenSetOf, groupedSteps} from './shared.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'
 import {attributesFlat, compactLog, tenth} from '#search/results.ts'
 import {Side, SpanId, SpanLocator, TraceId, appName, sideOf} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, TraceTree} from '#telemetry/contract.ts'
-import {spanFailureText} from '#telemetry/screen.ts'
+import {spanFailureText} from '#telemetry/failure.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosticText, failureMessage} from '#telemetry/shared.ts'
 
@@ -39,6 +37,7 @@ export const CallOrder = Schema.Literals(['one after another', 'together'])
 class TimelineStep extends Schema.Class<TimelineStep, {readonly brand: unique symbol}>('scope/TimelineStep')({
 	app: Schema.OptionFromOptionalKey(AppName),
 	calls: Schema.OptionFromOptionalKey(Schema.Int),
+	denied: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 	detail: Schema.OptionFromOptionalKey(Schema.String),
 	error: Schema.OptionFromOptionalKey(Schema.String),
 	logs: Schema.OptionFromOptionalKey(Schema.Array(Schema.String)),
@@ -69,6 +68,8 @@ export class SpanDetail extends Schema.Class<SpanDetail, {readonly brand: unique
 
 export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: unique symbol}>('scope/TraceVerdict')({
 	app: Schema.OptionFromOptionalKey(AppName),
+	at: Schema.DateTimeUtcFromString,
+	ended: Schema.OptionFromOptionalKey(Schema.Literals(['passed', 'failed', 'denied'])),
 	id: TraceId,
 	ms: DurationFromFiniteMillis,
 	omitted: Schema.OptionFromOptionalKey(Schema.Int),
@@ -80,7 +81,7 @@ export class TraceVerdict extends Schema.Class<TraceVerdict, {readonly brand: un
 }) {}
 
 const showTrace = Tool.make('show_trace', {
-	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. Failed steps come with their error, the first with its logs. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
+	description: `Where a run’s time went, in ms: equal steps are one row with their calls, the time they took in all and whether they ran one after another or together; A > B is a step that its child fills. Steps under 1% of the run are only counted in omitted. at is when it started, which offsetMs counts from; ended says failed when any step of its own broke, even one the route handled. Failed steps come with their error, the first with its logs; denied ones, refused a sign-in or a permission, with their error alone. A stream is not counted in the run’s length. Pass a timeline spanId (with that span's traceId as id when present) for its timing, failure text, attributes and first ${SPAN_LOGS} log lines; span.more says search_logs by trace reads further lines.`,
 	failure: TelemetryError,
 	parameters: TraceInput,
 	success: TraceVerdict
@@ -88,35 +89,42 @@ const showTrace = Tool.make('show_trace', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const traceAppTools = viewed(showTrace, {title: 'Trace waterfall'})
+export const traceAppTools = Toolkit.make(showTrace)
 
-// What the model and inline waterfall share: a single chronological timeline with errors and logs attached to the relevant spans.
+// What the model reads of a run: a single chronological timeline with errors and logs attached to the relevant spans.
 export function verdictOf(
 	tree: TraceTree,
 	failureLogs: readonly DiagnosticLog[],
 	diagnostics: Readonly<Record<string, {attributes: Attributes; message: Option.Option<string>}>> = {}
 ) {
 	const plan = groupedSteps(tree)
-	const traceApp = Option.map(plan.root, span => appName(span.service))
-	const traceSide = Option.flatMap(plan.root, span => sideOf(span.service, span.runtime))
+	const traceApp = Option.map(plan.outcome.root, span => appName(span.service))
+	const traceSide = Option.flatMap(plan.outcome.root, span => sideOf(span.service, span.runtime))
 	return TraceVerdict.make({
 		app: traceApp,
+		at: DateTime.addDuration(tree.start, plan.from),
+		ended: plan.outcome.ended,
 		id: tree.id,
-		ms: tenth(outcomeOf(tree).duration),
+		ms: tenth(plan.outcome.duration),
 		omitted: Option.liftPredicate(plan.omitted, count => count > 0),
-		route: Option.map(plan.root, span => diagnosticText(span.name)),
+		route: Option.map(plan.outcome.root, span => diagnosticText(span.name)),
 		span: Option.none(),
 		spans: plan.spans,
 		startedBy: Option.map(plan.startedBy, span => ({name: diagnosticText(span.name), traceId: span.traceId})),
 		timeline: Array.map(plan.rows, step => {
 			const calls = Option.liftPredicate(step.calls, count => count > 1)
-			const failure = Option.map(step.failed, span => {
+			const failure = Option.map(step.broken, span => {
 				const diagnostic = diagnostics[SpanLocator.key(span)]
 				return spanFailureText(span, Option.fromUndefinedOr(diagnostic?.attributes), diagnostic?.message)
 			})
 			return TimelineStep.make({
 				app: Option.liftPredicate(appName(step.span.service), value => !Option.contains(traceApp, value)),
 				calls,
+				denied: pipe(
+					step.broken,
+					Option.filter(span => span.status === 'denied'),
+					Option.as(true as const)
+				),
 				detail: Option.flatMap(failure, Struct.get('detail')),
 				error: pipe(failure, Option.flatMap(Struct.get('error')), Option.map(diagnosticText)),
 				logs: pipe(
@@ -142,9 +150,6 @@ export function verdictOf(
 export const traceAppHandlers = traceAppTools.toLayer(
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry
-		function logsOf(ids: readonly TraceId[], span: SpanLocator, limit: number) {
-			return telemetry.readLogs(ids, Option.some(span), Option.none(), limit)
-		}
 		const failureAttributes = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
 			return yield* Effect.map(
 				telemetry.readAttributes(ids, span),
@@ -155,12 +160,12 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			const read = yield* telemetry.readTimeline(id)
 			const logs = yield* Option.match(read.tree.failure, {
 				onNone: () => Effect.succeed(Array.empty<DiagnosticLog>()),
-				onSome: span => Effect.map(logsOf(read.ids, span, FAILURE_LOGS), Struct.get('logs'))
+				onSome: span => Effect.map(telemetry.readLogs(span, FAILURE_LOGS), Struct.get('logs'))
 			})
-			// Only the failures shown need their full messages beyond the live timeline's frame limit.
+			// Only the failures and refusals shown need their full messages beyond the live timeline's frame limit.
 			const [attributeRows, attributeErrors] = yield* pipe(
 				groupedSteps(read.tree).rows,
-				Array.map(Struct.get('failed')),
+				Array.map(Struct.get('broken')),
 				Array.getSomes,
 				Effect.partition(span => failureAttributes(read.ids, SpanLocator.of(span)), {concurrency: 4})
 			)
@@ -180,11 +185,11 @@ export const traceAppHandlers = traceAppTools.toLayer(
 			if (Option.isNone(kept)) {
 				return yield* TelemetryError.make({message: `Span ${spanId} is no longer kept; show_trace the trace again.`})
 			}
-			const page = yield* logsOf(read.ids, span, SPAN_LOGS)
+			const page = yield* telemetry.readLogs(span, SPAN_LOGS)
 			const broken = brokenSetOf(read.tree)
 			// A subscription whose connection dropped passed, and still says so.
 			const said =
-				found.value.status === 'failed' ||
+				found.value.status !== 'ok' ||
 				HashSet.has(broken, SpanLocator.key(found.value)) ||
 				(found.value.streamed && Option.isSome(kept.value.error))
 			return SpanDetail.make({
@@ -197,30 +202,13 @@ export const traceAppHandlers = traceAppTools.toLayer(
 						)
 					: Option.none(),
 				logs: Array.map(page.logs, compactLog),
-				more: Option.isSome(page.next),
+				more: page.more,
 				ms: Duration.toMillis(found.value.durationMs),
 				name: diagnosticText(found.value.name),
 				offsetMs: Duration.toMillis(Duration.subtract(found.value.offsetMs, groupedSteps(read.tree).from)),
 				spanId,
 				traceId: id
 			})
-		}, asTelemetryError)
-		// A step read whole, for the card that opens it.
-		const stepOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
-			const kept = yield* telemetry.readAttributes(ids, span)
-			const page = yield* logsOf(ids, span, SPAN_LOGS)
-			return Option.map(kept, row => ({attributes: row.attributes, key: SpanLocator.key(span), logs: page.logs}))
-		})
-		// The run as its answer, one step of it read whole: the span asked for, which starts open, else where it broke.
-		const drawTrace = Effect.fnUntraced(function* (id: TraceId, asked: Option.Option<SpanLocator>) {
-			const read = yield* telemetry.readTimeline(id, Option.map(asked, Struct.get('spanId')))
-			const steps = yield* pipe(
-				asked,
-				Option.orElse(() => read.tree.failure),
-				Option.toArray,
-				Effect.forEach(span => stepOf(read.ids, span), {concurrency: 1})
-			)
-			return yield* renderMcp(h => traceView(h, read.tree, {asked, read: Option.flatten(Array.head(steps))}))
 		}, asTelemetryError)
 		return traceAppTools.of({
 			show_trace: input =>
@@ -229,12 +217,7 @@ export const traceAppHandlers = traceAppTools.toLayer(
 					Effect.forEach(Option.toArray(input.spanId), spanId => spanDetail(input.id, spanId), {concurrency: 1}),
 					(answer, spans) => TraceVerdict.make(Struct.evolve(answer, {span: () => Array.head(spans)})),
 					{concurrent: true}
-				),
-			show_trace_view: input =>
-				Option.match(input.result.span, {
-					onNone: () => drawTrace(input.result.id, Option.none()),
-					onSome: span => drawTrace(span.traceId, Option.some(SpanLocator.of(span)))
-				})
+				)
 		})
 	})
 )

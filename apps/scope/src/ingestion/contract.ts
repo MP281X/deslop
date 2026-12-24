@@ -1,80 +1,36 @@
-import {String, Duration, Effect, Function, Option, Schema, SchemaGetter, Struct, pipe} from 'effect'
+import {Effect, Option, Schema, Struct, pipe} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
 
-// OTLP accepts decimal strings and safe JSON integers. Encode as decimals so a log's digest does not depend on the input spelling.
+// Nanoseconds since 1970, as Effect's exporter writes them.
 export const Nano = pipe(
-	Schema.Union([Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)), Schema.Natural]),
-	Schema.decodeTo(Schema.BigIntFromString, {
-		decode: SchemaGetter.transform(value => `${value}`),
-		encode: SchemaGetter.passthrough()
-	}),
+	Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)),
+	Schema.decodeTo(Schema.BigIntFromString),
 	Schema.decodeTo(Schema.DurationFromNanos)
 )
 
-// OTLP's 0 means a time was never set, the same as an absent one.
-export const SetNano = pipe(
-	Schema.OptionFromOptionalKey(Nano),
-	Schema.decodeTo(Schema.Option(Schema.toType(Nano)), {
-		decode: SchemaGetter.transform(value => Option.filter(value, Duration.isPositive)),
-		encode: SchemaGetter.transform(Function.identity)
-	})
-)
-
-// OTLP's severity scale runs 1 to 24; its 0 means unset, so a text level can stand in. Anything off the scale rejects its record.
-export const Severity = pipe(
-	Schema.OptionFromOptionalKey(Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 0}))),
-	Schema.decodeTo(Schema.Option(Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 1}))), {
-		decode: SchemaGetter.transform(value => Option.filter(value, level => level > 0)),
-		encode: SchemaGetter.transform(Function.identity)
-	})
-)
-
-// Senders that emit blank IDs should correlate the same way as senders that omit them.
-export const SpanIdFromEmpty = pipe(
-	Schema.OptionFromOptionalKey(Schema.Union([SpanId, Schema.Literal('')])),
-	Schema.decodeTo(Schema.Option(Schema.toType(SpanId)), {
-		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is SpanId => !String.isEmpty(id))),
-		encode: SchemaGetter.transform(Function.identity)
-	})
-)
-
-export const TraceIdFromEmpty = pipe(
-	Schema.OptionFromOptionalKey(Schema.Union([TraceId, Schema.Literal('')])),
-	Schema.decodeTo(Schema.Option(Schema.toType(TraceId)), {
-		decode: SchemaGetter.transform(value => Option.filter(value, (id): id is TraceId => !String.isEmpty(id))),
-		encode: SchemaGetter.transform(Function.identity)
-	})
-)
-
 export type Attribute = typeof Attribute.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const Attribute = Schema.Struct({key: Schema.String, value: Schema.JsonObject})
 
 export type Resource = typeof Resource.Type
-// Vendor fields should survive decoding without becoming requirements for other exporters.
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
-export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute))}).annotate({
-	parseOptions: {onExcessProperty: 'preserve'}
-})
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
+export const Resource = Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute))})
 
-export type ExportedLog = typeof ExportedLog.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const ExportedLog = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	body: Schema.OptionFromOptionalKey(Schema.JsonObject),
-	observedTimeUnixNano: SetNano,
-	severityNumber: Severity,
-	severityText: Schema.OptionFromOptionalKey(Schema.String),
-	spanId: SpanIdFromEmpty,
-	timeUnixNano: SetNano,
-	traceId: TraceIdFromEmpty
-}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+	severityNumber: Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 0})),
+	spanId: Schema.OptionFromOptionalKey(SpanId),
+	timeUnixNano: Nano,
+	traceId: Schema.OptionFromOptionalKey(TraceId)
+})
 
-// A malformed record occupies its place in an otherwise valid export; siblings still decode and no diagnostic is returned to the sender.
+// A record Effect cannot write is none: refusing the whole export for it would stop the app from sending anything for a minute.
 function record<A, I>(schema: Schema.Codec<A, I>) {
 	return pipe(
 		Schema.OptionFromNullOr(schema),
@@ -82,84 +38,47 @@ function record<A, I>(schema: Schema.Codec<A, I>) {
 	)
 }
 
-export class MalformedExportError extends Schema.TaggedError<MalformedExportError, {readonly brand: unique symbol}>()(
-	'MalformedExportError',
-	{}
-) {}
-
-export type RejectedRecords = {readonly malformed: number}
-
-// One signal's instrumentation scope: the library that exported it, and the records it carried under the signal's own key.
-function scoped<F extends Schema.Struct.Fields>(fields: F) {
-	return Schema.Struct({
-		schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-		scope: Schema.OptionFromOptionalKey(Resource),
-		...fields
-	}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-}
-
 // Each resource carries groups of records under a signal-specific scope key.
 function resources<F extends Schema.Struct.Fields>(fields: F) {
 	return Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				resource: Schema.OptionFromOptionalKey(Resource),
-				schemaUrl: Schema.OptionFromOptionalKey(Schema.String),
-				...fields
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-		)
+		Schema.Array(Schema.Struct({resource: Schema.OptionFromOptionalKey(Resource), ...fields}))
 	)
 }
 
 export const ExportedSpans = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),
+	endTimeUnixNano: Nano,
 	events: Schema.OptionFromOptionalKey(
 		Schema.Array(
-			Schema.Struct({
-				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-				name: Schema.String,
-				timeUnixNano: Nano
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+			Schema.Struct({attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)), name: Schema.String})
 		)
 	),
 	kind: Schema.OptionFromOptionalKey(Schema.Int),
-	links: Schema.OptionFromOptionalKey(
-		Schema.Array(
-			Schema.Struct({
-				attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
-				spanId: SpanId,
-				traceId: TraceId
-			}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
-		)
-	),
-	name: Schema.OptionFromOptionalKey(Schema.String),
-	parentSpanId: SpanIdFromEmpty,
+	links: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({spanId: SpanId, traceId: TraceId}))),
+	name: Schema.String,
+	parentSpanId: Schema.OptionFromOptionalKey(SpanId),
 	spanId: SpanId,
 	startTimeUnixNano: Nano,
 	status: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			code: Schema.OptionFromOptionalKey(Schema.Int),
-			message: Schema.OptionFromOptionalKey(Schema.Json)
-		}).annotate({parseOptions: {onExcessProperty: 'preserve'}})
+		Schema.Struct({code: Schema.OptionFromOptionalKey(Schema.Int), message: Schema.OptionFromOptionalKey(Schema.Json)})
 	),
 	traceId: TraceId
-})
-	.annotate({parseOptions: {onExcessProperty: 'preserve'}})
-	.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
+}).pipe(record, Schema.Array, Schema.OptionFromOptionalKey)
 
 export type TracesRequest = typeof TracesRequest.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const TracesRequest = Schema.Struct({
-	resourceSpans: resources({scopeSpans: Schema.OptionFromOptionalKey(Schema.Array(scoped({spans: ExportedSpans})))})
+	resourceSpans: resources({
+		scopeSpans: Schema.OptionFromOptionalKey(Schema.Array(Schema.Struct({spans: ExportedSpans})))
+	})
 })
 
 export type LogsRequest = typeof LogsRequest.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: decoding preserves vendor fields, and the ingest path reads each record once without wrapping it.
+// oxlint-disable-next-line @deslop/lint/schema-class -- OTLP wire record: the ingest path reads each record once without wrapping it.
 export const LogsRequest = Schema.Struct({
 	resourceLogs: resources({
 		scopeLogs: Schema.OptionFromOptionalKey(
-			Schema.Array(scoped({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
+			Schema.Array(Schema.Struct({logRecords: ExportedLog.pipe(record, Schema.Array, Schema.OptionFromOptionalKey)}))
 		)
 	})
 })

@@ -19,7 +19,3 @@ import {Schema} from 'effect'
 export class Note extends Schema.Class<Note, {readonly brand: unique symbol}>('notes/Note')({title: Schema.String}) {}
 export type Notes = typeof Notes.Type
 export const Notes = Schema.Array(Schema.Struct({note: Note, pinned: Schema.Boolean}))
-// file: grant.ts
-import {Schema} from 'effect'
-
-export const Grant = Schema.Struct({access_token: Schema.NonEmptyString, clientSecret: Schema.String, code_verifier: Schema.String, scope: Schema.String, session: Schema.OptionFromOptionalKey(Schema.NonEmptyString)}) // reported

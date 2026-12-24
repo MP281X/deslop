@@ -15,7 +15,6 @@ function chapter(title: string) {
 		number: ChapterNumber.make(245.5),
 		pages: ['https://example.com/page.png'],
 		postedAt: Option.none(),
-		revisedAt: Option.none(),
 		series: 'manga',
 		source: 'https://cubari.moe/read/imgchest/fixture/',
 		title

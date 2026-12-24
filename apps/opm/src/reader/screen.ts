@@ -117,7 +117,7 @@ export function spreadFrame(pages: readonly {aspect: number}[], size: {height: n
 	}
 }
 
-// Keep each local file leased to a page in the strip, not to the pane that the hinge can remount.
+// Each file belongs to a page in the strip, not to the pane that the hinge can remount.
 export function readingWindow(model: ChaptersModel) {
 	const strip = chapterView(model)
 	if (!model.native || Predicate.isUndefined(strip)) return []

@@ -33,20 +33,11 @@ export class RidesError extends Schema.TaggedError<RidesError, {readonly brand: 
 	message: Schema.String
 }) {}
 
+// A failure of Trips or a service it needs, never of the ticket, so the same ticket is worth sending again.
 export class ImportError extends Schema.TaggedError<ImportError, {readonly brand: unique symbol}>()('ImportError', {
 	cause: LocalCause,
-	message: Schema.String,
-	reason: Schema.Literals(['bare-url', 'no-ride', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
+	message: Schema.String
 }) {}
-
-export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
-
-export const rejectBookingLink = Effect.fn('Rides.rejectBookingLink')(function* (text: string) {
-	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
-	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
-	}
-})
 
 export const IMAGE_BYTES = 4_000_000
 
@@ -275,21 +266,13 @@ export class ExtractedBus extends Schema.Class<ExtractedBus, {readonly brand: un
 
 export class RideExtraction extends Schema.Class<RideExtraction, {readonly brand: unique symbol}>(
 	'trips/RideExtraction'
-)({
-	buses: Schema.Array(ExtractedBus),
-	codeOnly: Schema.Boolean,
-	flights: ExtractedFlights,
-	trains: Schema.Array(ExtractedTrain)
-}) {}
+)({buses: Schema.Array(ExtractedBus), flights: ExtractedFlights, trains: Schema.Array(ExtractedTrain)}) {}
 
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))
 
-// A share already saved and its answer, the cancellations that matched no booking, so one that iOS sends again is neither read nor saved twice.
-export class SavedImport extends Model.Class<SavedImport>('SavedImport')({
-	id: ImportId,
-	unmatchedCancellations: Schema.Int
-}) {
+// A share already saved, so one that iOS sends again is neither read nor saved twice.
+export class SavedImport extends Model.Class<SavedImport>('SavedImport')({id: ImportId}) {
 	static readonly table = 'import_receipts'
 }
 

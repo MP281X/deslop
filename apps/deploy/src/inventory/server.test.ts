@@ -237,19 +237,3 @@ it.effect(
 		assert.deepStrictEqual(yield* read, {commands: 3, restarts: [115 * minute]})
 	}, Effect.scoped)
 )
-
-it.effect(
-	'reads only the listeners on the ports asked about, and fails on a line that may be one of them',
-	Effect.fnUntraced(function* () {
-		const fixture = yield* fixtureHost()
-		const line = 'tcp LISTEN 0 511 127.0.0.1:5101 0.0.0.0:*'
-		yield* Ref.set(fixture.sockets, `${line}\n${String.replace(line, '5101', '5102')}`)
-		const found = yield* fixture.inventory.portOwnership([5102])
-		assert.deepStrictEqual(
-			Array.map(found.listeners, socket => socket.item.port),
-			[Option.some(5102)]
-		)
-		yield* Ref.set(fixture.sockets, `${line}\ntcp LISTEN`)
-		assert.isTrue(yield* Effect.isFailure(fixture.inventory.portOwnership([5101])))
-	}, Effect.scoped)
-)

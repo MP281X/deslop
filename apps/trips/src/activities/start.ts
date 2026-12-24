@@ -30,27 +30,15 @@ export const startAnswers = Effect.gen(function* () {
 				Equal.equals(target.device.token, held.token)
 			)
 		}),
-		settle: (answer: ApnsAnswer, target: Starter) =>
-			ApnsAnswer.match(answer, {
-				Accepted: () => Effect.void,
-				ChannelGone: gone =>
-					PushError.make({
-						cause: Option.some(gone),
-						message: 'Apple does not know the channel of the Live Activity start.'
-					}),
-				DeadToken: Effect.fnUntraced(function* (dead) {
-					yield* Cache.set(refusals, target.bundle, {dead: true, token: target.device.token})
-					return yield* PushError.make({cause: Option.some(dead), message: 'Apple rejected the Live Activity token.'})
-				}),
-				Refused: Effect.fnUntraced(function* (refused) {
-					yield* Cache.set(refusals, target.bundle, {dead: false, token: target.device.token})
-					return yield* PushError.make({cause: Option.some(refused), message: 'Apple refused the Live Activity start.'})
-				}),
-				Retry: retry =>
-					PushError.make({cause: Option.some(retry), message: 'Apple did not accept the Live Activity start.'}),
-				// The ride's words are too long, which no token can fix, so the iPhone stays registered.
-				TooLarge: tooLarge =>
-					PushError.make({cause: Option.some(tooLarge), message: 'The Live Activity has too much text to start.'})
-			})
+		// Apple's own word for it is in the cause.
+		settle: Effect.fnUntraced(function* (answer: ApnsAnswer, target: Starter) {
+			if (ApnsAnswer.isAnyOf(['Accepted'])(answer)) return
+			// Words too long, which no token can fix, wait too: each try costs a channel.
+			if (ApnsAnswer.isAnyOf(['DeadToken', 'Refused', 'TooLarge'])(answer)) {
+				const dead = ApnsAnswer.isAnyOf(['DeadToken'])(answer)
+				yield* Cache.set(refusals, target.bundle, {dead, token: target.device.token})
+			}
+			return yield* PushError.make({cause: Option.some(answer), message: 'Apple refused the Live Activity start.'})
+		})
 	}
 })

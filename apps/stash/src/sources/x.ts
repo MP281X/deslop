@@ -19,7 +19,7 @@ import {PostId} from './contract.ts'
 import type {FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
 import {Extraction} from '#notes/contract.ts'
-import {X_MEDIA_LINK, canonical, namesLink, plainText} from '#notes/shared.ts'
+import {X_MEDIA_LINK, canonical, plainText} from '#notes/shared.ts'
 
 const X_LINK = /^https?:\/\/(?:[\w-]+\.)?(?:x|twitter)\.com\//u
 
@@ -112,43 +112,6 @@ function followed(post: FxAnyPost, link: string) {
 	return !ownMedia(post, link) && (!X_LINK.test(link) || String.includes(link, '/status/'))
 }
 
-// The marks a word may open with before a link, as in `(https://…)`.
-function opening(word: string) {
-	return pipe(String.match(word, /^[(["'“‘]*/u), Option.flatMap(Array.head), Option.getOrElse(Function.constant('')))
-}
-
-// Whether a word of a post is a link to read written whole, inside its marks or with a sentence's closing mark after it.
-function showsWhole(word: string, link: string) {
-	const rest = String.slice(word, opening(word).length)
-	return String.startsWith(rest, link) && namesLink(rest, link)
-}
-
-// A link written as Markdown, its own parentheses escaped so the address reads whole.
-function markdownLink(link: string) {
-	return `[${link}](${pipe(link, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))})`
-}
-
-// A post's words with each link to read they show whole written as a link, so the reader shows it once and the organizer can follow it.
-function linkedWords(post: FxAnyPost) {
-	const links = Array.filter(facetLinks(post), link => followed(post, link))
-	return pipe(
-		wordsOf(post),
-		String.split(' '),
-		Array.map(word =>
-			pipe(
-				links,
-				Array.findFirst(link => showsWhole(word, link)),
-				Option.match({
-					onNone: () => word,
-					onSome: link =>
-						`${opening(word)}${markdownLink(link)}${String.slice(word, opening(word).length + link.length)}`
-				})
-			)
-		),
-		Array.join(' ')
-	)
-}
-
 // A post's photos where the post shows them, and the links it names.
 function pictured(post: FxAnyPost) {
 	return Array.join(
@@ -159,17 +122,9 @@ function pictured(post: FxAnyPost) {
 			),
 			...pipe(
 				facetLinks(post),
-				// The links a post names, whole, where its words show them shortened; one its words show whole is a link there.
-				Array.filter(
-					link =>
-						followed(post, link) &&
-						!pipe(
-							wordsOf(post),
-							String.split(' '),
-							Array.some(word => showsWhole(word, link))
-						)
-				),
-				Array.map(markdownLink)
+				Array.filter(link => followed(post, link)),
+				// Written as Markdown, its own parentheses escaped so the address reads whole.
+				Array.map(link => `[${link}](${pipe(link, String.replaceAll('(', '%28'), String.replaceAll(')', '%29'))})`)
 			)
 		],
 		'\n'
@@ -180,7 +135,7 @@ function pictured(post: FxAnyPost) {
 function said(post: FxAnyPost) {
 	return pipe(
 		[
-			`**${post.author.name} (@${post.author.screen_name})**: ${linkedWords(post)}`,
+			`**${post.author.name} (@${post.author.screen_name})**: ${wordsOf(post)}`,
 			pictured(post),
 			Option.match(post.article, {
 				onNone: Function.constant(''),
@@ -305,7 +260,7 @@ export function conversationExtraction(
 				section('Earlier in the conversation', Array.map(plan.earlier, said)),
 				said(plan.status),
 				...Array.map(plan.followUps, post =>
-					pipe([linkedWords(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
+					pipe([wordsOf(post), pictured(post)], Array.filter(String.isNonEmpty), Array.join('\n\n'))
 				),
 				Option.match(plan.quote, {onNone: Function.constant(''), onSome: post => `Quoting ${said(post)}`}),
 				section('Linked posts', Array.map(posts, said)),
@@ -343,7 +298,7 @@ export function conversationExtraction(
 									`**${post.author.name} (@${post.author.screen_name})**${Option.match(post.likes, {
 										onNone: Function.constant(''),
 										onSome: likes => `, ${likes} likes`
-									})}: ${linkedWords(post)}`,
+									})}: ${wordsOf(post)}`,
 									pictured(post)
 								],
 								Array.filter(String.isNonEmpty),

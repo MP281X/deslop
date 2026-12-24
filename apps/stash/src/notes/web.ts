@@ -54,7 +54,7 @@ export function notesAnswer(
 				key: found.note.id,
 				lead: Option.match(found.picture, {
 					onNone: () => Mark(h, {large: true, symbol: mark.symbol}),
-					onSome: src => Picture(h, src, {size: {height: 36, width: 36}})
+					onSome: src => Picture(h, src, {height: 36, width: 36})
 				}),
 				line: lineOf(found.note, mark.label),
 				lineTone: found.note.status === 'failed' ? failedTone : undefined,

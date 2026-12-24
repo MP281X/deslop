@@ -43,7 +43,7 @@ import type {IconFormat, Plate} from '#sources/icons.ts'
 
 // An icon's side in pixels, sharp at the 11 points a row draws it on any screen, and the largest one opened.
 const ICON_SIDE = 48
-// How a picture is kept small beside its original.
+// How a picture is drawn small.
 const SMALL = ['-quality', '75', '-c:v', 'libwebp']
 const PLATES = {dark: '0x1c1c1e', light: '0xf2f2f2'} as const satisfies Record<Plate, string>
 
@@ -81,18 +81,13 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		// yt-dlp fetches only a link the page reader would read itself; where it connects after that is up to it and the proxy.
 		const publicLink = Effect.fnUntraced(function* (link: string) {
 			return yield* Effect.try({
-				catch: cause =>
-					NotesError.make({cause: Option.some(cause), message: 'The media link is invalid.', reason: Option.none()}),
+				catch: cause => NotesError.make({cause: Option.some(cause), message: 'The media link is invalid.'}),
 				try: () => new URL(link)
 			}).pipe(
 				Effect.flatMap(publicUrl),
 				Effect.provideService(Dns.Dns, dns),
 				Effect.mapError(cause =>
-					MediaError.make({
-						cause: Option.some(cause),
-						message: 'yt-dlp reads only public web links.',
-						reason: Option.none()
-					})
+					MediaError.make({cause: Option.some(cause), message: 'yt-dlp reads only public web links.'})
 				)
 			)
 		})
@@ -130,9 +125,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					pipe(
 						cause,
 						Option.liftPredicate(Schema.is(MediaError)),
-						Option.getOrElse(() =>
-							MediaError.make({cause: Option.some(cause), message: 'Cannot extract the media', reason: Option.none()})
-						)
+						Option.getOrElse(() => MediaError.make({cause: Option.some(cause), message: 'Cannot extract the media'}))
 					)
 				)
 			)
@@ -141,14 +134,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		const probe = Effect.fnUntraced(function* (file: string) {
 			const result = yield* run(
 				'ffprobe',
-				['-v', 'error', ...LOCAL_ONLY, '-show_entries', 'format=duration:stream=index,codec_type', '-of', 'json', file],
+				['-v', 'error', ...LOCAL_ONLY, '-show_entries', 'format=duration:stream=codec_type', '-of', 'json', file],
 				{output: ByteSize.mebibytes(4), stdin: Option.none()}
 			)
 			if (result.exitCode !== 0) {
-				return yield* MediaError.make({
-					message: `ffprobe cannot inspect the media: ${result.stderr}`,
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: `ffprobe cannot inspect the media: ${result.stderr}`})
 			}
 			return yield* Schema.decodeEffect(Schema.fromJsonString(Probe))(new TextDecoder().decode(result.stdout))
 		})
@@ -159,7 +149,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		const sample = Effect.fnUntraced(function* (video: string, work: string) {
 			const length = yield* Effect.fromOption(yield* lengthOf(video), () =>
-				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.', reason: Option.none()})
+				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.'})
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
@@ -183,10 +173,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				{output: ByteSize.mebibytes(4), stdin: Option.none()}
 			)
 			if (sampled.exitCode !== 0) {
-				return yield* MediaError.make({
-					message: `ffmpeg cannot sample the video: ${sampled.stderr}`,
-					reason: Option.none()
-				})
+				return yield* MediaError.make({message: `ffmpeg cannot sample the video: ${sampled.stderr}`})
 			}
 			return yield* pipe(
 				yield* fs.readDirectory(work),
@@ -205,10 +192,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 		}, Effect.withSpan('Media.decodeStills'))
 
-		// A wall asks for many at once, and each runs ffmpeg.
+		// A wall asks for many at once, and each runs ffmpeg. What the AI is shown waits in a line of its own, so no tile waits for a read.
 		const drawing = yield* Semaphore.make(4)
+		const viewing = yield* Semaphore.make(2)
 		const shrink = Effect.fnUntraced(
-			function* (picture: Image, drawn: {readonly graph: string; readonly output: readonly string[]}) {
+			function* (picture: Image, graph: string) {
 				const input = path.join(yield* workspace, 'picture')
 				yield* fs.writeFile(input, picture.bytes)
 				const result = yield* run(
@@ -217,35 +205,33 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						'-v',
 						'error',
 						...LOCAL_ONLY,
+						// Over any iPhone's photo, and little enough to decode a few at once.
+						'-max_pixels',
+						`${8192 * 8192}`,
 						'-i',
 						input,
 						'-vf',
-						drawn.graph,
+						graph,
 						'-frames:v',
 						'1',
 						'-f',
 						'image2pipe',
-						...drawn.output,
+						...SMALL,
 						'pipe:1'
 					],
 					{output: ByteSize.mebibytes(4), stdin: Option.none()}
 				)
 				if (result.exitCode !== 0) {
-					return yield* MediaError.make({
-						message: `ffmpeg cannot shrink the picture: ${result.stderr}`,
-						reason: Option.none()
-					})
+					return yield* MediaError.make({message: `ffmpeg cannot shrink the picture: ${result.stderr}`})
 				}
 				return result.stdout
 			},
 			Effect.scoped,
 			Effect.timeoutOrElse({
 				duration: '30 seconds',
-				orElse: () =>
-					Effect.fail(MediaError.make({message: 'Shrinking the picture took too long.', reason: Option.none()}))
+				orElse: () => Effect.fail(MediaError.make({message: 'Shrinking the picture took too long.'}))
 			}),
-			withProcesses,
-			Semaphore.withPermit(drawing)
+			withProcesses
 		)
 
 		return {
@@ -266,19 +252,11 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						Effect.timeoutOrElse({
 							duration: '2 minutes',
 							orElse: () =>
-								Effect.fail(
-									MediaError.make({
-										message: 'yt-dlp took too long to download the video for stills.',
-										reason: Option.none()
-									})
-								)
+								Effect.fail(MediaError.make({message: 'yt-dlp took too long to download the video for stills.'}))
 						}),
 						Effect.flatMap(download => {
 							if (download.exitCode === 0) return Effect.void
-							return MediaError.make({
-								message: `yt-dlp cannot download the video: ${download.stderr}`,
-								reason: Option.none()
-							})
+							return MediaError.make({message: `yt-dlp cannot download the video: ${download.stderr}`})
 						}),
 						Effect.withSpan('Media.downloadStills')
 					)
@@ -290,11 +268,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								Array.findFirst(yield* fs.readDirectory(work), String.startsWith('video.')),
 								Effect.fromOption,
 								Effect.mapError(cause =>
-									MediaError.make({
-										cause: Option.some(cause),
-										message: 'yt-dlp downloaded no video',
-										reason: Option.none()
-									})
+									MediaError.make({cause: Option.some(cause), message: 'yt-dlp downloaded no video'})
 								)
 							)
 						),
@@ -333,10 +307,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 							{output: ByteSize.kibibytes(256), stdin: Option.none()}
 						)
 						if (result.exitCode !== 0) {
-							return yield* MediaError.make({
-								message: `ffmpeg cannot draw the icon: ${result.stderr}`,
-								reason: Option.none()
-							})
+							return yield* MediaError.make({message: `ffmpeg cannot draw the icon: ${result.stderr}`})
 						}
 						return result.stdout
 					})
@@ -353,8 +324,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				Effect.scoped,
 				Effect.timeoutOrElse({
 					duration: '30 seconds',
-					orElse: () =>
-						Effect.fail(MediaError.make({message: 'Drawing the icon took too long.', reason: Option.none()}))
+					orElse: () => Effect.fail(MediaError.make({message: 'Drawing the icon took too long.'}))
 				}),
 				withProcesses
 			),
@@ -381,15 +351,14 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 						)
 						if (dump.exitCode !== 0) {
 							return yield* MediaError.make({
-								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`,
-								reason: Option.none()
+								message: `yt-dlp cannot read the video: ${String.replaceAll(dump.stderr, /https?:\/\/\S+/gu, '<link>')}`
 							})
 						}
 						const media = yield* Schema.decodeEffect(Schema.fromJsonString(MediaMetadata))(
 							new TextDecoder().decode(dump.stdout)
 						)
 						if (Option.contains(media._type, 'playlist')) {
-							return yield* MediaError.make({message: 'The link holds several videos.', reason: Option.none()})
+							return yield* MediaError.make({message: 'The link holds several videos.'})
 						}
 						return {media, url}
 					})
@@ -416,15 +385,20 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			probe,
 			run,
 			// A picture small enough to send inside a page that loads nothing itself: 72 × 72 for a 36 × 36 mark on a dense screen, cropped near its top, where a post's face or headline sits.
-			thumbnail: Effect.fn('Media.thumbnail')((picture: Image) =>
-				shrink(picture, {
-					graph: 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5',
-					output: SMALL
-				})
+			thumbnail: Effect.fn('Media.thumbnail')(
+				(picture: Image) =>
+					shrink(picture, 'scale=72:72:force_original_aspect_ratio=increase,crop=72:72:(iw-72)/2:(ih-72)/5'),
+				Semaphore.withPermit(drawing)
 			),
 			// A picture as a wall's tile draws it on a dense screen, whole, its shorter side at most 640.
-			tile: Effect.fn('Media.tile')((picture: Image) =>
-				shrink(picture, {graph: "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'", output: SMALL})
+			tile: Effect.fn('Media.tile')(
+				(picture: Image) => shrink(picture, "scale='if(gt(iw,ih),-2,min(640,iw))':'if(gt(iw,ih),min(640,ih),-2)'"),
+				Semaphore.withPermit(drawing)
+			),
+			// A picture as the AI sees it: whole and upright, each side at most the 1568 pixels it looks at.
+			view: Effect.fn('Media.view')(
+				(picture: Image) => shrink(picture, "scale='min(1568,iw)':'min(1568,ih)':force_original_aspect_ratio=decrease"),
+				Semaphore.withPermit(viewing)
 			),
 			withProcesses,
 			workspace

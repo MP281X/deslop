@@ -13,7 +13,7 @@ import {
 	pipe
 } from 'effect'
 
-import {capacityFigure, figureText, memoryFigure, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
@@ -144,13 +144,13 @@ export type Crash = {
 	readonly name: string
 	readonly reason: Option.Option<string>
 	readonly restarts: number
-	// Scope's name for the app, whose logs `Open in Scope` shows.
+	// The app's own name, whose tile a tap opens.
 	readonly source: Option.Option<string>
 	readonly steady: boolean
 }
 
 function gigabytes(bytes: number) {
-	return figureText(capacityFigure(bytes / 1e9))
+	return capacityOf(bytes / 1e9)
 }
 
 // The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
@@ -178,17 +178,13 @@ export function deployNotices(state: {
 
 			const stopped = pipe(
 				Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
-				Option.map(bytes => `killed at ${figureText(memoryFigure(bytes / 1e6))}`),
+				Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
 				Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
 			)
 			return Notice.make({
-				// Open in Scope only where Scope knows the app.
-				actions: Option.some(Option.isSome(crash.source) ? 'crash' : 'mute'),
 				body: Array.join([`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)], ', '),
 				id,
 				level: 'time-sensitive',
-				// Scope's iPhone app, at the app's page.
-				link: Option.map(crash.source, source => `scope://${Tile.address(source)}`),
 				path,
 				thread: 'crashes',
 				title: `${crash.name} keeps restarting`

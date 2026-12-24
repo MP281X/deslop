@@ -2,7 +2,7 @@
 
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
-import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, FileSystem, Hash, Path, Record, Schema, String, pipe} from 'effect'
 import type {PlatformError} from 'effect'
 
 import type {ChildProcessSpawner} from 'effect/process'
@@ -21,8 +21,6 @@ export const AppConfig = Schema.fromJsonString(
 			title: Schema.String,
 			tools: Schema.Array(Schema.String).pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
 			web: Schema.Struct({
-				// `default` leaves the on-screen keyboard over the page instead of resizing it.
-				interactiveWidget: Schema.OptionFromOptionalKey(Schema.Literal('default')),
 				preload: Schema.Array(Schema.Literals(['account', 'runtime'])).pipe(
 					Schema.withDecodingDefaultKey(Effect.succeed([]))
 				)
@@ -33,35 +31,6 @@ export const AppConfig = Schema.fromJsonString(
 
 function escaped(value: string) {
 	return pipe(value, String.replaceAll('&', '&amp;'), String.replaceAll('<', '&lt;'), String.replaceAll('"', '&quot;'))
-}
-
-// The house's document, which the shell fills.
-function houseDocument(config: AppConfig['config']) {
-	const viewport = Option.contains(config.web.interactiveWidget, 'default')
-		? ''
-		: ', interactive-widget=resizes-content'
-	const preloads = Array.map(
-		config.web.preload,
-		name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`
-	)
-	return `<!doctype html>
-<html data-design="house" lang="en">
-	<head>
-		<meta charset="UTF-8" />
-		<meta name="color-scheme" content="light dark" />
-		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover${viewport}" />
-		<link rel="icon" href="/src/icon.svg" />
-		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-		<link rel="manifest" href="/manifest.webmanifest" />
-		${Array.join(preloads, '\n\t\t')}
-		<title>${escaped(config.title)}</title>
-	</head>
-	<body>
-		<div id="root"></div><div class="ui-startup" role="status" aria-label="Loading ${escaped(config.title)}"></div>
-		<script type="module" src="/src/web/main.ts"></script>
-	</body>
-</html>
-`
 }
 
 // An app opened every day keeps the libraries it starts with across releases, which leave their file as it was.
@@ -95,12 +64,39 @@ const buildClient = Effect.fnUntraced(function* (config: AppConfig['config']) {
 	const path = yield* Path.Path
 	const fs = yield* FileSystem.FileSystem
 	const own = path.resolve('src/web/document.ts')
+	// An app without a document of its own gets the house's, which the shell fills.
 	const page = yield* (yield* fs.exists(own))
 		? Effect.tryPromise<{readonly document: OwnDocument}, BuildError>({
 				catch: cause => BuildError.make({cause, message: `Failed to import ${own}`}),
 				try: () => import(own)
 			})
-		: Effect.succeed({document: {html: Effect.succeed(houseDocument(config)), plugins: [splitLibraries]}})
+		: Effect.succeed({
+				document: {
+					html: Effect.succeed(`<!doctype html>
+<html data-design="house" lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="color-scheme" content="light dark" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+		<link rel="icon" href="/src/icon.svg" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		${pipe(
+			config.web.preload,
+			Array.map(name => `<link rel="preload" href="/api/${name}" as="fetch" crossorigin />`),
+			Array.join('\n\t\t')
+		)}
+		<title>${escaped(config.title)}</title>
+	</head>
+	<body>
+		<div id="root"></div><div class="ui-startup" role="status" aria-label="Loading ${escaped(config.title)}"></div>
+		<script type="module" src="/src/web/main.ts"></script>
+	</body>
+</html>
+`),
+					plugins: [splitLibraries]
+				}
+			})
 	const html = yield* page.document.html
 	const indexPath = path.resolve('index.html')
 	const icon = yield* fs.readFile('src/web/apple-touch-icon.png')

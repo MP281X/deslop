@@ -31,7 +31,7 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, Spent} from '#tags/server.ts'
+import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const NOTE = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
@@ -78,25 +78,24 @@ const serve = Effect.fnUntraced(function* (
 						pipe(
 							asked,
 							Ref.update(was => ({...was, choose: Number.increment(was.choose)})),
-							Effect.as({chosen: [], spent: Spent.none})
+							Effect.as([])
 						),
 					organize: () =>
 						pipe(
 							asked,
 							Ref.update(was => ({...was, organize: Number.increment(was.organize)})),
-							Effect.as({
-								organization: Organization.make({
+							Effect.as(
+								Organization.make({
 									definitions: [],
 									lessons: [],
 									summary: 'Summary',
 									tags: [TagName.make('interface')],
 									title: 'An article'
-								}),
-								spent: Spent.none
-							})
+								})
+							)
 						)
 				}),
-				Layer.mock(Media, {}),
+				Layer.mock(Media, {view: image => Effect.succeed(new Uint8Array(image.bytes))}),
 				Layer.mock(Transcripts, {})
 			])
 		),

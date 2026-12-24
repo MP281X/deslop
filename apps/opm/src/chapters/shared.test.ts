@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Struct, Array, DateTime, Effect, Fiber, HashSet, Option, Ref, Schema, Stream, pipe} from 'effect'
+import {Struct, Array, DateTime, Effect, Fiber, HashSet, Option, Ref, Schema, Stream} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -14,16 +14,7 @@ import {
 	Position,
 	keyOf
 } from './contract.ts'
-import {
-	Catalogue,
-	SavedChapters,
-	placesOf,
-	savedManifest,
-	savedPage,
-	turnPage,
-	turnsOf,
-	withoutCovers
-} from './shared.ts'
+import {Catalogue, SavedChapters, placesOf, savedManifest, savedPage, turnPage, turnsOf} from './shared.ts'
 import type {ReaderState} from './shared.ts'
 
 import {pageImage} from '#downloads/screen.ts'
@@ -63,8 +54,7 @@ it.effect(
 			manifests: [
 				Manifest.cases.Selected.make({
 					chapter: ReadingChapter.make(Struct.assign(identity, {pages: ['first', 'second'] as const})),
-					key,
-					revision: Option.none()
+					key
 				})
 			],
 			progress: Option.some([
@@ -148,27 +138,4 @@ it('pairs only portrait interior pages within each chapter and finds the same pa
 		Option.getOrThrow(Array.findFirst(turnsOf(chapters, {spread: false}, wide), pair => Array.contains(pair, 2))),
 		[2]
 	)
-})
-
-it('keeps every chapter of a copy too large to save, and asks for its covers again', () => {
-	const entry = ChapterEntry.make({
-		cover: Option.some('https://example.com/cover.png'),
-		number: ChapterNumber.make(240),
-		pageCount: 4,
-		postedAt: Option.none(),
-		series: 'manga',
-		title: 'Kept'
-	})
-	const catalogue = pipe(
-		SavedChapters.make({
-			catalogue: Option.some(Catalogue.make({entries: [entry], revision: 'server'})),
-			manifests: [],
-			progress: Option.none()
-		}),
-		withoutCovers,
-		Struct.get('catalogue'),
-		Option.getOrThrow
-	)
-	assert.deepStrictEqual(catalogue.entries, [ChapterEntry.make(Struct.assign(entry, {cover: Option.none<string>()}))])
-	assert.notStrictEqual(catalogue.revision, 'server')
 })

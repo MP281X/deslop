@@ -72,7 +72,7 @@ const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.
 	yield* Effect.sync(() => URL.revokeObjectURL(url)).pipe(Effect.delay('1 minute'), Effect.forkDetach)
 })
 
-// The web host reads each ticket from the server as its trip opens and keeps none; it opens Apple Maps links directly.
+// The web host reads each ticket from the server as its trip opens and keeps none.
 const layerActions = Layer.succeed(Handset, {
 	activation: turned('visible'),
 	keepDocuments() {
@@ -80,9 +80,6 @@ const layerActions = Layer.succeed(Handset, {
 	},
 	leaving: turned('hidden'),
 	openDocument: openWallet,
-	openUrl(url) {
-		return Effect.sync(() => location.assign(url))
-	},
 	previewDocument,
 	restoreActivities: Option.none(),
 	savedDocuments: Stream.empty,

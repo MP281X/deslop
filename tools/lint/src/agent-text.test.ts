@@ -7,11 +7,7 @@ import {ChildProcessSpawner} from 'effect/process'
 import {agentTextFindings, checkAgentText} from '#agent-text.ts'
 
 const TARGETS = {
-	'agents/my file.md': '# My file',
-	'agents/proof.md': `---
-name: proof
----
-# Proof
+	'agents/proof.md': `# Proof
 
 ## Before/After routing
 
@@ -19,23 +15,10 @@ name: proof
 # bash comment
 \`\`\`
 
-## Setup
+### The \`vp check\` step
 
-## Setup
-
-### AWS CLI
-
-## The \`<ui-skill>\` path
-
-## A &amp; B
-
-> ## Quoted
-
-## _private
-
-<a id="custom-id"></a>`,
+## See [ui](skills/ui/SKILL.md)`,
 	'agents/skills/ui/SKILL.md': '# UI',
-	'apps/stash/README.md': '# Stash\n\n## Scratch proof',
 	'packages/components/src/web': '',
 	'src/app.ts': 'export const ok = true'
 }
@@ -45,58 +28,54 @@ const TEXTS = [
 	{
 		found: [
 			'AGENTS.md:1: broken relative link "packages/missing.md"',
-			'AGENTS.md:2: broken relative link "../outside.md"',
-			'AGENTS.md:3: broken relative link "missing file.md"',
-			'AGENTS.md:6: broken relative link "agents/gone.md"'
+			'AGENTS.md:1: broken relative link "../outside.md"',
+			'AGENTS.md:3: broken heading anchor "#no-such-heading"',
+			'AGENTS.md:3: broken heading anchor "agents/proof.md#bash-comment"',
+			'AGENTS.md:3: broken heading anchor "agents/proof.md#see-uiskillsuiskillmd"'
 		],
-		name: 'refuses a link to a missing file, out of the repository or by reference',
-		text: `See [missing](packages/missing.md).
-See [escape](../outside.md) and [encoded](agents/my%20file.md "Title").
-See [angle](<missing file.md>), [web](packages/components/src/web) and [query](agents/skills/ui/SKILL.md?plain=1).
-See [ref][r], [\`proof\`](agents/proof.md) and [![shot](src/app.ts)](agents/proof.md).
-
-[r]: agents/gone.md
-[s]: agents/skills/ui/SKILL.md`
+		name: 'refuses a link to a missing file, out of the repository or to no heading',
+		text: `See [missing](packages/missing.md) and [escape](../outside.md).
+See [web](packages/components/src/web), [line](src/app.ts#L10), [route](agents/proof.md#beforeafter-routing) and [step](agents/proof.md#the-vp-check-step).
+See [self](#no-such-heading), [comment](agents/proof.md#bash-comment) and [linked](agents/proof.md#see-uiskillsuiskillmd).`
 	},
 	{
 		found: [
-			'AGENTS.md:3: broken heading anchor "#no-such-heading"',
-			'AGENTS.md:3: broken heading anchor "#"',
-			'AGENTS.md:3: broken heading anchor "agents/proof.md#bash-comment"',
-			'AGENTS.md:3: broken heading anchor "apps/stash/README.md#missing"'
+			...Array.map([6, 7, 8, 9], line => `AGENTS.md:${line}: unreadable code`),
+			'AGENTS.md: a code fence or the frontmatter stays open.',
+			...Array.map([1, 2, 3, 4, 5], line => `AGENTS.md:${line}: unreadable link`),
+			'AGENTS.md:8: broken relative link "missing.md"'
 		],
-		name: 'follows a heading anchor through code spans, entities, quotes, repeats and line numbers',
-		text: `Valid [before/after](agents/proof.md#beforeafter-routing), [dup](agents/proof.md#setup-1), [html](agents/proof.md#custom-id), [upper](agents/proof.md#AWS-CLI), [line](src/app.ts#L10-L20).
-Valid [code](agents/proof.md#the-ui-skill-path), [entity](agents/proof.md#a--b), [quoted](agents/proof.md#quoted), [private](agents/proof.md#_private), [readme](apps/stash/README.md#scratch-proof).
-Broken [self](#no-such-heading), [empty](#), [other](agents/proof.md#bash-comment), [readme](apps/stash/README.md#missing).`
+		name: 'refuses what it can’t read, where a broken link could hide',
+		text: `See [angle](<missing.md>).
+See [title](missing.md "Title").
+See [empty](agents/proof.md#).
+See [split](
+[reference]: missing.md
+A code span \`over two
+lines\` of text.
+An escaped \\\` hides [link](missing.md) up to the next \\\`.
+A \`\`double \` one\`\` [link](agents/proof.md) \` too.
+\`\`\`\`md
+\`\`\``
 	},
 	{
-		found: ['AGENTS.md:3: broken relative link "missing1.md"'],
-		name: 'pairs inline code within its paragraph and reads a long one',
-		text: `A stray \` backtick.
+		found: ['AGENTS.md:15: broken relative link "missing.md"'],
+		name: 'leaves other schemes, absolute paths and code alone, and reads on after frontmatter and a fence',
+		text: `---
+description: |
+  \`\`\`
+---
+External [pr](https://github.com/MP281X/deslop/pull/1034), [mail](mailto:dev@example.com) and [proto](//example.com/a).
+Absolute [clip](/abs/clip.mp4) and inline code \`![](/abs/clip.mp4)\` beside \`[bad](missing.md)\`.
 
-See [real](missing1.md).
-
-Ignored \`[code](missing2.md)\` span.
-
-${String.repeat('word ', 2000)}end](unmatched.md)`
-	},
-	{
-		found: [],
-		name: 'leaves other schemes, absolute paths, code, placeholders and escaped brackets alone',
-		text: `External [pr](https://github.com/MP281X/deslop/pull/1034), [http](http://example.com), [mail](mailto:dev@example.com), [file](file:///tmp/a.md), [proto](//example.com/a).
-Absolute [clip](/abs/clip.mp4) and inline code \`![](/abs/clip.mp4)\` and \`\` \`[bad](missing.md)\` \`\`.
-Placeholders [skill](<ui-skill>), [css](<ui-skill>/references/craft.md), [app](apps/<app>/AGENTS.md).
-Escaped \\[not](missing.md) and indexing arr[0](missing.md).
-
-\`\`\`sh
-cat <ui-skill>/references/craft.md
+  \`\`\`\`md
 [fenced](missing.md)
 \`\`\`
-
-~~~md
-[tilde-fenced](also-missing.md)
-~~~`
+\`\`\`\`
+~~~
+[fenced](missing.md)
+~~~
+See [real](missing.md).`
 	}
 ]
 

@@ -77,15 +77,22 @@ it('takes a train seen further on as gone at its due time when the operator miss
 			? TrenitaliaCall.make(Struct.assign(found, {arrived: Option.some(DateTime.makeUnsafe(rome(5, 53)))}))
 			: found
 	)
-	const live = trenitaliaTracking(
-		TrenitaliaRun.make(Struct.assign(RUN, {calls})),
-		train('Trenitalia', 'Rogoredo', rome(5, 20), rome(6, 24)),
-		'key',
-		NOW
-	)
+	const run = TrenitaliaRun.make(Struct.assign(RUN, {calls}))
+	function liveFrom(station: string, departs: number) {
+		return trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), 'key', NOW)
+	}
 	assert.deepStrictEqual(
-		Option.map(live, found => [found.state, found.departureActual, found.departureEstimated]),
+		Option.map(liveFrom('Rogoredo', rome(5, 20)), found => [
+			found.state,
+			found.departureActual,
+			found.departureEstimated
+		]),
 		Option.some(['airborne', Option.some(DateTime.makeUnsafe(rome(5, 20))), Option.none()])
+	)
+	// Seen reaching the traveller's own station, it has not left it.
+	assert.deepStrictEqual(
+		Option.map(liveFrom('Reggio Emilia', rome(5, 56)), Struct.get('state')),
+		Option.some('scheduled')
 	)
 })
 
@@ -123,27 +130,6 @@ it('takes nothing from an Italo run that did something later than now', () => {
 		[stateAt(3, 20), stateAt(5, 30), stateAt(6, 24)],
 		[Option.none(), Option.none(), Option.some('arrived')]
 	)
-})
-
-it('counts a train as left once a later stop saw it, though its own departure was never recorded', () => {
-	const run = TrenitaliaRun.make(
-		Struct.assign(RUN, {
-			calls: Array.map(RUN.calls, (stop, index) =>
-				index === 2
-					? TrenitaliaCall.make(Struct.assign(stop, {arrived: Option.some(DateTime.makeUnsafe(rome(5, 54)))}))
-					: stop
-			)
-		})
-	)
-	function stateFrom(station: string, departs: number) {
-		return Option.map(
-			trenitaliaTracking(run, train('Trenitalia', station, departs, rome(6, 24)), 'key', NOW),
-			Struct.get('state')
-		)
-	}
-	assert.deepStrictEqual(stateFrom('Rogoredo', rome(5, 20)), Option.some('airborne'))
-	// Seen reaching the traveller's own station, it has not left it.
-	assert.deepStrictEqual(stateFrom('Reggio Emilia', rome(5, 56)), Option.some('scheduled'))
 })
 
 // An Italo run of two calls whose departure was never recorded.

@@ -39,13 +39,13 @@ import {layerMemoryStore} from './store.ts'
 import {ApnsError, ApnsToken, apnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId} from '#shared/auth.ts'
 
+const OPTIONS = {cooldown: '30 minutes'} as const
+const SETTINGS = {app: 'scope', cooldown: '30 minutes'} as const
+
 const token = Redacted.make(ApnsToken.make(String.repeat('a', 64)))
 const session = Option.some(SessionId.make('original'))
 const NOW = DateTime.makeUnsafe('2026-12-18T12:00:00Z')
-const OPTIONS = {cooldown: '30 minutes', muted: Function.constFalse} as const
-const SETTINGS = {app: 'scope', cooldown: '30 minutes', muted: Function.constFalse} as const
 const FAILING = Notice.make({
-	actions: Option.some('mute'),
 	body: 'Trips · 6 of 9 runs failed since 06:08',
 	id: NoticeId.make('route:trips:rpc syncBoard'),
 	path: Option.some('/?trace=abc'),
@@ -53,12 +53,7 @@ const FAILING = Notice.make({
 	title: 'rpc syncBoard is failing'
 })
 const RECOVERED = Notice.make(
-	Struct.assign(FAILING, {
-		actions: Option.none(),
-		level: 'passive' as const,
-		replaces: true,
-		title: 'rpc syncBoard recovered'
-	})
+	Struct.assign(FAILING, {level: 'passive' as const, replaces: true, title: 'rpc syncBoard recovered'})
 )
 const database = Layer.provideMerge(notificationMigrations, layerMemoryStore)
 
@@ -139,9 +134,13 @@ it('replaces an open alert quietly unless the update raises its level', () => {
 	])
 })
 
-it('sends a recovery even while the incident is muted, and holds a reopening for the cooldown after it', () => {
-	const muted = {cooldown: '30 minutes', muted: (id: NoticeId) => id === FAILING.id} as const
-	const recovered = Registered.plan(phone([sentReceipt(FAILING)]), [RECOVERED], DateTime.add(NOW, {minutes: 40}), muted)
+it('sends a recovery, and holds a reopening for the cooldown after it', () => {
+	const recovered = Registered.plan(
+		phone([sentReceipt(FAILING)]),
+		[RECOVERED],
+		DateTime.add(NOW, {minutes: 40}),
+		OPTIONS
+	)
 	assert.deepStrictEqual(Array.map(recovered.steps, Struct.get('_tag')), ['Send'])
 	const closed = phone(Array.map(recovered.steps, Struct.get('receipt')))
 	assert.deepStrictEqual(stepsOf(closed, [FAILING], DateTime.add(NOW, {minutes: 60})), [])
@@ -175,15 +174,8 @@ it('withdraws an incident that ended without a recovery, and holds a reopening u
 	assert.deepStrictEqual(Registered.plan(closed, [], DateTime.add(NOW, {days: 8}), OPTIONS).kept, [])
 })
 
-it('sends a muted incident nothing, neither an update nor a withdrawal', () => {
-	const muted = {cooldown: '30 minutes', muted: (id: NoticeId) => id === FAILING.id} as const
-	assert.deepStrictEqual(Registered.plan(phone(), [FAILING], NOW, muted).steps, [])
-})
-
 it('replaces a lasting digest whenever it changes and never withdraws it', () => {
-	const digest = Notice.make(
-		Struct.assign(FAILING, {actions: Option.none(), lasting: true, revision: Option.some('4')})
-	)
+	const digest = Notice.make(Struct.assign(FAILING, {lasting: true, revision: Option.some('4')}))
 	const [sent] = Registered.plan(phone(), [digest], NOW, OPTIONS).steps
 	assert.deepStrictEqual([sent?._tag, sent?.receipt.open], ['Send', false])
 	const shown = phone(Option.fromUndefinedOr(sent).pipe(Option.map(Struct.get('receipt')), Option.toArray))
@@ -195,11 +187,10 @@ it('replaces a lasting digest whenever it changes and never withdraws it', () =>
 	assert.deepStrictEqual(stepsOf(shown, []), [])
 })
 
-it('writes the level, stack, buttons and deep link Apple and the phone read, and keeps a collapse id within 64 bytes', () => {
+it('writes the level, stack and deep link Apple and the phone read, and keeps a collapse id within 64 bytes', () => {
 	assert.deepStrictEqual(noticePayload(FAILING), {
 		aps: {
 			alert: {body: FAILING.body, title: FAILING.title},
-			category: 'deslop.mute',
 			'interruption-level': 'active',
 			sound: 'default',
 			'thread-id': 'failures'

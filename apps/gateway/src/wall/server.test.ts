@@ -1,11 +1,28 @@
 import {NodeCrypto} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Layer, MutableRef, Option, Predicate, Redacted, String} from 'effect'
+import {
+	Array,
+	ConfigProvider,
+	Duration,
+	Effect,
+	Layer,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Redacted,
+	Stream,
+	String,
+	Struct
+} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
+import {TestClock} from 'effect/testing'
 
 import {TileActionId} from '@deslop/components/wall'
+import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 import {WallError} from '@deslop/runtime/shared/wall'
@@ -13,8 +30,10 @@ import {WallError} from '@deslop/runtime/shared/wall'
 import {PASTE} from './keys.ts'
 import {GatewayWall} from './server.ts'
 
+import {AiMetering} from '#ai-metering/server.ts'
 import {keyTile} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
+import {IDLE_DAYS} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
 
@@ -73,6 +92,68 @@ it.layer(
 
 			yield* wall.act(OWNER, {action: TileActionId.make('sign-out'), pasted: Option.none(), tile: 'a-session'})
 			assert.deepStrictEqual(MutableRef.get(ended), ['a-session'])
+		})
+	)
+)
+
+const reads = MutableRef.make(0)
+
+it.layer(
+	GatewayWall.layer.pipe(
+		Layer.provideMerge(Sessions.layer),
+		Layer.provideMerge(layerMemoryStore),
+		Layer.provide(
+			Layer.mergeAll(
+				NodeCrypto.layer,
+				ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'})),
+				Layer.mock(AiMetering, {
+					hours: () =>
+						Effect.sync(() => {
+							MutableRef.increment(reads)
+							return []
+						})
+				}),
+				Layer.mock(AiProxy, {keys: () => Effect.succeed([])}),
+				Layer.mock(Tailnet, {}),
+				Layer.succeed(Origins, originsOn('example.test', 'gateway'))
+			)
+		)
+	)
+)(test =>
+	test.effect(
+		'an open wall hears an expiry, a sign-in, a use and a sign-out, and no check',
+		Effect.fnUntraced(function* () {
+			const wall = yield* GatewayWall
+			const sessions = yield* Sessions
+			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login'}
+			const browsers = yield* Queue.unbounded<number>()
+			// Opened a minute before the only browser runs out.
+			yield* sessions.create(browser)
+			yield* TestClock.adjust(Duration.subtract(Duration.days(IDLE_DAYS), Duration.minutes(1)))
+			yield* wall.watch(OWNER, Option.none()).pipe(
+				Stream.map(found => Array.getSomes(Array.map(found.tiles, Struct.get('removal'))).length),
+				Stream.changes,
+				Stream.runForEach(count => Queue.offer(browsers, count)),
+				Effect.forkScoped
+			)
+			assert.strictEqual(yield* Queue.take(browsers), 1)
+			yield* TestClock.adjust('1 minute')
+			assert.strictEqual(yield* Queue.take(browsers), 0)
+			yield* TestClock.adjust('2 seconds')
+			const secret = yield* sessions.create(browser)
+			assert.strictEqual(yield* Queue.take(browsers), 1)
+			yield* TestClock.adjust('2 seconds')
+
+			const before = MutableRef.get(reads)
+			yield* sessions.current(secret, 'verify')
+			yield* TestClock.adjust('2 seconds')
+			assert.strictEqual(MutableRef.get(reads), before)
+			yield* sessions.current(secret, 'use')
+			yield* TestClock.adjust('2 seconds')
+			assert.strictEqual(MutableRef.get(reads), Number.increment(before))
+
+			yield* sessions.forget(secret)
+			assert.strictEqual(yield* Queue.take(browsers), 0)
 		})
 	)
 )

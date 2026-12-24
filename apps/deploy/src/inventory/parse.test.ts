@@ -210,6 +210,8 @@ it('reads a quoted process name and the socket behind it, and keeps a dual-stack
 	assert.deepStrictEqual(Array.map(socket.processes, Struct.get('name')), ['x" ino:1 sk:1'])
 	assert.strictEqual(socket.cookie, '2a')
 	assert.isTrue(ipv4Reachable(socket.address))
+	assert.isTrue(ipv4Reachable('[::ffff:127.0.0.1]:31000'))
+	assert.isTrue(ipv4Reachable('127.0.0.1%lo:31000'))
 	assert.isFalse(ipv4Reachable('[::]:31000'))
 	assert.isFalse(ipv4Reachable('[::1]:31000'))
 })

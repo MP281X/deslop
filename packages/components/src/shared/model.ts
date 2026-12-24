@@ -1,4 +1,4 @@
-import {Array, Effect, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Option, Schema, String, pipe} from 'effect'
 
 // oxlint-disable-next-line eslint/no-restricted-imports -- Expo UI ships the SF Symbol names, which the web and iPhone share
 import type {ImageProps} from '@expo/ui/swift-ui'
@@ -26,16 +26,8 @@ export type ButtonOptions = {
 	symbol: SymbolName
 }
 
-// A key a constructor may leave out, absent unless given.
-function optional<S extends Schema.Top>(schema: S) {
-	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
-}
-
-// A flag a constructor may leave out, off unless given.
-export const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
-
 // A failure the iPhone shows as the system's alert, titled by `label`, never as a sheet.
-export type FailureAlertOptions = {dismiss: Selection['back']; failure: FailureOptions; label: string}
+export type FailureAlertOptions = {cause?: string | undefined; dismiss: Press; label: string}
 
 // The shell's account as every screen draws it: who is signed in, how to sign out and why the last one failed.
 export type AccountSignOut = {
@@ -46,9 +38,6 @@ export type AccountSignOut = {
 	readonly press: Press
 	readonly problem: Option.Option<string>
 }
-
-// Why an action failed, in one line unless its title says it, and the way to ask again when asking can help.
-export type FailureOptions = {cause?: string | undefined; retry?: Press | undefined}
 
 // What is asked before something goes for good, as the iPhone's system alert and the web's dialog: the question, the word that does it, and the presses that do it or leave it.
 export type QuestionOptions = QuestionPresses & {
@@ -64,7 +53,6 @@ export type SymbolName = typeof SymbolName.Type
 export const SymbolName = Schema.Literals([
 	'airplane',
 	'airplane.arrival',
-	'ant',
 	'app',
 	'arrow.clockwise',
 	'arrow.up.right',
@@ -89,10 +77,8 @@ export const SymbolName = Schema.Literals([
 	'envelope',
 	'exclamationmark.triangle',
 	'globe',
-	'info.circle',
 	'iphone',
 	'key',
-	'keyboard',
 	'laptopcomputer',
 	'link',
 	'location',
@@ -101,7 +87,6 @@ export const SymbolName = Schema.Literals([
 	'person.crop.circle',
 	'phone',
 	'photo',
-	'point.topleft.down.to.point.bottomright.curvepath',
 	'printer',
 	'questionmark.folder',
 	'rectangle.on.rectangle',
@@ -117,34 +102,9 @@ export const SymbolName = Schema.Literals([
 	'ticket',
 	'tram.fill',
 	'trash',
-	'waveform.path.ecg',
 	'wifi.slash',
-	'xmark',
-	'xmark.octagon'
+	'xmark'
 ])
-
-const ControlFields = {
-	disabled: Flag,
-	// oxlint-disable-next-line @deslop/lint/typed-id -- each screen names its own commands, and its `choose` decodes the id it receives into its own schema.
-	id: Schema.NonEmptyString,
-	// What a screen reader reads.
-	label: Schema.String,
-	symbol: optional(SymbolName)
-}
-
-// A toolbar's own control may lead it: its label then stands beside its symbol.
-const Lead = {primary: Flag}
-
-// One of a menu's exclusive choices, the chosen one checked.
-export const Choice = Schema.TaggedStruct('Choice', {...ControlFields, checked: Schema.Boolean})
-
-// A press the screen answers through its toolbar's `choose`; a destructive one is drawn in the error colour, for what can't be undone.
-export const CommandControl = Schema.TaggedStruct('Command', {...ControlFields, ...Lead, destructive: Flag})
-
-// A place the web opens in a new tab, drawn as a link so the browser can copy it. The iPhone sends its id through `choose`, and the screen opens it.
-export const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href: Schema.String})
-
-export const MenuItem = Schema.Union([Choice, CommandControl, Link])
 
 // The signed-in account as its account menu draws it: its name, and its GitHub picture where it has one.
 export class Profile extends Schema.Class<Profile, {readonly brand: unique symbol}>('components/Profile')({
@@ -157,38 +117,7 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 	}
 }
 
-// A menu drawn behind its button. The web shows its note over the items, such as a booking's code.
-export const Menu = Schema.TaggedStruct('Menu', {
-	...ControlFields,
-	...Lead,
-	items: Schema.Array(MenuItem),
-	note: optional(Schema.String)
-})
-
-// What a toolbar, a menu or a swiped row offers; build one with `Control.cases.<tag>.make`.
-export type Control = typeof Control.Type
-export const Control = Schema.Union([Choice, CommandControl, Link, Menu]).pipe(Schema.toTaggedUnion('_tag'))
-
-// What a toolbar holds itself: a command, a link or a menu of the others.
-export type ToolbarAction = typeof ToolbarAction.Type
-export const ToolbarAction = Schema.Union([CommandControl, Link, Menu])
-
-export type ToolbarOptions = {
-	actions: readonly ToolbarAction[]
-	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
-}
-
-// Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
-export const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
-export function checkedActions<A extends Control>(actions: readonly A[]) {
-	CommandIds.make(Array.map(actions, Struct.get('id')))
-	CommandIds.make(
-		Array.flatMap(actions, action =>
-			Control.isAnyOf(['Menu'])(action) ? Array.map(action.items, Struct.get('id')) : [action.id]
-		)
-	)
-	return actions
-}
+export type ToolbarOptions = {choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>}
 
 // Who is signed in: the account read, when it is, and whether its session can end here; a saved session can end before its account is read.
 export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique symbol}>('components/SignedIn')({
@@ -198,22 +127,6 @@ export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique sym
 
 export function accountLabel(name: string) {
 	return `@${name}`
-}
-// A toolbar choice as the screen's message, its id already one the screen's `id` schema names; any other choice is dropped.
-export function chooseToolbar<M, Id>(
-	id: Schema.Codec<Id, string>,
-	// oxlint-disable-next-line @deslop/lint/absence-is-option -- an effect/ui event handler drops the event when it answers undefined, so a rejected choice answers that.
-	message: (input: {id: Id}) => NoInfer<M> | undefined
-) {
-	return (el: View.ContainerBuilder<M>, event: string, identify: Parameters<ToolbarOptions['choose']>[2]) =>
-		el.on(event, payload =>
-			pipe(
-				identify(payload),
-				Option.flatMap(Schema.decodeOption(id)),
-				Option.map(chosen => message({id: chosen})),
-				Option.getOrUndefined
-			)
-		)
 }
 
 // Each edit of the bottom search as the screen's message, made from the text the field holds.

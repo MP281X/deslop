@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import {figureText, memoryFigure} from '@deslop/components/format'
+import {memoryOf} from '@deslop/components/format'
 
 import type {Sample} from './contract.ts'
 
@@ -68,7 +68,7 @@ export function processTrackUsage(rows: readonly Process[]) {
 
 // Bytes in decimal units, as Apple's platforms count them: MB under a gigabyte, GB from one.
 export function bytesLabel(bytes: number) {
-	return figureText(memoryFigure(bytes / 1e6))
+	return memoryOf(bytes / 1e6)
 }
 
 // A reading over the range: CPU in percent of the machine, memory in bytes; none where the range read nothing.

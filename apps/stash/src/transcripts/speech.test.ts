@@ -46,13 +46,6 @@ const read = Effect.fnUntraced(function* (
 })
 
 it.layer(Speech.layer)(test => {
-	test.effect('passes on an unconfirmed charge when no speech was recovered', () => {
-		const lost = MediaError.make({message: 'Lost response', reason: Option.some('Unconfirmed')})
-		return Effect.map(read([Result.fail(lost), Result.succeed({kind: 'silence'}), Result.fail(REFUSAL)]), answer =>
-			assert.deepStrictEqual(answer, Result.fail(lost))
-		)
-	})
-
 	test.effect('keeps speech recovered before a refusal without asking for later chunks', () =>
 		Effect.map(read([Result.succeed(speech('Recovered words.')), Result.fail(REFUSAL)]), answer =>
 			assert.deepStrictEqual(answer, Result.succeed(Option.some('[00:02] Recovered words.\n')))
@@ -69,7 +62,7 @@ it.layer(Speech.layer)(test => {
 		Effect.map(
 			read([
 				Result.succeed(speech('Recovered words.')),
-				Result.fail(MediaError.make({message: 'The audio chunk could not be read.', reason: Option.none()})),
+				Result.fail(MediaError.make({message: 'The audio chunk could not be read.'})),
 				Result.succeed(speech('Final words.'))
 			]),
 			answer =>

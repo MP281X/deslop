@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Option, Schema} from 'effect'
 
-import {SummaryLeg, legsOf, summaryOf} from './mcp.ts'
+import {legsOf} from './mcp.ts'
 
 import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
@@ -43,28 +43,28 @@ const ride = Ride.make(BOOKED)
 
 it('tells a leg by route, times, gate or platform, lateness and what changed, and never the seat or the booking', () => {
 	assert.deepStrictEqual(legsOf([ride], now), [
-		SummaryLeg.make({
-			changes: ['Leaves 20\u00a0min late', 'Gate A3 → B12'],
+		{
+			changes: [],
 			date: 'Mon 23 Nov',
 			departs: '10:20',
 			late: Option.some('20\u00a0min late'),
 			mode: 'flight',
 			platform: Option.some('Gate A3 → B12'),
 			route: 'Milan → London'
-		})
+		}
 	])
 })
 
-it('gives the model the count, the next departure and only the changed legs', () => {
-	const calm = Ride.make({
-		...BOOKED,
-		arrives: at('14:00'),
-		departs: at('12:00'),
-		id: RideId.make('22222222-0d0a-4a5e-9d8f-5b2a1c3d4e5f'),
-		live: Option.none()
+it('still tells that a ride left late once `late` is how it lands', () => {
+	const departed = Schema.decodeSync(RideTracking)({
+		arrivalEstimated: DateTime.toEpochMillis(at('11:08')),
+		checkedAt: DateTime.toEpochMillis(at('09:55')),
+		departureActual: DateTime.toEpochMillis(at('09:20')),
+		state: 'departed'
 	})
-	const summary = summaryOf(legsOf([ride, calm], now))
-	assert.strictEqual(summary.coming, 2)
-	assert.deepStrictEqual(Array.map(summary.changed, Struct.get('route')), ['Milan → London'])
-	assert.isTrue(Option.isSome(summary.next))
+	const legs = legsOf([Ride.make({...BOOKED, live: Option.some(departed)})], at('10:00'))
+	assert.deepStrictEqual(
+		Array.map(legs, leg => [leg.changes, leg.late]),
+		[[['Leaves 20\u00a0min late'], Option.some('8\u00a0min late')]]
+	)
 })

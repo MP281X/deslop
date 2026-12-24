@@ -5,6 +5,8 @@ import {Array, DateTime, Duration, Option, Schema, Struct} from 'effect'
 import {ServiceName, Span, SpanId, SpanLink, SpanLocator, SpanMetadata, TraceId} from './contract.ts'
 import {traceTree} from './tree.ts'
 
+import {outcomeOf} from '#traces/shared.ts'
+
 const A = '00000000000000000000000000000001'
 const B = '00000000000000000000000000000002'
 const SERVICE = ServiceName.make('stash-server')
@@ -150,7 +152,7 @@ it('ends a run with its work, not with the stream it started or what runs in it,
 		start: 9000
 	})
 	const round = traceTree(TraceId.make(A), [run, stream, late], DateTime.makeUnsafe(0), [])
-	assert.strictEqual(Duration.toMillis(round.durationMs), 15)
+	assert.strictEqual(Duration.toMillis(outcomeOf(round).duration), 15)
 	const alone = traceTree(TraceId.make(A), [stream, late], DateTime.makeUnsafe(0), [])
-	assert.strictEqual(Duration.toMillis(alone.durationMs), 9995)
+	assert.strictEqual(Duration.toMillis(outcomeOf(alone).duration), 9995)
 })

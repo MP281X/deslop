@@ -53,7 +53,7 @@ export type RowOptions<M> = {
 	readonly endTone?: Tone | undefined
 	readonly graph?: View.Input<M>
 	readonly lead?: View.Input<M>
-	readonly line?: string | undefined
+	readonly line?: View.Input<M>
 	// What its line reports, such as a read that failed.
 	readonly lineTone?: TextTone | undefined
 	readonly note?: string | undefined

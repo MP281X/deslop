@@ -28,7 +28,6 @@ export class FaFlight extends Schema.Class<FaFlight, {readonly brand: unique sym
 	gate: FlightAwareText,
 	id: ProviderFlightId,
 	origin: Schema.OptionFromOptionalNullOr(FaAirport.fromFlightAware),
-	scheduledIn: Instant,
 	scheduledOut: Instant,
 	terminal: FlightAwareText
 }) {
@@ -42,7 +41,6 @@ export class FaFlight extends Schema.Class<FaFlight, {readonly brand: unique sym
 			estimatedOut: 'estimated_out',
 			gate: 'gate_origin',
 			id: 'fa_flight_id',
-			scheduledIn: 'scheduled_in',
 			scheduledOut: 'scheduled_out',
 			terminal: 'terminal_origin'
 		})

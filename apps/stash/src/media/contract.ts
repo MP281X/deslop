@@ -6,7 +6,7 @@ export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: 
 	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String,
 	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too.
-	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Unconfirmed']))
+	reason: Schema.OptionFromOptional(Schema.Literal('Refused')).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.
@@ -51,7 +51,7 @@ export class Probe extends Schema.Class<Probe, {readonly brand: unique symbol}>(
 			duration: Schema.OptionFromOptionalKey(pipe(Schema.FiniteFromString, Schema.decodeTo(DurationFromSeconds)))
 		})
 	),
-	streams: Schema.Array(Schema.Struct({codec_type: Schema.String, index: Schema.Int}))
+	streams: Schema.Array(Schema.Struct({codec_type: Schema.String}))
 }) {}
 
 // TikTok's creator-caption JSON is not convertible by FFmpeg.

@@ -16,18 +16,13 @@ describe('browser return URLs', () => {
 		['https://person@gateway.mp281x.xyz/', undefined],
 		['/relative', undefined]
 	])('%s', (next, target) => {
-		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://gateway.mp281x.xyz', 'public')), target)
-	})
-
-	it('limits local sign-in to the same origin', () => {
-		assert.isTrue(Option.isSome(returnTarget('http://localhost:5101/path', 'http://localhost:5101', 'local')))
-		assert.isTrue(Option.isNone(returnTarget('http://localhost:5102/path', 'http://localhost:5101', 'local')))
+		assert.strictEqual(Option.getOrUndefined(returnTarget(next, 'https://gateway.mp281x.xyz')), target)
 	})
 
 	it('sends a retry on Gateway’s own page to the app that first asked, and drops the last attempt’s error', () => {
 		const gateway = 'https://gateway.mp281x.xyz'
 		function ends(page: string) {
-			return Option.getOrUndefined(signInTarget(page, gateway, 'public'))
+			return Option.getOrUndefined(signInTarget(page, gateway))
 		}
 		const failed = new URLSearchParams({error: 'GitHub sign-in was cancelled', next: 'https://stash.mp281x.xyz/notes'})
 		assert.strictEqual(ends(`${gateway}/?${failed}`), 'https://stash.mp281x.xyz/notes')

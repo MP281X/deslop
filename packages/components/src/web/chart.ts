@@ -2,7 +2,6 @@ import './system.css'
 
 import {Array, Function, Match, Number, Option, String, pipe} from 'effect'
 
-import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 // Unbroken runs of readings over a viewBox one unit per slot wide and 100 high: a slot not read breaks the line and its fill, and the first and the last reading reach the plot's own ends, half a slot past their middles.
@@ -133,49 +132,4 @@ export function Plot<M>(
 					)
 				)
 		)
-}
-
-export type WaterfallRowOptions = {
-	readonly depth: number
-	// Where the bar starts and how much of the scale it takes, each 0–1.
-	readonly left: number
-	readonly name: string
-	readonly root: boolean
-	readonly state?: string | undefined
-	readonly value: string
-	readonly width: number
-}
-
-// A waterfall: the scale's line, then a row per span, each opening what it holds beneath it.
-export const Waterfall = {
-	// One span that opens what it holds in place, under its row, with no script, such as in an MCP view; `open` starts it opened, such as a failed span.
-	Fold: <M>(
-		h: Html.H<M>,
-		options: WaterfallRowOptions & {readonly key: string; readonly label: string; readonly open?: boolean | undefined},
-		more: View.Input<M>
-	) =>
-		h.details
-			.key(options.key)
-			.class('ui-waterfall-fold')
-			.attr('open', options.open === true ? '' : undefined)
-			.children(
-				h.summary
-					.class('ui-waterfall-row')
-					.style({'--depth': `${options.depth}`})
-					.attrs({'aria-label': options.label, 'data-root': options.root ? '' : undefined, 'data-state': options.state})
-					.children(
-						h.span.children(options.name),
-						h.span
-							.class('ui-waterfall-track')
-							.attr('aria-hidden', 'true')
-							.children(h.i.style({'--left': `${options.left * 100}%`, '--width': `${options.width * 100}%`})),
-						h.span.children(options.value)
-					),
-				h.div
-					.class('ui-waterfall-more')
-					.style({'--depth': `${options.depth}`})
-					.children(more)
-			),
-	// The rows of one trace.
-	Root: <M>(h: Html.H<M>) => h.div.class('ui-waterfall').attrs({'aria-label': 'Spans', role: 'group'})
 }

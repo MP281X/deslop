@@ -8,7 +8,6 @@ import appWindowSvg from '@phosphor-icons/core/regular/app-window.svg'
 import arrowClockwiseSvg from '@phosphor-icons/core/regular/arrow-clockwise.svg'
 import arrowUpRightSvg from '@phosphor-icons/core/regular/arrow-up-right.svg'
 import bookSvg from '@phosphor-icons/core/regular/book.svg'
-import bugSvg from '@phosphor-icons/core/regular/bug.svg'
 import busSvg from '@phosphor-icons/core/regular/bus.svg'
 import calendarSvg from '@phosphor-icons/core/regular/calendar.svg'
 import caretDownSvg from '@phosphor-icons/core/regular/caret-down.svg'
@@ -34,19 +33,15 @@ import githubLogoSvg from '@phosphor-icons/core/regular/github-logo.svg'
 import globeSvg from '@phosphor-icons/core/regular/globe.svg'
 import hardDrivesSvg from '@phosphor-icons/core/regular/hard-drives.svg'
 import imageSvg from '@phosphor-icons/core/regular/image.svg'
-import infoSvg from '@phosphor-icons/core/regular/info.svg'
 import keySvg from '@phosphor-icons/core/regular/key.svg'
-import keyboardSvg from '@phosphor-icons/core/regular/keyboard.svg'
 import laptopSvg from '@phosphor-icons/core/regular/laptop.svg'
 import linkSvg from '@phosphor-icons/core/regular/link.svg'
 import lockSvg from '@phosphor-icons/core/regular/lock.svg'
 import magnifyingGlassSvg from '@phosphor-icons/core/regular/magnifying-glass.svg'
 import monitorSvg from '@phosphor-icons/core/regular/monitor.svg'
 import navigationArrowSvg from '@phosphor-icons/core/regular/navigation-arrow.svg'
-import pathSvg from '@phosphor-icons/core/regular/path.svg'
 import phoneSvg from '@phosphor-icons/core/regular/phone.svg'
 import printerSvg from '@phosphor-icons/core/regular/printer.svg'
-import pulseSvg from '@phosphor-icons/core/regular/pulse.svg'
 import scrollSvg from '@phosphor-icons/core/regular/scroll.svg'
 import signOutSvg from '@phosphor-icons/core/regular/sign-out.svg'
 import sparkleSvg from '@phosphor-icons/core/regular/sparkle.svg'
@@ -60,7 +55,6 @@ import trashSvg from '@phosphor-icons/core/regular/trash.svg'
 import userCircleSvg from '@phosphor-icons/core/regular/user-circle.svg'
 import warningSvg from '@phosphor-icons/core/regular/warning.svg'
 import wifiSlashSvg from '@phosphor-icons/core/regular/wifi-slash.svg'
-import xCircleSvg from '@phosphor-icons/core/regular/x-circle.svg'
 import xSvg from '@phosphor-icons/core/regular/x.svg'
 import type {Html} from 'effect/ui/html'
 
@@ -75,7 +69,6 @@ function embedded(svg: string) {
 const images = {
 	airplane: embedded(airplaneSvg),
 	'airplane.arrival': embedded(airplaneLandingSvg),
-	ant: embedded(bugSvg),
 	app: embedded(appWindowSvg),
 	'arrow.clockwise': embedded(arrowClockwiseSvg),
 	'arrow.up.right': embedded(arrowUpRightSvg),
@@ -100,10 +93,8 @@ const images = {
 	envelope: embedded(envelopeSvg),
 	'exclamationmark.triangle': embedded(warningSvg),
 	globe: embedded(globeSvg),
-	'info.circle': embedded(infoSvg),
 	iphone: embedded(deviceMobileSvg),
 	key: embedded(keySvg),
-	keyboard: embedded(keyboardSvg),
 	laptopcomputer: embedded(laptopSvg),
 	link: embedded(linkSvg),
 	location: embedded(navigationArrowSvg),
@@ -112,7 +103,6 @@ const images = {
 	'person.crop.circle': embedded(userCircleSvg),
 	phone: embedded(phoneSvg),
 	photo: embedded(imageSvg),
-	'point.topleft.down.to.point.bottomright.curvepath': embedded(pathSvg),
 	printer: embedded(printerSvg),
 	'questionmark.folder': embedded(folderSimpleDashedSvg),
 	'rectangle.on.rectangle': embedded(copySvg),
@@ -128,10 +118,8 @@ const images = {
 	ticket: embedded(ticketSvg),
 	'tram.fill': embedded(trainSvg),
 	trash: embedded(trashSvg),
-	'waveform.path.ecg': embedded(pulseSvg),
 	'wifi.slash': embedded(wifiSlashSvg),
-	xmark: embedded(xSvg),
-	'xmark.octagon': embedded(xCircleSvg)
+	xmark: embedded(xSvg)
 } satisfies Record.ReadonlyRecord<SymbolName, string>
 
 // A brand's own mark, such as GitHub's, which no shared symbol names: the web draws Phosphor's logo, and the iPhone, without one in SF Symbols, keeps a generic symbol.

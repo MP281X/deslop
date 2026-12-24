@@ -1,56 +1,18 @@
 import './system.css'
 
-import {Effect, Number, Option, Predicate, Schema, Stream, String} from 'effect'
+import {Effect, Option, Predicate, Stream, String} from 'effect'
 
 import {Mount} from 'effect/ui'
-import {Html, HtmlSubscription} from 'effect/ui/html'
+import type {Html} from 'effect/ui/html'
 
 import {Icon} from './icon.ts'
 
-import type {Figure} from '#src/shared/format.ts'
 import {brandMarks, type MarkOptions} from '#src/shared/marks.ts'
 import type {SymbolName} from '#src/shared/model.ts'
-
-// Offline, which no Retry answers; a stale read says so in its column's notice, with Retry. The live region stays in the tree so going offline is announced.
-export const ReadStatus = Html.component({message: Schema.Boolean, model: Schema.Boolean, name: 'ReadStatus'}).make({
-	init: () => navigator.onLine,
-	subscriptions: () => [HtmlSubscription.onConnectivity((online: boolean) => online)],
-	update: ($, online) => $.set(online),
-	view: (h, online) =>
-		h.span
-			.attrs({'aria-label': 'Connection', role: 'status'})
-			.children(
-				online ? undefined : h.span.class('ui-chip').attr('data-tone', 'warning').children(h.span.children('Offline'))
-			)
-})
-
-// A number with its unit, so a column's digits end on one edge.
-function figure<M>(h: Html.H<M>, value: Figure) {
-	return h.span.children(value.prefix, value.value, !String.isEmpty(value.unit) && ` ${value.unit}`)
-}
-
-// A quantity drawn and said: a 4 px bar of its share, then its number.
-export function quantity<M>(
-	h: Html.H<M>,
-	fraction: number,
-	value: Figure,
-	options: {readonly tone?: 'error' | undefined} = {}
-) {
-	const ratio = Number.clamp(fraction, {maximum: 1, minimum: 0})
-	return h.span.class('ui-quantity').children(
-		h.span
-			.class('ui-meter')
-			.attrs({'aria-hidden': 'true', 'data-tone': options.tone})
-			.style({'--amount': `${ratio * 100}%`}),
-		figure(h, value)
-	)
-}
 
 export type MarkTileOptions = MarkOptions & {
 	// As large as a row's picture, to stand in the same column where an item has none.
 	readonly large?: boolean | undefined
-	// A white logo, such as X's, which needs a dark square in light mode.
-	readonly pale?: boolean | undefined
 	// A picture that fills the square, such as a cover.
 	readonly picture?: string
 	// A shared symbol, when there is no logo.
@@ -67,7 +29,6 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 		.attrs({
 			'aria-hidden': 'true',
 			'data-large': options.large === true ? '' : undefined,
-			'data-pale': options.pale === true ? '' : undefined,
 			'data-picture': Predicate.isNotUndefined(options.picture) ? '' : undefined
 		})
 		.children(
@@ -118,25 +79,18 @@ export function Avatar<M>(h: Html.H<M>, options: {readonly initial: string; read
 		)
 }
 
-// A picture at the size it is given, such as a chapter's cover; without one, at its own shape no wider than its column and no taller than 320 px, such as a saved post's picture.
-export function Picture<M>(
-	h: Html.H<M>,
-	source: string,
-	options: {
-		readonly alt?: string | undefined
-		readonly size?: {readonly height: number; readonly width: number} | undefined
-	} = {}
-) {
+// A picture at the size it is given, such as a saved post's in a row, cropped to it.
+export function Picture<M>(h: Html.H<M>, source: string, size: {readonly height: number; readonly width: number}) {
 	return h.img
 		.key(source)
 		.class('ui-picture')
 		.attrs({
-			alt: options.alt ?? '',
+			alt: '',
 			decoding: 'async',
-			height: Predicate.isUndefined(options.size) ? undefined : String.String(options.size.height),
+			height: String.String(size.height),
 			loading: 'lazy',
 			referrerpolicy: 'no-referrer',
 			src: source,
-			width: Predicate.isUndefined(options.size) ? undefined : String.String(options.size.width)
+			width: String.String(size.width)
 		})
 }

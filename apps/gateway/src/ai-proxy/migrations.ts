@@ -39,5 +39,33 @@ export const migrations = {
 		yield* sql`CREATE UNIQUE INDEX ai_calls_id ON ai_calls (id) WHERE id IS NOT NULL`
 		// The usage sweep deletes by call time, not by owner.
 		yield* sql`CREATE INDEX ai_calls_at ON ai_calls (at)`
+	}),
+	// One flag says a cost is uncertain, whoever paid, and a call is written once.
+	'0024_calls': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE calls (
+				owner TEXT NOT NULL,
+				at INTEGER NOT NULL,
+				app TEXT,
+				model TEXT,
+				provider TEXT,
+				costUsd REAL NOT NULL,
+				costUncertain INTEGER NOT NULL CHECK (costUncertain IN (0, 1)),
+				tokens REAL NOT NULL,
+				tokensUncertain INTEGER NOT NULL CHECK (tokensUncertain IN (0, 1))
+			) STRICT
+		`
+		yield* sql`
+			INSERT INTO calls SELECT owner, at, app, model, nullif(provider, 'openai'), costUsd,
+				spendSource IN ('byok', 'openai') OR estimated OR NOT costKnown, coalesce(tokens, 0), tokensKnown IS NOT 1
+			FROM ai_calls
+		`
+		yield* sql`DROP TABLE ai_calls`
+		// OpenAI is no longer a provider here.
+		yield* sql`DELETE FROM ai_keys WHERE provider = 'openai'`
+		yield* sql`ALTER TABLE calls RENAME TO ai_calls`
+		yield* sql`CREATE INDEX ai_calls_owner_at ON ai_calls (owner, at)`
+		yield* sql`CREATE INDEX ai_calls_at ON ai_calls (at)`
 	})
 }

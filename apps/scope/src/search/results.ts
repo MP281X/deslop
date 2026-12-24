@@ -1,10 +1,10 @@
-import {Array, Duration, Function, Number, Option, Order, Predicate, Record, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Duration, Number, Option, Order, Predicate, Record, String, Struct, pipe} from 'effect'
 
-import {CompactLog, RouteCursor, RouteRow, RoutesAnswer, TraceRow} from './contract.ts'
+import {CompactLog, LogRow, RouteRow, RoutesAnswer, TraceRow} from './contract.ts'
 import type {FoundTrace, ListRoutesParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
-import type {Attributes, CountedOperation, DiagnosticLog, TraceId} from '#telemetry/contract.ts'
+import type {Attributes, CountedOperation, DiagnosticLog, Log, TraceId} from '#telemetry/contract.ts'
 import {diagnosticText, failureMessage, isPrivateAttribute, logLevelOf} from '#telemetry/shared.ts'
 
 // One flat object of primitive attribute values, without keys that only repeat the span or carry no diagnosis.
@@ -76,39 +76,57 @@ export function compactLog(log: DiagnosticLog) {
 	})
 }
 
-export function pageOf<A>(rows: readonly A[], limit: number) {
-	const items = Array.take(rows, limit)
-	return {items, last: Option.filter(Array.last(items), () => rows.length > limit)}
+// The start of a text, never half a character.
+function cutText(text: string, limit: number) {
+	return text.length > limit ? `${pipe(text, String.slice(0, limit), String.replace(/[\uD800-\uDBFF]$/u, ''))}…` : text
 }
 
-const routeOrder = pipe(
-	Order.mapInput(Order.flip(Duration.Order), (key: RouteCursor) => key.totalMs),
-	Order.combine(Order.mapInput(Order.String, key => key.app)),
-	Order.combine(Order.mapInput(Order.String, key => key.name)),
-	Order.combine(Order.mapInput(Order.String, key => key.side))
-)
-
-function placeOf(route: CountedOperation) {
-	return RouteCursor.make({
-		...Struct.pick(route, ['app', 'name', 'totalMs']),
-		side: Option.getOrElse(sideOf(route.app, route.runtime), Function.constant(''))
+export function logRow(log: Log, limit: number) {
+	const message = diagnosticText(log.message)
+	return LogRow.make({
+		app: appName(log.service),
+		at: log.time,
+		attrs: Option.map(
+			attributesFlat(log.attributes, ''),
+			Record.map(value => (Predicate.isString(value) ? cutText(value, limit) : value))
+		),
+		level: logLevelOf(log.severity),
+		message: cutText(message, limit),
+		side: sideOf(log.service, log.runtime),
+		span: log.spanId,
+		trace: log.traceId
 	})
 }
 
+// The rows of a page, read with one more than it holds, and where the next one starts when there is one.
+export function pageOf<A>(rows: readonly A[], asked: {readonly limit: number; readonly offset: number}) {
+	return {
+		items: Array.take(rows, asked.limit),
+		nextOffset: Option.liftPredicate(asked.offset + asked.limit, () => rows.length > asked.limit)
+	}
+}
+
+const routeOrder = pipe(
+	Order.mapInput(Order.flip(Duration.Order), (key: CountedOperation) => key.totalMs),
+	Order.combine(Order.mapInput(Order.String, key => key.app)),
+	Order.combine(Order.mapInput(Order.String, key => key.name)),
+	Order.combine(Order.mapInput(Order.String, key => key.runtime))
+)
+
 export function pickRoutes(input: ListRoutesParams) {
-	return (groups: readonly CountedOperation[]) =>
+	return <A extends {readonly operation: CountedOperation}>(counted: readonly A[]) =>
 		pageOf(
 			pipe(
-				groups,
+				counted,
 				Array.filter(
-					group =>
-						Option.getOrElse(input.app, () => group.app) === group.app &&
-						Option.getOrElse(input.route, () => group.name) === group.name &&
-						!Option.exists(input.cursor, cursor => routeOrder(placeOf(group), cursor) <= 0)
+					found =>
+						Option.getOrElse(input.app, () => found.operation.app) === found.operation.app &&
+						Option.getOrElse(input.route, () => found.operation.name) === found.operation.name
 				),
-				Array.sortWith(placeOf, routeOrder)
+				Array.sortWith(Struct.get('operation'), routeOrder),
+				Array.drop(input.offset)
 			),
-			input.limit
+			input
 		)
 }
 
@@ -119,7 +137,7 @@ export function tenth(duration: Duration.Duration) {
 
 // A page of routes as the tool answers it, in the page's order.
 export function routePage(page: {
-	readonly last: Option.Option<CountedOperation>
+	readonly nextOffset: Option.Option<number>
 	readonly operations: readonly {
 		readonly failure: RouteRow['failure']
 		readonly operation: CountedOperation
@@ -127,96 +145,21 @@ export function routePage(page: {
 	}[]
 }) {
 	return RoutesAnswer.make({
-		nextCursor: Option.map(page.last, placeOf),
-		routes: pipe(
-			page.operations,
-			Array.sortWith(row => placeOf(row.operation), routeOrder),
-			Array.map(row =>
-				RouteRow.make({
-					app: row.operation.app,
-					failedTraces: Option.liftPredicate(row.operation.failures, count => count > 0),
-					failure: Option.map(row.failure, failure => ({...failure, error: Option.map(failure.error, diagnosticText)})),
-					name: row.operation.name,
-					p50Ms: tenth(row.operation.p50Ms),
-					p95Ms: tenth(row.operation.p95Ms),
-					runs: row.operation.count,
-					side: sideOf(row.operation.app, row.operation.runtime),
-					slowest: row.slowest,
-					state: row.operation.state,
-					totalMs: tenth(row.operation.totalMs),
-					usualMs: Option.map(row.operation.usualMs, tenth)
-				})
-			)
+		nextOffset: page.nextOffset,
+		routes: Array.map(page.operations, row =>
+			RouteRow.make({
+				app: row.operation.app,
+				failedTraces: Option.liftPredicate(row.operation.failures, count => count > 0),
+				failure: Option.map(row.failure, failure => ({...failure, error: Option.map(failure.error, diagnosticText)})),
+				name: row.operation.name,
+				p50Ms: tenth(row.operation.p50Ms),
+				p95Ms: tenth(row.operation.p95Ms),
+				runs: row.operation.count,
+				side: sideOf(row.operation.app, row.operation.runtime),
+				slowest: row.slowest,
+				totalMs: tenth(row.operation.totalMs),
+				usualMs: Option.map(row.operation.usualMs, tenth)
+			})
 		)
 	})
-}
-
-// Offsets count UTF-16 units; a window that would split a character takes all of it, and the next window skips the half already given.
-export function sliceWhole(text: string, offset: number, limit: number) {
-	const startsInside = pipe(
-		text,
-		String.charCodeAt(offset),
-		Option.exists(Number.between({maximum: 0xdf_ff, minimum: 0xdc_00}))
-	)
-	const endsInside = pipe(
-		text,
-		String.charCodeAt(Number.decrement(offset + limit)),
-		Option.exists(Number.between({maximum: 0xdb_ff, minimum: 0xd8_00}))
-	)
-	return String.slice(text, offset + (startsInside ? 1 : 0), offset + limit + (endsInside ? 1 : 0))
-}
-
-// The leading rows whose text fits 64,000 characters, always at least one; past it, a page ends early and its continuation picks up the rest.
-export function withinBudget<A>(rows: readonly A[], size: (row: A) => number) {
-	const [, kept] = Array.mapAccum(rows, 0, (used, row, index) => {
-		const total = used + size(row)
-		return Tuple.make(
-			total,
-			Option.liftPredicate(row, () => index === 0 || total <= 64_000)
-		)
-	})
-	return Array.getSomes(Array.takeWhile(kept, Option.isSome))
-}
-
-export function attributeWindow(
-	attrs: Readonly<Record<string, string | number | boolean>>,
-	input: {
-		attribute: Option.Option<string>
-		attributeCursor: Option.Option<string>
-		textLimit: number
-		textOffset: number
-	}
-) {
-	const entries = pipe(
-		attrs,
-		Record.toEntries,
-		Array.sortWith(entry => entry[0], Order.String),
-		Array.filter(
-			entry =>
-				Option.match(input.attribute, {onNone: Function.constTrue, onSome: key => entry[0] === key}) &&
-				Option.match(input.attributeCursor, {onNone: Function.constTrue, onSome: cursor => entry[0] > cursor})
-		)
-	)
-	const page = Array.take(entries, 20)
-	return {
-		attributes: pipe(
-			page,
-			Array.map(entry => {
-				if (Predicate.isString(entry[1])) {
-					return Tuple.make(entry[0], sliceWhole(entry[1], input.textOffset, input.textLimit))
-				}
-				return entry
-			}),
-			Record.fromEntries
-		),
-		nextAttribute: pipe(
-			page,
-			Array.last,
-			Option.filter(() => entries.length > page.length),
-			Option.map(entry => entry[0])
-		),
-		nextTextOffset: Option.liftPredicate(input.textOffset + input.textLimit, () =>
-			Array.some(page, entry => Predicate.isString(entry[1]) && entry[1].length > input.textOffset + input.textLimit)
-		)
-	}
 }

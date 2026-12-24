@@ -45,7 +45,7 @@ import {
 } from './contract.ts'
 import {makeDocuments} from './documents.ts'
 import {Extractor} from './extractor.ts'
-import {importOutage, prepare} from './import.ts'
+import {prepare} from './import.ts'
 import type {BookingSource, TicketAttachment} from './import.ts'
 import {migrations} from './migrations.ts'
 import {byDeparture} from './shared.ts'
@@ -55,7 +55,6 @@ import {trackingIdentity} from '#tracking/status.ts'
 class Airport extends Schema.Class<Airport, {readonly brand: unique symbol}>('trips/Airport')({
 	city: Schema.String,
 	iata: PlaceCode.check(Schema.isMinLength(1)),
-	icao: Schema.String,
 	lat: Schema.Finite,
 	lon: Schema.Finite,
 	name: Schema.String,
@@ -98,7 +97,9 @@ export class Places extends Context.Service<Places>()('@deslop/trips/rides/serve
 			// An unknown code is the ticket's; a list that could not be read is not.
 			airport: Effect.fn('Places.airport')(function* (code: string) {
 				const airport = yield* pipe(
-					yield* Effect.mapError(index, cause => importOutage('The airport list could not be read.', cause)),
+					yield* Effect.mapError(index, cause =>
+						ImportError.make({cause: Option.some(cause), message: 'The airport list could not be read.'})
+					),
 					Record.get(PlaceCode.make(String.toUpperCase(String.trim(code)))),
 					Effect.fromOption,
 					Effect.mapError(() => RidesError.make({message: `Unknown airport code ${code}.`}))
@@ -131,9 +132,9 @@ function asStorageRidesError(cause: SqlError.SqlError | Schema.SchemaError) {
 const asRidesError = Effect.mapError(asStorageRidesError)
 
 // Storage that failed says nothing about the ticket, so the same share is worth sending again.
-const asImportError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
-	importOutage('The booking could not be saved.', Redacted.make(cause))
-)
+function unsaved(cause: SqlError.SqlError | Schema.SchemaError) {
+	return ImportError.make({cause: Option.some(Redacted.make(cause)), message: 'The booking could not be saved.'})
+}
 
 export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/Rides', {
 	make: Effect.gen(function* () {
@@ -189,6 +190,9 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 			const current = yield* listAll
 			const stored = Record.fromIterableBy(current, Struct.get('id'))
 			const merged = mergeBooking(current, incoming)
+			if (Array.isReadonlyArrayEmpty(merged.touched)) {
+				return yield* RidesError.make({message: 'No reservation in Trips matches this cancellation.'})
+			}
 			const kept = Record.fromIterableBy(merged.rides, Struct.get('id'))
 			const removed = Array.filter(current, ride => !Record.has(kept, ride.id))
 			const writes = Array.filter(merged.rides, ride => !Equal.equals(stored[ride.id], ride))
@@ -205,19 +209,17 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 				Array.filter(Array.dedupe(merged.touched), id => Record.has(kept, id))
 			)
 			yield* publish
-			return merged.unmatchedCancellations
 		})
 
 		// The same share can be on its way twice, so the second waits for the first one's answer.
 		const lock = yield* keyedLock<ImportId>()
 		const keep = Effect.fnUntraced(
 			function* (id: ImportId, ticket: Effect.Success<ReturnType<typeof prepare>>) {
-				const answer = SavedImport.make({id, unmatchedCancellations: yield* merge(ticket.rides, ticket.attachment)})
-				yield* saveImport(answer)
-				return answer
+				yield* merge(ticket.rides, ticket.attachment)
+				yield* saveImport({id})
 			},
 			sql.withTransaction,
-			asImportError
+			Effect.catchTags({SchemaError: unsaved, SqlError: unsaved})
 		)
 
 		const prepareBooking = Effect.fnUntraced(function* <E, R>(source: Effect.Effect<BookingSource, E, R>) {
@@ -225,11 +227,7 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 				Effect.provideService(SecureRandom.SecureRandom, random),
 				Effect.timeoutOrElse({
 					duration: '210 seconds',
-					orElse: () =>
-						ImportError.make({
-							message: 'Reading the booking took too long. No segments were saved.',
-							reason: 'preparation-timeout'
-						})
+					orElse: () => ImportError.make({message: 'Reading the booking took too long. No segments were saved.'})
 				})
 			)
 		})
@@ -295,9 +293,8 @@ export class Rides extends Context.Service<Rides>()('@deslop/trips/rides/server/
 					lock(
 						id,
 						Effect.gen(function* () {
-							const prior = yield* asImportError(findImport(id))
-							if (Option.isSome(prior)) return prior.value
-							return yield* keep(id, yield* prepareBooking(source))
+							if (Option.isSome(yield* Effect.mapError(findImport(id), unsaved))) return
+							yield* keep(id, yield* prepareBooking(source))
 						})
 					)
 				)

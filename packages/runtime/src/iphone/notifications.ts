@@ -11,11 +11,11 @@ import {ApnsError} from '#shared/apns.ts'
 import type {ApnsToken} from '#shared/apns.ts'
 import {asAuthError} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
-import {NOTIFICATION_ACTIONS_PATH, NOTIFICATIONS_PATH, NotificationToken} from '#shared/notifications.ts'
+import {NOTIFICATIONS_PATH, NotificationToken} from '#shared/notifications.ts'
 
 declare type DeviceModule = {
 	addListener: (event: 'token', listener: (event: {value: string}) => void) => {remove: () => void}
-	register: (actions: string) => PromiseLike<void>
+	register: () => PromiseLike<void>
 }
 
 function stopListening(listener: {remove: () => void}) {
@@ -37,7 +37,7 @@ export const activation = Stream.callback<void>(queue =>
 // The tokens an app registers in place of alert ones: those that start the Live Activities of `bundle`.
 export type ActivityTokens = {readonly bundle: string; readonly tokens: Stream.Stream<{readonly value: unknown}>}
 
-const alertTokens = Effect.fnUntraced(function* (origin: string) {
+const alertTokens = Effect.fnUntraced(function* () {
 	const queue = yield* Queue.unbounded<{value: string}>()
 	const device = requireNativeModule<DeviceModule>('DeslopNotificationDevice')
 	yield* Effect.acquireRelease(
@@ -52,7 +52,7 @@ const alertTokens = Effect.fnUntraced(function* (origin: string) {
 		Effect.tryPromise({
 			catch: cause =>
 				ApnsError.make({cause: Option.some(cause), message: 'Notification permission could not be requested'}),
-			try: () => device.register(`${origin}${NOTIFICATION_ACTIONS_PATH}`)
+			try: () => device.register()
 		}),
 		{log: 'Warn', message: 'Notification permission could not be requested'}
 	)
@@ -73,7 +73,7 @@ export const registerNotifications = Effect.fn('Notifications.registerNotificati
 ) {
 	if (!String.startsWith(origin, 'https://')) return
 	const url = `${origin}${NOTIFICATIONS_PATH}`
-	const tokens = Option.match(activities, {onNone: () => alertTokens(origin), onSome: Struct.get('tokens')})
+	const tokens = Option.match(activities, {onNone: () => alertTokens(), onSome: Struct.get('tokens')})
 	const register = Effect.fnUntraced(function* (headers: Headers.Headers, token: ApnsToken) {
 		const body = yield* NotificationToken.makeEffect({
 			starts: Option.map(activities, Struct.get('bundle')),

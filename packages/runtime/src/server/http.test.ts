@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableRef, Option} from 'effect'
+import {Array, Effect, MutableRef, Option, String} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which header names the caller is decided on the request itself, before any service answers.
 import {Cookies, HttpClient, HttpClientResponse, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {serverMiddleware, signOutAtGateway} from './http.ts'
+import {serverMiddleware, signOutAtGateway, namesTrace} from './http.ts'
 import {Origins, originsOn} from './origins.ts'
 import {Strangers} from './strangers.ts'
 
@@ -134,3 +134,11 @@ it.effect(
 		assert.strictEqual((yield* signOut({origin: app.origin})).status, 503)
 	})
 )
+
+it('takes the trace a caller names only by real ids', () => {
+	const real = {spanId: String.repeat('1', 16), traceId: String.repeat('a', 32)}
+	assert.isTrue(namesTrace(real))
+	assert.isFalse(namesTrace({...real, traceId: String.repeat('a', 1_000_000)}))
+	assert.isFalse(namesTrace({...real, spanId: '1'}))
+	assert.isFalse(namesTrace({}))
+})

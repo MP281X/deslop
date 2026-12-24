@@ -33,10 +33,11 @@ import {
 	HttpRouter,
 	HttpServerRequest,
 	HttpServerResponse,
-	HttpStaticServer
+	HttpStaticServer,
+	HttpTraceContext
 } from 'effect/http'
 import {RpcSerialization, RpcServer} from 'effect/rpc'
-import type {Rpc, RpcGroup} from 'effect/rpc'
+import type {Rpc, RpcGroup, RpcMessage} from 'effect/rpc'
 
 import {Auth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
@@ -250,7 +251,7 @@ export function layerIcon(icon: string) {
 	return layerHttp([route.public('GET', '/icon', response), route.public('GET', '/favicon.ico', response)])
 }
 
-// Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed. Every answer about a file, a 304 included, says it varies and carries a weak tag, because one file has several encodings.
+// Tailscale Serve and a direct visit send what the app sends, so its files leave compressed, and Caddy passes them on as they are. Only the files: an answer or a live stream is never held back to be compressed. Every answer about a file, a 304 included, says it varies and carries a weak tag, because one file has several encodings. And no other site may frame one, since a device on the tailnet needs no cookie and could be made to press what it shows; the app itself may, as Safari holds a ticket's PDF to its page's own rule.
 const compressedFiles = HttpRouter.middleware(
 	Effect.map(
 		HttpPlatform.HttpPlatform,
@@ -262,6 +263,7 @@ const compressedFiles = HttpRouter.middleware(
 						Headers.get('etag'),
 						Option.match({onNone: () => ({}), onSome: tag => ({etag: String.startsWith(tag, 'W/') ? tag : `W/${tag}`})})
 					),
+					'content-security-policy': "frame-ancestors 'self'",
 					vary: 'Accept-Encoding'
 				})
 			).pipe(HttpMiddleware.compression(), Effect.provideService(HttpPlatform.HttpPlatform, platform))
@@ -315,6 +317,13 @@ export const layerWeb = Layer.unwrap(
 	})
 )
 
+// Whatever a caller says its trace is reaches every span under it, so only real ids count: any other could make an export too large for Scope to take.
+export function namesTrace(message: Partial<RpcMessage.RequestEncoded>) {
+	return Option.isSome(
+		HttpTraceContext.w3c(Headers.fromInput({traceparent: `00-${message.traceId}-${message.spanId}-01`}))
+	)
+}
+
 // The socket is open to anyone: each RPC's own access word decides who may call it.
 const layerRpcProtocol = Layer.effect(
 	RpcServer.Protocol,
@@ -334,7 +343,10 @@ const layerRpcProtocol = Layer.effect(
 			run: Effect.fnUntraced(function* (receive) {
 				return yield* websocket.protocol.run((clientId, message) => {
 					if (!Predicate.isTagged(message, 'Request')) return receive(clientId, message)
-					return receive(clientId, {...message, headers: upgradeOnlyHeaders(message.headers)})
+					return receive(clientId, {
+						...(namesTrace(message) ? message : Struct.omit(message, ['spanId', 'traceId'])),
+						headers: upgradeOnlyHeaders(message.headers)
+					})
 				})
 			})
 		})
@@ -372,7 +384,7 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 export function layerNodeHttpServer(frames: ByteSize.ByteSize) {
 	return NodeHttpServer.layerConfig(createServer, {
 		gracefulShutdownTimeout: Config.succeed('1500 millis'),
-		host: Config.String('HOST'),
+		host: Config.succeed('127.0.0.1'),
 		port: Config.Port('PORT'),
 		websocket: Config.succeed({
 			maxPayload: ByteSize.toNumberUnsafe(frames),

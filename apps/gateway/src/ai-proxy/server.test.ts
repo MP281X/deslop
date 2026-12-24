@@ -6,32 +6,24 @@ import {
 	ByteSize,
 	Context,
 	DateTime,
-	Duration,
 	Effect,
-	Fiber,
 	Layer,
 	MutableRef,
-	Number,
 	Option,
 	Predicate,
 	Record,
 	Redacted,
-	Ref,
 	Schema,
 	Stream,
 	String,
-	Struct,
-	Tracer,
-	pipe
+	Struct
 } from 'effect'
 
+import type {HttpClientRequest} from 'effect/http'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- what leaves the proxy is judged by the request that came in.
 import {
 	FetchHttpClient,
-	Headers,
 	HttpClient,
-	HttpClientError,
-	HttpClientRequest,
 	HttpClientResponse,
 	HttpIncomingMessage,
 	HttpServerRequest,
@@ -43,95 +35,13 @@ import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {DEVELOPER, SESSION_COOKIE, User, UserId} from '@deslop/runtime/shared/auth'
 import type {AuthError} from '@deslop/runtime/shared/auth'
 
-import {AiKeyIdentity, keyVerdict} from './contract.ts'
+import {keyVerdict} from './contract.ts'
 import type {AiKeyId} from './contract.ts'
-import {AiProxy, observedAnswer, providerAnswer} from './server.ts'
+import {AiProxy} from './server.ts'
 
 const TO_CLAUDE = {messages: [], model: 'claude-opus-5-6'}
+const TO_GEMINI = 'google/v1beta/models/gemini-3.5-flash-lite:generateContent'
 const SOMEBODY = User.make({id: UserId.make('github:2'), name: 'somebody'})
-
-it.effect(
-	'ends each upstream body once for completion, cancellation, failure or a skipped body',
-	Effect.fnUntraced(function* () {
-		const spans = MutableRef.make(Array.empty<Tracer.Span>())
-		const tracer = Tracer.make({
-			span: options => {
-				const span = new Tracer.NativeSpan(options)
-				MutableRef.update(spans, Array.append(span))
-				return span
-			}
-		})
-		const saves = yield* Ref.make(0)
-		const pulls = yield* Ref.make(0)
-		const chunk = new Uint8Array([1])
-		const source = Ref.update(pulls, Number.increment).pipe(Effect.as(chunk), Stream.fromEffect)
-		const answer = Effect.fnUntraced(function* <E>(
-			stream: Stream.Stream<Uint8Array, E>,
-			options: {readonly head: boolean}
-		) {
-			const response = yield* observedAnswer(stream, Ref.update(saves, Number.increment), 'openai', {
-				head: options.head,
-				headers: Headers.empty,
-				status: 200
-			})
-			if (!Predicate.isTagged(response.body, 'Stream')) return yield* Effect.fail('Expected a streamed answer')
-			return Stream.orDie(response.body.stream)
-		})
-		yield* Effect.provideService(
-			Effect.gen(function* () {
-				yield* Effect.scoped(Effect.flatMap(answer(source, {head: false}), Stream.runDrain))
-				yield* Effect.scoped(
-					Effect.flatMap(answer(Stream.concat(source, source), {head: false}), stream =>
-						Stream.runDrain(Stream.take(stream, 1))
-					)
-				)
-				yield* Effect.scoped(
-					answer(Stream.concat(source, Stream.fail('private upstream error')), {head: false}).pipe(
-						Effect.flatMap(Stream.runDrain),
-						Effect.exit
-					)
-				)
-				yield* Effect.scoped(Effect.asVoid(answer(source, {head: true})))
-			}),
-			Tracer.Tracer,
-			tracer
-		)
-		assert.deepStrictEqual(
-			Array.map(MutableRef.get(spans), span => [span.name, span.attributes.get('outcome'), span.status._tag]),
-			[
-				['AiProxy.observedAnswer', undefined, 'Ended'],
-				['AiProxy.body', 'complete', 'Ended'],
-				['AiProxy.observedAnswer', undefined, 'Ended'],
-				['AiProxy.body', 'cancelled', 'Ended'],
-				['AiProxy.observedAnswer', undefined, 'Ended'],
-				['AiProxy.body', 'failed', 'Ended'],
-				['AiProxy.observedAnswer', undefined, 'Ended'],
-				['AiProxy.body', 'not_streamed', 'Ended']
-			]
-		)
-		assert.strictEqual(yield* Ref.get(pulls), 3)
-		assert.strictEqual(yield* Ref.get(saves), 3)
-	})
-)
-
-it.effect(
-	'a provider that never answers is refused by Gateway, apart from a 504 the provider sent',
-	Effect.fnUntraced(function* () {
-		const request = HttpClientRequest.post('https://provider.example.test/v1/responses')
-		// A provider's own 504 is its answer, passed on as it came.
-		assert.deepStrictEqual(yield* providerAnswer(Effect.succeed({status: 504})), {status: 504})
-		const silent = yield* Effect.forkChild(Effect.flip(providerAnswer(Effect.never)), {startImmediately: true})
-		yield* TestClock.adjust(Duration.minutes(10))
-		assert.strictEqual((yield* Fiber.join(silent)).status, 504)
-		const unreachable = yield* pipe(
-			new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}),
-			Effect.fail,
-			providerAnswer,
-			Effect.flip
-		)
-		assert.strictEqual(unreachable.status, 502)
-	})
-)
 
 it.layer(
 	AiProxy.layer.pipe(
@@ -171,11 +81,7 @@ it.layer(
 			if (Predicate.isUndefined(third)) return assert.fail('Expected the third key')
 			const answers = Effect.fnUntraced(function* (id: AiKeyId, statuses: readonly number[]) {
 				for (const status of statuses) {
-					yield* ai.answered(
-						AiKeyIdentity.make({keyId: id, owner, provider: 'anthropic'}),
-						yield* DateTime.now,
-						keyVerdict('POST', status)
-					)
+					yield* ai.answered({keyId: id, owner, provider: 'anthropic'}, yield* DateTime.now, keyVerdict(status))
 					yield* TestClock.adjust('1 hour')
 				}
 				const [key] = yield* ai.keys(owner)
@@ -228,7 +134,7 @@ const forwarding = Effect.gen(function* () {
 		),
 		AiProxy
 	)
-	for (const secret of ['sk-ant-own-00000000', 'sk-own-000000000000', 'oc_sk_own_00000000']) {
+	for (const secret of ['sk-ant-own-00000000', 'oc_sk_own_00000000']) {
 		yield* ai.setKey(DEVELOPER.id, Redacted.make(secret))
 	}
 	return {
@@ -296,22 +202,14 @@ it.effect(
 		)
 		assert.deepStrictEqual(yield* said, [
 			['anthropic', 200],
-			['openai', undefined],
 			['opencode', undefined],
 			['anthropic', undefined]
 		])
-		assert.deepStrictEqual((yield* forwarded.call('v1/chat/completions', {body: {model: 'glm-5'}})).sent, [
+		assert.deepStrictEqual((yield* forwarded.call(TO_GEMINI, {body: {}})).sent, [
 			{
 				headers: {'anthropic-version': '2023-06-01', authorization: 'Bearer oc_sk_own_00000000'},
 				redirect: 'error',
-				url: 'https://opencode.ai/inference/v1/chat/completions'
-			}
-		])
-		assert.deepStrictEqual((yield* forwarded.call('openai/v1/responses', {body: {model: 'gpt-6.3'}})).sent, [
-			{
-				headers: {authorization: 'Bearer sk-own-000000000000'},
-				redirect: 'error',
-				url: 'https://api.openai.com/v1/responses'
+				url: `https://opencode.ai/inference/${TO_GEMINI}`
 			}
 		])
 	}, Effect.scoped)
@@ -321,35 +219,29 @@ it.effect(
 	'nothing is sent for a call the policy refuses, or for someone without a key',
 	Effect.fnUntraced(function* () {
 		const forwarded = yield* forwarding
-		const refused = [
-			// Claude is billed to the Anthropic key alone, however the call names it.
-			['v1/messages', TO_CLAUDE, 403],
-			['v1/messages', {model: 'anthropic/Claude-opus-5-6'}, 403],
-			['v1/models/claude-opus-5-6', undefined, 403],
-			['v1/models/%2563laude-opus-5-6', undefined, 403],
-			// Nor does a path climb to another of a provider's addresses with the key.
-			['anthropic/v1/messages/../organizations', TO_CLAUDE, 400],
-			['v1/%252e%252e/account', undefined, 400],
-			['v1/%', undefined, 400],
-			['anthropic/v1/models', undefined, 404],
-			['anthropic/v1/messages/batches', TO_CLAUDE, 404],
-			['openai/v1/files', {}, 404],
-			['v1/messages', [TO_CLAUDE], 400]
-		] as const
-		for (const entry of refused) {
-			const answer = yield* forwarded.call(entry[0], Predicate.isUndefined(entry[1]) ? {} : {body: entry[1]})
-			assert.deepStrictEqual([answer.status, answer.sent.length], [entry[2], 0], entry[0])
+		for (const path of [
+			'v1/messages',
+			'anthropic/v1/messages/../organizations',
+			'anthropic/v1/messages?beta=true&x=1',
+			'anthropic/v1/messages/batches',
+			'google/v1beta/models/claude-opus-5-6:generateContent',
+			'google/v1beta/models/gemini-%252e%252e:generateContent',
+			'google/v1beta/models/gemini/../x:generateContent'
+		]) {
+			const answer = yield* forwarded.call(path, {body: TO_CLAUDE})
+			assert.deepStrictEqual([answer.status, answer.sent.length], [404, 0], path)
 		}
-		const unread = yield* forwarded.call('v1/messages', {body: TO_CLAUDE, type: 'text/plain'})
-		assert.deepStrictEqual([unread.status, unread.sent.length], [415, 0])
+		assert.strictEqual((yield* forwarded.call('anthropic/v1/messages')).status, 404)
 		const without = yield* forwarded.call('anthropic/v1/messages', {as: SOMEBODY, body: TO_CLAUDE})
 		assert.deepStrictEqual([without.status, without.sent.length], [402, 0])
+		const plain = yield* forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE, type: 'text/plain'})
+		assert.deepStrictEqual([plain.status, plain.sent.length], [415, 0])
 		const large = yield* Effect.provideService(
 			forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE}),
 			HttpIncomingMessage.MaxBodySize,
 			ByteSize.bytes(8)
 		)
-		assert.deepStrictEqual([large.status, large.sent.length], [413, 0])
+		assert.deepStrictEqual([large.status, large.sent.length], [400, 0])
 		const [key] = yield* forwarded.ai.keys(DEVELOPER.id)
 		if (Predicate.isUndefined(key)) return assert.fail('Expected a key')
 		const revoked = yield* forwarded.call('anthropic/v1/messages', {

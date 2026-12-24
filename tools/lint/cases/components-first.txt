@@ -1,7 +1,3 @@
-// file: apps/gateway/src/people/web.ts
-import type {WebHost} from '@deslop/components/web/page'
-
-export function note(h: WebHost, text: string) { return h.p.children(text) } // reported
 // file: apps/trips/src/tickets/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -9,10 +5,6 @@ export function scan(html: WebHost, src: string) { return html.img.attrs({alt: '
 // file: apps/deploy/src/inventory/mcp.ts
 declare const h: {readonly el: (tag: string) => object}
 export const disclosure = h.el('details') // reported
-// file: apps/portfolio/src/profile/mcp.ts
-import type {Html} from 'effect/ui/html'
-
-export function summary(h: Html.H<never>) { return h['p'] } // reported
 // file: tools/create/app/template/src/items/web.ts
 import type {Html} from 'effect/ui/html'
 
@@ -25,37 +17,9 @@ export function quote(h: WebHost) { const {blockquote} = h; return blockquote } 
 import type {WebVocabulary} from '@deslop/components/web/page'
 
 export function frame(elements: WebVocabulary) { return elements.div } // reported
-// file: apps/scope/src/traces/web.ts
-import type {WebHost} from '@deslop/components/web/page'
-
-export function title(draw: WebHost) { return [draw.h1, draw.span] } // reported 2
-// file: apps/stash/src/saved/web.ts
-import type {WebHost} from '@deslop/components/web/page'
-
-export function any(h: WebHost, tag: 'p' | 'blockquote') { return h[tag] } // reported
-// file: apps/scope/src/traces/web.ts
-import type {WebHost} from '@deslop/components/web/page'
-
-export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}) } // reported
-export function tinted(h: WebHost) { return h.div.attrs({style: 'color: red'}) } // reported
-export function named(h: WebHost) { return h.div.attr('class', 'cv-grid') } // reported
-export function sized(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', role: 'img'}).style({'--width': '4px'}) } // reported
-// file: apps/trips/src/workspace/web.ts
-import {Dialog} from '@deslop/components/web/feedback'
-import type {WebHost} from '@deslop/components/web/page'
-import {Shell} from '@deslop/components/web/shell'
-
-export function page(h: WebHost, note: string) {
-	const body = h.p.children(note) // reported
-	return h.div.children(Shell(h, {app: 'trips'}), Dialog(h, {body, label: 'Failed'})) // reported
-}
 // file: apps/gateway/src/people/web.ts
 declare function Dialog(h: object, options: {readonly label: string; readonly text: string}): object
 export function ask(h: {readonly id: (name: string) => string}, note: string) { return [Dialog(h, {label: 'Ask first', text: note}), h.id('remove')] }
-// file: apps/scope/src/traces/web.ts
-export function heading(h: {readonly id: (name: string) => string}, row: {readonly span: {readonly name: string}}) {
-	return {id: h.id(row.span.name), title: `${row.span.name} span`}
-}
 // file: apps/stash/src/home/iphone.ts
 declare const h: {readonly text: (text: string) => object}
 export const label = h.text('Stash')
@@ -64,21 +28,16 @@ import type {Html} from 'effect/ui/html'
 
 export function ProseParts(h: Html.H<never>) { return [h.div.class('ui-prose'), h.hr] }
 // file: apps/trips/src/workspace/web.ts
-import {Dialog} from '@deslop/components/web/feedback'
+import {Question} from '@deslop/components/web/feedback'
 import type {WebHost} from '@deslop/components/web/page'
 
 import {Screen, Shell} from '@deslop/components/web/shell'
 
 export function page(h: WebHost, note: string) {
-	return Screen(h).children(Shell(h, {app: 'trips'}), Dialog(h, {label: 'Failed', text: note}))
+	return Screen(h).children(Shell(h, {app: 'trips'}), Question(h, {title: note}))
 }
 // file: apps/stash/src/notes/web.ts
 export function grid(options: {rows: readonly string[]}) { const {rows} = options; return rows }
-// file: apps/portfolio/src/cv/view.ts
-import {Icon} from '@deslop/components/web'
-import type {WebHost} from '@deslop/components/web/page'
-
-export function grid(h: WebHost) { return h.div.attrs({'aria-hidden': 'true', class: 'cv-grid'}).children(Icon(h, 'printer')) }
 // file: apps/portfolio/src/cv/view.ts
 import {Button} from '@deslop/components/web/controls' // reported
 import type {WebHost} from '@deslop/components/web/page'

@@ -3,7 +3,6 @@ import {Effect} from 'effect'
 import {SqlClient} from 'effect/sql'
 
 export const migrations = {
-	// An exposure is desired state: a removal is saved as `removing` before any external change. Its owner is what listened on the port when it was published, as the worker's inventory named it.
 	'0004_baseline': Effect.flatMap(
 		SqlClient.SqlClient,
 		sql => sql`
@@ -15,5 +14,12 @@ export const migrations = {
 				owner TEXT NOT NULL
 			) STRICT
 		`
-	)
+	),
+	// The rows alone say what is public: a removed app has none, and its port belongs to the service of its name.
+	'0005_rows_are_public': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DELETE FROM exposures WHERE state = 'removing'`
+		yield* sql`ALTER TABLE exposures DROP COLUMN state`
+		yield* sql`ALTER TABLE exposures DROP COLUMN owner`
+	})
 }

@@ -37,23 +37,18 @@ export function shownBoard(model: {
 export type ShareId = typeof ShareId.Type
 export const ShareId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ShareId'))
 
-// A booking shared to Trips from another app and queued on the iPhone until the server answers: still on its way, failed and worth sending again, refused for good, or taken with something to check. Every state but sending says what happened and why.
+// A booking shared to Trips from another app and queued on the iPhone until the server answers: still on its way, failed and worth sending again, or refused for good. Every state but sending says what happened and why.
 export class QueuedShare extends Schema.Class<QueuedShare, {readonly brand: unique symbol}>('trips/QueuedShare')({
 	cause: Schema.String,
 	id: ShareId,
-	state: Schema.Literals(['failed', 'refused', 'sending', 'taken']),
+	state: Schema.Literals(['failed', 'refused', 'sending']),
 	title: Schema.String
 }) {}
 
-// What the share queue on the iPhone reports for one booking: on its way, stopped before any answer, or the server's answer as the queue recorded it, with status 0 when none arrived.
+// What the share queue on the iPhone reports for one booking: on its way, stopped before any answer, or the server's refusal as the queue recorded it, with status 0 when none arrived.
 export type NativeShare = typeof NativeShare.Type
 export const NativeShare = Schema.TaggedUnion({
-	Answered: {
-		id: ShareId,
-		message: Schema.String,
-		status: Schema.Int,
-		unmatched: Schema.OptionFromOptionalKey(Schema.Int)
-	},
+	Answered: {id: ShareId, message: Schema.String, status: Schema.Int},
 	Interrupted: {id: ShareId},
 	Sending: {id: ShareId}
 })
@@ -71,8 +66,8 @@ function spoken(message: string) {
 	return Option.some(`${String.trimEnd(String.slice(text, 0, Number.decrement(CAUSE_LENGTH)))}…`)
 }
 
-// What the server's answer means for the share: taken with something to check, worth sending again, or refused for good.
-function answered(status: number, said: Option.Option<string>, unmatched: Option.Option<number>) {
+// What the server's answer means for a share it did not take: worth sending again, or refused for good.
+function answered(status: number, said: Option.Option<string>) {
 	if (status === 0) {
 		return {
 			cause: Option.match(said, {
@@ -82,20 +77,6 @@ function answered(status: number, said: Option.Option<string>, unmatched: Option
 			state: 'failed' as const,
 			title: UNCONFIRMED
 		}
-	}
-	if (status >= 200 && status < 300) {
-		return Option.match(unmatched, {
-			onNone: () => ({
-				cause: 'Trips didn’t confirm what changed. Check the trip.',
-				state: 'taken' as const,
-				title: 'Booking sent'
-			}),
-			onSome: count => ({
-				cause: 'No reservation in Trips matches it.',
-				state: 'taken' as const,
-				title: count === 1 ? 'Cancellation not applied' : `${count} cancellations not applied`
-			})
-		})
 	}
 	if (status === 401) {
 		return {cause: 'Sign in to Trips before sending again.', state: 'failed' as const, title: UNCONFIRMED}
@@ -129,7 +110,7 @@ export function queuedShare(share: NativeShare) {
 	return QueuedShare.make({
 		id: share.id,
 		...NativeShare.match(share, {
-			Answered: found => answered(found.status, spoken(found.message), found.unmatched),
+			Answered: found => answered(found.status, spoken(found.message)),
 			Interrupted: () => ({
 				cause: 'Check Trips before sending again. The upload stopped before Trips answered.',
 				state: 'failed' as const,

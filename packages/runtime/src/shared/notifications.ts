@@ -3,7 +3,6 @@ import {Schema} from 'effect'
 import {ApnsToken} from '#shared/apns.ts'
 
 export const NOTIFICATIONS_PATH = '/api/notifications'
-export const NOTIFICATION_ACTIONS_PATH = '/api/notifications/actions'
 
 export class NotificationToken extends Schema.Class<NotificationToken, {readonly brand: unique symbol}>(
 	'runtime/NotificationToken'
@@ -16,23 +15,3 @@ export class NotificationToken extends Schema.Class<NotificationToken, {readonly
 // How a notice may interrupt: passive never sounds or lights the screen, time-sensitive breaks through Focus.
 export type NoticeLevel = typeof NoticeLevel.Type
 export const NoticeLevel = Schema.Literals(['passive', 'active', 'time-sensitive'])
-
-// The button sets the phone registers. Each names a notification category, `deslop.<set>`, whose buttons are listed in NotificationDevice.swift.
-export type NoticeButtons = typeof NoticeButtons.Type
-export const NoticeButtons = Schema.Literals(['mute', 'crash', 'session', 'retry'])
-
-// What a button asks the server to do. `open` buttons never reach the server: the phone opens the notice's link itself.
-export type NoticeAction = typeof NoticeAction.Type
-export const NoticeAction = Schema.Literals(['mute', 'retry', 'sign-out'])
-
-export const BUTTON_ACTIONS: Record<NoticeButtons, readonly NoticeAction[]> = {
-	crash: ['mute'],
-	mute: ['mute'],
-	retry: ['retry'],
-	session: ['sign-out']
-}
-
-// A button pressed on the phone, possibly while the app is not running. The phone's push token is the credential: only Apple and this server know it, and the server checks its registration with Gateway before acting.
-export class NoticeActionRequest extends Schema.Class<NoticeActionRequest, {readonly brand: unique symbol}>(
-	'runtime/NoticeActionRequest'
-)({action: NoticeAction, notice: Schema.NonEmptyString, token: NotificationToken.fields.token}) {}

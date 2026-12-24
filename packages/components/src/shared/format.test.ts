@@ -4,27 +4,24 @@ import {Array, DateTime, Duration, Schema} from 'effect'
 
 import {
 	asciiJson,
-	capacityFigure,
+	capacityOf,
 	clockIn,
 	inZone,
 	compactCountFormat,
 	countOf,
-	durationFigure,
-	figureText,
+	durationOf,
 	agoOf,
 	isSameDay,
-	memoryFigure,
-	middle,
+	memoryOf,
 	noneFor,
 	noneOf,
 	noneWithin,
 	noneYetOf,
 	nounOf,
-	percentFigure,
-	shortHash,
+	percentOf,
 	spanOf,
 	timesOf,
-	usdFigure
+	usdOf
 } from '#src/shared/format.ts'
 
 it('reads a 24-hour clock in the zone given, not this device’s', () => {
@@ -52,45 +49,23 @@ it('writes a large count in its step, rounding up into the next', () => {
 	)
 })
 
-it('shortens hashes to seven characters and leaves other text whole', () => {
+it('writes each number with its unit and keeps one precision per unit', () => {
 	assert.deepStrictEqual(
-		Array.map(
-			[
-				'4bf92f3577b34da6a3ce929d0e0e4736',
-				'00f067aa0ba902b7',
-				'21aba6ae0c4f3e1b2a9d8c7f6e5d4c3b2a190807',
-				'sha256:9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08',
-				'123e4567-e89b-12d3-a456-426614174000',
-				'GET /notes',
-				'deadbeef',
-				'1734085200000000000'
-			],
-			shortHash
-		),
-		['4bf92f3', '00f067a', '21aba6a', 'sha256:9f86d08', '123e456', 'GET /notes', 'deadbeef', '1734085200000000000']
-	)
-})
-
-it('puts each unit in its slot and keeps one precision per unit', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			[
-				percentFigure(0.0084),
-				percentFigure(6.62),
-				percentFigure(99.98),
-				memoryFigure(0.4),
-				memoryFigure(86.2),
-				memoryFigure(5400),
-				memoryFigure(150_000),
-				capacityFigure(433.06),
-				capacityFigure(1836.5),
-				durationFigure(Duration.millis(0.2)),
-				durationFigure(Duration.millis(29_520_000)),
-				usdFigure(0.031),
-				usdFigure(0.0004)
-			],
-			figureText
-		),
+		[
+			percentOf(0.0084),
+			percentOf(6.62),
+			percentOf(99.98),
+			memoryOf(0.4),
+			memoryOf(86.2),
+			memoryOf(5400),
+			memoryOf(150_000),
+			capacityOf(433.06),
+			capacityOf(1836.5),
+			durationOf(Duration.millis(0.2)),
+			durationOf(Duration.millis(29_520_000)),
+			usdOf(0.031),
+			usdOf(0.0004)
+		],
 		[
 			'<0.1\u00a0%',
 			'6.6\u00a0%',
@@ -117,13 +92,6 @@ it('writes ages and spans in the units a duration reads in', () => {
 			...Array.map([Duration.seconds(20), Duration.minutes(45), Duration.minutes(123)], spanOf)
 		],
 		['Just now', '5m ago', '7h ago', '2d ago', '<1\u00a0min', '45\u00a0min', '2\u00a0h\u00a003\u00a0min']
-	)
-})
-
-it('keeps both ends of a long identifier', () => {
-	assert.deepStrictEqual(
-		[middle('dualos-local-opensandbox-wt-0e923a2-cm3ac2t', 30), middle('deploy', 30)],
-		['dualos-local-ope…923a2-cm3ac2t', 'deploy']
 	)
 })
 

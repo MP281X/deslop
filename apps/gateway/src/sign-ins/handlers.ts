@@ -29,11 +29,7 @@ export const signInsHttp = layerHttp(
 	Effect.gen(function* () {
 		const signIns = yield* SignIns
 		const origins = yield* Origins
-		const sessionCookie = {
-			...COOKIE,
-			...(Option.isNone(origins.domain) ? {} : {domain: parentDomain(origins.app.origin)}),
-			maxAge: '365 days' as const
-		}
+		const sessionCookie = {...COOKIE, domain: parentDomain(origins.app.origin), maxAge: '365 days' as const}
 		return [
 			route.public(
 				'GET',

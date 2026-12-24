@@ -5,10 +5,7 @@ import {Array, Predicate} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {countFormat} from '#src/shared/format.ts'
-
 export type BlockLabelOptions<M> = {
-	readonly count?: number | undefined
 	readonly label?: string | undefined
 	// At the label's end: what holds for the whole block, or its one control.
 	readonly trailing?: View.Input<M>
@@ -21,7 +18,6 @@ export function BlockLabel<M>(h: Html.H<M>, options: BlockLabelOptions<M>) {
 		.class('ui-block-label')
 		.children(
 			Predicate.isNotUndefined(options.label) && h.span.children(options.label),
-			Predicate.isNotUndefined(options.count) && h.span.class('ui-count').children(countFormat.format(options.count)),
 			Predicate.isNotUndefined(options.trailing) && h.span.children(options.trailing)
 		)
 }
@@ -40,11 +36,6 @@ export function Facts<M>(h: Html.H<M>, key: string, rows: readonly FactOptions<M
 				h.dd.key(fact.label).children(fact.value)
 			])
 		)
-}
-
-// A link out of the app inside prose or facts, which reads as the text it sits in and opens in a new tab.
-export function ExternalLink<M>(h: Html.H<M>, options: {readonly href: string; readonly title?: string | undefined}) {
-	return h.a.attrs({href: options.href, rel: 'noreferrer', target: '_blank', title: options.title})
 }
 
 // A page of a preview drawn as a picture, such as a ticket's scan.

@@ -28,16 +28,13 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 		const github = yield* GitHub
 		const sessions = yield* Sessions
 		const owner = yield* ownerId
-		const origins = yield* Origins
-		const canonical = origins.app.origin
-		const local = Option.isNone(origins.domain)
-		const home = Option.match(origins.domain, {onNone: () => canonical, onSome: domain => domain.gateway.origin})
+		const canonical = (yield* Origins).app.origin
 		function nativeCallback(app: AppSignIn['app'], answer: URLSearchParams) {
 			return new URL(`/signed-in/${app}?${answer}`, canonical).href
 		}
 		function nextOf(query: URLSearchParams) {
 			return pipe(
-				signInTarget(query.get('next') ?? home, canonical, local ? 'local' : 'public'),
+				signInTarget(query.get('next') ?? canonical, canonical),
 				Effect.fromOption,
 				Effect.mapError(() => AuthError.make({message: 'Invalid return URL', reason: 'Refused'}))
 			)
@@ -83,7 +80,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 							session: Option.none(),
 							state,
 							target: Option.match(pending.app, {
-								onNone: () => `${home}/?${new URLSearchParams({error: error.message, next: pending.next})}`,
+								onNone: () => `${canonical}/?${new URLSearchParams({error: error.message, next: pending.next})}`,
 								onSome: app => nativeCallback(app.app, new URLSearchParams({error: error.message}))
 							})
 						})
@@ -91,7 +88,7 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 				)
 			}),
 			signOut: Effect.fn('SignIns.signOut')(function* (query: URLSearchParams, headers: Headers.Headers) {
-				if (headers['origin'] !== new URL(canonical).origin) {
+				if (headers['origin'] !== canonical) {
 					return yield* AuthError.make({message: 'Invalid sign-out origin; no changes committed', reason: 'Refused'})
 				}
 				const next = yield* nextOf(query)

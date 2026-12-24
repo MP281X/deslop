@@ -4,7 +4,7 @@ import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {Digest} from 'effect/crypto'
-import {FetchHttpClient, HttpServerResponse} from 'effect/http'
+import {FetchHttpClient} from 'effect/http'
 import type {Headers} from 'effect/http'
 
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
@@ -12,6 +12,7 @@ import {makeChanges} from '@deslop/runtime/server/changes'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
+import {Origins} from '@deslop/runtime/server/origins'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
@@ -33,11 +34,19 @@ import {gatewayToolHandlers, gatewayTools} from '#wall/mcp.ts'
 import {GatewayWall} from '#wall/server.ts'
 
 // Gateway names every caller, its own included, by cookie session or by Tailscale account.
-const layerIdentity = SignIns.layer.pipe(
-	Layer.provideMerge(Identity.layer),
-	Layer.provideMerge(Tailnet.layer),
-	Layer.provideMerge(Layer.mergeAll(Sessions.layer, GitHub.layer)),
-	Layer.provide(Layer.succeed(NodeHttpClient.RequestInit, {redirect: 'error'}))
+const layerIdentity = Identity.layer.pipe(Layer.provideMerge(Tailnet.layer), Layer.provideMerge(Sessions.layer))
+
+// Without a domain every caller is the developer, and nobody signs in.
+const signIns = Layer.unwrap(
+	Effect.map(Origins, origins =>
+		Option.isNone(origins.domain)
+			? Layer.empty
+			: signInsHttp.pipe(
+					Layer.provide(SignIns.layer),
+					Layer.provide(GitHub.layer),
+					Layer.provide(Layer.succeed(NodeHttpClient.RequestInit, {redirect: 'error'}))
+				)
+	)
 )
 
 const handlers = WallRpcs.toLayer(
@@ -71,17 +80,13 @@ runApp({
 		return Auth.makeContext(identify, identify, changes)
 	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
-	// Nothing here can be pressed through a framing site.
-	middleware: Effect.succeed(app =>
-		Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'"))
-	),
 	routes: Layer.provide(
 		Layer.mergeAll(
 			gatewayNotifications,
 			aiProxyHttp,
 			identityHttp,
 			sessionsHttp,
-			signInsHttp,
+			signIns,
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:

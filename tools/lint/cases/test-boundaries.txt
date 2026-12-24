@@ -1,8 +1,3 @@
-// file: sample.test.ts
-import {assert, it} from '@effect/vitest'
-
-export const config = {test: {environment: 'jsdom'}} // reported
-it('runs in a page', () => { assert.strictEqual(config.test.environment, 'jsdom') })
 // file: dom.test.ts
 // @vitest-environment jsdom // reported
 import {it} from '@effect/vitest'

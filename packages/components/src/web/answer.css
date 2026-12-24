@@ -6,14 +6,9 @@
 	overflow-wrap: anywhere;
 }
 
-/* What an answer rests on starts at the page's own edge, under its headline, in a chat too. */
-.ui-mcp:has(> .ui-answer-lead) :is(.ui-table, .ui-waterfall) {
-	--gutter: 0px;
-}
-
-/* Its spans stand back, so the one that failed is the one to read. */
-.ui-mcp:has(> .ui-answer-lead) .ui-waterfall-row:not([data-state]) .ui-waterfall-track > i {
-	background: var(--quiet);
+/* Rows without a picture start at the headline's edge. */
+.ui-mcp > .ui-answer-lead ~ .ui-rows .ui-row-name:first-child {
+	grid-column: lead / graph;
 }
 
 .ui-answer-lead > h1 {
@@ -25,9 +20,6 @@
 }
 
 .ui-answer-lead > p {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 16px;
 	margin: 0;
 	color: var(--muted);
 	font: 400 0.8125rem/1.25rem var(--font);
@@ -54,49 +46,6 @@
 
 :is(.ui-mcp, .ui-split) [data-tone='error'] {
 	color: var(--error-text);
-}
-
-.ui-answer-lines {
-	display: grid;
-	grid-template-columns: repeat(var(--columns), max-content);
-	gap: 0 24px;
-	margin: 0;
-	padding: 0;
-	list-style: none;
-}
-
-.ui-answer-lines > li {
-	display: grid;
-	grid-column: 1 / -1;
-	grid-template-columns: subgrid;
-	align-items: baseline;
-	padding: 8px 0;
-	border-top: 1px solid var(--line);
-	color: var(--muted);
-	font: 400 0.8125rem/1.25rem var(--font);
-	font-variant-numeric: tabular-nums;
-}
-
-.ui-answer-lines b {
-	color: var(--fg);
-	font-weight: 600;
-}
-
-.ui-answer-lines > li > span,
-.ui-answer-lines > li > span > span {
-	display: flex;
-	gap: 8px;
-}
-
-/* An answer in a narrow chat: the last value takes a line of its own. */
-@media (width < 560px) {
-	.ui-answer-lines {
-		grid-template-columns: max-content minmax(0, 1fr) max-content;
-		gap: 0 12px;
-	}
-	.ui-answer-lines > li > span:last-child {
-		grid-column: 2 / -1;
-	}
 }
 
 .ui-mcp {

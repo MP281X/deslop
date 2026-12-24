@@ -1,8 +1,3 @@
-// file: sample.ts
-import {Schema} from 'effect'
-
-export type Note = typeof Note.Type
-export const Note = Schema.Struct({id: Schema.String, tagIds: Schema.Array(Schema.NonEmptyString)}) // reported 2
 // file: ids.ts
 import {Schema} from 'effect'
 import {Model} from 'effect/schema'

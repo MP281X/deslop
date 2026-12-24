@@ -95,12 +95,6 @@ function appOf(
 ) {
 	const byHour = Array.groupBy(read.uses, use => `${hourOf(use.at, read.frame)}`)
 	const paces = Array.makeBy(HOURS, at => paceOf(byHour[`${at}`] ?? [], read.frame))
-	const since = pipe(
-		read.failing,
-		Array.map(Struct.get('chainStart')),
-		Array.getSomes,
-		Array.match({onEmpty: Option.none, onNonEmpty: starts => Option.some(Array.min(starts, DateTime.Order))})
-	)
 	function hourAt(at: DateTime.Utc) {
 		return hourOf(DateTime.toEpochMillis(at) / read.frame.slot, read.frame)
 	}
@@ -133,6 +127,7 @@ function appOf(
 	}
 	if (Array.isReadonlyArrayNonEmpty(read.failing)) {
 		const failures = Number.sumAll(Array.map(read.failing, Struct.get('hourFailures')))
+		const since = pipe(read.failing, Array.map(Struct.get('chainStart')), Array.min(DateTime.Order))
 		// The one that failed most this last hour.
 		const worst = Array.max(read.failing, Order.mapInput(Order.Number, Struct.get('hourFailures')))
 		return {
@@ -147,9 +142,7 @@ function appOf(
 				facts: [
 					{label: 'Route', value: worst.name},
 					...Option.toArray(Option.map(worst.version, value => ({label: 'Release', value}))),
-					...Option.toArray(
-						Option.map(since, start => ({label: 'For', value: lastingOf(DateTime.distance(start, read.now))}))
-					)
+					{label: 'For', value: lastingOf(DateTime.distance(since, read.now))}
 				],
 				figure: countFormat.format(failures),
 				health: 'broken',

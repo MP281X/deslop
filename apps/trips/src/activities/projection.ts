@@ -117,9 +117,9 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 								),
 								was: cut(Option.flatMap(leg.gate, Struct.get('previous')))
 							},
-							() => leg.state.state === 'progress'
+							() => Option.isNone(leg.failed) && !leg.past
 						),
-						problem: Option.liftPredicate(leg.state.text, () => leg.state.state === 'error'),
+						problem: leg.failed,
 						seat: cut(leg.seat),
 						title: brief(leg.number, limit),
 						to: brief(leg.toCity, limit)

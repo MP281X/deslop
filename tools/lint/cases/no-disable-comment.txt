@@ -1,6 +1,3 @@
-// file: sample.ts
-// fallow-ignore-next-line unused-export -- used from outside // reported
-export function isAdmin(id: number) { return id === 1 }
 // file: prose.ts
 // oxlint-disablement of the old reader is described in the README.
 export function heading(value: string) { return value }

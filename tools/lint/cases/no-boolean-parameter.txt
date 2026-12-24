@@ -14,30 +14,3 @@ export function keyed(count: number, options: {readonly active: boolean}) { retu
 export const traced = Effect.fn('Choices.traced')(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported
 export const untraced = Effect.fnUntraced(function* (flag: boolean) { return yield* Effect.succeed(flag) }) // reported
 export class Holder { set(flag: boolean) { return flag } } // reported
-// file: sample.ts
-function heading(text: string, large: boolean, quiet = false) { return [large, quiet, text] } // reported 2
-// file: sample.ts
-function heading(text: string, large: boolean, quiet = false) { return [large, quiet, text] } // reported 2
-// file: flags.ts
-import {Effect} from 'effect'
-
-function row(title: string, active: boolean, fresh?: boolean, quiet = false) { // reported 3
-	return {active, fresh, quiet, title}
-}
-const chip = (label: string, wide: boolean) => [label, wide] // reported
-const load = Effect.fnUntraced(function* (id: string, cached: boolean) { // reported
-	return yield* Effect.succeed([id, cached])
-})
-function shared(id: string, cached: boolean) { return [id, cached] } // reported
-function padded(id: string, extra: string[] = [], cached = false) { return [id, extra, cached] } // reported
-function loose(id: string, cached = false) { return [id, cached] } // reported
-function leading(open: boolean, id: string) { return [open, id] } // reported
-export function exported(id: string, cached: boolean) { return [id, cached] } // reported
-declare const active: boolean
-// file: fixes.ts
-declare const value: object
-export function pick(flag: boolean, other: boolean) { // reported 2
-	return flag ? 'a' : other ? 'b' : 'c'
-}
-export const label = (done: boolean) => (done ? 'Done' : 'Running') // reported
-export const kept = (flag: boolean) => ({value: flag ? 1 : 2}) // reported

@@ -1,34 +1,18 @@
-import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {
-	Number,
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Fiber,
-	Layer,
-	Option,
-	Order,
-	Schema,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Number, Array, DateTime, Duration, Effect, Layer, Option, Schema, String, Struct} from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- a clean-up says nothing of what it left, so its tests count the rows.
 import {SqlClient, SqlSchema} from 'effect/sql'
 import {TestClock} from 'effect/testing'
 
-import {LogsRequest, TracesRequest} from './contract.ts'
+import {TracesRequest} from './contract.ts'
 import {Ingestion} from './server.ts'
 import {REMOVED_SPANS} from './storage.ts'
 
-import {FindTracesParams, SearchLogsParams} from '#search/contract.ts'
+import {FindTracesParams} from '#search/contract.ts'
 import {Search} from '#search/server.ts'
 import {SpanId, SpanLocator, TraceId} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
@@ -36,7 +20,6 @@ import {Telemetry} from '#telemetry/server.ts'
 // Receipt is the test clock's first hour; a day ahead is a clock far past the ten minutes allowed.
 const RECEIVED_NS = 3_600_000_000_000n
 const FAST_NS = 86_400_000_000_000n
-const MINUTE_NS = 60_000_000_000n
 const OWN_ID = '0000000000000001'
 
 const TRACES = Schema.decodeSync(TracesRequest)({
@@ -70,8 +53,7 @@ const ID = TraceId.make('1234567890abcdef1234567890abcdef')
 // Each test builds its own database, so no case sees another's rows or clock.
 const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
-	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-	Layer.provide(NodeCrypto.layer)
+	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
 function readTree(telemetry: typeof Telemetry.Service, id: TraceId) {
@@ -139,7 +121,6 @@ it.layer(layer)(test =>
 				),
 				[['root', 2, 170, Option.some('root')]]
 			)
-			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, id)).durationMs), 170)
 			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('traceId')), [ID, id, id])
 		})
 	)
@@ -185,46 +166,6 @@ it.layer(layer)(test =>
 			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
 			yield* TestClock.adjust('2 hours')
 			assert.strictEqual((yield* Effect.flip(readTree(telemetry, ID)))._tag, 'TelemetryError')
-		})
-	)
-)
-
-// A digest that takes a day, so a log export received first commits after a later trace.
-const slowDigestLayer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
-	Layer.provideMerge(Telemetry.layer),
-	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-	Layer.provide(Layer.mock(Digest.Digest, {digest: () => Effect.as(Effect.sleep('1 day'), new Uint8Array(32))}))
-)
-
-it.layer(slowDigestLayer)(test =>
-	test.effect(
-		'expires by receipt when a trace received later committed first',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			const early = TraceId.make('fffffffffffffffffffffffffffffff2')
-			yield* daysAgo(30)
-			const logs = yield* Effect.forkChild(
-				ingestion.ingestLogs(
-					yield* Schema.decodeEffect(LogsRequest)({
-						resourceLogs: [
-							{
-								resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
-								scopeLogs: [{logRecords: [{body: {stringValue: 'early'}, timeUnixNano: '1000000', traceId: early}]}]
-							}
-						]
-					}),
-					'identified'
-				)
-			)
-			yield* daysAgo(29.5)
-			yield* ingestion.ingestTraces(TRACES, 'identified')
-			yield* daysAgo(29)
-			yield* Fiber.join(logs)
-			yield* daysAgo(0)
-			yield* TestClock.adjust('1 hour')
-			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
-			assert.strictEqual((yield* Effect.flip(readTree(telemetry, early)))._tag, 'TelemetryError')
 		})
 	)
 )
@@ -288,7 +229,6 @@ it.layer(layer)(test =>
 					]
 				)
 			}
-			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, screen)).durationMs), 400)
 			const found = yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({route: 'Screen'}))
 			assert.deepStrictEqual(Array.map(found.traces, Struct.get('ms')), [Duration.millis(400)])
 		})
@@ -334,29 +274,6 @@ it.layer(layer)(test =>
 				]),
 				[['root', 100]]
 			)
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'keeps equal log lines of one export apart and a retried export once',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const search = yield* Search
-			const logs = yield* Schema.decodeEffect(LogsRequest)({
-				resourceLogs: [
-					{
-						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
-						scopeLogs: [
-							{logRecords: Array.makeBy(2, () => ({body: {stringValue: 'identical'}, timeUnixNano: '1000000'}))}
-						]
-					}
-				]
-			})
-			yield* ingestion.ingestLogs(logs, 'identified')
-			yield* ingestion.ingestLogs(logs, 'identified')
-			assert.lengthOf((yield* search.searchLogs(yield* Schema.decodeEffect(SearchLogsParams)({}))).logs, 2)
 		})
 	)
 )
@@ -431,31 +348,6 @@ it.layer(layer)(test =>
 	)
 )
 
-it.layer(layer)(test =>
-	test.effect(
-		'lets an identified export take over an anonymous log and keeps it as long as a new one',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const search = yield* Search
-			const logs = yield* Schema.decodeEffect(LogsRequest)({
-				resourceLogs: [
-					{
-						resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]},
-						// Without a time of its own the record happened when its export arrived.
-						scopeLogs: [{logRecords: [{body: {stringValue: 'kept'}}]}]
-					}
-				]
-			})
-			yield* daysAgo(30)
-			yield* ingestion.ingestLogs(logs, 'anonymous')
-			yield* daysAgo(1)
-			yield* ingestion.ingestLogs(logs, 'identified')
-			yield* TestClock.adjust('2 days')
-			assert.lengthOf((yield* search.searchLogs(yield* Schema.decodeEffect(SearchLogsParams)({since: '30d'}))).logs, 1)
-		})
-	)
-)
-
 function ns(value: bigint) {
 	return `${value}`
 }
@@ -490,162 +382,25 @@ function runExport(started: bigint, at: bigint) {
 
 it.layer(layer)(test =>
 	test.effect(
-		"moves a fast clock's whole export back together, keeping every length and offset as sent",
+		'dates nothing of a fast clock more than ten minutes past its receipt, and keeps its length',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const telemetry = yield* Telemetry
-			const parent = TraceId.make('fffffffffffffffffffffffffffffffa')
-			const long = TraceId.make('fffffffffffffffffffffffffffffffb')
+			const id = TraceId.make('fffffffffffffffffffffffffffffffa')
 			yield* TestClock.adjust('1 hour')
+			const span = {name: 'work', spanId: '1111111111111111', traceId: id}
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/scope-server', [
-					{
-						endTimeUnixNano: ns(FAST_NS + 4_000_000_000n),
-						name: 'parent',
-						spanId: '1111111111111111',
-						startTimeUnixNano: ns(FAST_NS),
-						traceId: parent
-					},
-					{
-						endTimeUnixNano: ns(FAST_NS + 3_000_000_000n),
-						name: 'child',
-						parentSpanId: '1111111111111111',
-						spanId: '2222222222222222',
-						startTimeUnixNano: ns(FAST_NS + 2_000_000_000n),
-						traceId: parent
-					},
-					{
-						endTimeUnixNano: ns(FAST_NS + 660_000_000_000n),
-						name: 'eleven minutes',
-						spanId: '3333333333333333',
-						startTimeUnixNano: ns(FAST_NS),
-						traceId: long
-					}
+					{...span, endTimeUnixNano: ns(FAST_NS + 4_000_000_000n), startTimeUnixNano: ns(FAST_NS)}
 				]),
 				'identified'
 			)
 			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, parent)).spans, span => [
-					span.name,
-					DateTime.toEpochMillis(span.start),
-					Duration.toMillis(span.durationMs)
+				Array.map((yield* readTree(telemetry, id)).spans, found => [
+					DateTime.toEpochMillis(found.start),
+					Duration.toMillis(found.durationMs)
 				]),
-				[
-					['parent', 2_940_000, 4000],
-					['child', 2_942_000, 1000]
-				]
-			)
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, long)).spans, span => [
-					DateTime.toEpochMillis(span.start),
-					Duration.toMillis(span.durationMs)
-				]),
-				[[2_940_000, 660_000]]
-			)
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		'shifts a group only when its newest time is more than ten minutes past receipt',
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const telemetry = yield* Telemetry
-			yield* TestClock.adjust('1 hour')
-			const cases = [
-				// Only its end is past the limit: it ends at receipt and keeps its length.
-				{
-					durationMs: 900_000,
-					end: RECEIVED_NS + 20n * MINUTE_NS,
-					id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeee1',
-					start: RECEIVED_NS + 5n * MINUTE_NS,
-					startMs: 2_700_000
-				},
-				{
-					durationMs: 0,
-					end: RECEIVED_NS + 10n * MINUTE_NS,
-					id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeee2',
-					start: RECEIVED_NS + 10n * MINUTE_NS,
-					startMs: 4_200_000
-				},
-				{
-					durationMs: 60_000,
-					end: RECEIVED_NS - 29n * MINUTE_NS,
-					id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeee3',
-					start: RECEIVED_NS - 30n * MINUTE_NS,
-					startMs: 1_800_000
-				},
-				// An end before its start never stores a negative length.
-				{
-					durationMs: 0,
-					end: FAST_NS - MINUTE_NS,
-					id: 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeee4',
-					start: FAST_NS,
-					startMs: 3_600_000
-				}
-			]
-			yield* Effect.forEach(
-				cases,
-				Effect.fnUntraced(function* (item) {
-					yield* ingestion.ingestTraces(
-						yield* serverExport('@deslop/scope-server', [
-							{
-								endTimeUnixNano: ns(item.end),
-								name: 'work',
-								spanId: '1111111111111111',
-								startTimeUnixNano: ns(item.start),
-								traceId: item.id
-							}
-						]),
-						'identified'
-					)
-				}),
-				{concurrency: 1}
-			)
-			for (const item of cases) {
-				const tree = yield* readTree(telemetry, TraceId.make(item.id))
-				assert.deepStrictEqual(
-					Array.map(tree.spans, span => [DateTime.toEpochMillis(span.start), Duration.toMillis(span.durationMs)]),
-					[[item.startMs, item.durationMs]]
-				)
-			}
-		})
-	)
-)
-
-it.layer(layer)(test =>
-	test.effect(
-		"moves the logs of a fast clock's export back together, observed-only records included",
-		Effect.fnUntraced(function* () {
-			const ingestion = yield* Ingestion
-			const search = yield* Search
-			yield* TestClock.adjust('1 hour')
-			yield* ingestion.ingestLogs(
-				yield* Schema.decodeEffect(LogsRequest)({
-					resourceLogs: [
-						{
-							resource: {attributes: [{key: 'service.name', value: {stringValue: '@deslop/scope-server'}}]},
-							scopeLogs: [
-								{
-									logRecords: [
-										{body: {stringValue: 'five seconds before'}, timeUnixNano: ns(FAST_NS - 5_000_000_000n)},
-										{body: {stringValue: 'observed'}, observedTimeUnixNano: ns(FAST_NS + 1_000_000_000n)}
-									]
-								}
-							]
-						}
-					]
-				}),
-				'identified'
-			)
-			assert.deepStrictEqual(
-				pipe(
-					(yield* search.searchLogs(yield* Schema.decodeEffect(SearchLogsParams)({}))).logs,
-					Array.map(log => DateTime.toEpochMillis(log.at)),
-					Array.sort(Order.Number)
-				),
-				[3_594_000, 3_600_000]
+				[[4_200_000, 4000]]
 			)
 		})
 	)
@@ -687,8 +442,7 @@ it.layer(layer)(test =>
 // Ingestion over a database the test reads back directly.
 const storedLayer = Ingestion.layer.pipe(
 	Layer.provideMerge(Telemetry.layer),
-	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-	Layer.provide(NodeCrypto.layer)
+	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
 // A span in the trace of this number, its first one unless it names its own id.

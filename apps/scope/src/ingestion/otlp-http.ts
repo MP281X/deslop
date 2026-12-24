@@ -1,37 +1,19 @@
-import {Array, ByteSize, Effect, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, ByteSize, Effect, Option, Schema, String, pipe} from 'effect'
 
 import {HttpIncomingMessage, HttpServerError, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import type {TelemetryError} from '@deslop/runtime/shared/activity'
 
-import type {MalformedExportError, RejectedRecords} from './contract.ts'
-
-const OTLP_FAILURES = {
-	body: {code: 3, message: 'Invalid or oversized OTLP body', status: 400},
-	json: {code: 3, message: 'Invalid OTLP JSON body', status: 400},
-	size: {code: 3, message: 'Invalid or oversized OTLP body', status: 413},
-	storage: {code: 14, message: 'Telemetry storage unavailable', status: 503},
-	type: {code: 3, message: 'Scope accepts uncompressed OTLP JSON only', status: 415}
-} as const
-
-// OTLP's names for the records a partial success rejected.
-const REJECTED = {'/v1/logs': 'rejectedLogRecords', '/v1/traces': 'rejectedSpans'} satisfies Record<IngestRoute, string>
-
 export type IngestRoute = typeof IngestRoute.Type
 export const IngestRoute = Schema.Literals(['/v1/traces', '/v1/logs'])
 
-class OtlpError extends Schema.TaggedError<OtlpError, {readonly brand: unique symbol}>()('OtlpError', {
-	cause: Schema.OptionFromOptional(Schema.Unknown).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	reason: Schema.Literals(['body', 'json', 'size', 'storage', 'type'])
-}) {}
+// The receiver accepts OTLP/HTTP JSON, uncompressed. An exporter reads the status alone.
+function refused(status: number) {
+	return Effect.succeed(HttpServerResponse.empty({status}))
+}
 
-// The receiver accepts OTLP/HTTP JSON, uncompressed. The response is OTLP's status, never the parser's diagnostics.
-export function reply<A, I>(
-	route: IngestRoute,
-	schema: Schema.Codec<A, I>,
-	save: (payload: A) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
-) {
-	return Effect.catchTag(
+export function reply<A, I>(schema: Schema.Codec<A, I>, save: (payload: A) => Effect.Effect<void, TelemetryError>) {
+	return Effect.catchTags(
 		Effect.gen(function* () {
 			const request = yield* HttpServerRequest.HttpServerRequest
 
@@ -47,46 +29,27 @@ export function reply<A, I>(
 				) ||
 				(request.headers['content-encoding'] ?? 'identity') !== 'identity'
 			) {
-				return yield* OtlpError.make({reason: 'type'})
+				return HttpServerResponse.empty({status: 415})
 			}
 
-			const rejected = yield* Effect.catchTags(
-				save(
-					yield* HttpServerRequest.schemaBodyJson(schema).pipe(
-						Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(1)),
-						Effect.catchTags({
-							HttpServerError: cause =>
-								OtlpError.make({
-									cause: Option.some(cause),
-									reason:
-										cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge'
-											? ('size' as const)
-											: ('body' as const)
-								}),
-							SchemaError: cause => OtlpError.make({cause: Option.some(cause), reason: 'json'})
-						})
-					)
-				),
-				{
-					MalformedExportError: cause => OtlpError.make({cause: Option.some(cause), reason: 'json'}),
-					TelemetryError: cause => OtlpError.make({cause: Option.some(cause), reason: 'storage'})
-				}
+			yield* save(
+				yield* Effect.provideService(
+					HttpServerRequest.schemaBodyJson(schema),
+					HttpIncomingMessage.MaxBodySize,
+					ByteSize.mebibytes(1)
+				)
 			)
-			if (rejected.malformed === 0) return HttpServerResponse.jsonUnsafe({})
-
-			return HttpServerResponse.jsonUnsafe({
-				partialSuccess: {
-					errorMessage: 'Malformed OTLP records were rejected',
-					[REJECTED[route]]: `${rejected.malformed}`
-				}
-			})
+			return HttpServerResponse.jsonUnsafe({})
 		}),
-		'OtlpError',
-		error => {
-			const failure = OTLP_FAILURES[error.reason]
-			return Effect.succeed(
-				HttpServerResponse.jsonUnsafe(Struct.pick(failure, ['code', 'message']), {status: failure.status})
-			)
+		{
+			HttpServerError: cause =>
+				refused(
+					cause.reason instanceof HttpServerError.RequestParseError && cause.reason.reason === 'BodyTooLarge'
+						? 413
+						: 400
+				),
+			SchemaError: () => refused(400),
+			TelemetryError: () => refused(503)
 		}
 	)
 }

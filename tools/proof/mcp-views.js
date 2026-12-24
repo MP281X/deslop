@@ -1,17 +1,14 @@
-// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
-// Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
-import {execFileSync} from 'node:child_process'
+// Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one still of a view that followed the host from dark and wide to light and narrow.
+// Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...]
 import {randomBytes} from 'node:crypto'
-import {chmodSync, mkdirSync, writeFileSync} from 'node:fs'
+import {mkdirSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
-import {join, resolve} from 'node:path'
+import {join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 import {openBrowser} from './browser.js'
-import {scratchFolder} from './scratch.js'
 import {openTools, startServer} from './servers.js'
 
-const root = resolve(import.meta.dirname, '../..')
 const WIDTHS = {narrow: 380, wide: 760}
 const THEMES = ['light', 'dark']
 // T3 paints the reply behind a view's transparent page and lists its tools as `<server>__<tool>`.
@@ -31,17 +28,16 @@ const HOST = {
 const hex = bytes => randomBytes(bytes).toString('hex')
 const minutesAgo = minutes => BigInt(Date.now() - minutes * 60_000) * 1_000_000n
 
-// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested.
+// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested, which its tiles count.
 function scopeTraces() {
 	const ok = hex(16)
 	const failed = hex(16)
-	const failing = hex(8)
 	const span = (traceId, spanId, parentSpanId, name, start, length, extra = {}) => ({
 		attributes: [{key: 'http.route', value: {stringValue: name}}],
 		endTimeUnixNano: String(minutesAgo(start) + BigInt(length) * 1_000_000n),
 		kind: parentSpanId ? 1 : 2,
 		name,
-		parentSpanId,
+		parentSpanId: parentSpanId || undefined,
 		spanId,
 		startTimeUnixNano: String(minutesAgo(start)),
 		status: {code: 1},
@@ -56,39 +52,11 @@ function scopeTraces() {
 		span(ok, hex(8), okRoot, 'sql SELECT legs', 3, 38),
 		span(failed, failedRoot, '', 'POST /trips/sync', 2, 2410, {status: {code: 2, message: 'Upstream answered 502'}}),
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
-		span(failed, failing, failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
+		span(failed, hex(8), failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
 	]
 	const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
 	const scope = {name: 'mcp-views'}
-	const line = (minutes, level, text, ids = {}) => ({
-		body: {stringValue: text},
-		severityNumber: level === 'ERROR' ? 17 : 9,
-		severityText: level,
-		timeUnixNano: String(minutesAgo(minutes)),
-		...ids
-	})
-	return {
-		body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]},
-		failed,
-		failing,
-		logs: {
-			resourceLogs: [
-				{
-					resource,
-					scopeLogs: [
-						{
-							logRecords: [
-								line(2, 'ERROR', 'Upstream answered 502 after 1 retry', {spanId: failing, traceId: failed}),
-								line(2, 'INFO', 'Syncing 3 legs', {spanId: failedRoot, traceId: failed}),
-								line(4, 'INFO', 'Rides cache warmed')
-							],
-							scope
-						}
-					]
-				}
-			]
-		}
-	}
+	return {body: {resourceSpans: [{resource, scopeSpans: [{scope, spans}]}]}, failed}
 }
 
 const uuid = n => `0193f0c2-7a3b-7c1d-8e2f-${String(n).padStart(12, '0')}`
@@ -147,11 +115,6 @@ const VIEWS = [
 	{app: 'deploy', args: {series: true}, tool: 'read_resource_history'},
 	{app: 'scope', args: {}, tool: 'check_apps'},
 	{app: 'scope', args: {app: 'trips'}, name: 'check_apps-one', tool: 'check_apps'},
-	{app: 'scope', args: {}, tool: 'list_operations'},
-	{app: 'scope', args: {}, tool: 'search_traces'},
-	{app: 'scope', args: seed => ({id: seed.failed}), tool: 'show_trace'},
-	{app: 'scope', args: seed => ({id: seed.failed, spanId: seed.failing}), name: 'show_trace-span', tool: 'show_trace'},
-	{app: 'scope', args: {}, tool: 'search_logs'},
 	{
 		app: 'trips',
 		args: {},
@@ -175,7 +138,7 @@ const VIEWS = [
 	{
 		app: 'gateway',
 		args: {range: '30d'},
-		scratch: `INSERT INTO ai_calls (id, owner, at, app, model, provider, spendSource, costUsd, costKnown, estimated, tokens, tokensKnown) VALUES ('proof-1', 'github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 'byok', 3.9, 1, 1, 1240000, 1), ('proof-2', 'github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 'balance', 0.8, 1, 0, 210000, 1), ('proof-3', 'github:0', ${hoursAhead(-9)}, 'trips', 'gpt-6.3-astra', 'openai', 'openai', 0.03, 1, 0, 8000, 1)`,
+		scratch: `INSERT INTO ai_calls (owner, at, app, model, provider, costUsd, costUncertain, tokens, tokensUncertain) VALUES ('github:0', ${hoursAhead(-1)}, 'stash', 'claude-haiku-5-5', 'anthropic', 3.9, 1, 1240000, 0), ('github:0', ${hoursAhead(-30)}, 'stash', 'gemini-4-neon', 'opencode', 0.8, 0, 210000, 0), ('github:0', ${hoursAhead(-9)}, 'trips', 'claude-haiku-5-5', 'anthropic', 0.03, 1, 8000, 0)`,
 		tool: 'read_ai_use'
 	}
 ]
@@ -335,75 +298,11 @@ async function capture(browser, file, width, height) {
 	writeFileSync(file, Buffer.from(data, 'base64'))
 }
 
-// The clip: the view drawn once, then the host switches theme and width under it.
-async function clip(browser, base, view, out) {
-	const frames = scratchFolder('frames')
-	const {problem} = await load(browser, base, view, 'dark', WIDTHS.wide)
-	if (problem) throw new Error(problem)
-	// The clip is as tall as the view at its narrowest, where it wraps the most.
-	await evaluate(browser, `setHost({width: ${WIDTHS.narrow}})`)
-	const height = Math.max(await hostHeight(browser), 120)
-	await evaluate(browser, `setHost({width: ${WIDTHS.wide}})`)
-	await hostHeight(browser)
-	const steps = [{theme: 'light'}, {width: WIDTHS.narrow}, {theme: 'dark'}, {width: WIDTHS.wide}]
-	const list = []
-	let index = 0
-	const record = async ms => {
-		const until = Date.now() + ms
-		while (Date.now() < until) {
-			const at = Date.now()
-			const {data} = await browser.page('Page.captureScreenshot', {
-				clip: {height: height + (height % 2), scale: 1, width: WIDTHS.wide + 32, x: 0, y: 0},
-				format: 'png'
-			})
-			const name = `frame-${String(index++).padStart(4, '0')}.png`
-			writeFileSync(join(frames, name), Buffer.from(data, 'base64'))
-			list.push({at, name})
-		}
-	}
-	await record(1200)
-	for (const step of steps) {
-		await evaluate(browser, `setHost(${JSON.stringify(step)})`)
-		await record(1400)
-	}
-	const lines = list.flatMap((frame, i) => [
-		`file '${frame.name}'`,
-		`duration ${(((list[i + 1]?.at ?? frame.at + 100) - frame.at) / 1000).toFixed(3)}`
-	])
-	writeFileSync(join(frames, 'list.txt'), [...lines, `file '${list.at(-1).name}'`].join('\n'))
-	const ffmpeg = join(frames, 'ffmpeg')
-	execFileSync('zstd', ['-dq', join(root, 'apps/stash/src/media/ffmpeg.zst'), '-o', ffmpeg])
-	chmodSync(ffmpeg, 0o700)
-	execFileSync(
-		ffmpeg,
-		[
-			'-y',
-			'-loglevel',
-			'error',
-			'-f',
-			'concat',
-			'-safe',
-			'0',
-			'-i',
-			'list.txt',
-			'-vf',
-			'fps=30,format=yuv420p',
-			'-c:v',
-			'libx264',
-			'-crf',
-			'20',
-			resolve(out)
-		],
-		{cwd: frames}
-	)
-}
-
 async function main() {
-	const args = process.argv.slice(2)
-	const clipAt = args.indexOf('--clip')
-	const clipName = clipAt === -1 ? 'scope/show_trace' : args.splice(clipAt, 2)[1]
-	const [out, ...only] = args
-	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]')
+	const [out, ...only] = process.argv.slice(2)
+	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...]')
+	const unknown = only.filter(app => !VIEWS.some(view => view.app === app))
+	if (unknown.length > 0) throw new Error(`No views in: ${unknown.join(', ')}`)
 	mkdirSync(out, {recursive: true})
 	const views = VIEWS.filter(view => only.length === 0 || only.includes(view.app))
 	const apps = [...new Set(views.map(view => view.app))]
@@ -414,24 +313,18 @@ async function main() {
 		server.rpc = await openTools(server)
 		console.log(`${app} serving on ${servers.get(app).port}`)
 	}
-	let seed = {}
 	if (servers.has('scope')) {
-		const traces = scopeTraces()
-		for (const [path, body] of [
-			['traces', traces.body],
-			['logs', traces.logs]
-		]) {
-			const response = await fetch(`http://127.0.0.1:${servers.get('scope').port}/v1/${path}`, {
-				body: JSON.stringify(body),
-				headers: {'content-type': 'application/json'},
-				method: 'POST'
-			})
-			if (!response.ok) throw new Error(`Scope refused the ${path}: ${response.status}`)
-		}
-		seed = traces
+		const {body, failed} = scopeTraces()
+		const {port, rpc} = servers.get('scope')
+		const response = await fetch(`http://127.0.0.1:${port}/v1/traces`, {
+			body: JSON.stringify(body),
+			headers: {'content-type': 'application/json'},
+			method: 'POST'
+		})
+		if (!response.ok) throw new Error(`Scope refused the traces: ${response.status}`)
 		// The intake writes in batches.
 		for (let attempt = 0; attempt < 40; attempt++) {
-			const answer = await servers.get('scope').rpc('tools/call', {arguments: {id: seed.failed}, name: 'show_trace'})
+			const answer = await rpc('tools/call', {arguments: {id: failed}, name: 'show_trace'})
 			if (!answer.result?.isError) break
 			await sleep(500)
 		}
@@ -449,7 +342,7 @@ async function main() {
 		if (!listed) throw new Error(`${view.app} lists no ${view.tool}`)
 		const uri = listed._meta.ui.resourceUri
 		const resource = (await server.rpc('resources/read', {uri})).result.contents[0]
-		const input = typeof view.args === 'function' ? view.args(seed) : (view.args ?? {})
+		const input = view.args ?? {}
 		const result = view.result
 			? {content: [{text: JSON.stringify(view.result), type: 'text'}], isError: false, structuredContent: view.result}
 			: (await server.rpc('tools/call', {arguments: input, name: view.tool})).result
@@ -494,13 +387,12 @@ async function main() {
 			}
 		}
 	}
-	const [clipApp, clipTool] = clipName.split('/')
-	const clipView = views.find(view => view.app === clipApp && (view.name ?? view.tool) === clipTool)
-	if (clipView) {
-		const file = join(out, `${viewName(clipView)}-live.mp4`)
-		await clip(browser, base, clipView, file)
-		console.log(file)
-	}
+	// It shows the same as its `-narrow-light` still, or the view no longer follows T3.
+	const file = join(out, `${viewName(views[0])}-followed.png`)
+	await load(browser, base, views[0], 'dark', WIDTHS.wide)
+	await evaluate(browser, `setHost({theme: 'light', width: ${WIDTHS.narrow}})`)
+	await capture(browser, file, WIDTHS.narrow, await hostHeight(browser))
+	console.log(file)
 	writeFileSync(join(out, 'report.json'), JSON.stringify(report, null, '\t'))
 	process.exit(report.some(shot => shot.problem) ? 1 : 0)
 }

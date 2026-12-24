@@ -17,7 +17,7 @@ import {TroubleFace} from '@deslop/components/web/wall'
 
 import type {StashScreen} from '#app.ts'
 
-import {SAVE_WORDS, SECTIONS, TILE_SHAPE} from './screen.ts'
+import {SAVES, SAVE_WORDS, TILE_SHAPE} from './screen.ts'
 import type {Save} from './screen.ts'
 
 const components = webComponents<never>()
@@ -49,14 +49,14 @@ function wall(h: WebHost, screen: StashScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return Empty(h, {
 			cause: 'Drop a link anywhere on this page, or share a link or photo to Stash from your iPhone.',
-			symbol: SECTIONS[0].symbol,
+			symbol: SAVES.symbol,
 			title: noneYetOf('saves')
 		})
 	}
 	const leads = Option.exists(Array.head(screen.saves), save => Option.isSome(save.trouble))
 	return Tiles(h, {
 		key: 'saves',
-		label: SECTIONS[0].label,
+		label: SAVES.label,
 		leads,
 		// The large one stands beside a third column.
 		narrow: leads ? 3 : 2,
@@ -97,8 +97,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				listKey: 'saves',
 				name: 'Stash',
 				notice: screen.notice,
-				retry: screen.retry,
-				searchless: true
+				retry: screen.retry
 			}),
 			// A save opened: its pictures over everything, and at the foot its post, its delete and, while it is stuck, why and another try.
 			...Option.toArray(

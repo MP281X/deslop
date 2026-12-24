@@ -1,4 +1,4 @@
-import {Cause, Effect, Layer, Option, Predicate, Schema} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -9,11 +9,8 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 
 import {Handset, TripsReads} from './board/screen.ts'
 
-import {DocumentId, RideId, RidesError, ImportError} from '#rides/contract.ts'
+import {DocumentId, RideId, RidesError} from '#rides/contract.ts'
 import {SettledShares, ShareId} from '#rides/screen.ts'
-
-// What a write that never answered leaves to do.
-const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
 
 export const RidesReadFailure = Schema.Union([
 	AuthError,
@@ -22,7 +19,7 @@ export const RidesReadFailure = Schema.Union([
 	Schema.declare(Cause.isNoSuchElementError)
 ])
 
-export const WriteFailure = Schema.Union([RidesReadFailure, ImportError, WriteError])
+export const WriteFailure = Schema.Union([RidesReadFailure, WriteError])
 
 export type WriteCause = typeof WriteCause.Type
 export const WriteCause = Schema.Cause(WriteFailure, Schema.Defect())
@@ -34,7 +31,7 @@ export function writeProblem(cause: WriteCause) {
 			if (Predicate.isError(defect)) return defect.message
 			return Cause.pretty(cause)
 		},
-		onSome: error => (Schema.is(WriteError)(error) && error.outcome === 'uncertain' ? UNCONFIRMED : error.message)
+		onSome: Struct.get('message')
 	})
 }
 
@@ -107,15 +104,7 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
-// Opens a link in the host, and says what went wrong, if anything.
-export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
-	args: {url: Schema.String},
-	error: RidesError
-}) {
-	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
-}
-
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer),
+	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer),
 	TripsReads.layer
 )

@@ -17,9 +17,7 @@ const layerDevice = Layer.succeed(Device, {
 	thumbnail: Option.some((key: string) =>
 		Effect.andThen(
 			Effect.sleep(Duration.millis(20)),
-			key === 'c'
-				? Effect.fail(NotesError.make({message: 'Gone', reason: Option.none()}))
-				: Effect.succeed(`file:${key}`)
+			key === 'c' ? Effect.fail(NotesError.make({message: 'Gone'})) : Effect.succeed(`file:${key}`)
 		)
 	)
 })

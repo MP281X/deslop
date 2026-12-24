@@ -30,11 +30,6 @@
 	color: var(--panel);
 }
 
-.ui-button[data-variant='ghost'] {
-	border-color: transparent;
-	background: none;
-}
-
 .ui-button[data-variant='danger'] {
 	color: var(--error);
 }
@@ -57,8 +52,7 @@
 	.ui-button[data-variant='primary']:hover:not(:disabled, [aria-disabled='true']) {
 		background: var(--fg);
 	}
-	.ui-icon-button:hover:not(:disabled, [aria-disabled='true']),
-	.ui-button[data-variant='ghost']:hover:not(:disabled, [aria-disabled='true']) {
+	.ui-icon-button:hover:not(:disabled, [aria-disabled='true']) {
 		background: var(--fill);
 		color: var(--fg);
 	}
@@ -71,8 +65,7 @@
 .ui-button[data-variant='primary']:active:not(:disabled, [aria-disabled='true']) {
 	background: var(--muted);
 }
-.ui-icon-button:active:not(:disabled, [aria-disabled='true']),
-.ui-button[data-variant='ghost']:active:not(:disabled, [aria-disabled='true']) {
+.ui-icon-button:active:not(:disabled, [aria-disabled='true']) {
 	background: var(--press);
 	color: var(--fg);
 }
@@ -89,12 +82,7 @@
 	background: none;
 }
 
-.ui-count {
-	color: var(--faint);
-	font-weight: 400;
-}
-
-/* Search: the field under its glass, with the key that focuses it where a keyboard is likely. */
+/* Search: the field under its glass. */
 .ui-search {
 	display: flex;
 	flex: 0 1 auto;
@@ -111,19 +99,9 @@
 }
 
 @media (hover: hover) {
-	.ui-search:hover:not(:has(> input:disabled)) {
+	.ui-search:hover {
 		background: var(--press);
 	}
-}
-
-/* A search that cannot be used yet, such as while its list loads. */
-.ui-search:has(> input:disabled) {
-	cursor: default;
-}
-.ui-search > input:disabled,
-.ui-search > input:disabled::placeholder {
-	color: var(--faint);
-	opacity: 0.6;
 }
 
 .ui-search:has(:focus-visible) {
@@ -151,82 +129,6 @@
 .ui-search > input::-webkit-search-cancel-button,
 .ui-search > input:placeholder-shown ~ [data-search-clear] {
 	display: none;
-}
-
-.ui-search:focus-within > .ui-kbd {
-	display: none;
-}
-
-@media (hover: none), (pointer: coarse) {
-	.ui-menu-item > .ui-kbd,
-	.ui-search > .ui-kbd {
-		display: none;
-	}
-}
-
-.ui-kbd {
-	flex: none;
-	padding: 0 4px;
-	background: var(--press);
-	color: var(--muted);
-	font: 400 0.6875rem/1.25rem var(--mono);
-}
-
-/* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
-.ui-chip {
-	--tone: var(--muted);
-	display: inline-flex;
-	flex: none;
-	align-items: center;
-	gap: 4px;
-	box-sizing: border-box;
-	max-width: 100%;
-	height: 20px;
-	padding: 0 8px;
-	background: color-mix(in srgb, var(--tone) 13%, transparent);
-	color: light-dark(color-mix(in srgb, var(--tone), var(--ink) 35%), var(--tone));
-	font: 500 0.75rem/1rem var(--font);
-	white-space: nowrap;
-}
-
-.ui-chip::before {
-	content: '';
-	flex: none;
-	width: 6px;
-	height: 6px;
-	background: var(--tone);
-}
-
-.ui-chip > span {
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.ui-chip[data-tone='warning'] {
-	--tone: var(--warning);
-}
-/* A share of a whole. */
-.ui-meter {
-	--amount: 0%;
-	display: inline-block;
-	flex: none;
-	width: 48px;
-	height: 4px;
-	background: linear-gradient(to right, currentColor var(--amount), var(--fill) var(--amount));
-	color: var(--muted);
-}
-
-.ui-meter[data-tone='error'] {
-	color: var(--error);
-}
-/* A quantity drawn and said: its bar, then its number in the figures' mono. */
-.ui-quantity {
-	display: inline-flex;
-	align-items: center;
-	justify-content: flex-end;
-	gap: 8px;
-	color: var(--muted);
-	font: 400 0.75rem/1rem var(--mono);
 }
 
 /* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
@@ -295,33 +197,13 @@
 	background: none;
 }
 
-/* A white logo keeps a dark square in light mode. */
-.ui-mark[data-pale] {
-	background: light-dark(var(--ink), var(--fill));
-}
-
-/* A picture at the size it is given, such as a cover or a ticket. */
-/* A picture given a size, such as a cover, fills exactly that box, cropped to it. */
+/* A picture fills exactly the box it is given, cropped to it. */
 .ui-picture {
 	display: block;
 	flex: none;
 	max-width: 100%;
 	background: var(--fill);
 	object-fit: cover;
-}
-
-/* A row's picture keeps an edge where it is as white as the page. */
-.ui-tr .ui-picture {
-	outline: 1px solid var(--line);
-	outline-offset: -1px;
-}
-
-/* A picture at its own shape keeps it, inside the column and no taller than 320 px or 40 % of a short screen. */
-.ui-picture:not([height]) {
-	align-self: flex-start;
-	width: auto;
-	max-height: min(40dvh, 320px);
-	background: none;
 }
 
 /* Menus: a raised list over the page, its destructive commands after a separator. */
@@ -349,7 +231,7 @@
 		block-start;
 }
 
-/* The command bar's No matches, and what a menu says over its items. */
+/* What a menu says over its items. */
 .ui-menu-note {
 	margin: 0;
 	padding: 8px;
@@ -443,10 +325,6 @@
 		position: absolute;
 		/* Measured from inside the button's hairline. */
 		inset: calc((var(--control) - 2px - 44px) / 2) 0;
-	}
-	/* A cell clips what overflows it, so a button in a row's cell, such as Allow or Deny, keeps its whole margin. */
-	.ui-cell:has(> .ui-button) {
-		overflow: visible;
 	}
 	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
 	.ui-search > input {

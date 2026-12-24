@@ -1,8 +1,7 @@
-import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Layer, Number, Option, Schema, String} from 'effect'
+import {Array, Effect, Layer, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -15,9 +14,10 @@ import {Ingestion} from '#ingestion/server.ts'
 
 const RESOURCE = {attributes: [{key: 'service.name', value: {stringValue: '@deslop/gateway-server'}}]}
 
-const layer = Layer.provideMerge(Ingestion.layer, Telemetry.layer).pipe(
-	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-	Layer.provide(NodeCrypto.layer)
+const layer = pipe(
+	Ingestion.layer,
+	Layer.provideMerge(Telemetry.layer),
+	Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
 const ID = TraceId.make('10000000000000000000000000000001')
@@ -81,7 +81,6 @@ it.layer(layer)(test =>
 			const trace = (yield* telemetry.readTimeline(ID, Option.some(pick.spanId))).tree
 			assert.strictEqual(trace.spans.length, TIMELINE_SPANS)
 			assert.strictEqual(trace.omitted, rows.length - TIMELINE_SPANS)
-			assert.strictEqual(Duration.toMillis(trace.durationMs), 100)
 			// The trace's own failure comes first; the one joined to it still shows.
 			assert.deepStrictEqual(trace.failure, Option.some(SpanLocator.make({spanId: SPAN, traceId: ID})))
 			assert.isTrue(Array.some(trace.spans, span => SpanLocator.same(span, failure)))

@@ -49,22 +49,10 @@ it('tells a payer of a refused key, and of a sign-in from outside the tailnet bu
 		]
 	})
 	assert.deepStrictEqual(
-		Array.map(notices, notice => [notice.id, notice.title, notice.actions, notice.except, notice.path]),
+		Array.map(notices, notice => [notice.id, notice.title, notice.except, notice.path]),
 		[
-			[
-				'key:anthropic',
-				'Anthropic key stopped working',
-				Option.none(),
-				Option.none(),
-				Option.some('/?tile=key_anthropic')
-			],
-			[
-				'session:away',
-				'New sign-in on Firefox, Linux',
-				Option.some('session'),
-				Option.some(away),
-				Option.some('/?tile=away')
-			]
+			['key:anthropic', 'Anthropic key stopped working', Option.none(), Option.some('/?tile=key_anthropic')],
+			['session:away', 'New sign-in on Firefox, Linux', Option.some(away), Option.some('/?tile=away')]
 		]
 	)
 })
@@ -77,7 +65,7 @@ it.layer(Layer.provideMerge(Layer.mergeAll(AiProxy.migrations, Sessions.migratio
 			const now = yield* Clock.currentTimeMillis
 			const owner = UserId.make('github:1')
 			for (const row of [
-				{id: 'new', person: owner, provider: 'openai', refusedCalls: 1, since: 0},
+				{id: 'new', person: owner, provider: 'opencode', refusedCalls: 1, since: 0},
 				{id: 'old', person: owner, provider: 'anthropic', refusedCalls: 0, since: 25},
 				{id: 'other', person: 'github:2', provider: 'opencode', refusedCalls: 1, since: 0}
 			]) {
@@ -99,7 +87,7 @@ it.layer(Layer.provideMerge(Layer.mergeAll(AiProxy.migrations, Sessions.migratio
 				})}`
 			}
 			assert.deepStrictEqual(yield* readState(owner), {
-				keys: [RefusedKey.make({provider: 'openai'})],
+				keys: [RefusedKey.make({provider: 'opencode'})],
 				sessions: [NewSession.make({address: Option.none(), browser: 'Safari', id: SessionId.make('new')})]
 			})
 		})

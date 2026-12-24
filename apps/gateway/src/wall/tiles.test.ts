@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Option, Struct} from 'effect'
 
 import {AiModelId} from '@deslop/runtime/shared/ai'
-import {SessionId} from '@deslop/runtime/shared/auth'
+import {SessionId, UserId} from '@deslop/runtime/shared/auth'
 
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
@@ -11,7 +11,7 @@ import {keyTiles} from './keys.ts'
 
 import {AiHour} from '#ai-metering/contract.ts'
 import {AiKeyEntry, AiKeyId} from '#ai-proxy/contract.ts'
-import {ListedSession} from '#sessions/contract.ts'
+import {CookieSession} from '#sessions/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-24T01:30:00Z')
 
@@ -34,17 +34,23 @@ function hoursAgo(hours: number) {
 	return DateTime.subtract(NOW, {hours})
 }
 
-function session(id: string, fields: Partial<ListedSession>) {
-	return ListedSession.make({
-		activeHours: 1,
-		address: Option.none(),
-		browser: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15',
-		createdAt: hoursAgo(50),
+function session(id: string, fields: Partial<CookieSession>) {
+	return {
 		current: false,
-		id: SessionId.make(id),
-		lastActivityAt: Option.some(hoursAgo(2)),
-		...fields
-	})
+		host: Option.none(),
+		session: CookieSession.make({
+			activeHours: 1,
+			address: Option.none(),
+			browser: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/18.0 Safari/605.1.15',
+			createdAt: hoursAgo(50),
+			id: SessionId.make(id),
+			lastActivityAt: Option.some(hoursAgo(2)),
+			lastSeenAt: hoursAgo(2),
+			name: 'person',
+			userId: UserId.make('github:1'),
+			...fields
+		})
+	}
 }
 
 it('an app is odd only when its last day cost far more than its usual day and more than small change', () => {
@@ -75,7 +81,7 @@ it('an app is odd only when its last day cost far more than its usual day and mo
 it('an app shows its amounts by model, ~ where any is estimated', () => {
 	const tiles = appTiles([
 		used(1, 1),
-		used(2, 0.5, {costUncertain: true, model: Option.some(AiModelId.make('gpt-4.1-mini'))}),
+		used(2, 0.5, {costUncertain: true, model: Option.some(AiModelId.make('gemini-3.5-flash-lite'))}),
 		used(3, 0.25, {model: Option.some(AiModelId.make('anthropic/claude-haiku-5-5-20261001'))})
 	])
 	assert.deepStrictEqual(Array.map(tiles, Struct.pick(['facts', 'figure', 'words'])), [
@@ -83,7 +89,7 @@ it('an app shows its amounts by model, ~ where any is estimated', () => {
 			facts: [
 				{label: '30 days', value: '~$1.75'},
 				{label: 'Claude Haiku 5.5', value: '$1.25'},
-				{label: 'GPT-4.1 Mini', value: '~$0.50'}
+				{label: 'Gemini 3.5 Flash Lite', value: '~$0.50'}
 			],
 			figure: '~$1.75',
 			words: 'today'
@@ -97,7 +103,7 @@ function shown(calls: readonly AiHour[]) {
 }
 
 it('an app says its spend is unknown where no price is, never that it spent nothing', () => {
-	const unpriced = used(1, 0, {costUncertain: true, model: Option.some(AiModelId.make('gpt-9'))})
+	const unpriced = used(1, 0, {costUncertain: true, model: Option.some(AiModelId.make('claude-haiku-9'))})
 	assert.deepStrictEqual(shown([unpriced]), [['Unknown', 'Unknown', 'Unknown']])
 	assert.deepStrictEqual(shown([unpriced, used(1, 1)]), [['~$1.00', '~$1.00', '$1.00', 'Unknown']])
 	assert.deepStrictEqual(shown([used(1, 0)]), [['$0.00', '$0.00', '$0.00']])
@@ -129,7 +135,6 @@ it('a refused key is broken since its first refusal, and one never saved still t
 		]),
 		[
 			['Anthropic', '86 calls refused', 'broken', true, true, 3],
-			['OpenAI', '0 keys saved', 'fine', false, true, 0],
 			['OpenCode', '0 keys saved', 'fine', false, true, 0]
 		]
 	)
@@ -138,7 +143,7 @@ it('a refused key is broken since its first refusal, and one never saved still t
 it('a device shows the hours it was used in, and only another one can be signed out', () => {
 	const tiles = deviceTiles(
 		[
-			session('mine', {current: true, lastActivityAt: Option.some(NOW)}),
+			{...session('mine', {lastActivityAt: Option.some(NOW)}), current: true},
 			// Used in the hour of its last activity and three hours before it.
 			session('other', {activeHours: 0b1001, address: Option.some('203.0.113.4')})
 		],

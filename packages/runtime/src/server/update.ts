@@ -9,12 +9,9 @@ import {
 	Effect,
 	Exit,
 	FileSystem,
-	Function,
-	Match,
 	Option,
 	Order,
 	Path,
-	Predicate,
 	Record,
 	Schedule,
 	Schema,
@@ -69,37 +66,6 @@ export function withLifecycleLock(name: string) {
 			)
 			return yield* effect
 		}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
-}
-
-// The configured address first, then where the app may listen instead.
-export type Addresses = Array.NonEmptyReadonlyArray<string>
-
-// Where the updater asks for the version, built before anything is installed. Without a domain an app listens on loopback alone while Tailscale is offline, so that is asked too when nothing listens at the configured address.
-export function runtimeUrls(host: string, port: string, domain: Option.Option<string>) {
-	const authority = pipe(
-		Match.value(host),
-		Match.when('0.0.0.0', Function.constant('127.0.0.1')),
-		Match.when('::', Function.constant('[::1]')),
-		Match.when(
-			value => String.includes(value, ':') && !String.startsWith(value, '['),
-			value => `[${value}]`
-		),
-		Match.orElse((value: string) => value)
-	)
-	return pipe(
-		Option.liftThrowable(() => new URL(RUNTIME_PATH, `http://${authority}:${port}`).href)(),
-		Option.map(configured =>
-			Array.dedupe(
-				Option.isSome(domain)
-					? Array.make(configured)
-					: Array.make(configured, new URL(RUNTIME_PATH, `http://127.0.0.1:${port}`).href)
-			)
-		),
-		Effect.fromOption,
-		Effect.mapError(() =>
-			AppError.make({exitCode: Option.none(), message: `The service's host ${host} and port ${port} name no address`})
-		)
-	)
 }
 
 // The updater runs npm beside the Node that runs the service; a Node without it can never update.
@@ -182,26 +148,18 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 // Waits for the running service to answer as this release.
 export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
 	name: string,
-	urls: Addresses,
+	port: string,
 	version: AppVersion
 ) {
-	function ask(address: string) {
-		return Effect.filterOrFail(
-			fetchDecoded(
-				HttpClientRequest.get(address),
-				response =>
-					Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
-				'30 seconds'
-			),
-			release => release.name === name && release.version === version,
-			() => AppError.make({exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
-		)
-	}
-	return yield* Array.reduce(Array.tailNonEmpty(urls), ask(Array.headNonEmpty(urls)), (asked, address) =>
-		// An answer of any kind is this service's own; only silence sends the question on.
-		Effect.catchTag(asked, 'HttpClientError', error =>
-			Predicate.isUndefined(error.response) ? ask(address) : Effect.fail(error)
-		)
+	return yield* Effect.filterOrFail(
+		fetchDecoded(
+			HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
+			response =>
+				Effect.flatMap(HttpClientResponse.filterStatusOk(response), HttpClientResponse.schemaBodyJson(RuntimeConfig)),
+			'30 seconds'
+		),
+		release => release.name === name && release.version === version,
+		() => AppError.make({exitCode: Option.none(), message: `${name} ${version} is not serving yet`})
 	).pipe(
 		// A request is never cut short: a slow answer gets the whole window a restarted service gets, and only a refused or wrong one is asked for again.
 		Effect.retry({
@@ -212,24 +170,19 @@ export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
 	)
 })
 
-const startRelease = Effect.fnUntraced(function* (name: string, urls: Addresses, version: AppVersion) {
+const startRelease = Effect.fnUntraced(function* (name: string, port: string, version: AppVersion) {
 	yield* restartService(name)
-	yield* confirmRelease(name, urls, version)
+	yield* confirmRelease(name, port, version)
 })
 
 // Runs a release that never served here. One that does not answer gives way to the one before it, which has to answer too: it runs on data the newer one may have migrated. The trial ends once either answers; when neither does, the machine may be at fault and the newer one is tried again. Only a trial goes back: a release that served once is never left for an older one.
-const tryRelease = Effect.fnUntraced(function* (
-	name: string,
-	urls: Addresses,
-	version: AppVersion,
-	before: AppVersion
-) {
+const tryRelease = Effect.fnUntraced(function* (name: string, port: string, version: AppVersion, before: AppVersion) {
 	const fs = yield* FileSystem.FileSystem
 	const trial = yield* trialLink(name)
-	const started = yield* Effect.exit(startRelease(name, urls, version))
+	const started = yield* Effect.exit(startRelease(name, port, version))
 	if (Exit.isSuccess(started)) return yield* fs.remove(trial)
 	yield* linkRelease(name, before)
-	const restored = yield* Effect.exit(startRelease(name, urls, before))
+	const restored = yield* Effect.exit(startRelease(name, port, before))
 	if (Exit.isSuccess(restored)) yield* fs.remove(trial)
 	return yield* AppError.make({
 		cause: Option.some(started.cause),
@@ -239,7 +192,7 @@ const tryRelease = Effect.fnUntraced(function* (
 }, Effect.uninterruptible)
 
 // `releases` holds the release that runs and at most one more: the one before it, or a newer one that did not serve. The link `trial` names a release from before its folder exists until it has answered or given way, so an update killed at any step leaves the next one knowing what was proven. Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
-export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, urls: Addresses) {
+export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, port: string) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const releases = path.join(yield* serviceDirectory(name), 'releases')
@@ -258,12 +211,12 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 	const trial = yield* trialLink(name)
 	const tried = yield* Effect.option(fs.readLink(trial))
 	const before = Option.filter(Array.head(others), () => Option.contains(tried, running))
-	const answered = yield* Effect.exit(confirmRelease(name, urls, running))
+	const answered = yield* Effect.exit(confirmRelease(name, port, running))
 	if (Option.isSome(before)) {
-		yield* Exit.isSuccess(answered) ? fs.remove(trial) : tryRelease(name, urls, running, before.value)
+		yield* Exit.isSuccess(answered) ? fs.remove(trial) : tryRelease(name, port, running, before.value)
 	}
 	const serving = yield* Effect.exit(
-		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, urls, running)
+		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, port, running)
 	)
 	// The list `npm install` reads. The registry caches each `accept` apart, so this sends npm's own and gets the same copy: `latest` or the short list can name a release that copy lacks.
 	const latest = pipe(
@@ -332,6 +285,6 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 		fs.remove(trial)
 	)
 	yield* linkRelease(name, latest)
-	yield* tryRelease(name, urls, latest, running)
+	yield* tryRelease(name, port, latest, running)
 	return `Updated ${name} from ${running} to ${latest}\n`
 })

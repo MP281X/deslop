@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
-import {deleteQuestion} from '@deslop/components/components'
+import {deleteQuestion, failureAlert} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {shellApp} from '@deslop/runtime/client/app-shell'
@@ -26,22 +26,15 @@ import {queuedShares} from '#capture/screen.ts'
 import {tripLines} from '#home/screen.ts'
 import type {TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {dayDocuments, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
-import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
+import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
+import type {Itinerary} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {ShareId, shownBoard} from '#rides/screen.ts'
-import {nextGateExpiry, placeAndDay, titleOf} from '#rides/shared.ts'
-import {gateCutover} from '#tracking/screen.ts'
+import {placeAndDay, titleOf} from '#rides/shared.ts'
 
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
-	return Option.flatMap(ride, id =>
-		pipe(
-			board.days,
-			Array.findFirst(day => Array.some(day.legs, leg => leg.id === id)),
-			Option.map(day => ({day, id}))
-		)
-	)
+	return Option.flatMap(ride, id => Option.map(dayOf(board, id), day => ({day, id})))
 }
 
 const Screen = definition.make({
@@ -62,13 +55,11 @@ const Screen = definition.make({
 		blocked: false,
 		board: AsyncResult.initial(),
 		document: Option.none(),
-		error: Option.none(),
 		failure: Option.none(),
 		goingBack: false,
 		held: Option.none(),
 		index: 0,
 		left: Option.none(),
-		openingDocument: Option.none(),
 		reachable: true,
 		returned: false,
 		route: $.props.route,
@@ -93,7 +84,7 @@ const Screen = definition.make({
 		const board = pipe(
 			rides,
 			Option.filter(() => loaded),
-			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale, target: id}))
+			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
 		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
@@ -108,11 +99,12 @@ const Screen = definition.make({
 				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
-		const tickets = Option.match(open, {
-			onNone: Array.empty<TripDocument>,
-			onSome: shown =>
-				Array.filter(dayDocuments(shown.day, documents, model.savedDocuments), doc => doc.rideId === shown.id)
-		})
+		const kept = HashSet.fromIterable(model.savedDocuments)
+		const tickets = pipe(
+			documents,
+			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
+			Array.map(doc => ({id: doc.id, mime: doc.mime, saved: HashSet.has(kept, doc.id)}))
+		)
 		// A ticket opens only when asked: chosen on the open ride, or by the Live Activity's tap, which opens its train's own, a Wallet pass aside.
 		const ticket = pipe(
 			model.document,
@@ -136,10 +128,9 @@ const Screen = definition.make({
 				)
 		})
 		const messages = Record.fromIterableWith(actions, action =>
-			Tuple.make<[id: string, message: Message]>(action.id, action.message)
+			Tuple.make<[id: string, message: LegAction['message']]>(action.id, action.message)
 		)
 		// The tickets a code can be read off: a Wallet pass opens in Wallet, and offline only a kept file is there.
-		const kept = HashSet.fromIterable(model.savedDocuments)
 		const readable = Array.filter(
 			documents,
 			doc => doc.mime !== 'application/vnd.apple.pkpass' && (!read.local || HashSet.has(kept, doc.id))
@@ -165,6 +156,7 @@ const Screen = definition.make({
 			Array.map(Struct.get('id')),
 			Array.dedupe
 		)
+		const dismissed = p.part((el, event: string) => el.on(event, Message.ClosedFailure()))
 		return {
 			// Hears one of a leg's actions by its id, from its menu, its swipe or its context menu.
 			act: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -172,6 +164,7 @@ const Screen = definition.make({
 					pipe(
 						idOf(payload),
 						Option.flatMap(chosen => Record.get(messages, chosen)),
+						Option.flatten,
 						Option.getOrUndefined
 					)
 				)
@@ -195,9 +188,9 @@ const Screen = definition.make({
 						)
 					)
 				),
-			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
-			error: model.error,
-			failure: model.failure,
+			failure: Option.map(model.failure, failed =>
+				failureAlert({cause: failed.cause, dismiss: dismissed, title: Option.getOrUndefined(failed.title)})
+			),
 			lines: Option.match(board, {onNone: Array.empty<TripLine>, onSome: found => tripLines(found, now, {past})}),
 			// Waiting for the board, or it failed with nothing saved to show.
 			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
@@ -218,12 +211,6 @@ const Screen = definition.make({
 				Option.filter(() => !past || Option.isSome(id)),
 				Option.map(Struct.get('id'))
 			),
-			openingDocument: model.openingDocument,
-			// The lines of the other page, which a search finds too.
-			others: Option.match(board, {
-				onNone: Array.empty<TripLine>,
-				onSome: found => tripLines(found, now, {past: !past})
-			}),
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
 				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
@@ -270,9 +257,6 @@ const Screen = definition.make({
 	},
 	subscriptions: $ => {
 		const account = ownerOf($.model.account)
-		const now = clockOf($.model, $.props.now)
-		// The board on show, saved or live, so a gate it shows stops being advertised on time.
-		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.rides, now))
 		return [
 			Router.subscription(TripsRoute, $.model.route, (route, location) =>
 				Message.Route({index: location.index, route})
@@ -310,7 +294,6 @@ const Screen = definition.make({
 				'saved-documents',
 				Stream.map(savedDocuments, ids => Message.SavedDocuments({ids}))
 			),
-			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',
 				Stream.map(activated, () => Message.Reread({foreground: true}))

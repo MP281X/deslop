@@ -1,4 +1,3 @@
-import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
@@ -10,7 +9,6 @@ import {TestClock} from 'effect/testing'
 import type {Range} from '@deslop/components/range'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
-import type {LogCursor} from './contract.ts'
 import {readIncidents, scopeNotices} from './notifications.ts'
 import {Telemetry} from './server.ts'
 
@@ -19,18 +17,14 @@ import {Ingestion} from '#ingestion/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
 const database = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
-const layer = Ingestion.layer.pipe(
-	Layer.provideMerge(Telemetry.layer),
-	Layer.provideMerge(database),
-	Layer.provide(NodeCrypto.layer)
-)
+const layer = Ingestion.layer.pipe(Layer.provideMerge(Telemetry.layer), Layer.provideMerge(database))
 
 function everyOperation(range: Range) {
 	return Effect.map(
 		Telemetry.use(reads =>
 			reads.readOperations({release: Option.none(), since: range, streams: false}, groups => ({
 				items: groups,
-				last: Option.none()
+				nextOffset: Option.none()
 			}))
 		),
 		Struct.get('operations')
@@ -109,20 +103,26 @@ it.layer(layer)(test =>
 									logRecords: [
 										...Array.map(Array.range(1, 21), number => ({
 											body: {stringValue: `linked log ${number}`},
+											severityNumber: 9,
 											spanId: root,
 											timeUnixNano: '3000000',
 											traceId: linked
 										})),
-										{body: {stringValue: 'root log'}, spanId: root, timeUnixNano: '3000000', traceId: id},
-										{body: {stringValue: 'later log'}, timeUnixNano: '1000000', traceId: logOnly},
-										{body: {stringValue: 'first log'}, timeUnixNano: '500000', traceId: logOnly}
+										{
+											body: {stringValue: 'root log'},
+											severityNumber: 9,
+											spanId: root,
+											timeUnixNano: '3000000',
+											traceId: id
+										},
+										{body: {stringValue: 'later log'}, severityNumber: 9, timeUnixNano: '1000000', traceId: logOnly},
+										{body: {stringValue: 'first log'}, severityNumber: 9, timeUnixNano: '500000', traceId: logOnly}
 									]
 								}
 							]
 						}
 					]
-				}),
-				'identified'
+				})
 			)
 			const timeline = yield* telemetry.readTimeline(id)
 			const failure = SpanLocator.make({spanId: SpanId.make(failed), traceId: id})
@@ -136,24 +136,12 @@ it.layer(layer)(test =>
 			const selected = SpanLocator.make({spanId: SpanId.make(root), traceId: linked})
 			const attrs = yield* telemetry.readAttributes(timeline.ids, selected)
 			assert.strictEqual(Option.getOrThrow(attrs).attributes['db.query.text'], 'SELECT 42')
-			function readLogs(traceId: TraceId, cursor: Option.Option<LogCursor>) {
-				return telemetry.readLogs(
-					timeline.ids,
-					Option.some(SpanLocator.make({spanId: selected.spanId, traceId})),
-					cursor,
-					20
-				)
-			}
-			const logs = yield* readLogs(linked, Option.none())
+			const logs = yield* telemetry.readLogs(selected, 20)
 			assert.lengthOf(logs.logs, 20)
-			const tail = yield* readLogs(linked, logs.next)
-			assert.lengthOf(tail.logs, 1)
-			assert.isFalse(Array.some(logs.logs, log => log.id === tail.logs[0]?.id))
-			assert.deepStrictEqual(tail.next, Option.none())
-			const local = yield* readLogs(id, Option.none())
+			assert.isTrue(logs.more)
+			const local = yield* telemetry.readLogs(SpanLocator.make({spanId: selected.spanId, traceId: id}), 20)
 			assert.deepStrictEqual(Array.map(local.logs, Struct.get('message')), ['root log'])
-			const combined = yield* telemetry.readLogs(timeline.ids, Option.none(), Option.none(), 30)
-			assert.lengthOf(combined.logs, 22)
+			assert.isFalse(local.more)
 			const logsOnly = yield* telemetry.readTimeline(logOnly)
 			assert.strictEqual(DateTime.toEpochMillis(logsOnly.tree.start), 0.5)
 			assert.deepStrictEqual(logsOnly.tree.spans, [])
@@ -246,7 +234,7 @@ const noticesNow = pipe(
 
 it.layer(layer)(test =>
 	test.effect(
-		'opens a failing route on three failures across two minutes, a slow one on three slow minutes, keeps it open while the chain does, recovers it after ten quiet minutes and lets a later lone minute start afresh',
+		'opens a failing route on three failures across two minutes, keeps it open while the chain does, recovers it after ten quiet minutes and lets a later lone minute start afresh',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const failing = 'failing:@deslop/stash-server:unknown:Read:0'
@@ -257,10 +245,7 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(yield* slowFailures(1, 20), 'identified')
 			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
 			yield* ingestion.ingestTraces(yield* slowFailures(2, 30), 'identified')
-			assert.deepStrictEqual(yield* noticesNow, [
-				[failing, 'active', 'Stash: Read', false],
-				['slow:@deslop/stash-server:unknown:Read', 'passive', 'Stash is slow', false]
-			])
+			assert.deepStrictEqual(yield* noticesNow, [[failing, 'active', 'Stash: Read', false]])
 			const [route] = (yield* readIncidents).routes
 			const [notice] = scopeNotices(Predicate.isUndefined(route) ? [] : [route])
 			// It opens the tile of its app.
@@ -449,7 +434,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'gives a new incident of a route its own id, so neither the last cooldown nor its Mute holds it back',
+		'gives a new incident of a route its own id, so the last cooldown does not hold it back',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(12 * 60_000)
 			yield* failuresAt('Read', [0, 30_000, 60_000])
@@ -502,7 +487,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'uses earlier passing runs of the same operation and reads health from the full outcome sequence',
+		'uses earlier passing runs of the same operation',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			yield* TestClock.setTime(120 * 60_000)
@@ -513,14 +498,7 @@ it.layer(layer)(test =>
 				...blocked,
 				...Array.makeBy(4, index => minuteRun(index + 9, 'sparse', 0, index + 20)),
 				{...minuteRun(90, 'slow', 0, 30), endTimeUnixNano: '5430000000000'},
-				{...minuteRun(90, 'sparse', 0, 31), endTimeUnixNano: '5430000000000'},
-				minuteRun(91, 'flaky', 2, 32),
-				minuteRun(92, 'flaky', 0, 33),
-				minuteRun(93, 'flaky', 2, 34),
-				minuteRun(94, 'flaky', 0, 35),
-				minuteRun(95, 'restarted', 2, 36),
-				minuteRun(96, 'restarted', 0, 37),
-				minuteRun(97, 'broken', 2, 38)
+				{...minuteRun(90, 'sparse', 0, 31), endTimeUnixNano: '5430000000000'}
 			]
 			yield* ingestion.ingestTraces(
 				yield* Schema.decodeEffect(TracesRequest)({
@@ -537,14 +515,11 @@ it.layer(layer)(test =>
 				pipe(
 					yield* everyOperation('1h'),
 					Array.map(Struct.get('operation')),
-					Array.map(row => [row.name, row.state, Option.getOrUndefined(Option.map(row.usualMs, Duration.toMillis))])
+					Array.map(row => [row.name, Option.getOrUndefined(Option.map(row.usualMs, Duration.toMillis))])
 				),
 				[
-					['slow', 'slow', 10_000],
-					['sparse', 'healthy', undefined],
-					['flaky', 'partial', undefined],
-					['restarted', 'recovered', undefined],
-					['broken', 'failing', undefined]
+					['slow', 10_000],
+					['sparse', undefined]
 				]
 			)
 		})

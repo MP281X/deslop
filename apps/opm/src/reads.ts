@@ -13,7 +13,6 @@ import {
 	MutableRef,
 	Layer,
 	Option,
-	Predicate,
 	Schema,
 	Stream
 } from 'effect'
@@ -84,7 +83,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		remember: (generation: number, value: A) => Effect.Effect<void>
 	) {
 		return snapshot.shell.stream(Client, (call, get, generation) => {
-			if (Predicate.isNotUndefined(snapshot.device) && Option.isNone(get(signedInAtom))) return Stream.never
+			if (snapshot.native && Option.isNone(get(signedInAtom))) return Stream.never
 			return Stream.suspend(() => open(call)).pipe(
 				Stream.tap(value => remember(generation, value)),
 				Stream.tapCause(cause => {
@@ -219,7 +218,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		chaptersAtom: chaptersViewAtom,
 		credentials: snapshot.shell.credentials,
 		manifestAtom: (chapter: ChapterIdentity) => manifestAtoms(ChapterIdentity.make(chapter)),
-		native: Predicate.isNotUndefined(snapshot.device),
+		native: snapshot.native,
 		offline: snapshot.offlineAtom,
 		progressAtom,
 		progressViewAtom,

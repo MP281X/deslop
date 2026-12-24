@@ -39,7 +39,7 @@ export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
 }
 
-// The chapters the reader shows and the chapter in view. Once opened, the strip only grows at its end, so revisions and filled gaps cannot move existing pages.
+// The chapters the reader shows and the chapter in view. Once opened, the strip grows only at its end, so filled gaps cannot move existing pages; a repair starts it again at the chapter being read.
 export type ReaderState = {inView: Option.Option<ChapterNumber>; strip: ChapterList}
 
 // The position after a turn and the turns to save, in order: passing into the next chapter finishes the one before it.
@@ -154,37 +154,17 @@ export function savedManifest(saved: SavedChapters, key: ChapterKey) {
 	)
 }
 
-// What is kept of a copy too large to save: every chapter without its cover, under a revision no server names, so the next connection brings the covers back.
-export function withoutCovers(saved: SavedChapters) {
-	return SavedChapters.make(
-		Struct.assign(saved, {
-			catalogue: Option.map(saved.catalogue, catalogue =>
-				Catalogue.make({
-					entries: Array.map(catalogue.entries, entry =>
-						ChapterEntry.make(Struct.assign(entry, {cover: Option.none<string>()}))
-					),
-					revision: 'without covers'
-				})
-			)
-		})
-	)
-}
-
-export type PageAddress = {readonly chapter: ChapterKey; readonly page: number; readonly src: string}
-
+// The iPhone's own files: a page's, kept or fetched, and one that did not decode dropped.
 export class PageDevice extends Context.Service<
 	PageDevice,
 	{
-		readonly decoded: (uri: string, options: {readonly success: boolean}) => Effect.Effect<void, PageDeviceError>
-		readonly manifest: (manifest: Manifest) => Effect.Effect<void, PageDeviceError>
-		readonly stage: (id: number) => {
-			readonly open: (page: PageAddress) => Effect.Effect<string, PageDeviceError>
-			readonly remove: () => void
-		}
+		readonly drop: (uri: string) => Effect.Effect<void>
+		readonly open: (src: string) => Effect.Effect<string, PageDeviceError>
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}
 
 export class PageDeviceError extends Schema.TaggedError<PageDeviceError, {readonly brand: unique symbol}>()(
 	'PageDeviceError',
-	{cause: Schema.Defect(), network: Schema.Boolean}
+	// Whether the page's host answered without it, as a dead page does, rather than being out of reach.
+	{cause: Schema.Defect(), refused: Schema.Boolean}
 ) {}

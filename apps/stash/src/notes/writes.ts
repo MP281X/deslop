@@ -7,23 +7,11 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
-import {
-	NamedTag,
-	Note,
-	NoteAnswer,
-	NoteId,
-	NoteTag,
-	NotesError,
-	RetiredNote,
-	Source,
-	Tag,
-	TagEntry
-} from './contract.ts'
+import {NamedTag, Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
 import type {Capture, Failure, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Folder, Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
-import {retirement} from './retirement.ts'
 import type {Runs} from './runs.ts'
 
 import {reconcileOrganization} from '#tags/tags.ts'
@@ -41,11 +29,7 @@ export function asStorageNotesError(
 ) {
 	// A NotesError already says what happened, such as a deleted note's retired id.
 	if (Schema.is(NotesError)(cause)) return cause
-	return NotesError.make({
-		cause: Option.some(cause),
-		message: 'The notes or their files could not be read or written.',
-		reason: Option.none()
-	})
+	return NotesError.make({cause: Option.some(cause), message: 'The notes or their files could not be read or written.'})
 }
 
 export const asNotesError = Effect.mapError(asStorageNotesError)
@@ -71,25 +55,13 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 				LIMIT 1
 			`
 	})
-	// The newest note matching optional source and tag filters, ordered as the list orders notes.
-	const findLatest = SqlSchema.findOneOption({
-		Request: Schema.Struct({source: Schema.Option(Source), tag: Schema.Option(Schema.String)}),
-		Result: Note,
-		execute: request => sql`
-				SELECT * FROM notes
-				WHERE ${sql.and([
-					sql`1`,
-					...Array.map(Option.toArray(request.source), source => sql`source = ${source}`),
-					...Array.map(
-						Option.toArray(request.tag),
-						tag => sql`EXISTS (SELECT 1 FROM note_tags WHERE noteId = notes.id AND tag = ${tag})`
-					)
-				])}
-				ORDER BY createdAt DESC, id DESC
-				LIMIT 1
-			`
+	// The note a used capture id leads to: its own that was deleted, or one it repeated, which may be deleted since.
+	const retired = SqlSchema.findOneOption({
+		Request: NoteId,
+		Result: Schema.Struct({into: Schema.OptionFromNullOr(NoteId)}),
+		execute: id => sql`SELECT notes.id AS "into" FROM ${sql(RetiredNote.table)} LEFT JOIN notes ON notes.id = mergedInto
+			WHERE retired_notes.id = ${id}`
 	})
-	const retired = retirement(sql)
 	const retire = SqlSchema.void({
 		Request: RetiredNote.insert,
 		execute: row => sql`INSERT OR REPLACE INTO ${sql(RetiredNote.table)} ${sql.insert(row)}`
@@ -233,7 +205,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 			Reactivity.mutation(CHANGED),
 			asNotesError
 		),
-		findLatest,
 		findNote,
 		findSaved,
 		// A new note is searchable and waits to be read from the transaction that saves it.

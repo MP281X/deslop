@@ -9,8 +9,8 @@ import {dataDirectory} from '@deslop/runtime/server/store'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
 import {newNote} from './changes.ts'
-import {Capture, Image, Note, NoteDestination, NotesError} from './contract.ts'
-import type {FileType, Source, TagName, NoteId} from './contract.ts'
+import {Capture, Image, Note, NotesError} from './contract.ts'
+import type {FileType, NoteId} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {WHOLE, pictureFiles} from './pictures.ts'
 import type {Asked} from './pictures.ts'
@@ -25,10 +25,7 @@ declare module 'effect/reactivity/Reactivity' {
 	}
 }
 
-export const missing = NotesError.make({
-	message: 'No note has this id; find its id with search_notes.',
-	reason: Option.none()
-})
+export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
@@ -51,8 +48,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			Effect.mapError(cause =>
 				NotesError.make({
 					cause: Option.some(cause),
-					message: 'The note was deleted, but its saved files could not be removed.',
-					reason: Option.none()
+					message: 'The note was deleted, but its saved files could not be removed.'
 				})
 			)
 		)
@@ -62,17 +58,12 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		const withReactivity = Effect.provideService(Reactivity.Reactivity, yield* Reactivity.Reactivity)
 
 		const writes = yield* noteWrites(sql, runs)
-		// Capture replay follows the same retired chain, without asking the provider again.
-		function replay(id: NoteId) {
-			return Effect.flatMap(
-				writes.retired.destination(id),
-				NoteDestination.match({
-					Joined: result => Effect.succeedSome(result.into),
-					Missing: () => Effect.succeedNone,
-					Removed: () => Effect.fail(removed)
-				})
-			)
-		}
+		// The note a resent capture became, without reading it again; one deleted since is refused.
+		const replay = Effect.fnUntraced(function* (id: NoteId) {
+			const found = yield* writes.retired(id)
+			if (Option.exists(found, row => Option.isNone(row.into))) return yield* removed
+			return Option.flatMap(found, Struct.get('into'))
+		})
 
 		const digest = yield* Digest.Digest
 
@@ -181,24 +172,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
-			// The newest saved note matching optional source and tag filters; fails clearly when none match.
-			latest: Effect.fn('Notes.latest')(function* (input: {
-				readonly source: Option.Option<Source>
-				readonly tag: Option.Option<TagName>
-			}) {
-				const tag = Option.map(input.tag, raw => String.toLowerCase(String.replace(String.trim(raw), /^#/u, '')))
-				const found = yield* asNotesError(writes.findLatest({source: input.source, tag}))
-				if (Option.isNone(found)) {
-					return yield* NotesError.make({
-						message:
-							Option.isNone(input.source) && Option.isNone(input.tag)
-								? 'No saved notes yet.'
-								: 'No saved note matches that filter; try search_notes.',
-						reason: Option.none()
-					})
-				}
-				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
-			}),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				publication(
 					id,
@@ -231,7 +204,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						Effect.gen(function* () {
 							const current = yield* writes.findNote(id)
 							if (Option.isNone(current)) {
-								return yield* NotesError.make({message: 'It was already gone.', reason: Option.none()})
+								return yield* NotesError.make({message: 'It was already gone.'})
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
@@ -270,12 +243,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 
 export const layerNotes = Layer.unwrap(
 	Effect.mapBoth(dataDirectory, {
-		onFailure: cause =>
-			NotesError.make({
-				cause: Option.some(cause),
-				message: 'The notes folder could not be read.',
-				reason: Option.none()
-			}),
+		onFailure: cause => NotesError.make({cause: Option.some(cause), message: 'The notes folder could not be read.'}),
 		onSuccess: Notes.layer
 	})
 )

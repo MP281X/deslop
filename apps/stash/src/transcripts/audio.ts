@@ -6,7 +6,6 @@ import {
 	Effect,
 	Function,
 	Option,
-	Predicate,
 	Redacted,
 	Result,
 	Schema,
@@ -25,7 +24,7 @@ import {withOutcome} from '@deslop/runtime/shared/spans'
 import {filterSpeech, recoverSpeech} from './speech.ts'
 
 import {MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
-import {captionTranscript, LOCAL_ONLY} from '#media/media-text.ts'
+import {LOCAL_ONLY} from '#media/media-text.ts'
 import type {Media} from '#media/server.ts'
 
 export const MAX_TRANSCRIPTION_DURATION = Duration.hours(2)
@@ -57,8 +56,7 @@ const transcriptOf = Effect.fnUntraced(function* (
 						candidate,
 						Option.flatMap(Struct.get('finishReason')),
 						Option.getOrElse(Function.constant('missing or blocked'))
-					)})`,
-					reason: Option.none()
+					)})`
 				}),
 			onSome: Effect.succeed
 		})
@@ -86,12 +84,11 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 	}
 	return yield* MediaError.make({
 		cause: Option.some(Redacted.make(response)),
-		message: `OpenCode Zen answered with status ${response.status}.`,
-		reason: response.status >= 500 ? Option.some('Unconfirmed') : Option.none()
+		message: `OpenCode Zen answered with status ${response.status}.`
 	})
 })
 
-// What a video says: its creator's captions, else the audio the AI listens to.
+// What the AI hears in a video's audio.
 export function audioReader(
 	fs: FileSystem.FileSystem,
 	path: Path.Path,
@@ -100,36 +97,12 @@ export function audioReader(
 	http: Context.Context<HttpClient.HttpClient>,
 	transcription: Semaphore.Semaphore
 ) {
-	return Effect.fnUntraced(function* (input: {file: string; seconds: Option.Option<Duration.Duration>}) {
-		const media = yield* tools.probe(input.file)
-		for (const track of Array.filter(media.streams, stream => stream.codec_type === 'subtitle')) {
-			const converted = yield* tools.run(
-				'ffmpeg',
-				['-v', 'error', ...LOCAL_ONLY, '-i', input.file, '-map', `0:${track.index}`, '-f', 'webvtt', '-'],
-				{output: ByteSize.mebibytes(16), stdin: Option.none()}
-			)
-			if (converted.exitCode === 0) {
-				const transcript = captionTranscript({authored: true, vtt: new TextDecoder().decode(converted.stdout)})
-				if (String.isNonEmpty(String.trim(transcript))) return Option.some(transcript)
-			}
-		}
-		if (!Array.some(media.streams, stream => stream.codec_type === 'audio')) return NO_SPEECH
-		const limit = pipe(
-			input.seconds,
-			Option.orElse(() => Option.flatMap(media.format, Struct.get('duration'))),
-			Option.filter(
-				value =>
-					Duration.isGreaterThanOrEqualTo(value, Duration.seconds(1)) &&
-					Duration.isLessThanOrEqualTo(value, MAX_TRANSCRIPTION_DURATION)
-			),
-			Option.getOrUndefined
-		)
-		if (Predicate.isUndefined(limit)) return NO_SPEECH
+	return Effect.fnUntraced(function* (input: {file: string; seconds: Duration.Duration}) {
+		if (!Array.some((yield* tools.probe(input.file)).streams, stream => stream.codec_type === 'audio')) return NO_SPEECH
 		const apiUrl = yield* Effect.mapError(gateway.apiUrl, cause =>
 			MediaError.make({
 				cause: Option.some(Redacted.make(cause)),
-				message: 'Transcription could not be authorized. Check the AI Gateway account.',
-				reason: Option.none()
+				message: 'Transcription could not be authorized. Check the AI Gateway account.'
 			})
 		)
 		const work = yield* tools.workspace
@@ -144,7 +117,7 @@ export function audioReader(
 				input.file,
 				// A TikTok audio track may be the whole song behind a short clip.
 				'-t',
-				`${Duration.toSeconds(Duration.sum(limit, Duration.seconds(1)))}`,
+				`${Duration.toSeconds(Duration.sum(input.seconds, Duration.seconds(1)))}`,
 				'-vn',
 				'-map_metadata',
 				'-1',
@@ -173,10 +146,7 @@ export function audioReader(
 			{output: ByteSize.mebibytes(4), stdin: Option.none()}
 		)
 		if (extracted.exitCode !== 0) {
-			return yield* MediaError.make({
-				message: `ffmpeg cannot decode the audio: ${extracted.stderr}`,
-				reason: Option.none()
-			})
+			return yield* MediaError.make({message: `ffmpeg cannot decode the audio: ${extracted.stderr}`})
 		}
 		yield* transcription.takeScoped(1)
 
@@ -196,11 +166,7 @@ export function audioReader(
 			chunks,
 			Effect.fnUntraced(function* (file, duration, index) {
 				const audio = yield* Effect.mapError(fs.readFile(path.join(work, file)), cause =>
-					MediaError.make({
-						cause: Option.some(Redacted.make(cause)),
-						message: 'The audio chunk could not be read.',
-						reason: Option.none()
-					})
+					MediaError.make({cause: Option.some(Redacted.make(cause)), message: 'The audio chunk could not be read.'})
 				)
 				return yield* pipe(
 					HttpClientRequest.post(`${apiUrl}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`),
@@ -232,8 +198,7 @@ export function audioReader(
 						if (Schema.is(MediaError)(cause)) return cause
 						return MediaError.make({
 							cause: Option.some(Redacted.make(cause)),
-							message: 'OpenCode Zen transcription failed.',
-							reason: Option.some('Unconfirmed')
+							message: 'OpenCode Zen transcription failed.'
 						})
 					}),
 					Effect.flatMap(response => transcriptOf(response, duration, index)),

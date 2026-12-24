@@ -46,10 +46,7 @@
 			"src/media/ffprobe.zst",
 			"src/media/yt-dlp-LICENSES.txt",
 			"src/media/yt-dlp.zst"
-		],
-		"web": {
-			"interactiveWidget": "default"
-		}
+		]
 	},
 	"expo": {
 		"autolinking": {

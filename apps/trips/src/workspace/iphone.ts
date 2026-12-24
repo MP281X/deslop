@@ -1,6 +1,5 @@
 import {Function, Option} from 'effect'
 
-import {failureAlert} from '@deslop/components/components'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import type {PhoneHost} from '@deslop/components/native/grouped'
@@ -17,13 +16,8 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 	return NativeTheme(host, theme => {
 		const ui = nativeComponents<never>(theme.scheme)
 		return Option.match(shellProblem(host, ui, screen), {
-			onNone: () => {
-				const failed = Option.match(screen.failure, {
-					onNone: () => Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload})),
-					onSome: failure =>
-						Option.some(failureAlert({cause: failure.text, dismiss: screen.dismiss, title: failure.title}))
-				})
-				return host.view.style(frame(theme)).children(
+			onNone: () =>
+				host.view.style(frame(theme)).children(
 					system
 						.Host<never>()
 						.key('pane')
@@ -32,13 +26,12 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 							homeView(screen, theme),
 							Option.match(screen.question, {
 								onNone: () =>
-									Option.getOrUndefined(Option.map(failed, alert => systemFailure<never>(system, alert))) ??
+									Option.getOrUndefined(Option.map(screen.failure, alert => systemFailure<never>(system, alert))) ??
 									accountAlert<never>(system, screen.accountSignOut),
 								onSome: question => systemQuestion<never>(system, question)
 							})
 						)
-				)
-			},
+				),
 			onSome: Function.identity
 		})
 	})

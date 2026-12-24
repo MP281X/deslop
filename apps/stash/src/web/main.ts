@@ -11,15 +11,12 @@ import {StashApp} from '#app.ts'
 import {Device, layerStash} from '#reads.ts'
 
 import {Stash} from '#home/web.ts'
-import {CaptureInput, droppedLink} from '#notes/shared.ts'
 
 // The page reads drops, and has no share extension whose saves it hands over.
 const layerDevice = Layer.succeed(Device, {
 	activation: Stream.map(Stream.fromEventListener(window, 'online'), Function.constUndefined),
 	discardShare: Function.constant(Effect.void),
-	drop: Option.some((available: boolean) =>
-		Stream.map(dropTarget('Drop a link to save', {available}), link => new CaptureInput(droppedLink(link)))
-	),
+	drop: Option.some((available: boolean) => dropTarget('Drop a link to save', {available})),
 	settleShares: Effect.succeed([]),
 	// The browser sends the session with every picture it draws.
 	thumbnail: Option.none()

@@ -1,9 +1,9 @@
-import {Array, Clock, Duration, Effect, Number, Option, Schema} from 'effect'
+import {Array, Clock, Duration, Effect, Number, Option, Schema, Struct} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {appTitle} from '@deslop/components/components'
-import {countFormat, countOf, durationOf, spanOf, windowOf} from '@deslop/components/format'
+import {countFormat, countOf, spanOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {Runtime} from '@deslop/runtime/shared/activity'
@@ -11,8 +11,8 @@ import {Runtime} from '@deslop/runtime/shared/activity'
 import {ReleaseVersion, ServiceName, TraceId, appName} from './contract.ts'
 import {causeOf} from './shared.ts'
 
-// A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one; it is slow when three complete minutes in a row ran mostly over two seconds.
-export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10), slow: Duration.seconds(2)} as const
+// A route fails with three failures across two minutes of ten, goes on failing while failures follow each other within ten minutes, and recovers after ten minutes without one.
+export const RULES = {failures: 3, minutes: 2, quiet: Duration.minutes(10)} as const
 
 // One time a route kept failing: what its alert opens and closes on, and the hours a tile shows red.
 export class Incident extends Schema.Class<Incident, {readonly brand: unique symbol}>('scope/Incident')({
@@ -28,22 +28,14 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	service: ServiceName
 }) {}
 
-// One identified route's failure incident and last hour: the chain of failures it is in, the newest failing run and the minutes it ran slow.
+// One identified route's newest incident, its last hour and its newest failing run.
 export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: unique symbol}>('scope/RouteIncident')({
-	chainId: Schema.OptionFromNullOr(Schema.Finite),
-	chainStart: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis),
+	...Struct.pick(Incident.fields, ['chainId', 'chainStart', 'name', 'open', 'runtime', 'service']),
 	error: Schema.OptionFromNullOr(Schema.String),
 	failingSpan: Schema.OptionFromNullOr(Schema.String),
 	// Of the runs that started within the last hour.
 	hourFailures: Schema.Int,
 	hourRuns: Schema.Int,
-	name: Schema.String,
-	open: Schema.BooleanFromBit,
-	runtime: Runtime,
-	service: ServiceName,
-	slow: Schema.BooleanFromBit,
-	slowRuns: Schema.Int,
-	slowWindowRuns: Schema.Int,
 	trace: Schema.OptionFromNullOr(TraceId),
 	// The release its newest failing run came from.
 	version: Schema.OptionFromNullOr(ReleaseVersion)
@@ -85,7 +77,7 @@ const listIncidents = Effect.fnUntraced(function* (end: number) {
 	})()
 })
 
-// Every route with an incident or running slow, among those that ran in the last hour and ten minutes.
+// Every route with an incident, among those that ran in the last hour and ten minutes.
 const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly Incident[]) {
 	const sql = yield* SqlClient.SqlClient
 	return yield* SqlSchema.findAll({
@@ -94,19 +86,12 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 		execute: asked => sql`WITH runs AS MATERIALIZED (
 				SELECT r.service, r.runtime, r.version, t.name, t.start, t.traceId, t.broken,
 					(t.broken IS NOT NULL AND coalesce(f.identified, 0)) AS failed,
-					s.duration >= ${Duration.toMillis(RULES.slow)} AS slow, f.name AS failingSpan, coalesce(f.error, f.exception) AS error
+					f.name AS failingSpan, coalesce(f.error, f.exception) AS error
 				FROM traces t INDEXED BY traces_by_start JOIN resources r ON r.id = t.resource
 				JOIN spans s ON s.trace = t.id AND s.span = t.root
 				LEFT JOIN spans f ON f.trace = t.id AND f.span = t.broken
 				WHERE NOT t.waits AND t.rooted AND s.identified AND s.duration IS NOT NULL
 				AND t.start >= ${end - 4_200_000} AND t.start < ${end} AND t.name NOT LIKE '% (no route)'
-			), minutes AS (
-				SELECT service, runtime, name, count(*) AS runs, sum(slow) AS slowCount FROM runs
-				WHERE start >= ${end - 180_000} GROUP BY service, runtime, name, CAST(start / 60000 AS INTEGER)
-			), slowness AS (
-				SELECT service, runtime, name, sum(runs >= 3 AND 2 * slowCount >= runs) = 3 AS slow,
-					sum(slowCount) AS slowRuns, sum(runs) AS slowWindowRuns
-				FROM minutes GROUP BY service, runtime, name
 			), recent AS (
 				SELECT service, runtime, name, sum(start >= ${end - 3_600_000}) AS hourRuns,
 					sum(start >= ${end - 3_600_000} AND failed) AS hourFailures
@@ -120,15 +105,13 @@ const listRoutes = Effect.fnUntraced(function* (end: number, incidents: readonly
 				SELECT service, runtime, name, lower(hex(traceId)) AS trace, failingSpan, error, version, max(start)
 				FROM runs WHERE failed GROUP BY service, runtime, name
 			)
-			SELECT service, runtime, name, chains.chainStart, chains.chainId, coalesce(chains.open, 0) AS open,
-				coalesce(slowness.slow, 0) AS slow, coalesce(slowness.slowRuns, 0) AS slowRuns,
-				coalesce(slowness.slowWindowRuns, 0) AS slowWindowRuns, recent.hourRuns, recent.hourFailures,
+			SELECT service, runtime, name, chains.chainStart, chains.chainId, chains.open,
+				recent.hourRuns, recent.hourFailures,
 				newest.trace, newest.failingSpan, newest.error, newest.version
 			FROM recent
-			LEFT JOIN slowness USING (service, runtime, name)
-			LEFT JOIN chains USING (service, runtime, name)
+			JOIN chains USING (service, runtime, name)
 			LEFT JOIN newest USING (service, runtime, name)
-			WHERE chains.chainStart IS NOT NULL OR slowness.slow`
+`
 	})({incidents})
 })
 
@@ -144,55 +127,33 @@ export const readIncidents = Effect.gen(function* () {
 	)
 })
 
-function routeOf(route: RouteIncident) {
-	return `${route.service}:${route.runtime}:${route.name}`
-}
-
+// A chain that met the rule is an incident under its own id, from its first failure: active while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
 export function scopeNotices(routes: readonly RouteIncident[]) {
-	return Array.flatMap(routes, route => {
+	return Array.map(routes, route => {
 		const title = appTitle(appName(route.service))
-		// Every alert opens the tile of its app.
-		const path = Option.some(Tile.address(appName(route.service)))
-		return Array.getSomes([
-			// A chain that met the rule is an incident under its own id, from its first failure: active with Mute while failures keep coming, then replaced by a passive recovery once ten minutes pass without one. A chain that never met the rule tells nothing.
-			Option.map(route.chainId, chain => {
-				const id = NoticeId.make(`failing:${routeOf(route)}:${chain}`)
-				if (!route.open) {
-					return Notice.make({
-						body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
-						id,
-						level: 'passive',
-						path,
-						replaces: true,
-						thread: 'failures',
-						title: `${title} recovered`
-					})
-				}
-				return Notice.make({
-					actions: Option.some('mute'),
-					body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
-					id,
-					path,
-					thread: 'failures',
-					title: Option.match(route.failingSpan, {
-						onNone: () => `${title} is failing`,
-						onSome: span => `${title}: ${causeOf({error: route.error, span})}`
-					})
-				})
-			}),
-			// A slow route is passive.
-			Option.liftPredicate(
-				Notice.make({
-					body: `${route.name} · ${route.slowRuns} of ${countOf(route.slowWindowRuns, 'run', 'runs')} took over ${durationOf(RULES.slow)} in the last ${windowOf(Duration.minutes(3))}`,
-					id: NoticeId.make(`slow:${routeOf(route)}`),
-					level: 'passive',
-					path,
-					thread: 'slow',
-					title: `${title} is slow`
-				}),
-				() => route.slow
-			)
-		])
+		const shared = {
+			id: NoticeId.make(`failing:${route.service}:${route.runtime}:${route.name}:${route.chainId}`),
+			// Every alert opens the tile of its app.
+			path: Option.some(Tile.address(appName(route.service))),
+			thread: 'failures'
+		}
+		if (!route.open) {
+			return Notice.make({
+				...shared,
+				body: `${route.name} · no failures for ${spanOf(RULES.quiet)}`,
+				level: 'passive',
+				replaces: true,
+				title: `${title} recovered`
+			})
+		}
+		return Notice.make({
+			...shared,
+			body: `${countFormat.format(route.hourFailures)} of ${countOf(route.hourRuns, 'run', 'runs')} of ${route.name} failed this hour`,
+			title: Option.match(route.failingSpan, {
+				onNone: () => `${title} is failing`,
+				onSome: span => `${title}: ${causeOf({error: route.error, span})}`
+			})
+		})
 	})
 }
 

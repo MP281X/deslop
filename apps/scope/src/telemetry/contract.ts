@@ -1,5 +1,4 @@
 import {Array, Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
 
 import {Model} from 'effect/schema'
 
@@ -50,12 +49,10 @@ export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: uniq
 		that: {readonly spanId: SpanId; readonly traceId: TraceId}
 	) => self.spanId === that.spanId && self.traceId === that.traceId
 
-	// The text a DOM attribute, a row id or a share button carries; `trace:span`, split again by the MCP App.
+	// The place as one text, `trace:span`, to key records and sets.
 	static readonly key = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) => `${span.traceId}:${span.spanId}`
 }
 
-// The first 53 bits of a record's digest, exact in a number and usable as its row id.
-export type LogId = typeof LogId.Type
 export const LogId = pipe(Schema.Int, Schema.brand('ScopeLogId'))
 
 export type ServiceName = typeof ServiceName.Type
@@ -99,6 +96,7 @@ export class StoredStatement extends Model.Class<StoredStatement>('StoredStateme
 export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	broken: Model.FieldOption(Schema.Uint8Array),
 	duration: Schema.DurationFromMillis,
+	// Neither written nor read: dropping it rewrites every trace, which outlasts the time an update has to answer.
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
 	// Whether it was kept when it turned a day old; until then it may still be dropped as routine.
@@ -131,8 +129,8 @@ export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 	id: Schema.Int,
 	// Whether Gateway identified its sender; an anonymous export never replaces an identified span.
 	identified: Model.BooleanSqlite,
-	// 0 is work, whose duration is latency; 1 a stream's lifetime, 2 a machine's timer, 3 a request no route answered.
-	kind: Schema.Literals([0, 1, 2, 3]),
+	// 0 is work, whose duration is latency; 1 a stream's lifetime, 3 a request no route answered.
+	kind: Schema.Literals([0, 1, 3]),
 	name: Schema.String,
 	parent: Model.FieldOption(Schema.Uint8Array),
 	resource: Schema.Int,
@@ -150,7 +148,7 @@ export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 export class StoredLog extends Model.Class<StoredLog>('StoredLog')({
 	attributes: Model.JsonFromString(Attributes),
 	id: LogId,
-	// Whether Gateway identified its sender; an identified export replaces an anonymous record with the same digest.
+	// Neither written nor read: without the column, the release an update falls back to would refuse every log.
 	identified: Model.BooleanSqlite,
 	message: Schema.String,
 	resource: Schema.Int,
@@ -172,9 +170,9 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 	static readonly table = 'span_links'
 }
 
-// Waterfall geometry and failure messages, without attributes or log bodies.
+// Timings and failure messages, without attributes or log bodies.
 export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
-	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
+	...Struct.pick(StoredResource.fields, ['runtime', 'service']),
 	// None while the span is still open.
 	duration: StoredSpan.fields.duration,
 	// The status message of a failed or denied span.
@@ -186,15 +184,18 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 	spanId: SpanId,
 	// Fractional epoch milliseconds, retained by the public DateTime epoch mapping operation.
 	start: StoredSpan.fields.start,
-	// A denied span failed only on a sign-in it lacked: no count, dot or error filter includes it.
+	// A denied span was refused a sign-in or a permission: no count, dot or error filter includes it.
 	status: Schema.Literals(['ok', 'failed', 'denied']),
 	traceId: TraceId
 }) {}
 
 // One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
-export class Span extends SpanMetadata.extend<Span>('scope/Span')({attributes: StoredAttributes}) {}
+export class Span extends SpanMetadata.extend<Span>('scope/Span')({
+	...Struct.pick(StoredResource.fields, ['run', 'version']),
+	attributes: StoredAttributes
+}) {}
 
-// One log record; the identity of one that carries no id of its own is the digest of what it carries.
+// One log record.
 export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('scope/Log')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: StoredAttributes,
@@ -209,19 +210,10 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	traceId: Schema.OptionFromNullOr(TraceId)
 }) {}
 
-export class OperationTrace extends Schema.Class<OperationTrace, {readonly brand: unique symbol}>(
-	'scope/OperationTrace'
-)({
-	duration: Schema.DurationFromMillis,
-	failure: Schema.OptionFromOptionalKey(
-		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String})
-	),
-	id: TraceId,
-	start: DateTimeUtcFromFiniteMillis
-}) {}
-
-export type OperationState = typeof OperationState.Type
-export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
+// A log as it arrives, before it has a row.
+export class ArrivingLog extends Schema.Class<ArrivingLog, {readonly brand: unique symbol}>('scope/ArrivingLog')(
+	Struct.omit(Log.fields, ['id'])
+) {}
 
 export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
@@ -236,7 +228,6 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 }) {}
 
 export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
-	durationMs: DurationFromFiniteMillis,
 	failure: Schema.OptionFromOptionalKey(SpanLocator),
 	id: TraceId,
 	omitted: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
@@ -246,23 +237,9 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
-// Where the next page of logs starts: after this record in time, then id, order.
-export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(
-	Struct.pick(Log.fields, ['id', 'time'])
-) {
-	// The cursor after the last log of a page.
-	static readonly after = (log: {readonly id: LogId; readonly time: DateTime.Utc}) =>
-		LogCursor.make({id: log.id, time: log.time})
-}
-
 export class DiagnosticLog extends Schema.Class<DiagnosticLog, {readonly brand: unique symbol}>('scope/DiagnosticLog')(
 	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
 ) {}
-
-export class LogPage extends Schema.Class<LogPage, {readonly brand: unique symbol}>('scope/LogPage')({
-	logs: Schema.Array(DiagnosticLog),
-	next: Schema.OptionFromOptionalKey(LogCursor)
-}) {}
 
 export function appName(service: ServiceName) {
 	return AppName.make(pipe(service, String.replace(/^@deslop\//u, ''), String.replace(/-(?:server|client|ios)$/u, '')))
@@ -305,7 +282,7 @@ export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>(
 	rooted: Schema.Boolean,
 	spans: Schema.Int,
 	start: DateTimeUtcFromFiniteMillis,
-	// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
+	// A subscription: its lifetime is a wait, not an operation's latency.
 	waits: Schema.Boolean
 }) {}
 
@@ -327,7 +304,6 @@ export class CountedOperation extends Schema.Class<CountedOperation, {readonly b
 	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
-	state: OperationState,
 	// What all its runs took together.
 	totalMs: DurationFromFiniteMillis,
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
@@ -340,7 +316,7 @@ export class OperationKey extends Schema.Class<OperationKey, {readonly brand: un
 	static readonly of = (row: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		OperationKey.make({app: row.app, name: row.name, runtime: row.runtime})
 
-	// The id a list row and its selection carry.
+	// The operation as one text, to key records.
 	static readonly id = (key: {readonly app: AppName; readonly name: string; readonly runtime: Runtime}) =>
 		`operation:${key.app}:${key.runtime}:${key.name}` as const
 }
@@ -365,5 +341,5 @@ export function sideOf(service: ServiceName | AppName, value: Runtime) {
 export type LogLevel = typeof LogLevel.Type
 export const LogLevel = Schema.Literals(['debug', 'error', 'info', 'trace', 'warn'])
 
-// The lowest OTLP severity that reads as each level, shared by the display and the log search. Unspecified severity 0 reads as trace everywhere.
+// The lowest OTLP severity that reads as each level, shared by the answers and the log search. Unspecified severity 0 reads as trace everywhere.
 export const LOG_LEVELS = {debug: 5, error: 17, info: 9, trace: 0, warn: 13} as const satisfies Record<LogLevel, number>

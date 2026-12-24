@@ -1,5 +1,3 @@
-// file: sample.ts
-export function titleOf({title}: {title: string}) { return `${title}:` } // reported
 // file: parameters.ts
 export type Named = [label: string, count: number]
 export type Alias = Named
