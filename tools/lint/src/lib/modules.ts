@@ -1,6 +1,6 @@
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.
 import * as effect from 'effect'
-import {Array, Number, Predicate, String, Struct, type Record} from 'effect'
+import {Array, Function, Number, Predicate, String, Struct, type Record} from 'effect'
 
 // oxlint-disable-next-line import/no-namespace -- The rules look an operation up by the name a file writes.
 import * as http from 'effect/http'
@@ -20,13 +20,14 @@ const MODULES: Record.ReadonlyRecord<string, unknown> = {
 	...reactivity,
 	...testing
 }
-// Functions that take their data first or last without Function.dual, which the check below reads from the function's own code.
+// The code of what Function.dual makes for two, three and more parameters, however a bundler rewrote it.
+const DUALS = Array.map([2, 3, 4], arity => Function.dual(arity, Array.make).toString())
+// Functions that take their data first or last without Function.dual.
 const BY_HAND = matches(
 	/^(?:Effect\.(?:provideService|with(?:ParentSpan|Span|SpanScoped))|Equal\.equals|Layer\.(?:effect|succeed|sync|withSpan)|Semaphore\.with(?:Permits?|PermitsIfAvailable)|Stream\.withSpan|String\.(?:endsWith|includes|indexOf|lastIndexOf|localeCompare|padEnd|padStart|slice|startsWith|substring))$/u
 )
 // These take a tag or a count before anything else, which starts no pipeline.
 const NO_SUBJECT = matches(/^(?:Layer|Semaphore)\./u)
-const DUAL_BODY = matches(/return function \(self\)\s*\{\s*return body\(self,|return self => body\(self, \.\.\.args\)/u)
 
 // What the installed module exports under a dotted name such as `Array.map`.
 function exported(name: string) {
@@ -42,7 +43,7 @@ export function isModule(name: string) {
 // Whether a function takes its data first or last: `Array.map(items, f)` and `Array.map(f)(items)`.
 export function isDual(name: string) {
 	const found = exported(name)
-	return BY_HAND(name) || (Predicate.isFunction(found) && DUAL_BODY(found.toString()))
+	return BY_HAND(name) || (Predicate.isFunction(found) && Array.contains(DUALS, found.toString()))
 }
 
 // Whether a call passes its data first, `Array.map(items, f)`, rather than being the step that waits for it.
