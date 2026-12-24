@@ -35,7 +35,7 @@ function pictureOf(screen: StashScreen, save: Save) {
 	return pipe(
 		save.picture,
 		Option.filter(key => !screen.isLost(key)),
-		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=tile`)
+		Option.map(key => `${key}${String.includes(key, '?') ? '&' : '?'}size=wall`)
 	)
 }
 

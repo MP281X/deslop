@@ -34,9 +34,10 @@ import {
 	savesOf,
 	settle,
 	actedTile,
+	Asked,
 	askedAction
 } from '#home/screen.ts'
-import type {Asked, Step} from '#home/screen.ts'
+import type {Step} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import {captureId} from '#notes/shared.ts'
 
@@ -82,6 +83,17 @@ const Screen = Component.define({
 		return {
 			// Asks before a save is deleted.
 			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
+			// Asks before the save a native tile names is deleted.
+			askNamed: p.part((el, event: string, named: (payload: unknown) => Option.Option<string>) =>
+				el.on(event, payload =>
+					pipe(
+						named(payload),
+						Option.flatMap(id => askedAction(saves, Asked.make({act: 'delete', id: TileId.make(id)}))),
+						Option.map(action => Message.Ask({action})),
+						Option.getOrUndefined
+					)
+				)
+			),
 			canWrite: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
 			// The tile a native wall opens.
 			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),

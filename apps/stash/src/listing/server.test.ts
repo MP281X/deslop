@@ -160,7 +160,7 @@ it.layer(fixture)(test =>
 			})
 			assert.deepStrictEqual(yield* found('from:youtube'), [FIRST])
 			assert.deepStrictEqual(yield* found('from:x'), [SECOND])
-			assert.deepStrictEqual(yield* found('from:website'), [FIRST])
+			assert.deepStrictEqual(yield* found('from:website'), [])
 			assert.deepStrictEqual(yield* found('from:tube'), [])
 		})
 	)

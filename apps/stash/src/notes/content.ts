@@ -7,7 +7,7 @@ import {answered} from '@deslop/runtime/shared/spans'
 
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
-import {URL_PATTERN, isYouTube, plainText, sourceOf} from './shared.ts'
+import {URL_PATTERN, plainText, sourceOf} from './shared.ts'
 import {pictureSize} from './sizes.ts'
 
 function isWebHost(url: URL) {
@@ -37,8 +37,8 @@ export const webUrl = Effect.fn('Content.webUrl')((link: string, options: {base?
 
 export function hasVideo(url: string) {
 	return Option.exists(parseUrl(url), link => {
-		if (sourceOf(link.href) === 'TikTok') return !String.includes(link.pathname, '/photo/')
-		return sourceOf(link.href) === 'X' || isYouTube(link.href)
+		const source = sourceOf(link.href)
+		return source === 'TikTok' ? !String.includes(link.pathname, '/photo/') : source === 'X' || source === 'YouTube'
 	})
 }
 

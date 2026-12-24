@@ -211,5 +211,10 @@ export const migrations = {
 		for (const table of ['cluster_messages', 'cluster_replies', 'cluster_migrations']) {
 			yield* sql`DROP TABLE IF EXISTS ${sql(table)}`
 		}
+	}),
+	// A video from YouTube is from YouTube, no website.
+	'0032_youtube': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`UPDATE notes SET source = 'YouTube' WHERE site = 'youtube.com'`
 	})
 }

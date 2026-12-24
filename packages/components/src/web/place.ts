@@ -84,7 +84,9 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
 		const place = `deslop.place.${args.key}`
 		const top = pipe(
-			Option.fromNullishOr(sessionStorage.getItem(place)),
+			// A browser that refuses storage opens every list at its top.
+			Option.liftThrowable(() => sessionStorage.getItem(place))(),
+			Option.flatMap(Option.fromNullishOr),
 			Option.flatMap(Number.parse),
 			Option.getOrElse(Function.constant(0))
 		)
@@ -99,7 +101,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		open(OPENING_FRAMES)
 		function scrolled() {
 			if (node instanceof HTMLElement && node.checkVisibility()) {
-				sessionStorage.setItem(place, `${node.scrollTop}`)
+				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})

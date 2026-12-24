@@ -80,7 +80,7 @@ class ReadNoteParams extends Schema.Class<ReadNoteParams, {readonly brand: uniqu
 		NoteId.annotate({description: 'A known note id, or one from search_notes. Omit to read the latest note.'})
 	),
 	source: Schema.OptionFromOptionalKey(
-		Source.annotate({description: 'Latest note from this source when id is omitted (TikTok, X, Website, Note).'})
+		Source.annotate({description: 'Latest note from this source when id is omitted.'})
 	),
 	tag: Schema.OptionFromOptionalKey(
 		TagName.annotate({description: 'Latest note carrying this tag when id is omitted.'})
@@ -240,9 +240,11 @@ export const notesToolHandlers = notesTools.toLayer(
 				Option.flatMap(String.match(/\/pictures\/(?<position>\d{1,4})/u)),
 				Option.flatMap(found => Number.parse(found[1] ?? '')),
 				Effect.fromOption,
-				Effect.flatMap(at => notes.picture(note.id, at)),
-				Effect.flatMap(found => media.thumbnail(found.image)),
-				Effect.map(bytes => `data:image/jpeg;base64,${Base64.encode(bytes)}`),
+				Effect.flatMap(at =>
+					notes.picture(note.id, at, {draw: Option.some({as: 'row', make: media.thumbnail}), revision: Option.none()})
+				),
+				Effect.filterOrFail(Struct.get('small')),
+				Effect.map(found => `data:${found.image.type};base64,${Base64.encode(found.image.bytes)}`),
 				Effect.option
 			)
 		})
@@ -405,12 +407,12 @@ export const notesHttp = layerHttp(
 					const query = yield* HttpServerRequest.schemaSearchParams(
 						Schema.Struct({
 							// A wall's tile asks for a small copy.
-							size: Schema.OptionFromOptionalKey(Schema.Literal('tile')),
+							size: Schema.OptionFromOptionalKey(Schema.Literal('wall')),
 							v: Schema.OptionFromOptionalKey(Schema.String)
 						})
 					)
 					const found = yield* notes.picture(params.id, params.position, {
-						draw: Option.as(query.size, media.tile),
+						draw: Option.as(query.size, {as: 'wall' as const, make: media.tile}),
 						revision: query.v
 					})
 					return HttpServerResponse.uint8Array(found.image.bytes, {
