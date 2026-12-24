@@ -367,6 +367,10 @@ function rowWrite(entry: Omit<Entry, 'run'>) {
 	return entry.kind === 'Action' && Option.isSome(entry.control)
 }
 
+function isRow(entry: Omit<Entry, 'run'>) {
+	return entry.group === 'Matches'
+}
+
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
 	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
@@ -555,12 +559,17 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	}
 
 	function draw() {
-		// The chosen entry stays chosen while the list under it changes.
-		const before = Array.get(MutableRef.get(shown), MutableRef.get(active))
 		const field = commandField()
 		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
+		// The chosen entry stays chosen while the list under it changes, but one chosen while no row was drawn, as a list starts anew, gives way to the rows.
+		const hadRows = Array.some(MutableRef.get(shown), isRow)
+		const before = pipe(
+			MutableRef.get(shown),
+			Array.get(MutableRef.get(active)),
+			Option.filter(() => hadRows || !Array.some(matches, isRow))
+		)
 		MutableRef.set(shown, matches)
 		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
@@ -648,12 +657,26 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	// What the page draws now: the list's rows, the bar's actions, the rows' own and the other apps.
 	function collect() {
 		const list = first(document, LIST)
+		// Scrolled, a long list draws its first rows and those in view, and none between them: the ones after that gap.
+		const drawn = Array.map(elements(document, `${LIST} [aria-posinset]`), item => ({
+			item,
+			place: Option.getOrElse(Number.parse(item.getAttribute('aria-posinset') ?? ''), Function.constant(0))
+		}))
+		const apart = pipe(
+			Array.zip(drawn, Array.drop(drawn, 1)),
+			Array.dropWhile(pair => pair[1].place <= Number.increment(pair[0].place)),
+			Array.map(pair => pair[1].item)
+		)
 		// A row as an entry: its link's label, else its name cell, else what it says.
 		const rows = Array.map(elements(document, `.ui-shell:not([hidden]) > [data-pane] ${ROW}`), link => {
 			const item = Option.fromNullishOr(link.closest('[role="listitem"]'))
 			return {
 				control: Option.some<Element>(link),
-				group: Predicate.isNull(link.closest(LIST)) ? 'On this page' : 'Matches',
+				// Next to the list's first rows, one after a gap would hide that some are missing, so it waits for a query too.
+				group:
+					Predicate.isNull(link.closest(LIST)) || Array.some(apart, far => far.contains(link))
+						? 'On this page'
+						: 'Matches',
 				keys: [],
 				kind: 'Row',
 				label: pipe(
