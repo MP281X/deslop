@@ -69,7 +69,7 @@ it.effect(
 )
 
 it.effect(
-	'an outage after a session ended keeps the limit of the last good answer, and somebody else is never kept',
+	'without an answer after a session ended everything closes within seconds, and somebody else is never kept',
 	Effect.fnUntraced(function* () {
 		const app = yield* openings
 		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
@@ -77,10 +77,10 @@ it.effect(
 		yield* TestClock.adjust('4 minutes')
 		MutableRef.set(answer, outage)
 		yield* app.end
-		yield* TestClock.adjust('659 seconds')
+		yield* TestClock.adjust('14 seconds')
 		assert.isTrue(isOpen(page))
 		yield* TestClock.adjust('1 second')
-		assert.strictEqual((yield* Fiber.join(page)).reason, 'Unavailable')
+		assert.isTrue(Option.isSome((yield* Fiber.join(page)).readmit))
 
 		MutableRef.set(answer, Effect.succeed(lena))
 		const next = yield* app.open(answer)

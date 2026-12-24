@@ -129,7 +129,6 @@ export function failureOptions(error: AuthError) {
 }
 
 export const IDENTITY_RECHECK = Duration.minutes(5)
-const IDENTITY_LEASE = Duration.minutes(15)
 
 // Ends what a caller has open once their access changed; whoever they are now is let in anew.
 export const accountChanged = AuthError.make({
@@ -138,30 +137,30 @@ export const accountChanged = AuthError.make({
 	reason: 'Refused'
 })
 
-// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
-// `sooner` asks before the five minutes are up, within the same fifteen.
+const outlasted = AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'})
+
+// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old.
+// `ended` asks before the five minutes are up. This session may be the one that ended, so without an answer it closes within seconds.
 export function recheckUser(
 	current: Effect.Effect<User, AuthError>,
 	found: User,
-	sooner: Effect.Effect<void> = Effect.never
+	ended: Effect.Effect<void> = Effect.never
 ) {
-	return current.pipe(
-		Effect.retry({
-			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
-			while: error => error.reason === 'Unavailable'
-		}),
-		asked =>
-			pipe(
-				sooner,
-				Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
-				Effect.andThen(asked)
-			),
-		// Each pass starts at an answer, so the lease ends this long after it, whichever check is still running.
+	return ended.pipe(
+		Effect.as({unanswered: accountChanged, within: Duration.seconds(15)}),
 		Effect.timeoutOrElse({
-			duration: IDENTITY_LEASE,
-			orElse: () =>
-				Effect.fail(AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'}))
+			duration: IDENTITY_RECHECK,
+			orElse: () => Effect.succeed({unanswered: outlasted, within: Duration.minutes(10)})
 		}),
+		Effect.flatMap(asked =>
+			current.pipe(
+				Effect.retry({
+					schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: '15 minutes'}),
+					while: error => error.reason === 'Unavailable'
+				}),
+				Effect.timeoutOrElse({duration: asked.within, orElse: () => Effect.fail(asked.unanswered)})
+			)
+		),
 		Effect.filterOrFail(
 			next => next.id === found.id,
 			() => accountChanged
