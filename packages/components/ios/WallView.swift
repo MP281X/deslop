@@ -156,7 +156,7 @@ struct WallView: ExpoSwiftUI.View {
     let place = "\(plan.columns) \(plan.lead.across)x\(plan.lead.down)"
     return WallLayout(plan: plan) {
       ForEach(Array(drawn.enumerated()), id: \.element.id) { at, tile in
-        let leads = at == 0 && plan.lead != WallPlan.none.lead
+        let leads = at == 0 && (tile.health != .fine || plan.lead != WallPlan.none.lead)
         let stays = leads || tile.id == tapped
         tileView(tile, leads: leads)
           .id(stays ? tile.id : "\(tile.id) \(place) \(at)")

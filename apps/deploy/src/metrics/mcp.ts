@@ -319,7 +319,7 @@ export function focusedResourceHistory(
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
+		'The machine’s capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60), and the mean and peak CPU and RAM of the apps that used the most; disk is the machine’s alone. series adds an app’s own points only when app names it.',
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary

@@ -44,7 +44,7 @@ export const RESTRICTED_PROPERTIES = [
 	{message: RUN_MESSAGE, object: 'ManagedRuntime', property: 'make'},
 	{message: 'Use Number.max.', object: 'Math', property: 'max'},
 	{
-		message: 'Keep the Option; Schema.OptionFromOptionalKey encodes it for the wire.',
+		message: 'Keep the Option; Schema.OptionFromOptionalKey encodes it for the wire, Schema.OptionFromNullOr for SQL.',
 		object: 'Option',
 		property: 'getOrNull'
 	},

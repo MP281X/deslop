@@ -103,7 +103,7 @@ export function viewUri(tool: string) {
 	return `ui://deslop/${tool}`
 }
 
-// A tool with its picture: the host draws its result inline from a ui:// page, through a second tool named after it that only the page calls. That one takes the structured result the model received, decoded with the tool's own success schema, so the picture shows exactly that answer, and fails as the tool does. The model is never offered it and its markup never reaches the model. A picture whose rows are private to the caller, such as Gateway's keys, names the services it reads them with.
+// A tool with its picture: the host draws its result inline from a ui:// page, through a second tool named after it that only the page calls. That one takes the structured result the model received, decoded with the tool's own success schema, which says what the picture shows, and fails as the tool does. The model is never offered it and its markup never reaches the model. A picture whose rows are private to the caller, such as Gateway's keys, names the services it reads them with.
 export function viewed<
 	const Name extends ToolName,
 	Success extends Schema.Top,
