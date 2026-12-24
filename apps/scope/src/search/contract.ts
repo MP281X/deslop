@@ -1,7 +1,8 @@
 import {Array, Effect, Schema, Struct, pipe} from 'effect'
 
+import {Range} from '@deslop/components/range'
 import {AppName} from '@deslop/runtime/shared/activity'
-import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis, TimeFrame} from '@deslop/runtime/shared/time'
+import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {
 	Log,
@@ -57,9 +58,9 @@ export const AppFilter = Schema.annotateEncoded<typeof AppName>({
 
 export type Since = typeof Since.Type
 export const Since = pipe(
-	TimeFrame,
+	Range,
 	Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)),
-	Schema.annotateEncoded({description: `Time window: ${Array.join(TimeFrame.literals, ', ')}; default '1h'.`})
+	Schema.annotateEncoded({description: `Time window: ${Array.join(Range.literals, ', ')}; default '1h'.`})
 )
 
 // The last row's place in list_operations' order: the most time first, then app, name and side.

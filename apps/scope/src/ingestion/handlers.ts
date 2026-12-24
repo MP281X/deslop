@@ -1,14 +1,14 @@
-import {Number, Cache, Duration, Effect, Option, Predicate, Ref, Result, Schema, Tuple} from 'effect'
+import type {Schema} from 'effect'
+import {Number, Cache, Duration, Effect, Option, Predicate, Ref, Result, Tuple} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
 import {HttpMiddleware, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth, optionalUser, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
+import type {TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
-import {IngestionAnswer, IngestionService, LogsRequest, RejectedExport, TracesRequest} from './contract.ts'
+import {LogsRequest, RejectedExport, TracesRequest} from './contract.ts'
 import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
 import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
@@ -70,32 +70,5 @@ export const ingestionHttp = layerHttp(
 			route.public('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs))),
 			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
 		]
-	})
-)
-
-export const ingestionTools = Toolkit.make(
-	Tool.make('check_ingestion', {
-		description:
-			'Check missing or stale exporters by app, release, run start and last event; each service shows the run with the newest stored span or log time, with its start as the process reported it, and an absent service has no span or log stored: routine successes go after a day, the rest after thirty. Rejections are global because unauthenticated exports cannot be assigned to an app; use list_operations after ingestion resumes.',
-		failure: TelemetryError,
-		parameters: Schema.Struct({app: Schema.OptionFromOptionalKey(AppName)}),
-		success: Schema.Struct({
-			...IngestionAnswer.fields,
-			services: Schema.Array(
-				IngestionService.mapFields(fields => ({
-					...fields,
-					runStarted: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromString)
-				}))
-			)
-		})
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-)
-
-export const ingestionToolHandlers = ingestionTools.toLayer(
-	Effect.gen(function* () {
-		const ingestion = yield* Ingestion
-		return ingestionTools.of({check_ingestion: input => ingestion.checkIngestion(input.app)})
 	})
 )

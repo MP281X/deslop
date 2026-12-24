@@ -9,6 +9,7 @@ Every app installs with `npm install --global @deslop/<app>` and runs as `<app> 
 
 - An app whose services call `AiGateway` provides `AiGateway.layer` in its own routes, so other servers do not bundle the model client.
 - Run commands with `server/process.executeProcess`.
+- An agent tool lives in its feature's `mcp.ts`. `viewed(tool, {title})` gives it a picture, drawn by the `<tool>_view` handler; the runtime serves the page.
 - An app whose RPC payloads exceed 1 MiB passes `runApp` a larger `maxFrameSize`.
 - An app serves only through `layerHttp`, `layerRpc` and `layerMcp`, so every surface names who may call it or the app does not compile: a route is `route.public` or `route.member`; an RPC group carries `RpcPublic` or `RpcMember`; every MCP tool is a member's. The one member is the owner Gateway names. `rg "route\.public|RpcPublic"` lists everything anonymous.
 - Only what a service unit starts is the installed app. Any other start is a test server: it listens on 20000–29999 (25102 for Deploy unless told otherwise) and refuses the installed apps' ports, their data in `~/.deslop` and a database copied with Deploy's live addresses in it.

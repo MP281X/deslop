@@ -6,7 +6,7 @@ export function note(h: WebHost, text: string) { return h.p.children(text) } // 
 import type {WebHost} from '@deslop/components/web/page'
 
 export function scan(html: WebHost, src: string) { return html.img.attrs({alt: '', src}) } // reported
-// file: apps/deploy/src/inventory/mcp-app.ts
+// file: apps/deploy/src/inventory/mcp.ts
 declare const h: {readonly el: (tag: string) => object}
 export const disclosure = h.el('details') // reported
 // file: apps/portfolio/src/profile/mcp.ts

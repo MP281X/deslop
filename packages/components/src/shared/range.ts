@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Control} from './model.ts'
 import type {SymbolName, ToolbarOptions} from './model.ts'
@@ -6,6 +6,14 @@ import type {SymbolName, ToolbarOptions} from './model.ts'
 // The spans a page's range menu may offer, shortest first; a page offers the ones its data holds.
 export type Range = typeof Range.Type
 export const Range = Schema.Literals(['10m', '1h', '24h', '7d', '30d'])
+
+export const RANGE_DURATIONS: Record<Range, Duration.Duration> = {
+	'1h': Duration.hours(1),
+	'7d': Duration.days(7),
+	'10m': Duration.minutes(10),
+	'24h': Duration.days(1),
+	'30d': Duration.days(30)
+}
 
 // A page's one range menu, in its header on the web and in the sidebar on the iPhone: the spans it offers, the one shown, and how a pick reaches the screen by the span's id, such as `7d`.
 export type RangeOptions = {

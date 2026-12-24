@@ -223,10 +223,7 @@ export default defineConfig({
 			},
 			{
 				// Every module that builds a view, on the web, the iPhone or in an MCP App, keeps no module-level cache.
-				files: [
-					'apps/*/src/*/{iphone,mcp,mcp-app,view,web}.ts',
-					'tools/create/app/template/src/*/{iphone,mcp,mcp-app,view,web}.ts'
-				],
+				files: ['apps/*/src/*/{iphone,mcp,view,web}.ts', 'tools/create/app/template/src/*/{iphone,mcp,view,web}.ts'],
 				rules: {
 					'@deslop/lint/no-restricted-syntax': [
 						...RESTRICTED_SYNTAX,

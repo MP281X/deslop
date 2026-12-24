@@ -19,9 +19,10 @@ import {
 import type {Statement} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
+import {RANGE_DURATIONS} from '@deslop/components/range'
+import type {Range} from '@deslop/components/range'
 import {AppName} from '@deslop/runtime/shared/activity'
-import type {TimeFrame} from '@deslop/runtime/shared/time'
-import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
+import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OperationKey, SLOTS, ServiceName, Span, appName, ourService, traceDetailFields} from './contract.ts'
 import type {CountedOperation, Release} from './contract.ts'
@@ -191,12 +192,12 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		// A range as every release lived it, or these senders alone.
 		const readRange = Effect.fnUntraced(function* (
-			range: TimeFrame,
+			range: Range,
 			asked: {readonly senders: Option.Option<readonly number[]>; readonly streams: boolean}
 		) {
-			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
+			const slot = Duration.toMillis(RANGE_DURATIONS[range]) / SLOTS
 			const now = yield* DateTime.now
-			const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
+			const cutoff = DateTime.subtractDuration(now, RANGE_DURATIONS[range])
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const settled = {cutoff: DateTime.toEpochMillis(cutoff), settledBefore: DateTime.toEpochMillis(settledBefore)}
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
@@ -241,19 +242,16 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			} satisfies RangeFrame
 		})
 		// A range read a moment ago answers whoever asks next: a second for an hour, twenty for the longer ones. One that could not be read is read again.
-		const ranges = yield* Cache.makeWith(
-			(range: TimeFrame) => readRange(range, {senders: Option.none(), streams: false}),
-			{
-				capacity: 6,
-				timeToLive: (exit, range) =>
-					Exit.isSuccess(exit)
-						? pipe(TIME_FRAME_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
-						: 0
-			}
-		)
+		const ranges = yield* Cache.makeWith((range: Range) => readRange(range, {senders: Option.none(), streams: false}), {
+			capacity: 6,
+			timeToLive: (exit, range) =>
+				Exit.isSuccess(exit)
+					? pipe(RANGE_DURATIONS[range], Duration.divideUnsafe(3600), Duration.min(Duration.seconds(20)))
+					: 0
+		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
-			asked: {readonly release: Option.Option<Release>; readonly since: TimeFrame; readonly streams: boolean},
+			asked: {readonly release: Option.Option<Release>; readonly since: Range; readonly streams: boolean},
 			pick: (groups: readonly CountedOperation[]) => {
 				items: readonly CountedOperation[]
 				last: Option.Option<CountedOperation>

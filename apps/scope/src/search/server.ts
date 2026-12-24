@@ -17,8 +17,8 @@ import {
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
+import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {AppName} from '@deslop/runtime/shared/activity'
-import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {
 	FoundTrace,
@@ -170,7 +170,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 
 		return {
 			findTraces: Effect.fn('Search.findTraces')(function* (input: FindTracesParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
 				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageTraces({
@@ -196,7 +196,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures, outcomes and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
 				const services = yield* servicesOf(input.app)
 				const measured = yield* readLatency({cutoff, name: input.name, services})
 				return LatencyAnswer.make({
@@ -214,7 +214,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				})
 			}, asTelemetryError),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, TIME_FRAME_DURATIONS[input.since])
+				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
 				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageLogs({

@@ -2,12 +2,11 @@ import {Array, Duration, Effect, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {RANGE_DURATIONS} from '@deslop/components/range'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
-import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {AppSpend, UseRange} from './contract.ts'
-import {KEYS, USE} from './mcp-app.ts'
 import {GatewayWall} from './server.ts'
 import {byApp, byModel} from './shared.ts'
 import {keysView, useView} from './web.ts'
@@ -26,7 +25,6 @@ const listAiKeys = Tool.make('list_ai_keys', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(KEYS))
 
 const readAiUse = Tool.make('read_ai_use', {
 	dependencies: [CurrentUser],
@@ -38,13 +36,10 @@ const readAiUse = Tool.make('read_ai_use', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(USE))
 
-export const gatewayTools = Toolkit.make(
-	listAiKeys,
-	resultView(listAiKeys, KEYS, {dependencies: [CurrentUser]}),
-	readAiUse,
-	resultView(readAiUse, USE)
+export const gatewayTools = Toolkit.merge(
+	viewed(listAiKeys, {dependencies: [CurrentUser], title: 'AI keys'}),
+	viewed(readAiUse, {title: 'AI use'})
 )
 
 export const gatewayToolHandlers = gatewayTools.toLayer(
@@ -67,7 +62,7 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 			read_ai_use: Effect.fnUntraced(function* (input) {
 				return {
 					apps: pipe(
-						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(TIME_FRAME_DURATIONS[input.range])),
+						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[input.range])),
 						byApp,
 						Array.map(app => AppSpend.make({...app.use, app: app.name, models: byModel(app.calls)}))
 					),

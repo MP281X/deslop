@@ -1,13 +1,12 @@
 import {Array, DateTime, Duration, Effect, HashMap, Option, Schema, Struct, Tuple, pipe} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
+import {Tool} from 'effect/ai'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {FlightsError, Mode} from './contract.ts'
 import type {Flight, FlightList} from './contract.ts'
-import {ITINERARY} from './mcp-app.ts'
 import {Flights} from './server.ts'
 import {airborneReportExpired, arrived, cancelledOf, departureOf, gateAt, postOf, routeOf} from './shared.ts'
 
@@ -63,13 +62,8 @@ const showItinerary = Tool.make('show_itinerary', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(ITINERARY))
 
-export const itineraryTools = Toolkit.make(
-	showItinerary,
-	// The page's rail for the next travel day: the legs are read here and reach only the view, never the model.
-	resultView(showItinerary, ITINERARY)
-)
+export const itineraryTools = viewed(showItinerary, {title: 'Itinerary'})
 
 // A leg that landed, or whose last report in the air ran out, is behind the traveller, as the view counts it.
 function behind(flight: Flight, now: DateTime.Utc) {

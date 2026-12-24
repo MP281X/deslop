@@ -33,13 +33,10 @@ const VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!iphone\/)(
 const HELPER = '/^(?:id|isRunning|lazy|props)$/'
 const FAILURE =
 	"Draw a failed write as failureToast(h, failureAlert({title, cause, dismiss, retry})) from @deslop/components, the web's side of the iPhone's alert: one surface for every app."
-const MCP_VIEW = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?:.*\/)?mcp-app\.ts$/u
-const REGION =
-	"An mcp-app.ts only chooses which page region to show: call the page's own list or detail function, imported from the app's web module, with the page's screen model. Rows, wording, primitives and controls stay the page's."
 const RE_EXPORT =
 	"Import the web's primitives from @deslop/components where they are used; an app module never hands them on, so a view can't reach one through it."
-// An app's own module that draws a page's regions, or the mcp-app.ts that chooses one of them. esquery ends a pattern at its first slash.
-const PAGE = '(?:\\.{1,2}\\x2F|#)(?:.*\\x2F)?(?:web|view|mcp-app)\\.ts'
+// An app's own module that draws a page's regions.
+const PAGE = /^(?:\.{1,2}\/|#)(?:.*\/)?(?:web|view)\.ts$/u
 
 // An app's iPhone screens, and the shared native views they are built from.
 const SCREEN = /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?:iphone\/.*|.*\/iphone\.ts$)/u
@@ -276,20 +273,16 @@ export const oneFailureSurface = rule([
 
 export const mcpViewPrimitives = rule([
 	{
+		files: APP,
 		message:
-			"Draw the view through its tool's `<tool>_view` (resultView, renderMcp and @deslop/components/web primitives): an MCP view has no script or stylesheet of its own.",
-		selector: 'CallExpression[callee.name="layerMcpView"]',
-		when: (node, context) =>
-			node.type === 'CallExpression' &&
-			Array.some(['script', 'style'], key => Predicate.isNotUndefined(optionOf(context, node.arguments[0], key)))
+			'Give the tool its picture with viewed(tool, {title}) from @deslop/runtime/server/mcp-app, drawn by its `<tool>_view` with renderMcp and @deslop/components/web primitives: an MCP view has no page, script or stylesheet of its own.',
+		selector:
+			'CallExpression[callee.object.name="McpServer"][callee.property.name=/^(?:registerResource|resource)$/], ImportDeclaration[source.value="@deslop/runtime/server/mcp-app"] > ImportSpecifier:not([imported.name=/^(?:renderMcp|viewed)$/])'
 	}
 ])
 
 // An import or a re-export of a web primitive.
 const PRIMITIVE = '[source.value=/^@deslop\\x2Fcomponents\\x2Fweb(?:\\x2F|$)/]'
-// The MCP view host, whose `layerMcpView` is the one import a view may take from it.
-const MCP_RUNTIME = '[source.value="@deslop/runtime/server/mcp-app"]'
-
 function primitive(node: Slot, context: Context) {
 	return (
 		Predicate.isNotNullish(node) && matches(/^@deslop\/components\/web(?:\/|$)/u)(importOf(context, node)?.source ?? '')
@@ -303,45 +296,23 @@ function drawsRegion(node: ESTree.Node, context: Context) {
 	const region = body?.type === 'CallExpression' ? body.callee : body
 	const imported = Predicate.isNotUndefined(region) ? importOf(context, region) : undefined
 	return (
-		matches(new RegExp(`^${PAGE}$`, 'u'))(imported?.source ?? '') ||
+		matches(PAGE)(imported?.source ?? '') ||
 		(imported?.name === 'WallView' && imported.source === '@deslop/components/web/wall')
 	)
 }
 
 export const mcpViewRegion = rule([
 	{
-		files: /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!(?:.*\/)?mcp-app\.ts$)/u,
-		message: 'Declare an MCP view in its feature’s mcp-app.ts.',
-		selector: 'CallExpression[callee.name="layerMcpView"]'
+		files: /\/(?:apps\/[^/]+|tools\/create\/app\/template)\/src\/(?!(?:.*\/)?mcp\.ts$)/u,
+		message: 'Declare an agent tool in its feature’s mcp.ts.',
+		selector:
+			'CallExpression[callee.name="viewed"], CallExpression[callee.object.name=/^(?:Tool|Toolkit)$/][callee.property.name="make"]'
 	},
 	{
 		files: APP,
-		message:
-			"Draw a tool's view with the page's own region, from the app's web module or the region its mcp-app.ts chooses, not with rows of its own.",
-		selector: 'Program:has(ImportSpecifier[imported.name="resultView"]) CallExpression[callee.name="renderMcp"]',
+		message: "Draw a tool's view with the page's own region, from the app's web module, not with rows of its own.",
+		selector: 'CallExpression[callee.name="renderMcp"]',
 		when: (node, context) => !drawsRegion(node, context)
-	},
-	{
-		files: MCP_VIEW,
-		message: REGION,
-		// An app's own values reach a view only from a module that draws the page's regions.
-		selector: `ImportDeclaration:not([importKind="type"], [source.value="effect"], [source.value=/^${PAGE}$/], ${MCP_RUNTIME}:not(:has(ImportSpecifier:not([importKind="type"], [imported.name="layerMcpView"]))))`
-	},
-	{
-		files: MCP_VIEW,
-		message: REGION,
-		// Choosing between regions may read an Option or an Array, as `Option.match` does; any other method builds markup of its own.
-		selector: 'CallExpression[callee.type="MemberExpression"]',
-		when: (node, context) =>
-			node.type === 'CallExpression' &&
-			node.callee.type === 'MemberExpression' &&
-			importOf(context, node.callee.object)?.source !== 'effect'
-	},
-	{
-		files: MCP_VIEW,
-		message: REGION,
-		selector:
-			':matches(Literal[value=/^(?!ui:\\x2F\\x2F)/], TemplateLiteral):not(ImportDeclaration > *, TSLiteralType > *, CallExpression[callee.name="layerMcpView"] *)'
 	},
 	{files: APP, message: RE_EXPORT, selector: `:matches(ExportAllDeclaration, ExportNamedDeclaration)${PRIMITIVE}`},
 	{

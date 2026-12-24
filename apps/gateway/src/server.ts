@@ -10,7 +10,8 @@ import type {Headers} from 'effect/http'
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
 import {makeChanges} from '@deslop/runtime/server/changes'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/http'
+import {layerMcp} from '@deslop/runtime/server/mcp'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
@@ -28,7 +29,6 @@ import {Sessions} from '#sessions/server.ts'
 import {signInsHttp} from '#sign-ins/handlers.ts'
 import {SignIns} from '#sign-ins/server.ts'
 import {Tailnet} from '#tailnet/server.ts'
-import {gatewayViews} from '#wall/mcp-app.ts'
 import {gatewayToolHandlers, gatewayTools} from '#wall/mcp.ts'
 import {GatewayWall} from '#wall/server.ts'
 
@@ -86,10 +86,7 @@ runApp({
 			layerMcp({
 				instructions:
 					'Use list_ai_keys to see which AI provider keys the user saved and whether each still works, and read_ai_use for what each app and model cost and how many tokens they used.',
-				registrations: McpServer.toolkit(gatewayTools).pipe(
-					Layer.provide(gatewayToolHandlers),
-					Layer.merge(gatewayViews)
-				)
+				registrations: Layer.provide(McpServer.toolkit(gatewayTools), gatewayToolHandlers)
 			})
 		),
 		Layer.provideMerge(

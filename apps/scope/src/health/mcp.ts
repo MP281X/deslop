@@ -1,13 +1,12 @@
 import {Array, Effect, HashSet, Option, Schema, Struct, pipe} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
+import {Tool} from 'effect/ai'
 
 import {Tile} from '@deslop/components/wall'
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
-import {APPS} from './mcp-app.ts'
 import {Health} from './server.ts'
 import {appsView} from './web.ts'
 
@@ -30,9 +29,8 @@ const checkApps = Tool.make('check_apps', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(APPS))
 
-export const healthTools = Toolkit.make(checkApps, resultView(checkApps, APPS))
+export const healthTools = viewed(checkApps, {title: 'Apps'})
 
 export const healthToolHandlers = healthTools.toLayer(
 	Effect.gen(function* () {

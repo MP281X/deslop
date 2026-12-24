@@ -2,7 +2,7 @@ import {DateTime, Effect, Function, Schema, pipe, Array, Number, Option, Record,
 
 import {Tool, Toolkit} from 'effect/ai'
 
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {TelemetryError} from '@deslop/runtime/shared/activity'
 
 import {
@@ -19,9 +19,8 @@ import {
 import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
-import {logsView, routesView} from '#list/web.ts'
+import {logsView, routesView, tracesView} from '#list/web.ts'
 import {LogCursor} from '#telemetry/contract.ts'
-import {LOGS, ROUTES, TRACES, tracesView} from '#traces/mcp-app.ts'
 import {foundRuns} from '#traces/screen.ts'
 
 // search_logs' bounds on one row's text and attributes, resumed with the same filters.
@@ -45,7 +44,6 @@ const searchTraces = Tool.make('search_traces', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(TRACES))
 
 const listOperations = Tool.make('list_operations', {
 	description:
@@ -57,7 +55,6 @@ const listOperations = Tool.make('list_operations', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(ROUTES))
 
 const searchLogs = Tool.make('search_logs', {
 	description:
@@ -80,24 +77,22 @@ const searchLogs = Tool.make('search_logs', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(LOGS))
 
-export const searchTools = Toolkit.make(
-	listOperations,
-	resultView(listOperations, ROUTES),
-	searchTraces,
-	resultView(searchTraces, TRACES),
-	searchLogs,
-	resultView(searchLogs, LOGS),
-	Tool.make('measure_latency', {
-		description:
-			'Measure count, failedSpans, outcomes and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
-		failure: TelemetryError,
-		parameters: MeasureLatencyParams,
-		success: LatencyAnswer
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
+export const searchTools = Toolkit.merge(
+	viewed(listOperations, {title: 'Scope routes'}),
+	viewed(searchTraces, {title: 'Scope traces'}),
+	viewed(searchLogs, {title: 'Scope logs'}),
+	Toolkit.make(
+		Tool.make('measure_latency', {
+			description:
+				'Measure count, failedSpans, outcomes and p50/p95/max milliseconds for an exact span name in one rolling window; failedSpans counts only spans of this name that failed themselves, unlike list_operations failedTraces; save this result before a change to compare later. Zero samples is no evidence of success; search_traces locates individual requests.',
+			failure: TelemetryError,
+			parameters: MeasureLatencyParams,
+			success: LatencyAnswer
+		})
+			.annotate(Tool.Readonly, true)
+			.annotate(Tool.Strict, true)
+	)
 )
 
 const searchLogPage = Effect.fnUntraced(function* (search: typeof Search.Service, input: SearchLogsInput) {

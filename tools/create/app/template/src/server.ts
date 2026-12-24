@@ -3,12 +3,12 @@ import {Effect, Layer} from 'effect'
 import {McpServer} from 'effect/ai'
 
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/http'
+import {layerMcp} from '@deslop/runtime/server/mcp'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
 
-import {itemsView} from '#items/mcp-app.ts'
 import {itemToolHandlers, itemTools} from '#items/mcp.ts'
 import {Items} from '#items/server.ts'
 
@@ -29,7 +29,7 @@ runApp({
 			// part: mcp
 			layerMcp({
 				instructions: 'Use list_items to see the current items.',
-				registrations: McpServer.toolkit(itemTools).pipe(Layer.provide(itemToolHandlers), Layer.merge(itemsView))
+				registrations: Layer.provide(McpServer.toolkit(itemTools), itemToolHandlers)
 			})
 			// end part
 		),

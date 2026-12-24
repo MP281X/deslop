@@ -102,7 +102,7 @@ export const list = saved.read(items, copy => Option.some(copy.items))
 import {Array} from 'effect'
 
 export function patterns() { return Array.makeBy(2, () => /a/gu) }
-// file: apps/gateway/src/people/mcp-app.ts
+// file: apps/gateway/src/people/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 import {peopleTable} from '#home/web.ts'
 
@@ -132,17 +132,6 @@ export function per(ms: number) { return {LABEL, prompt: PROMPT, rate: ms / RATE
 import {Option} from 'effect'
 
 export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] } // reported 5
-// file: apps/gateway/src/people/mcp-app.ts
-import type {WebHost} from '@deslop/components/web/page'
-import {layerMcpView} from '@deslop/runtime/server/mcp-app'
-import type {AppUri} from '@deslop/runtime/server/mcp-app'
-import {peopleTable} from '#home/web.ts'
-
-export const PEOPLE: AppUri = 'ui://gateway/people'
-export function peopleView(h: WebHost, people: readonly {readonly id: string; readonly name: string}[]) { // reported
-	return peopleTable(h, people)
-}
-export const peopleResource = layerMcpView({name: 'People', tool: 'list_people', uri: PEOPLE})
 // file: template.ts
 const MARK = '$' // reported
 const LEFT = '{' // reported
