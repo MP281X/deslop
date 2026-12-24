@@ -10,12 +10,10 @@ import {accountAlert, systemQuestion} from '@deslop/components/native/confirmati
 import type {PhoneHost} from '@deslop/components/native/grouped'
 import {rowList, rowsOf} from '@deslop/components/native/rows'
 import {sidebarPage} from '@deslop/components/native/sidebar'
-import {loadingView, unavailable} from '@deslop/components/native/states'
+import {partView} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import {frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, paneProblem} from '@deslop/components/panes'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 
@@ -51,17 +49,7 @@ function browsers(screen: GatewayScreen) {
 }
 
 // The spend, then the browsers signed in. Open wide, those stand beside it instead.
-function main(screen: GatewayScreen, theme: Theme) {
-	if (PaneRead.is('Loading')(screen.home.read)) return loadingView<never>(system)
-	const problem = Option.getOrUndefined(paneProblem(screen.home.read))
-	if (Predicate.isNotUndefined(problem)) {
-		return unavailable<never>(system, {
-			cause: problem.cause,
-			retry: screen.retry,
-			symbol: STATE_SYMBOLS.failed,
-			title: problem.title
-		})
-	}
+function spent(screen: GatewayScreen, theme: Theme) {
 	return rowList<never>({
 		accent: APP_TINTS.gateway[theme.scheme],
 		choose: screen.rowChoice,
@@ -128,7 +116,8 @@ export function Workspace(h: PhoneHost, screen: GatewayScreen, theme: Theme): Vi
 					}),
 				breadth: BROWSERS_WIDTH,
 				items: [],
-				main: () => main(screen, theme),
+				main: () =>
+					partView<never>(system, {content: () => spent(screen, theme), read: screen.home.read, retry: screen.retry}),
 				open: screen.openNothing,
 				over: over(h, screen, theme),
 				range: {choose: screen.pickRange, ranges: SpendRange.literals, selected: screen.picked},

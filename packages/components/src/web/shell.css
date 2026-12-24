@@ -300,6 +300,11 @@
 	position-area: block-end span-inline-start;
 	position-try-fallbacks: block-end span-inline-end;
 }
+.ui-bar-notice > [popover]:popover-open {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+}
 
 /* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
 @media (hover: hover) {
@@ -553,7 +558,7 @@
 @container pane (width < 480px) {
 	.ui-shell
 		> [data-pane='list']
-		.ui-tr:not([data-wrap], :has(> .ui-tr-under))
+		.ui-tr:not([data-wrap])
 		> .ui-cell[data-name]:has(> .ui-mark:first-child):has(> .ui-meta) {
 		padding-inline-start: var(--hang);
 

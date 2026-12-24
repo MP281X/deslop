@@ -1,0 +1,38 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, Number, Struct} from 'effect'
+
+import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
+import type {Health} from './wall.ts'
+
+function tile(id: string, health: Health) {
+	return Tile.make({facts: [], figure: '1', health, hours: [], id: TileId.make(id), name: id, words: 'seconds'})
+}
+
+it('leaves no empty cell on a wall, however many tiles it holds and whichever leads', () => {
+	for (const count of Array.range(3, 12)) {
+		for (const health of ['fine', 'odd', 'broken'] as const) {
+			for (const wide of [false, true]) {
+				for (const opened of [false, true]) {
+					const plan = planOf(count, {health, opened, wide})
+					const cells = Number.decrement(count) + plan.lead.across * plan.lead.down + Number.decrement(plan.last)
+					assert.strictEqual(cells % plan.columns, 0, `${count} ${health} ${wide} ${opened}`)
+					assert.isAtMost(plan.last, plan.columns)
+				}
+			}
+		}
+	}
+})
+
+it('puts what needs a look first, the broken before the odd, and keeps the others where they are', () => {
+	const wall = Wall.make({tiles: [tile('a', 'fine'), tile('b', 'odd'), tile('c', 'broken'), tile('d', 'fine')]})
+	assert.deepStrictEqual(Array.map(Wall.drawn(wall), Struct.get('id')), ['c', 'a', 'b', 'd'])
+	assert.strictEqual(Wall.health(wall), 'broken')
+})
+
+it('draws a usual hour as a dot and one two and a half times the usual at full height', () => {
+	assert.deepStrictEqual(
+		Array.map([0, 1, 1.8, 2.6, 9], much => Number.round(Hour.reach(Hour.make({health: 'fine', much})), 2)),
+		[0, 0, 0.5, 1, 1]
+	)
+})

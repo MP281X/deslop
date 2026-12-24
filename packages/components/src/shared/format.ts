@@ -331,9 +331,6 @@ export function readingOf(thing: string) {
 	return `Reading ${thing}…`
 }
 
-// Why a read is not there yet while its live connection opens again, on every surface.
-export const RECONNECTING = 'Reconnecting…'
-
 // What an app too old for its server says instead: only its update helps.
 export function updateToRead(app: string) {
 	return `Update ${app} to read this data`
@@ -350,11 +347,6 @@ export function noneOf(plural: string) {
 // A list that fills over time and has nothing in it yet: "No people yet".
 export function noneYetOf(plural: string) {
 	return `No ${plural} yet`
-}
-
-// A search or filter that found nothing: "No matching saves".
-export function noMatchOf(plural: string) {
-	return `No matching ${plural}`
 }
 
 // What a list is titled while the search holds a query, in every app.

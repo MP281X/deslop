@@ -1,0 +1,290 @@
+import './system.css'
+
+import {Array, Effect, Function, Number, Option, Predicate, Record, String, pipe} from 'effect'
+
+import {Component, Mount} from 'effect/ui'
+import type {View} from 'effect/ui'
+import type {Html} from 'effect/ui/html'
+
+import {accountNotice, failureToast, webComponents} from './components.ts'
+import {IconButton} from './controls.ts'
+import type {WebHost} from './page.ts'
+import {Screen, Shell} from './shell.ts'
+
+import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
+import {appIcons} from '#src/shared/icons.ts'
+import type {Press, Selection} from '#src/shared/model.ts'
+import {shellProblem} from '#src/shared/shell.ts'
+import {Hour, TILE_COLORS, Tile, Wall, planOf, plansOf} from '#src/shared/wall.ts'
+import type {Plan, WallScreenOptions} from '#src/shared/wall.ts'
+
+const icons: Readonly<Record<string, string>> = appIcons
+
+// What a screen does with its wall; a card in T3 only shows it.
+export type WallPresses = {
+	readonly act: WallScreenOptions['act']
+	readonly close: Press
+	readonly open: Selection['select']
+	// The opened tile's action under way.
+	readonly running: boolean
+}
+
+function icon<M>(h: Html.H<M>, tile: Tile) {
+	return h.img
+		.class('ui-wall-icon')
+		.attrs({
+			alt: '',
+			'data-pixel': '',
+			src: pipe(icons, Record.get(tile.id), Option.getOrElse(Function.constant('/apple-touch-icon.png')))
+		})
+}
+
+// The last 24 hours: a usual hour is a dot, a bigger one stretches, and one that stood out takes the colour of its trouble. Where a tile is too small for them all, each pair stands as one, at the greater of the two.
+function day<M>(h: Html.H<M>, tile: Tile) {
+	const reaches = Array.map(tile.hours, hour => Hour.reach(hour))
+	return h.div
+		.class('ui-wall-day')
+		.attr('aria-hidden', 'true')
+		.children(
+			...Array.map(tile.hours, (hour, at) =>
+				h.i
+					.key(`${at}`)
+					.attrs({
+						'data-health': hour.health === 'fine' ? undefined : hour.health,
+						'data-none': hour.much === 0 ? '' : undefined
+					})
+					.style({
+						'--pair': `${Number.max(reaches[at] ?? 0, reaches[Number.decrement(at)] ?? 0)}`,
+						'--reach': `${reaches[at] ?? 0}`
+					})
+			)
+		)
+}
+
+// The one number, sized to its tile by how many figures it has, and its words.
+function figure<M>(h: Html.H<M>, tile: Tile) {
+	return h.div
+		.class('ui-wall-figure')
+		.children(
+			h.strong.style({'--figures': `${Number.max(2, String.length(tile.figure))}`}).children(tile.figure),
+			h.span.children(tile.words)
+		)
+}
+
+// The app's own colour for its day; on red, everything is white.
+function inks(tile: Tile) {
+	return pipe(
+		Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
+		Option.map(ink => ({'--tile': `light-dark(${ink.light}, ${ink.dark})`})),
+		Option.getOrElse(() => ({}))
+	)
+}
+
+// While a tile is open as a sheet, the page under its scrim takes no focus. Its own tile stays marked once it closes, to shrink back above the rest.
+function coverPage() {
+	const opened = document.querySelector<HTMLElement>('[data-opened]')
+	const covered = Predicate.isNotNull(opened) && getComputedStyle(opened).position === 'fixed'
+	for (const under of document.querySelectorAll('main > header, [data-tile]')) under.toggleAttribute('inert', covered)
+	if (Predicate.isNull(opened)) return
+	for (const tile of document.querySelectorAll<HTMLElement>('[data-tile]')) {
+		tile.toggleAttribute('data-front', tile.dataset['tile'] === opened.dataset['opened'])
+	}
+}
+
+// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, unless another opened; Escape closes it, unless a menu or a sheet over it takes the key.
+const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
+	function close(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || event.defaultPrevented) return
+		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
+		event.preventDefault()
+		node.querySelector<HTMLElement>('[data-close]')?.click()
+	}
+	return Effect.as(
+		Effect.acquireUseRelease(
+			Effect.sync(() => {
+				node.focus({preventScroll: true})
+				coverPage()
+				document.addEventListener('keydown', close)
+				addEventListener('resize', coverPage)
+			}),
+			() => Effect.never,
+			Effect.fnUntraced(function* () {
+				document.removeEventListener('keydown', close)
+				removeEventListener('resize', coverPage)
+				yield* Effect.yieldNow
+				coverPage()
+				if (Predicate.isNotNull(document.querySelector('[data-opened]'))) return
+				document.querySelector<HTMLElement>(`[data-tile="${node.dataset['opened']}"]`)?.focus({preventScroll: true})
+			})
+		),
+		Component.noop
+	)
+})
+
+// A tile opened: what it is, its number, why, and the one thing to do about it. Beside the rest where the wall is wide, else a sheet over its lower half.
+function openedTile<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPresses>) {
+	const panel = h.section
+		.key(`opened:${tile.id}`)
+		.class('ui-wall-opened')
+		.attrs({'aria-label': tile.name, 'data-health': tile.health, 'data-opened': tile.id, tabindex: '-1'})
+		.style({...inks(tile), '--motion': `tile-${tile.id}`})
+	return (Option.isSome(presses) ? panel.onMount(HoldOpened({})) : panel).children(
+		h.header.children(
+			icon(h, tile),
+			h.h2.children(tile.name),
+			Option.getOrUndefined(
+				Option.map(presses, found =>
+					found.close(IconButton(h, {label: 'Close', symbol: 'xmark'}).attr('data-close', ''), 'click')
+				)
+			)
+		),
+		figure(h, tile),
+		...Option.toArray(Option.map(tile.cause, cause => h.p.class('ui-wall-cause').children(cause))),
+		Array.isReadonlyArrayNonEmpty(tile.facts) &&
+			h.dl.children(
+				...Array.map(tile.facts, fact =>
+					h.div.key(fact.label).children(h.dt.children(fact.label), h.dd.children(fact.value))
+				)
+			),
+		day(h, tile),
+		...Option.toArray(
+			Option.zipWith(presses, tile.action, (found, action) =>
+				found
+					.act(h.button.class('ui-wall-action'), 'click', () => Option.some(action.id))
+					.attrs({disabled: found.running ? '' : undefined, type: 'button'})
+					.children(action.label)
+			)
+		)
+	)
+}
+
+function sizes(name: string, plan: Plan) {
+	return {
+		[`--${name}-across`]: `${plan.lead.across}`,
+		[`--${name}-columns`]: `${plan.columns}`,
+		[`--${name}-down`]: `${plan.lead.down}`,
+		[`--${name}-last`]: `${plan.last}`
+	}
+}
+
+// A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for, and a tile opens in place.
+export function WallView<M>(
+	h: Html.H<M>,
+	options: {readonly opened: Option.Option<string>; readonly presses?: WallPresses | undefined; readonly wall: Wall}
+): View.Input<M> {
+	const presses = Option.fromUndefinedOr(options.presses)
+	const tiles = Wall.drawn(options.wall)
+	const opened = Option.flatMap(options.opened, id => Array.findFirst(tiles, tile => tile.id === id))
+	const plans = plansOf(options.wall, {opened: Option.isSome(opened)})
+	const beside = Option.match(opened, {
+		onNone: () => tiles,
+		onSome: tile => Array.filter(tiles, other => other !== tile)
+	})
+	return h.div
+		.key('wall')
+		.class('ui-wall')
+		.attr('data-health', Wall.health(options.wall))
+		.attr('data-open', Option.isSome(opened) ? '' : undefined)
+		.style({...sizes('narrow', plans.narrow), ...sizes('wide', plans.wide)})
+		.children(
+			...Option.toArray(Option.map(opened, tile => openedTile(h, tile, presses))),
+			// What lies under the sheet; a press on it closes the sheet.
+			...Option.toArray(
+				Option.zipWith(opened, presses, (_, found) =>
+					found.close(h.div.key('scrim').class('ui-wall-scrim').attr('aria-hidden', 'true'), 'click')
+				)
+			),
+			...Array.map(tiles, tile => {
+				const isOpen = Option.contains(opened, tile)
+				return Option.match(presses, {
+					onNone: () => h.div.key(tile.id),
+					onSome: found => found.open(h.button.key(tile.id).attr('type', 'button'), 'click', tile.id)
+				})
+					.class('ui-wall-tile')
+					.attrs({
+						'aria-label': Tile.spoken(tile),
+						'data-health': tile.health,
+						'data-last': pipe(tiles, Array.last, Option.contains(tile)) ? '' : undefined,
+						'data-last-beside': pipe(beside, Array.last, Option.contains(tile)) ? '' : undefined,
+						'data-lead': tile === tiles[0] && tile.health !== 'fine' ? '' : undefined,
+						'data-shown': isOpen ? '' : undefined,
+						'data-tile': tile.id,
+						role: Predicate.isUndefined(options.presses) ? 'img' : undefined
+					})
+					.style({...inks(tile), '--motion': `tile-${tile.id}`})
+					.children(icon(h, tile), tile.health !== 'fine' && figure(h, tile), day(h, tile))
+			})
+		)
+}
+
+// The wall before its first answer: as many quiet tiles as it will likely hold.
+export function WallBones<M>(h: Html.H<M>, count: number) {
+	const narrow = planOf(count, {health: 'fine', opened: false, wide: false})
+	const wide = planOf(count, {health: 'fine', opened: false, wide: true})
+	return h.div
+		.key('wall')
+		.class('ui-wall')
+		.attrs({'aria-label': 'Loading', role: 'status'})
+		.style({...sizes('narrow', narrow), ...sizes('wide', wide)})
+		.children(
+			...Array.makeBy(count, at =>
+				h.div
+					.key(`${at}`)
+					.class('ui-wall-tile')
+					.attrs({'data-last': at === Number.decrement(count) ? '' : undefined, 'data-waiting': ''})
+			)
+		)
+}
+
+// The whole page of an app that is a wall: its bar, the wall or what its read stands at, and why the last press did nothing.
+export function WallPage(
+	h: WebHost,
+	options: {
+		readonly app: string
+		readonly name: string
+		readonly screen: WallScreenOptions
+		// About how many tiles it has, for the shapes before its first answer.
+		readonly tiles: number
+	}
+): View.Content<never> {
+	const screen = options.screen
+	return Option.getOrElse(shellProblem(h, webComponents<never>(), screen), () =>
+		Screen(h).children(
+			Shell(h, {
+				account: {...screen.accountSignOut, signIn: screen.authenticate},
+				app: options.app,
+				back: Option.none(),
+				list: {
+					content: () =>
+						Option.getOrUndefined(
+							Option.map(screen.wall, wall =>
+								WallView(h, {
+									opened: screen.opened,
+									presses: {
+										act: screen.act,
+										close: screen.selection.back,
+										open: screen.selection.select,
+										running: screen.running
+									},
+									wall
+								})
+							)
+						),
+					read: screen.read,
+					title: options.name,
+					waiting: () => WallBones(h, options.tiles)
+				},
+				name: options.name,
+				notice: Option.getOrUndefined(screen.notice),
+				retry: screen.retry,
+				searchless: true
+			}),
+			...Option.toArray(
+				Option.map(screen.failure, cause =>
+					failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss, title: ACTION_FAILED}))
+				)
+			),
+			...Option.toArray(accountNotice(h, screen.accountSignOut))
+		)
+	)
+}

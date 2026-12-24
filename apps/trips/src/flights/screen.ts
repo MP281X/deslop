@@ -2,8 +2,8 @@ import {Array, Cause, DateTime, Function, Number, Option, Schema, String, Struct
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {RECONNECTING} from '@deslop/components/format'
 import {blockingFailure, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {paneNotice, readCause} from '@deslop/runtime/client/pane'
 
 import {FlightsError} from './contract.ts'
 import type {ReadBoard} from './contract.ts'
@@ -21,7 +21,7 @@ export function notCurrent(read: ReturnType<typeof shownBoard>, overdue: Option.
 	if (!read.local && !read.stale) return Option.getOrUndefined(overdue)
 	// How old the times are says more than that the server is away, so only a failure stands beside it.
 	return Array.match(Array.getSomes([Option.fromUndefinedOr(read.failureReason), overdue]), {
-		onEmpty: () => (read.local ? 'Showing saved trips while reconnecting.' : RECONNECTING),
+		onEmpty: () => Option.getOrElse(read.notice, Function.constant('Showing saved trips.')),
 		onNonEmpty: Array.join(' ')
 	})
 }
@@ -52,6 +52,9 @@ export function shownBoard(model: {
 				)
 			: undefined,
 		local: Option.isSome(local),
+		notice: Option.isSome(local)
+			? Option.map(problem, cause => readCause(cause, 'Trips'))
+			: paneNotice([model.board, model.account], 'Trips'),
 		problem: Option.filter(problem, () => Option.isNone(local)),
 		settling: Option.isSome(local) && model.reachable && !model.waited && Option.isNone(problem),
 		signOut: Option.exists(local, Struct.get('signOut')),

@@ -19,7 +19,7 @@ import {RowTarget} from '@deslop/components/web/table'
 import type {ItemsScreen} from '#app'
 import {AppRoute} from '#reads'
 
-import {ADD_ITEM, Shown, addToolbar, paneRead, shownDetail, staleLine} from './screen.ts'
+import {ADD_ITEM, Shown, addToolbar, shownDetail} from './screen.ts'
 import {SECTIONS} from './shared.ts'
 import {itemsList} from './view.ts'
 
@@ -39,10 +39,8 @@ function unavailable(h: WebHost, title: string) {
 // The items screen drawn for the web: one bar over the items and the one chosen, and Add's dialog over them.
 export function Workspace(h: WebHost, screen: ItemsScreen) {
 	const ui = webComponents<never>()
-	return Option.getOrElse(shellProblem(h, ui, screen), () => {
-		const read = paneRead(screen)
-		const stale = staleLine(screen)
-		return Screen(h).children(
+	return Option.getOrElse(shellProblem(h, ui, screen), () =>
+		Screen(h).children(
 			Shell(h, {
 				account: {...screen.accountSignOut, signIn: screen.authenticate},
 				app: 'template-app',
@@ -53,7 +51,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 					symbol: 'list.bullet'
 				})),
 				beside: true,
-				detail: Shown.match(shownDetail(screen, read), {
+				detail: Shown.match(shownDetail(screen), {
 					Item: found =>
 						({
 							content: () =>
@@ -72,13 +70,13 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						}) satisfies PaneOptions<never>,
 					Missing: () => unavailable(h, NOT_FOUND),
 					Nothing: () => unavailable(h, noneOf('items')),
-					Read: () => ({content: Function.constUndefined, read, title: ''}) satisfies PaneOptions<never>
+					Read: () => ({content: Function.constUndefined, read: screen.read, title: ''}) satisfies PaneOptions<never>
 				}),
 				detailKey: screen.id,
 				list: {
 					content: () => [
 						...Option.toArray(
-							Option.map(stale, text =>
+							Option.map(screen.notice, text =>
 								Notice(h, {action: screen.retry(Button(h), 'click').children('Retry'), text, tone: 'warning'})
 							)
 						),
@@ -98,7 +96,7 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 						})
 					],
 					controls: Toolbar(h, addToolbar(screen)),
-					read,
+					read: screen.read,
 					title: 'template-app'
 				},
 				name: 'template-app',
@@ -146,5 +144,5 @@ export function Workspace(h: WebHost, screen: ItemsScreen) {
 			),
 			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)
-	})
+	)
 }

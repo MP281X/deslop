@@ -5,7 +5,6 @@ import {
 	Effect,
 	Function,
 	MutableRef,
-	Number,
 	Option,
 	Predicate,
 	References,
@@ -13,7 +12,6 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 import type {Context} from 'effect'
@@ -24,9 +22,6 @@ import type {Atom, AtomRpc} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
 import type {Rpc, RpcClient, RpcSchema} from 'effect/rpc'
 
-import {RECONNECTING} from '@deslop/components/format'
-import {PaneRead} from '@deslop/components/panes'
-
 import type {Shell} from '#client/shell.ts'
 import {AuthError, isDenied} from '#shared/auth.ts'
 import {ReadMethod} from '#shared/rpc.ts'
@@ -34,9 +29,6 @@ import {FirstValueSink} from '#shared/telemetry.ts'
 
 // How the server words a method it does not know or a question it cannot read, the only ones it answers with these words.
 const UNREAD_QUESTION = /^(?:Unknown request tag|Expected |Missing key|Unexpected key)/u
-
-// How long a failure's own words may run under “Couldn’t load …”: one short line, the rest cut.
-const CAUSE_LENGTH = 80
 
 function isDeniedReason(reason: Cause.Reason<unknown>) {
 	return Cause.isFailReason(reason) && Schema.is(AuthError)(reason.error) && isDenied(reason.error)
@@ -170,34 +162,6 @@ export function isOutdated(cause: Cause.Cause<unknown>) {
 		if (Predicate.isString(reason.defect)) return Option.isSome(String.match(reason.defect, UNREAD_QUESTION))
 		return Schema.isSchemaError(reason.defect)
 	})
-}
-
-// A pane whose read failed with nothing to show, `why` in the app's words, or one the app is too old to read.
-export function failedPane(
-	cause: Cause.Cause<unknown>,
-	pane: {readonly app: string; readonly noun: string; readonly why: string}
-) {
-	return isOutdated(cause)
-		? PaneRead.Outdated({app: pane.app, noun: pane.noun})
-		: PaneRead.Failed({cause: pane.why, noun: pane.noun})
-}
-
-// Why a read with nothing kept failed, as every pane words it under “Couldn’t load …” beside Retry: Reconnecting… only while a dropped connection opens again, else the first line of the failure's own words, cut to one short line, else the app's service to check.
-export function readCause(cause: Cause.Cause<unknown>, app: string) {
-	const error = Cause.squash(cause)
-	if (isDropped(error)) return RECONNECTING
-	return pipe(
-		Option.liftPredicate(error, Predicate.hasProperty('message')),
-		Option.map(Struct.get('message')),
-		Option.filter(Predicate.isString),
-		Option.flatMap(message => Array.head(String.split(String.trim(message), /\r?\n/u))),
-		Option.map(String.trim),
-		Option.filter(String.isNonEmpty),
-		Option.map(line =>
-			line.length > CAUSE_LENGTH ? `${String.trimEnd(String.slice(line, 0, Number.decrement(CAUSE_LENGTH)))}…` : line
-		),
-		Option.getOrElse(() => `Check the ${app} service.`)
-	)
 }
 
 // Whether a failure holds the origin not answering at all: an HTTP request that never connected or never got its answer, not an answer of its own, however bad, nor a socket that failed to open.

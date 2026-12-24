@@ -182,7 +182,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				})
 			}, asTelemetryError),
 			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				return operationPage(yield* telemetry.readOperations(input.since, pickOperations(input)))
+				return operationPage(yield* telemetry.readOperations(input, pickOperations(input)))
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {

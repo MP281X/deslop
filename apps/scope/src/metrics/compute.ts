@@ -30,8 +30,7 @@ import {
 } from './contract.ts'
 import type {MetricKindNumber, MetricTemporality} from './contract.ts'
 
-import {SLOTS} from '#activity/contract.ts'
-import {appName, type Attributes, ServiceName} from '#telemetry/contract.ts'
+import {SLOTS, appName, type Attributes, ServiceName} from '#telemetry/contract.ts'
 import {
 	condensed,
 	counterSteps,

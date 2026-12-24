@@ -17,11 +17,10 @@ import {appMarkOf} from '@deslop/components/components'
 import {figureText} from '@deslop/components/format'
 import type {Figure} from '@deslop/components/format'
 import {brandMarks} from '@deslop/components/marks'
-import type {Range} from '@deslop/components/range'
 import {APP_TINTS} from '@deslop/components/tokens'
 import type {Scheme} from '@deslop/components/tokens'
-import {scopePath} from '@deslop/runtime/shared/activity'
 import {aiModelName} from '@deslop/runtime/shared/ai'
+import {tilePath} from '@deslop/runtime/shared/wall'
 
 import type {AiUsageRoute} from '#ai-metering/contract.ts'
 import {AiProvider, PROVIDERS} from '#ai-proxy/contract.ts'
@@ -140,7 +139,6 @@ export function flowOf(
 		readonly routes: ReturnType<typeof routesOf>
 	}>,
 	keys: readonly FixedKeyRow[],
-	range: Range,
 	focus: string
 ) {
 	const report = Option.getOrUndefined(usage)
@@ -148,7 +146,7 @@ export function flowOf(
 	const apps = Array.map(report?.apps ?? [], line => ({
 		id: line.id,
 		mark: Option.getOrElse(appMarkOf(line.id), Function.constant('')),
-		path: String.isEmpty(line.id) ? '' : scopePath(line.id, {range}),
+		path: String.isEmpty(line.id) ? '' : tilePath(line.id),
 		title: line.name,
 		value: figureText(line.spend)
 	}))

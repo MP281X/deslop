@@ -156,8 +156,9 @@ export const stateWords = rule([
 		[
 			{
 				message:
-					'Say `RECONNECTING` from `@deslop/components/format`: the one word, on every surface, for a read whose connection opens again.',
-				start: /^(?:Reconnecting\b|Connection lost\b|Waiting for (?:a connection|\S+ to reconnect))/u
+					'Take why a read is not there from `paneRead` or `paneNotice` in `@deslop/runtime/client/pane`: only they know a dropped connection from a failure that will not heal.',
+				start:
+					/^(?:Reconnecting\b|Connection lost\b|Waiting for (?:a connection|\S+ to reconnect))|\bwhile reconnecting\b/u
 			},
 			{
 				message:
@@ -166,7 +167,7 @@ export const stateWords = rule([
 			},
 			{
 				message:
-					'Draw what is on its way in the shape of its rows (bones, `loadingView`), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
+					'Draw what is on its way in the shape of its rows (bones, or `partView` on iPhone), or say `READING` for a value inside a row already drawn and `readingOf(thing)` for a thing that takes its place, such as `Reading Chapter 30…`.',
 				// `Loading` or `Fetching` and up to three words of what, as `Loading Chapter 30`; `Reading` or `Opening` only with its ellipsis, since `Reading list` and `Opening hours` are names. Never a sentence about it, such as `Fetching chapters failed`.
 				start:
 					/^(?:(?:Loading|Fetching)(?: (?!(?:failed|took|is|was|has|could)\b)\S+){0,3}…?|(?:Reading|Opening)(?: \S+){0,3}…)$/u

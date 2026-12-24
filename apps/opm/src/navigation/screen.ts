@@ -19,12 +19,12 @@ import {Router, Subscription, UiSchema} from 'effect/ui'
 import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, lostPicture, searchEdit} from '@deslop/components/model'
+import {PaneRead} from '@deslop/components/panes'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
-import {blockingFailure, failedPane, readCause} from '@deslop/runtime/client/live-stream'
+import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
-import {savedNotice} from '@deslop/runtime/client/snapshot'
 import {selection} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
@@ -209,14 +209,15 @@ export function chapterParts(p: Parts, model: Model) {
 	const viewer = AsyncResult.value(model.account)
 	const target = targetOf(model.route)
 	const reads = [model.account, model.catalogue, model.manifest, model.nextManifest, model.progress]
-	// The read that failed with nothing to show, and why, as the chapters' pane says it: Reconnecting… only while a dropped connection opens again by itself; Retry asks at once.
-	const failure = pipe(
-		[
-			...(Option.isNone(model.offline) ? [model.account] : []),
-			...(Predicate.isUndefined(target) ? [model.catalogue] : [])
-		],
-		Array.findFirst(read => blockingFailure<unknown, unknown>(read)),
-		Option.map(cause => failedPane(cause, {app: 'OPM', noun: 'chapters', why: readCause(cause, 'OPM')}))
+	const failure = Option.liftPredicate(
+		paneRead(
+			[
+				...(Option.isNone(model.offline) ? [model.account] : []),
+				...(Predicate.isUndefined(target) ? [model.catalogue] : [])
+			],
+			{app: 'OPM', noun: 'chapters'}
+		),
+		PaneRead.isAnyOf(['Failed', 'Outdated'])
 	)
 	const failed = Option.isSome(failure)
 	const freshness = freshnessOf(liveness(model.catalogue))
@@ -236,11 +237,7 @@ export function chapterParts(p: Parts, model: Model) {
 				)
 		})
 	)
-	const notice = pipe(
-		[model.catalogue, model.manifest, model.progress],
-		Array.findFirst(savedNotice),
-		Option.getOrUndefined
-	)
+	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
 		...chapters,
 		choose: p.part(chooseToolbar(Step, choice => Message.Chosen({id: choice.id}))),

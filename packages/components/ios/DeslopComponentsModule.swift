@@ -40,7 +40,7 @@ public class DeslopComponentsModule: Module {
     }
 
     ExpoUIView(RemoteImageView.self)
-    ExpoUIView(MirrorChartView.self)
+    ExpoUIView(WallView.self)
     ExpoUIView(RowListView.self)
     ExpoUIView(SidebarPageView.self)
     ExpoUIView(PagePartView.self)

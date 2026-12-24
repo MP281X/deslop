@@ -1,0 +1,114 @@
+import {Array, Function, Option, Predicate, Record, Struct, pipe} from 'effect'
+
+import {nativeComponents} from './components.ts'
+import {accountAlert} from './confirmation.ts'
+import {overlay} from './design.ts'
+import type {PhoneHost} from './grouped.ts'
+import {chosenAct, encodeJson} from './rows.ts'
+import {sidebarPage} from './sidebar.ts'
+import {partView} from './states.ts'
+import {packageView, system} from './swift-ui.ts'
+import {NativeTheme, frame} from './theme.ts'
+import type {Theme} from './theme.ts'
+
+import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
+import {appIcons} from '#src/shared/icons.ts'
+import {shellProblem} from '#src/shared/shell.ts'
+import {APP_TINTS, iphonePalettes} from '#src/shared/tokens.ts'
+import {Hour, TILE_COLORS, Tile, Wall, plansOf} from '#src/shared/wall.ts'
+import type {WallScreenOptions} from '#src/shared/wall.ts'
+
+// What stands on the accent, as on the web.
+const ACTION_INK = {dark: '#06201f', light: '#ffffff'} as const
+
+type WallViewEncoded = {
+	readonly accent: string
+	readonly ink: string
+	readonly narrow: string
+	readonly notice: string
+	readonly opened: string
+	readonly running: boolean
+	readonly tiles: string
+	readonly wide: string
+}
+
+const wallView = packageView<WallViewEncoded>('WallView', {
+	topAct: (node, payload: unknown, host) => host.fire(node, 'act', payload),
+	topChoose: (node, payload: unknown, host) => host.fire(node, 'choose', payload),
+	topRetry: (node, payload: unknown, host) => host.fire(node, 'retry', payload)
+})
+
+function accentOf(app: string, theme: Theme) {
+	return pipe(
+		Record.get<string, {readonly dark: string; readonly light: string}>(APP_TINTS, app),
+		Option.getOrElse(() => ({dark: iphonePalettes.dark.ink, light: iphonePalettes.light.ink})),
+		Struct.get(theme.scheme)
+	)
+}
+
+// What the page is drawn from.
+export type WallPageOptions = {readonly app: string; readonly screen: WallScreenOptions}
+
+// The wall as its Swift view reads it.
+function wallTiles(options: WallPageOptions, theme: Theme) {
+	const wall = Option.getOrUndefined(options.screen.wall)
+	if (Predicate.isUndefined(wall)) return system.Progress<never>()
+	const opened = Option.filter(options.screen.opened, id => Array.some(wall.tiles, tile => tile.id === id))
+	const plans = plansOf(wall, {opened: Option.isSome(opened)})
+	const tiles = Array.map(Wall.drawn(wall), tile => ({
+		...Struct.pick(tile, ['facts', 'figure', 'health', 'id', 'name', 'words']),
+		action: Option.getOrUndefined(tile.action),
+		cause: Option.getOrUndefined(tile.cause),
+		color: pipe(
+			Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
+			Option.map(Struct.get(theme.scheme)),
+			Option.getOrUndefined
+		),
+		hours: Array.map(tile.hours, hour => ({health: hour.health, none: hour.much === 0, reach: Hour.reach(hour)})),
+		icon: Option.getOrUndefined(Record.get<string, string>(appIcons, tile.id)),
+		spoken: Tile.spoken(tile)
+	}))
+	const view = wallView<never>()
+		.key('wall')
+		.prop('accent', accentOf(options.app, theme))
+		.prop('ink', ACTION_INK[theme.scheme])
+		.prop('narrow', encodeJson(plans.narrow))
+		.prop('notice', Option.getOrElse(options.screen.notice, Function.constant('')))
+		.prop('opened', Option.getOrElse(opened, Function.constant('')))
+		.prop('running', options.screen.running)
+		.prop('tiles', encodeJson(tiles))
+		.prop('wide', encodeJson(plans.wide))
+	return options.screen.retry(options.screen.chosen(options.screen.act(view, 'act', chosenAct), 'choose'), 'retry')
+}
+
+// The whole screen of an iPhone app that is a wall: the account in the Duo's strip and the wall, or what its read stands at.
+export function wallPage(h: PhoneHost, options: WallPageOptions) {
+	return NativeTheme(h, theme =>
+		Option.getOrElse(shellProblem(h, nativeComponents<never>(theme.scheme), options.screen), () =>
+			h.view
+				.style(frame(theme))
+				.children(
+					sidebarPage<never>(h, system, {
+						accent: accentOf(options.app, theme),
+						account: options.screen.accountSignOut,
+						items: [],
+						main: () =>
+							partView<never>(system, {
+								content: () => wallTiles(options, theme),
+								read: options.screen.read,
+								retry: options.screen.retry
+							}),
+						over:
+							overlay(h, system, {
+								sheet: Option.getOrUndefined(
+									Option.map(options.screen.failure, cause =>
+										failureAlert({cause, dismiss: options.screen.failureDismiss, title: ACTION_FAILED})
+									)
+								)
+							}) ?? accountAlert<never>(system, options.screen.accountSignOut),
+						theme
+					})
+				)
+		)
+	)
+}

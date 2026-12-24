@@ -1,13 +1,11 @@
 import {
 	Array,
-	Cause,
 	DateTime,
 	Effect,
 	HashMap,
 	HashSet,
 	Layer,
 	Option,
-	Predicate,
 	Record,
 	Schema,
 	Stream,
@@ -22,13 +20,12 @@ import {Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
 import {deleteQuestion} from '@deslop/components/components'
-import {RECONNECTING} from '@deslop/components/format'
 import type {ToolbarOptions} from '@deslop/components/model'
-import {LOADING, READY} from '@deslop/components/panes'
+import {READY} from '@deslop/components/panes'
 import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {failedPane, isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 
@@ -160,17 +157,6 @@ const Screen = definition.make({
 			Array.map(Struct.get('id')),
 			Array.dedupe
 		)
-		const failure = pipe(
-			read.problem,
-			Option.filter(problem => !isDeniedCause(problem)),
-			Option.map(() => {
-				if (Predicate.isNotUndefined(read.failureReason)) return read.failureReason
-				if (model.copyReady && Option.isNone(model.copy) && !model.reachable) {
-					return 'No trips saved on this device. Trips will load when you reconnect.'
-				}
-				return RECONNECTING
-			})
-		)
 		const loading = Option.isNone(read.problem) && Option.isNone(flights) && !notFound
 		const freshness = freshnessOf({
 			live: loaded && !read.local && !read.stale,
@@ -221,15 +207,11 @@ const Screen = definition.make({
 			// Every trip, in the order it is travelled.
 			line,
 			linked,
-			// Waiting for the board, or the board failed with nothing saved to show; a refusal is the shell's.
-			listRead: Option.match(failure, {
-				onNone: () => (loading ? LOADING : READY),
-				onSome: why =>
-					failedPane(
-						Option.getOrElse(read.problem, () => Cause.empty),
-						{app: 'Trips', noun: 'trips', why}
-					)
-			}),
+			// Waiting for the board, or the board failed with nothing saved to show.
+			listRead:
+				loading || Option.isSome(read.problem)
+					? paneRead([model.account, model.board], {app: 'Trips', noun: 'trips'})
+					: READY,
 			local: read.local,
 			notice: Option.orElse(Option.fromUndefinedOr(notCurrent(read, Option.flatMap(board, Struct.get('notice')))), () =>
 				Option.liftPredicate(

@@ -110,6 +110,8 @@ export type SlotUse = {
 	readonly newestFailure: Option.Option<Run>
 	readonly runs: number
 	readonly slowest: Run
+	// What half its runs stayed within.
+	readonly typicalMs: Duration.Duration
 }
 
 // One slot as a range keeps it. A slot whose runs have all settled adds up once.
@@ -133,7 +135,8 @@ export function runSlot(at: number, until: Option.Option<DateTime.Utc>, runs: re
 								key: OperationKey.of(tally.columns),
 								newestFailure: tally.newestFailure,
 								runs: tally.count,
-								slowest: tally.slowest
+								slowest: tally.slowest,
+								typicalMs: Duration.millis(rankOf(tally.durations, 50))
 							}) satisfies SlotUse
 					)
 				)

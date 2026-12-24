@@ -50,14 +50,6 @@ export const SLOW_MIN_EXCESS_MS = 50
 export const SINGLE_SLOW_RATIO = 2.5
 export const SINGLE_SLOW_MIN_EXCESS_MS = 200
 
-export const OPERATION_STATE_RANK: Readonly<Record<OperationState, number>> = {
-	failing: 0,
-	healthy: 4,
-	partial: 1,
-	recovered: 3,
-	slow: 2
-}
-
 // Whether an operation's current duration is reliably slower than its usual baseline.
 export function isReliablySlow(duration: Duration.Duration, usual: Option.Option<Duration.Duration>, count: number) {
 	if (count <= 0) return false
@@ -291,11 +283,6 @@ export function logSummary(message: string, level: string) {
 	const text = diagnosticText(message)
 	if (Option.isNone(String.match(text, /[\r\n]/u))) return text
 	return pipe(text, String.split(/[\r\n]+/u), Array.headNonEmpty, clipped(68))
-}
-
-// A bounded cause for each run on a live route, including the accessible label.
-export function diagnosis(span: Parameters<typeof failureMessage>[0]) {
-	return Option.map(failureMessage(span), message => failureSummary(message).headline)
 }
 
 // Rows name the cause alone. The waterfall identifies the span, or it stands in here when there is no message.

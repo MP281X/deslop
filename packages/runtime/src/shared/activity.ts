@@ -1,4 +1,4 @@
-import {Predicate, Number, Schema, Struct, pipe} from 'effect'
+import {Number, Schema, Struct, pipe} from 'effect'
 
 import {Rpc} from 'effect/rpc'
 
@@ -64,8 +64,3 @@ export const ActivityWatch = Rpc.make('activity.watch', {
 	stream: true,
 	success: ActivityOverview
 })
-
-// Scope's address for one app, over a range or its usual last hour. Every app that links to Scope builds it here, for its page through `appHref` or for its iPhone app after `scope://`.
-export function scopePath(app: string, options: {readonly range?: string | undefined} = {}) {
-	return `/?app=${encodeURIComponent(app)}${Predicate.isUndefined(options.range) ? '' : `&range=${options.range}`}`
-}

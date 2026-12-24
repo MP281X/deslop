@@ -397,10 +397,10 @@ export const journeys = {
 		name: 'Open one failing app, then another',
 		servers: [{app: 'scope', ingest: ingestScope}],
 		steps: [
-			{label: 'page', wait: '.ui-answer h1'},
-			{click: 'a[href="/?app=deploy"]', label: 'open Deploy', result: true, until: '~inventory.list.step3'},
-			{click: '[data-back]', folded: true, label: 'back to the page', until: 'a[href="/?app=opm"]'},
-			{click: 'a[href="/?app=opm"]', label: 'open OPM', result: true, until: '~chapters.read.step3'}
+			{label: 'wall', wait: '.ui-wall-tile[data-tile="deploy"]'},
+			{click: '.ui-wall-tile[data-tile="deploy"]', label: 'open Deploy', result: true, until: '[data-opened="deploy"]'},
+			{click: '[data-close]', folded: true, label: 'close', until: '.ui-wall-tile[data-tile="opm"]'},
+			{click: '.ui-wall-tile[data-tile="opm"]', label: 'open OPM', result: true, until: '[data-opened="opm"]'}
 		]
 	},
 	stash: {

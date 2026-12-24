@@ -32,13 +32,16 @@ export function iphoneRouter(
 			const router = yield* Router.Router
 			// Each followed link runs in the layer's scope, so closing the app interrupts it.
 			const runLink = yield* FiberSet.makeRuntime()
+			function go(route: {readonly _tag: string}) {
+				return (options.replace?.(router.location()) ?? true) ? router.replace(route) : router.push(route)
+			}
 			const subscribe = options.subscribe
 			if (Predicate.isNotUndefined(subscribe)) {
 				yield* Effect.acquireRelease(
 					Effect.sync(() =>
 						subscribe(path => {
 							const route = Option.getOrUndefined(routes.parse(path))
-							if (Predicate.isNotUndefined(route)) runLink(router.replace(route))
+							if (Predicate.isNotUndefined(route)) runLink(go(route))
 						})
 					),
 					subscription => Effect.sync(() => subscription.remove())
@@ -51,12 +54,7 @@ export function iphoneRouter(
 						if (Predicate.isUndefined(link)) return
 						const route = Option.getOrUndefined(routes.parse(link.path))
 						if (Predicate.isUndefined(route)) return
-						runLink(
-							Effect.andThen(
-								(options.replace?.(router.location()) ?? true) ? router.replace(route) : router.push(route),
-								link.followed
-							)
-						)
+						runLink(Effect.andThen(go(route), link.followed))
 					})
 				),
 				subscription => Effect.sync(() => subscription.remove())

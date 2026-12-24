@@ -2,7 +2,7 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Layer, Option, Schema, String} from 'effect'
+import {Array, Effect, Function, Layer, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -12,6 +12,7 @@ import {Search} from './server.ts'
 import {TracesRequest} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
 import {TraceId} from '#telemetry/contract.ts'
+import type {Release} from '#telemetry/contract.ts'
 import {Telemetry} from '#telemetry/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
@@ -21,14 +22,15 @@ const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provide(NodeCrypto.layer)
 )
 
-function serverExport(service: string, spans: readonly unknown[]) {
+function serverExport(service: string, spans: readonly unknown[], release = '1') {
 	return Schema.decodeUnknownEffect(TracesRequest)({
 		resourceSpans: [
 			{
 				resource: {
 					attributes: [
 						{key: 'service.name', value: {stringValue: service}},
-						{key: 'scope.runtime', value: {stringValue: 'server'}}
+						{key: 'scope.runtime', value: {stringValue: 'server'}},
+						{key: 'service.version', value: {stringValue: release}}
 					]
 				},
 				scopeSpans: [{spans}]
@@ -161,6 +163,38 @@ it.layer(layer)(test =>
 				yield* list({app: 'missing', operation: 'task'}),
 				OperationsAnswer.make({apps: [], nextCursor: Option.none()})
 			)
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'sets the release an app runs beside the one before it',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const search = yield* Search
+			// The older release answers once more after the newer one starts.
+			for (const sent of [
+				{at: 1, release: '1'},
+				{at: 2, release: '2'},
+				{at: 3, release: '3'},
+				{at: 4, release: '2'}
+			]) {
+				yield* ingestion.ingestTraces(
+					yield* serverExport('trips', [operationSpan(sent.at, 'task', {failed: sent.release === '3'})], sent.release),
+					'identified'
+				)
+			}
+			function runsOf(release: Release) {
+				return pipe(
+					Schema.decodeEffect(ListOperationsParams)({release}),
+					Effect.flatMap(search.listOperations),
+					Effect.map(answer => Array.flatMap(answer.apps, Struct.get('operations'))),
+					Effect.map(Array.map(Struct.pick(['runs', 'state'])))
+				)
+			}
+			assert.deepStrictEqual(yield* runsOf('current'), [{runs: 1, state: 'failing'}])
+			assert.deepStrictEqual(yield* runsOf('previous'), [{runs: 2, state: 'healthy'}])
 		})
 	)
 )

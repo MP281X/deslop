@@ -73,7 +73,7 @@ function present(options: {readonly on: boolean}) {
 }
 
 // The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts and Sign out last. Signed out, it offers Sign in with GitHub.
-function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
+function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonly shortcuts: boolean}) {
 	const profile = Option.flatMap(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
 	const pendingFlag = account.pending ? '' : undefined
@@ -116,11 +116,12 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 								)
 						)
 					),
-					h.button
-						.key('shortcuts')
-						.class('ui-menu-item')
-						.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
-						.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
+					options.shortcuts &&
+						h.button
+							.key('shortcuts')
+							.class('ui-menu-item')
+							.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
+							.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
 					Option.isSome(account.account)
 						? signsOut &&
 								account
@@ -154,7 +155,9 @@ function appBar<M>(
 		readonly jumps?: readonly JumpOptions[] | undefined
 		readonly name: string
 		readonly notice: Option.Option<string>
-		readonly search: Option.Option<View.Input<M>>
+		readonly retry: Press
+		// None leaves the field out; inside it, the app's own field, else one that only jumps.
+		readonly search: Option.Option<Option.Option<View.Input<M>>>
 	}
 ) {
 	const mark = h.span
@@ -211,23 +214,31 @@ function appBar<M>(
 										Icon(h, 'exclamationmark.triangle', 14),
 										h.span.attr('aria-hidden', 'true').children(notice)
 									),
-								h.span.attrs({id: NOTICE, popover: 'auto', role: 'status'}).children(notice)
+								h.span
+									.attrs({id: NOTICE, popover: 'auto', role: 'status'})
+									.children(notice, options.retry(Button(h), 'click').children('Retry'))
 							)
 					)
 				),
 				...options.controls,
-				h.div
-					.class('ui-command')
-					.attr('data-command', '')
-					.onMount(OfferJumps({jumps: options.jumps ?? NO_JUMPS}))
-					.children(
-						Search(
-							h,
-							Option.getOrElse(options.search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
-							{shortcut: COMMAND_KEYS}
-						)
-					),
-				accountMenu(h, options.account)
+				Option.getOrUndefined(
+					Option.map(options.search, search =>
+						h.div
+							.key('command')
+							.class('ui-command')
+							.attr('data-command', '')
+							.onMount(OfferJumps({jumps: options.jumps ?? NO_JUMPS}))
+							.children(
+								Search(
+									h,
+									Option.getOrElse(search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
+									{shortcut: COMMAND_KEYS}
+								)
+							)
+					)
+				),
+				// Without rows to search or move through, there are none to list.
+				accountMenu(h, options.account, {shortcuts: Option.isSome(options.search)})
 			)
 		)
 }
@@ -334,6 +345,8 @@ export function Shell<M>(
 		readonly retry: Press
 		// The app's search field, from `SearchInput`, wired to its query: the bar draws it, and it grows into the command bar. Without one the bar's field only jumps.
 		readonly search?: View.Input<M> | undefined
+		// A page with nothing to look for has no field at all.
+		readonly searchless?: boolean | undefined
 	}
 ) {
 	const detailKey = options.detailKey ?? Option.none()
@@ -362,6 +375,8 @@ export function Shell<M>(
 			'data-list-alone': present({on: options.listAlone === true}),
 			'data-list-end': present({on: options.listAtEnd === true && !failed}),
 			'data-open': Option.isSome(back) ? Option.getOrElse(detailKey, Function.constant('')) : undefined,
+			// The ground tiles stand on, also while a search finds none.
+			'data-tiles': present({on: Predicate.isNotUndefined(options.list.bones?.tiles)}),
 			hidden: present({on: options.hidden === true})
 		})
 		.children(
@@ -380,7 +395,8 @@ export function Shell<M>(
 				name: options.name,
 				// The page already says it in full.
 				notice: failed ? Option.none() : Option.fromUndefinedOr(options.notice),
-				search: Option.fromUndefinedOr(options.search)
+				retry: options.retry,
+				search: Option.liftPredicate(Option.fromUndefinedOr(options.search), () => options.searchless !== true)
 			}),
 			// The page before the list that stands at its end, so Tab and a screen reader go as the eye does.
 			options.listAtEnd === true && shownDetail,

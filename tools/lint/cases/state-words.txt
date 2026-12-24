@@ -2,6 +2,7 @@
 export const cause = 'Waiting for Trips to reconnect…' // reported
 // file: apps/scope/src/reads.ts
 export const cause = (noun: string) => `Reconnecting to ${noun}…` // reported
+export const saved = 'Showing saved trips while reconnecting.' // reported
 // file: apps/opm/src/library/screen.ts
 export const CHAPTERS_FAILED = 'Couldn’t load chapters' // reported
 // file: apps/gateway/src/home/screen.ts
@@ -21,9 +22,7 @@ export const line = (clock: string) => `Updated ${clock}` // reported
 // file: apps/trips/src/home/web.ts
 export const empty = {title: 'No trips'} // reported
 // file: apps/trips/src/home/screen.ts
-declare const RECONNECTING: string
 declare function noneOf(plural: string): string
-export const read = {cause: RECONNECTING, noun: 'trips'}
 export const empty = {title: noneOf('trips')}
 export const cause = 'No reservation in Trips matches it.'
 export const lastRead = 'Last read 5 min ago'

@@ -1,18 +1,16 @@
-import {Array, Option, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
 import {rowList, rowsOf} from '@deslop/components/native/rows'
-import type {RowOptions} from '@deslop/components/native/rows'
 import type {SidebarItemOptions} from '@deslop/components/native/sidebar'
-import {unavailable} from '@deslop/components/native/states'
+import {partView, unavailable} from '@deslop/components/native/states'
 import {system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {paneProblem} from '@deslop/components/panes'
-import {STATE_SYMBOLS} from '@deslop/components/sections'
+import {LOADING, READY} from '@deslop/components/panes'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app'
 
-import {CHAPTERS, COVER_SHAPE, FILTERS, LOADING_CHAPTERS, NO_CHAPTERS, gridOf, newIn} from './screen.ts'
+import {CHAPTERS, COVER_SHAPE, FILTERS, NO_CHAPTERS, gridOf, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
@@ -31,14 +29,6 @@ const tile = rowsOf((chapter: ChapterRow) => ({
 	value: chapter.number
 }))
 
-// The grid the first read lands in, so nothing moves when the covers come.
-const WAITING: readonly RowOptions[] = Array.makeBy(12, index => ({
-	id: `waiting:${index}`,
-	label: LOADING_CHAPTERS,
-	still: true,
-	title: ''
-}))
-
 // The Duo's sidebar chooses what the grid holds: both series, or one alone with how many of its chapters are new.
 export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 	return Array.map(FILTERS, filter => ({
@@ -51,36 +41,27 @@ export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 
 // Every chapter as its cover: the one being read first and large, then what is new, then the rest.
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
-	function grid(rows: readonly RowOptions[], options: {readonly leads: boolean}) {
-		return rowList<never>({
-			accent: APP_TINTS.opm[theme.scheme],
-			// A list of its own for each series starts at its own top, however far down the other was.
-			key: screen.section,
-			lost: screen.row.coverLost,
-			open: screen.row.open,
-			sections: [{id: 'chapters', rows, tiles: {...TILES, leads: options.leads}, title: screen.staleLine}],
-			theme
-		})
-	}
-	return pipe(
-		screen.failure,
-		Option.flatMap(paneProblem),
-		Option.match({
-			onNone: () => {
-				if (screen.waiting) return grid(WAITING, {leads: true})
-				if (screen.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
-				return grid(
-					Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
-					{leads: Option.isSome(screen.shelf.pinned)}
-				)
-			},
-			onSome: problem =>
-				unavailable<never>(system, {
-					cause: problem.cause,
-					retry: problem.retry ? screen.retry : undefined,
-					symbol: STATE_SYMBOLS.failed,
-					title: problem.title
-				})
-		})
-	)
+	return partView<never>(system, {
+		content: () => {
+			if (screen.empty) return unavailable<never>(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+			return rowList<never>({
+				accent: APP_TINTS.opm[theme.scheme],
+				// A list of its own for each series starts at its own top, however far down the other was.
+				key: screen.section,
+				lost: screen.row.coverLost,
+				open: screen.row.open,
+				sections: [
+					{
+						id: 'chapters',
+						rows: Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
+						tiles: {...TILES, leads: Option.isSome(screen.shelf.pinned)},
+						title: screen.staleLine
+					}
+				],
+				theme
+			})
+		},
+		read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),
+		retry: screen.retry
+	})
 }

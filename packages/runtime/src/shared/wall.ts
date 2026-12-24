@@ -1,0 +1,34 @@
+import {Schema} from 'effect'
+
+import {Rpc, RpcGroup} from 'effect/rpc'
+import {Route} from 'effect/ui'
+
+import {TileActionId, TileId, Wall} from '@deslop/components/wall'
+
+import {RpcMember} from './auth.ts'
+import {LocalCause} from './cause.ts'
+
+// The contract of an app whose whole screen is a wall of tiles: its server describes the wall, and `client/wall.ts` is every surface's side of it.
+
+export class WallError extends Schema.TaggedError<WallError, {readonly brand: unique symbol}>()('WallError', {
+	// Neither RPC nor MCP encodes the diagnostic.
+	cause: LocalCause,
+	message: Schema.String
+}) {}
+
+export const WallRpcs = RpcGroup.make(
+	// The wall as it changes.
+	Rpc.make('wall.watch', {error: WallError, stream: true, success: Wall}),
+	// Does what an opened tile offers.
+	Rpc.make('wall.act', {error: WallError, payload: {action: TileActionId, tile: TileId}})
+).middleware(RpcMember)
+
+const search = {tile: Schema.OptionFromOptionalKey(TileId)}
+
+export type WallRoute = typeof WallRoute.Type
+export const WallRoute = Route.union({Home: Route.make('/', {search}), NotFound: Route.make('/*', {search})})
+
+// The address of one tile opened, which its alerts and the other apps link to.
+export function tilePath(tile: string) {
+	return `/?tile=${encodeURIComponent(tile)}`
+}

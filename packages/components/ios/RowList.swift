@@ -119,7 +119,7 @@ struct RowSection: Decodable, Equatable, Identifiable {
     let wide: Int
     // Width over height.
     let shape: Double
-    // The first tile stands two columns wide, such as the chapter being read.
+    // The first tile stands two columns wide beside three lines of the others, such as the chapter being read.
     var leads: Bool?
   }
 
@@ -305,7 +305,7 @@ struct RowListView: ExpoSwiftUI.View {
     // Only the edges of tiles are lower than a row, whose own height `RowCell` then keeps.
     .environment(\.defaultMinListRowHeight, hasTiles ? 1 : rowHeight)
     .modifier(ListLook(plain: props.plain, alone: pose == nil))
-    .modifier(PageMargins())
+    .modifier(PageMargins(tiles: hasTiles))
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
@@ -331,7 +331,7 @@ struct RowListView: ExpoSwiftUI.View {
         if !Self.drawsRow(block) { TilesEdge() }
         ForEach(TileLine.lines(block.rows, columns: wide ? tiles.wide : tiles.narrow, leads: tiles.leads == true)) { line in
           TileLineView(line: line, shape: tiles.shape, inks: props.inks, send: send).equatable()
-            .padding(.bottom, 10).bareRow()
+            .padding(.bottom, TileLineView.gap).bareRow()
         }
         TilesEdge()
       } else if props.plain {
@@ -447,11 +447,13 @@ extension View {
 
 // A page's list ends clear of the screen's foot and shows no scroll bar beside the sidebar; in a split it keeps the system's margins.
 private struct PageMargins: ViewModifier {
+  let tiles: Bool
   @Environment(\.pagePose) private var pose
 
   func body(content: Content) -> some View {
     if let pose {
       content.contentMargins(.top, 0, for: .scrollContent).contentMargins(.bottom, pose.foot, for: .scrollContent)
+        .contentMargins(.horizontal, tiles ? 10 : nil, for: .scrollContent)
         .scrollIndicators(.hidden)
     } else {
       content
@@ -780,7 +782,7 @@ private struct TilesEdge: View {
   }
 }
 
-// One line of a grid as one row of the list, so a grid of thousands draws only the lines on screen. The first may hold a tile two columns wide beside two lines of single ones.
+// One line of a grid as one row of the list, so a grid of thousands draws only the lines on screen. The first may hold the leading tile beside three lines of single ones.
 private struct TileLine: Identifiable, Equatable {
   let columns: Int
   let leads: Bool
@@ -789,7 +791,7 @@ private struct TileLine: Identifiable, Equatable {
 
   static func lines(_ rows: [RowRef], columns: Int, leads: Bool) -> [TileLine] {
     let columns = max(columns, 1)
-    let first = leads && columns > 2 && rows.count > 1 ? min(1 + (columns - 2) * 2, rows.count) : 0
+    let first = leads && columns > 2 && rows.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, rows.count) : 0
     let rest = stride(from: first, to: rows.count, by: columns).map {
       TileLine(columns: columns, leads: false, tiles: Array(rows[$0..<min($0 + columns, rows.count)]))
     }
@@ -803,7 +805,7 @@ private struct TileLineView: View, Equatable {
   let inks: AppInks
   let send: RowSend
 
-  private static let gap: CGFloat = 10
+  static let gap: CGFloat = 8
 
   static func == (one: TileLineView, other: TileLineView) -> Bool {
     one.line == other.line && one.shape == other.shape && one.inks == other.inks
@@ -817,6 +819,8 @@ private struct TileLineView: View, Equatable {
 }
 
 private struct TileLayout: Layout {
+  static let leadLines = 3
+
   let columns: Int
   let leads: Bool
   let shape: Double
@@ -827,23 +831,25 @@ private struct TileLayout: Layout {
     return CGSize(width: side, height: side / shape)
   }
 
+  // The leading tile, as high as the lines beside it.
+  private func tall(_ one: CGFloat) -> CGFloat { (one + gap) * CGFloat(Self.leadLines) - gap }
+
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.replacingUnspecifiedDimensions().width
     let one = tile(width).height
-    return CGSize(width: width, height: leads ? one * 2 + gap : one)
+    return CGSize(width: width, height: leads ? tall(one) : one)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
     let one = tile(bounds.width)
     for (at, view) in subviews.enumerated() {
       if leads, at == 0 {
-        let big = CGSize(width: one.width * 2 + gap, height: one.height * 2 + gap)
+        let big = CGSize(width: one.width * 2 + gap, height: tall(one.height))
         view.place(at: bounds.origin, proposal: ProposedViewSize(big))
         continue
       }
-      // Beside the leading tile the others fill each column before the next.
-      let column = leads ? 2 + (at - 1) / 2 : at
-      let line = leads ? (at - 1) % 2 : 0
+      let column = leads ? 2 + (at - 1) % (columns - 2) : at
+      let line = leads ? (at - 1) / (columns - 2) : 0
       view.place(
         at: CGPoint(x: bounds.minX + CGFloat(column) * (one.width + gap), y: bounds.minY + CGFloat(line) * (one.height + gap)),
         proposal: ProposedViewSize(one))
@@ -851,65 +857,111 @@ private struct TileLayout: Layout {
   }
 }
 
+extension EnvironmentValues {
+  // Where the page around a list opens an item out of its tile, by the item's id.
+  @Entry public var tileZoom: Namespace.ID? = nil
+}
+
 private struct TileView: View {
   let row: RowRef
   let inks: AppInks
   let send: RowSend
 
+  private static let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
   var body: some View {
     if let content = RowDecoder.row(row) {
       Button { send.open(row.id) } label: {
-        GeometryReader { bounds in
-          picture(content, bounds.size)
-            .overlay(alignment: .topLeading) {
-              if let value = content.value {
-                Text(value).font(.footnote.bold().monospacedDigit()).foregroundStyle(.white)
-                  .padding(.horizontal, 8).padding(.vertical, 4)
-                  .background(.black.opacity(0.7), in: .capsule).padding(7)
-              }
-            }
-            .overlay(alignment: .bottom) {
-              if let progress = content.progress { ProgressView(value: min(max(progress, 0), 1)).tint(.white).padding(12).accessibilityHidden(true) }
-            }
-            .clipShape(.rect(cornerRadius: 14))
-            .opacity(content.dimmed == true || content.pending == true ? 0.55 : 1)
-        }
-        .contentShape([.interaction, .accessibility, .contextMenuPreview], .rect(cornerRadius: 14))
+        PictureFace(content: content, tint: inks.accent)
+          .clipShape(Self.shape)
+          .contentShape([.interaction, .accessibility, .contextMenuPreview], Self.shape)
       }
-      .buttonStyle(.plain)
+      .buttonStyle(TilePress())
       .disabled(content.still == true || content.pending == true)
       .modifier(RowMenu(acts: content.acts ?? []) { send.act(row.id, $0) })
+      .modifier(TileSource(id: row.id, shape: Self.shape))
       .accessibilityLabel(content.label ?? content.title)
     }
   }
+}
 
-  @ViewBuilder
-  private func picture(_ content: RowContent, _ size: CGSize) -> some View {
-    ZStack {
-      Color(uiColor: .tertiarySystemFill)
-      if let mark = content.mark { TilePicture(mark: mark, title: content.title, read: content.progress != nil) } else { Text(content.title).padding(8) }
-    }
-    .frame(width: size.width, height: size.height)
+private struct TileSource: ViewModifier {
+  let id: String
+  let shape: RoundedRectangle
+  @Environment(\.tileZoom) private var space
+
+  func body(content: Content) -> some View {
+    if let space { content.matchedTransitionSource(id: id, in: space) { $0.clipShape(shape) } } else { content }
   }
 }
 
-private struct TilePicture: View {
-  let mark: ItemMark
-  let title: String
-  // How far it was read lies along its foot.
-  let read: Bool
+// A picture over its whole tile, or what it is where there is none, with what stands on it.
+private struct PictureFace: View {
+  let content: RowContent
+  let tint: Color
+
+  // What stands on a picture brings its own ground, as the picture may be of any colour.
+  private static let ground = Color(uiColor: .systemBackground).opacity(0.8)
+
+  private var faded: Bool { content.dimmed == true || content.pending == true }
 
   var body: some View {
-    Group {
-      if mark.source != nil { MarkPicture(mark: mark, fill: true) { words } } else { words }
-    }
-    .modifier(Wanted(mark: mark))
+    picture
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(Color(uiColor: .secondarySystemGroupedBackground))
+      .overlay(alignment: .topLeading) {
+        if let value = content.value {
+          HStack(spacing: 4) {
+            if let symbol = content.lineMark?.symbol { Image(systemName: symbol).imageScale(.small) }
+            Text(value).monospacedDigit().lineLimit(1).minimumScaleFactor(0.5)
+          }
+          .font(.caption.weight(.semibold))
+          .padding(.horizontal, 7).padding(.vertical, 2)
+          .background(Self.ground, in: .capsule)
+          .padding(8)
+        }
+      }
+      .overlay(alignment: .bottom) {
+        if let progress = content.progress {
+          GeometryReader { room in
+            Capsule().fill(tint).frame(width: room.size.width * min(max(progress, 0), 1))
+          }
+          .frame(height: 7)
+          // A grey, which shows how far there is to go on a white page and on a black one.
+          .background(Color(uiColor: .systemGray4), in: .capsule)
+          .clipShape(.capsule)
+          .padding(14)
+        }
+      }
+      .foregroundStyle(.primary)
   }
 
-  // The chapter's name stands in its picture's place until it is there.
+  @ViewBuilder
+  private var picture: some View {
+    if let mark = content.mark {
+      Group {
+        if mark.kind == .picture, mark.source != nil { MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { words } } else { words }
+      }
+      .modifier(Wanted(mark: mark))
+    } else {
+      words
+    }
+  }
+
   private var words: some View {
-    Text(title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).multilineTextAlignment(.center)
-      .padding(8).padding(.bottom, read ? 16 : 0)
-      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    VStack(spacing: 8) {
+      if let mark = content.mark {
+        if mark.kind != .picture {
+          ItemMarkView(mark: mark, size: 32)
+        } else if let symbol = mark.symbol {
+          Image(systemName: symbol).font(.title3)
+        }
+      }
+      Text(content.title).font(.footnote.weight(.medium)).lineLimit(3)
+    }
+    .foregroundStyle(faded ? .secondary : .primary)
+    .multilineTextAlignment(.center)
+    .padding(10)
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
   }
 }

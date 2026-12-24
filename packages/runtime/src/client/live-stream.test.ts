@@ -1,20 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {
-	Array,
-	Cause,
-	Effect,
-	MutableRef,
-	Number,
-	Option,
-	Ref,
-	Result,
-	Schedule,
-	Schema,
-	Stream,
-	String,
-	pipe
-} from 'effect'
+import {Array, Cause, Effect, MutableRef, Number, Option, Ref, Result, Schedule, Schema, Stream, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -26,7 +12,6 @@ import {
 	isDeniedCause,
 	isOutdated,
 	keepValueThroughOutages,
-	readCause,
 	reconnectOnDrop
 } from './live-stream.ts'
 
@@ -209,20 +194,6 @@ it.effect(
 function failure(message: string) {
 	return AuthError.make({message, reason: AuthReason.cases.Failed.make({})})
 }
-
-it('says Reconnecting… only for a dropped connection, else one short line of the failure, else the service to check', () => {
-	assert.strictEqual(readCause(Cause.fail(unavailable), 'OPM'), 'Reconnecting…')
-	assert.strictEqual(readCause(Cause.fail(denied), 'OPM'), 'Not allowed')
-	assert.strictEqual(
-		readCause(Cause.fail(failure('  Catalogue answered 500\n    at handler (server.ts:1)')), 'OPM'),
-		'Catalogue answered 500'
-	)
-	const long = readCause(Cause.fail(failure(String.repeat('word ', 40))), 'OPM')
-	assert.strictEqual(long.length, 80)
-	assert.isTrue(String.endsWith(long, '…'))
-	assert.strictEqual(readCause(Cause.fail(failure('')), 'OPM'), 'Check the OPM service.')
-	assert.strictEqual(readCause(Cause.die({}), 'OPM'), 'Check the OPM service.')
-})
 
 it('asks for an update only when the server and the app read different contracts, not for a fault that may pass', () => {
 	const unread = Result.getFailure(Schema.decodeUnknownResult(Schema.Struct({title: Schema.String}))({}))

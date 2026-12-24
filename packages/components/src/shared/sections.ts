@@ -1,4 +1,4 @@
-import {Array, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Schema, Struct} from 'effect'
 
 import type {SymbolName} from '#src/shared/model.ts'
 
@@ -21,13 +21,4 @@ export const Ids = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
 export function sections<const S extends Array.NonEmptyReadonlyArray<Section>>(list: S): S {
 	Ids.make(Array.map(list, Struct.get('id')))
 	return list
-}
-
-// The section `id` names among `list`.
-export function sectionOf<L extends Array.NonEmptyReadonlyArray<Section>>(list: L, id: L[number]['id']) {
-	return pipe(
-		list,
-		Array.findFirst(section => section.id === id),
-		Option.getOrElse(() => list[0])
-	)
 }

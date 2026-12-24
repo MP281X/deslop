@@ -31,7 +31,6 @@ import {ingestionStore} from './storage.ts'
 
 import {appName, sideOf} from '#telemetry/contract.ts'
 import type {Span, SpanLink, TraceId} from '#telemetry/contract.ts'
-import {traceKey} from '#telemetry/diagnostics.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest metrics, then the oldest traces, go first.
@@ -41,7 +40,7 @@ const PAUSE = Duration.millis(20)
 
 function publish(change: {changed: boolean; ids: readonly TraceId[]}) {
 	if (!change.changed) return Effect.void
-	return Reactivity.invalidate(['traces', ...Array.map(change.ids, traceKey)])
+	return Reactivity.invalidate(['traces'])
 }
 
 export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/ingestion/server/Ingestion', {

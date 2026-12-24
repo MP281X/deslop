@@ -140,24 +140,6 @@
 	flex: 0 1000 auto;
 }
 
-/* A row's second line, such as its chart, under its name. */
-.ui-tr:has(> .ui-tr-under) {
-	row-gap: 4px;
-	padding-block: 12px;
-}
-
-.ui-tr-under {
-	grid-column: 1 / -1;
-	order: 3;
-	min-width: 0;
-	/* The mark and the gap after it. */
-	padding-inline-start: calc(20px + 8px);
-}
-
-.ui-tr-under > .ui-spark {
-	height: 24px;
-}
-
 .ui-tr-link::after {
 	content: '';
 	position: absolute;
@@ -452,9 +434,6 @@ button.ui-group {
 	}
 	.ui-shell .ui-tr > .ui-cell[data-optional]:has(> .ui-spark)::before {
 		display: none;
-	}
-	.ui-shell .ui-tr:has(> [data-optional]) > .ui-tr-under {
-		flex: 0 0 100%;
 	}
 	.ui-tr > .ui-cell[data-optional]:empty {
 		display: none;

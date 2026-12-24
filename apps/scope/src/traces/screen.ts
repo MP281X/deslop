@@ -1,25 +1,21 @@
 import {
-	DateTime,
-	Predicate,
 	Array,
-	HashSet,
+	DateTime,
 	Duration,
-	Equal,
 	Function,
+	HashSet,
 	Number,
 	Option,
+	Order,
 	Record,
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
-import {Component, UiSchema} from 'effect/ui'
-
 import {
-	inZone,
 	Figure,
 	STATUS,
 	agoOf,
@@ -27,33 +23,18 @@ import {
 	durationOf,
 	figureText,
 	fractionFormat,
-	noneWithin
+	inZone
 } from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
 
-import {keptNotice} from '#reads'
-
-import {SIDES} from '#operations/screen.ts'
+import {SIDES} from '#list/screen.ts'
 import type {TraceRow} from '#search/contract.ts'
-import {DiagnosticQuery, OperationTrace, SpanLocator, TraceId, appName, sideOf} from '#telemetry/contract.ts'
-import type {DiagnosticRead, Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import type {DiagnosticPage} from '#telemetry/screen.ts'
-import {
-	changePage,
-	diagnosticOf,
-	diagnosticSubscription,
-	DiagnosticState,
-	DiagnosticUpdate,
-	recordDiagnostic
-} from '#telemetry/screen.ts'
+import {OperationTrace, SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
+import type {Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {brokenSpans, causeOf, failureMessage} from '#telemetry/shared.ts'
 
-// What a trace's panes say in place of rows, the same on the web and the iPhone.
-export const TRACE_WORDS = {
-	noRuns: (range: string) => noneWithin('runs', range),
-	runGone: 'Scope no longer keeps this run',
-	spanMissing: 'This span is no longer available'
-} as const
+// How many steps of a run are shown before the rest are only counted.
+const STEPS_SHOWN = 8
 
 export type SpanState = typeof SpanState.Type
 export const SpanState = Schema.Literals(['failed', 'denied', 'passed', 'propagated'])
@@ -196,133 +177,49 @@ export function outcomeOf(trace: TraceTree) {
 	}
 }
 
-// One landed read of a trace's or a span's details, as the page holds it once its first page arrives.
-export function landedPage(id: TraceId, span: Option.Option<SpanLocator>, read: DiagnosticRead) {
-	const scope = diagnosticOf(id, span, Option.none()).scope
-	return diagnosticOf(
-		id,
-		span,
-		Option.some({
-			earlier: [],
-			history: [],
-			scope,
-			value: Option.some({
-				key: DiagnosticQuery.make({after: Option.none(), id, span}),
-				result: AsyncResult.success(read)
-			})
-		})
-	)
-}
-
-// A disclosure reads only its own span. The trace id scopes linked spans whose ids belong to another trace.
-export type DisclosureMessage = typeof DisclosureMessage.Type
-export const DisclosureMessage = UiSchema.TaggedEnum({
-	Diagnostic: DiagnosticUpdate.fields,
-	More: {key: Schema.String},
-	Reset: {},
-	Toggle: {locator: SpanLocator}
-})
-
-export type OpenSpans = typeof OpenSpans.Type
-export const OpenSpans = Schema.Record(
-	Schema.String,
-	Schema.Struct({diagnostic: Schema.OptionFromOptionalKey(DiagnosticState), locator: SpanLocator})
-)
-
-export function toggleSpan(spans: OpenSpans, locator: SpanLocator) {
-	const key = SpanLocator.key(locator)
-	if (Record.has(spans, key)) return Record.remove(spans, key)
-	return Record.set(spans, key, {diagnostic: Option.none(), locator})
-}
-
-function initialSpans(props: {readonly pinned: Option.Option<SpanLocator>}) {
-	return Option.match(props.pinned, {
-		onNone: () => Record.empty<string, OpenSpans[string]>(),
-		onSome: locator => toggleSpan({}, locator)
-	})
-}
-
-function pageOf(id: Option.Option<TraceId>, row: OpenSpans[string]) {
-	return Option.map(id, trace => diagnosticOf(trace, Option.some(row.locator), row.diagnostic))
-}
-
-function spanPage(model: OpenSpans, id: Option.Option<TraceId>, key: string) {
-	return pipe(
-		model,
-		Record.get(key),
-		Option.flatMap(row => pageOf(id, row))
-	)
-}
-
-// An update of an open span's page; one that says nothing new leaves it as it is.
-function updateSpan(
-	$: {readonly model: OpenSpans; readonly props: {readonly id: Option.Option<TraceId>}},
-	key: string,
-	update: (page: DiagnosticPage) => Option.Option<DiagnosticState>
-) {
-	return pipe(
-		spanPage($.model, $.props.id, key),
-		Option.flatMap(update),
-		Option.match({
-			onNone: () => $.model,
-			onSome: state => Record.map($.model, (row, at) => (at === key ? {...row, diagnostic: Option.some(state)} : row))
-		})
-	)
-}
-
-export const TraceDisclosures = Component.define({
-	message: DisclosureMessage,
-	model: OpenSpans,
-	name: 'ScopeSpanDetails',
-	props: Schema.Struct({id: Schema.Option(TraceId), pinned: Schema.Option(SpanLocator)}),
-	restore: false
-}).make({
-	init: $ => initialSpans($.props),
-	onPropsChange: (props, previous) => {
-		if (!Equal.equals(props.id, previous.id) || !Equal.equals(props.pinned, previous.pinned)) {
-			return DisclosureMessage.Reset()
-		}
-		return undefined
-	},
-	parts: (p, model) => ({
-		more: p.part((el, event: string, key: string) => el.on(event, DisclosureMessage.More({key}))),
-		notice: pipe(
-			Record.values(model),
-			Array.map(row => Option.map(pageOf(p.props.id, row), page => keptNotice(page.result))),
-			Array.getSomes,
-			Array.findFirst(Predicate.isNotUndefined),
-			Option.getOrUndefined
-		),
-		page: (key: string) =>
-			pipe(
-				spanPage(model, p.props.id, key),
-				// Commit the first expansion and log relocation together. Pagination keeps earlier rows visible.
-				Option.filter(page => !AsyncResult.isInitial(page.result) || Array.isReadonlyArrayNonEmpty(page.history)),
-				Option.getOrUndefined
-			),
-		pending: (key: string) =>
-			Option.exists(
-				spanPage(model, p.props.id, key),
-				page => Array.isReadonlyArrayEmpty(page.history) && AsyncResult.isInitial(page.result)
-			),
-		toggle: p.part((el, event: string, locator: SpanLocator) => el.on(event, DisclosureMessage.Toggle({locator})))
-	}),
-	subscriptions: $ =>
-		Array.getSomes(
-			Array.map(Record.values($.model), row =>
-				Option.map(pageOf($.props.id, row), page => diagnosticSubscription(page, DisclosureMessage.Diagnostic))
-			)
-		),
-	update: {
-		Diagnostic: ($, message) =>
-			Option.match(message.key.span, {
-				onNone: () => $.model,
-				onSome: locator => updateSpan($, SpanLocator.key(locator), page => recordDiagnostic(page, message))
-			}),
-		More: ($, message) => updateSpan($, message.key, changePage),
-		Reset: $ => $.set(initialSpans($.props)),
-		Toggle: ($, message) => $.set(toggleSpan($.model, message.locator))
+// The steps of a run that explain it: the ones asked for, where it broke with what led there, then the longest, in the order they ran.
+export function stepsOf(
+	rows: readonly TimelineRow[],
+	options: {
+		// The steps that always show: the run's own first, the one that failed it and the one asked for.
+		readonly kept: readonly SpanLocator[]
+		// How many the server left out of a run too long to send whole.
+		readonly omitted: number
 	}
-})
-
-export type Disclosures = Component.Headless.Parts<typeof TraceDisclosures>
+) {
+	if (rows.length + options.omitted <= Number.increment(STEPS_SHOWN)) return {hidden: options.omitted, rows}
+	const byId = Record.fromIterableBy(rows, Struct.get('id'))
+	const kept = [
+		...Array.take(rows, 1),
+		...Array.getSomes(Array.map(options.kept, step => Record.get(byId, SpanLocator.key(step)))),
+		...pipe(
+			rows,
+			Array.filter(row => row.state === 'failed'),
+			Array.take(2)
+		)
+	]
+	const shown = pipe(
+		[
+			...kept,
+			// What led to each, the nearest first: a deep one shows what it ran in before what started it all.
+			...Array.flatMap(kept, step =>
+				Array.unfold(step.span, span =>
+					pipe(
+						span.parent,
+						Option.flatMap(parent => Record.get(byId, SpanLocator.key(parent))),
+						Option.map(parent => Tuple.make(parent, parent.span))
+					)
+				)
+			),
+			...Array.sortWith(rows, row => row.span.durationMs, Order.flip(Duration.Order))
+		],
+		Array.map(Struct.get('id')),
+		Array.dedupe,
+		Array.take(STEPS_SHOWN),
+		HashSet.fromIterable
+	)
+	return {
+		hidden: rows.length - HashSet.size(shown) + options.omitted,
+		rows: Array.filter(rows, row => HashSet.has(shown, row.id))
+	}
+}

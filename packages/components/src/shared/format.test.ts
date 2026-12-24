@@ -16,7 +16,6 @@ import {
 	isSameDay,
 	memoryFigure,
 	middle,
-	noMatchOf,
 	noneFor,
 	noneOf,
 	noneWithin,
@@ -145,14 +144,8 @@ it('writes a short month in three letters on every engine, as the iPhone does', 
 
 it('words an empty list one way for every kind of empty', () => {
 	assert.deepStrictEqual(
-		[
-			noneOf('exposures'),
-			noneYetOf('people'),
-			noMatchOf('saves'),
-			noneFor('logs', '  timeout '),
-			noneWithin('runs', '1h')
-		],
-		['No exposures', 'No people yet', 'No matching saves', 'No logs for “timeout”', 'No runs in the last 1h']
+		[noneOf('exposures'), noneYetOf('people'), noneFor('logs', '  timeout '), noneWithin('runs', '1h')],
+		['No exposures', 'No people yet', 'No logs for “timeout”', 'No runs in the last 1h']
 	)
 })
 

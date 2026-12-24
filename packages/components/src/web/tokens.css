@@ -36,6 +36,15 @@
 	--scheduled: light-dark(oklch(0.55 0.1 195), oklch(0.78 0.11 195));
 	--inactive: var(--muted);
 
+	/* A wall, in the iPhone's own colours: the ground, a tile on it or in a card in T3, a broken tile and what stands on it, an unusual number, and the words on a tile's action. */
+	--wall-ground: light-dark(#f2f2f7, #000);
+	--wall-tile: light-dark(#fff, #1c1c1e);
+	--wall-card: light-dark(#f2f2f7, #1c1c1e);
+	--wall-broken: light-dark(#e5252a, #ff453a);
+	--wall-on-broken: #fff;
+	--wall-odd: light-dark(#b45f00, #ffb52e);
+	--wall-on-action: light-dark(#fff, #06201f);
+
 	/* Geist for words and Geist Mono, in tabular figures, for numbers, times, codes and logs; 13 px body, 12 px meta and controls, 11 px axes and keys, 24 px readouts. */
 	--font: 'Geist Variable', system-ui, sans-serif;
 	--mono: 'Geist Mono Variable', ui-monospace, monospace;
@@ -71,7 +80,7 @@
 }
 :root[data-app='scope'],
 [data-app='scope'] {
-	--accent: light-dark(#5c5418, #b9ad6b);
+	--accent: light-dark(#1f7f7c, #9be4df);
 }
 :root[data-app='stash'],
 [data-app='stash'] {
