@@ -7,7 +7,6 @@ import {
 	Function,
 	Layer,
 	MutableRef,
-	Number,
 	Option,
 	Predicate,
 	Queue,
@@ -45,6 +44,9 @@ import {
 import type {RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
+// The end of session `a`: Gateway names a session by its secret's hash.
+const ENDED = '{"sessions":["ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"]}\n'
+
 function authOver(client: HttpClient.HttpClient) {
 	return Auth.layer.pipe(
 		Layer.provide([
@@ -59,7 +61,7 @@ function authOver(client: HttpClient.HttpClient) {
 it.effect(
 	'verification reuses its answer but two uses by the same browser both reach Gateway',
 	Effect.fnUntraced(function* () {
-		const lookups = yield* Ref.make(0)
+		const asked = yield* Ref.make<readonly string[]>([])
 		const Identify = Schema.fromJsonString(Schema.Struct({purpose: Schema.String}))
 		const auth = yield* authOver(
 			HttpClient.make(request => {
@@ -70,7 +72,7 @@ it.effect(
 					onSome: decoded =>
 						Array.contains(['use', 'verify'], decoded.purpose)
 							? Effect.gen(function* () {
-									yield* Ref.update(lookups, Number.increment)
+									yield* Ref.update(asked, Array.append(decoded.purpose))
 									return HttpClientResponse.fromWeb(
 										request,
 										HttpServerResponse.toWeb(
@@ -85,11 +87,11 @@ it.effect(
 		const headers = Headers.fromInput({cookie: `${SESSION_COOKIE}=scratch`})
 		yield* auth.account(headers)
 		yield* auth.account(headers)
-		assert.equal(yield* Ref.get(lookups), 1)
+		assert.deepStrictEqual(yield* Ref.get(asked), ['verify'])
 		yield* auth.user(headers)
 		yield* TestClock.adjust('1 second')
 		yield* auth.user(headers)
-		assert.equal(yield* Ref.get(lookups), 3)
+		assert.deepStrictEqual(yield* Ref.get(asked), ['verify', 'use', 'use'])
 	})
 )
 
@@ -125,6 +127,7 @@ function named(answer: Effect.Effect<Account, AuthError>) {
 const gateway = Effect.gen(function* () {
 	const people = MutableRef.make<Readonly<Record<string, number>>>({a: 1, b: 2, 'device-a': 1})
 	const lines = yield* Queue.unbounded<string>()
+	const meanwhile = MutableRef.make(Effect.void)
 	const auth = yield* authOver(
 		HttpClient.make(request => {
 			function answer(response: HttpServerResponse.HttpServerResponse) {
@@ -137,15 +140,20 @@ const gateway = Effect.gen(function* () {
 				)
 			}
 			const asked = Schema.decodeSync(Schema.fromJsonString(IdentifyRequest))(new TextDecoder().decode(body.body))
-			const who = pipe(
-				asked.session,
-				Option.map(Redacted.value),
-				Option.orElse(() => asked.address),
-				Option.getOrElse(Function.constant('nobody'))
+			// A session that ended leaves the device to say who it is.
+			const found = pipe(
+				[Option.map(asked.session, Redacted.value), asked.address],
+				Array.getSomes,
+				Array.findFirst(who => Record.get(MutableRef.get(people), who)),
+				Option.getOrElse(Function.constant(401))
 			)
-			const found = MutableRef.get(people)[who] ?? 401
-			if (found > 400) return answer(HttpServerResponse.text('No', {status: found}))
-			return answer(HttpServerResponse.jsonUnsafe({admin: true, id: `github:${found}`, name: who, signOut: true}))
+			return Effect.gen(function* () {
+				yield* MutableRef.getAndSet(meanwhile, Effect.void)
+				if (found > 400) return yield* answer(HttpServerResponse.text('No', {status: found}))
+				return yield* answer(
+					HttpServerResponse.jsonUnsafe({admin: true, id: `github:${found}`, name: 'someone', signOut: true})
+				)
+			})
 		})
 	)
 	// Hearing Gateway for the first time forgets every answer, so a test starts from there.
@@ -155,6 +163,8 @@ const gateway = Effect.gen(function* () {
 	return {
 		follow: (headers: Readonly<Record<string, string>>) => auth.follow(Headers.fromInput(headers)),
 		lines,
+		// What happens while Gateway's next answer is on its way.
+		meanwhile,
 		people,
 		// Who a page just opened belongs to, which no reused answer may say.
 		recheck: (headers: Readonly<Record<string, string>>) => named(auth.recheck(Headers.fromInput(headers))),
@@ -173,6 +183,8 @@ it.effect(
 		assert.strictEqual(yield* who(browser.c), 'SignIn')
 		assert.strictEqual(yield* who({[CLIENT_HEADER]: 'device-a'}), 'github:1')
 		assert.strictEqual(yield* who({[CLIENT_HEADER]: 'device-b'}), 'SignIn')
+		assert.strictEqual(yield* who({...browser.c, [CLIENT_HEADER]: 'device-a'}), 'github:1')
+		assert.strictEqual(yield* who({...browser.c, [CLIENT_HEADER]: 'device-b'}), 'SignIn')
 		assert.strictEqual(yield* who({}), 'SignIn')
 	}, Effect.scoped)
 )
@@ -206,10 +218,29 @@ it.effect(
 		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
 		MutableRef.set(asked.people, {})
 		const follower = yield* asked.follow(browser.a)
-		// Gateway names a session by its secret's hash.
-		yield* Queue.offer(asked.lines, '{"sessions":["ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"]}\n')
+		yield* Queue.offer(asked.lines, ENDED)
 		yield* follower.named
 		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
+	}, Effect.scoped)
+)
+
+it.effect(
+	'an answer from before a change is asked again, however late it comes',
+	Effect.fnUntraced(function* () {
+		const asked = yield* gateway
+		const follower = yield* asked.follow(browser.a)
+		for (const ask of [asked.who, asked.recheck]) {
+			MutableRef.set(asked.people, {a: 1})
+			MutableRef.set(
+				asked.meanwhile,
+				Effect.gen(function* () {
+					MutableRef.set(asked.people, {})
+					yield* Queue.offer(asked.lines, ENDED)
+					yield* follower.named
+				})
+			)
+			assert.strictEqual(yield* ask(browser.a), 'SignIn')
+		}
 	}, Effect.scoped)
 )
 
