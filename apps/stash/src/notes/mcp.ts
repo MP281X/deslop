@@ -16,7 +16,7 @@ import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
 import {Reader} from '#organizing/read.ts'
 import {Pages} from '#rules/server.ts'
-import {DocumentPart, documentParts} from '#sources/document.ts'
+import {DocumentPart, documentParts, pieceOf} from '#sources/document.ts'
 import {reasonOf} from '#tiles/shared.ts'
 
 const Chunk = {
@@ -143,7 +143,7 @@ export const notesTools = Toolkit.merge(
 
 const noPicture = NotesError.make({message: 'No such picture.', reason: Option.none()})
 
-// A piece of a document as text and, where it shows them, its pictures as images; a picture cut in half is left to the next piece.
+// A piece of a document as text and, where it shows them, its pictures as images.
 const answer = Effect.fnUntraced(function* (
 	markdown: string,
 	input: {limit: number; offset: number},
@@ -151,16 +151,8 @@ const answer = Effect.fnUntraced(function* (
 	output: (parts: readonly Prompt.ToolModelOutputPart[]) => Effect.Effect<void>,
 	note: Option.Option<{id: NoteId; status: string}>
 ) {
-	const cut = String.slice(markdown, input.offset, input.offset + input.limit)
-	const chunk = pipe(
-		String.lastIndexOf(cut, '!['),
-		Option.filter(index => !String.includes(String.slice(cut, index), ')')),
-		Option.match({onNone: () => cut, onSome: index => String.slice(cut, 0, index)})
-	)
-	const next = Option.liftPredicate(
-		input.offset + chunk.length,
-		offset => offset < markdown.length && String.isNonEmpty(chunk)
-	)
+	const chunk = pieceOf(markdown, input)
+	const next = Option.liftPredicate(input.offset + chunk.length, offset => offset < markdown.length)
 	const flattened = Array.flatten(
 		// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- The Picture case turns NotesError into a placeholder at the same document position. Text always succeeds.
 		yield* Effect.forEach(

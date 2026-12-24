@@ -140,6 +140,16 @@ export function documentParts(document: string) {
 	return [...Array.flatten(parts), ...textPart(String.slice(document, end))]
 }
 
+// A piece of a document from an offset. A picture cut in half is left to the next piece, unless the piece starts with it: every piece moves on, so nothing after it is lost.
+export function pieceOf(document: string, at: {readonly limit: number; readonly offset: number}) {
+	const cut = String.slice(document, at.offset, at.offset + at.limit)
+	return pipe(
+		String.lastIndexOf(cut, '!['),
+		Option.filter(index => index > 0 && !String.includes(String.slice(cut, index), ')')),
+		Option.match({onNone: () => cut, onSome: index => String.slice(cut, 0, index)})
+	)
+}
+
 // A document in the making: Markdown with `picture:N` for each of its pictures' sources.
 export type Draft = {readonly markdown: string; readonly sources: readonly PictureSource[]}
 

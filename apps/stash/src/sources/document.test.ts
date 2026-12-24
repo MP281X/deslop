@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Duration} from 'effect'
+import {Array, Duration, Option} from 'effect'
 
-import {placePictures, withStills} from './document.ts'
+import {pieceOf, placePictures, withStills} from './document.ts'
 
 it('numbers each web picture once in order after the ones placed already, and keeps only the words of any other', () => {
 	assert.deepStrictEqual(
@@ -26,4 +26,19 @@ it('puts each still before the first line said at or after its time, and the lat
 		]),
 		'![Start](picture:0)\n[00:00] Hello\n![Middle](picture:1)\n[01:05] Later\n![End](picture:2)'
 	)
+})
+
+// A document read piece after piece to its end.
+function piecesOf(document: string, limit: number) {
+	return Array.unfold(0, offset => {
+		if (offset >= document.length) return Option.none()
+		const piece = pieceOf(document, {limit, offset})
+		return Option.some([piece, offset + piece.length] as const)
+	})
+}
+
+it('leaves a picture cut in half to the next piece, and reads on past one longer than a piece', () => {
+	assert.deepStrictEqual(piecesOf('One ![a](picture:0) two', 16), ['One ', '![a](picture:0) ', 'two'])
+	const long = 'One ![a long label](picture:0) later'
+	assert.strictEqual(Array.join(piecesOf(long, 8), ''), long)
 })
