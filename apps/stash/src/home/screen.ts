@@ -289,7 +289,8 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 						const title = titleOf({
 							file: Option.none(),
 							openUrl: Option.none(),
-							title: String.takeLeft(share.text, 200),
+							// Whole characters: half an emoji is no JSON to Swift, which would drop the whole wall.
+							title: pipe(Array.fromIterable(share.text), Array.take(200), Array.join('')),
 							url: link
 						})
 						const refused = Option.isSome(share.refusal)

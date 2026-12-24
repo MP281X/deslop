@@ -115,7 +115,7 @@ const tileListView = packageView<{
 
 export const PlainData = Schema.fromJsonString(Schema.Unknown)
 
-// Plain data for a Swift view, which reads one item only when it draws it.
+// Plain data for a Swift view.
 export function encodeJson(value: object) {
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	return Schema.encodeSync(PlainData)(value)

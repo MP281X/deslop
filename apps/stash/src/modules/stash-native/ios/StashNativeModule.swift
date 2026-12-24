@@ -52,8 +52,9 @@ enum Thumbnails {
     let (data, response) = try await StashServer.foreground.data(for: request)
     guard let answer = response as? HTTPURLResponse, answer.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
     guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
-    try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try data.write(to: file, options: .atomic)
+    // A full phone still draws what came.
+    try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try? data.write(to: file, options: .atomic)
     return data
   }
 
