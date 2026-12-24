@@ -88,6 +88,7 @@ function screen(
 				stale: false,
 				time: NOW
 			}),
+			past: Option.none(),
 			pressure: {disk: Option.none(), memory: Option.none()},
 			releases: {},
 			snapshot: Snapshot.make({host: 'orion', items, sources: [], time: NOW}),
@@ -202,4 +203,50 @@ it('puts what the machine runs out of before the rest, with why', () => {
 		['odd', 'disk', Option.some('Full in about 5h')]
 	)
 	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['processor', 'memory'])
+})
+
+it('draws a range as shares of its peak, with a gap where nobody looked, its release and the steps since it went down', () => {
+	const trips = service('deslop-trips')
+	const past = Option.some({
+		history: HistoryRead.make({
+			disks: [],
+			error: Option.none(),
+			latestCpu: Option.none(),
+			load: [],
+			slots: [Option.some(hour(3, 10, 4)), Option.none(), Option.some(hour(1, 10, 1)), Option.some(hour(0, 10, 0))],
+			stale: false,
+			time: NOW
+		}),
+		range: Duration.hours(4)
+	})
+	const [machine, app] = screen([trips], {
+		past,
+		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 150}), version: '0.1.7'}},
+		troubles: HashMap.make([
+			trips.id,
+			{reason: 'Exited with code 1', restarts: Option.none(), since: DateTime.subtract(NOW, {minutes: 30})}
+		])
+	})
+	assert.deepStrictEqual(
+		Option.map(app?.timeline ?? Option.none(), found => [
+			found.charts[0]?.peak,
+			found.charts[0]?.steps,
+			found.marks,
+			found.troubled,
+			found.up
+		]),
+		Option.some([
+			'4\u00a0%',
+			[Option.some(100), Option.none(), Option.some(25), Option.some(0)],
+			[{at: 1, label: 'Release'}],
+			Option.some(3),
+			Option.none()
+		])
+	)
+	assert.deepStrictEqual([app?.hours, app?.measures], [[], []])
+	// The machine's stand against the whole of it.
+	assert.deepStrictEqual(
+		Option.map(machine?.timeline ?? Option.none(), found => found.charts[1]?.steps),
+		Option.some([Option.some(60), Option.none(), Option.some(60), Option.some(60)])
+	)
 })

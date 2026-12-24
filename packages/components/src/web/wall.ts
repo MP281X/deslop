@@ -15,12 +15,14 @@ import {
 	Struct,
 	pipe
 } from 'effect'
+import type {DateTime} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
 import {AnswerLead} from './answer.ts'
+import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {Button, IconButton, LinkButton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
@@ -29,17 +31,19 @@ import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import type {WebHost} from './page.ts'
 import {Graph, rowParts} from './row.ts'
+import type {StepOptions} from './row.ts'
 import {Screen, Shell} from './shell.ts'
 import {Opened, OpenedHead, Split} from './split.ts'
 import {Mark} from './status.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
-import {noneOf} from '#src/shared/format.ts'
+import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
+import {Range} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {HOURS, Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
-import type {Health, WallScreenOptions} from '#src/shared/wall.ts'
+import {Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
+import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What a screen does with its wall; a card in a chat only shows it.
 export type WallPresses = {
@@ -54,6 +58,8 @@ export type WallPresses = {
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
 const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
+
+const RANGES = Array.filter(Range.literals, range => range !== '10m')
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {
@@ -76,11 +82,21 @@ export function TileIcon<M>(h: Html.H<M>, tile: Tile) {
 }
 
 // The last 24 hours: at the foot as usual, higher the further past it, and in its colour where something stood out.
-function dayGraph<M>(h: Html.H<M>, hours: readonly Hour[]) {
-	return Graph(
-		h,
-		Array.map(hours, hour => ({reach: Hour.reach(hour), tone: TONES[hour.health]}))
-	)
+function daySteps(hours: readonly Hour[]) {
+	return Array.map(hours, hour => ({reach: Option.some(Hour.reach(hour)), tone: TONES[hour.health]}))
+}
+
+// One of its numbers over the range asked for, in the colour of what is wrong since that began.
+function rangeSteps(tile: Tile, timeline: Timeline, steps: readonly Option.Option<number>[]) {
+	return Array.map(steps, (step, at) => ({
+		reach: Option.map(step, hundredths => hundredths / 100),
+		tone: Option.exists(timeline.troubled, from => at >= from) ? TONES[tile.health] : undefined
+	}))
+}
+
+// A moment as short as it can be told: the time today, the day before that.
+function momentOf(at: DateTime.Utc, now: DateTime.Utc) {
+	return isSameDay(at, now) ? inZone(at, 'minute') : dayOf(at, now)
 }
 
 function standing(tile: Tile) {
@@ -97,10 +113,14 @@ function endOf(tile: Tile) {
 }
 
 function tileRow<M>(h: Html.H<M>, tile: Tile) {
+	const steps = Option.match(tile.timeline, {
+		onNone: () => daySteps(tile.hours),
+		onSome: timeline => rangeSteps(tile, timeline, timeline.charts[0]?.steps ?? [])
+	})
 	return rowParts(h, {
 		end: endOf(tile),
 		endTone: TONES[tile.health],
-		graph: Array.isReadonlyArrayNonEmpty(tile.hours) && dayGraph(h, tile.hours),
+		graph: Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
 		lead: TileIcon(h, tile),
 		title: tile.name
 	})
@@ -202,39 +222,73 @@ function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
 	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-opened-acts').children(...acts)
 }
 
-// One of its numbers over its last 24 hours, what happened in some of them written under those.
-function dayChart<M>(
+// One of its numbers over time, from one moment to another, what happened in between written under it.
+function chart<M>(
 	h: Html.H<M>,
-	hours: readonly Hour[],
-	options: {readonly label: string; readonly trailing?: string | undefined}
+	options: {
+		readonly from: string
+		readonly label: string
+		readonly marks: Timeline['marks']
+		readonly steps: readonly StepOptions[]
+		readonly to: string
+		readonly trailing?: string | undefined
+	}
 ) {
 	return h.section
 		.key(options.label)
 		.class('ui-chart')
 		.children(
-			BlockLabel(h, options),
-			dayGraph(h, hours),
+			BlockLabel(h, Struct.pick(options, ['label', 'trailing'])),
+			Graph(h, options.steps),
 			h.div.class('ui-chart-foot').children(
-				h.span.children('24 h ago'),
-				...Array.flatMap(hours, (hour, at) =>
-					Option.toArray(
-						Option.map(hour.label, label =>
-							h.span
-								.key(`label:${at}`)
-								.style({'--along': `${(at + 0.5) / HOURS}`})
-								.children(label)
-						)
-					)
+				h.span.children(options.from),
+				...Array.map(options.marks, mark =>
+					h.span
+						.key(`mark:${mark.at}`)
+						.style({'--along': `${(mark.at + 0.5) / options.steps.length}`})
+						.children(mark.label)
 				),
-				h.span.children('Now')
+				h.span.children(options.to)
 			)
 		)
 }
 
-// What an opened tile says: how it stands, why, its numbers over the day, its facts, and the one thing to do about it.
+function dayChart<M>(
+	h: Html.H<M>,
+	hours: readonly Hour[],
+	options: {readonly label: string; readonly trailing?: string | undefined}
+) {
+	return chart(h, {
+		...options,
+		from: '24 h ago',
+		marks: Array.flatMap(hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
+		steps: daySteps(hours),
+		to: 'Now'
+	})
+}
+
+// An end of the range asked for: its time, after its day once the ends fall on two.
+function endIn(timeline: Timeline, at: DateTime.Utc) {
+	const time = inZone(at, 'minute')
+	return isSameDay(timeline.from, timeline.to) ? time : `${dayOf(at, timeline.to)} ${time}`
+}
+
+// What an opened tile says: how it stands, why, its numbers over time, its facts, and the one thing to do about it.
 function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPresses>) {
 	return [
 		...Option.toArray(Option.map(tile.cause, cause => h.p.class('ui-opened-cause').children(cause))),
+		...Array.flatMap(Option.toArray(tile.timeline), timeline =>
+			Array.map(timeline.charts, found =>
+				chart(h, {
+					from: endIn(timeline, timeline.from),
+					label: found.label,
+					marks: timeline.marks,
+					steps: rangeSteps(tile, timeline, found.steps),
+					to: endIn(timeline, timeline.to),
+					trailing: `peak ${found.peak}`
+				})
+			)
+		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) && dayChart(h, tile.hours, {label: 'Last 24 hours'}),
 		...Array.map(tile.measures, measure =>
 			dayChart(h, measure.hours, {label: String.capitalize(measure.words), trailing: measure.figure})
@@ -247,7 +301,11 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 function openedHead<M>(h: Html.H<M>, tile: Tile, back: View.Input<M>) {
 	return OpenedHead(h, {
 		back,
-		end: standing(tile),
+		end: pipe(
+			tile.timeline,
+			Option.flatMap(timeline => Option.map(timeline.up, at => `up since ${momentOf(at, timeline.to)}`)),
+			Option.getOrElse(() => standing(tile))
+		),
 		endTone: TONES[tile.health],
 		lead: TileIcon(h, tile),
 		title: tile.name
@@ -433,7 +491,7 @@ export function TroubleFace<M>(
 					'error'
 				),
 			h.strong.children(standing(tile)),
-			dayGraph(h, tile.hours)
+			Graph(h, daySteps(tile.hours))
 		)
 }
 
@@ -484,6 +542,22 @@ export function WallPage(
 								})
 							)
 						),
+					// How far back the page looks.
+					filters: Option.getOrUndefined(
+						Option.map(screen.range, range =>
+							TagRail(h, 'Range').children(
+								...Array.map(RANGES, id =>
+									range
+										.choose(
+											TagLink(h, {current: range.shown === id, href: `/?range=${id}`, label: id}),
+											ROW_OPEN,
+											Function.constant(Option.some(id))
+										)
+										.key(id)
+								)
+							)
+						)
+					),
 					read: screen.read,
 					title: options.name,
 					waiting: () => WallBones(h, options.tiles)

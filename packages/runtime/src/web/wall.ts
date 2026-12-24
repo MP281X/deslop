@@ -14,11 +14,13 @@ import {layerWebShell} from '#web/shell.ts'
 export function mountWall(options: {
 	readonly app: string
 	readonly name: string
+	readonly ranges?: true
 	readonly signIn?: SignInMode
 	readonly telemetry?: false
 	readonly tiles: number
 }) {
-	const App = wallApp(options.name)
+	const looks = {ranges: options.ranges === true}
+	const App = wallApp(options.name, looks)
 	mountPage(WallRoute, root =>
 		Layer.provide(
 			mountWeb(
@@ -27,7 +29,7 @@ export function mountWall(options: {
 				root
 			),
 			Layer.provideMerge(
-				layerWall,
+				layerWall(looks),
 				layerWebShell(options.app, {snapshots: ['/'], ...Struct.pick(options, ['signIn', 'telemetry'])})
 			)
 		)

@@ -44,7 +44,7 @@ export function expired(row: Sample, now: DateTime.Utc) {
 }
 
 // Slot IDs are calendar boundaries, not offsets in a moving window.
-function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
+export function slotAt(slot: Duration.Duration, time: DateTime.Utc) {
 	return Math.ceil(DateTime.toEpochMillis(time) / Duration.toMillis(slot))
 }
 

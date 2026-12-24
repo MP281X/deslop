@@ -7,6 +7,7 @@ import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
+import type {Range} from './range.ts'
 import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
@@ -68,6 +69,26 @@ export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: uniq
 	}
 }
 
+// One of a tile's numbers over a range: every step in hundredths of what the top stands for, none where nothing was read.
+export class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('components/Chart')({
+	label: Schema.String,
+	peak: Schema.String,
+	steps: Schema.Array(Schema.OptionFromNullOr(Schema.Int))
+}) {}
+
+// A tile over the range its page asked for, drawn in place of its 24 hours.
+export class Timeline extends Schema.Class<Timeline, {readonly brand: unique symbol}>('components/Timeline')({
+	// The first is the one its row draws.
+	charts: Schema.Array(Chart),
+	from: Schema.DateTimeUtcFromMillis,
+	// What happened at a step, such as Release.
+	marks: Schema.Array(Schema.Struct({at: Schema.Int, label: Schema.String})),
+	to: Schema.DateTimeUtcFromMillis,
+	// The step it went wrong in, and since when it runs.
+	troubled: Schema.OptionFromOptionalKey(Schema.Int),
+	up: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis)
+}) {}
+
 // One thing a screen watches. Its mark alone names it on the wall; its name is what VoiceOver reads and the opened tile's title.
 export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('components/Tile')({
 	action: Schema.OptionFromOptionalKey(TileAction).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
@@ -92,6 +113,8 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	),
 	name: Schema.String,
 	removal: Schema.OptionFromOptionalKey(TileRemoval).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Only where a page asked for a range, which the iPhone never does.
+	timeline: Schema.OptionFromOptionalKey(Timeline).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Where its opened tile leads, such as an app's own address.
 	url: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// The tile that holds it: it stands inside that one and not on the wall. A tile that holds others shows their icons, and opens into a grid of them.
@@ -195,6 +218,11 @@ export type WallScreenOptions = {
 		readonly text: string
 	}>
 	readonly question: Option.Option<QuestionOptions>
+	// The range the page is asked for and how another is chosen, where its app has them.
+	readonly range: Option.Option<{
+		readonly choose: View.Part<string, [event: string, rangeOf: (payload: unknown) => Option.Option<Range>]>
+		readonly shown: Range
+	}>
 	readonly read: PaneRead
 	// What a native wall ends once its own question is answered.
 	readonly remove: View.Part<string, [event: string, actionOf: (payload: unknown) => Option.Option<string>]>

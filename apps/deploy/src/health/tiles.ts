@@ -20,7 +20,7 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
-import {HOURS, Hour, Tile, TileId, TileMark} from '@deslop/components/wall'
+import {Chart, HOURS, Hour, Tile, TileId, TileMark, Timeline} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
 import {executableMark} from './marks.ts'
@@ -30,7 +30,8 @@ import {MACHINE} from '#inventory/contract.ts'
 import type {AppId, InventoryItem, ItemId, ProcessTrack, Snapshot} from '#inventory/contract.ts'
 import {CADDY_UNIT, deslopApp, itemOwner, workloadTitle, workloads} from '#inventory/shared.ts'
 import type {Row} from '#inventory/shared.ts'
-import type {HistoryRead} from '#metrics/contract.ts'
+import type {HistoryRead, Sample} from '#metrics/contract.ts'
+import {slotAt} from '#metrics/history.ts'
 import {bytesLabel, meansOf} from '#metrics/shared.ts'
 import type {Usage} from '#metrics/shared.ts'
 
@@ -51,11 +52,15 @@ const HELPERS = TileId.make('helpers')
 // The release an app runs, and when it was installed.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
 
+export type Past = {readonly history: HistoryRead; readonly range: Duration.Duration}
+
 export type Reads = {
 	// Why each broken app stopped, as its own last words say it.
 	readonly causes: Readonly<Record<ItemId, string>>
 	// The last day.
 	readonly history: HistoryRead
+	// The range a page asked for, which its tiles draw in place of the day.
+	readonly past: Option.Option<Past>
 	// What the machine is running out of.
 	readonly pressure: {readonly disk: Option.Option<string>; readonly memory: Option.Option<string>}
 	readonly releases: Readonly<Record<string, Release>>
@@ -80,20 +85,22 @@ function hourOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return Number.decrement(HOURS) - Number.max(0, Math.floor(Duration.toHours(DateTime.distance(at, now))))
 }
 
-// The day as its 24 hours, each with what the machine and every app used on average.
+// What the machine and every app used on average over some samples.
+function readingOf(samples: readonly Sample[]) {
+	return {
+		means: meansOf(samples),
+		read: Array.some(samples, sample => Duration.isPositive(sample.appsCoverage)),
+		storage: Option.flatMap(Array.last(samples), Struct.get('storageUsed')),
+		total: Option.map(Array.last(samples), Struct.get('memoryTotal'))
+	}
+}
+
+// The day as its 24 hours.
 function dayReadings(history: HistoryRead) {
 	const samples = Array.getSomes(history.slots)
 	const byHour = Array.groupBy(samples, sample => `${hourOf(sample.time, history.time)}`)
 	return {
-		hours: Array.makeBy(HOURS, at => {
-			const read = byHour[`${at}`] ?? []
-			return {
-				means: meansOf(read),
-				read: Array.some(read, sample => Duration.isPositive(sample.appsCoverage)),
-				storage: Option.flatMap(Array.last(read), Struct.get('storageUsed')),
-				total: Option.map(Array.last(read), Struct.get('memoryTotal'))
-			}
-		}),
+		hours: Array.makeBy(HOURS, at => readingOf(byHour[`${at}`] ?? [])),
 		now: meansOf(Array.takeRight(samples, 2)),
 		time: history.time
 	}
@@ -113,6 +120,93 @@ function usageOf(day: ReturnType<typeof dayReadings>, ids: readonly AppId[]) {
 	} satisfies Usage
 }
 
+// What some workloads used together over a reading: nothing while none of them ran, none where nobody looked.
+function usedIn(reading: ReturnType<typeof readingOf>, ids: readonly AppId[], measure: keyof Usage) {
+	return Option.liftPredicate(
+		Number.sumAll(
+			Array.map(ids, id =>
+				pipe(
+					Record.get(reading.means.apps, id),
+					Option.flatMap(Struct.get(measure)),
+					Option.getOrElse(Function.constant(0))
+				)
+			)
+		),
+		() => reading.read
+	)
+}
+
+// One number over a range. Its line reaches the top at `whole`, or at its own peak.
+function chartOf(
+	label: string,
+	values: readonly Option.Option<number>[],
+	options: {readonly text: (value: number) => string; readonly whole?: number}
+) {
+	const peak = Array.reduce(Array.getSomes(values), 0, Number.max)
+	const top = options.whole ?? peak
+	return Chart.make({
+		label,
+		peak: options.text(peak),
+		steps: Array.map(
+			values,
+			Option.map(value => (top > 0 ? Number.round((100 * value) / top, 0) : 0))
+		)
+	})
+}
+
+// A tile over the range its page asked for, in place of its day.
+function pastParts(
+	past: Past,
+	options: {
+		readonly charts: (readings: readonly ReturnType<typeof readingOf>[]) => readonly Chart[]
+		readonly release?: Option.Option<Release>
+		readonly since?: Option.Option<DateTime.Utc>
+		readonly up?: Option.Option<DateTime.Utc>
+	}
+) {
+	const time = past.history.time
+	const count = past.history.slots.length
+	const slot = Duration.divideUnsafe(past.range, count)
+	function stepAt(at: DateTime.Utc) {
+		return Number.decrement(count) - slotAt(slot, time) + slotAt(slot, at)
+	}
+	return {
+		hours: [],
+		measures: [],
+		timeline: Option.some(
+			Timeline.make({
+				charts: options.charts(Array.map(past.history.slots, found => readingOf(Option.toArray(found)))),
+				from: DateTime.subtractDuration(time, past.range),
+				marks: pipe(
+					options.release ?? Option.none(),
+					Option.map(release => ({at: stepAt(release.at), label: 'Release'})),
+					Option.filter(mark => mark.at >= 0),
+					Option.toArray
+				),
+				to: time,
+				troubled: Option.map(options.since ?? Option.none(), at => Number.max(0, stepAt(at))),
+				up: options.up ?? Option.none()
+			})
+		)
+	}
+}
+
+// What some workloads used over a range.
+function loadCharts(ids: readonly AppId[]) {
+	return (readings: readonly ReturnType<typeof readingOf>[]) => [
+		chartOf(
+			'CPU',
+			Array.map(readings, reading => usedIn(reading, ids, 'cpu')),
+			{text: percentOf}
+		),
+		chartOf(
+			'Memory',
+			Array.map(readings, reading => usedIn(reading, ids, 'memory')),
+			{text: bytesLabel}
+		)
+	]
+}
+
 // The day of some workloads, each hour against their own usual one, red or amber since what is wrong with them began.
 function loadHours(
 	day: ReturnType<typeof dayReadings>,
@@ -123,20 +217,7 @@ function loadHours(
 		readonly since: Option.Option<DateTime.Utc>
 	}
 ) {
-	const used = Array.map(day.hours, hour =>
-		Option.liftPredicate(
-			Number.sumAll(
-				Array.map(ids, id =>
-					pipe(
-						Record.get(hour.means.apps, id),
-						Option.flatMap(Struct.get('cpu')),
-						Option.getOrElse(Function.constant(0))
-					)
-				)
-			),
-			() => hour.read
-		)
-	)
+	const used = Array.map(day.hours, hour => usedIn(hour, ids, 'cpu'))
 	const usual = pipe(
 		Array.getSomes(used),
 		Array.sort(Order.Number),
@@ -198,6 +279,10 @@ function share(value: Option.Option<number>, whole: Option.Option<number>) {
 	)
 }
 
+function shareText(value: number) {
+	return percentOf(Number.round(value * 100, 0))
+}
+
 // The machine: its processor over the last half hour, then its memory and disk, the one it runs out of before the others.
 function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 	const total = Option.some(Number.sumAll(Array.map(reads.history.disks, Struct.get('total'))))
@@ -210,34 +295,35 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 					Option.filter(value => value >= BUSY),
 					Option.map(Function.constant('The processor has no room left'))
 				),
-				day: Array.map(day.hours, hour => Option.map(hour.means.machine.cpu, value => value / 100)),
+				label: 'CPU',
 				now: Option.map(day.now.machine.cpu, value => value / 100),
+				share: (reading: ReturnType<typeof readingOf>) => Option.map(reading.means.machine.cpu, value => value / 100),
 				words: 'processor'
 			},
 			{
 				cause: reads.pressure.memory,
-				day: Array.map(day.hours, hour => share(hour.means.machine.memory, hour.total)),
+				label: 'Memory',
 				now: share(day.now.machine.memory, Option.flatMap(Array.last(day.hours), Struct.get('total'))),
+				share: (reading: ReturnType<typeof readingOf>) => share(reading.means.machine.memory, reading.total),
 				words: 'memory'
 			},
 			{
 				cause: reads.pressure.disk,
-				day: Array.map(day.hours, hour => share(hour.storage, total)),
+				label: 'Disk',
 				now: share(used, total),
+				share: (reading: ReturnType<typeof readingOf>) => share(reading.storage, total),
 				words: 'disk'
 			}
 		],
 		measure => (Option.isSome(measure.cause) ? Result.succeed(measure) : Result.fail(measure))
 	)
-	const drawn = Array.map([...strange, ...calm], measure => ({
-		figure: Option.match(measure.now, {
-			onNone: Function.constant('–'),
-			onSome: value => percentOf(Number.round(value * 100, 0))
-		}),
-		hours: Array.map(measure.day, (value, at) =>
+	const measures = [...strange, ...calm]
+	const drawn = Array.map(measures, measure => ({
+		figure: Option.match(measure.now, {onNone: Function.constant('–'), onSome: shareText}),
+		hours: Array.map(day.hours, (hour, at) =>
 			Hour.make({
 				health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
-				much: Option.match(value, {onNone: Function.constant(0), onSome: filled => Hour.full(filled)})
+				much: Option.match(measure.share(hour), {onNone: Function.constant(0), onSome: filled => Hour.full(filled)})
 			})
 		),
 		words: measure.words
@@ -254,7 +340,17 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 		mark: Option.some(symbol('cpu')),
 		measures: Array.drop(drawn, 1),
 		name: 'Machine',
-		words: lead?.words ?? ''
+		words: lead?.words ?? '',
+		...Option.match(reads.past, {
+			onNone: () => ({}),
+			onSome: past =>
+				pastParts(past, {
+					charts: readings =>
+						Array.map(measures, measure =>
+							chartOf(measure.label, Array.map(readings, measure.share), {text: shareText, whole: 1})
+						)
+				})
+		})
 	})
 }
 
@@ -277,6 +373,7 @@ function workloadTile(
 	const ids = [itemOwner(row.item)]
 	const usage = usageOf(day, ids)
 	const trouble = HashMap.get(reads.troubles, row.item.id)
+	const since = Option.map(trouble, Struct.get('since'))
 	const site = brokenSite(row)
 	const health = Option.match(trouble, {
 		onNone: () => (Option.isSome(site) ? 'odd' : 'fine'),
@@ -315,7 +412,16 @@ function workloadTile(
 			...Option.toArray(Option.map(options.release, found => ({label: 'Release', value: found.version})))
 		],
 		health,
-		hours: loadHours(day, ids, {health, release: options.release, since: Option.map(trouble, Struct.get('since'))}),
+		...Option.match(reads.past, {
+			onNone: () => ({hours: loadHours(day, ids, {health, release: options.release, since})}),
+			onSome: past =>
+				pastParts(past, {
+					charts: loadCharts(ids),
+					release: options.release,
+					since,
+					up: Option.filter(row.item.started, () => health === 'fine')
+				})
+		}),
 		url: siteOf(row)
 	}
 }
@@ -364,7 +470,12 @@ function nextWords(rows: readonly Row[], now: DateTime.Utc) {
 }
 
 // The helpers that work, one tile for each or for all of a kind.
-function helperStand(rows: Array.NonEmptyReadonlyArray<Row>, name: string, day: ReturnType<typeof dayReadings>) {
+function helperStand(
+	rows: Array.NonEmptyReadonlyArray<Row>,
+	name: string,
+	reads: {readonly day: ReturnType<typeof dayReadings>; readonly past: Option.Option<Past>}
+) {
+	const day = reads.day
 	const first = rows[0]
 	const ids = Array.map(rows, row => itemOwner(row.item))
 	const isJob = Option.contains(first.item.scheduled, true)
@@ -376,12 +487,19 @@ function helperStand(rows: Array.NonEmptyReadonlyArray<Row>, name: string, day: 
 			brief: isJob ? Option.none() : Option.map(usageOf(day, ids).memory, bytesLabel),
 			facts: loadFacts(usageOf(day, ids)),
 			health: 'fine',
-			hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()}),
 			id: TileId.make(rows.length > 1 ? `kind:${name}` : first.item.id),
 			mark: Option.some(markOf(name, first.item)),
 			name,
 			url: rows.length > 1 ? Option.none() : siteOf(first),
-			within: Option.some(HELPERS)
+			within: Option.some(HELPERS),
+			...Option.match(reads.past, {
+				onNone: () => ({hours: loadHours(day, ids, {health: 'fine', release: Option.none(), since: Option.none()})}),
+				onSome: past =>
+					pastParts(past, {
+						charts: loadCharts(ids),
+						up: Option.filter(first.item.started, () => rows.length === 1 && !isJob)
+					})
+			})
 		})
 	} satisfies Stand
 }
@@ -434,7 +552,9 @@ export function standsOf(reads: Reads) {
 		working,
 		Array.groupBy(row => familyOf(row.item)),
 		Record.values,
-		Array.map(kind => helperStand(kind, kind.length > 1 ? familyOf(kind[0].item) : helperName(kind[0].item), day)),
+		Array.map(kind =>
+			helperStand(kind, kind.length > 1 ? familyOf(kind[0].item) : helperName(kind[0].item), {day, past: reads.past})
+		),
 		Array.sortWith(stand => String.toLowerCase(stand.tile.name), Order.String)
 	)
 	return [
