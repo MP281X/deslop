@@ -40,7 +40,7 @@ import {Notes} from '#notes/server.ts'
 import {Pages} from '#rules/server.ts'
 import {Linked} from '#sources/document.ts'
 import {Sources} from '#sources/server.ts'
-import {Organizer, Spent} from '#tags/server.ts'
+import {Organizer} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const POST = 'https://example.com/article'
@@ -100,25 +100,19 @@ const start = Effect.fnUntraced(function* (
 					choose: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['choose']>) {
 						yield* Ref.update(budgets, Array.append(input.budget))
 						yield* Ref.update(offered, Array.append(input.links))
-						return {
-							chosen: Predicate.isNotUndefined(options.choose)
-								? options.choose(input)
-								: Array.filter(input.links, (link: Linked) => link.text === 'Docs'),
-							spent: Spent.none
-						}
+						return Predicate.isNotUndefined(options.choose)
+							? options.choose(input)
+							: Array.filter(input.links, (link: Linked) => link.text === 'Docs')
 					}),
 					organize: Effect.fnUntraced(function* () {
 						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
-						return {
-							organization: Organization.make({
-								definitions: [],
-								lessons: [],
-								summary: 'Summary',
-								tags: [TagName.make(yield* Ref.get(tag))],
-								title: 'An article'
-							}),
-							spent: Spent.none
-						}
+						return Organization.make({
+							definitions: [],
+							lessons: [],
+							summary: 'Summary',
+							tags: [TagName.make(yield* Ref.get(tag))],
+							title: 'An article'
+						})
 					})
 				}),
 				Layer.mock(Media, {
@@ -225,7 +219,7 @@ it.layer(NodeServices.layer)(test => {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
 				view: Effect.fnUntraced(function* (image) {
 					if (yield* Ref.get(shrinking)) return new Uint8Array(image.bytes)
-					return yield* MediaError.make({message: 'Shrinking the picture took too long.', reason: Option.none()})
+					return yield* MediaError.make({message: 'Shrinking the picture took too long.'})
 				})
 			})
 			yield* server.notes.captureFile({body: Stream.make(new Uint8Array([7])), id: FIRST, type: 'image/jpeg'})
@@ -395,7 +389,7 @@ it.layer(NodeServices.layer)(test => {
 			)
 
 			const broken = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
-				transcriptFailure: MediaError.make({message: 'yt-dlp crashed', reason: Option.none()})
+				transcriptFailure: MediaError.make({message: 'yt-dlp crashed'})
 			})
 			yield* broken.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
 			const transient = yield* broken.settled()

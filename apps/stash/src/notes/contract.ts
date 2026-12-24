@@ -1,4 +1,4 @@
-import {Result, Array, Function, Schema, Struct, pipe, Option} from 'effect'
+import {Effect, Result, Array, Function, Schema, Struct, pipe, Option} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -9,25 +9,19 @@ import {LocalCause} from '@deslop/runtime/shared/cause'
 export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
 	cause: LocalCause,
 	message: Schema.String,
-	// Invalid, TooLarge and Removed are final answers to a capture, so a sender never queues it again. Unavailable is the AI's setup, not the model's answer.
+	// Invalid and Removed are final answers to a capture, so a sender never queues it again. Unavailable is the AI's setup.
 	reason: Schema.OptionFromOptional(
 		Schema.Literals([
 			'Unreachable',
 			'UnreadablePhoto',
 			'Invalid',
-			'TooLarge',
 			'Removed',
 			'ReaderPrivate',
 			'Unconfirmed',
-			'Model',
 			'Unavailable'
 		])
-	)
+	).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }) {}
-
-// A photo over the upload limit, said once for the refusal and the tile that shows it.
-// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- A saved note's issue holds this exact text, and the screen matches it to show the reason.
-export const PHOTO_TOO_LARGE = 'The photo is larger than 20 MB.'
 
 // What a failed read can expect from asking again, decided where it failed: never a read again, once the AI is set up, or soon.
 export type Failure = typeof Failure.Type
@@ -39,7 +33,7 @@ export function failureOf(error: NotesError): Failure {
 		onSome: reason => {
 			if (reason === 'Unavailable') return 'Unavailable'
 			// A private-looking link only stays unread while its site does not answer directly, and a photo may load on the next try.
-			if (reason === 'Invalid' || reason === 'TooLarge' || reason === 'Removed' || reason === 'Unconfirmed') {
+			if (reason === 'Invalid' || reason === 'Removed' || reason === 'Unconfirmed') {
 				return 'Permanent'
 			}
 			return 'Transient'
@@ -163,8 +157,6 @@ export class NoteTile extends Schema.Class<NoteTile, {readonly brand: unique sym
 		return tile.status === 'failed' && Option.isNone(tile.retryAt)
 	}
 }
-
-export const NoteDestination = Schema.TaggedUnion({Joined: {into: NoteId}, Missing: {}, Removed: {}})
 
 // How far a reader has heard the list. It counts only while the server that gave it runs, since a restart may follow a restored backup whose versions name other changes.
 export class ListVersion extends Schema.Class<ListVersion, {readonly brand: unique symbol}>('stash/ListVersion')({

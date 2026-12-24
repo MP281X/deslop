@@ -30,24 +30,6 @@ import type {Lesson, Picture, TagEntry} from '#notes/contract.ts'
 import {ORGANIZER_DENIED, ORGANIZER_FAILED, UNCONFIRMED} from '#notes/shared.ts'
 import type {Linked} from '#sources/document.ts'
 
-// What one note's reading spent, in tokens, so its cost can be told.
-export class Spent extends Schema.Class<Spent, {readonly brand: unique symbol}>('stash/Spent')({
-	input: Schema.Int,
-	output: Schema.Int
-}) {
-	static readonly none = Spent.make({input: 0, output: 0})
-
-	static sum(left: Spent, right: Spent) {
-		return Spent.make({input: left.input + right.input, output: left.output + right.output})
-	}
-
-	// Claude Haiku 5.5's standard rates: a request with over 100,000 input tokens costs five times as much.
-	static dollars(spent: Spent) {
-		const rate = spent.input > 100_000 ? 0.5 : 0.1
-		return ((spent.input + spent.output * 5) * rate) / 1_000_000
-	}
-}
-
 // oxlint-disable-next-line @deslop/lint/schema-class -- a provider answer: a class root makes structured output repeat the schema under $defs in every request
 export const Chosen = Schema.Struct({links: Schema.Array(Schema.Int)})
 
@@ -106,8 +88,7 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 		message: Predicate.isTagged(cause, 'AiUnavailableError')
 			? Option.getOrElse(aiFailure(cause), Function.constant('AI processing is unavailable.'))
 			: message,
-		// The AI's setup is no answer of the model's, so it is classified apart.
-		reason: Option.some(Predicate.isTagged(cause, 'AiUnavailableError') ? 'Unavailable' : 'Model')
+		reason: Option.liftPredicate('Unavailable' as const, () => Predicate.isTagged(cause, 'AiUnavailableError'))
 	})
 }
 
@@ -125,7 +106,7 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 	make: Effect.gen(function* () {
 		const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
 
-		// One structured answer on the person's own key, and the tokens it spent.
+		// One structured answer on the person's own key.
 		const ask = Effect.fnUntraced(function* <A, I extends Record<string, unknown>>(input: {
 			content: readonly Prompt.UserMessagePartEncoded[]
 			instructions: string
@@ -147,17 +128,8 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 							schema: input.schema
 						})
 					),
-					Effect.map(response => ({
-						spent: Spent.make({
-							input: response.usage.inputTokens.total ?? 0,
-							output: response.usage.outputTokens.total ?? 0
-						}),
-						value: response.value
-					})),
+					Effect.map(Struct.get('value')),
 					Effect.timeout('5 minutes'),
-					Effect.tap(answer =>
-						Effect.annotateCurrentSpan({inputTokens: answer.spent.input, outputTokens: answer.spent.output})
-					),
 					Effect.mapError(failure)
 				)
 			)
@@ -170,35 +142,29 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 				title: string
 			}) {
 				yield* Effect.annotateCurrentSpan('kind', 'choose')
-				if (Array.isReadonlyArrayEmpty(input.links) || input.budget <= 0) {
-					return {chosen: [], spent: Spent.none}
-				}
-				const answer = yield* ask({
-					content: [
-						{
-							text: `Budget: ${input.budget} links.\nPost: ${input.title}\n\nLinks:\n${pipe(
-								input.links,
-								Array.map((link, index) => `${Number.increment(index)}. ${link.url} — ${link.text}`),
-								Array.join('\n')
-							)}`,
-							type: 'text'
-						}
-					],
-					instructions: `A saved post names links. Choose the ones whose pages hold what the post is about or builds on: the article, repository, documentation, paper, tool or post it points at, and links inside replies that add evidence or an answer. Never choose site navigation, sign-in, legal, profile, share, tracking, shop or social links, nor a link to the post's own site home. Answer the numbers of the links to read, most useful first, at most as many as the budget allows; none when nothing is worth reading.`,
-					maxTokens: 2000,
-					schema: Chosen
-				})
-				return {
-					chosen: pipe(
-						answer.value.links,
-						Array.dedupe,
-						Array.filterMap(index =>
-							pipe(input.links, Array.get(Number.decrement(index)), Result.fromOption(Function.constUndefined))
-						),
-						Array.take(input.budget)
+				if (Array.isReadonlyArrayEmpty(input.links) || input.budget <= 0) return []
+				return pipe(
+					(yield* ask({
+						content: [
+							{
+								text: `Budget: ${input.budget} links.\nPost: ${input.title}\n\nLinks:\n${pipe(
+									input.links,
+									Array.map((link, index) => `${Number.increment(index)}. ${link.url} — ${link.text}`),
+									Array.join('\n')
+								)}`,
+								type: 'text'
+							}
+						],
+						instructions: `A saved post names links. Choose the ones whose pages hold what the post is about or builds on: the article, repository, documentation, paper, tool or post it points at, and links inside replies that add evidence or an answer. Never choose site navigation, sign-in, legal, profile, share, tracking, shop or social links, nor a link to the post's own site home. Answer the numbers of the links to read, most useful first, at most as many as the budget allows; none when nothing is worth reading.`,
+						maxTokens: 2000,
+						schema: Chosen
+					})).links,
+					Array.dedupe,
+					Array.filterMap(index =>
+						pipe(input.links, Array.get(Number.decrement(index)), Result.fromOption(Function.constUndefined))
 					),
-					spent: answer.spent
-				}
+					Array.take(input.budget)
+				)
 			}),
 			fold: Effect.fn('Organizer.fold')(function* (input: {
 				others: Array.NonEmptyReadonlyArray<TagEntry>
@@ -217,10 +183,10 @@ export class Organizer extends Context.Service<Organizer>()('@deslop/stash/tags/
 					maxTokens: 500,
 					schema: Nearest
 				})
-				if (!Array.some(input.others, tag => tag.name === answer.value.tag)) {
-					return yield* NotesError.make({message: 'The organizer named no tag in use.', reason: Option.some('Model')})
+				if (!Array.some(input.others, tag => tag.name === answer.tag)) {
+					return yield* NotesError.make({message: 'The organizer named no tag in use.'})
 				}
-				return answer.value.tag
+				return answer.tag
 			}),
 			organize: Effect.fn('Organizer.organize')(function* (input: {
 				document: string
@@ -248,7 +214,7 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 					maxTokens: 4000,
 					schema: ProviderOrganization
 				})
-				return {organization: yield* Effect.mapError(normalizeOrganization(answer.value), failure), spent: answer.spent}
+				return yield* Effect.mapError(normalizeOrganization(answer), failure)
 			}),
 			page: Effect.fn('Organizer.page')(function* (input: {
 				lessons: readonly {id: NoteId; lessons: readonly Lesson[]; title: string}[]
@@ -258,8 +224,7 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 				yield* Effect.annotateCurrentSpan('kind', 'page')
 				const page = yield* Effect.mapError(
 					Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
-					cause =>
-						NotesError.make({cause: Option.some(cause), message: 'The page could not be read.', reason: Option.none()})
+					cause => NotesError.make({cause: Option.some(cause), message: 'The page could not be read.'})
 				)
 				const answer = yield* ask({
 					content: [
@@ -275,7 +240,7 @@ Answer the whole page again: merge a lesson into the rule it repeats or refines 
 					schema: Written
 				})
 				return cited(
-					answer.value.rules,
+					answer.rules,
 					Array.dedupe([
 						...Array.flatMap(input.rules, Struct.get('notes')),
 						...Array.map(input.lessons, Struct.get('id'))
@@ -288,7 +253,7 @@ Answer the whole page again: merge a lesson into the rule it repeats or refines 
 				tags: readonly TagEntry[]
 			}) {
 				yield* Effect.annotateCurrentSpan('kind', 'split')
-				return (yield* ask({
+				return yield* ask({
 					content: [
 						{
 							text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${pipe(
@@ -302,7 +267,7 @@ Answer the whole page again: merge a lesson into the rule it repeats or refines 
 					instructions: `A tag holds too many saved posts. Split it into two tags that each hold about half, by the most useful line between their topics. Answer two new tag names, lowercase, one word or hyphenated, never a variant of another tag in use, each with a one-sentence definition of at most 160 characters and the ids of its posts; every post goes to exactly one.`,
 					maxTokens: 32_000,
 					schema: Split
-				})).value
+				})
 			})
 		}
 	})

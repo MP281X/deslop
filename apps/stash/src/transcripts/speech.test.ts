@@ -69,7 +69,7 @@ it.layer(Speech.layer)(test => {
 		Effect.map(
 			read([
 				Result.succeed(speech('Recovered words.')),
-				Result.fail(MediaError.make({message: 'The audio chunk could not be read.', reason: Option.none()})),
+				Result.fail(MediaError.make({message: 'The audio chunk could not be read.'})),
 				Result.succeed(speech('Final words.'))
 			]),
 			answer =>

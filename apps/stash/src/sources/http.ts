@@ -42,20 +42,16 @@ export function timeLimit(duration: Duration.Input, message: string, reason: Not
 	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
 }
 
-const pictureTooLarge = answered(NotesError.make({message: 'The picture is too large.', reason: Option.none()}))
+const pictureTooLarge = answered(NotesError.make({message: 'The picture is too large.'}))
 const sourceTooLarge = answered(
-	NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')})
+	NotesError.make({message: 'The source is too large to read.', reason: Option.some('Invalid')})
 )
 
 export function bytesWithin(limit: number, tooLarge: NotesError = pictureTooLarge) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
 		response.stream.pipe(
 			Stream.mapError(cause =>
-				NotesError.make({
-					cause: Option.some(Redacted.make(cause)),
-					message: 'The source could not be read.',
-					reason: Option.none()
-				})
+				NotesError.make({cause: Option.some(Redacted.make(cause)), message: 'The source could not be read.'})
 			),
 			// Stop buffering as soon as it is more than Stash keeps.
 			Stream.limitBytes(ByteSize.bytes(limit), () => Stream.fail(tooLarge)),
@@ -188,7 +184,7 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	)
 	if (answer.status >= 300 && answer.status < 400 && Option.isSome(answer.location)) {
 		if (hops === 5) {
-			return yield* answered(NotesError.make({message: 'The link redirects too often.', reason: Option.none()}))
+			return yield* answered(NotesError.make({message: 'The link redirects too often.'}))
 		}
 		return yield* follow(yield* webUrl(answer.location.value, {base: url}), read, Number.increment(hops), options)
 	}
@@ -204,11 +200,6 @@ export const follow = Effect.fn('Http.follow')(function* <A, E>(
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
 		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0, {service: true})).body),
-		cause =>
-			NotesError.make({
-				cause: Option.some(cause),
-				message: 'The source answered in an unknown format.',
-				reason: Option.none()
-			})
+		cause => NotesError.make({cause: Option.some(cause), message: 'The source answered in an unknown format.'})
 	)
 })

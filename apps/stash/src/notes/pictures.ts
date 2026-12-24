@@ -179,7 +179,7 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 			const kept = yield* pipe(
 				row,
 				Option.filter(found => Option.isNone(asked.revision) || Option.contains(asked.revision, found.folder)),
-				Effect.fromOption(() => NotesError.make({message: 'This note has no such picture.', reason: Option.none()}))
+				Effect.fromOption(() => NotesError.make({message: 'This note has no such picture.'}))
 			)
 			const file = path.join(directories.pictures, kept.folder, `${position}`)
 			const whole = Effect.map(fs.readFile(file), bytes => Image.make({bytes, type: kept.type}))

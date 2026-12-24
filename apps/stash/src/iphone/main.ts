@@ -27,7 +27,7 @@ const layerDevice = Layer.succeed(Device, {
 	drop: Option.none(),
 	settleShares: Effect.flatMap(atDevice('Queued shares could not be sent.', StashNative.settleShares), reply =>
 		Effect.mapError(Schema.decodeUnknownEffect(Schema.Array(Refused))(reply), cause =>
-			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.', reason: Option.none()})
+			NotesError.make({cause: Option.some(cause), message: 'Queued shares could not be read.'})
 		)
 	),
 	// The picture view has no session, so Stash's pictures are fetched here with it and drawn from the caches.

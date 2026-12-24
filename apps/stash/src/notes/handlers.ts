@@ -43,7 +43,6 @@ function refusal(error: NotesError) {
 			pipe(
 				Match.value(reason),
 				Match.when('Invalid', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 422}))),
-				Match.when('TooLarge', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 413}))),
 				Match.when('Removed', () => Effect.succeed(HttpServerResponse.text(error.message, {status: 410}))),
 				Match.orElse(() => Effect.fail(error))
 			)

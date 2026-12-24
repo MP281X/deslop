@@ -1,6 +1,7 @@
-import {Array, Option, Record, Schema, Stream, pipe} from 'effect'
+import {Array, Option, Predicate, Record, Schema, Stream, pipe} from 'effect'
 import type {DateTime} from 'effect'
 
+import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -10,7 +11,6 @@ import {lostPicture, wantPictures} from '@deslop/components/model'
 import {TileId} from '@deslop/components/wall'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {chooseTile, isTileOpen} from '@deslop/runtime/client/wall'
@@ -18,7 +18,7 @@ import {NOWHERE, goBack, leadsNowhere, openItem} from '@deslop/runtime/client/wo
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Pictures, ReadDrop, Run, Settle, StashReads, activated, dropped} from './reads.ts'
+import {Action, Pictures, Run, Settle, StashReads, activated, dropped} from './reads.ts'
 
 import {
 	Message,
@@ -40,7 +40,7 @@ import {
 } from '#home/screen.ts'
 import type {Step} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
-import {captureId} from '#notes/shared.ts'
+import {captureUrl} from '#notes/shared.ts'
 
 const WALL = WallRoute.Home({search: {tile: Option.none()}})
 
@@ -171,10 +171,6 @@ const Screen = Component.define({
 			)
 		),
 		Subscription.make(
-			'savedSignOut',
-			Stream.unwrap(StashReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
-		),
-		Subscription.make(
 			'notes',
 			observeRead(
 				StashReads.useSync(reads => reads.notes),
@@ -188,7 +184,7 @@ const Screen = Component.define({
 			)
 		),
 		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
-			Stream.map(dropped({available}), offer => Message.Dropped({offer}))
+			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
 		Subscription.make(
 			'activation',
@@ -222,12 +218,10 @@ const Screen = Component.define({
 			}),
 		DismissProblem: $ => $.evolve({problem: Option.none()}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
-		DropRead: ($, input) =>
-			Option.match(input.link, {
-				onNone: () => $.evolve({problem: input.problem}),
-				onSome: link => start($, Action.cases.Capture.make({id: NoteId.make(captureId()), link}))
-			}),
-		Dropped: ($, input) => $.run(Command.map(ReadDrop.make({offer: input.offer}), Message.DropRead)),
+		Dropped: ($, input) =>
+			Predicate.isUndefined(captureUrl(input.link))
+				? $.evolve({problem: Option.some('Drop a web link.')})
+				: start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const model = landed($.model, {notes: input.result, refused: $.model.refused})
@@ -259,7 +253,6 @@ const Screen = Component.define({
 			}),
 		// Asked in the save's viewer, which closes: its tile on the wall then says what becomes of it.
 		Run: ($, input) => close(start($, input.action)),
-		SavedSignOut: ($, input) => $.evolve({savedSignOut: input.value}),
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
