@@ -58,8 +58,13 @@ const found = Effect.fnUntraced(function* (query: string) {
 })
 
 // A note read whole with these pictures, filed under the tag.
-const readWith = Effect.fnUntraced(function* (notes: Notes['Service'], pictures: readonly Uint8Array[], tag: string) {
-	yield* notes.read(FIRST, {
+const readWith = Effect.fnUntraced(function* (
+	notes: Notes['Service'],
+	pictures: readonly Uint8Array[],
+	tag: string,
+	id: NoteId = FIRST
+) {
+	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
 		organization: Organization.make({
@@ -70,7 +75,7 @@ const readWith = Effect.fnUntraced(function* (notes: Notes['Service'], pictures:
 			title: 'Title'
 		}),
 		pictures: Array.map(pictures, bytes => Image.make({bytes, type: 'image/png'})),
-		version: yield* notes.revision(FIRST)
+		version: yield* notes.revision(id)
 	})
 })
 
@@ -616,6 +621,47 @@ it.layer(notesLayer)(test =>
 				id: SECOND
 			})
 			assert.deepStrictEqual(yield* found(''), [SECOND])
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'leaves every other note whole while one is saved, fails, is read again and is deleted',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const failed = Effect.fnUntraced(function* (id: NoteId) {
+				yield* notes.fail(id, {failure: 'Transient', issue: 'The post is gone.'}, yield* notes.revision(id))
+			})
+			// The read again that a passing failure schedules.
+			const readAgain = Effect.fnUntraced(function* (id: NoteId) {
+				yield* notes.retry(id, Option.some(yield* notes.revision(id)))
+			})
+			// The other note has everything a change could take from it: a picture, a tag and a failure read again once.
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Lentils with cumin'}))
+			yield* readWith(notes, [new Uint8Array([2])], 'cooking', SECOND)
+			yield* failed(SECOND)
+			yield* readAgain(SECOND)
+			yield* failed(SECOND)
+			const other = Effect.all([notes.get(SECOND), notes.picture(SECOND, 0), found('#cooking')], {concurrency: 1})
+			const before = yield* other
+			const steps = [
+				['saved', notes.capture(Capture.make({id: FIRST, text: 'https://example.com/gear'}))],
+				[
+					'shared again with more words',
+					notes.capture(Capture.make({id: THIRD, text: 'https://example.com/gear Buy one'}))
+				],
+				['failed', failed(FIRST)],
+				['read again by itself', readAgain(FIRST)],
+				['failed twice', failed(FIRST)],
+				['asked again', notes.retry(FIRST)],
+				['read', readWith(notes, [new Uint8Array([1])], 'interface')],
+				['deleted', notes.remove(FIRST)]
+			] as const
+			for (const step of steps) {
+				yield* step[1]
+				assert.deepStrictEqual(yield* other, before, step[0])
+			}
 		})
 	)
 )

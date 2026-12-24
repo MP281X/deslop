@@ -35,9 +35,11 @@ function ticket(now: DateTime.Utc, id: FlightId, confirmation: string, number = 
 }
 
 it.effect(
-	'asks about a flight at its pace, one after another, until the month’s lookups are spent',
+	'asks about a flight at its pace, one after another, until the month’s lookups are spent, and again the next month',
 	Effect.fnUntraced(function* () {
-		const booked = DateTime.subtractDuration(yield* DateTime.now, Duration.hours(2))
+		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('1970-01-31T23:55:00Z')))
+		const start = yield* DateTime.now
+		const booked = DateTime.subtractDuration(start, Duration.hours(2))
 		const tickets = [
 			ticket(booked, FlightId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123'),
 			ticket(booked, FlightId.make('2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e'), 'DEF456', '554')
@@ -50,7 +52,7 @@ it.effect(
 					Layer.mock(FlightAware, {
 						flights: Option.some(
 							Effect.fnUntraced(function* (designator: string, _: DateTime.Utc, now: DateTime.Utc) {
-								yield* Queue.offer(calls, [designator, DateTime.toEpochMillis(now)])
+								yield* Queue.offer(calls, [designator, Duration.toSeconds(DateTime.distance(start, now))])
 								return FaFlights.make({flights: []})
 							})
 						)
@@ -71,6 +73,21 @@ it.effect(
 			context
 		)
 		yield* TestClock.adjust('1 minute')
-		assert.deepStrictEqual(yield* Queue.takeAll(calls), [['BA553', 120_000]])
+		assert.deepStrictEqual(yield* Queue.takeAll(calls), [['BA553', 120]])
+		yield* TestClock.adjust('4 minutes')
+		assert.deepStrictEqual(yield* Queue.takeAll(calls), [
+			['BA553', 360],
+			['BA554', 360]
+		])
+		assert.deepStrictEqual(
+			yield* Effect.provideContext(
+				SqlClient.SqlClient.use(sql => sql`SELECT month, calls FROM lookups ORDER BY month`.values),
+				context
+			),
+			[
+				['1970-01', 1000],
+				['1970-02', 2]
+			]
+		)
 	}, Effect.scoped)
 )

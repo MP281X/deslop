@@ -84,6 +84,7 @@ const TYPED_PASS = `{
 }`
 
 const USER = UserId.make('github:1')
+const PDF = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
 
 function flight(number: string, from: string, to: string, departure: string, confirmation: string) {
 	return ExtractedFlight.make({
@@ -410,17 +411,25 @@ it.layer(flightsLayer)(test =>
 
 it.layer(flightsLayer)(test =>
 	test.effect(
-		'a delete removes only the flight it names, and asked again fails and changes nothing',
+		'a delete removes only the flight it names and its ticket file, and asked again fails and changes nothing',
 		Effect.fnUntraced(function* () {
 			const flights = yield* Flights
-			yield* share([flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE')])
-			const shown = yield* flights.list
-			if (!Array.isReadonlyArrayNonEmpty(shown)) return assert.fail('The first ticket was not saved.')
+			const file = Effect.fnUntraced(function* (ticket: ExtractedFlight, pdf: Uint8Array) {
+				MutableRef.set(next, Effect.succeed([ticket]))
+				const source = BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false})
+				yield* flights.save(USER, newShare(), Effect.succeed(source))
+				// The newest file comes first.
+				yield* TestClock.adjust('1 second')
+				return yield* newestFile
+			})
+			const first = yield* file(flight('553', 'FCO', 'LHR', '2026-11-19T08:00', 'ONE'), PDF)
 			// Another ticket is shared while the phone still shows the first.
-			yield* share([flight('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO')])
-			yield* flights.remove(Array.headNonEmpty(shown).id)
-			yield* Effect.flip(flights.remove(Array.headNonEmpty(shown).id))
+			const second = yield* file(flight('554', 'LHR', 'FCO', '2026-11-19T20:00', 'TWO'), new Uint8Array([...PDF, 1]))
+			const before = yield* flights.document(second.id)
+			yield* flights.remove(first.flightId)
+			yield* Effect.flip(flights.remove(first.flightId))
 			assert.deepStrictEqual(Array.map(yield* flights.list, Struct.get('number')), ['554'])
+			assert.deepStrictEqual(yield* flights.document(second.id), before)
 		})
 	)
 )
@@ -488,18 +497,18 @@ it.layer(flightsLayer)(test =>
 			const sql = yield* SqlClient.SqlClient
 			const reactivity = yield* Reactivity.Reactivity
 			const refreshes = MutableRef.make(0)
-			const ticket = [flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
-			const pdf = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 52])
-			MutableRef.set(next, Effect.succeed(ticket))
+			MutableRef.set(next, Effect.succeed([flight('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]))
 			yield* flights.save(
 				USER,
 				newShare(),
-				Effect.succeed(BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf}), walletPass: false}))
+				Effect.succeed(
+					BookingSource.cases.read.make({source: TicketSource.cases.pdf.make({pdf: PDF}), walletPass: false})
+				)
 			)
 			const doc = yield* newestFile
 			const fetched = yield* flights.document(doc.id)
 			assert.strictEqual(fetched.mime, 'application/pdf')
-			assert.deepStrictEqual(fetched.data, pdf)
+			assert.deepStrictEqual(fetched.data, PDF)
 
 			const a = yield* Queue.unbounded<Board>()
 			const b = yield* Queue.unbounded<Board>()

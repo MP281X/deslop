@@ -1,6 +1,25 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Context, Effect, Layer, Number, Option, Predicate, Ref, Schema, Struct, Tracer} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	MutableRef,
+	Number,
+	Option,
+	Predicate,
+	Queue,
+	Record,
+	Redacted,
+	Ref,
+	Schema,
+	Stream,
+	Struct,
+	Tracer,
+	pipe
+} from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
@@ -13,7 +32,16 @@ import type {Routes} from './cli.ts'
 import type {layerHttp, layerRpc} from './http.ts'
 import {Origins} from './origins.ts'
 
-import {AuthError, AuthReason, CurrentUser, DEVELOPER, SESSION_COOKIE} from '#shared/auth.ts'
+import {
+	AuthError,
+	AuthReason,
+	CHANGES_TYPE,
+	CLIENT_HEADER,
+	CurrentUser,
+	DEVELOPER,
+	IdentifyRequest,
+	SESSION_COOKIE
+} from '#shared/auth.ts'
 import type {RpcMember, User} from '#shared/auth.ts'
 import {Account} from '#shared/schema.ts'
 
@@ -96,6 +124,99 @@ it.effect(
 		assert.strictEqual((yield* (yield* answering({admin: true})).user(headers)).id, 'github:2')
 		assert.isTrue(yield* Effect.isFailure((yield* answering({admin: false})).user(headers)))
 	})
+)
+
+function named(answer: Effect.Effect<Account, AuthError>) {
+	return Effect.match(answer, {onFailure: error => error.reason._tag, onSuccess: Struct.get('id')})
+}
+
+// Gateway as an app asks it: who each session or address is, an outage or a refusal, and the lines that say whose access changed.
+const gateway = Effect.gen(function* () {
+	const people = MutableRef.make<Readonly<Record<string, number>>>({a: 1, b: 2, 'device-a': 1})
+	const lines = yield* Queue.unbounded<string>()
+	yield* Queue.offer(lines, '\n')
+	const auth = yield* authOver(
+		HttpClient.make(request => {
+			function answer(response: HttpServerResponse.HttpServerResponse) {
+				return Effect.succeed(HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(response)))
+			}
+			const body: typeof request.body = request.body
+			if (!Predicate.isTagged(body, 'Uint8Array')) {
+				return answer(
+					HttpServerResponse.stream(Stream.encodeText(Stream.fromQueue(lines)), {contentType: CHANGES_TYPE})
+				)
+			}
+			const asked = Schema.decodeSync(Schema.fromJsonString(IdentifyRequest))(new TextDecoder().decode(body.body))
+			const who = pipe(
+				asked.session,
+				Option.map(Redacted.value),
+				Option.orElse(() => asked.address),
+				Option.getOrElse(Function.constant('nobody'))
+			)
+			const found = MutableRef.get(people)[who] ?? 401
+			if (found > 400) return answer(HttpServerResponse.text('No', {status: found}))
+			return answer(HttpServerResponse.jsonUnsafe({admin: true, id: `github:${found}`, name: who, signOut: true}))
+		})
+	)
+	return {
+		follow: (headers: Readonly<Record<string, string>>) => auth.follow(Headers.fromInput(headers)),
+		lines,
+		people,
+		// Who a page just opened belongs to, which no reused answer may say.
+		recheck: (headers: Readonly<Record<string, string>>) => named(auth.recheck(Headers.fromInput(headers))),
+		// Who a page left open, whose answer may be reused, is said to belong to.
+		who: (headers: Readonly<Record<string, string>>) => named(auth.account(Headers.fromInput(headers)))
+	}
+})
+const browser = Record.map({a: 'a', b: 'b', c: 'c'}, secret => ({cookie: `${SESSION_COOKIE}=${secret}`}))
+
+it.effect(
+	'a reused answer is only ever that very caller’s',
+	Effect.fnUntraced(function* () {
+		const who = (yield* gateway).who
+		assert.strictEqual(yield* who(browser.a), 'github:1')
+		assert.strictEqual(yield* who(browser.b), 'github:2')
+		assert.strictEqual(yield* who(browser.c), 'SignIn')
+		assert.strictEqual(yield* who({[CLIENT_HEADER]: 'device-a'}), 'github:1')
+		assert.strictEqual(yield* who({[CLIENT_HEADER]: 'device-b'}), 'SignIn')
+		assert.strictEqual(yield* who({}), 'SignIn')
+	}, Effect.scoped)
+)
+
+it.effect(
+	'a refusal or an outage is asked again at once, and a yes lasts thirty seconds or until Gateway says access changed',
+	Effect.fnUntraced(function* () {
+		const asked = yield* gateway
+		for (const refusal of [
+			[401, 'SignIn'],
+			[403, 'Refused'],
+			[503, 'Unavailable']
+		] as const) {
+			MutableRef.set(asked.people, {a: refusal[0]})
+			assert.strictEqual(yield* asked.who(browser.a), refusal[1])
+		}
+		MutableRef.set(asked.people, {a: 1})
+		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
+		MutableRef.set(asked.people, {})
+		yield* TestClock.adjust('29 seconds')
+		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
+		yield* TestClock.adjust('1 second')
+		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
+
+		MutableRef.set(asked.people, {a: 1})
+		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
+		MutableRef.set(asked.people, {})
+		assert.strictEqual(yield* asked.recheck(browser.a), 'SignIn')
+
+		MutableRef.set(asked.people, {a: 1})
+		assert.strictEqual(yield* asked.who(browser.a), 'github:1')
+		MutableRef.set(asked.people, {})
+		const follower = yield* asked.follow(browser.a)
+		// Gateway names a session by its secret's hash.
+		yield* Queue.offer(asked.lines, '{"sessions":["ypeBEsobvcr6wjGzmiPcTaeG7_gUfE5yuYB3ha_uSLs"]}\n')
+		yield* follower.named
+		assert.strictEqual(yield* asked.who(browser.a), 'SignIn')
+	}, Effect.scoped)
 )
 
 // One stand-in Gateway: no header is anonymous, `owner` is the one person let in, `outage` cannot be answered.

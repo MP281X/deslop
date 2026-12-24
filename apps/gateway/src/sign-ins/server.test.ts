@@ -15,6 +15,7 @@ import {Sessions} from '#sessions/server.ts'
 
 // Every browser signed in, by the name it was signed in with.
 const created = MutableRef.make(Array.empty<string>())
+const forgotten = MutableRef.make(Array.empty<string>())
 
 // A sealed login cookie stands in as its own state. The code says who comes back from GitHub: the owner, somebody else or nobody.
 const layer = SignIns.layer.pipe(
@@ -54,6 +55,10 @@ const layer = SignIns.layer.pipe(
 				Effect.sync(() => {
 					MutableRef.update(created, Array.append(browser.name))
 					return 'secret'
+				}),
+			forget: secret =>
+				Effect.sync(() => {
+					MutableRef.update(forgotten, Array.append(secret))
 				})
 		})
 	),
@@ -96,7 +101,7 @@ it.layer(layer)(test => {
 		'browser sign-in sets a session; cancels, malformed callbacks, unknown apps and cross-site sign-out refuse',
 		Effect.fnUntraced(function* () {
 			const signIns = yield* SignIns
-			const cookie = Headers.fromInput({cookie: `${loginCookie('state')}=state`})
+			const cookie = Headers.fromInput({cookie: '__Host-login-state=state'})
 			const signed = yield* signIns.finish(new URLSearchParams({code: 'code', state: 'state'}), cookie)
 			assert.deepStrictEqual(
 				[signed.target, Option.map(signed.session, Redacted.value)],
@@ -133,10 +138,11 @@ it.layer(layer)(test => {
 					)
 				)
 			}
-			assert.equal(
-				yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({origin: 'https://gateway.example.test'})),
-				'https://gateway.example.test/'
-			)
+			const origin = 'https://gateway.example.test'
+			assert.equal(yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({origin})), `${origin}/`)
+			assert.deepStrictEqual(MutableRef.get(forgotten), [])
+			yield* signIns.signOut(new URLSearchParams(), Headers.fromInput({cookie: `${SESSION_COOKIE}=secret`, origin}))
+			assert.deepStrictEqual(MutableRef.get(forgotten), ['secret'])
 		})
 	)
 
