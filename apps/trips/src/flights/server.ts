@@ -27,6 +27,7 @@ import {Migrator, SqlClient, SqlModel, SqlSchema} from 'effect/sql'
 
 import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded, retryRead} from '@deslop/runtime/shared/fetch'
+import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {mergeBooking} from './bookings.ts'
@@ -224,11 +225,10 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			return merged.unmatchedCancellations
 		})
 
-		// The share is looked for again inside the write, as it can be on its way twice.
+		// The same share can be on its way twice, so the second waits for the first one's answer.
+		const lock = yield* keyedLock<ImportId>()
 		const keep = Effect.fnUntraced(
 			function* (id: ImportId, ticket: Effect.Success<ReturnType<typeof prepare>>) {
-				const saved = yield* findImport(id)
-				if (Option.isSome(saved)) return saved.value
 				const answer = SavedImport.make({id, unmatchedCancellations: yield* merge(ticket.flights, ticket.attachment)})
 				yield* saveImport(answer)
 				return answer
@@ -312,11 +312,14 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			) {
 				yield* Effect.annotateCurrentSpan({channel: 'share', userId})
 				return yield* withOutcome(
-					Effect.gen(function* () {
-						const prior = yield* asImportError(findImport(id))
-						if (Option.isSome(prior)) return prior.value
-						return yield* keep(id, yield* prepareBooking(userId, source))
-					})
+					lock(
+						id,
+						Effect.gen(function* () {
+							const prior = yield* asImportError(findImport(id))
+							if (Option.isSome(prior)) return prior.value
+							return yield* keep(id, yield* prepareBooking(userId, source))
+						})
+					)
 				)
 			}),
 			// The whole board now and after each change; a slow reader skips to the latest.

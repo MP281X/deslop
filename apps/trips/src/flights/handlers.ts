@@ -7,7 +7,7 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, SavedImport, TicketSource} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, SavedImport, TicketSource} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
@@ -56,6 +56,9 @@ const shareSources: Record.ReadonlyRecord<string, (bytes: Uint8Array) => Effect.
 	'text/plain': bytes => ticket(TicketSource.cases.text.makeEffect({text: new TextDecoder().decode(bytes)}))
 }
 
+// A refusal is encoded from the failure's message alone, so Share gets its safe copy and never its cause.
+const refused = HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(FlightsError.fields, ['message'])))
+
 export const flightsHttp = layerHttp(
 	Effect.map(Flights, flights => [
 		route.member(
@@ -83,12 +86,8 @@ export const flightsHttp = layerHttp(
 				)(saved)
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
-				// A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
 				Effect.catchTags({
-					FlightsError: error =>
-						HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(FlightsError.fields, ['message'])))(error, {
-							status: 422
-						}),
+					FlightsError: error => refused(error, {status: 422}),
 					HttpServerError: error =>
 						Effect.succeed(
 							pipe(
@@ -100,10 +99,7 @@ export const flightsHttp = layerHttp(
 							)
 						),
 					// Share retains an uncertain upload for the traveller to check before sending again.
-					ImportError: error =>
-						HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(ImportError.fields, ['message'])))(error, {
-							status: retryable(error) ? 503 : 422
-						})
+					ImportError: error => refused(error, {status: retryable(error) ? 503 : 422})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(
