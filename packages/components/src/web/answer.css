@@ -20,9 +20,6 @@
 }
 
 .ui-answer-lead > p {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 0 16px;
 	margin: 0;
 	color: var(--muted);
 	font: 400 0.8125rem/1.25rem var(--font);

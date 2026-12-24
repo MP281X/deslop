@@ -241,7 +241,7 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
 	const flight = Option.getOrThrow(nextRides(itinerary([FIRST_AT_GATE], at('07:00')), at('07:00'))).ride
 	assert.deepStrictEqual(
-		[flight.stand, flight.label],
+		[Array.map(flight.stand, Struct.get('text')), flight.label],
 		[
 			['Gate E38', 'Boards 09:30'],
 			'FR 1234, Gate E38, Milan Bergamo, 10:00, London Stansted, 11:00, Boards 09:30, Terminal 3, Group 3, Seat 14C'

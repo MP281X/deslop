@@ -3,6 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {nextRides, tripLines} from './screen.ts'
+import type {LineRide} from './screen.ts'
 
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
@@ -168,15 +169,16 @@ it('says any seat only on a regional train sold without one', () => {
 	)
 })
 
+function standOf(ride: LineRide) {
+	return Array.map(ride.stand, Struct.get('text'))
+}
+
 it('gives a chat the ride the page opens with its day, and says where to stand only while it holds', () => {
 	const today = next([LATER, second(), first()], at('22:05'))
-	assert.deepStrictEqual(
-		[today.ride.id, Array.map(today.rides, Struct.get('stand'))],
-		[first().id, [['Platform 9 changed'], []]]
-	)
+	assert.deepStrictEqual([today.ride.id, Array.map(today.rides, standOf)], [first().id, [['Platform 9 changed'], []]])
 	const quiet = first({checkedAt: DateTime.toEpochMillis(at('21:40'))})
-	assert.deepStrictEqual(next([quiet], at('22:05')).ride.stand, ['Platform 9 at 21:40'])
-	assert.deepStrictEqual(next([ON_BOARD], NOW).ride.stand, [])
+	assert.deepStrictEqual(standOf(next([quiet], at('22:05')).ride), ['Platform 9 at 21:40'])
+	assert.deepStrictEqual(standOf(next([ON_BOARD], NOW).ride), [])
 	// One that arrived within the hour stands on the page, but nothing is to come.
 	for (const time of ['00:20', '03:00']) {
 		assert.deepStrictEqual(nextRides(itinerary([first()], at(time, 24)), at(time, 24)), Option.none())

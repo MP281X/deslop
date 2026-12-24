@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
-import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
+import {AnswerLead, AnswerRows, Told} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
@@ -178,13 +178,16 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
 		onSome: found => {
 			const ride = found.ride
-			const broken = Array.findFirst(found.rides, each =>
-				Option.filter(each.change, change => Option.contains(change.tone, 'error'))
+			const onwards = Array.dropWhile(found.rides, each => each.id !== ride.id)
+			const lost = Array.some(
+				onwards,
+				each =>
+					Option.isSome(each.failed) || Option.exists(each.change, change => Option.contains(change.tone, 'error'))
 			)
-			// Where the day ends, unless a ride on the way there is not caught.
+			// Where the day ends, unless a ride on the way there will not run or is not caught.
 			const end = pipe(
-				Array.last(found.rides),
-				Option.filter(last => last.id !== ride.id && Option.isNone(broken)),
+				Array.last(onwards),
+				Option.filter(last => last.id !== ride.id && !lost),
 				Option.map(last => `, then ${last.to.name}`),
 				Option.getOrElse(Function.constant(''))
 			)
@@ -195,7 +198,6 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 			return [
 				AnswerLead(h, {
 					note: {text: `${ride.number} ${way}${end}`, tone: Option.none()},
-					trouble: broken,
 					value: {text: found.left.spoken, tone: found.left.tone}
 				}),
 				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
@@ -205,17 +207,19 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 						const said = pipe(
 							each.failed,
 							Option.map(text => ({text, tone: Option.some('error' as const)})),
-							// One not caught is said on top.
-							Option.orElse(() => Option.filter(each.change, change => !Option.contains(change.tone, 'error')))
+							Option.orElse(() => each.change)
 						)
 						return {
 							end: Option.getOrUndefined(Option.map(said, Struct.get('text'))),
 							endTone: Option.getOrUndefined(Option.flatMap(said, Struct.get('tone'))),
 							key: each.id,
 							label: each.label,
-							line: Array.join([...each.stand, ...Option.toArray(each.place)], ', '),
-							// A platform that moved.
-							lineTone: Option.getOrUndefined(Array.findFirst(each.facts, Struct.get('tone'))),
+							line: pipe(
+								each.stand,
+								Array.appendAll(Array.fromOption(Option.map(each.place, text => ({text, tone: Option.none()})))),
+								Array.map(part => Told(h, part)),
+								Array.intersperse(', ')
+							),
 							note: `${Array.join([...Option.toArray(each.from.was), each.from.time], ' → ')} – ${each.to.time}`,
 							title: each.number
 						}

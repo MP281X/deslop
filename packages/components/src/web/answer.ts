@@ -16,25 +16,17 @@ export function Told<M>(h: Html.H<M>, options: ToldOptions) {
 	return h.span.attr('data-tone', Option.getOrUndefined(options.tone)).children(options.text)
 }
 
-// What an answer opens with: the one thing to know, large, what it is about, and what needs a look. `named` is an open item's: its name with its state beside it on one line, as `Trips  Restarted 4 times this hour`.
+// What an answer opens with: the one thing to know, large, and what it is about. `named` is an open item's: its name with its state beside it on one line, as `Trips  Restarted 4 times this hour`.
 export function AnswerLead<M>(
 	h: Html.H<M>,
-	options: {
-		readonly named?: boolean | undefined
-		readonly note: ToldOptions
-		readonly trouble?: Option.Option<ToldOptions>
-		readonly value: ToldOptions
-	}
+	options: {readonly named?: boolean | undefined; readonly note: ToldOptions; readonly value: ToldOptions}
 ) {
 	return h.header
 		.class('ui-answer-lead')
 		.attr('data-named', options.named === true ? '' : undefined)
 		.children(
 			h.h1.attr('data-tone', Option.getOrUndefined(options.value.tone)).children(options.value.text),
-			h.p.children(
-				Told(h, options.note),
-				...Option.toArray(Option.map(options.trouble ?? Option.none(), trouble => Told(h, trouble)))
-			)
+			h.p.children(Told(h, options.note))
 		)
 }
 

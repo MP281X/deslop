@@ -51,16 +51,14 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 			seenAt: Option.none<string>(),
 			// A train that drops the stop still leaves from here, so only a move is marked.
 			tone: Option.as(gate.previous, WARNING),
-			value: gate.value,
-			was: gate.previous
+			value: gate.value
 		})),
 		Option.orElse(() =>
 			Option.map(leg.seen, seen => ({
 				label: seen.label,
 				seenAt: Option.some(seen.at),
 				tone: Option.none<Tone>(),
-				value: seen.value,
-				was: Option.none<string>()
+				value: seen.value
 			}))
 		)
 	)
@@ -105,7 +103,7 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 				...Option.toArray(
 					Option.map(post, found =>
 						Option.match(found.seenAt, {
-							onNone: () => `${found.label} ${found.value}${Option.isSome(found.was) ? ' changed' : ''}`,
+							onNone: () => `${found.label} ${found.value}${Option.isSome(found.tone) ? ' changed' : ''}`,
 							onSome: at => `${found.label} ${found.value} at ${at}`
 						})
 					)
@@ -233,8 +231,11 @@ function lineRide(
 		),
 		// Where to stand, also that it moved, and when it boards, in words.
 		stand: Array.getSomes([
-			Option.map(stand, text => (Option.exists(post, found => Option.isSome(found.was)) ? `${text} changed` : text)),
-			labelled('Boards', boards)
+			Option.map(stand, text => {
+				const tone = Option.flatMap(post, Struct.get('tone'))
+				return {text: Option.isSome(tone) ? `${text} changed` : text, tone} satisfies Said
+			}),
+			Option.map(labelled('Boards', boards), text => ({text, tone: Option.none<Tone>()}) satisfies Said)
 		]),
 		// What a search also finds it by.
 		terms: Array.join([cityOf(ride.from), cityOf(ride.to), ...Option.toArray(ride.reservation.confirmation)], ' '),
