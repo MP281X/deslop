@@ -201,25 +201,31 @@ it.effect(
 	})
 )
 
+// The clock waits for all that a change it woke sets off.
+const after = Effect.fnUntraced(function* <A, E>(change: Effect.Effect<A, E>) {
+	const [answer] = yield* Effect.all([Effect.andThen(Effect.sleep('1 second'), change), TestClock.adjust('1 second')], {
+		concurrency: 'unbounded'
+	})
+	return answer
+})
+
 it.layer(layer)(test =>
 	test.effect(
 		'the live session gauge follows create, sign-out and expiry without the sweep',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			const gauge = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-			function live() {
-				return Effect.yieldNow.pipe(Effect.andThen(Metric.value(gauge)), Effect.map(Struct.get('value')))
-			}
+			const live = Effect.map(Metric.value(gauge), Struct.get('value'))
 			yield* TestClock.setTime(daysAgo(30))
-			const kept = yield* sessions.create(browser('Safari'))
-			const ended = yield* sessions.create(browser('Firefox'))
-			assert.strictEqual(yield* live(), 2)
-			yield* sessions.forget(ended)
-			assert.strictEqual(yield* live(), 1)
+			const kept = yield* after(sessions.create(browser('Safari')))
+			const ended = yield* after(sessions.create(browser('Firefox')))
+			assert.strictEqual(yield* live, 2)
+			yield* after(sessions.forget(ended))
+			assert.strictEqual(yield* live, 1)
 			assert.isTrue(Option.isSome(yield* sessions.current(kept, 'use')))
 			yield* TestClock.setTime(0)
 			yield* TestClock.adjust('1 minute')
-			assert.strictEqual(yield* live(), 0)
+			assert.strictEqual(yield* live, 0)
 		})
 	)
 )
