@@ -20,8 +20,6 @@
 	/* Under the status bar, whose band is the reader's own black. */
 	inset: env(safe-area-inset-top) 0 auto;
 	z-index: 1;
-	border-bottom-color: transparent;
-	background: none;
 	pointer-events: none;
 }
 
@@ -30,7 +28,7 @@
 }
 
 /* Behind the reader the page is black too, so a safe area never shows a light band. */
-html[data-design='house']:has(.ui-reader):not(:has(.ui-gallery)) {
+html[data-design='house']:has(.ui-reader) {
 	background: var(--reader-canvas);
 }
 

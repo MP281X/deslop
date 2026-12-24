@@ -76,10 +76,7 @@
 	max-height: 100%;
 	object-fit: contain;
 	user-select: none;
-}
-
-/* The small copy stands under the whole picture. */
-.ui-lightbox-slide > img {
+	/* The small copy stands under the whole picture. */
 	grid-area: 1 / 1;
 }
 .ui-lightbox-slide[data-zoomed] > img[data-small] {

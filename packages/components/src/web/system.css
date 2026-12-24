@@ -113,29 +113,14 @@ html[data-design='house'] #root {
 }
 
 :active-view-transition {
-	&::view-transition-new(*):only-child {
-		animation: 160ms ease-out both ui-fade-in;
-	}
 	&::view-transition-old(*):only-child {
 		animation: 160ms ease-out both ui-fade-out;
-	}
-}
-
-@keyframes ui-fade-in {
-	from {
-		opacity: 0;
 	}
 }
 
 @keyframes ui-fade-out {
 	to {
 		opacity: 0;
-	}
-}
-
-@media (prefers-reduced-motion: reduce) {
-	::view-transition-group(*) {
-		animation-duration: 110ms;
 	}
 }
 

@@ -14,7 +14,7 @@
 .ui-answer-lead > h1 {
 	margin: 0;
 	color: var(--fg);
-	font: 600 2.5rem/2.75rem var(--font);
+	font: 600 1.5rem/2rem var(--font);
 	font-variant-numeric: tabular-nums;
 	letter-spacing: -0.03em;
 }
@@ -34,8 +34,6 @@
 }
 
 .ui-answer-lead[data-named] > h1 {
-	font-size: 1.5rem;
-	line-height: 1.75rem;
 	letter-spacing: -0.02em;
 }
 
@@ -53,9 +51,4 @@
 }
 .ui-mcp > .ui-answer-lead {
 	padding-bottom: 12px;
-}
-
-.ui-mcp > .ui-answer-lead > h1 {
-	font-size: 1.5rem;
-	line-height: 2rem;
 }

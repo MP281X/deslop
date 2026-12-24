@@ -328,9 +328,6 @@
 	.ui-head > h1 {
 		line-height: var(--control);
 	}
-}
-
-@media (width < 640px) {
 	/* Folded, the app's mark keeps its room, as do one or two filters. */
 	.ui-shell > .ui-bar {
 		grid-template-columns: minmax(72px, 1fr) minmax(0, max-content);

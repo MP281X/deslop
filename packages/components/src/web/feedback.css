@@ -133,11 +133,6 @@
 	color: var(--error);
 }
 
-/* A notice across a column's top runs edge to edge under its bar. */
-.ui-pane-body > .ui-notice:first-child {
-	padding-inline-start: var(--gutter);
-}
-
 /* Loading: bones in the rows' own places, shown only after 150 ms, so the layout never jumps. */
 .ui-bones {
 	animation: ui-delay 0s 150ms backwards;

@@ -23,15 +23,9 @@ export const appMarks = {
 } as const
 
 // Opaque marks include their brand background on every surface.
-export const brandMarks = {
-	...svglBrandMarks,
-
-	dual: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAMAAABiM0N1AAAAb1BMVEUUFBYmJigvLzA1NTdvb3Curq+4uLhFRUePj5DMzM3x8fH+/v75+fmHh4jd3d3W1tfj4+NVVVdlZWbHx8f29vaXl5jr6+vu7u52dndOTlDS0tN+fn+mpqfX19ceHiDz8/Pf39/c3N1eXl/m5uY+PkCgWvzVAAACRElEQVRYw+1W25ajIBAUUUHxihIvy7qT2fz/N67dYhI32TmA87AP9kvwEOpQRVF0EJx11ln/VZHwW2BoFCfsOAzjaSby4jhMmYulEnKMVFEhjBB1cwCGyLYTpnJ+YDvqghhdBb+t98E1LbLK04LxZdR7ciNDidspOQ2CsV5Gyg+H9wCTxSN+Jct48uEWKlS5/LEeOtEAKj1wNOK0qyyk0ai69sABmbuY4hdT9eqAibrqg7wyFa6iTytM95M7ijQXGazjKA/VKLrI2oG5XpIIBPmlcJnxUpZI96s2VuDCFUdWqziDx8mHYBkR48oIVc60ySLCRgcgDkKn7IHzMRgvybi+2sdbA4vrT+T1ATjpp5lhV+EQb0isK+5aifbOhqYu8TbAyScgEG3FnaMh7RBvuHr9MzAR07O6TW8fbwMorWYcy1TUu2tKWut4QxmyaFNXRfvpQtjGG25IVMU/Dtk63mZtcv6qxvnNPMZbasNt1CYwRK2bNwcNO7aLN9Ko0rxjv+PXe8pK+3gjjF8N1CWRf9EgsVO80SI1z+ISQvtVyC2yBVqghjYzsZgWt6eJG7hUu0QTjZINauIPN+C5OkQA6iHji3FDqcZtE3KBzwcnIHyFXtxA4SWInWOXjKreuprVDbOCsU/3xvjWIPVJtLhB9i7xtofauQG5+XZvz25A2fy7tzBKevGoI53pww3iUPcW7NwgLkc6U3TDdqH9urenYnxCKKt4+7pu6Aaf7u2l0A3u3du7WtzglCVfQbl2gWeddda31B92wSccqLdUegAAAABJRU5ErkJggg==',
-	mobbin:
-		'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEgAAABICAMAAABiM0N1AAAAnFBMVEUAAAAVFRU5OTlKSkpBQUEdHR0QEBBjY2O2trbQ0NC8vLxRUVEJCQkiIiJ5eXnExMQ1NTUEBARcXFz4+Pj+/v7m5uZkZGQZGRl9fX3d3d0+Pj4MDAxVVVXMzMx1dXXa2tpNTU3z8/PCwsKxsbFGRkasrKykpKTt7e0uLi4pKSni4uLU1NSLi4vo6Oifn5+GhoaCgoJbW1tubm6QkJAS5sWuAAABQklEQVRYw+3V2XKCMBSA4bBWZVFMosYoAbUWAW3R93+3QqdTI2EkXLTTi/NfnmG+CUsCQhAEQRD0LzNMS852mqFjyyNXx3FfRmO5iecjFIRTaTSaRRrOfIyJHF34aLli8oit+yG+2T46DWSED44OxL22U0PLWJCBEE+mbYfQOGw5/ZCfTBSHpDuBB0KRtU+JmjrrgaLDa5fT0XMoWus6hNn+E2d2fNN06ueffH3hh6xjZaej7noIwZQ15UXJ1RcWn7Wd+2u4qJuOv2vfGEC/AKXqviN4OITZXvkgcJHjwRD7qITiXB93tQ6Ul47dgrBYBJehEC0dvw2xq+sOhc63AEUtiIUG4v2QHxc0/46KW1YfB+Yuv0e3q/r/xktBpZno2LRRtql+8k7N8WAk90k1t4LmKlO6qqo2psb/DYIgCIL+rE8p8G6YkK0YmgAAAABJRU5ErkJggg=='
-} as const satisfies Record<Brand, string>
+export const brandMarks = svglBrandMarks satisfies Record<Brand, string>
 
 export type MarkOptions = {readonly brand?: Brand; readonly pixel?: boolean; readonly source?: string}
 
 export type Brand = typeof Brand.Type
-export const Brand = Schema.Literals(['anthropic', 'claude', 'dual', 'mobbin', 'opencode', 't3'])
+export const Brand = Schema.Literals(['anthropic', 'opencode', 't3'])

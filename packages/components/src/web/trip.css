@@ -121,12 +121,6 @@
 .ui-lines [data-tone='healthy'] {
 	color: var(--healthy);
 }
-.ui-lines [data-tone='warning'] {
-	color: var(--warning-text);
-}
-.ui-lines [data-tone='error'] {
-	color: var(--error-text);
-}
 
 /* A station: a ring on the line, its name and its time, which takes a line of its own where both do not fit. */
 .ui-stop {
@@ -405,6 +399,11 @@
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 	}
 }
+/* Inside its own white, which the page's dark would hide at the edge. */
+.ui-code:focus-visible {
+	outline-color: var(--print);
+	outline-offset: -8px;
+}
 .ui-code[disabled] {
 	cursor: default;
 }
@@ -472,15 +471,12 @@
 .ui-ticket-viewer[data-code] {
 	background: var(--paper);
 	color: var(--print);
+	scroll-snap-type: y mandatory;
 }
 
 .ui-ticket-viewer[data-code] > button:first-child {
 	background: var(--paper);
 	color: var(--print);
-}
-
-.ui-ticket-viewer[data-code] {
-	scroll-snap-type: y mandatory;
 }
 
 /* As tall as the window under the button, so only one shows at a time. */
