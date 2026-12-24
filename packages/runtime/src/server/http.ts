@@ -21,7 +21,6 @@ import {
 } from 'effect'
 import type {Scope} from 'effect'
 
-import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import {
 	Cookies,
 	Headers,
@@ -39,11 +38,10 @@ import {
 import {RpcSerialization, RpcServer} from 'effect/rpc'
 import type {Rpc, RpcGroup} from 'effect/rpc'
 
-import {Auth, HttpAuth, clientAddress, route} from '#server/auth.ts'
+import {Auth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
-import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
-import {appName, packageMetadata} from '#server/package.ts'
+import {packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
 import {AppRouter, isUnrecorded} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
@@ -57,7 +55,6 @@ import {
 	ACCOUNT_PATH,
 	Account,
 	MANIFEST_PATH,
-	MCP_PATH,
 	RPC_PATH,
 	RUNTIME_PATH,
 	RuntimeConfig,
@@ -369,35 +366,6 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 		),
 		layerRpcProtocol
 	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
-}
-
-// Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet or Gateway's cookie.
-export function layerMcp<E, R>(options: {instructions: string; registrations: Layer.Layer<never, E, R>}) {
-	return Layer.unwrap(
-		Effect.gen(function* () {
-			const metadata = yield* packageMetadata
-			;(yield* AppRouter).named([{method: '*', path: MCP_PATH}])
-			const icons = [McpSchema.Icon.make({src: new URL('/icon', (yield* Origins).app).href})]
-			const name = yield* appName
-			return Layer.provide(
-				McpServer.layerHttp({
-					allowSessionTermination: true,
-					icons,
-					instructions: options.instructions,
-					name,
-					path: MCP_PATH,
-					protocols: [McpProtocol.v2026_07_28, McpProtocol.v2025_11_25, McpProtocol.v2025_06_18],
-					registrations: Layer.provide(options.registrations, layerStructuredTools),
-					version: metadata.version
-				}),
-				Layer.mergeAll(
-					HttpAuth.layer,
-					McpStream.layer,
-					Layer.effect(HttpRouter.HttpRouter, Effect.map(AppRouter, Struct.get('router')))
-				)
-			)
-		})
-	)
 }
 
 // `ws` would buffer a 100 MiB message before any RPC schema reads it; an app whose payloads are larger raises the bound.

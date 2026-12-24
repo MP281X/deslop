@@ -1,7 +1,6 @@
-import {Array, Effect, FileSystem, Function, Layer, Option, Path, Schema, String, pipe} from 'effect'
-import type {Context} from 'effect'
+import {Array, Context, Effect, FileSystem, Function, Option, Path, Schema, String, pipe} from 'effect'
 
-import {McpSchema, McpServer, Tool} from 'effect/ai'
+import {McpSchema, McpServer, Tool, Toolkit} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
@@ -89,47 +88,57 @@ const app = (() => {
 })()
 `
 
-// An MCP App: a tool's result the host draws inline from a ui:// page, which reads its detail through app-only tools that never enter the model's context.
-export type AppUri = `ui://${string}`
-
-// A tool name as MCP allows it, safe to write into the page's script.
-export type ToolName = Lowercase<string>
-
-// The public tool's metadata: the host shows `uri` beside its result.
-export function appView(uri: AppUri) {
-	return {ui: {resourceUri: uri}}
-}
-
-// A tool only the page calls: the model is never offered it, and its results never reach the model.
-export function appOnly(uri: AppUri) {
-	return {ui: {resourceUri: uri, visibility: ['app']}}
-}
-
 export class McpFragment extends Schema.Class<McpFragment, {readonly brand: unique symbol}>('runtime/McpFragment')({
 	html: Schema.String
 }) {}
 
-// The app-only tool a server-drawn view draws its first answer with, named after the model's tool: it takes the structured result the model received, decoded with that tool's own success schema, so the view shows exactly that answer, and fails as that tool does. A view whose page rows are private to the caller, such as Gateway's people, names the services it reads them with; those rows reach only the view, never the model.
-export function resultView<
+// A tool name as MCP allows it, safe to write into the page's script.
+export type ToolName = Lowercase<string>
+
+// The title of the page a tool's picture is drawn in, on the tool the model calls; `layerStructuredTools` serves the page beside it.
+export class ViewTitle extends Context.Service<ViewTitle, string>()('@deslop/runtime/server/mcp-app/ViewTitle') {}
+
+// The page's address follows from its tool, so nothing else has to name it.
+export function viewUri(tool: string) {
+	return `ui://deslop/${tool}`
+}
+
+// A tool with its picture: the host draws its result inline from a ui:// page, through a second tool named after it that only the page calls. That one takes the structured result the model received, decoded with the tool's own success schema, so the picture shows exactly that answer, and fails as the tool does. The model is never offered it and its markup never reaches the model. A picture whose rows are private to the caller, such as Gateway's keys, names the services it reads them with.
+export function viewed<
 	const Name extends ToolName,
 	Success extends Schema.Top,
 	Failure extends Schema.Top,
+	Parameters extends Schema.Top,
+	FailureMode extends Tool.FailureMode,
+	Requirements,
 	const Dependencies extends Context.Key<unknown, unknown>[] = []
 >(
-	tool: {readonly failureSchema: Failure; readonly name: Name; readonly successSchema: Success},
-	uri: AppUri,
-	options: {readonly dependencies?: Dependencies} = {}
+	tool: Tool.Tool<
+		Name,
+		{
+			readonly failure: Failure
+			readonly failureMode: FailureMode
+			readonly parameters: Parameters
+			readonly success: Success
+		},
+		Requirements
+	>,
+	options: {readonly dependencies?: Dependencies; readonly title: string}
 ) {
-	return Tool.make(`${tool.name}_view` as const, {
-		dependencies: options.dependencies,
-		description: `The ${tool.name} result the model received, drawn for its view.`,
-		failure: tool.failureSchema,
-		parameters: Schema.Struct({result: tool.successSchema}),
-		success: McpFragment
-	})
-		.annotate(Tool.Readonly, true)
-		.annotate(Tool.Strict, true)
-		.annotate(Tool.Meta, appOnly(uri))
+	const resourceUri = viewUri(tool.name)
+	return Toolkit.make(
+		tool.annotate(Tool.Meta, {ui: {resourceUri}}).annotate(ViewTitle, options.title),
+		Tool.make(`${tool.name}_view` as const, {
+			dependencies: options.dependencies,
+			description: `The ${tool.name} result the model received, drawn for its view.`,
+			failure: tool.failureSchema,
+			parameters: Schema.Struct({result: tool.successSchema}),
+			success: McpFragment
+		})
+			.annotate(Tool.Readonly, true)
+			.annotate(Tool.Strict, true)
+			.annotate(Tool.Meta, {ui: {resourceUri, visibility: ['app']}})
+	)
 }
 
 // Only app-only reads carry markup. Hydration state stays on the server.
@@ -153,8 +162,8 @@ html,body{margin:0;background:transparent;height:auto}
 #out[aria-busy=true]:empty::before{content:'Loading…';color:var(--faint)}
 `
 
-// The built web styles, for a page the app draws on the server.
-export const stylesheet = Effect.gen(function* () {
+// The built web styles as every view's page carries them. The sandbox loads fonts only from data: URLs, so Geist for words and Geist Mono for figures travel inside the page and every face it cannot reach is dropped.
+export const viewStyles = Effect.gen(function* () {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
 	const assets = path.join(import.meta.dirname, 'client', 'assets')
@@ -169,7 +178,12 @@ export const stylesheet = Effect.gen(function* () {
 	return yield* pipe(
 		files,
 		Effect.forEach(name => fs.readFileString(name), {concurrency: 1}),
-		Effect.map(Array.join('\n'))
+		Effect.map(Array.join('\n')),
+		Effect.map(String.replaceAll(/url\([^)]*geist-latin-wght-normal[^)]*\)/gu, `url(${sansLatin})`)),
+		Effect.map(String.replaceAll(/url\([^)]*geist-latin-ext-wght-normal[^)]*\)/gu, `url(${sansLatinExt})`)),
+		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`)),
+		Effect.map(String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`)),
+		Effect.map(String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, ''))
 	)
 })
 
@@ -200,28 +214,15 @@ out.addEventListener('click', event => {
 })
 `
 
-// A view draws the model's result through the tool's `resultView`, which returns `renderMcp` markup built from the web primitives; it has no script or stylesheet of its own.
-export type McpViewOptions = {name: string; tool: ToolName; uri: AppUri}
-
-export function layerMcpView(options: McpViewOptions) {
-	return Layer.unwrap(
-		Effect.gen(function* () {
-			// The sandbox loads fonts only from data: URLs, so Geist for words and Geist Mono for figures travel inside the page and every face it cannot reach is dropped.
-			const css = pipe(
-				yield* stylesheet,
-				String.replaceAll(/url\([^)]*geist-latin-wght-normal[^)]*\)/gu, `url(${sansLatin})`),
-				String.replaceAll(/url\([^)]*geist-latin-ext-wght-normal[^)]*\)/gu, `url(${sansLatinExt})`),
-				String.replaceAll(/url\([^)]*geist-mono-latin-wght-normal[^)]*\)/gu, `url(${monoLatin})`),
-				String.replaceAll(/url\([^)]*geist-mono-latin-ext-wght-normal[^)]*\)/gu, `url(${monoLatinExt})`),
-				String.replaceAll(/@font-face\s*\{(?:(?!url\(data:)[^}])*\}/gu, '')
-			)
-			const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${options.name}</title>
+// The page a viewed tool's picture is drawn in. It has no script or stylesheet of its own: its `<tool>_view` answers with `renderMcp` markup built from the web primitives.
+export function viewPage(tool: string, title: string, styles: string) {
+	const document = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title>
 <style>
-${css}
+${styles}
 ${MCP_STYLE}
 </style></head>
 <body><div id="problem" role="alert"></div><main id="out" class="ui-mcp" aria-busy="true" tabindex="-1"></main>
-<script>const TOOL = '${options.tool}'
+<script>const TOOL = '${tool}'
 ${BRIDGE}
 const out = document.getElementById('out'), problemBox = document.getElementById('problem')
 function failed(message) {
@@ -235,23 +236,16 @@ async function render(result) {
   return view.html
 }
 </script></body></html>`
-			return McpServer.resource({
-				content: Effect.succeed(
-					McpSchema.ReadResourceResult.make({
-						contents: [
-							McpSchema.TextResourceContents.make({
-								_meta: {ui: {csp: {resourceDomains: []}}},
-								mimeType: 'text/html;profile=mcp-app',
-								text: document,
-								uri: options.uri
-							})
-						]
-					})
-				),
-				mimeType: 'text/html;profile=mcp-app',
-				name: options.name,
-				uri: options.uri
+	const page = {mimeType: 'text/html;profile=mcp-app', uri: viewUri(tool)}
+	return McpServer.registerResource({
+		...page,
+		content: Effect.succeed(
+			McpSchema.ReadResourceResult.make({
+				contents: [
+					McpSchema.TextResourceContents.make({...page, _meta: {ui: {csp: {resourceDomains: []}}}, text: document})
+				]
 			})
-		})
-	)
+		),
+		name: title
+	})
 }

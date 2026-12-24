@@ -6,7 +6,8 @@ import {Digest} from 'effect/crypto'
 import {AiGateway} from '@deslop/runtime/server/ai'
 import {Apns, layerApnsClient} from '@deslop/runtime/server/apns'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerHttp, layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerHttp, layerRpc} from '@deslop/runtime/server/http'
+import {layerMcp} from '@deslop/runtime/server/mcp'
 import {NotificationDevices, registrationRoutes} from '@deslop/runtime/server/notifications'
 
 import {RpcContracts} from '#contracts'
@@ -19,7 +20,6 @@ import {factsToolHandlers, factsTools} from '#facts/mcp.ts'
 import {Facts} from '#facts/server.ts'
 import {Extractor} from '#flights/extractor.ts'
 import {flightsHandlers, flightsHttp} from '#flights/handlers.ts'
-import {itineraryResource} from '#flights/mcp-app.ts'
 import {itineraryToolHandlers, itineraryTools} from '#flights/mcp.ts'
 import {Flights, Places} from '#flights/server.ts'
 import {Rounds} from '#rounds/server.ts'
@@ -63,7 +63,6 @@ runApp({
 				'Before looking for a flight, train, bus or stay, comparing prices or planning a trip, call read_travel_facts: it says how the user travels, so ask only what it leaves out. show_itinerary shows the coming trains and what changed on them; it never names booking codes, tickets or documents.',
 			registrations: Layer.mergeAll(
 				Layer.provide(McpServer.toolkit(itineraryTools), itineraryToolHandlers),
-				itineraryResource,
 				Layer.provide(McpServer.toolkit(factsTools), Layer.provide(factsToolHandlers, Facts.layer))
 			)
 		})

@@ -1,12 +1,11 @@
 import {Array, Duration, Effect, HashSet, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
+import {Tool} from 'effect/ai'
 
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {WATERFALL} from './mcp-app.ts'
 import {brokenSetOf, groupedSteps, outcomeOf} from './shared.ts'
 import {traceView} from './web.ts'
 
@@ -89,9 +88,8 @@ const showTrace = Tool.make('show_trace', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(WATERFALL))
 
-export const traceAppTools = Toolkit.make(showTrace, resultView(showTrace, WATERFALL))
+export const traceAppTools = viewed(showTrace, {title: 'Trace waterfall'})
 
 // What the model and inline waterfall share: a single chronological timeline with errors and logs attached to the relevant spans.
 export function verdictOf(

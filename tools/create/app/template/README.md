@@ -2,7 +2,7 @@
 
 After generating the app, run `vp install` at the workspace root. `vp run build` in the app builds the parts it has into `dist/`, for one npm package. Run `vp run preview` to build and serve them without the iPhone app. Common service commands live in the [runtime contract](../../packages/runtime/README.md).
 
-A part exists when its files are there: `src/web` for a page, `src/iphone` for an iPhone app, and a feature's `mcp.ts` and `mcp-app.ts` for its tools and their view. `vp run check` names what the manifest lacks or no longer needs.
+A part exists when its files are there: `src/web` for a page, `src/iphone` for an iPhone app, and a feature's `mcp.ts` for its tools and their views. `vp run check` names what the manifest lacks or no longer needs.
 
 <!-- part: iphone -->
 

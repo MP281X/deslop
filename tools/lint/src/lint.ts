@@ -70,7 +70,7 @@ export const lint: OxlintConfig & {
 			}
 		},
 		{
-			files: ['**/apps/*/src/*/handlers.ts', '**/tools/create/app/template/src/*/handlers.ts'],
+			files: ['**/apps/*/src/*/{handlers,mcp}.ts', '**/tools/create/app/template/src/*/{handlers,mcp}.ts'],
 			rules: {
 				'eslint/no-restricted-imports': [
 					'error',
@@ -100,9 +100,9 @@ export const lint: OxlintConfig & {
 		{
 			files: [
 				'**/apps/*/src/app.ts',
-				'**/apps/*/src/*/{mcp,mcp-app,screen,view}.ts',
+				'**/apps/*/src/*/{mcp,screen,view}.ts',
 				'**/tools/create/app/template/src/app.ts',
-				'**/tools/create/app/template/src/*/{mcp,mcp-app,screen,view}.ts'
+				'**/tools/create/app/template/src/*/{mcp,screen,view}.ts'
 			],
 			rules: {
 				'eslint/no-restricted-globals': [

@@ -1,11 +1,10 @@
 import {Array, DateTime, Effect, Option, Predicate, Result, Schema, String, Struct, pipe} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
+import {Tool} from 'effect/ai'
 
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppList, InventoryCursor, InventoryQuery, ManagedApp} from './contract.ts'
-import {APPS} from './mcp-app.ts'
 import {inventoryPage} from './page.ts'
 import {Inventory} from './server.ts'
 
@@ -48,9 +47,8 @@ const listApps = Tool.make('list_apps', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(APPS))
 
-export const inventoryTools = Toolkit.make(listApps, resultView(listApps, APPS))
+export const inventoryTools = viewed(listApps, {title: 'Deploy apps'})
 
 export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {

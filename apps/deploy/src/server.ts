@@ -6,7 +6,8 @@ import {Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {Auth, optionalUser} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
-import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
+import {layerRpc} from '@deslop/runtime/server/http'
+import {layerMcp} from '@deslop/runtime/server/mcp'
 import {ToolPath} from '@deslop/runtime/server/process'
 import {Installed} from '@deslop/runtime/server/scratch'
 import {dataDirectory} from '@deslop/runtime/server/store'
@@ -14,15 +15,13 @@ import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
 
-import {exposuresToolHandlers, exposuresTools} from '#exposures/handlers.ts'
+import {exposuresToolHandlers, exposuresTools} from '#exposures/mcp.ts'
 import {Exposures} from '#exposures/server.ts'
 import {MachineHealth} from '#health/server.ts'
-import {inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
-import {appsResource} from '#inventory/mcp-app.ts'
+import {inventoryToolHandlers, inventoryTools} from '#inventory/mcp.ts'
 import {Inventory} from '#inventory/server.ts'
 import {Machine} from '#machine/server.ts'
-import {metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
-import {resourcesResource} from '#metrics/mcp-app.ts'
+import {metricsToolHandlers, metricsTools} from '#metrics/mcp.ts'
 import {Metrics} from '#metrics/server.ts'
 import {deployNotifications} from '#push/notifications.ts'
 
@@ -95,10 +94,9 @@ runApp({
 			layerMcp({
 				instructions:
 					'Use list_apps for the machine’s inventory and read_resource_history for focused window CPU, RAM and disk comparisons. create_exposure and remove_exposure manage owned HTTPS mappings.',
-				registrations: McpServer.toolkit(toolkit).pipe(
-					Layer.provide(Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)),
-					Layer.merge(appsResource),
-					Layer.merge(resourcesResource)
+				registrations: Layer.provide(
+					McpServer.toolkit(toolkit),
+					Layer.mergeAll(inventoryToolHandlers, metricsToolHandlers, exposuresToolHandlers)
 				)
 			})
 		),

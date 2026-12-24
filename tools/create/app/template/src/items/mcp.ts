@@ -1,13 +1,12 @@
 import {Array, Effect, Option, Schema, Struct} from 'effect'
 
-import {Tool, Toolkit} from 'effect/ai'
+import {Tool} from 'effect/ai'
 
 import {Tile} from '@deslop/components/wall'
 import {WallView} from '@deslop/components/web/wall'
-import {appView, renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {WallError} from '@deslop/runtime/shared/wall'
 
-import {ITEMS} from './mcp-app.ts'
 import {Items} from './server.ts'
 
 const listItems = Tool.make('list_items', {
@@ -18,9 +17,8 @@ const listItems = Tool.make('list_items', {
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
-	.annotate(Tool.Meta, appView(ITEMS))
 
-export const itemTools = Toolkit.make(listItems, resultView(listItems, ITEMS))
+export const itemTools = viewed(listItems, {title: 'Items'})
 
 export const itemToolHandlers = itemTools.toLayer(
 	Effect.map(Items, items =>

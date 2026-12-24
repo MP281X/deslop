@@ -11,15 +11,26 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
 	pipe
 } from 'effect'
 
+import {Tool} from 'effect/ai'
+
+import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
+
 import {AppResourceUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory, ResourceSort} from './contract.ts'
 import type {AppSample, HistoryRead, Sample} from './contract.ts'
+import {Metrics} from './server.ts'
 import {bandName, chartWindow, meansOf, roundedPercent} from './shared.ts'
+import {resourcesAnswer} from './web.ts'
 
+import {MachineHealth} from '#health/server.ts'
+import {tilesByItem} from '#health/tiles.ts'
 import type {AppId, Snapshot} from '#inventory/contract.ts'
-import {ownerNames} from '#inventory/shared.ts'
+import {itemOwner, ownerNames, workloadName} from '#inventory/shared.ts'
+import {DeployError} from '#machine/contract.ts'
+import {Machine} from '#machine/server.ts'
 
 export type ResourceLimit = typeof ResourceLimit.Type
 export const ResourceLimit = pipe(
@@ -305,3 +316,46 @@ export function focusedResourceHistory(
 		stepSeconds: Duration.divideUnsafe(input.minutes, 60)
 	})
 }
+
+const readResourceHistory = Tool.make('read_resource_history', {
+	description:
+		'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
+	failure: DeployError,
+	parameters: ResourceHistoryInput,
+	success: ResourceSummary
+})
+	.annotate(Tool.Readonly, true)
+	.annotate(Tool.Strict, true)
+
+export const metricsTools = viewed(readResourceHistory, {title: 'Deploy resources'})
+
+export const metricsToolHandlers = metricsTools.toLayer(
+	Effect.gen(function* () {
+		const health = yield* MachineHealth
+		const machine = yield* Machine
+		const metrics = yield* Metrics
+		return metricsTools.of({
+			read_resource_history: input =>
+				Effect.zipWith(
+					metrics.read(HistoryQuery.make({minutes: input.minutes})),
+					machine.snapshot,
+					(history, snapshot) => focusedResourceHistory({history, snapshot}, input),
+					{concurrent: true}
+				),
+			// The apps the model was given, over the window it read.
+			read_resource_history_view: Effect.fnUntraced(function* (input) {
+				const [history, snapshot, stands] = yield* Effect.all(
+					[metrics.read(HistoryQuery.make({minutes: input.result.minutes})), machine.snapshot, health.newest],
+					{concurrency: 'unbounded'}
+				)
+				const workloads = Array.filter(snapshot.items, item => item.kind === 'service' || item.kind === 'container')
+				const ids = Record.fromIterableWith(workloads, item => Tuple.make(workloadName(item), itemOwner(item)))
+				const standing = tilesByItem(stands)
+				const tiles = Record.getSomes(
+					Record.fromIterableWith(workloads, item => Tuple.make(workloadName(item), Record.get(standing, item.id)))
+				)
+				return yield* renderMcp(h => resourcesAnswer(h, input.result, {history, ids, tiles}))
+			})
+		})
+	})
+)

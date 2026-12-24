@@ -4,7 +4,7 @@ import {Array, Effect, Function, Option, Record, Schema, String, Struct, pipe} f
 const PART_FILES: readonly (readonly [files: RegExp, part: Part])[] = [
 	[/^src\/iphone(?:\/|$)/u, 'iphone'],
 	[/^src\/web(?:\/|$)/u, 'web'],
-	[/\/mcp(?:-app)?\.ts$/u, 'mcp']
+	[/\/mcp\.ts$/u, 'mcp']
 ]
 // Lines inside a shared file that belong to parts, between `part: web, iphone` and `end part` comments.
 const PART_LINES =

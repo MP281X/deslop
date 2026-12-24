@@ -62,7 +62,7 @@
 			},
 			{
 				"name": "transport",
-				"patterns": ["apps/*/src/*/{handlers,mcp,mcp-app}.ts", "packages/runtime/src/server/mcp-app.ts"]
+				"patterns": ["apps/*/src/*/{handlers,mcp}.ts", "packages/runtime/src/server/{mcp,mcp-app}.ts"]
 			},
 			{
 				"name": "server",
@@ -105,7 +105,7 @@
 		"maxCognitive": 14,
 		"thresholdOverrides": [
 			{
-				"files": ["apps/*/src/*/{handlers,mcp,mcp-app}.ts", "packages/runtime/src/server/mcp-app.ts"],
+				"files": ["apps/*/src/*/{handlers,mcp}.ts", "packages/runtime/src/server/mcp-app.ts"],
 				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
 			},

@@ -46,7 +46,7 @@ function routeRow(h: WebHost, row: RouteFace) {
 }
 
 // What a route's runs say when it has none in the hour.
-export function noRuns(h: WebHost, range: string) {
+function noRuns(h: WebHost, range: string) {
 	return Empty(h, {symbol: SCOPE, title: LIST_WORDS.noRuns(range)})
 }
 
@@ -84,7 +84,7 @@ export function logsView(
 }
 
 // The runs a search found, in the order it found them: each says when it started, its state word and why or how long ago, and its duration against the longest.
-export function runsTable(h: WebHost, runs: readonly ReturnType<typeof runRow>[]) {
+function runsTable(h: WebHost, runs: readonly ReturnType<typeof runRow>[]) {
 	const longest = Array.reduce(runs, 1, (most, item) => Number.max(most, item.ms))
 	return Table(h, {
 		columns: [RUN.name, RUN.duration],
@@ -100,4 +100,9 @@ export function runsTable(h: WebHost, runs: readonly ReturnType<typeof runRow>[]
 			)
 		)
 	})
+}
+
+// The search_traces view: the runs found, or their own line when its range holds none.
+export function tracesView(h: WebHost, runs: Parameters<typeof runsTable>[1], range: string) {
+	return Array.isReadonlyArrayEmpty(runs) ? noRuns(h, range) : runsTable(h, runs)
 }
