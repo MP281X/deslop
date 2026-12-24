@@ -31,16 +31,17 @@ export type AppHealth = {
 }
 
 // How many times its usual a route took in a slot. One with no usual yet counts as usual.
-function ratioOf(use: SlotUse, frame: RangeFrame) {
+function timesOf(use: SlotUse, frame: RangeFrame) {
 	return pipe(
 		usualOf(frame.usual, use.key),
 		Option.map(Duration.toMillis),
-		Option.filter(usual => usual > 0),
-		Option.match({
-			onNone: Function.constant(1),
-			onSome: usual => Number.min(SLOWER.most, Duration.toMillis(use.typicalMs) / usual)
-		})
+		Option.flatMap(usual => Number.divide(Duration.toMillis(use.typicalMs), usual)),
+		Option.getOrElse(Function.constant(1))
 	)
+}
+
+function ratioOf(use: SlotUse, frame: RangeFrame) {
+	return Number.min(SLOWER.most, timesOf(use, frame))
 }
 
 function runsOf(uses: readonly SlotUse[]) {
@@ -175,7 +176,7 @@ function appOf(
 						Option.map(usualOf(read.frame.usual, route.key), usual => ({label: 'Usually', value: durationOf(usual)}))
 					)
 				],
-				figure: `${Number.round(pace.much, 1)}×`,
+				figure: `${Number.round(timesOf(route, read.frame), 1)}×`,
 				health: 'odd',
 				words: 'slower'
 			})

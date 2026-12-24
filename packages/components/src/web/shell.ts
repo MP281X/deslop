@@ -73,7 +73,7 @@ function present(options: {readonly on: boolean}) {
 }
 
 // The account's door, the bar's last control: its picture, or a person while signed out, opening its name, the shortcuts and Sign out last. Signed out, it offers Sign in with GitHub.
-function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
+function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonly shortcuts: boolean}) {
 	const profile = Option.flatMap(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
 	const pendingFlag = account.pending ? '' : undefined
@@ -116,11 +116,12 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 								)
 						)
 					),
-					h.button
-						.key('shortcuts')
-						.class('ui-menu-item')
-						.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
-						.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
+					options.shortcuts &&
+						h.button
+							.key('shortcuts')
+							.class('ui-menu-item')
+							.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
+							.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
 					Option.isSome(account.account)
 						? signsOut &&
 								account
@@ -236,7 +237,8 @@ function appBar<M>(
 							)
 					)
 				),
-				accountMenu(h, options.account)
+				// Without rows to search or move through, there are none to list.
+				accountMenu(h, options.account, {shortcuts: Option.isSome(options.search)})
 			)
 		)
 }

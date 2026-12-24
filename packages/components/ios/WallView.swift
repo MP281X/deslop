@@ -105,12 +105,8 @@ struct WallView: ExpoSwiftUI.View {
     return [first] + tiles.filter { $0.id != beside }
   }
 
-  // The leading and the tapped tile keep their view, and so does one that keeps its size and place; any other goes and comes back, so none ever slides over another.
-  private var moving: AnyTransition {
-    if still { return .opacity }
-    let coming = AnyTransition.opacity.combined(with: .scale(scale: 0.9)).animation(.spring(duration: 0.4, bounce: 0.1).delay(0.22))
-    return .asymmetric(insertion: coming, removal: .opacity.animation(.easeOut(duration: 0.12)))
-  }
+  // The leading and the tapped tile keep their view, and so does one that keeps its size and place; any other dissolves to its new place, so none ever slides over another.
+  private let dissolve = AnyTransition.opacity.animation(.easeInOut(duration: 0.2))
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<WallTile?> {
@@ -126,7 +122,7 @@ struct WallView: ExpoSwiftUI.View {
         tileView(tile, leads: leads)
           .id(stays ? tile.id : "\(tile.id) \(place) \(at)")
           .zIndex(tile.id == tapped ? 2 : leads ? 1 : 0)
-          .transition(moving)
+          .transition(dissolve)
       }
     }
     .padding(.horizontal, 10)
@@ -180,19 +176,20 @@ struct WallView: ExpoSwiftUI.View {
   // One ground under both, so it grows and changes colour while what stands on it goes and comes.
   private func tileView(_ tile: WallTile, leads: Bool) -> some View {
     let open = tile.id == beside
-    let swap = AnyTransition.asymmetric(
-      insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)), removal: .opacity.animation(.easeOut(duration: 0.12)))
     return ZStack {
       if open {
-        OpenedTile(tile: tile, props: props, close: close).transition(swap)
+        OpenedTile(tile: tile, props: props, close: close).transition(dissolve)
       } else {
         Button {
-          tapped = tile.id
+          // It only takes another identity, so nothing may show.
+          var unseen = Transaction()
+          unseen.disablesAnimations = true
+          withTransaction(unseen) { tapped = tile.id }
           props.onChoose(["selection": [tile.id]])
         } label: { TileFace(tile: tile, leads: leads && beside.isEmpty) }
           .buttonStyle(TilePress())
           .accessibilityLabel(tile.spoken)
-          .transition(swap)
+          .transition(dissolve)
       }
     }
     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -319,7 +316,7 @@ private struct TileFigure: View {
 
   var body: some View {
     layout {
-      Text(tile.figure).font(.system(size: height, weight: .semibold)).monospacedDigit().tracking(-height * 0.04)
+      Text(tile.figure).font(.system(size: height, weight: .semibold)).tracking(-height * 0.04)
         .contentTransition(.numericText())
       if words {
         Text(tile.words).font(.title2.weight(.semibold)).foregroundStyle(tile.health == .broken ? .white : .primary)
@@ -327,7 +324,7 @@ private struct TileFigure: View {
     }
     .lineLimit(1)
     .minimumScaleFactor(0.3)
-    .padding(.horizontal, 10)
+    .padding(.horizontal, words ? 16 : 8)
   }
 }
 
@@ -386,11 +383,11 @@ private struct OpenedTile: View {
         Text(tile.name).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
         Spacer(minLength: 0)
         if let close {
-          Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
+          Button(role: .close, action: close).buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).controlSize(.large).tint(.secondary)
         }
       }
       HStack(alignment: .firstTextBaseline, spacing: 10) {
-        Text(tile.figure).font(.system(size: 84, weight: .semibold)).monospacedDigit().tracking(-3).foregroundStyle(tile.tone)
+        Text(tile.figure).font(.system(size: 84, weight: .semibold)).tracking(-3).foregroundStyle(tile.tone)
         Text(tile.words).font(.title2.weight(.semibold))
       }
       .lineLimit(1)
@@ -399,7 +396,8 @@ private struct OpenedTile: View {
       if !tile.facts.isEmpty {
         VStack(spacing: 8) {
           ForEach(tile.facts, id: \.label) { fact in
-            LabeledContent(fact.label, value: fact.value).font(.subheadline)
+            LabeledContent { Text(fact.value).foregroundStyle(.primary) } label: { Text(fact.label).foregroundStyle(.secondary) }
+              .font(.subheadline)
           }
         }
       }

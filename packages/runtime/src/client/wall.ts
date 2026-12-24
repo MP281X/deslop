@@ -171,13 +171,13 @@ export function wallApp(name: string) {
 						hasListBehind: isTileOpen(message.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
 						route: message.route
 					}).viewTransition(['design-wall']),
-				// Tiles move only when what needs a look changes; figures change in place.
+				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({wall: message.result})
 					return Option.isNone(AsyncResult.value($.model.wall)) ||
 						Equal.equals(layoutOf($.model.wall), layoutOf(message.result))
 						? step
-						: step.viewTransition(['design-wall'])
+						: step.viewTransition(['design-page'])
 				}
 			}
 		}),
