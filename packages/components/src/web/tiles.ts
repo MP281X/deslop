@@ -14,8 +14,8 @@ import {RowLink} from './menu.ts'
 
 import type {Press, SymbolName} from '#src/shared/model.ts'
 
-// Tiles drawn before the browser has measured the pane: a tall screen's worth.
-const FIRST_TILES = 40
+// Tiles drawn before the browser has measured the pane: a phone's worth, since each asks for its picture at once.
+const FIRST_TILES = 12
 // How far under the edge a tile fetched from afar lands: the line over it still shows.
 const FETCHED_UNDER = 160
 

@@ -26,7 +26,7 @@ import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import type {WebHost} from './page.ts'
 import {Screen, Shell} from './shell.ts'
-import {MoveTiles} from './wall-motion.ts'
+import {MoveTiles, followPull} from './wall-motion.ts'
 
 import {failureAlert} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
@@ -156,9 +156,11 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				document.addEventListener('keydown', close)
 				document.addEventListener('paste', paste)
 				addEventListener('resize', coverPage)
+				return followPull(node)
 			}),
 			() => Effect.never,
-			Effect.fnUntraced(function* () {
+			Effect.fnUntraced(function* (letGo) {
+				letGo()
 				document.removeEventListener('keydown', close)
 				document.removeEventListener('paste', paste)
 				removeEventListener('resize', coverPage)
@@ -347,13 +349,12 @@ function faceParts<M>(h: Html.H<M>, tile: Tile, options: {readonly app: string; 
 		return [icon(h, tile), tile.health !== 'fine' && figure(h, tile), day(h, tile.hours)]
 	}
 	return [
-		h.div.class('ui-wall-icons').children(
-			...pipe(
-				options.held,
-				Array.take(12),
-				Array.map(held => h.span.key(held.id).style(inks(held, options.app)).children(icon(h, held)))
+		h.div
+			.class('ui-wall-icons')
+			.style({'--columns': `${Number.max(6, Math.ceil(options.held.length / 2))}`})
+			.children(
+				...Array.map(options.held, held => h.span.key(held.id).style(inks(held, options.app)).children(icon(h, held)))
 			)
-		)
 	]
 }
 

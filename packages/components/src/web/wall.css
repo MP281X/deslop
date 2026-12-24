@@ -180,7 +180,7 @@ button.ui-wall-tile:active {
 .ui-wall-icons {
 	display: grid;
 	flex: 1;
-	grid-template-columns: repeat(6, minmax(0, 1fr));
+	grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
 	align-content: space-evenly;
 	justify-items: center;
 	box-sizing: border-box;
@@ -217,10 +217,9 @@ button.ui-wall-tile:active {
 	}
 	> .ui-wall-tile > span:not(.ui-wall-icon) {
 		max-width: 100%;
-		overflow: hidden;
 		font: 500 0.8125rem/1rem var(--font);
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		overflow-wrap: anywhere;
+		text-align: center;
 	}
 }
 

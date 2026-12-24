@@ -244,6 +244,19 @@ it('leads an open ride with the minutes left over where it goes, then with its c
 	])
 	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive', 'To Milano, 10:17']])
 	assert.deepStrictEqual(open([ON_BOARD], at('10:00')), [['17', 'min to arrive', 'To Milano, 10:17']])
+	// Another day it says a later arrival, in the colour of what needs a look.
+	const slow = train('7', {
+		arrives: at('19:00', 25),
+		departs: at('17:05', 25),
+		live: Schema.decodeSync(RideTracking)({
+			arrivalEstimated: DateTime.toEpochMillis(at('19:40', 25)),
+			checkedAt: DateTime.toEpochMillis(now),
+			state: 'scheduled'
+		}),
+		number: '9'
+	})
+	assert.deepStrictEqual(open([slow], now)[0]?.[2], 'Arrives 19:40, not 19:00')
+	assert.deepStrictEqual(closed([slow], now)[0]?.[2], 'warning')
 	// Later today it still says from where, and within one city it names the station it goes to.
 	assert.deepStrictEqual(open([first()], NOW), [['22:22', 'To Verona, Mon 23 Nov', 'From Milano Centrale']])
 	const rogoredo = Schema.decodeSync(Place)({city: 'Milano', name: 'Milano Rogoredo', timeZone: 'UTC'})
