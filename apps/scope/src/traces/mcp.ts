@@ -7,8 +7,7 @@ import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {DurationFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {WATERFALL} from './mcp-app.ts'
-import {outcomeOf} from './screen.ts'
-import {brokenSetOf, groupedSteps} from './steps.ts'
+import {brokenSetOf, groupedSteps, outcomeOf} from './shared.ts'
 import {traceView} from './web.ts'
 
 import {CompactLog, ToolAttributes} from '#search/contract.ts'

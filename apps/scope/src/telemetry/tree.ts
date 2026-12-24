@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Reco
 
 import {SpanLink, SpanLocator, TraceSpan, TraceTree} from './contract.ts'
 import type {SpanMetadata, TraceId} from './contract.ts'
-import {brokenSpans, publicText} from './shared.ts'
+import {brokenSpans, lengthOf, publicText, workOf} from './shared.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
@@ -25,21 +25,6 @@ export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
 	readonly failedChildOmitted: boolean
 	readonly stream: boolean
 	readonly visible: boolean
-}
-
-// The spans that say how long a run took: it is over when its work is, not when a subscription it opened closes, unless it is one itself.
-export function workOf(spans: readonly TraceSpan[]) {
-	const work = Array.filter(spans, span => !span.streamed)
-	return Array.isArrayEmpty(work) ? spans : work
-}
-
-// From a moment of a trace to when the last of these spans ended.
-export function lengthOf(spans: readonly TraceSpan[], from: Duration.Duration) {
-	return pipe(
-		spans,
-		Array.reduce(from, (end, span) => Duration.max(end, Duration.sum(span.offsetMs, span.durationMs))),
-		Duration.subtract(from)
-	)
 }
 
 // A trace and the traces its links join, as one tree. The read always retains both ends of the full time range.

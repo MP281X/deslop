@@ -292,3 +292,18 @@ export function causeOf(failure: {readonly error: Option.Option<string>; readonl
 		onSome: error => failureSummary(error).headline
 	})
 }
+
+// The spans that say how long a run took: it is over when its work is, not when a subscription it opened closes, unless it is one itself.
+export function workOf(spans: readonly TraceSpan[]) {
+	const work = Array.filter(spans, span => !span.streamed)
+	return Array.isArrayEmpty(work) ? spans : work
+}
+
+// From a moment of a trace to when the last of these spans ended.
+export function lengthOf(spans: readonly TraceSpan[], from: Duration.Duration) {
+	return pipe(
+		spans,
+		Array.reduce(from, (end, span) => Duration.max(end, Duration.sum(span.offsetMs, span.durationMs))),
+		Duration.subtract(from)
+	)
+}

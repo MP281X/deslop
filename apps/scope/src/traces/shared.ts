@@ -1,10 +1,10 @@
-import {Array, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
-import {outcomeOf} from './screen.ts'
+import {durationOf} from '@deslop/components/format'
 
 import {SpanLocator} from '#telemetry/contract.ts'
 import type {TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {brokenSpans, diagnosticText, failureMessage} from '#telemetry/shared.ts'
+import {brokenSpans, causeOf, diagnosticText, failureMessage, lengthOf, workOf} from '#telemetry/shared.ts'
 
 // One answer carries every key failure and where the time went, without extra calls or tokens.
 const ROWS = 12
@@ -33,6 +33,36 @@ function coveredBy(spans: readonly TraceSpan[]) {
 	)
 }
 
+// What the run a trace is read for came to: when it started, how long it took, and why it failed in the words its route's row uses. A trace can be drawn with others joined to it by links, so only its own spans count, as they do for the row.
+export function outcomeOf(trace: TraceTree) {
+	const own = Array.filter(trace.spans, span => span.traceId === trace.id)
+	function ownAt(locator: Option.Option<SpanLocator>) {
+		return Option.flatMap(locator, found => Array.findFirst(own, span => SpanLocator.same(span, found)))
+	}
+	const root = Option.orElse(ownAt(trace.root), () => Array.head(own))
+	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
+	const ended = Option.match(root, {
+		onNone: () => Duration.zero,
+		onSome: span => Duration.sum(span.offsetMs, span.durationMs)
+	})
+	// What was under way when the run itself ended, as its row counts it.
+	const duration = lengthOf(
+		Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, ended)),
+		from
+	)
+	const failed = ownAt(trace.failure)
+	return {
+		duration,
+		failed,
+		line: Option.match(failed, {
+			onNone: () => `Passed in ${durationOf(duration)}`,
+			onSome: span => causeOf({error: failureMessage(span), span: span.name})
+		}),
+		root,
+		start: DateTime.addDuration(trace.start, from)
+	}
+}
+
 // Where a run broke: each failure at its origin, and the one the run itself is blamed on.
 export function brokenSetOf(tree: TraceTree) {
 	const origins = brokenSpans(tree.spans)
@@ -44,11 +74,11 @@ export function brokenSetOf(tree: TraceTree) {
 
 // The steps that explain a run, equal ones as one row, in the order they started: where it broke, then where the time went. What started the run, and what else that started, are runs of their own.
 export function groupedSteps(tree: TraceTree) {
+	const outcome = outcomeOf(tree)
 	const broken = brokenSetOf(tree)
 	function isBroken(span: TraceSpan) {
 		return HashSet.has(broken, SpanLocator.key(span))
 	}
-	const outcome = outcomeOf(tree)
 	// The walk puts a parent before its children.
 	const reached = Array.reduce(tree.spans, HashSet.empty<string>(), (found, span) =>
 		span.traceId === tree.id || Option.exists(span.parent, parent => HashSet.has(found, SpanLocator.key(parent)))
