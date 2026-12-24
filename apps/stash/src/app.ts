@@ -514,7 +514,7 @@ const Screen = Component.define({
 			const next = $.set(showing($.model, landed($.model, input.result)))
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-				? next.run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
+				? retryPictures(next).run(Command.map(Settle.make({recheck: false}), refused => Message.Refused({refused})))
 				: next
 		},
 		OpenArticle: ($, input) => openArticle($, input.id),
@@ -551,7 +551,7 @@ const Screen = Component.define({
 				onSome: instead => showInstead(told, {...told.model, closed: articleOf($.model.route)}, instead)
 			})
 		},
-		RetryPictures: $ => $.evolve({thumbnails: retryPictures($.model)}),
+		RetryPictures: retryPictures,
 		Route: ($, input) => {
 			// A search the address brings, through Back, Forward or a link, replaces the one typed; the address's echo of what was typed never does, since typing only replaces the address's `q`.
 			const brought = Option.getOrElse(queryOf(input.route), Function.constant(''))
@@ -654,10 +654,7 @@ const Screen = Component.define({
 				onSome: id => openArticle(viewed, id)
 			})
 		},
-		Wake: $ =>
-			$.evolve({thumbnails: retryPictures($.model)}).run(
-				Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused}))
-			)
+		Wake: $ => retryPictures($).run(Command.map(Settle.make({recheck: true}), refused => Message.Refused({refused})))
 	}
 })
 
