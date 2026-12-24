@@ -117,10 +117,11 @@ function onPage(event: MouseEvent) {
 }
 
 // The arrow a mouse presses at a side of the pages: ← on the left third, for the next one, and → on the right. The middle is none, and neither is a finger, which swipes; Safari calls a finger's click a mouse's, so the press before it says which it was.
-function sideArrow(pages: HTMLElement, press: PointerEvent) {
-	const frame = pages.getBoundingClientRect()
+function sideArrow(press: PointerEvent) {
+	if (!(press.currentTarget instanceof Element) || press.pointerType !== 'mouse') return Option.none()
+	const frame = press.currentTarget.getBoundingClientRect()
 	const at = (press.clientX - frame.left) / frame.width
-	if (press.pointerType !== 'mouse' || Number.between(at, {maximum: 2 / 3, minimum: 1 / 3})) return Option.none()
+	if (Number.between(at, {maximum: 2 / 3, minimum: 1 / 3})) return Option.none()
 	return Option.some(at < 1 / 2 ? 'ArrowLeft' : 'ArrowRight')
 }
 
@@ -148,20 +149,26 @@ function overChrome(node: HTMLElement, event: PointerEvent) {
 // Keep the pages clear until a tap, keyboard focus or a mouse hovering over the header.
 const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unknown) => {
 	if (!(node instanceof HTMLElement)) return Stream.empty
-	const taps = pipe(
-		Stream.fromEventListener<PointerEvent>(node, 'pointerdown', {passive: true}),
-		Stream.merge(Stream.fromEventListener<PointerEvent>(node, 'click')),
-		Stream.mapAccum(
-			() => ({arrow: Option.none<string>(), presses: 0}),
-			(last, event) => {
-				if (event.type === 'pointerdown') {
-					return [{arrow: sideArrow(node, event), presses: Number.increment(last.presses)}, []]
-				}
-				// The second half of a double click that opened the chapter is no press on its pages.
-				return [last, onPage(event) && event.detail <= last.presses ? [last.arrow] : []]
-			}
-		)
-	)
+	// Each click with the arrow of its own press, noted as they happen, so two that wait for a busy page never share one.
+	const taps = watch<Option.Option<string>>(out => {
+		const arrow = MutableRef.make(Option.none<string>())
+		const presses = MutableRef.make(0)
+		function press(event: PointerEvent) {
+			MutableRef.set(arrow, sideArrow(event))
+			MutableRef.increment(presses)
+		}
+		function click(event: MouseEvent) {
+			// The second half of a double click that opened the chapter is no press on its pages.
+			if (!onPage(event) || event.detail > MutableRef.get(presses)) return
+			Queue.offerUnsafe(out, MutableRef.getAndSet(arrow, Option.none()))
+		}
+		node.addEventListener('pointerdown', press, {passive: true})
+		node.addEventListener('click', click)
+		return () => {
+			node.removeEventListener('pointerdown', press)
+			node.removeEventListener('click', click)
+		}
+	})
 	const pointed = pipe(
 		Stream.fromEventListener<PointerEvent>(node, 'pointermove', {passive: true}),
 		Stream.map(event => overChrome(node, event)),

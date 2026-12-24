@@ -422,6 +422,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 	const all = MutableRef.make(Array.empty<Entry>())
 	const shown = MutableRef.make(Array.empty<Entry>())
 	const active = MutableRef.make(0)
+	// The entry an arrow or the pointer chose, while it is listed.
+	const picked = MutableRef.make(Option.none<Entry>())
 	const release = MutableRef.make(Function.constVoid)
 	const watching = MutableRef.make(Option.none<MutationObserver>())
 	// Where focus was when it came to the field.
@@ -456,6 +458,11 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		Option.map(chosen, option => {
 			option.scrollIntoView({block: 'nearest'})
 		})
+	}
+
+	function pick(index: number) {
+		choose(index)
+		MutableRef.set(picked, Array.get(MutableRef.get(shown), index))
 	}
 
 	function close() {
@@ -560,10 +567,19 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
 		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
 		// An entry chosen by hand stays chosen while the list under it changes. The bar's own choice is the first, whichever comes first by then, as an app's search answers a moment after the query.
-		const last = MutableRef.get(shown)
-		const before = pipe(last, Array.findFirstIndex(isSafe), Option.contains(MutableRef.get(active)))
-			? Option.none()
-			: Array.get(last, MutableRef.get(active))
+		const kept = Option.flatMap(MutableRef.get(picked), entry =>
+			pipe(
+				matches,
+				Array.findFirstIndex(match => Option.exists(entry.control, control => Option.contains(match.control, control))),
+				Option.orElse(() =>
+					Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
+				)
+			)
+		)
+		MutableRef.set(
+			picked,
+			Option.flatMap(kept, index => Array.get(matches, index))
+		)
 		MutableRef.set(shown, matches)
 		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
 		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
@@ -617,7 +633,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		)
 		Array.forEach(elements(matchList, '[role="option"]'), (row, index) => {
 			row.addEventListener('pointermove', () => {
-				if (MutableRef.get(active) !== index) choose(index)
+				if (MutableRef.get(active) !== index) pick(index)
 			})
 			// The field keeps focus through a press, so the bar does not close before the entry runs.
 			row.addEventListener('pointerdown', event => {
@@ -629,18 +645,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		})
 		choose(
 			pipe(
-				before,
-				Option.flatMap(entry =>
-					pipe(
-						matches,
-						Array.findFirstIndex(match =>
-							Option.exists(entry.control, control => Option.contains(match.control, control))
-						),
-						Option.orElse(() =>
-							Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
-						)
-					)
-				),
+				kept,
 				// A query chooses first its best match that only opens or moves, and none where every match writes.
 				Option.orElse(() => Array.findFirstIndex(matches, isSafe)),
 				Option.getOrElse(Function.constant(-1))
@@ -813,8 +818,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			input.setAttribute('aria-controls', 'ui-palette-list')
 			input.setAttribute('aria-expanded', 'true')
 			// A fresh bar chooses its first entry, not the last query's.
-			MutableRef.set(shown, Array.empty())
-			MutableRef.set(active, 0)
+			MutableRef.set(picked, Option.none())
 			collect()
 			MutableRef.set(release, HtmlSubscription.holdModal(panel))
 			// What the page draws while the bar is open, such as rows a search just brought, joins the entries.
@@ -834,7 +838,7 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		const count = MutableRef.get(shown).length
 		if (count === 0) return
 		const chosen = MutableRef.get(active)
-		choose(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
+		pick(Number.remainder((chosen >= 0 ? chosen + by : Number.min(0, by)) + count, count))
 	}
 
 	// What each key does in the open bar's field.
