@@ -46,6 +46,12 @@ export function commentOf(text: string) {
 	return pipe(text, String.replaceAll(new RegExp(URL_PATTERN.source, 'giu'), ''), plainText)
 }
 
+// The owner's words as a document quotes them, on one line and without their links; nothing where they shared a link alone.
+export function quoteOf(text: string) {
+	const words = commentOf(text)
+	return String.isEmpty(words) ? '' : `> ${words}`
+}
+
 // The post's document, its transcript included, cut to about 100,000 tokens, so with the pictures, the prompt and 32,000 output tokens one request stays inside the model's window. A token is about four ASCII characters or one other.
 export function fitText(text: string) {
 	const tokens = 100_000

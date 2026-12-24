@@ -27,7 +27,7 @@ import {pictureReader} from './pictures.ts'
 
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
-import {commentOf, fitPictures, hasVideo, parseUrl, webUrl} from '#notes/content.ts'
+import {fitPictures, hasVideo, parseUrl, quoteOf, webUrl} from '#notes/content.ts'
 import {Extraction, NoteAnswer, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
@@ -267,15 +267,8 @@ function* makeReader() {
 			{watching: Option.some(step)}
 		)
 		const start = section(
-			appended(
-				{markdown: '', sources: []},
-				pipe(
-					// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
-					Option.liftPredicate(commentOf(comment), String.isNonEmpty),
-					Option.map(words => `> ${words}`),
-					Option.getOrElse(Function.constant(''))
-				)
-			),
+			// Every link leaves the shared words whole, as the stored URL is cleaned of its tracking query, so none leaves a stray `?s=12` behind.
+			appended({markdown: '', sources: []}, quoteOf(comment)),
 			main,
 			{top: true}
 		)
