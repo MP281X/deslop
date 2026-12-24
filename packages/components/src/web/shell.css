@@ -193,6 +193,7 @@
 /* What narrows the list follows the app's name and scrolls sideways before it pushes anything out. */
 .ui-bar-filters {
 	display: flex;
+	align-items: center;
 	flex: 0 1 auto;
 	min-width: 0;
 	/* As tall as a finger's target, which the scroller would cut to the 28 px drawn. */
