@@ -219,17 +219,14 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	static readonly table = 'chapters'
 }
 
-// A cubari series answer: imgur pages are objects, every other source's pages are links.
+// A community index as cubari answers it.
 export class CubariSeries extends Schema.Class<CubariSeries, {readonly brand: unique symbol}>('opm/CubariSeries')({
 	chapters: Schema.Record(
 		Schema.String,
 		Schema.Struct({
-			groups: Schema.Record(
-				Schema.String,
-				Schema.Array(Schema.Union([Schema.String, Schema.Struct({src: Schema.String})]))
-			),
+			groups: Schema.Record(Schema.String, Schema.Array(Schema.String)),
 			release_date: Schema.OptionFromOptionalKey(Schema.Record(Schema.String, DateTimeUtcFromFiniteSeconds)),
-			// imgchest albums without a name answer null.
+			// A chapter without a name may answer null.
 			title: Schema.OptionFromOptionalKey(Schema.OptionFromNullOr(Schema.String))
 		})
 	)

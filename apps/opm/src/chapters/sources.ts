@@ -1,10 +1,10 @@
-import {Array, DateTime, Function, Option, Predicate, Record, Result, Schema, String, pipe} from 'effect'
+import {Array, DateTime, Function, Number, Option, Order, Predicate, Record, Result, Schema, String, pipe} from 'effect'
 
 import {Base64Url} from 'effect/encoding'
 import {NetAddress} from 'effect/net'
 
 import {ChapterNumberFromString, Chapter, Post} from './contract.ts'
-import type {CubariSeries, Series} from './contract.ts'
+import type {ChapterIdentity, CubariSeries, Series} from './contract.ts'
 
 const MANGA_RELEASE =
 	/<a\b(?=[^>]*\sdata-chapter-group=["']chapters["'])(?=[^>]*\shref=["'](?<link>(?:https:\/\/mangaberri\.com)?\/read\/one-punch-man\/\d+)["'])[^>]*>\s*<strong>\s*Chapter\s+(?<number>\d+(?:\.\d+)?)\s*<\/strong>\s*<span>[^<]*?·\s*(?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
@@ -27,42 +27,37 @@ export const INDEXES = {manga: 'OPM', webcomic: 'JYHJU'}
 export const JsonString = Schema.fromJsonString(Schema.String)
 export const JsonPages = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// Only a link the reader loads reaches the iPhone, which loads every page it is given; the dead proxy's links unwrap to the file they point at. The loader admits a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
-function publicLink(link: string) {
+// A group's pages, if all of them may be loaded and the group fits in a chapter. The dead proxy's links unwrap to the file they point at, and its error texts drop.
+function groupPages(pages: readonly string[]) {
 	return pipe(
-		Option.fromNullishOr(WRAPPED.exec(link)?.groups?.['encoded']),
-		Option.match({
-			onNone: () => Option.some(link),
-			onSome: encoded => Result.getSuccess(Base64Url.decodeString(encoded))
-		}),
-		Option.filter(candidate =>
-			Option.exists(
-				Option.fromNullishOr(URL.parse(candidate)),
-				url =>
-					url.protocol === 'https:' &&
-					!String.isEmpty(url.hostname) &&
-					url.hostname !== 'localhost' &&
-					!String.endsWith(url.hostname, '.local') &&
-					!String.endsWith(url.hostname, '.localhost') &&
-					!String.includes(url.hostname, ':') &&
-					!Result.isSuccess(NetAddress.ipFromString(url.hostname)) &&
-					Option.isNone(String.match(url.hostname, /^[\d.]+$/u))
-			)
-		)
-	)
-}
-
-// A group's pages, if every URL is admitted and the group fits in a chapter; the dead proxy's error texts drop.
-function groupPages(pages: CubariSeries['chapters'][string]['groups'][string]) {
-	return Option.liftPredicate(
-		Array.getSomes(
-			Array.map(pages, page => {
-				if (Predicate.isString(page)) return publicLink(page)
-				return publicLink(page.src)
+		pages,
+		Array.map(page =>
+			Option.match(Option.fromNullishOr(WRAPPED.exec(page)?.groups?.['encoded']), {
+				onNone: () => page,
+				onSome: encoded => Result.getOrElse(Base64Url.decodeString(encoded), Function.constant(''))
 			})
 		),
-		// Chapters run to a few dozen pages; the iPhone lays out every page of the list it is given.
-		links => Array.isReadonlyArrayNonEmpty(links) && links.length === pages.length && links.length <= 500
+		Option.liftPredicate(
+			links =>
+				Array.isReadonlyArrayNonEmpty(links) &&
+				// Chapters run to a few dozen pages; the iPhone lays out every page of the list it is given.
+				links.length <= 500 &&
+				// The iPhone loads every page it is given: only a name on the public internet over https, never plain http, an address typed as numbers or a name on the local network.
+				Array.every(links, link =>
+					Option.exists(
+						Option.fromNullishOr(URL.parse(link)),
+						url =>
+							url.protocol === 'https:' &&
+							!String.isEmpty(url.hostname) &&
+							url.hostname !== 'localhost' &&
+							!String.endsWith(url.hostname, '.local') &&
+							!String.endsWith(url.hostname, '.localhost') &&
+							!String.includes(url.hostname, ':') &&
+							!Result.isSuccess(NetAddress.ipFromString(url.hostname)) &&
+							Option.isNone(String.match(url.hostname, /^[\d.]+$/u))
+					)
+				)
+		)
 	)
 }
 
@@ -122,7 +117,13 @@ export function postsFromReader(kind: Series) {
 	}
 }
 
-export function chaptersFromIndex(kind: Series) {
+export function chaptersFromIndex(kind: Series, saved: readonly ChapterIdentity[], now: DateTime.Utc) {
+	const newest = pipe(
+		saved,
+		Array.filterMap(chapter => (chapter.series === kind ? Result.succeed(chapter.number) : Result.failVoid)),
+		Array.sort(Order.Number),
+		Array.last
+	)
 	return (index: CubariSeries) =>
 		pipe(
 			Record.toEntries(index.chapters),
@@ -142,7 +143,8 @@ export function chaptersFromIndex(kind: Series) {
 					Option.map(found =>
 						Chapter.make({
 							...found,
-							announcedAt: Option.none(),
+							// A gap filled is history; above every saved chapter it is a release the reader has not given yet.
+							announcedAt: Option.liftPredicate(now, () => Option.exists(newest, Number.isLessThan(found.number))),
 							postedAt:
 								kind === 'webcomic'
 									? Option.none()

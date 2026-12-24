@@ -2,7 +2,7 @@ import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, pipe
 
 import {HttpClientResponse} from 'effect/http'
 
-import type {Post} from './contract.ts'
+import type {ChapterIdentity, Post} from './contract.ts'
 import {Chapter, CubariSeries, Series} from './contract.ts'
 import type {makeProviderRead} from './provider-read.ts'
 import {READERS, INDEXES, chaptersFromIndex, postsFromReader, pagesFromReader} from './sources.ts'
@@ -49,27 +49,28 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				title: ''
 			})
 		}),
-		indexed: pipe(
-			Series.literals,
-			Effect.forEach(
-				kind =>
-					provider
-						.read(
-							`https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`,
-							'cubari',
-							'series',
-							HttpClientResponse.schemaBodyJson(CubariSeries),
-							answer => Record.isEmptyRecord(answer.chapters)
-						)
-						.pipe(
-							Effect.map(chaptersFromIndex(kind)),
-							Effect.tapError(error => Effect.logWarning(`The ${kind} community index was not read`, error)),
-							Effect.orElseSucceed(Array.empty)
-						),
-				{concurrency: 'unbounded'}
-			),
-			Effect.map(Array.flatten)
-		),
+		indexed: Effect.fnUntraced(function* (saved: readonly ChapterIdentity[], now: DateTime.Utc) {
+			return Array.flatten(
+				yield* Effect.forEach(
+					Series.literals,
+					kind =>
+						provider
+							.read(
+								`https://cubari.moe/read/api/gist/series/${INDEXES[kind]}/`,
+								'cubari',
+								'series',
+								HttpClientResponse.schemaBodyJson(CubariSeries),
+								answer => Record.isEmptyRecord(answer.chapters)
+							)
+							.pipe(
+								Effect.map(chaptersFromIndex(kind, saved, now)),
+								Effect.tapError(error => Effect.logWarning(`The ${kind} community index was not read`, error)),
+								Effect.orElseSucceed(Array.empty)
+							),
+					{concurrency: 'unbounded'}
+				)
+			)
+		}),
 		releases: Effect.forEach(
 			Series.literals,
 			kind => {

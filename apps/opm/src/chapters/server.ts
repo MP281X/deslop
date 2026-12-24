@@ -99,7 +99,6 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			if (Array.isReadonlyArrayNonEmpty(round.unreadable)) {
 				yield* Effect.logWarning('No readable source for chapters', round.unreadable)
 			}
-			// The round reports the outage.
 			if (round.readerOutage) {
 				return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
 			}

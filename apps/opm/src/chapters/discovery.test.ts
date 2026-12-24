@@ -169,7 +169,7 @@ it.effect(
 )
 
 it.effect(
-	'reads a dated webcomic card once and prefers its ordered pages to the archive',
+	'reads a dated webcomic card once and keeps the order of its pages',
 	Effect.fnUntraced(function* () {
 		const fixture = providers({
 			[WEBCOMIC]: () =>
@@ -204,7 +204,29 @@ it.effect(
 		)
 		assert.strictEqual(fixture.callsTo('https://opmwc.anwinsharon.com/read/158'), 1)
 		assert.strictEqual(fixture.callsTo('https://opmwc.anwinsharon.com/read/161'), 0)
-		assert.strictEqual(fixture.callsTo('https://cubari.moe/read/api/imgchest/series/qe4gz2dzk7j/'), 0)
+	})
+)
+
+it.effect(
+	'fills gaps from the index silently and announces what only it has above the saved chapters',
+	Effect.fnUntraced(function* () {
+		const indexed = {groups: {English: ['https://example.com/index.png']}}
+		const fixture = providers({
+			[MANGA]: () => response(release(247)),
+			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'245': indexed, '247': indexed}})),
+			[WEBCOMIC_INDEX]: () => response(ARCHIVE_BODY)
+		})
+		assert.deepStrictEqual(
+			Array.map((yield* fixture.round([chapter('manga', 244), chapter('manga', 246)])).fresh, found => [
+				keyOf(found),
+				Option.isSome(found.announcedAt)
+			]),
+			[
+				[chapter('manga', 245), false],
+				[chapter('manga', 247), true],
+				[chapter('webcomic', 160), false]
+			]
+		)
 	})
 )
 
