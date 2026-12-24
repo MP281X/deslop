@@ -53,8 +53,6 @@ export class SpanLocator extends Schema.Class<SpanLocator, {readonly brand: uniq
 	static readonly key = (span: {readonly spanId: SpanId; readonly traceId: TraceId}) => `${span.traceId}:${span.spanId}`
 }
 
-// The first 53 bits of a record's digest, exact in a number and usable as its row id.
-export type LogId = typeof LogId.Type
 export const LogId = pipe(Schema.Int, Schema.brand('ScopeLogId'))
 
 export type ServiceName = typeof ServiceName.Type
@@ -98,6 +96,7 @@ export class StoredStatement extends Model.Class<StoredStatement>('StoredStateme
 export class StoredTrace extends Model.Class<StoredTrace>('StoredTrace')({
 	broken: Model.FieldOption(Schema.Uint8Array),
 	duration: Schema.DurationFromMillis,
+	// Neither written nor read: dropping it rewrites every trace, which outlasts the time an update has to answer.
 	end: DateTimeUtcFromFiniteMillis,
 	id: Schema.Int,
 	// Whether it was kept when it turned a day old; until then it may still be dropped as routine.
@@ -130,8 +129,8 @@ export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 	id: Schema.Int,
 	// Whether Gateway identified its sender; an anonymous export never replaces an identified span.
 	identified: Model.BooleanSqlite,
-	// 0 is work, whose duration is latency; 1 a stream's lifetime, 2 a machine's timer, 3 a request no route answered.
-	kind: Schema.Literals([0, 1, 2, 3]),
+	// 0 is work, whose duration is latency; 1 a stream's lifetime, 3 a request no route answered.
+	kind: Schema.Literals([0, 1, 3]),
 	name: Schema.String,
 	parent: Model.FieldOption(Schema.Uint8Array),
 	resource: Schema.Int,
@@ -149,7 +148,7 @@ export class StoredSpan extends Model.Class<StoredSpan>('StoredSpan')({
 export class StoredLog extends Model.Class<StoredLog>('StoredLog')({
 	attributes: Model.JsonFromString(Attributes),
 	id: LogId,
-	// Whether Gateway identified its sender; an identified export replaces an anonymous record with the same digest.
+	// Neither written nor read: without the column, the release an update falls back to would refuse every log.
 	identified: Model.BooleanSqlite,
 	message: Schema.String,
 	resource: Schema.Int,
@@ -173,7 +172,7 @@ export class StoredSpanLink extends Model.Class<StoredSpanLink>('StoredSpanLink'
 
 // Timings and failure messages, without attributes or log bodies.
 export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: unique symbol}>('scope/SpanMetadata')({
-	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
+	...Struct.pick(StoredResource.fields, ['runtime', 'service']),
 	// None while the span is still open.
 	duration: StoredSpan.fields.duration,
 	// The status message of a failed or denied span.
@@ -191,9 +190,12 @@ export class SpanMetadata extends Schema.Class<SpanMetadata, {readonly brand: un
 }) {}
 
 // One span, read from OTLP once on arrival; queries answer it with hex ids, its sender and its whole attributes.
-export class Span extends SpanMetadata.extend<Span>('scope/Span')({attributes: StoredAttributes}) {}
+export class Span extends SpanMetadata.extend<Span>('scope/Span')({
+	...Struct.pick(StoredResource.fields, ['run', 'version']),
+	attributes: StoredAttributes
+}) {}
 
-// One log record; the identity of one that carries no id of its own is the digest of what it carries.
+// One log record.
 export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('scope/Log')({
 	...Struct.pick(StoredResource.fields, ['run', 'runtime', 'service', 'version']),
 	attributes: StoredAttributes,
@@ -207,6 +209,11 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	time: StoredLog.fields.time,
 	traceId: Schema.OptionFromNullOr(TraceId)
 }) {}
+
+// A log as it arrives, before it has a row.
+export class ArrivingLog extends Schema.Class<ArrivingLog, {readonly brand: unique symbol}>('scope/ArrivingLog')(
+	Struct.omit(Log.fields, ['id'])
+) {}
 
 export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
@@ -275,7 +282,7 @@ export class Trace extends Schema.Class<Trace, {readonly brand: unique symbol}>(
 	rooted: Schema.Boolean,
 	spans: Schema.Int,
 	start: DateTimeUtcFromFiniteMillis,
-	// A subscription or a machine's timer: its lifetime is a wait, not an operation's latency.
+	// A subscription: its lifetime is a wait, not an operation's latency.
 	waits: Schema.Boolean
 }) {}
 

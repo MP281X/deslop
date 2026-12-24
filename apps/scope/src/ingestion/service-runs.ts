@@ -9,7 +9,6 @@ import {AppName} from '@deslop/runtime/shared/activity'
 import {ServiceRun} from './contract.ts'
 
 import {ServiceName, appName} from '#telemetry/contract.ts'
-import {finite} from '#telemetry/numbers.ts'
 import {appOf, effectiveRuntime} from '#telemetry/senders.ts'
 
 export function serviceRuns(sql: SqlClient.SqlClient) {
@@ -33,9 +32,9 @@ export function serviceRuns(sql: SqlClient.SqlClient) {
 				WITH recent AS MATERIALIZED (
 					SELECT resources.*, ${appOf(sql, service)} AS app,
 						${effectiveRuntime(sql, service, sql`resources.runtime`)} AS side,
-						(SELECT start FROM spans WHERE resource = resources.id AND ${finite(sql, sql`start`)}
+						(SELECT start FROM spans WHERE resource = resources.id
 							ORDER BY start DESC LIMIT 1) AS lastSpan,
-						(SELECT time FROM logs WHERE resource = resources.id AND ${finite(sql, sql`time`)}
+						(SELECT time FROM logs WHERE resource = resources.id
 							ORDER BY time DESC LIMIT 1) AS lastLog
 					FROM resources WHERE ${where}
 				), heard AS MATERIALIZED (

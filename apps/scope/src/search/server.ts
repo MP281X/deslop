@@ -26,7 +26,6 @@ import {logRow, pageOf, phrase, pickRoutes, routePage, traceRow} from './results
 
 import {LOG_LEVELS, Log, Span, appName} from '#telemetry/contract.ts'
 import type {ServiceName} from '#telemetry/contract.ts'
-import {finite} from '#telemetry/numbers.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosticText} from '#telemetry/shared.ts'
 
@@ -56,8 +55,6 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					${traceJoins}
 					WHERE ${sql.and([
 						sql`NOT traces.waits`,
-						finite(sql, sql`traces.start`),
-						finite(sql, sql`traces.duration`),
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
@@ -92,7 +89,6 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					SELECT ${telemetry.fragments.logColumns} ${telemetry.fragments.logFrom}
 					WHERE ${sql.and([
 						sql`logs.time >= ${query.cutoff}`,
-						finite(sql, sql`logs.time`),
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
 							Option.map(Option.fromNullOr(query.traceId), traceId => sql`traces.traceId = unhex(${traceId})`),
@@ -103,11 +99,11 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							Option.map(Option.fromNullOr(query.minimum), minimum => sql`logs.severity >= ${minimum}`)
 						])
 					])}
-					ORDER BY logs.time DESC, logs.id
+					ORDER BY logs.time DESC, logs.id DESC
 					LIMIT ${Number.increment(query.limit)} OFFSET ${query.offset}
 				`
 		})
-		// The spans of one name that measure work: a stream, a machine's timer and an unrouted request are kinds of their own.
+		// The spans of one name that measure work: a stream and an unrouted request are kinds of their own.
 		const readLatency = SqlSchema.findOne({
 			Request: LatencyQuery,
 			Result: LatencyAnswer.mapFields(fields => ({...fields, outcomes: Schema.fromJsonString(fields.outcomes)})),
@@ -115,7 +111,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				WITH sample AS MATERIALIZED (
 				SELECT sample.duration, sample.status, iif(json_type(sample.attributes, '$.outcome') = 'text', sample.attributes ->> 'outcome', NULL) AS outcome
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
-				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND ${finite(sql, sql`sample.duration`)} AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
+				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
 				AND ${Option.match(Option.fromNullOr(query.services), {
 					onNone: () => sql`1=1`,
 					onSome: names => sql`resources.service IN ${sql.in(names)}`

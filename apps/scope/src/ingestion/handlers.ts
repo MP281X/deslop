@@ -9,7 +9,7 @@ import type {TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
 import {LogsRequest, RejectedExport, TracesRequest} from './contract.ts'
-import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
+import type {Origin} from './contract.ts'
 import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
 import {Ingestion} from './server.ts'
@@ -32,7 +32,7 @@ export const ingestionHttp = layerHttp(
 		const ingest = Effect.fnUntraced(function* <A, I>(
 			path: IngestRoute,
 			schema: Schema.Codec<A, I>,
-			save: (payload: A, origin: Origin) => Effect.Effect<RejectedRecords, MalformedExportError | TelemetryError>
+			save: (payload: A, origin: Origin) => Effect.Effect<void, TelemetryError>
 		) {
 			const request = yield* HttpServerRequest.HttpServerRequest
 			function credential() {
@@ -43,7 +43,7 @@ export const ingestionHttp = layerHttp(
 			const person = yield* Effect.result(optionalUser(auth, request.headers))
 			if (Result.isFailure(person)) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 503}))
-				return HttpServerResponse.jsonUnsafe({code: 14, message: 'Identity service unavailable'}, {status: 503})
+				return HttpServerResponse.empty({status: 503})
 			}
 			// Exports per sender and minute. A missing or refused identity is still an admitted public sender, budgeted by its address, which several apps on one machine share; a request without one comes from this machine.
 			const [sender, budget] = Option.match(person.success, {
@@ -52,13 +52,10 @@ export const ingestionHttp = layerHttp(
 			})
 			if (!(yield* Ref.modify(yield* Cache.get(admissions, sender), used => [used < budget, Number.increment(used)]))) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: 429}))
-				return HttpServerResponse.jsonUnsafe(
-					{code: 8, message: 'OTLP admission budget exhausted'},
-					{headers: {'retry-after': '60'}, status: 429}
-				)
+				return HttpServerResponse.empty({headers: {'retry-after': '60'}, status: 429})
 			}
 			const origin = Option.isSome(person.success) ? 'identified' : 'anonymous'
-			const response = yield* reply(path, schema, payload => save(payload, origin))
+			const response = yield* reply(schema, payload => save(payload, origin))
 			if (response.status >= 400) {
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: response.status}))
 			}

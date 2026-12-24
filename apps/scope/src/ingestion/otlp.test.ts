@@ -1,13 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Option, Schema, Struct} from 'effect'
 
-import {TelemetryError} from '@deslop/runtime/shared/activity'
-
-import {LogsRequest, Nano, TracesRequest} from './contract.ts'
-import {logGroups, logOf, logTimeOf, senderOf, spansOf} from './otlp.ts'
-
-import {LogId} from '#telemetry/contract.ts'
+import {LogsRequest, TracesRequest} from './contract.ts'
+import {logsOf, spansOf} from './otlp.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 
@@ -22,6 +18,7 @@ function exported(service: string, spans: readonly unknown[]) {
 function span(fields: Record<string, unknown>) {
 	return {
 		endTimeUnixNano: '10000000',
+		name: 'work',
 		spanId: '1111111111111111',
 		startTimeUnixNano: '0',
 		traceId: '1234567890abcdef1234567890abcdef',
@@ -59,14 +56,13 @@ it('keeps no credential or person in a name or in the words of a structured log 
 			]
 		}
 	}
-	const lines = logGroups(
-		Schema.decodeSync(LogsRequest)({resourceLogs: [{scopeLogs: [{logRecords: [{body, timeUnixNano: '0'}]}]}]})
+	const logs = logsOf(
+		Schema.decodeSync(LogsRequest)({
+			resourceLogs: [{scopeLogs: [{logRecords: [{body, severityNumber: 9, timeUnixNano: '0'}]}]}]
+		}),
+		RECEIVED
 	)
-	const log = Option.getOrThrow(Array.head(lines.groups[0]?.records ?? []))
-	assert.strictEqual(
-		logOf(senderOf(Option.none()), log, LogId.make(1), RECEIVED, Duration.zero).message,
-		'message signed in by'
-	)
+	assert.deepStrictEqual(Array.map(logs, Struct.get('message')), ['message signed in by'])
 })
 
 // A span that ended on these errors.
@@ -146,81 +142,13 @@ it('calls a failed span denied when every exception is an AuthError or the respo
 	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('status')), ['denied', 'denied', 'failed'])
 })
 
-it.effect(
-	'reads integer timestamps exactly and encodes both OTLP spellings as the same decimal',
-	Effect.fnUntraced(function* () {
-		const numeric = yield* Schema.decodeEffect(Nano)(9_007_199_254_740_991)
-		const decimal = yield* Schema.decodeEffect(Nano)('9007199254740991')
-		assert.strictEqual(Duration.toNanosUnsafe(numeric), 9_007_199_254_740_991n)
-		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), yield* Schema.encodeEffect(Nano)(decimal))
-		assert.strictEqual(yield* Schema.encodeEffect(Nano)(numeric), '9007199254740991')
-	})
-)
-
-it.effect(
-	'keeps storage diagnostics off the telemetry wire',
-	Effect.fnUntraced(function* () {
-		const error = TelemetryError.make({cause: Option.some('private database diagnostic'), message: 'Unavailable'})
-		const encoded = yield* Schema.encodeEffect(Schema.fromJsonString(TelemetryError))(error)
-		assert.deepStrictEqual(error.cause, Option.some('private database diagnostic'))
-		assert.strictEqual(encoded, '{"_tag":"TelemetryError","message":"Unavailable"}')
-	})
-)
-
-it('decodes span siblings independently and only keeps valid records for projection', () => {
-	const rows = spansOf(
-		exported('scope-server', [span({name: 'kept'}), span({spanId: 'bad'}), span({startTimeUnixNano: -1})]),
-		RECEIVED
-	)
-	assert.deepStrictEqual(rows.rejected, {malformed: 2})
+it('drops a record it cannot read and keeps the rest of the export', () => {
+	const good = {severityNumber: 9, timeUnixNano: '0'}
+	const rows = spansOf(exported('trips', [span({parentSpanId: 'abc'}), span({name: 'kept'})]), RECEIVED)
 	assert.deepStrictEqual(Array.map(rows.spans, Struct.get('name')), ['kept'])
+	const logs = Schema.decodeSync(LogsRequest)({
+		resourceLogs: [{scopeLogs: [{logRecords: [{...good, severityNumber: 25}, good]}]}]
+	})
+	assert.lengthOf(logsOf(logs, RECEIVED), 1)
+	assert.lengthOf(spansOf(exported('trips', [span({spanId: 'abc'})]), RECEIVED).spans, 0)
 })
-
-it.effect(
-	'decodes log siblings independently without dropping the other scopes of a sender',
-	Effect.fnUntraced(function* () {
-		const batch = logGroups(
-			yield* Schema.decodeUnknownEffect(LogsRequest)({
-				resourceLogs: [{scopeLogs: [{logRecords: [{severityNumber: 9}, {severityNumber: 'bad'}]}, {logRecords: [{}]}]}]
-			})
-		)
-		assert.strictEqual(batch.malformed, 1)
-		assert.deepStrictEqual(
-			Array.flatMap(batch.groups, group => Array.map(group.records, Struct.get('severityNumber'))),
-			[Option.some(9), Option.none()]
-		)
-		assert.strictEqual(
-			(yield* Effect.flip(Schema.decodeUnknownEffect(LogsRequest)({resourceLogs: 'not an array'})))._tag,
-			'SchemaError'
-		)
-	})
-)
-
-it.effect(
-	'reads an OTLP zero time or severity as unset, and rejects a severity off the scale',
-	Effect.fnUntraced(function* () {
-		const batch = logGroups(
-			yield* Schema.decodeEffect(LogsRequest)({
-				resourceLogs: [
-					{
-						scopeLogs: [
-							{
-								logRecords: [
-									{observedTimeUnixNano: '5', severityNumber: 0, severityText: 'WARN', timeUnixNano: '0'},
-									{severityNumber: 25}
-								]
-							}
-						]
-					}
-				]
-			})
-		)
-		assert.strictEqual(batch.malformed, 1)
-		const log = Option.getOrThrow(Array.head(Array.flatMap(batch.groups, Struct.get('records'))))
-		assert.deepStrictEqual(
-			[log.timeUnixNano, log.severityNumber, Option.map(logTimeOf(log), Duration.toNanosUnsafe)],
-			[Option.none(), Option.none(), Option.some(5n)]
-		)
-		assert.strictEqual(logOf(senderOf(Option.none()), log, LogId.make(1), RECEIVED, Duration.zero).severity, 13)
-	})
-)

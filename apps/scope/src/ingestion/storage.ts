@@ -10,9 +10,9 @@ import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import {serviceRuns} from './service-runs.ts'
 
 import {
+	ArrivingLog,
 	DroppedTrace,
 	LOG_LEVELS,
-	Log,
 	Span,
 	SpanLink,
 	StoredLog,
@@ -83,7 +83,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 	function kindOf(attributes: Statement.Fragment, name: Statement.Fragment) {
 		return sql`CASE
 			WHEN ${attributes} ->> '$."rpc.stream"' = 1 THEN 1
-			WHEN ${attributes} ->> '$."machine.invoke.kind"' = 'Timer' THEN 2
 			WHEN ${name} = (${attributes} ->> '$."http.request.method"') || ' (no route)' THEN 3
 			ELSE 0
 		END`
@@ -108,10 +107,10 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 			// A trace keeps the time its first span or log arrived.
 			yield* sql`
-					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt, end)
+					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'start'), 0, 0, 0, 1,
-						${batch} ->> 'receivedAt', min(arriving.value ->> 'start')
+						${batch} ->> 'receivedAt'
 					FROM json_each(${batch}, '$.spans') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
@@ -189,7 +188,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						UPDATE traces SET start = root.start,
 							resource = root.resource, name = root.name,
 							waits = coalesce(root.attributes ->> '$."rpc.stream"' = 1, 0)
-								OR coalesce(substr(root.name, 1, 14) = 'Machine.invoke' AND root.attributes ->> '$."machine.invoke.kind"' = 'Timer', 0)
 								OR EXISTS (SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = root.span
 									AND child.attributes ->> '$."rpc.stream"' = 1
 									AND root.attributes ->> '$."rpc.method"' != ''
@@ -199,7 +197,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					`
 				// It lasts until the work under way when its root ended is done: a stream it started, with all under it, and what else came later go on without it. One that waits lasts until its latest span ends.
 				yield* sql`
-						UPDATE traces SET end = done.at, duration = max(done.at - traces.start, 0) FROM (
+						UPDATE traces SET duration = max(done.at - traces.start, 0) FROM (
 							SELECT traces.id, CASE WHEN traces.waits THEN
 								(SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
 									ORDER BY start + coalesce(duration, 0) DESC LIMIT 1)
@@ -249,47 +247,31 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		})
 	})
 	const saveLogs = SqlSchema.void({
-		Request: Schema.fromJsonString(Schema.Struct({identified: Schema.Boolean, logs: Schema.Array(Log)})),
+		Request: Schema.fromJsonString(Schema.Struct({logs: Schema.Array(ArrivingLog)})),
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.logs')
-			// An identified export takes over the digests an anonymous one stored first, and makes their traces as new as itself.
+			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export.
 			yield* sql`
-					UPDATE traces SET receivedAt = (SELECT min(value ->> 'receivedAt') FROM json_each(${batch}, '$.logs'))
-					WHERE ${batch} ->> 'identified' AND id IN (
-						SELECT trace FROM logs WHERE NOT identified
-						AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
-					)
-				`
-			yield* sql`
-					DELETE FROM ${sql(StoredLog.table)} WHERE ${batch} ->> 'identified' AND NOT identified
-					AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
-				`
-			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export, made only when one of them is new.
-			yield* sql`
-					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt, end)
+					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt)
 					SELECT
 						unhex(arriving.value ->> 'traceId'), min(resources.id), '', min(arriving.value ->> 'time'), 0, 0, 0, 1,
-						min(arriving.value ->> 'receivedAt'), min(arriving.value ->> 'time')
+						min(arriving.value ->> 'receivedAt')
 					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
-					WHERE NOT EXISTS (SELECT 1 FROM logs WHERE id = arriving.value ->> 'id')
+					WHERE true
 					GROUP BY arriving.value ->> 'traceId'
 					ON CONFLICT (traceId) DO NOTHING
 				`
-			// A retried export carries the same records, whose digests are already stored. The export's own trace is the newest without an id.
+			// The export's own trace is the newest without an id.
 			yield* sql`
-					INSERT INTO logs (id, trace, span, resource, time, severity, message, attributes, identified)
+					INSERT INTO logs (trace, span, resource, time, severity, message, attributes)
 					SELECT
-						arriving.value ->> 'id',
 						coalesce(
 							(SELECT id FROM traces WHERE traceId = unhex(arriving.value ->> 'traceId')),
 							(SELECT max(id) FROM traces WHERE traceId IS NULL)
 						),
 						unhex(arriving.value ->> 'spanId'), resources.id, arriving.value ->> 'time',
-						arriving.value ->> 'severity', arriving.value ->> 'message', arriving.value ->> 'attributes',
-						${batch} ->> 'identified'
+						arriving.value ->> 'severity', arriving.value ->> 'message', arriving.value ->> 'attributes'
 					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
-					WHERE true
-					ON CONFLICT DO NOTHING
 				`
 		})
 	})

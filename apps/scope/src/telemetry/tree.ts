@@ -101,14 +101,12 @@ export function traceTree(
 					'duration',
 					'error',
 					'exception',
-					'run',
 					'runtime',
 					'service',
 					'spanId',
 					'start',
 					'status',
-					'traceId',
-					'version'
+					'traceId'
 				]),
 				depth: step.depth,
 				// An open one has run no time yet.

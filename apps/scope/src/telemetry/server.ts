@@ -27,7 +27,6 @@ import {OperationKey, SLOTS, ServiceName, Span, appName, ourService, traceDetail
 import type {Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
 import {migrations} from './migrations.ts'
-import {finite} from './numbers.ts'
 import {foundOperations, usualOf} from './range.ts'
 import type {RangeFrame} from './range.ts'
 import {RunColumns, countedRuns, slotUses, talliesOf, usesOf} from './runs.ts'
@@ -45,11 +44,9 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		// The trace beside its root's sender, and the span where it broke.
 		const traceFrom = sql`FROM traces JOIN resources AS root ON root.id = traces.resource`
 		// Keep unrouted HTTP traces searchable, but scanners are not application operations.
-		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'
-			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
-		// A subscription: a trace whose first span never came waits too, without a root, and so does a machine's timer.
-		const streamTrace = sql`traces.waits AND traces.root IS NOT NULL AND traces.name NOT LIKE 'Machine.invoke%'
-			AND ${finite(sql, sql`traces.start`)} AND ${finite(sql, sql`traces.duration`)}`
+		const operationTrace = sql`NOT traces.waits AND traces.name NOT LIKE '% (no route)'`
+		// A subscription: a trace whose first span never came waits too, without a root.
+		const streamTrace = sql`traces.waits AND traces.root IS NOT NULL`
 		// Nearest-rank latency of a measured span, zero without samples.
 		const percentiles = sql`
 			coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
