@@ -42,7 +42,14 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 	// Where it is boarded: the platform, gate or bay that holds now, or the one last seen and when, dimmed, once nobody can say it still holds.
 	const post = pipe(
 		leg.gate,
-		Option.map(gate => ({...moving(leg, gate.value, gate.previous), label: gate.label, seenAt: Option.none<string>()})),
+		Option.map(gate => ({
+			label: gate.label,
+			seenAt: Option.none<string>(),
+			// A train that drops the stop still leaves from here, so only a move is marked.
+			tone: Option.as(gate.previous, WARNING),
+			value: gate.value,
+			was: gate.previous
+		})),
 		Option.orElse(() =>
 			Option.map(leg.seen, seen => ({
 				label: seen.label,
@@ -92,7 +99,7 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 		anySeat,
 		arrives,
 		departs,
-		// It will not run: said in the platform's place, since there is none to go to.
+		// It will not run, or not all the way: said in the platform's place where there is room for one.
 		failed,
 		id: leg.id,
 		// The leg in one sentence for VoiceOver and the screen reader, with what its colours say.
