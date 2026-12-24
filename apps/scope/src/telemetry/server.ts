@@ -219,7 +219,12 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				{concurrency: 1}
 			)
 			const tallies = talliesOf(slots, settled)
-			const usual = yield* readUsual(Array.map(tallies, Struct.get('key')), {apps, cutoff, settledBefore})
+			// How long a subscription is held open has no usual.
+			const usual = yield* readUsual(asked.streams ? [] : Array.map(tallies, Struct.get('key')), {
+				apps,
+				cutoff,
+				settledBefore
+			})
 			const hour = {...settled, cutoff: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.hours(1)))}
 			return {
 				counted: Array.map(tallies, found => countedRuns(found.key, found.tally, usualOf(usual, found.key))),
