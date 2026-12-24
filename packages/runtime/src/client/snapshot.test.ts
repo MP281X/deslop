@@ -206,7 +206,6 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 				{
 					acceptSignIn: Effect.succeedNone,
 					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-					hasSession: Effect.succeed(true),
 					leavesForSignIn: false,
 					read: Effect.succeed(OWNER),
 					recordFirstValue: Function.constant(Effect.void),

@@ -70,14 +70,7 @@ export function profileOf(account: {readonly id: UserId; readonly name: string})
 	return Profile.make({avatar: avatarOf(account.id), name: account.name})
 }
 
-// Who the account menu draws: the account read, with its picture, Sign out where its session or a saved one can end; else a saved session, its account not read yet.
-export function signedIn(options: {
-	readonly account: Option.Option<{readonly id: UserId; readonly name: string; readonly signOut: boolean}>
-	readonly saved: boolean
-}) {
-	return Option.match(options.account, {
-		onNone: () => Option.liftPredicate(SignedIn.make({profile: Option.none(), signOut: true}), () => options.saved),
-		onSome: account =>
-			Option.some(SignedIn.make({profile: Option.some(profileOf(account)), signOut: account.signOut || options.saved}))
-	})
+// Who the account menu draws: the account read, with its picture, and Sign out where its session can end.
+export function signedIn(account: {readonly id: UserId; readonly name: string; readonly signOut: boolean}) {
+	return SignedIn.make({profile: profileOf(account), signOut: account.signOut})
 }

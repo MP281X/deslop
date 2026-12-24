@@ -33,7 +33,6 @@ export type FailureAlertOptions = {cause?: string | undefined; dismiss: Press; l
 export type AccountSignOut = {
 	readonly account: Option.Option<SignedIn>
 	readonly acknowledge: Press
-	readonly canEndRefusedSession: boolean
 	readonly pending: boolean
 	readonly press: Press
 	readonly problem: Option.Option<string>
@@ -119,9 +118,9 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 
 export type ToolbarOptions = {choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>}
 
-// Who is signed in: the account read, when it is, and whether its session can end here; a saved session can end before its account is read.
+// Who is signed in, and whether its session can end here.
 export class SignedIn extends Schema.Class<SignedIn, {readonly brand: unique symbol}>('components/SignedIn')({
-	profile: Schema.Option(Profile),
+	profile: Profile,
 	signOut: Schema.Boolean
 }) {}
 

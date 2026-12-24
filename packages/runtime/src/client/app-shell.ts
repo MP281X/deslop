@@ -17,7 +17,6 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 	account: Schema.OptionFromUndefinedOr(SignedIn),
 	generation: Schema.Int,
 	problem: Schema.OptionFromUndefinedOr(Schema.String),
-	saved: Schema.Boolean,
 	signOutGate: Schema.OptionFromUndefinedOr(Schema.String),
 	signingOut: Schema.Boolean
 }) {
@@ -25,7 +24,6 @@ class SessionView extends Schema.Class<SessionView, {readonly brand: unique symb
 		account: Option.none(),
 		generation: 0,
 		problem: Option.none(),
-		saved: false,
 		signOutGate: Option.none(),
 		signingOut: false
 	})
@@ -65,7 +63,6 @@ function appShell(options: {readonly name: string}) {
 			accountSignOut: {
 				account: model.session.account,
 				acknowledge: p.part((el, event: string) => el.on(event, ShellMessage.AcknowledgeSignOutProblem())),
-				canEndRefusedSession: model.session.saved,
 				pending: model.session.signingOut,
 				press: p.part((el, event: string) => el.on(event, ShellMessage.SignOut())),
 				problem: Option.filter(model.session.problem, text => !Option.contains(model.acknowledged, text))
@@ -106,10 +103,9 @@ function appShell(options: {readonly name: string}) {
 						observe(
 							Atom.readable(get =>
 								SessionView.make({
-									account: signedIn({account: AsyncResult.value(get(shell.account)), saved: get(shell.savedSession)}),
+									account: Option.map(AsyncResult.value(get(shell.account)), signedIn),
 									generation: get(shell.credentials),
 									...signOutPresentation(get(shell.account), get(shell.outcome)),
-									saved: get(shell.savedSession),
 									signingOut: get(shell.signingOut)
 								})
 							),

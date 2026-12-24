@@ -105,7 +105,7 @@ const tripsHome = packageView<TripsHomeEncoded>(
 
 export function homeView(screen: TripsScreen, theme: Theme) {
 	const palette = iphonePalettes[theme.scheme]
-	const profile = Option.flatMap(screen.accountSignOut.account, Struct.get('profile'))
+	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
 		account: {

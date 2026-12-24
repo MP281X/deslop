@@ -50,9 +50,7 @@ const WALL = Array.map(['stash', 'opm', 'trips', 'anthropic', 'helpers', 'openco
 
 function galleryAccount(still: Press) {
 	return {
-		account: Option.some(
-			SignedIn.make({profile: Option.some(Profile.make({avatar: Option.none(), name: 'Ada'})), signOut: true})
-		),
+		account: Option.some(SignedIn.make({profile: Profile.make({avatar: Option.none(), name: 'Ada'}), signOut: true})),
 		pending: false,
 		press: still
 	} satisfies AccountOptions

@@ -8,7 +8,6 @@ import {
 	DateTime,
 	Deferred,
 	Effect,
-	Exit,
 	Fiber,
 	Function,
 	Layer,
@@ -25,7 +24,6 @@ import {
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {accountState} from '#client/account-state.ts'
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
 import {SignOutOutcome, signOutPresentation} from '#client/sign-out.ts'
@@ -83,7 +81,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
@@ -127,7 +124,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
 				recordFirstValue: Function.constant(Effect.void),
@@ -184,7 +180,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.succeed(tailnet),
 				recordFirstValue: Function.constant(Effect.void),
@@ -208,7 +203,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: pipe(
 					identity,
@@ -244,7 +238,7 @@ it.effect(
 )
 
 it.effect(
-	'approval after refusal reopens reads once and removes the refused-session action',
+	'approval after refusal reopens reads once',
 	Effect.fnUntraced(function* () {
 		const checked = yield* Deferred.make<typeof github>()
 		const replies = yield* Queue.unbounded<Effect.Effect<typeof github, AuthError>>()
@@ -252,7 +246,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
@@ -261,7 +254,6 @@ it.effect(
 		)
 		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Approval required', reason: 'Refused'})))
 		assert.instanceOf(yield* Effect.flip(AtomRegistry.getResult(app.registry, app.lifecycle.account)), AuthError)
-		assert.isTrue(app.registry.get(app.lifecycle.savedSession))
 		const generation = app.registry.get(app.lifecycle.credentials)
 		app.lifecycle.check()
 		yield* Queue.offer(replies, Deferred.await(checked))
@@ -272,7 +264,6 @@ it.effect(
 		)
 		assert.deepStrictEqual(Option.flatMap(approved, AsyncResult.value), Option.some(github))
 		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
-		assert.isFalse(app.registry.get(app.lifecycle.savedSession))
 	})
 )
 
@@ -284,7 +275,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
@@ -325,7 +315,6 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
@@ -360,7 +349,6 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: pipe(revoked, Ref.set(true), Effect.as(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))),
-			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
@@ -398,7 +386,6 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
 			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-			hasSession: Effect.succeed(true),
 			leavesForSignIn: true,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
@@ -428,7 +415,6 @@ it.effect(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
 				Effect.as(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'}))
 			),
-			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
@@ -456,7 +442,6 @@ const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSign
 	const host = {
 		acceptSignIn: Effect.succeedNone,
 		endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-		hasSession: Effect.succeed(true),
 		leavesForSignIn: options.leavesForSignIn,
 		read: Effect.succeed(github),
 		recordFirstValue: Function.constant(Effect.void),
@@ -563,7 +548,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Queue.take(answers),
 				recordFirstValue: Function.constant(Effect.void),
@@ -636,7 +620,6 @@ it.effect(
 				Layer.succeed(Host, {
 					acceptSignIn: Effect.succeedNone,
 					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-					hasSession: Effect.succeed(true),
 					leavesForSignIn: false,
 					read: Effect.flatten(Queue.take(answers)),
 					recordFirstValue: Function.constant(Effect.void),
@@ -668,30 +651,6 @@ it.effect(
 )
 
 it.effect(
-	'a device that never says whether it holds a session does not hold a refusal back',
-	Effect.fnUntraced(function* () {
-		const asking = yield* Effect.forkChild(
-			accountState(
-				{
-					acceptSignIn: Effect.succeedNone,
-					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-					hasSession: Effect.never,
-					leavesForSignIn: false,
-					read: Effect.never,
-					recordFirstValue: Function.constant(Effect.void),
-					snapshot: snapshotFixture().host
-				},
-				AtomRegistry.make(),
-				Function.constVoid
-			).refusedSession,
-			{startImmediately: true}
-		)
-		yield* TestClock.adjust('2 seconds')
-		assert.deepStrictEqual(asking.pollUnsafe(), Exit.succeed(false))
-	})
-)
-
-it.effect(
 	'a changed access drops the view and its copy at once, even for the same person, and stays empty until they are named again',
 	Effect.fnUntraced(function* () {
 		const fixture = snapshotFixture()
@@ -700,7 +659,6 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Effect.succeed(true),
 				leavesForSignIn: true,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),

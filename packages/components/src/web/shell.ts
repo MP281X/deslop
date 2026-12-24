@@ -51,7 +51,7 @@ function present(options: {readonly on: boolean}) {
 
 // The account's door, the bar's last control: its picture, or a person until the server says who it is, opening its name and Sign out. Signed out, the sign-in stands in place of the whole shell.
 function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
-	const profile = Option.flatMap(account.account, Struct.get('profile'))
+	const profile = Option.map(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
 	const pendingFlag = account.pending ? '' : undefined
 	return h.div

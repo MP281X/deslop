@@ -61,7 +61,6 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 		layerShell(transport, {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read,
 			recordFirstValue: Function.constant(Effect.void),

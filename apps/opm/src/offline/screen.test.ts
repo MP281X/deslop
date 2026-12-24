@@ -38,7 +38,6 @@ it.effect(
 					{
 						acceptSignIn: Effect.succeedNone,
 						endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-						hasSession: Effect.succeed(true),
 						leavesForSignIn: false,
 						read: Effect.succeed(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
 						recordFirstValue: () => Effect.void,
