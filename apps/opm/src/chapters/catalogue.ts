@@ -36,7 +36,6 @@ import {
 } from './contract.ts'
 import type {ReadingSave} from './contract.ts'
 
-export type EntryRow = typeof EntryRow.Type
 export const EntryRow = Schema.Struct({
 	...ChapterEntry.fields,
 	cover: Schema.OptionFromNullOr(Schema.String),
@@ -54,10 +53,8 @@ export class ManifestRow extends Schema.Class<ManifestRow, {readonly brand: uniq
 	revisedAt: Chapter.select.fields.revisedAt
 }) {}
 
-export type ManifestPages = typeof ManifestPages.Type
 export const ManifestPages = Schema.fromJsonString(ReadingChapter.fields.pages)
 
-export type EntriesJson = typeof EntriesJson.Type
 export const EntriesJson = Schema.fromJsonString(Schema.Array(ChapterEntry))
 
 // The rows that still decode and name a chapter. A broken one is left out and logged, so it never takes the rest of the list with it.

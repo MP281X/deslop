@@ -19,7 +19,7 @@ const dropped = RpcClientError.RpcClientError.make({
 const refused = AuthError.make({message: 'Access denied', reason: AuthReason.cases.Refused.make({})})
 
 const standIn = Effect.fnUntraced(function* () {
-	const tokens = yield* Queue.unbounded<unknown>()
+	const tokens = yield* Queue.unbounded()
 	const asked = yield* Queue.unbounded<ApnsToken>()
 	const acknowledged = yield* Queue.unbounded<ApnsToken>()
 	return {

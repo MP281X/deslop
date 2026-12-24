@@ -21,7 +21,7 @@ const DAY = 86_400_000
 const library = indexLibrary(
 	Array.map([245, 244, 243, 242], number =>
 		ChapterEntry.make({
-			cover: Option.none<string>(),
+			cover: Option.none(),
 			number: ChapterNumber.make(number),
 			pageCount: 10,
 			postedAt: Option.none<DateTime.Utc>(),
@@ -50,7 +50,7 @@ function newOf(numbers: readonly number[], opened: Parameters<typeof saved>[0]) 
 	const chapters = indexLibrary(
 		Array.map(numbers, number =>
 			ChapterEntry.make({
-				cover: Option.none<string>(),
+				cover: Option.none(),
 				number: ChapterNumber.make(number),
 				pageCount: 10,
 				// Every other chapter has no date, which says nothing of what is new.
@@ -126,7 +126,7 @@ const both = indexLibrary([
 	),
 	...Array.map([160, 159], (number, index) =>
 		ChapterEntry.make({
-			cover: Option.none<string>(),
+			cover: Option.none(),
 			number: ChapterNumber.make(number),
 			pageCount: 10,
 			postedAt: Option.some(DateTime.makeUnsafe((27 - index * 7) * DAY)),
@@ -205,7 +205,7 @@ it('keeps an undated chapter beside the dated chapter before it in its series, a
 	const undated = indexLibrary([
 		...Array.map([3, 2, 1], number =>
 			ChapterEntry.make({
-				cover: Option.none<string>(),
+				cover: Option.none(),
 				number: ChapterNumber.make(number),
 				pageCount: 4,
 				postedAt: number === 2 ? Option.some(DateTime.makeUnsafe(20 * DAY)) : Option.none<DateTime.Utc>(),
@@ -214,7 +214,7 @@ it('keeps an undated chapter beside the dated chapter before it in its series, a
 			})
 		),
 		ChapterEntry.make({
-			cover: Option.none<string>(),
+			cover: Option.none(),
 			number: ChapterNumber.make(9),
 			pageCount: 4,
 			postedAt: Option.some(DateTime.makeUnsafe(10 * DAY)),

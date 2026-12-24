@@ -112,8 +112,7 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 							const [rows, held] = Array.partition(
 								yield* Ref.get(pending),
 								Filter.fromPredicate(
-									(row: Sample) =>
-										options.everything || Duration.isLessThan(row.step, SERIES[1440]) || !sameBucket(row, started)
+									row => options.everything || Duration.isLessThan(row.step, SERIES[1440]) || !sameBucket(row, started)
 								)
 							)
 							const saved = yield* Effect.exit(

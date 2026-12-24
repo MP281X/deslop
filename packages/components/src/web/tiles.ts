@@ -237,7 +237,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 		pipe(
-			Option.liftPredicate(event.target, (target): target is HTMLElement => target instanceof HTMLElement),
+			Option.liftPredicate(event.target, target => target instanceof HTMLElement),
 			Option.flatMap(target =>
 				target === node
 					? Option.map(MutableRef.get(focused), Struct.get('at'))

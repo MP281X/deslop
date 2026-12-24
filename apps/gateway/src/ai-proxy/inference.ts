@@ -66,7 +66,7 @@ export const prepareInference = Effect.fn('Inference.prepareInference')(function
 	const sent = yield* Array.contains(['GET', 'HEAD'], method)
 		? Effect.succeed({body: Option.none<IncomingJson>(), model: Option.none<AiModelId>()})
 		: sendBody()
-	const decoded: {path: Option.Option<string>} = {path: Option.some(Array.headNonEmpty(String.split(rest, '?')))}
+	const decoded = {path: Option.some(Array.headNonEmpty(String.split(rest, '?')))}
 	while (Option.exists(decoded.path, String.includes('%'))) {
 		decoded.path = Option.flatMap(decoded.path, Option.liftThrowable(decodeURIComponent))
 	}

@@ -18,7 +18,7 @@ const CADDY_ADMIN_PORT = 20_219
 const SCRATCH_PORTS = {maximum: 29_999, minimum: 20_000}
 
 // Whether this server is the installed app: only that one controls this machine and reaches phones.
-export const Installed = Context.Reference<boolean>('@deslop/runtime/server/scratch/Installed', {
+export const Installed = Context.Reference('@deslop/runtime/server/scratch/Installed', {
 	defaultValue: Function.constFalse
 })
 

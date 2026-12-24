@@ -37,115 +37,112 @@ function zoom(event: MouseEvent) {
 }
 
 // The viewer opens on the picture tapped; ← and → or its buttons turn the pictures, a double tap or click zooms one to its full size and back, and a click on the black around a picture closes it as Escape does.
-const LightboxPlace = Mount.makeStream(
-	'PhotoLightboxPlace',
-	{args: {index: Schema.Int}},
-	(node: unknown, initial: {readonly index: number}) =>
-		watch<never>(() => {
-			if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
-			const dialog = node
-			const found = dialog.querySelector<HTMLElement>('[data-strip]')
-			const place = dialog.querySelector<HTMLElement>('[data-place]')
-			if (Predicate.isNull(found)) return Function.constVoid
-			// Every handler below turns this strip, found once as the viewer opens.
-			const strip: HTMLElement = found
-			const openedAt = performance.now()
-			// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
-			const opener = dialog.ownerDocument.activeElement
-			// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
-			const aim = MutableRef.make(initial.index)
-			function settle(behavior: ScrollBehavior) {
-				strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
+const LightboxPlace = Mount.makeStream('PhotoLightboxPlace', {args: {index: Schema.Int}}, (node, initial) =>
+	watch<never>(() => {
+		if (!(node instanceof HTMLDialogElement)) throw new TypeError('The photo viewer needs a dialog element')
+		const dialog = node
+		const found = dialog.querySelector<HTMLElement>('[data-strip]')
+		const place = dialog.querySelector<HTMLElement>('[data-place]')
+		if (Predicate.isNull(found)) return Function.constVoid
+		// Every handler below turns this strip, found once as the viewer opens.
+		const strip = found
+		const openedAt = performance.now()
+		// The picture tapped takes focus back once the viewer closes, so a keyboard carries on from it.
+		const opener = dialog.ownerDocument.activeElement
+		// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
+		const aim = MutableRef.make(initial.index)
+		function settle(behavior: ScrollBehavior) {
+			strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
+		}
+		// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
+		function turn(step: number) {
+			if (strip.clientWidth <= 0) return
+			MutableRef.set(
+				aim,
+				Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
+			)
+			settle(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+		}
+		function settled() {
+			MutableRef.set(aim, Number.decrement(shown(strip)))
+		}
+		// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
+		function mark() {
+			const slides = Array.fromIterable(strip.children)
+			const at = Number.decrement(shown(strip))
+			// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the strip, whose arrows still turn.
+			for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+				const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
+				if (ends && button === document.activeElement) strip.focus({preventScroll: true})
+				button.disabled = ends
 			}
-			// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
-			function turn(step: number) {
-				if (strip.clientWidth <= 0) return
-				MutableRef.set(
-					aim,
-					Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
-				)
-				settle(matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+			if (Predicate.isNotNull(place) && slides.length > 1) {
+				place.textContent = `${Number.increment(at)} of ${slides.length}`
 			}
-			function settled() {
-				MutableRef.set(aim, Number.decrement(shown(strip)))
-			}
-			// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
-			function mark() {
-				const slides = Array.fromIterable(strip.children)
-				const at = Number.decrement(shown(strip))
-				// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the strip, whose arrows still turn.
-				for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
-					const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-					if (ends && button === document.activeElement) strip.focus({preventScroll: true})
-					button.disabled = ends
-				}
-				if (Predicate.isNotNull(place) && slides.length > 1) {
-					place.textContent = `${Number.increment(at)} of ${slides.length}`
-				}
-				Array.forEach(slides, (slide, index) => {
-					if (index === at) slide.removeAttribute('aria-hidden')
-					else slide.setAttribute('aria-hidden', 'true')
-				})
-			}
-			function keydown(event: KeyboardEvent) {
-				if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
-				if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
-				event.preventDefault()
-				turn(event.key === 'ArrowLeft' ? -1 : 1)
-			}
-			function click(event: MouseEvent) {
-				if (!(event.target instanceof Element)) return
-				const step = event.target.closest<HTMLElement>('[data-turn]')
-				if (Predicate.isNotNull(step)) {
-					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
-					return
-				}
-				// The black around a picture closes the viewer, as Escape does; the bar's controls do their own work.
-				if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
-				if (event.target === strip || event.target.hasAttribute('data-slide')) {
-					dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
-				}
-			}
-			function doubleClick(event: MouseEvent) {
-				if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
-			}
-			dialog.addEventListener('keydown', keydown)
-			dialog.addEventListener('click', click)
-			dialog.addEventListener('dblclick', doubleClick)
-			strip.addEventListener('scroll', mark, {passive: true})
-			strip.addEventListener('scrollend', settled)
-			// A window resized mid-turn keeps the picture it was headed for, whole.
-			const resized = new ResizeObserver(() => settle('instant'))
-			resized.observe(strip)
-			// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
-			const arrivals = new MutationObserver(mark)
-			arrivals.observe(strip, {childList: true})
-			// It opens on the picture tapped, already in place, never sliding there.
-			const frame = requestAnimationFrame(() => {
-				strip.scrollTo({behavior: 'instant', left: initial.index * strip.clientWidth})
-				mark()
+			Array.forEach(slides, (slide, index) => {
+				if (index === at) slide.removeAttribute('aria-hidden')
+				else slide.setAttribute('aria-hidden', 'true')
 			})
-			return () => {
-				cancelAnimationFrame(frame)
-				requestAnimationFrame(() => {
-					if (
-						!dialog.isConnected &&
-						document.activeElement === document.body &&
-						opener instanceof HTMLElement &&
-						opener.isConnected
-					) {
-						opener.focus({preventScroll: true})
-					}
-				})
-				dialog.removeEventListener('keydown', keydown)
-				dialog.removeEventListener('click', click)
-				dialog.removeEventListener('dblclick', doubleClick)
-				strip.removeEventListener('scroll', mark)
-				strip.removeEventListener('scrollend', settled)
-				resized.disconnect()
-				arrivals.disconnect()
+		}
+		function keydown(event: KeyboardEvent) {
+			if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return
+			if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+			event.preventDefault()
+			turn(event.key === 'ArrowLeft' ? -1 : 1)
+		}
+		function click(event: MouseEvent) {
+			if (!(event.target instanceof Element)) return
+			const step = event.target.closest<HTMLElement>('[data-turn]')
+			if (Predicate.isNotNull(step)) {
+				turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
+				return
 			}
+			// The black around a picture closes the viewer, as Escape does; the bar's controls do their own work.
+			if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
+			if (event.target === strip || event.target.hasAttribute('data-slide')) {
+				dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
+			}
+		}
+		function doubleClick(event: MouseEvent) {
+			if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
+		}
+		dialog.addEventListener('keydown', keydown)
+		dialog.addEventListener('click', click)
+		dialog.addEventListener('dblclick', doubleClick)
+		strip.addEventListener('scroll', mark, {passive: true})
+		strip.addEventListener('scrollend', settled)
+		// A window resized mid-turn keeps the picture it was headed for, whole.
+		const resized = new ResizeObserver(() => settle('instant'))
+		resized.observe(strip)
+		// Pictures that land after it opens take their place in the count and out of a screen reader's reach.
+		const arrivals = new MutationObserver(mark)
+		arrivals.observe(strip, {childList: true})
+		// It opens on the picture tapped, already in place, never sliding there.
+		const frame = requestAnimationFrame(() => {
+			strip.scrollTo({behavior: 'instant', left: initial.index * strip.clientWidth})
+			mark()
 		})
+		return () => {
+			cancelAnimationFrame(frame)
+			requestAnimationFrame(() => {
+				if (
+					!dialog.isConnected &&
+					document.activeElement === document.body &&
+					opener instanceof HTMLElement &&
+					opener.isConnected
+				) {
+					opener.focus({preventScroll: true})
+				}
+			})
+			dialog.removeEventListener('keydown', keydown)
+			dialog.removeEventListener('click', click)
+			dialog.removeEventListener('dblclick', doubleClick)
+			strip.removeEventListener('scroll', mark)
+			strip.removeEventListener('scrollend', settled)
+			resized.disconnect()
+			arrivals.disconnect()
+		}
+	})
 )
 
 export type LightboxLinkOptions = {
@@ -196,7 +193,7 @@ export function Lightbox<M>(
 	}
 ) {
 	const several = options.pictures.length > 1
-	const small = options.small ?? Option.none<string>()
+	const small = options.small ?? Option.none()
 	return options
 		.dismiss(
 			h.dialog

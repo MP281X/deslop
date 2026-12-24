@@ -4,10 +4,9 @@ import {Url} from 'effect/http'
 
 import {User} from '#shared/auth.ts'
 
-export type Origin = typeof Origin.Type
 export const Origin = Schema.String.check(
 	Schema.makeFilter(
-		(value: string) =>
+		value =>
 			Option.exists(
 				Result.getSuccess(Url.fromString(value)),
 				url =>
@@ -19,7 +18,7 @@ export const Origin = Schema.String.check(
 		{expected: 'an HTTP(S) URL without credentials or a fragment'}
 	),
 	Schema.makeFilter(
-		(value: string) =>
+		value =>
 			Option.exists(
 				Result.getSuccess(Url.fromString(value)),
 				url => url.pathname === '/' && String.isEmpty(url.search)
@@ -28,13 +27,11 @@ export const Origin = Schema.String.check(
 	)
 )
 
-export type Port = typeof Port.Type
 export const Port = Schema.String.check(
 	Schema.isPattern(/^\d{1,5}$/u),
-	Schema.makeFilter(
-		(value: string) => Option.exists(Number.parse(value), Number.between({maximum: 65_535, minimum: 1})),
-		{expected: 'a port between 1 and 65535'}
-	)
+	Schema.makeFilter(value => Option.exists(Number.parse(value), Number.between({maximum: 65_535, minimum: 1})), {
+		expected: 'a port between 1 and 65535'
+	})
 )
 
 export type AppVersion = typeof AppVersion.Type

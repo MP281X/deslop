@@ -34,13 +34,12 @@ import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {keyedLock} from '#shared/keyed-lock.ts'
 import {DateTimeUtcFromSeconds} from '#shared/time.ts'
 
-export type JwtClaims = typeof JwtClaims.Type
 export const JwtClaims = Schema.fromJsonString(Schema.Struct({iat: DateTimeUtcFromSeconds, iss: Schema.String}))
 
 type Target = {bundle: string; token: Redacted.Redacted<ApnsToken>}
 type Payload = {aps: Record<string, unknown>; [key: string]: unknown}
 type Alert = string | {body: string; title: string}
-export type BroadcastEvent = typeof BroadcastEvent.Type
+type BroadcastEvent = typeof BroadcastEvent.Type
 export const BroadcastEvent = Schema.Literals(['update', 'end'])
 type AlertOptions = {alert: Alert; event?: never; [key: string]: unknown}
 type AlertPayload = {aps: AlertOptions; [key: string]: unknown}

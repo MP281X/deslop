@@ -77,7 +77,7 @@ const worker = Effect.fnUntraced(function* () {
 		return {
 			containers: container.pipe(
 				MutableRef.get,
-				Option.map((name: string) =>
+				Option.map(name =>
 					InventoryItem.make({
 						bindings: Option.some([{address: '127.0.0.1:5173', port: 5173, protocol: 'tcp'}]),
 						detail: '',

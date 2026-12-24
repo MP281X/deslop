@@ -7,7 +7,6 @@ import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-export type DurationFromMinutes = typeof DurationFromMinutes.Type
 export const DurationFromMinutes = pipe(
 	Schema.Finite,
 	Schema.decodeTo(Schema.Duration, {
@@ -35,7 +34,6 @@ export function absent<S extends Schema.Top>(schema: S) {
 
 export type PlaceCode = typeof PlaceCode.Type
 export const PlaceCode = pipe(Schema.String, Schema.brand('PlaceCode'))
-export type ProviderFlightId = typeof ProviderFlightId.Type
 export const ProviderFlightId = pipe(Schema.String, Schema.brand('ProviderFlightId'))
 
 export class RidesError extends Schema.TaggedError<RidesError, {readonly brand: unique symbol}>()('RidesError', {
@@ -107,7 +105,6 @@ export type ReservationStatus = typeof ReservationStatus.Type
 // Whether the reservation stands; a cancelled one stays listed so the change is visible.
 export const ReservationStatus = Schema.Literals(['confirmed', 'cancelled'])
 
-export type TrackingState = typeof TrackingState.Type
 export const TrackingState = Schema.Literals([
 	'scheduled',
 	'departed',
@@ -213,14 +210,11 @@ function tripNumber(description: string) {
 	)
 }
 
-export type TripNumber = typeof TripNumber.Type
 export const TripNumber = tripNumber('Digits only')
 
-export type Short = typeof Short.Type
 // What a ticket prints in a few words, bounded so a misread field cannot outgrow the Live Activity's 4 KB update.
 export const Short = Schema.String.check(Schema.isMaxLength(40))
 
-export type Name = typeof Name.Type
 export const Name = Schema.String.check(Schema.isMaxLength(120))
 
 export class ExtractedFlight extends Schema.Class<ExtractedFlight, {readonly brand: unique symbol}>(

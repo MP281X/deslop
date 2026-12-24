@@ -33,14 +33,11 @@ export const BROWSER =
 export const VIAGGIATRENO = 'http://www.viaggiatreno.it/infomobilita/resteasy/viaggiatreno'
 
 // ViaggiaTreno's instants as Unix milliseconds, null until known.
-export type Clock = typeof Clock.Type
 export const Clock = Schema.OptionFromNullOr(DateTimeUtcFromFiniteMillis)
 
-export type TrainText = typeof TrainText.Type
 export const TrainText = nonBlank(Schema.OptionFromNullOr(Schema.String))
 
 // Minutes late, early as on time.
-export type Late = typeof Late.Type
 export const Late = pipe(
 	Schema.Finite,
 	Schema.decodeTo(Schema.Duration, {

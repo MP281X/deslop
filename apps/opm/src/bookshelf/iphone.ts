@@ -29,7 +29,7 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
-			const shelf = sidebarPage<never>({
+			const shelf = sidebarPage({
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
 				main: chapterGrid(screen, theme),

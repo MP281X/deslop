@@ -287,7 +287,7 @@ export function workloads(items: readonly InventoryItem[]) {
 				pipe(
 					Option.makeOrder(Order.Number),
 					Order.mapInput((item: InventoryItem) => item.port),
-					Order.combine(Order.mapInput(Option.makeOrder(Order.String), (item: InventoryItem) => item.address))
+					Order.combine(Order.mapInput(Option.makeOrder(Order.String), item => item.address))
 				)
 			),
 			Array.dedupeWith((a, b) => Option.makeEquivalence<number>((x, y) => x === y)(a.port, b.port))
@@ -324,8 +324,8 @@ export function healthRank(row: Row) {
 export const rowOrder = pipe(
 	Order.Number,
 	Order.mapInput(healthRank),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => String.toLowerCase(workloadName(row.item)))),
-	Order.combine(Order.mapInput(Order.String, (row: Row) => row.item.id))
+	Order.combine(Order.mapInput(Order.String, row => String.toLowerCase(workloadName(row.item)))),
+	Order.combine(Order.mapInput(Order.String, row => row.item.id))
 )
 
 // Each workload with the processes it runs now.

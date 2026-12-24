@@ -35,7 +35,7 @@ export function bones<M>(h: Html.H<M>, options: BonesOptions) {
 const OPENING_FRAMES = 30
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
-export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: unknown, args) =>
+export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node, args) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
 		const place = `deslop.place.${args.key}`
@@ -73,7 +73,7 @@ function takesFocus(control: HTMLElement) {
 }
 
 // On the shell: the page comes back as it was left once what covered it, such as a chapter, is gone: how far down it was, and the keyboard on what it was on.
-export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: unknown) =>
+export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, node =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The shell needs an HTML element')
 		const pane = node.querySelector<HTMLElement>(':scope > [data-pane]')
@@ -121,10 +121,7 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: u
 		// A page that fails takes what had focus away: its Retry takes it.
 		function focusOut(event: FocusEvent) {
 			if (Predicate.isNull(event.relatedTarget)) {
-				refocus(
-					() => Option.fromNullishOr(page.querySelector<HTMLElement>('[data-recovery] button:enabled')),
-					focusStop
-				)
+				refocus(() => Option.fromNullishOr(page.querySelector('[data-recovery] button:enabled')), focusStop)
 			}
 		}
 		resized.observe(page)

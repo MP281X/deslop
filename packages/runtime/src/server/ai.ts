@@ -20,7 +20,6 @@ export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {
 ) {}
 
 // A refused request's answer, Gateway's own unless it names a type, as every provider's does.
-export type Refusal = typeof Refusal.Type
 export const Refusal = Schema.fromJsonString(
 	Schema.Struct({error: Schema.Struct({message: Schema.String, type: Schema.OptionFromOptionalKey(Schema.String)})})
 )
@@ -42,13 +41,28 @@ export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.Ti
 	)
 }
 
-export class AiGateway extends Context.Service<
-	AiGateway,
-	{
-		apiUrl: Effect.Effect<string, AiUnavailableError>
-		authorize: (client: HttpClient.HttpClient) => HttpClient.HttpClient
-	}
->()('@deslop/runtime/server/ai/AiGateway') {
+export class AiGateway extends Context.Service<AiGateway>()('@deslop/runtime/server/ai/AiGateway', {
+	make: Effect.gen(function* () {
+		const app = Schema.decodeOption(AiApp)(yield* appName)
+		const apiUrl = pipe(
+			(yield* Origins).domain,
+			Option.match({
+				onNone: () => Effect.fail(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
+				onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
+			}),
+			Effect.withSpan('AiGateway.apiUrl')
+		)
+		return {
+			apiUrl,
+			// Gateway knows an app on its own machine by its address, and charges the owner's own key.
+			authorize: (client: HttpClient.HttpClient) =>
+				Option.match(app, {
+					onNone: () => client,
+					onSome: label => HttpClient.mapRequest(client, HttpClientRequest.setHeader(AI_APP_HEADER, label))
+				})
+		}
+	})
+}) {
 	static readonly languageModel = Effect.fn('AiGateway.languageModel')(function* (options: {
 		maxTokens: number
 		structuredOutputs?: boolean
@@ -71,27 +85,5 @@ export class AiGateway extends Context.Service<
 			client
 		)
 	})
-	static readonly layer = Layer.effect(
-		this,
-		Effect.gen(function* () {
-			const app = Schema.decodeOption(AiApp)(yield* appName)
-			const apiUrl = pipe(
-				(yield* Origins).domain,
-				Option.match({
-					onNone: () => Effect.fail(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
-					onSome: domain => Effect.succeed(new URL('/ai', domain.gateway).href)
-				}),
-				Effect.withSpan('AiGateway.apiUrl')
-			)
-			return AiGateway.of({
-				apiUrl,
-				// Gateway knows an app on its own machine by its address, and charges the owner's own key.
-				authorize: client =>
-					Option.match(app, {
-						onNone: () => client,
-						onSome: label => HttpClient.mapRequest(client, HttpClientRequest.setHeader(AI_APP_HEADER, label))
-					})
-			})
-		})
-	)
+	static readonly layer = Layer.effect(this, this.make)
 }

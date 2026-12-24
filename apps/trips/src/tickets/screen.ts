@@ -199,7 +199,7 @@ export function makeTickets(disk: TicketDisk) {
 			function* <E>(
 				ids: readonly DocumentId[],
 				read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-				retained: readonly DocumentId[] = ids
+				retained = ids
 			) {
 				const at = MutableRef.get(epoch)
 				yield* lock.withPermit(prune(at, retained))

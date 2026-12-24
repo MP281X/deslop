@@ -14,7 +14,6 @@ import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppStarts} from '#metrics/contract.ts'
 
-export type PageLimit = typeof PageLimit.Type
 export const PageLimit = pipe(
 	Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 	Schema.withDecodingDefaultTypeKey(Effect.succeed(30))

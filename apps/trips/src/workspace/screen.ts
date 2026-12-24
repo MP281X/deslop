@@ -30,10 +30,9 @@ import {placeAndDay} from '#rides/shared.ts'
 // Away for longer than this, the next ride is wanted again, not the one last looked at.
 const GLANCED = Duration.minutes(10)
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-export type BoardRead = typeof BoardRead.Type
+type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: RidesReadFailure, success: Board})
 
 // A delete that failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.

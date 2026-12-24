@@ -56,10 +56,10 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 const newestFirst = listReducer(
 	pipe(
 		Order.mapInput(DateTime.Order, (item: NoteTile) => item.createdAt),
-		Order.combine(Order.mapInput(Order.String, (item: NoteTile) => item.id)),
+		Order.combine(Order.mapInput(Order.String, item => item.id)),
 		Order.flip
 	),
-	(note: NoteTile) => note.id,
+	note => note.id,
 	Order.String
 )
 
@@ -114,10 +114,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 })
 
-export class StashReads extends Context.Service<StashReads, Effect.Success<ReturnType<typeof makeReads>>>()(
-	'@deslop/stash/reads/StashReads'
-) {
-	static readonly layer = Layer.effect(this, makeReads())
+export class StashReads extends Context.Service<StashReads>()('@deslop/stash/reads/StashReads', {make: makeReads()}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 // What each host does on its own: take a drop and save its photo, and hand over, resend or drop the saves the share extension queued.
@@ -270,11 +268,8 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 							})
 					}),
 					Effect.matchCause({
-						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none<NoteId>()}),
-						onSuccess: answer => ({
-							problem: Option.none<string>(),
-							saved: Option.liftPredicate(answer, Schema.is(NoteId))
-						})
+						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none()}),
+						onSuccess: answer => ({problem: Option.none(), saved: Option.liftPredicate(answer, Schema.is(NoteId))})
 					})
 				)
 		)

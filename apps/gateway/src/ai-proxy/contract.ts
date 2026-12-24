@@ -50,8 +50,8 @@ export class AiKeyEntry extends Schema.Class<AiKeyEntry, {readonly brand: unique
 	refusedSince: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)
 }) {}
 
+type KeyState = typeof KeyState.Type
 // What a saved key's last answers say of it: nothing yet, or whether its provider took it.
-export type KeyState = typeof KeyState.Type
 export const KeyState = Schema.Literals(['Not set', 'Untested', 'Accepted', 'Refused'])
 
 // Each provider with its key, saved or not.

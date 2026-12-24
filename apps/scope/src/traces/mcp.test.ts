@@ -23,7 +23,7 @@ function span(
 	} = {}
 ) {
 	const time = Duration.millis(duration)
-	const error = options.error ?? Option.none<string>()
+	const error = options.error ?? Option.none()
 	return TraceSpan.make({
 		depth: Option.match(parent, {onNone: Function.constant(0), onSome: current => Number.increment(current.depth)}),
 		duration: Option.some(time),

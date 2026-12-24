@@ -127,7 +127,7 @@ function replaces(incoming: Ride, held: Ride) {
 const bySegment = pipe(
 	DateTime.Order,
 	Order.mapInput((segment: Ride) => segment.departs),
-	Order.combine(Order.mapInput(Order.String, (segment: Ride) => segment.id))
+	Order.combine(Order.mapInput(Order.String, segment => segment.id))
 )
 
 // A segment onto the saved ride of its service.

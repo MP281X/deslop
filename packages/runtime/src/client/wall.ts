@@ -36,7 +36,6 @@ import {WallError, WallRoute, WallRpcs} from '#shared/wall.ts'
 
 // The screen of an app that is one wall of tiles, on the web and the iPhone alike: its reads, what a tile does and the address of the one opened. The app only says its names; its server describes the wall.
 
-export type ActError = typeof ActError.Type
 export const ActError = Schema.Union([AuthError, RpcClientError.RpcClientError, WallError])
 
 // An empty clipboard, or one the browser keeps from the page.
@@ -44,10 +43,9 @@ const NOTHING_PASTED = 'There was no text to paste. Copy it, then paste again.'
 
 const PRESS = {press: TilePress, tile: TileId}
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 
-export type WallRead = typeof WallRead.Type
+type WallRead = typeof WallRead.Type
 export const WallRead = AsyncResult.Schema({
 	error: Schema.Union([ActError, Schema.declare(Cause.isNoSuchElementError)]),
 	success: Wall
@@ -72,10 +70,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	}
 })
 
-class WallReads extends Context.Service<WallReads, Effect.Success<ReturnType<typeof makeReads>>>()(
-	'@deslop/runtime/client/wall/WallReads'
-) {
-	static readonly layer = Layer.effect(this, makeReads())
+class WallReads extends Context.Service<WallReads>()('@deslop/runtime/client/wall/WallReads', {make: makeReads()}) {
+	static readonly layer = Layer.effect(this, this.make)
 }
 
 class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActError}) {
@@ -109,7 +105,7 @@ function toWall(route: WallRoute) {
 	return goBack({hasListBehind: false, route}, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
 }
 
-export type Message = typeof Message.Type
+type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Act: PRESS,

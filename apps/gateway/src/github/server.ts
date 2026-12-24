@@ -18,7 +18,6 @@ const HEADERS = {accept: 'application/vnd.github+json', 'user-agent': '@deslop/g
 const DEVELOPER_PROFILE = GitHubUser.make({id: GitHubId.make(0), login: DEVELOPER.name})
 
 // How GITHUB_ADMINS names the one account let in: its number, which stays when its login changes hands.
-export type AllowedAccount = typeof AllowedAccount.Type
 export const AllowedAccount = Schema.String.check(
 	Schema.isPattern(/^[1-9]\d*$/u, {message: 'Set GITHUB_ADMINS to the one GitHub user id let in'})
 )
@@ -51,6 +50,7 @@ export class GitHub extends Context.Service<
 		) => Effect.Effect<{sealed: string; state: GitHubOAuthState; url: string}, AuthError>
 	}
 >()('@deslop/gateway/github/server/GitHub') {
+	// oxlint-disable-next-line @deslop/lint/inferred-service -- two implementations answer to it: GitHub's own, and the developer's without a domain
 	static readonly layer = Layer.effect(
 		GitHub,
 		Effect.gen(function* () {

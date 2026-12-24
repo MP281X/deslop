@@ -73,7 +73,7 @@ export function traceTree(
 						})),
 						Option.none()
 					),
-					seen: HashSet.empty<number>()
+					seen: HashSet.empty()
 				},
 				state =>
 					Option.map(state.pending, top => {

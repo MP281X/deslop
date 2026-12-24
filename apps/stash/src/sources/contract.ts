@@ -2,9 +2,7 @@ import {Schema, pipe} from 'effect'
 
 import {DateTimeUtcFromFiniteSeconds} from '@deslop/runtime/shared/time'
 
-export type PostId = typeof PostId.Type
 export const PostId = pipe(Schema.String, Schema.brand('PostId'))
-export type PostAuthorId = typeof PostAuthorId.Type
 export const PostAuthorId = pipe(Schema.String, Schema.brand('PostAuthorId'))
 
 export class FxArticle extends Schema.Class<FxArticle, {readonly brand: unique symbol}>('stash/FxArticle')({

@@ -32,9 +32,10 @@ it.layer(
 				FetchHttpClient.layer,
 				Layer.mock(Sessions, {
 					remove: id =>
-						Effect.sync(() => {
-							MutableRef.update(ended, Array.append(id))
-						})
+						Effect.as(
+							Effect.sync(() => MutableRef.update(ended, Array.append(id))),
+							undefined
+						)
 				}),
 				Layer.mock(Tailnet, {})
 			)

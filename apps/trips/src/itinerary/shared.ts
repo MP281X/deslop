@@ -68,7 +68,7 @@ export function postMove(label: string, from: string, to: string) {
 }
 
 // A leg's or a day's state in the system's colours, with its words.
-export type LegState = {readonly state: Tone; readonly text: string}
+type LegState = {readonly state: Tone; readonly text: string}
 
 // The phase words for a leg currently in motion or boarding.
 function activePhaseWords(mode: Mode, phase: RidePhase) {

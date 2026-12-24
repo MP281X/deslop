@@ -109,7 +109,6 @@ const tileListView = packageView<{
 	readonly title: string
 }>('TileListView', ['act', 'lost', 'open', 'wants'])
 
-export type PlainData = typeof PlainData.Type
 export const PlainData = Schema.fromJsonString(Schema.Unknown)
 
 // Plain data for a Swift view, which reads one item only when it draws it.

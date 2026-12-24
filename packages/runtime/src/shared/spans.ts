@@ -12,7 +12,7 @@ export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
 }
 
 // Marks the current span with how its work ended, which Scope counts it by; apply it inside the span, never outside.
-export function withOutcome<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
+export function withOutcome<A, E, R>(effect: Effect.Effect<A, E, R>) {
 	return Effect.onExit(effect, exit => Effect.annotateCurrentSpan('outcome', outcomeOf(exit)))
 }
 

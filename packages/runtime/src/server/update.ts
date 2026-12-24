@@ -76,7 +76,7 @@ export type Addresses = Array.NonEmptyReadonlyArray<string>
 
 // Where the updater asks for the version, built before anything is installed. Without a domain an app listens on loopback alone while Tailscale is offline, so that is asked too when nothing listens at the configured address.
 export function runtimeUrls(host: string, port: string, domain: Option.Option<string>) {
-	const authority: string = pipe(
+	const authority = pipe(
 		Match.value(host),
 		Match.when('0.0.0.0', Function.constant('127.0.0.1')),
 		Match.when('::', Function.constant('[::1]')),

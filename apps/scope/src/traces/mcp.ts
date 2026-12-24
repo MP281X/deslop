@@ -32,7 +32,6 @@ class TraceInput extends Schema.Class<TraceInput, {readonly brand: unique symbol
 	)
 }) {}
 
-export type CallOrder = typeof CallOrder.Type
 // How calls of one step ran beside each other.
 export const CallOrder = Schema.Literals(['one after another', 'together'])
 

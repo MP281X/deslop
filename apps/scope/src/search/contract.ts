@@ -27,7 +27,6 @@ export class FoundTrace extends Schema.Class<FoundTrace, {readonly brand: unique
 	spans: Schema.Int
 }) {}
 
-export type LatencyQuery = typeof LatencyQuery.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LatencyQuery = Schema.Struct({
 	cutoff: DateTimeUtcFromFiniteMillis,
@@ -36,10 +35,8 @@ export const LatencyQuery = Schema.Struct({
 	services: Schema.OptionFromNullOr(Schema.Array(Span.fields.service))
 })
 
-export type ATTRIBUTE_VALUE = typeof ATTRIBUTE_VALUE.Type
 export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schema.Boolean])
 
-export type ToolAttributes = typeof ToolAttributes.Type
 // The tools' attributes: primitive values only, without what only repeats the row.
 export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
 
@@ -50,13 +47,11 @@ export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique
 	span: Schema.OptionFromOptionalKey(SpanLocator)
 }) {}
 
-export type AppFilter = typeof AppFilter.Type
 // The tools' inputs: every field optional except where a tool cannot answer without it.
 export const AppFilter = Schema.annotateEncoded<typeof AppName>({
 	description: 'App name as list_operations shows it, such as "trips"; omit for every app.'
 })(AppName)
 
-export type Since = typeof Since.Type
 export const Since = pipe(
 	Range,
 	Schema.withDecodingDefaultTypeKey(Effect.succeed('1h' as const)),
@@ -108,7 +103,6 @@ export class TraceCursor extends Schema.Class<TraceCursor, {readonly brand: uniq
 }
 
 // One page of search_traces as the database answers it.
-export type TraceQuery = typeof TraceQuery.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const TraceQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
@@ -161,7 +155,6 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 }) {}
 
 // One page of search_logs as the database answers it.
-export type LogQuery = typeof LogQuery.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LogQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),

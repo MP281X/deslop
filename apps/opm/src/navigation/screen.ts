@@ -26,7 +26,6 @@ import {chapterView, chaptersScreen, readingWindow, undrawnPages, windowOf} from
 
 export class Layout extends Schema.Class<Layout, {readonly brand: unique symbol}>('opm/Layout')({layout: ReaderSize}) {}
 
-export type AccountRead = typeof AccountRead.Type
 export const AccountRead = AsyncResult.Schema({error: AuthError, success: Account})
 // The screen's model and messages: the chapters' part, and the page's own. The shell owns the clock and the sign-in.
 export type Model = typeof Model.Type
@@ -40,11 +39,10 @@ export const Model = Schema.Struct({
 	offline: Schema.OptionFromUndefinedOr(Schema.Boolean).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
-	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	route: OpmRoute
 })
 
-export type Step = typeof Step.Type
 export const Step = Schema.Union([SectionId, Schema.Literal('back')])
 
 export type Message = typeof Message.Type
@@ -154,7 +152,7 @@ function rowParts(p: Parts) {
 		),
 		// The same of the iPhone's grid, which names the chapter itself, and the chapter a tap there opens.
 		coverLost: p.part(
-			lostPicture<Message>(lost =>
+			lostPicture(lost =>
 				Option.map(Schema.decodeUnknownOption(ChapterKey)(lost.id), id => Message.CoverFailed({id, src: lost.picture}))
 			)
 		),

@@ -31,7 +31,6 @@ function optional<S extends Schema.Top>(schema: S) {
 	return Schema.OptionFromOptionalKey(schema).pipe(Schema.withConstructorDefault(Effect.succeedNone))
 }
 
-export type Flag = typeof Flag.Type
 // A flag a constructor may leave out, off unless given.
 export const Flag = Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
 
@@ -135,19 +134,15 @@ const ControlFields = {
 // A toolbar's own control may lead it: its label then stands beside its symbol.
 const Lead = {primary: Flag}
 
-export type Choice = typeof Choice.Type
 // One of a menu's exclusive choices, the chosen one checked.
 export const Choice = Schema.TaggedStruct('Choice', {...ControlFields, checked: Schema.Boolean})
 
 // A press the screen answers through its toolbar's `choose`; a destructive one is drawn in the error colour, for what can't be undone.
-export type CommandControl = typeof CommandControl.Type
 export const CommandControl = Schema.TaggedStruct('Command', {...ControlFields, ...Lead, destructive: Flag})
 
-export type Link = typeof Link.Type
 // A place the web opens in a new tab, drawn as a link so the browser can copy it. The iPhone sends its id through `choose`, and the screen opens it.
 export const Link = Schema.TaggedStruct('Link', {...ControlFields, ...Lead, href: Schema.String})
 
-export type MenuItem = typeof MenuItem.Type
 export const MenuItem = Schema.Union([Choice, CommandControl, Link])
 
 // The signed-in account as its account menu draws it: its name, and its GitHub picture where it has one.
@@ -161,7 +156,6 @@ export class Profile extends Schema.Class<Profile, {readonly brand: unique symbo
 	}
 }
 
-export type Menu = typeof Menu.Type
 // A menu drawn behind its button. The web shows its note over the items, such as a booking's code.
 export const Menu = Schema.TaggedStruct('Menu', {
 	...ControlFields,
@@ -183,7 +177,6 @@ export type ToolbarOptions = {
 	choose: View.Part<string, [event: string, id: (payload: unknown) => Selection['id']]>
 }
 
-export type CommandIds = typeof CommandIds.Type
 // Narrow toolbars fold menus together. Both platforms must dispatch every command to exactly one owner.
 export const CommandIds = Schema.Array(Schema.NonEmptyString).check(Schema.isUnique())
 export function checkedActions<A extends Control>(actions: readonly A[]) {

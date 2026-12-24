@@ -2,10 +2,8 @@ import {Array, Effect, FileSystem, Option, Order, Path, Predicate, Schema, Struc
 
 export const APP_CATALOG = 'packages/components/src/shared/apps.gen.ts'
 
-export type Port = typeof Port.Type
 export const Port = Schema.Int.check(Schema.isBetween({maximum: 65_535, minimum: 1024}))
 
-export type AppManifest = typeof AppManifest.Type
 export const AppManifest = Schema.fromJsonString(
 	Schema.Struct({config: Schema.Struct({port: Port, title: Schema.String}), name: Schema.String})
 )

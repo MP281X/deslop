@@ -5,7 +5,6 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {ReleaseVersion, Side, Span, SpanId, TraceId} from '#telemetry/contract.ts'
 
-export type Nano = typeof Nano.Type
 // OTLP accepts decimal strings and safe JSON integers. Encode as decimals so a log's digest does not depend on the input spelling.
 export const Nano = pipe(
 	Schema.Union([Schema.String.check(Schema.isPattern(/^\d{1,20}$/u)), Schema.Natural]),
@@ -16,7 +15,6 @@ export const Nano = pipe(
 	Schema.decodeTo(Schema.DurationFromNanos)
 )
 
-export type SetNano = typeof SetNano.Type
 // OTLP's 0 means a time was never set, the same as an absent one.
 export const SetNano = pipe(
 	Schema.OptionFromOptionalKey(Nano),
@@ -26,7 +24,6 @@ export const SetNano = pipe(
 	})
 )
 
-export type Severity = typeof Severity.Type
 // OTLP's severity scale runs 1 to 24; its 0 means unset, so a text level can stand in. Anything off the scale rejects its record.
 export const Severity = pipe(
 	Schema.OptionFromOptionalKey(Schema.Int.check(Schema.isBetween({maximum: 24, minimum: 0}))),
@@ -36,7 +33,6 @@ export const Severity = pipe(
 	})
 )
 
-export type SpanIdFromEmpty = typeof SpanIdFromEmpty.Type
 // Senders that emit blank IDs should correlate the same way as senders that omit them.
 export const SpanIdFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.Union([SpanId, Schema.Literal('')])),
@@ -46,7 +42,6 @@ export const SpanIdFromEmpty = pipe(
 	})
 )
 
-export type TraceIdFromEmpty = typeof TraceIdFromEmpty.Type
 export const TraceIdFromEmpty = pipe(
 	Schema.OptionFromOptionalKey(Schema.Union([TraceId, Schema.Literal('')])),
 	Schema.decodeTo(Schema.Option(Schema.toType(TraceId)), {
@@ -116,7 +111,6 @@ function resources<F extends Schema.Struct.Fields>(fields: F) {
 	)
 }
 
-export type ExportedSpans = typeof ExportedSpans.Type
 export const ExportedSpans = Schema.Struct({
 	attributes: Schema.OptionFromOptionalKey(Schema.Array(Attribute)),
 	endTimeUnixNano: Schema.OptionFromOptionalKey(Nano),

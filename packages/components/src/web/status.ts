@@ -90,7 +90,7 @@ export function Mark<M>(h: Html.H<M>, options: MarkTileOptions) {
 }
 
 // A person's picture marks itself loaded, so their initial behind it steps aside and never shows through a transparent picture; one that could not load steps aside itself, so the initial shows. A picture that settled before it was watched counts too.
-const ShowInitial = Mount.makeStream('ShowPersonInitial', {args: {}}, (node: unknown) => {
+const ShowInitial = Mount.makeStream('ShowPersonInitial', {args: {}}, node => {
 	if (!(node instanceof HTMLImageElement)) throw new TypeError('A person’s picture needs an image element')
 	const image = node
 	if (image.complete) image.setAttribute(image.naturalWidth > 0 ? 'data-loaded' : 'hidden', '')

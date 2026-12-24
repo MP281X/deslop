@@ -9,7 +9,7 @@ const CONNECTION_LIMIT = Duration.hours(12)
 const BY_BOOKED = pipe(
 	DateTime.Order,
 	Order.mapInput((ride: Ride) => ride.departs),
-	Order.combine(Order.mapInput(String.Order, (ride: Ride) => ride.id))
+	Order.combine(Order.mapInput(String.Order, ride => ride.id))
 )
 
 // A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way.
@@ -39,7 +39,7 @@ function besides(ride: Ride, rides: RideList) {
 }
 
 // The travel days, soonest first, each whole. One traveller takes one ride at a time, so a day is a run of rides in the order they leave.
-export const journeysOf = Function.memoize((rides: RideList): readonly Journey[] => {
+export const journeysOf = Function.memoize((rides: RideList) => {
 	const [apart, run] = pipe(
 		rides,
 		Array.sort(BY_BOOKED),

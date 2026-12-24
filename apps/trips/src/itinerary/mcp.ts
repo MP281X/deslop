@@ -32,8 +32,8 @@ export class SummaryLeg extends Schema.Class<SummaryLeg, {readonly brand: unique
 	route: Schema.String
 }) {}
 
+type Summary = typeof Summary.Type
 // The tool's output schema is its contract with the client: a plain object, with no class definitions to resolve.
-export type Summary = typeof Summary.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- the itinerary tool publishes this object inline without JSON Schema references
 export const Summary = Schema.Struct({
 	changed: Schema.Array(

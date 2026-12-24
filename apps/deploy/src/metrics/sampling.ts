@@ -44,7 +44,6 @@ export const counters = Effect.fn('Sampling.counters')(function* (stat: string, 
 })
 
 // A row of `df -B1`, in bytes.
-export type DfDisk = typeof DfDisk.Type
 export const DfDisk = pipe(
 	Schema.Struct({mount: Schema.String, total: Schema.FiniteFromString, used: Schema.FiniteFromString}),
 	Schema.decodeTo(Disk)

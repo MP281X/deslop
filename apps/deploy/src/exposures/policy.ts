@@ -17,7 +17,6 @@ export function reservedPort(port: number) {
 }
 
 // Only a fresh, unambiguous owner and a definitive local HTTP probe are publication evidence.
-export type Listener = typeof Listener.Type
 export const Listener = Schema.TaggedUnion({
 	Absent: PortOwner.cases.Absent.fields,
 	Found: {...PortOwner.cases.Found.fields, runtime: Schema.Option(RuntimeConfig)},

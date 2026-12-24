@@ -16,7 +16,7 @@ import {
 } from 'effect'
 
 import {PostId} from './contract.ts'
-import type {FxArticle, FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
+import type {FxConversation, FxAnyPost, TikTokPage} from './contract.ts'
 
 import {Extraction} from '#notes/contract.ts'
 import {X_MEDIA_LINK, canonical, namesLink, plainText} from '#notes/shared.ts'
@@ -184,7 +184,7 @@ function said(post: FxAnyPost) {
 			pictured(post),
 			Option.match(post.article, {
 				onNone: Function.constant(''),
-				onSome: (article: FxArticle) => {
+				onSome: article => {
 					// findFirst used the first entry when a source repeated a key.
 					const entities = HashMap.fromIterable(
 						Array.map(Array.reverse(article.content.entityMap), entity =>

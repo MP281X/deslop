@@ -13,7 +13,6 @@ import {createPackage} from './package.ts'
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(['app', 'package'])
 
-export type NAME = typeof NAME.Type
 export const NAME = Schema.String.check(
 	Schema.isPattern(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u, {message: 'Use an unscoped kebab-case package name.'})
 )

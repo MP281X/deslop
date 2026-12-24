@@ -1,62 +1,56 @@
 // file: derived.ts
-import {Schema, pipe} from 'effect'
-import {AsyncResult} from 'effect/reactivity'
-import {UiSchema} from 'effect/ui'
+import {Schema} from 'effect'
 import {Title} from './title.ts'
 
-export const Branded = pipe(Title, Schema.brand("Branded")) // reported
-export const Short = Title.check(Schema.isMaxLength(3)) // reported
-export const TitleRead = AsyncResult.Schema({success: Title}) // reported
-export const Pane = UiSchema.TaggedEnum({Closed: {}, Open: {}}) // reported
-export const Encoded = Schema.toEncoded(Title) // reported
-export const Described = Branded.annotate({description: "branded"}) // reported
-const decode = Schema.decodeUnknownSync(Title)
-export const sample = Title.make("sample")
-export const equivalent = Schema.toEquivalence(Title)
-export function parse(value: unknown) { return decode(value) }
-// file: outside.ts
-import {Schema} from 'effect'
+export const Short = Title.check(Schema.isMaxLength(3))
+export type Encoded = typeof Encoded.Type
+export const Encoded = Schema.toEncoded(Title)
+type Local = typeof Local.Type
+const Local = Schema.Literals(['a', 'b'])
+export const locals: readonly Local[] = Local.literals
+// file: placed.ts
+import {Schema, pipe} from 'effect'
+import {Title} from './title.ts'
 
-type Title = typeof Title.Type
-export function shout(title: Title) { return `${title}!` }
-// The heading text.
-const Title = Schema.NonEmptyString // reported
-export function whisper(title: typeof Title.Type) { return `${title}.` }
+export type Outside = typeof Outside.Type
+export function shout(title: Outside) { return `${title}!` }
+export const Outside = pipe(Title, Schema.brand('Outside')) // reported
+export const After = Title.annotate({description: 'after'}) // reported
+export type After = typeof After.Type
 // file: restated.ts
-import {Schema} from 'effect'
+import {Data, Schema} from 'effect'
 
 export interface Mode { readonly on: boolean }
-export const Mode = Schema.Literals(["on", "off"]) // reported
-const Kind = Schema.Literals(["a", "b"]) // reported
-export {Kind}
-// file: src/notes/schema.ts
+export const Mode = Schema.Literals(['on', 'off']) // reported
+type Row = {readonly id: string}
+const Row = Schema.Struct({id: Schema.String}) // reported
+export const row = (found: Row) => found
+export type State = Data.TaggedEnum<{Closed: object; Open: object}>
+export const State = Data.taggedEnum<State>()
+export const Restated = Mode satisfies Schema.Schema<string> // reported
+// file: recursive.ts
 import {Schema} from 'effect'
 
-type Title = typeof Title.Type
-const Title = Schema.NonEmptyString // reported
-export function shout(title: Title) { return `${title}!` }
-// file: sample.ts
+export type Tree = {readonly children: readonly Tree[]}
+export const Tree = Schema.Struct({children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))})
+type Leaf = {readonly next: Leaf}
+const Leaf: Schema.Codec<Leaf> = Schema.Struct({next: Schema.suspend(() => Leaf)}) // reported
+// file: recursive-after.ts
 import {Schema} from 'effect'
 
-export interface Title { readonly value: string }
-export const Title = Schema.NonEmptyString // reported
-// file: src/notes/schema.ts
+export const Branch = Schema.Array(Schema.suspend((): Schema.Codec<Branch> => Branch)) // reported
+export type Branch = readonly Branch[]
+// file: unnamed.ts
 import {Schema} from 'effect'
 
-export type Title = typeof Title.Type
-export const Title = Schema.NonEmptyString
-// file: sample.ts
-import {Schema} from 'effect'
-import {Title} from './title.ts'
-
-export const ShortTitle = Title.check(Schema.isMaxLength(80)) // reported
-// file: invalid.ts
-import {Array, Schema} from 'effect'
-
-type NonEmpty = typeof NonEmpty.Type
-const NonEmpty = Schema.String.check(Schema.isMinLength(1)) // reported
-type Tree = typeof Tree.Type
-const Tree: Schema.Codec<Tree> = Schema.Struct({children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))}) // reported
+type Mode = typeof Mode.Type // reported
+export const Mode = Schema.Literals(['on', 'off'])
+export const modes = Mode.literals
+type Picked = typeof Picked.Type // reported
+export const Picked = Mode.pick(['on'])
+type Listed = typeof Listed.Type
+const Listed = Schema.Literals(['a', 'b'])
+export type {Listed}
 // file: annotated.ts
 import {Schema} from 'effect'
 
@@ -80,6 +74,6 @@ import {Imported} from './imported.ts'
 
 export type Base = typeof Base.Type
 export const Base = Schema.String
-export const Narrow = Base.check(Schema.isMinLength(3)) // reported
-export const Same = Base // reported
-export const Kept = Imported.json.mapFields(fields => fields) // reported
+export const Narrow = Base.check(Schema.isMinLength(3))
+export const Same = Base
+export const Kept = Imported.json.mapFields(fields => fields)

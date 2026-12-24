@@ -10,7 +10,6 @@ export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: 
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.
-export type Refusal = typeof Refusal.Type
 export const Refusal = Schema.fromJsonString(
 	Schema.Struct({error: Schema.Struct({message: Schema.Trim.check(Schema.isMinLength(1))})})
 )

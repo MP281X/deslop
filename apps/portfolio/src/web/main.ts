@@ -30,7 +30,6 @@ import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 import {roomPosition} from '#presence/shared.ts'
 import {PortfolioRoute} from '#profile/shared.ts'
 
-export type ServedState = typeof ServedState.Type
 // A page's state as the server wrote it into the document.
 export const ServedState = Schema.fromJsonString(Schema.Record(Schema.String, Schema.Unknown))
 
@@ -100,7 +99,7 @@ function linkedRoute(event: MouseEvent) {
 		return Option.none()
 	}
 	return pipe(
-		Option.liftPredicate(event.target, (target): target is Element => target instanceof Element),
+		Option.liftPredicate(event.target, target => target instanceof Element),
 		Option.flatMapNullishOr(target => target.closest<HTMLAnchorElement>('a[href]')),
 		Option.filter(link => String.isEmpty(link.target)),
 		Option.map(link => new URL(link.href)),

@@ -39,9 +39,9 @@ export class ReaderSize extends Schema.Class<ReaderSize, {readonly brand: unique
 
 export const chaptersFields = {
 	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
+	failed: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
-	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<number>()))),
+	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	nextManifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	progress: ProgressRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
@@ -49,9 +49,9 @@ export const chaptersFields = {
 	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
 	readerSize: ReaderSize.pipe(Schema.withConstructorDefault(Effect.succeed(ReaderSize.make({})))),
 	shapes: Schema.HashMap(Schema.String, Schema.Finite).pipe(
-		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<string, number>()))
+		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
 	),
-	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>())))
+	widePages: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty())))
 }
 
 export const chaptersMessages = {
@@ -242,7 +242,7 @@ export function revisedArt(before: ChaptersModel['manifest'], after: ChaptersMod
 	)
 }
 
-export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest): Model {
+export function refreshArt<Model extends ChaptersModel>(model: Model, result = model.manifest) {
 	const revision = Option.getOrUndefined(AsyncResult.value(result))
 	const reader = Option.getOrUndefined(model.reader)
 	if (Predicate.isUndefined(revision) || Predicate.isUndefined(reader)) return model
@@ -267,7 +267,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 			? {...reset, reader: Option.some(restarted(reader))}
 			: model
 	}
-	const chapter: ReadingChapter = revision.chapter
+	const chapter = revision.chapter
 	if (result !== model.manifest && Equal.equals(previous.pages, chapter.pages)) return model
 	const start = pipe(
 		reader.strip,
@@ -298,7 +298,7 @@ export function manifested<Model extends ChaptersModel>(
 	model: Model,
 	key: ChapterKey,
 	result: ChaptersModel['manifest']
-): Model {
+) {
 	const target = openedOf(model)
 	const next = nextTargetOf(model)
 	if (Predicate.isNotUndefined(target) && Equal.equals(key, target)) {

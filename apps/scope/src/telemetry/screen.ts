@@ -41,7 +41,6 @@ export function logRows(logs: readonly DiagnosticLog[]) {
 	})
 }
 
-export type Wrapped = typeof Wrapped.Type
 export const Wrapped = Schema.Record(Schema.String, Schema.Json)
 
 function httpUrl(value: string) {

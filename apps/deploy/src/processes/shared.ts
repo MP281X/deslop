@@ -22,7 +22,7 @@ export const NAMES: Readonly<Record<string, string>> = {
 	tsserver: 'TypeScript Server'
 }
 
-export type ProcessIdentity = {readonly key: string; readonly name: string; readonly parentKey: Option.Option<string>}
+type ProcessIdentity = {readonly key: string; readonly name: string; readonly parentKey: Option.Option<string>}
 
 // The program's own name, such as `Claude Code` for `claude`.
 export function processName(program: string) {
@@ -90,7 +90,7 @@ export type ProcessNode = {
 const byUsage = pipe(
 	Order.flip(Order.Number),
 	Order.mapInput((node: ProcessNode) => node.memory),
-	Order.combine(Order.mapInput(Option.makeOrder(Order.flip(Order.Number)), (node: ProcessNode) => node.cpu))
+	Order.combine(Order.mapInput(Option.makeOrder(Order.flip(Order.Number)), node => node.cpu))
 )
 
 // MCP reports the usage of each subtree, including same-name descendants.
