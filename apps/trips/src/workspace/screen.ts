@@ -131,16 +131,8 @@ export const definition = Component.define({
 	model: Model,
 	name: 'Trips',
 	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: TripsRoute}),
-	restore: model =>
-		({
-			...model,
-			asking: Option.none(),
-			document: Option.none(),
-			failure: Option.none(),
-			held: Option.none(),
-			openingDocument: Option.none(),
-			reachable: true
-		}) satisfies Model
+	// The browser's history would keep the rides after a sign-out; the saved board opens as fast.
+	restore: false
 })
 
 type Step = Component.Step<Model, Message, never> & {readonly props: {readonly now: DateTime.Utc}}
