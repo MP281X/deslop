@@ -1,5 +1,18 @@
-import type {Stream} from 'effect'
-import {Context, Effect, Fiber, FileSystem, Layer, Option, Path, Predicate, String, Struct, pipe} from 'effect'
+import {
+	ByteSize,
+	Context,
+	Effect,
+	Fiber,
+	FileSystem,
+	Layer,
+	Option,
+	Path,
+	Predicate,
+	Stream,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -16,7 +29,6 @@ import {WHOLE, pictureFiles} from './pictures.ts'
 import type {Asked} from './pictures.ts'
 import {Runs} from './runs.ts'
 import {captureKey, captureUrl, imageKey} from './shared.ts'
-import {uploaded} from './upload.ts'
 import {asNotesError, noteWrites} from './writes.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -26,6 +38,9 @@ declare module 'effect/reactivity/Reactivity' {
 }
 
 export const missing = NotesError.make({message: 'No note has this id; find its id with search_notes.'})
+
+// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- a sentence the server answers, not a figure a page draws
+const tooLarge = NotesError.make({message: 'The photo is larger than 20 MB.', reason: Option.some('Invalid')})
 
 const removed = NotesError.make({message: 'This note was deleted after it was saved.', reason: Option.some('Removed')})
 
@@ -61,7 +76,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			id: NoteId
 			type: FileType
 		}) {
-			const bytes = yield* uploaded(input.body)
+			const bytes = yield* input.body.pipe(
+				Stream.mapError(cause => NotesError.make({cause: Option.some(cause), message: 'The upload broke off.'})),
+				Stream.limitBytes(ByteSize.bytes(20_000_000), () => Stream.fail(tooLarge)),
+				Stream.mkUint8Array
+			)
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
 			const identity = imageKey(yield* asNotesError(digest.digestHex(Digest.sha256, bytes)))
 			// Shown from the start, also while the read waits or fails.

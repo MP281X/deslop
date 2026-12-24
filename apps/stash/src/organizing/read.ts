@@ -377,7 +377,8 @@ function* makeReader() {
 				document: document.markdown,
 				offered: Array.map(tags, Struct.get('name')),
 				organization,
-				pictures: document.pictures,
+				// A shared photo is saved already.
+				pictures: Option.isSome(note.file) ? [] : document.pictures,
 				text: note.text
 			})
 			yield* Effect.annotateCurrentSpan({pictures: document.pictures.length})
