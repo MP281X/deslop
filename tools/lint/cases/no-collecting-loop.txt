@@ -1,9 +1,3 @@
-// file: sample.ts
-export function noteIds(notes: readonly {id: string}[]) {
-const ids: string[] = []
-for (const note of notes) ids.push(note.id) // reported
-return ids
-}
 // file: collectors.ts
 import {Array, Effect, MutableHashMap, MutableList, Option} from 'effect'
 

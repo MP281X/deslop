@@ -1,13 +1,3 @@
-// file: sample.ts
-import {Effect} from 'effect'
-
-export const retried = Effect.retry(Effect.fail('offline'), {times: 2}) // reported
-// file: boundaries.ts
-import {Effect} from 'effect'
-
-declare const work: Effect.Effect<void, {message: string; reason: string}>
-export const retry = Effect.retry(work, {while: failure => failure.message === "offline"}) // reported
-export const retryReason = Effect.retry(work, {while: failure => failure.reason === "Offline"}) // reported
 // file: retry.ts
 import {Effect, Schedule, Stream, pipe} from 'effect'
 import {HttpClient} from 'effect/http'

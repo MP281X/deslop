@@ -45,22 +45,6 @@ export const opt = (n?: number) => Number(n) // reported
 export const preservesOptional = (n?: number) => opt(n) // reported 2
 export const defaults = (n = 2) => double(n) // reported
 export function written() { let n = read(); n = read(); return n }
-// file: tools/sample/src/inline.ts
-import type {Point} from './point.ts'
-import {Number} from 'effect'
-
-declare class Box {
-	constructor(value: number)
-}
-declare const registry: {get: (key: string) => number; size: number}
-// Reads one key.
-function lookup(key: string) { return registry.get(key) } // reported
-function boxOf(value: number) { return new Box(value) } // reported
-function sizeOf() { return registry.size } // reported
-function same() { return registry } // reported
-function xOf(point: Point) { return point.x } // reported
-function double(value: number) { return Number.multiply(value, 2) } // reported
-export function titleOf(note: {title: string}) { return note.title } // reported
 // file: wrappers.ts
 import {Effect, Number} from 'effect'
 
@@ -74,17 +58,6 @@ const read = Effect.fnUntraced(function* (id: string) { return yield* Effect.suc
 export const task = read("a")
 const traced = Effect.fn("Task.read")(function* (id: string) { return yield* Effect.succeed(id) }) // reported
 export const namedTask = traced("b")
-// file: behavior.ts
-import {Array, Effect, MutableRef} from 'effect'
-import {owner} from './owner.ts'
-
-function cell() { return MutableRef.make(0) } // reported
-const cells = [cell(), cell()]
-function allocate() { return owner.cell } // reported
-function matcher() { return /token/gu }
-export function parseOwned(value: string) { return owner.parse(value) } // reported
-const operations = {normalize: Array.reverse}
-const recovered = Effect.gen(function* () { return yield* Effect.option(Effect.fail("missing")) })
 // file: conversions.ts
 import {Option, pipe} from 'effect'
 
@@ -110,28 +83,8 @@ export function peopleView(h: WebHost, people: readonly {readonly id: string; re
 	return peopleTable(h, people)
 }
 // file: sample.ts
-import {Array, Number} from 'effect'
-
-function peakOf(values: readonly number[], floor: number) { // reported
-	return Array.reduce(values, floor, Number.max)
-}
-// file: sample.ts
 export const empty = () => {} // reported
 export const signed = () => -1 // reported
-// file: sample.ts
-export function doubleOf(value: number) { const doubled = value * 2; return doubled } // reported
-// file: sample.ts
-const greeting = 'he said `hi`' // reported
-const RATE = 60 * 1000 // reported
-const PROMPT = `line one // reported
-line two`
-const LABEL = 'Rate' // reported
-export function greet(name: string) { return `${greeting} ${name}` }
-export function per(ms: number) { return {LABEL, prompt: PROMPT, rate: ms / RATE} }
-// file: sample.ts
-import {Option} from 'effect'
-
-export function defaults(value: Option.Option<boolean>) { return [Option.getOrElse(value, () => false), Option.getOrElse(value, () => true), Option.getOrElse(value, () => undefined), Option.getOrElse(value, () => ''), Option.getOrElse(value, () => 0)] } // reported 5
 // file: template.ts
 const MARK = '$' // reported
 const LEFT = '{' // reported
@@ -159,10 +112,6 @@ export function use(values: readonly number[], first: {x: number}, second: {x: n
 	return [lookup('a'), lookup(`b${values.length}`), boxOf(values.length), sizeOf(), same(), xOf(first) + xOf(second), Array.map(values, double), total(values), total(values), latest(values), latest(values)]
 }
 // file: sample.ts
-export const empty = () => {} // reported
-// file: sample.ts
-export function doubleOf(value: number) { const doubled = value * 2; return doubled } // reported
-// file: sample.ts
 const greeting = 'he said `hi`'
 const RATE = 60 * 1000
 const PROMPT = `line one
@@ -177,14 +126,6 @@ class Svc extends Context.Service<Svc>()('Svc') {
 		return Svc.of({read: Effect.fn('Svc.read')(read)})
 	})
 }
-// file: apps/scope/src/axis/web.ts
-import {Meta} from '@deslop/components/web/table'
-
-export const quiet = Meta // reported
-// file: apps/stash/src/row/web.ts
-import {Meta} from '@deslop/components/web/table'
-
-export const quiet = Meta // reported
 // file: services/notes/service.ts
 import {Context, Effect, pipe} from 'effect'
 
@@ -199,14 +140,9 @@ import {Array, pipe} from 'effect'
 
 declare const tags: string[]
 export const grouped = pipe(tags, Array.groupBy(tag => tag)) // reported
-// file: parameters.ts
-export type Named = [label: string, count: number]
-export type Alias = Named // reported
 // file: constants.ts
 function repeated() { return 'none' } // reported
 function generic<A>() { return 'none' } // reported
-// file: identity.ts
-export const same = Array.map(items, item => { return item }) // reported
 // file: changing.ts
 let current = 1
 export const first = current

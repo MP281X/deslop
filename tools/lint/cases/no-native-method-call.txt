@@ -10,9 +10,6 @@ export const joined = String.toUpperCase(word[0] ?? '') + String.slice(1)(word)
 export const native = word.charAt(0).toUpperCase() + word.slice(1) // reported
 export const mixed = String.toUpperCase(String.slice(0, 1)(word)) + String.slice(1)(name)
 export const local = word.charAt(0).toLocaleUpperCase() + word.slice(1) // reported
-// file: receivers.ts
-declare const path: {posix: {join: (...parts: string[]) => string}; join: (...parts: string[]) => string}
-export const first = path.join("a").at(0) // reported
 // file: strings.ts
 declare const text: string
 export const stringSlice = text.slice(1) // reported

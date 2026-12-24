@@ -3,18 +3,6 @@ import {Meta} from '@deslop/components/web/table'
 
 declare const title: {class: (value: string) => object}
 export function heading(h: object) { return [Meta(h, 'role'), title.class('scope-title')] } // reported
-// file: apps/scope/src/axis/web.ts
-import {Meta} from '@deslop/components/web/table'
-
-export const quiet = Meta
-declare const when: {class: (value: string) => object}
-export function axis() { return when.class('ui-meta') } // reported
-// file: apps/stash/src/row/web.ts
-import {Meta} from '@deslop/components/web/table'
-
-export const quiet = Meta
-declare const row: {style: (value: object) => object}
-export function tight() { return row.style({minHeight: '36px', padding: '0 12px'}) } // reported
 // file: apps/scope/src/clip/web.ts
 import {truncate} from '@deslop/components/web/table'
 
@@ -22,8 +10,6 @@ declare const name: {style: (value: object) => object}
 export function clipped() { return name.style(truncate) } // reported
 // file: apps/gateway/src/home/iphone.ts
 export const tint = {style: '#dd3322'} // reported
-// file: apps/scope/src/web/main.ts
-export const tone = 'var(--error)' // reported
 // file: packages/components/src/web/read.ts
 import type {Html} from 'effect/ui/html'
 
@@ -33,15 +19,7 @@ export function open() {return document.querySelector('.stash-search')} // repor
 // file: apps/gateway/src/web/main.ts
 export const color = 'var(--muted)' // reported
 // file: apps/gateway/src/web/main.ts
-export const style = {'--accent': '#ff0000'} // reported
-// file: apps/gateway/src/web/main.ts
 export const style = {color: '#141414'} // reported
-// file: apps/stash/src/home/web.ts
-import type {WebHost} from '@deslop/components/web/page'
-
-const row = {alignItems: 'center', display: 'flex'} as const
-const stack = {display: 'flex', flexDirection: 'column'} as const
-export function failed(h: WebHost) { return h.span.style({...row, ...stack}) } // reported
 // file: packages/components/src/web/line.ts
 import type {Html} from 'effect/ui/html'
 

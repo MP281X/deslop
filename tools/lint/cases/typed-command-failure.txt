@@ -1,14 +1,4 @@
-// file: apps/gateway/src/reads.ts
-import {Command} from 'effect/ui'
-import {Schema} from 'effect'
-
-export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {} // reported
 // file: apps/gateway/src/people/screen.ts
-import {Command} from 'effect/ui'
-import {Schema} from 'effect'
-
-export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {} // reported
-// file: apps/gateway/src/reads.ts
 import {Command} from 'effect/ui'
 import {Schema} from 'effect'
 

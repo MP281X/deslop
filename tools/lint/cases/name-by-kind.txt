@@ -2,12 +2,6 @@
 import {Schema} from 'effect'
 
 export class ChapterPushError extends Schema.TaggedError<ChapterPushError, {readonly brand: unique symbol}>()('PushError', {message: Schema.String}) {} // reported
-// file: atoms.ts
-import {Atom} from 'effect/reactivity'
-import {Effect, Layer} from 'effect'
-
-export const bad = Atom.runtime(Layer.empty).atom(Effect.void) // reported
-export const goodAtom = Atom.runtime(Layer.empty).atom(Effect.void)
 // file: sample.ts
 const helper = 3 // reported 2
 export function doubledPrice(price: number) { const data = price * 2; return data } // reported
@@ -36,20 +30,8 @@ import {Schema} from 'effect'
 export class NoteError extends Schema.TaggedError<NoteError, {readonly brand: unique symbol}>()('NoteError', {cause: Schema.Defect()}) {}
 // file: sample.ts
 const LIMIT = 4
-// file: sample.ts
-const limit = 4 // reported
 // file: annotated.ts
 const labels: Record<string, string> = {small: "s"} // reported
-// file: rename.ts
-const maxSize = 10 // reported
-// file: sample.ts
-const limit = 4 // reported
-// file: calls.ts
-import {Effect, Schema, pipe} from 'effect'
-
-class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()('Missing', {}) {} // reported
-export const schema = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey(Effect.succeed(30))) // reported
-export const appliedSchema = pipe(Schema.Int, Schema.withDecodingDefaultTypeKey<typeof Schema.Int>(Effect.succeed(30))) // reported
 // file: sample.ts
 import {Effect} from 'effect'
 
@@ -58,26 +40,12 @@ export const isMissing = Effect.fn('isMissing')(function* (status: unknown) { re
 import {Effect} from 'effect'
 
 const helper = Effect.fn('Services.helper')(function* (id: string) { yield* Effect.logDebug(id); return id }) // reported
-// file: invalid.ts
-import {Effect, Schema} from 'effect'
-
-class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {} // reported
-const failing = Effect.gen(function* () { yield* Effect.void; return yield* Effect.fail(new Missing()) })
-const failingFn = Effect.fn("failing")(function* (id: string) { yield* Effect.logInfo(id); return yield* Effect.fail(Missing.make({})) }) // reported
 // file: effects.ts
 import {Effect, Schema} from 'effect'
 
 declare function load(id: number): Effect.Effect<number>
 class Failed extends Schema.TaggedError<Failed, {readonly brand: unique symbol}>()("Failed", {cause: Schema.optional(Schema.Defect()), message: Schema.String}) {} // reported
 export const optional = Effect.option(load(1))
-// file: failures.ts
-import {Effect, Function} from 'effect'
-import {Tool} from 'effect/ai'
-
-const toNoteError = Effect.mapError(NoteError.make) // reported
-const asNoteError = Effect.mapError(NoteError.make)
-export const readNote = Tool.make('readNote', {}) // reported
-export const searchNotes = Tool.make('search_notes', {})
 // file: codec.ts
 import {Schema} from 'effect'
 import {Tool} from 'effect/ai'

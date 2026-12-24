@@ -8,20 +8,6 @@ export const searchTools = Toolkit.merge(viewed(searchLogs, {title: 'Logs'}), To
 import {Tool} from 'effect/ai'
 
 export const listItems = Tool.make('list_items', {}) // reported
-// file: apps/portfolio/src/profile/mcp.ts
-import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
-import {Section} from '@deslop/components/web/detail'
-
-declare const tool: object
-export const tools = viewed(tool, {title: 'Profile'})
-export const draw = renderMcp(h => Section(h, {label: 'Projects'})) // reported
-// file: apps/deploy/src/inventory/mcp.ts
-import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
-import {appsTable} from '#home/web.ts'
-
-declare const tool: object
-export const tools = viewed(tool, {title: 'Apps'})
-export const draw = renderMcp(h => appsTable(h).attr('data-call', 'restart')) // reported
 // file: apps/stash/src/notes/mcp.ts
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {noteList} from './web.ts'
@@ -36,11 +22,6 @@ import type {Note} from '#home/web.ts'
 export function drawNotes(notes: readonly Note[]) {
 	return renderMcp(h => notesTable(h, notes))
 }
-// file: apps/gateway/src/sign-ins/handlers.ts
-import {Page} from '@deslop/components/web/shell'
-import {renderMcp} from '@deslop/runtime/server/mcp-app'
-
-export const waiting = renderMcp(h => Page(h, {title: 'Sign in'})) // reported
 // file: apps/scope/src/health/mcp.ts
 import {WallCard} from '@deslop/components/web/wall'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'

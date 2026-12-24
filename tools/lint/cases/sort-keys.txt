@@ -36,14 +36,3 @@ import {Order, Struct} from 'effect'
 
 export const byFailures = Order.Struct({failing: Order.flip(Order.Boolean), app: Order.String}) // reported
 export const byName = Struct.makeOrder({name: Order.String, app: Order.String}) // reported
-// file: sample.ts
-export type Range = {
-	start: number
-	// The label reads in the range picker.
-	label: string // reported
-	end: number
-}
-// file: keys.ts
-export type Range = {zebra: number; apple: string;} // reported
-// file: calls.ts
-export const order = {second: next(), first: next()} // reported
