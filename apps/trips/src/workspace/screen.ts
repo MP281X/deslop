@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {NOWHERE, goBack, leadsNowhere} from '@deslop/runtime/client/workspace'
+import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -59,7 +59,7 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
-	// The pages the browser's Back goes through, the last one first to come.
+	// The pages behind this one, oldest first.
 	behind: Schema.Array(TripsRoute),
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
@@ -67,10 +67,12 @@ export const Model = Schema.Struct({
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
-	// The browser was asked for the page before and is not there yet.
+	// The page before was asked for and is not here yet.
 	goingBack: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.OptionFromUndefinedOr(RideId),
+	// Where the page stands in the history.
+	index: Schema.Finite,
 	// When the person left the screen, until they are back.
 	left: Schema.OptionFromUndefinedOr(DateTimeUtcFromFiniteMillis),
 	// Ticket currently being opened, so its menu shows in-flight state.
@@ -120,7 +122,7 @@ export const Message = UiSchema.TaggedEnum({
 	Reported: {error: WriteCause},
 	Reread: {foreground: Schema.Boolean},
 	RetryShare: {id: ShareId},
-	Route: {route: TripsRoute},
+	Route: {index: Schema.Finite, route: TripsRoute},
 	SavedDocuments: {ids: Schema.Array(DocumentId)},
 	SavedSignOut: {value: Schema.Boolean},
 	// Opens a ticket over the trip, as it was sent.
@@ -183,24 +185,12 @@ function listOf($: Step) {
 	return Option.exists(targetOf($.model.route), id => wasTravelled($, id)) ? past : home
 }
 
-// To the list, through the browser's own Back where the page before is that list, or a ride that stands open on it.
-function backTo($: Component.Step<Model, Message, never>, list: TripsRoute) {
+// To a page, through the history's own Back where it is the one before.
+function backTo($: Component.Step<Model, Message, never>, page: TripsRoute) {
 	if ($.model.goingBack) return $
-	const isBehind = Option.exists(
-		Array.last($.model.behind),
-		page => TripsRoute.isAnyOf(['Past'])(page) === TripsRoute.isAnyOf(['Past'])(list)
-	)
-	return $.evolve({goingBack: isBehind}).run(goBack({hasListBehind: isBehind, route: $.model.route}, list, {}))
-}
-
-// What is behind a page once it is shown: a ride opened from another takes its place, and a page gone back to has only what was behind it.
-function behindOf(model: Model, route: TripsRoute) {
-	if (TripsRoute.isAnyOf(['Home'])(route)) return []
-	return pipe(
-		model.behind,
-		Array.appendAll(Option.isSome(targetOf(model.route)) && Option.isSome(targetOf(route)) ? [] : [model.route]),
-		Array.takeWhile(page => !Equal.equals(page, route))
-	)
+	return Option.exists(Array.last($.model.behind), before => Equal.equals(before, page))
+		? $.evolve({goingBack: true}).run(Command.asNoop(Router.Back.make({})))
+		: $.run(Command.asNoop(Router.replace(TripsRoute, page)))
 }
 
 // When the board last answered. A live board waits for its next change all the time, so only a new moment tells a new answer.
@@ -336,7 +326,18 @@ export const update = {
 			)
 		}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
-	Looked: ($, message) => (message.past ? $.run(Command.asNoop(Router.push(TripsRoute, past))) : backTo($, home)),
+	// Back to the trips to come as they were left, with the ride that stood open.
+	Looked: ($, message) =>
+		message.past
+			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
+			: backTo(
+					$,
+					pipe(
+						$.model.behind,
+						Array.findLast(page => !Equal.equals(page, past)),
+						Option.getOrElse(() => home)
+					)
+				),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
 			Command.match(OpenDocument.make({id: message.id}), {
@@ -351,20 +352,13 @@ export const update = {
 				onSuccess: () => Component.noop
 			})
 		),
-	OpenedRide: ($, message) =>
-		$.evolve({document: Option.none()}).run(
-			// The next ride is home's own.
-			Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
-				? goBack(
-						{
-							hasListBehind: Option.exists(Array.last($.model.behind), TripsRoute.isAnyOf(['Home'])),
-							route: $.model.route
-						},
-						home,
-						{}
-					)
-				: navigateTo($.model.route, dayRoute(message.id))
-		),
+	OpenedRide: ($, message) => {
+		const next = $.evolve({document: Option.none()})
+		// The next ride is home's own.
+		return Option.contains($.model.held, message.id) && !wasTravelled($, message.id)
+			? backTo(next, home)
+			: next.run(navigateTo($.model.route, dayRoute(message.id)))
+	},
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
 	Reported: ($, message) => $.evolve({error: Option.some(writeProblem(message.error))}),
 	Reread: ($, message) => {
@@ -394,11 +388,15 @@ export const update = {
 		}).run(actOnShare(ShareAction.cases.Retry.make({id: message.id}))),
 	Route: ($, message) => {
 		const next = $.evolve({
-			behind: behindOf($.model, message.route),
+			behind:
+				message.index > $.model.index
+					? Array.append($.model.behind, $.model.route)
+					: Array.dropRight($.model.behind, $.model.index - message.index),
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			goingBack: false,
+			index: message.index,
 			route: message.route
 		})
 		return (

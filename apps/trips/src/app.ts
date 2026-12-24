@@ -66,6 +66,7 @@ const Screen = definition.make({
 		failure: Option.none(),
 		goingBack: false,
 		held: Option.none(),
+		index: 0,
 		left: Option.none(),
 		openingDocument: Option.none(),
 		reachable: true,
@@ -273,7 +274,9 @@ const Screen = definition.make({
 		// The board on show, saved or live, so a gate it shows stops being advertised on time.
 		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.rides, now))
 		return [
-			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
+			Router.subscription(TripsRoute, $.model.route, (route, location) =>
+				Message.Route({index: location.index, route})
+			),
 			Subscription.make(
 				'account',
 				observeRead(
