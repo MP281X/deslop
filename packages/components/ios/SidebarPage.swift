@@ -77,9 +77,10 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               profile(pose.window)
-              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will: along the top of the Duo it would push the page down.
               if !hasAccount {
                 ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
+                  .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
               }
             }
