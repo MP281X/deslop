@@ -271,9 +271,4 @@ const Screen = Component.define({
 
 export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const StashApp = shellApp({
-	every: '1 minute',
-	name: 'Stash',
-	props: Schema.Struct({route: WallRoute}),
-	screen: Screen
-})
+export const StashApp = shellApp({name: 'Stash', props: Schema.Struct({route: WallRoute}), screen: Screen})

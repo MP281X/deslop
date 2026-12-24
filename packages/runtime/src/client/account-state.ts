@@ -36,8 +36,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const reachableAtom = Atom.keepAlive(Atom.make(true))
 	const blockedAtom = Atom.readable(get => get(changingAtom) || get(sealedAtom) || get(verifyingAtom))
 	const commits = Semaphore.makeUnsafe(1)
-	const snapshots = Option.map(host.snapshot, deviceSnapshots)
-	const localSignOut = Option.map(snapshots, cache => cache.signOut(LocalSignOut))
+	const snapshots = deviceSnapshots(host.snapshot)
+	const localSignOut = snapshots.signOut(LocalSignOut)
 	const locallySignedOut = MutableRef.make(Option.none<boolean>())
 	const confirmed = MutableRef.make(Option.none<Account>())
 	const copiedFrom = MutableRef.make(Option.none<Account['id']>())
@@ -46,22 +46,18 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 	const reopened = MutableRef.make(Option.none<{readonly epoch: string; readonly owner: Account}>())
 	// How often the copy was cleared: a save asked for before a clear holds what was cleared, whoever is confirmed by the time it gets its turn.
 	const clears = MutableRef.make(0)
-	const clearCopy = pipe(
-		snapshots,
-		Option.match({onNone: () => Effect.succeed(true), onSome: cache => cache.clear}),
-		Effect.map(cleared => {
-			MutableRef.increment(clears)
-			MutableRef.set(copiedFrom, Option.none())
-			MutableRef.set(reopened, Option.none())
-			return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
-		})
-	)
+	const clearCopy = Effect.map(snapshots.clear, cleared => {
+		MutableRef.increment(clears)
+		MutableRef.set(copiedFrom, Option.none())
+		MutableRef.set(reopened, Option.none())
+		return Option.liftPredicate('Could not clear offline data on this device.', () => !cleared)
+	})
 	// Who a save belongs to: the confirmed account, else the owner of the copy an iPhone reopened while no account has answered. Read under the permit that clears copies, so a cleared copy or another epoch never takes a late save.
 	const writer = Effect.gen(function* () {
 		const account = MutableRef.get(confirmed)
 		const kept = Option.getOrUndefined(MutableRef.get(reopened))
-		if (Option.isSome(account) || Predicate.isUndefined(kept) || Option.isNone(host.snapshot)) return account
-		const epoch = yield* host.snapshot.value.storage.read('epoch')
+		if (Option.isSome(account) || Predicate.isUndefined(kept)) return account
+		const epoch = yield* host.snapshot.storage.read('epoch')
 		return MutableRef.get(copyAllowed) && Option.contains(epoch, kept.epoch) ? Option.some(kept.owner) : Option.none()
 	})
 	const checking = MutableRef.make(Option.none<number>())
@@ -79,17 +75,14 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		})
 	}
 
-	const forgetSignOut = pipe(
-		localSignOut,
-		Option.match({onNone: () => Effect.void, onSome: store => store.remove}),
-		Effect.tap(() => Effect.sync(() => MutableRef.set(locallySignedOut, Option.some(false))))
+	const forgetSignOut = Effect.tap(localSignOut.remove, () =>
+		Effect.sync(() => MutableRef.set(locallySignedOut, Option.some(false)))
 	)
 	const clearSignOut = Effect.ignore(forgetSignOut, {log: 'Warn', message: 'Could not clear the local sign-out'})
 
 	const keptAccount = Effect.sync(() => AsyncResult.value(registry.get(currentAtom)))
 
 	const refusedSession = host.hasSession.pipe(
-		Option.getOrElse(() => Effect.succeed(false)),
 		// A refusal waits for this, so a device store that never answers cannot hold it back.
 		Effect.timeout('2 seconds'),
 		Effect.option,
@@ -131,27 +124,20 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		reachableAtom,
 		refusedSession,
 		rememberSignOut: (outcome: SignOutOutcome, options: {readonly sealed: boolean}) =>
-			Option.match(localSignOut, {
-				onNone: () => Effect.succeedNone,
-				onSome: store =>
-					Effect.match(store.write(LocalSignOut.make({outcome, sealed: options.sealed})), {
-						onFailure: () => Option.some('Could not remember sign-out on this device.'),
-						onSuccess: Option.none
-					})
+			Effect.match(localSignOut.write(LocalSignOut.make({outcome, sealed: options.sealed})), {
+				onFailure: () => Option.some('Could not remember sign-out on this device.'),
+				onSuccess: Option.none
 			}),
 		savedSessionAtom,
 		sealedAtom,
 		signingOutAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
-			const codec = Option.map(snapshots, cache => cache.snapshot(schema))
+			const cache = snapshots.snapshot(schema)
 
 			return {
 				load: Effect.gen(function* () {
-					const cache = Option.getOrUndefined(codec)
-					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(cache)) {
-						return Option.none()
-					}
+					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed)) return Option.none()
 					const start = yield* Clock.currentTimeNanos
 					const found = yield* Effect.map(commits.withPermit(cache.load), Option.getOrUndefined)
 					if (registry.get(credentialsAtom) !== 0 || !MutableRef.get(copyAllowed) || Predicate.isUndefined(found)) {
@@ -178,7 +164,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 						name: 'Read.firstValue',
 						start
 					})
-					return Option.some({savedAt: found.key.savedAt, signOut: found.key.signOut, value: found.value})
+					return Option.some({savedAt: found.key.savedAt, value: found.value})
 				}),
 				// Answers whether the value is on disk now, so a caller asks again for one that is not.
 				save(expected: number, value: A) {
@@ -189,8 +175,7 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 							Effect.gen(function* () {
 								if (MutableRef.get(clears) !== asked) return false
 								const account = Option.getOrUndefined(yield* writer)
-								const cache = Option.getOrUndefined(codec)
-								if (Predicate.isUndefined(account) || Predicate.isUndefined(cache)) return false
+								if (Predicate.isUndefined(account)) return false
 								return yield* cache.save(account, value)
 							})
 						),
@@ -199,7 +184,6 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 				}
 			}
 		},
-		snapshots,
 		verify: () => {
 			Atom.batch(() => {
 				registry.set(verifyingAtom, true)

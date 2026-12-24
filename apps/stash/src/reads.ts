@@ -25,7 +25,6 @@ import {
 import {AtomRegistry, AtomRpc} from 'effect/reactivity'
 import {Command} from 'effect/ui'
 
-import {WriteError} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
 import {listReducer} from '@deslop/runtime/shared/list'
@@ -229,25 +228,17 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 		Effect.map(
 			services,
 			use => request =>
-				Action.match(request.action, {
-					Capture: input => use.reads.capture(input.id, input.link),
-					Delete: input => use.reads.remove(input.id),
-					Discard: input => use.device.discardShare(input.id),
-					Retry: input => use.reads.retry(input.id)
-				}).pipe(
-					// A write not answered in its time says it could not be confirmed.
-					Effect.timeoutOrElse({
-						duration: '1 minute',
-						orElse: () =>
-							WriteError.make({
-								cause: 'timeout',
-								message: 'Stash could not confirm the action. Check your notes before repeating it.'
-							})
+				Effect.matchCause(
+					Action.match(request.action, {
+						Capture: input => use.reads.capture(input.id, input.link),
+						Delete: input => use.reads.remove(input.id),
+						Discard: input => use.device.discardShare(input.id),
+						Retry: input => use.reads.retry(input.id)
 					}),
-					Effect.matchCause({
+					{
 						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none()}),
 						onSuccess: answer => ({problem: Option.none(), saved: Option.liftPredicate(answer, Schema.is(NoteId))})
-					})
+					}
 				)
 		)
 	)

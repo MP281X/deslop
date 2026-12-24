@@ -29,4 +29,4 @@ Every app registers its phones, forgets them, checks who is still signed in and 
 
 ## Client
 
-A screen keeps only its own messages; the shell owns the clock, the sign-in, Retry and the refusals. Subscribe to reads with `observeRead`, and read time through `client/clock`'s `clockAtom(every)`.
+A screen keeps only its own messages; the shell owns the clock, the sign-in, Retry and the refusals. Subscribe to reads with `observeRead`; a screen gets the time as its `now` prop.

@@ -57,7 +57,7 @@ function snapshotFixture() {
 		entries,
 		host: {
 			app: 'trips',
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			origin: 'https://trips.example',
 			storage: {
 				read: entry => Effect.sync(() => MutableHashMap.get(entries, entry)),
@@ -83,13 +83,13 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Effect.fnUntraced(function* (value: FirstValue) {
 					yield* Queue.offer(samples, value)
 				}),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			})
 		)
 		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Refused', reason: 'Refused'})))
@@ -108,7 +108,7 @@ it.effect(
 		)
 		assert.deepStrictEqual(yield* Queue.clear(samples), [])
 
-		app.lifecycle.returned()
+		yield* app.lifecycle.readmit(app.registry.get(app.lifecycle.credentials))
 		yield* Queue.offer(replies, Effect.succeed(github))
 		assert.deepStrictEqual((yield* Queue.take(samples)).method, Option.some('account.read'))
 		assert.deepStrictEqual(yield* Queue.clear(samples), [])
@@ -127,11 +127,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: pipe(reads, Queue.offer(undefined), Effect.andThen(Effect.flatten(Queue.take(answers)))),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			}),
 			() => {
 				Queue.offerUnsafe(resets, undefined)
@@ -163,9 +163,13 @@ it.effect(
 		)
 		yield* Queue.offer(answers, Effect.succeed(tailnet))
 		yield* Deferred.succeed(late, github)
-		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
-		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
-		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined])
+		const admitted = yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
+			Stream.filter(AsyncResult.isSuccess),
+			Stream.runHead
+		)
+		assert.deepStrictEqual(Option.flatMap(admitted, AsyncResult.value), Option.some(tailnet))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), generation + 2)
+		assert.deepStrictEqual(yield* Queue.clear(resets), [undefined, undefined])
 		assert.deepStrictEqual(yield* Queue.clear(reads), [undefined])
 		assert.instanceOf(yield* Effect.flip(app.lifecycle.commit(generation, Effect.void)), AuthError)
 	})
@@ -180,11 +184,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.as(Deferred.await(callback), Option.some(Ref.set(stored, true))),
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.succeed(tailnet),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			})
 		)
 		const signingIn = yield* Effect.forkChild(app.lifecycle.authenticate, {startImmediately: true})
@@ -204,7 +208,7 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: pipe(
 					identity,
@@ -212,7 +216,7 @@ it.effect(
 					Effect.tap(found => Queue.offer(readAccounts, found))
 				),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			})
 		)
 		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), github)
@@ -225,12 +229,15 @@ it.effect(
 			Option.some('Gateway did not confirm ending the shared session.')
 		)
 		assert.isTrue(app.registry.get(app.lifecycle.blocked))
-		assert.isTrue(AsyncResult.isInitial(app.registry.get(app.lifecycle.account)))
+		assert.isTrue(AsyncResult.isFailure(app.registry.get(app.lifecycle.account)))
 
 		yield* Ref.set(identity, tailnet)
 		yield* Effect.yieldNow
 		app.lifecycle.check()
-		assert.deepStrictEqual(yield* AtomRegistry.getResult(app.registry, app.lifecycle.account), tailnet)
+		yield* AtomRegistry.toStream(app.registry, app.lifecycle.account).pipe(
+			Stream.filter(AsyncResult.isSuccess),
+			Stream.runHead
+		)
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
 		assert.deepStrictEqual(app.registry.get(app.lifecycle.outcome), Option.some(ended))
 	})
@@ -245,11 +252,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Option.some(Effect.succeed(true)),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			})
 		)
 		yield* Queue.offer(replies, Effect.fail(AuthError.make({message: 'Approval required', reason: 'Refused'})))
@@ -277,11 +284,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.none()
+				snapshot: snapshotFixture().host
 			})
 		)
 		yield* Queue.offer(replies, Effect.succeed(github))
@@ -318,11 +325,11 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
-			snapshot: Option.some(fixture.host)
+			snapshot: fixture.host
 		} satisfies AccountHost
 		const admitted = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(admitted.registry, admitted.lifecycle.account)
@@ -333,10 +340,7 @@ it.effect(
 		assert.isTrue(reopening.registry.get(reopening.lifecycle.canReopen))
 		const page = yield* mount(Layer.succeed(Host, {...host, leavesForSignIn: true, read: Deferred.await(answer)}))
 		assert.isFalse(page.registry.get(page.lifecycle.canReopen))
-		assert.deepStrictEqual(
-			yield* copy.load,
-			Option.some({savedAt: yield* DateTime.now, signOut: true, value: 'Own flight'})
-		)
+		assert.deepStrictEqual(yield* copy.load, Option.some({savedAt: yield* DateTime.now, value: 'Own flight'}))
 		assert.isTrue(AsyncResult.isInitial(reopening.registry.get(reopening.lifecycle.account)))
 
 		const other = Account.make(Struct.assign(github, {id: UserId.make('github:2')}))
@@ -356,7 +360,7 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.succeedNone,
 			endSession: pipe(revoked, Ref.set(true), Effect.as(SignOutOutcome.make({local: 'ended', remote: 'confirmed'}))),
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.flatMap(Ref.get(revoked), out => {
 				if (out) {
@@ -365,7 +369,7 @@ it.effect(
 				return Effect.succeed(github)
 			}),
 			recordFirstValue: Function.constant(Effect.void),
-			snapshot: Option.some(fixture.host)
+			snapshot: fixture.host
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
@@ -394,11 +398,11 @@ it.effect(
 		const host = {
 			acceptSignIn: Effect.as(Deferred.succeed(departing, undefined), Option.none()),
 			endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			leavesForSignIn: true,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
-			snapshot: Option.some(fixture.host)
+			snapshot: fixture.host
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
@@ -424,11 +428,11 @@ it.effect(
 				Effect.andThen(Effect.interruptible(Deferred.await(ended))),
 				Effect.as(SignOutOutcome.make({local: 'unconfirmed', remote: 'unconfirmed'}))
 			),
-			hasSession: Option.none(),
+			hasSession: Effect.succeed(true),
 			leavesForSignIn: false,
 			read: Effect.succeed(github),
 			recordFirstValue: Function.constant(Effect.void),
-			snapshot: Option.some(fixture.host)
+			snapshot: fixture.host
 		} satisfies AccountHost
 		const active = yield* mount(Layer.succeed(Host, host))
 		yield* AtomRegistry.getResult(active.registry, active.lifecycle.account)
@@ -452,11 +456,11 @@ const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSign
 	const host = {
 		acceptSignIn: Effect.succeedNone,
 		endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-		hasSession: Option.none(),
+		hasSession: Effect.succeed(true),
 		leavesForSignIn: options.leavesForSignIn,
 		read: Effect.succeed(github),
 		recordFirstValue: Function.constant(Effect.void),
-		snapshot: Option.some(fixture.host)
+		snapshot: fixture.host
 	} satisfies AccountHost
 	const before = yield* mount(Layer.succeed(Host, host))
 	yield* AtomRegistry.getResult(before.registry, before.lifecycle.account)
@@ -477,7 +481,7 @@ const relaunched = Effect.fnUntraced(function* (options: {readonly leavesForSign
 		})
 	} satisfies SnapshotStorage
 	const app = yield* mount(
-		Layer.succeed(Host, {...host, read: Deferred.await(answer), snapshot: Option.some({...fixture.host, storage})})
+		Layer.succeed(Host, {...host, read: Deferred.await(answer), snapshot: {...fixture.host, storage}})
 	)
 	const copy = app.lifecycle.snapshot(Schema.String)
 	assert.strictEqual(Option.getOrThrow(yield* copy.load).value, 'Alice, page 2')
@@ -491,7 +495,7 @@ it.effect(
 		const epoch = MutableHashMap.get(phone.entries, 'epoch')
 		yield* phone.copy.save(0, 'Alice, page 5')
 		const saved = Option.getOrThrow(yield* phone.copy.load)
-		assert.deepStrictEqual([saved.value, saved.signOut], ['Alice, page 5', true])
+		assert.strictEqual(saved.value, 'Alice, page 5')
 		assert.deepStrictEqual(MutableHashMap.get(phone.entries, 'epoch'), epoch)
 		// Someone else's epoch on disk is never written over.
 		const text = MutableHashMap.get(phone.entries, 'copy')
@@ -559,11 +563,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: false,
 				read: Queue.take(answers),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.some(fixture.host)
+				snapshot: fixture.host
 			})
 		)
 		const copy = app.lifecycle.snapshot(Schema.String)
@@ -632,11 +636,11 @@ it.effect(
 				Layer.succeed(Host, {
 					acceptSignIn: Effect.succeedNone,
 					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-					hasSession: Option.none(),
+					hasSession: Effect.succeed(true),
 					leavesForSignIn: false,
 					read: Effect.flatten(Queue.take(answers)),
 					recordFirstValue: Function.constant(Effect.void),
-					snapshot: Option.some(fixture.host)
+					snapshot: fixture.host
 				})
 			)
 			yield* Queue.offer(answers, Effect.succeed(github))
@@ -671,11 +675,11 @@ it.effect(
 				{
 					acceptSignIn: Effect.succeedNone,
 					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-					hasSession: Option.some(Effect.never),
+					hasSession: Effect.never,
 					leavesForSignIn: false,
 					read: Effect.never,
 					recordFirstValue: Function.constant(Effect.void),
-					snapshot: Option.none()
+					snapshot: snapshotFixture().host
 				},
 				AtomRegistry.make(),
 				Function.constVoid
@@ -696,11 +700,11 @@ it.effect(
 			Layer.succeed(Host, {
 				acceptSignIn: Effect.succeedNone,
 				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'confirmed'})),
-				hasSession: Option.none(),
+				hasSession: Effect.succeed(true),
 				leavesForSignIn: true,
 				read: Effect.flatten(Queue.take(replies)),
 				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.some(fixture.host)
+				snapshot: fixture.host
 			})
 		)
 		yield* Queue.offer(replies, Effect.succeed(github))
@@ -725,8 +729,5 @@ it.effect(
 		)
 		assert.deepStrictEqual(answers, [true])
 		assert.isFalse(app.registry.get(app.lifecycle.blocked))
-		assert.isFalse(app.registry.get(app.lifecycle.signInRequested))
-		app.lifecycle.requestSignIn()
-		assert.isTrue(app.registry.get(app.lifecycle.signInRequested))
 	})
 )

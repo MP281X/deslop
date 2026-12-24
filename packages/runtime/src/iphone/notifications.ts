@@ -6,7 +6,7 @@ import {requireNativeModule} from 'expo'
 import {fetch} from 'expo/fetch'
 import {AppState} from 'react-native'
 
-import {observePushTokens, untilAnswered} from '#client/push.ts'
+import {registerTokens, untilAnswered} from '#client/push.ts'
 import {ApnsError} from '#shared/apns.ts'
 import type {ApnsToken} from '#shared/apns.ts'
 import {asAuthError} from '#shared/auth.ts'
@@ -91,7 +91,7 @@ export const registerNotifications = Effect.fn('Notifications.registerNotificati
 		const headers = yield* sessionHeaders
 		const asked = fetchDecoded(HttpClientRequest.get(url, {headers}), okJson(Schema.Boolean), '10 seconds')
 		if (!(yield* untilAnswered(asAuthError('Notifications could not be asked about')(asked)))) return Stream.empty
-		return observePushTokens(tokens, token => register(headers, token))
+		return registerTokens(tokens, token => register(headers, token))
 	})
 	yield* activation.pipe(
 		Stream.switchMap(() =>

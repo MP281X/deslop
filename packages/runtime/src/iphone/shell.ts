@@ -96,25 +96,21 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				WebSocket
 			)
 			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
-			const shell = layerShell(
-				layerSocketProtocol(session.layerIPhoneSocket),
-				{
-					acceptSignIn: session.acceptSignIn,
-					endSession: session.signOut(fetch),
-					hasSession: Option.some(session.hasSession),
-					leavesForSignIn: false,
-					read: session.readIPhoneAccount(fetch),
-					recordFirstValue: Context.get(telemetry, FirstValueSink),
-					snapshot: Option.some({
-						app: options.name,
-						clearFiles: options.files?.clear ?? Effect.void,
-						hasSession: Option.some(session.hasSession),
-						origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
-						storage
-					})
-				},
-				'manual'
-			)
+			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket), {
+				acceptSignIn: session.acceptSignIn,
+				endSession: session.signOut(fetch),
+				hasSession: session.hasSession,
+				leavesForSignIn: false,
+				read: session.readIPhoneAccount(fetch),
+				recordFirstValue: Context.get(telemetry, FirstValueSink),
+				snapshot: {
+					app: options.name,
+					clearFiles: options.files?.clear ?? Effect.void,
+					hasSession: session.hasSession,
+					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
+					storage
+				}
+			})
 
 			return Layer.mergeAll(
 				Layer.effectDiscard(prepare),

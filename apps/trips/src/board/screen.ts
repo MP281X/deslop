@@ -163,8 +163,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				// Offline it is refused at once, never held to run later unseen.
 				sessions.get(shell.reachable) ? shell.write(Client, call => call('rides.remove', {id})) : unsent('offline')
 			),
-			rendered,
-			savedSignOut: saved.signOut
+			rendered
 		}
 	})
 }) {

@@ -103,7 +103,7 @@ mountPage(TripsRoute, root =>
 		mountWeb(elements => TripsApp(elements, TripsPage), Router.props(TripsRoute), root),
 		Layer.provideMerge(
 			layerTrips,
-			Layer.mergeAll(layerWebShell('trips', {signIn: 'manual', snapshots: ['/', '/day/']}), layerActions, forgetTickets)
+			Layer.mergeAll(layerWebShell('trips', {snapshots: ['/', '/day/']}), layerActions, forgetTickets)
 		)
 	)
 )

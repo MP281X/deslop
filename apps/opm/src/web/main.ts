@@ -14,6 +14,6 @@ import {OpmRoute} from '#library/screen.ts'
 mountPage(OpmRoute, root =>
 	Layer.provide(
 		mountWeb(elements => OpmApp(elements, OpmPage), Router.props(OpmRoute), root),
-		Layer.provideMerge(layerOpm, layerWebShell('opm', {signIn: 'manual', snapshots: ['/']}))
+		Layer.provideMerge(layerOpm, layerWebShell('opm', {snapshots: ['/']}))
 	)
 )
