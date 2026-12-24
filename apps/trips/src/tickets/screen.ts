@@ -11,7 +11,9 @@ import {
 	Schema,
 	Semaphore,
 	Stream,
-	String
+	String,
+	Tuple,
+	pipe
 } from 'effect'
 
 import {Atom, AtomRegistry} from 'effect/reactivity'
@@ -27,7 +29,6 @@ const EXTENSIONS = {
 	'application/vnd.apple.pkpass': 'pkpass',
 	'image/jpeg': 'jpg'
 } satisfies Record.ReadonlyRecord<DocumentMime, string>
-const PARTIAL = '.partial'
 const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 
 // Wait for a dropped connection only for the sign-in that asked. Disk failures, missing tickets
@@ -55,8 +56,8 @@ export type TicketDisk = {
 
 // The ticket a whole file names; a cut-off write still carries `.partial`.
 function idOf(name: string) {
-	const [id, extension] = String.split(name, '.')
-	if (!Array.contains(Record.values(EXTENSIONS), extension)) return Option.none()
+	const [id, ...extension] = String.split(name, '.')
+	if (!Array.contains(Record.values(EXTENSIONS), Array.join(extension, '.'))) return Option.none()
 	return Schema.decodeOption(DocumentId)(id)
 }
 
@@ -75,11 +76,36 @@ export function makeTickets(disk: TicketDisk) {
 		return Effect.sync(() => registry.update(keptAtom, next))
 	}
 
+	function isWhole(name: string) {
+		return Option.exists(disk.size(name), size => size > 0)
+	}
+
+	// One look at the folder by name and size alone, never a ticket's bytes. It changes nothing, and one that throws says nothing about what is there.
+	const look = Effect.try({
+		catch: failed,
+		try: () => {
+			const names = disk.list()
+			return {
+				found: HashMap.fromIterable(
+					Array.flatMap(names, name =>
+						pipe(
+							idOf(name),
+							Option.filter(() => isWhole(name)),
+							Option.map(id => Tuple.make(id, name)),
+							Option.toArray
+						)
+					)
+				),
+				names
+			}
+		}
+	})
+
 	// Written under a temporary name and named only once its size is checked, so a cut-off ticket is never opened.
 	const store = Effect.fnUntraced(function* (at: number, id: DocumentId, document: BookingDocument) {
 		if (at !== MutableRef.get(epoch)) return yield* failed('signed out')
 		const name = `${id}.${EXTENSIONS[document.mime]}`
-		const partial = `${name}${PARTIAL}`
+		const partial = `${name}.partial`
 		const written = yield* Effect.try({
 			catch: failed,
 			try: () => {
@@ -104,11 +130,12 @@ export function makeTickets(disk: TicketDisk) {
 
 	// The kept file of a ticket when it is still whole on disk.
 	const whole = Effect.fnUntraced(function* (id: DocumentId) {
-		const name = HashMap.get(registry.get(keptAtom), id)
-		if (Option.isNone(name)) return Option.none<string>()
-		if (Option.exists(disk.size(name.value), size => size > 0)) return name
-		yield* change(HashMap.remove(id))
-		return Option.none<string>()
+		const known = yield* Effect.try({
+			catch: failed,
+			try: () => pipe(registry.get(keptAtom), HashMap.get(id), Option.filter(isWhole))
+		})
+		if (Option.isNone(known)) yield* change(HashMap.remove(id))
+		return known
 	})
 
 	const fetch = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
@@ -119,18 +146,25 @@ export function makeTickets(disk: TicketDisk) {
 		return yield* lock.withPermit(store(at, id, document))
 	})
 
-	// Drops every file but the tickets asked for, unless a sign-out came first.
+	// Drops every file but the tickets asked for, unless a sign-out came first. A file that cannot be removed stays for the next time.
 	const prune = Effect.fnUntraced(function* (at: number, ids: readonly DocumentId[]) {
 		if (at !== MutableRef.get(epoch)) return
-		const wanted = HashMap.filter(registry.get(keptAtom), (_, id) => Array.contains(ids, id))
+		const seen = yield* look
+		const wanted = HashMap.filter(seen.found, (_, id) => Array.contains(ids, id))
 		yield* change(Function.constant(wanted))
-		const names = HashSet.fromIterable(HashMap.values(wanted))
-		yield* Effect.try({
-			catch: failed,
-			try: () => {
-				for (const name of disk.list()) if (!HashSet.has(names, name)) disk.remove(name)
-			}
-		})
+		const kept = HashSet.fromIterable(HashMap.values(wanted))
+		yield* pipe(
+			seen.names,
+			Array.filter(name => !HashSet.has(kept, name)),
+			Effect.forEach(
+				name =>
+					Effect.ignore(Effect.try({catch: failed, try: () => disk.remove(name)}), {
+						log: 'Warn',
+						message: TICKET_FAILED
+					}),
+				{concurrency: 1, discard: true}
+			)
+		)
 	})
 
 	return {
@@ -171,24 +205,10 @@ export function makeTickets(disk: TicketDisk) {
 			Stream.changesWith(Array.makeEquivalence<DocumentId>(String.Equivalence)),
 			Stream.provideService(AtomRegistry.AtomRegistry, registry)
 		),
-		// Reads which whole tickets are on disk by name and size alone, never their bytes, and lets go of a write a crash cut off.
+		// Which tickets are whole on disk; a folder that cannot be read leaves what was known.
 		scan: lock.withPermit(
-			Effect.try({
-				catch: failed,
-				try: () =>
-					Array.flatMap(disk.list(), name => {
-						if (String.endsWith(name, PARTIAL)) {
-							disk.remove(name)
-							return []
-						}
-						return Option.match(idOf(name), {
-							onNone: () => [],
-							onSome: id => (Option.exists(disk.size(name), size => size > 0) ? [[id, name] as const] : [])
-						})
-					})
-			}).pipe(
-				Effect.flatMap(found => change(Function.constant(HashMap.fromIterable(found)))),
-				// A folder that cannot be read keeps nothing until the next board writes it again.
+			look.pipe(
+				Effect.flatMap(seen => change(Function.constant(seen.found))),
 				Effect.ignore({log: 'Warn', message: TICKET_FAILED})
 			)
 		)

@@ -170,7 +170,7 @@ function leadOf(day: TripDay, now: DateTime.Utc) {
 		return {note: `${cityOf(first.from)} to ${last.toCity}`, noteTone: none, tone: none, value: inZone(left, 'day')}
 	}
 
-	const aboard = DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)
+	const aboard = !leg.still && DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)
 	const days = daysBetween(now, first.from.timeZone, leg.departsAt, first.from.timeZone)
 	// A departure past midnight tonight is still tonight's, so it is told by when it arrives, not by its day.
 	const later = days >= 1 && DateTime.isGreaterThan(leg.departsAt, DateTime.add(now, {hours: 12}))
@@ -240,7 +240,7 @@ function leading(
 	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly weekday: string}
 ) {
 	if (options.past) return {figure: leg.departs, tone: Option.none<State>(), words: options.weekday}
-	if (DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
+	if (!leg.still && DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
 		return {...counted(spanOf(DateTime.distance(options.now, leg.arrivesAt)), 'to arrive'), tone: card.arrives.tone}
 	}
 	const left = DateTime.distance(options.now, leg.departsAt)

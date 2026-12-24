@@ -70,7 +70,7 @@ function saved(tickets: ReturnType<typeof makeTickets>) {
 }
 
 it.effect(
-	'shows the whole tickets on launch without reading them and drops a write a crash cut off',
+	'shows the whole tickets on launch without reading them, and the next board drops a write a crash cut off',
 	Effect.fnUntraced(function* () {
 		const memory = memoryDisk()
 		MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
@@ -80,9 +80,47 @@ it.effect(
 		const tickets = makeTickets(memory.disk)
 		yield* tickets.scan
 		assert.deepStrictEqual(yield* saved(tickets), [PDF])
-		assert.strictEqual(MutableHashMap.has(memory.files, `${PASS}.pkpass.partial`), false)
 		// The kept file opens without the server.
 		assert.strictEqual(yield* tickets.open(PDF, Effect.die('read')), `file:///tickets/${PDF}.pdf`)
+		yield* tickets.keep([], () => Effect.die('read'), [PDF])
+		assert.deepStrictEqual(Array.fromIterable(MutableHashMap.keys(memory.files)), [`${PDF}.pdf`])
+	})
+)
+
+it.effect(
+	'a folder that cannot be read or cleaned for a moment never costs a saved ticket',
+	Effect.fnUntraced(function* () {
+		for (const broken of ['list', 'remove', 'size'] as const) {
+			const memory = memoryDisk()
+			MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
+			MutableHashMap.set(memory.files, `${PASS}.pkpass.partial`, new Uint8Array([1]))
+			const locked = MutableRef.make(true)
+			function check(call: string) {
+				assert.ok(call !== broken || !MutableRef.get(locked), 'locked')
+			}
+			const tickets = makeTickets({
+				...memory.disk,
+				list: () => {
+					check('list')
+					return memory.disk.list()
+				},
+				remove: name => {
+					check('remove')
+					memory.disk.remove(name)
+				},
+				size: name => {
+					check('size')
+					return memory.disk.size(name)
+				}
+			})
+			// The traveller has no network: nothing can be downloaded again.
+			yield* tickets.scan
+			yield* tickets.keep([PDF], () => Effect.fail('offline'), [PDF])
+			MutableRef.set(locked, false)
+			yield* tickets.keep([], () => Effect.fail('offline'), [PDF])
+			assert.strictEqual(yield* tickets.open(PDF, Effect.die('offline')), `file:///tickets/${PDF}.pdf`, broken)
+			assert.deepStrictEqual(yield* saved(tickets), [PDF], broken)
+		}
 	})
 )
 

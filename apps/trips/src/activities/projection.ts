@@ -10,7 +10,7 @@ import type {Flight} from '#flights/contract.ts'
 import {PLACE_WORDS, arrivalOf, cancelledOf, nextGateExpiry, reported} from '#flights/shared.ts'
 import {lateWords, legOf} from '#itinerary/shared.ts'
 import type {Leg} from '#itinerary/shared.ts'
-import {boardsAt, delayOf, divertedOf, landingDelayOf} from '#journey/shared.ts'
+import {boardsAt, delayOf, divertedOf, landingDelayOf, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 
 const encoder = new TextEncoder()
@@ -43,9 +43,14 @@ export function alertText(alert: {body: string; title: string}) {
 	return {body: brief(alert.body, 240), title: brief(alert.title, 150)}
 }
 
-function ending(journey: Journey, last: Flight, current: Flight, options: {held: boolean}) {
-	if (cancelledOf(current) || divertedOf(current)) return dayDoneOf([current])
-	if (options.held) return {glyph: 'exclamationmark.triangle.fill' as const, verb: 'Check arrival'}
+function ending(journey: Journey, last: Flight, current: Step, options: {held: boolean}) {
+	if (cancelledOf(current.flight) || divertedOf(current.flight)) return dayDoneOf([current.flight])
+	if (options.held) {
+		return {
+			glyph: 'exclamationmark.triangle.fill' as const,
+			verb: current.phase === 'boarding' ? 'Check departure' : 'Check arrival'
+		}
+	}
 	if (last.id === Array.lastNonEmpty(journey).id || cancelledOf(last) || divertedOf(last)) return dayDoneOf([last])
 	return {glyph: 'figure.walk' as const, verb: 'Check next connection'}
 }
@@ -80,13 +85,15 @@ function noteOf(leg: Leg, flight: Flight, options: {readonly aboard: boolean; re
 // Reserve 1,296 bytes for the APNs envelope (including both channel fields on a start), attributes and alert.
 export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	// A live report can contradict the clock in either direction. A landing ends this leg even before its estimate.
-	const held = current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.flight))
+	const held =
+		stillBoarding(current) ||
+		(current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.flight)))
 	const remaining = Array.drop(journey, current.index)
 	function project(count: number, limit: number) {
 		const last = remaining[Number.decrement(count)] ?? current.flight
 		return ActivityProps.make({
 			delay: Duration.minutes(delayOf(current.flight)),
-			done: ending(journey, last, current.flight, {held}),
+			done: ending(journey, last, current, {held}),
 			freshUntil: nextGateExpiry(Array.take(remaining, Number.increment(count)), now),
 			held: Option.liftPredicate(0, () => held),
 			legs: pipe(

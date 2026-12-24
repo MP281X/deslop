@@ -307,6 +307,11 @@ export function italoTracking(answer: Italo, train: Flight, now: DateTime.Utc) {
 				Option.filter(call => Array.contains(passed, call)),
 				Option.flatMap(call => italoAt(call.arrived, train))
 			)
+			// Italo names no day: a run that did something later than now is another day's, with that day's platform and delay. Its clocks leave the seconds out.
+			const latest = DateTime.addDuration(now, Duration.minutes(1))
+			if (Array.some(Array.getSomes([departed, arrived]), DateTime.isGreaterThan(latest))) {
+				return Option.none<FlightTracking>()
+			}
 			return Option.some(
 				FlightTracking.make({
 					arrivalActual: arrived,

@@ -128,7 +128,8 @@ const layerActions = Layer.succeed(Handset, {
 		show: (running: typeof RunningActivities.Encoded) =>
 			nativeCall(() => trips.restoreActivities(running), 'iOS did not show the Live Activity again.')
 	})),
-	savedDocuments: tickets.saved,
+	// Looked for again on every return: a launch behind the locked screen may not read the folder yet.
+	savedDocuments: Stream.merge(tickets.saved, Stream.drain(Stream.mapEffect(turned('active'), () => tickets.scan))),
 	// The share sheet queues each booking in the app group; the app reads the queue and sends again what failed.
 	shares: Option.some({
 		drop: (id: ShareId) => nativeCall(() => trips.dropShare(id), 'The shared booking could not be removed.'),

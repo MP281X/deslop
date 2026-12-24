@@ -71,6 +71,8 @@ struct JourneyProps: Decodable {
     let updatedAt: Date?
     let freshUntil: Date?
     let held: Int?
+    // Whether a held leg still boards or is under way.
+    let phase: String?
     let done: Done
     let legs: [Leg]
 }

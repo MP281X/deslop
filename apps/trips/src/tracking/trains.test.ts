@@ -75,6 +75,24 @@ it('applies Italo to the leg at its timetable clocks, not its station names', ()
 	)
 })
 
+it('takes nothing from an Italo run that did something later than now', () => {
+	// Yesterday's run of the same timetable, whole.
+	const answer = Schema.decodeSync(Schema.fromJsonString(Italo.fromItalo))(
+		'{"IsEmpty":false,"TrainSchedule":{"Distruption":{"DelayAmount":0,"Warning":false},"StazionePartenza":{"ActualArrivalPlatform":"9","ActualArrivalTime":null,"ActualDepartureTime":"05:21","EstimatedArrivalTime":null,"EstimatedDepartureTime":"05:20","LocationDescription":"Milano Rogoredo"},"StazioniFerme":[{"ActualArrivalPlatform":null,"ActualArrivalTime":"06:24","ActualDepartureTime":null,"EstimatedArrivalTime":"06:24","EstimatedDepartureTime":"06:26","LocationDescription":"Bologna C.le"}],"StazioniNonFerme":[]}}'
+	)
+	function stateAt(hours: number, minutes: number) {
+		const now = DateTime.makeUnsafe(rome(hours, minutes))
+		return Option.map(
+			italoTracking(answer, train('Italo', 'Rogoredo', rome(5, 20), rome(6, 24)), now),
+			Struct.get('state')
+		)
+	}
+	assert.deepStrictEqual(
+		[stateAt(3, 20), stateAt(5, 30), stateAt(6, 24)],
+		[Option.none(), Option.none(), Option.some('arrived')]
+	)
+})
+
 function previous(before: string, after: string) {
 	const run = TrenitaliaRun.make(
 		Struct.assign(RUN, {

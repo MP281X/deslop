@@ -121,6 +121,21 @@ function shown(flights: readonly Flight[], now: DateTime.Utc) {
 	return tripOf(Option.getOrThrow(itinerary(flights, now).next), now)
 }
 
+it('counts nobody on board while a report made since the departure has the train at its platform', () => {
+	const waiting = first({checkedAt: DateTime.toEpochMillis(at('22:23'))})
+	const now = at('22:24')
+	const [ride] = ridesOf(itinerary([waiting], now), now)
+	assert.deepStrictEqual(
+		[ride?.open.figure, ride?.open.words, ride?.post],
+		[
+			'0',
+			'min to leave',
+			Option.some({label: 'platform', seen: false, tone: Option.some('warning' as const), value: '9'})
+		]
+	)
+	assert.strictEqual(shown([waiting], now).lead.value, '0\u00a0min')
+})
+
 it('leads with the time left, then the late departure, the platform it moved to and the seat', () => {
 	const trip = shown([first(), second(), LATER], at('22:05'))
 	assert.deepStrictEqual([trip.lead.value, trip.lead.note], ['17\u00a0min', 'to Udine, 01:40, 1 change'])
