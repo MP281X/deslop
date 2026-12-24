@@ -1,6 +1,5 @@
 import {
 	Array,
-	Config,
 	Context,
 	DateTime,
 	Duration,
@@ -11,9 +10,7 @@ import {
 	Layer,
 	MutableHashMap,
 	MutableRef,
-	Number,
 	Option,
-	Path,
 	Predicate,
 	Queue,
 	Record,
@@ -36,9 +33,8 @@ import {Auth, identifyRequestOf, route} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
+import {appName} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
-import {SCRATCH_PORTS} from '#server/scratch.ts'
-import {dataDirectory} from '#server/store.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
@@ -361,28 +357,14 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), [notificationMigrations, layerApnsClient])
 }
 
-// Whether this server may reach phones: it holds the push key and runs on the live data, never on a test port.
-const mayDeliver = Effect.fnUntraced(function* (app: string) {
-	const home = yield* Config.option(Config.String('HOME'))
-	const path = yield* Path.Path
-	const directory = yield* dataDirectory
-	return (
-		(yield* Apns).enabled &&
-		Option.isSome((yield* Origins).domain) &&
-		Option.exists(home, root => directory === path.join(root, '.deslop', app)) &&
-		!Number.between(yield* Config.Port('PORT'), SCRATCH_PORTS)
-	)
-})
-
 // Where every phone registers, for alerts or to have Live Activities started. `told` is the news a phone new here counts as told already.
 export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(function* <E, E2, R2>(options: {
-	readonly app: string
 	readonly registered: (device: Registered) => Effect.Effect<void, E>
 	readonly told: Effect.Effect<readonly Receipt[], E2, R2>
 }) {
 	const devices = yield* NotificationDevices
 	const digest = yield* Digest.Digest
-	const enabled = yield* mayDeliver(options.app)
+	const enabled = (yield* Apns).enabled
 	return [
 		route.member(
 			'GET',
@@ -437,7 +419,6 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 		readonly action: Exclude<NoticeAction, 'mute'>
 		readonly notice: Notice
 	}) => Effect.Effect<void, E2, R2>
-	readonly app: string
 	readonly cooldown: Duration.Input
 	readonly every: Duration.Input
 	readonly read: () => Effect.Effect<readonly Notice[], E, R>
@@ -447,7 +428,8 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 		layerHttp(
 			Effect.gen(function* () {
 				const store = yield* NotificationDevices
-				const enabled = yield* mayDeliver(options.app)
+				const app = yield* appName
+				const enabled = (yield* Apns).enabled
 				// Until when each incident is muted, as disposable as the hour that lasts.
 				const mutes = MutableHashMap.empty<NoticeId, number>()
 				// A pressed button checks again at once, so its effect reaches the phone without waiting for the next tick.
@@ -475,7 +457,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
 					yield* Effect.forEach(
 						asked.kept,
-						device => store.deliver(device, notices, {app: options.app, cooldown: options.cooldown, muted}),
+						device => store.deliver(device, notices, {app, cooldown: options.cooldown, muted}),
 						{concurrency: 4, discard: true}
 					)
 					return true
@@ -518,7 +500,6 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				})
 				return [
 					...(yield* registrationRoutes({
-						app: options.app,
 						registered: () => Effect.void,
 						told: Effect.gen(function* () {
 							const now = yield* DateTime.now

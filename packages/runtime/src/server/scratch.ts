@@ -3,7 +3,7 @@ import {argv} from 'node:process'
 
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Array, Effect, FileSystem, Number, Option, Path, Schema, String} from 'effect'
+import {Array, Context, Effect, FileSystem, Function, Number, Option, Path, Schema, String} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
@@ -14,16 +14,25 @@ import {AppError} from '#server/process.ts'
 // The installed Deploy's Caddy takes its orders here, inside the scratch range.
 const CADDY_ADMIN_PORT = 20_219
 
-// Only an installed app controls this machine and sends alerts; ports in this range are every other server's.
-export const SCRATCH_PORTS = {maximum: 29_999, minimum: 20_000}
+// Ports in this range are every server's that is not an installed app.
+const SCRATCH_PORTS = {maximum: 29_999, minimum: 20_000}
 
-// An installed app runs what its unit links to, under the account's own home; every other start is a test: a preview, a proof script or a copied build.
+// Whether this server is the installed app: only that one controls this machine and reaches phones.
+export const Installed = Context.Reference<boolean>('@deslop/runtime/server/scratch/Installed', {
+	defaultValue: Function.constFalse
+})
+
+// An installed app runs what its unit links to, under the account's own home; every other start is a test: a preview, a proof script, a copied build, or the installed one asked for a test port.
 export const isInstalled = Effect.fn('Scratch.isInstalled')(function* (
 	name: string,
+	port: Option.Option<number>,
 	entry = argv[1],
 	home: string = userInfo().homedir
 ) {
-	return entry === (yield* Path.Path).join(home, '.deslop', name, 'current', 'dist', 'server.js')
+	return (
+		entry === (yield* Path.Path).join(home, '.deslop', name, 'current', 'dist', 'server.js') &&
+		!Option.exists(port, Number.between(SCRATCH_PORTS))
+	)
 })
 
 // A test server's own default, one per app and never an installed app's: 5102 becomes 25102.

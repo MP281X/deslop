@@ -30,9 +30,6 @@ import {restartService} from '#server/services.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
-// The file the unit starts, inside a release.
-const ENTRYPOINT = 'dist/server.js'
-
 // Compare the numeric components of stable versions, including when a registry mirror lags.
 const releaseOrder = Order.mapInput(Order.Array(Order.BigInt), (version: AppVersion) =>
 	pipe(
@@ -117,19 +114,70 @@ export const updaterNpm = Effect.gen(function* () {
 	return npm
 })
 
-// `current` is what the unit runs; `serving` is the last release that answered as itself, which every rollback returns to.
-export const linkRelease = Effect.fn('Update.linkRelease')(function* (name: string, link: string, target: string) {
-	const fs = yield* FileSystem.FileSystem
-	const directory = yield* serviceDirectory(name)
-	const linked = (yield* Path.Path).join(directory, link)
-	yield* fs.makeDirectory(directory, {mode: 0o700, recursive: true})
-	yield* fs.remove(`${linked}.next`, {force: true})
-	yield* fs.symlink(target, `${linked}.next`)
-	yield* fs.rename(`${linked}.next`, linked)
-	return linked
+// npm puts the package inside the folder named after its version.
+const releaseAt = Effect.fnUntraced(function* (name: string, version: AppVersion) {
+	return (yield* Path.Path).join(yield* serviceDirectory(name), 'releases', version, 'node_modules', '@deslop', name)
 })
 
-const serving = Effect.fnUntraced(function* (urls: Addresses, name: string, version: AppVersion) {
+// Names the release on trial by its version.
+const trialLink = Effect.fnUntraced(function* (name: string) {
+	return (yield* Path.Path).join(yield* serviceDirectory(name), 'trial')
+})
+
+// In one step: there is always a whole link.
+const replaceLink = Effect.fnUntraced(function* (link: string, target: string) {
+	const fs = yield* FileSystem.FileSystem
+	yield* fs.remove(`${link}.next`, {force: true})
+	yield* fs.symlink(target, `${link}.next`)
+	yield* fs.rename(`${link}.next`, link)
+})
+
+// Makes the release what the unit runs.
+const linkRelease = Effect.fnUntraced(function* (name: string, version: AppVersion) {
+	const current = (yield* Path.Path).join(yield* serviceDirectory(name), 'current')
+	yield* replaceLink(current, yield* releaseAt(name, version))
+	return current
+})
+
+// Leaves `keep` and what `staging` holds, which becomes the release `version` only once everything else is gone.
+const placeRelease = Effect.fnUntraced(function* (staging: string, version: AppVersion, keep: readonly AppVersion[]) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const releases = path.dirname(staging)
+	yield* pipe(
+		yield* fs.readDirectory(releases),
+		Array.difference([...keep, path.basename(staging)]),
+		Effect.forEach(entry => fs.remove(path.join(releases, entry), {recursive: true}), {concurrency: 1})
+	)
+	yield* fs.rename(staging, path.join(releases, version))
+})
+
+// The unit runs a copy of the package it is installed from, since npm may replace or remove the original at any time.
+export const installRelease = Effect.fn('Update.installRelease')(function* (
+	name: string,
+	version: AppVersion,
+	packageRoot: string
+) {
+	const fs = yield* FileSystem.FileSystem
+	const path = yield* Path.Path
+	const root = yield* fs.realPath(packageRoot)
+	const installed = yield* Effect.option(fs.realPath(yield* releaseAt(name, version)))
+	if (!Option.contains(installed, root)) {
+		const releases = path.join(yield* serviceDirectory(name), 'releases')
+		yield* fs.makeDirectory(releases, {recursive: true})
+		const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
+		yield* fs.copy(root, path.join(staging, 'node_modules', '@deslop', name))
+		yield* placeRelease(staging, version, [])
+	}
+	return yield* linkRelease(name, version)
+})
+
+// Waits for the running service to answer as this release.
+export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (
+	name: string,
+	urls: Addresses,
+	version: AppVersion
+) {
 	function ask(address: string) {
 		return Effect.filterOrFail(
 			fetchDecoded(
@@ -157,147 +205,59 @@ const serving = Effect.fnUntraced(function* (urls: Addresses, name: string, vers
 	)
 })
 
-const versionIn = Effect.fnUntraced(function* (directory: string) {
-	const fs = yield* FileSystem.FileSystem
-	return (yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({version: AppVersion})))(
-		yield* fs.readFileString((yield* Path.Path).join(directory, 'package.json'))
-	)).version
+const startRelease = Effect.fnUntraced(function* (name: string, urls: Addresses, version: AppVersion) {
+	yield* restartService(name)
+	yield* confirmRelease(name, urls, version)
 })
 
-// The version whose promotion is not confirmed: written before its restart and removed once it serves, so one that failed, or whose update was killed midway, is not promoted again by every timer run.
-const unconfirmedFile = Effect.fnUntraced(function* (name: string) {
-	return (yield* Path.Path).join(yield* serviceDirectory(name), 'unconfirmed')
-})
-
-const unconfirmedVersion = Effect.fnUntraced(function* (name: string) {
-	const file = yield* unconfirmedFile(name)
-	return Option.map(yield* Effect.option((yield* FileSystem.FileSystem).readFileString(file)), String.trim)
-})
-
-const markUnconfirmed = Effect.fnUntraced(function* (name: string, version: AppVersion) {
-	const fs = yield* FileSystem.FileSystem
-	const file = yield* unconfirmedFile(name)
-	yield* fs.writeFileString(`${file}.next`, version, {mode: 0o600})
-	yield* fs.rename(`${file}.next`, file)
-})
-
-const markServing = Effect.fnUntraced(function* (name: string, version: AppVersion) {
-	if (!Option.contains(yield* unconfirmedVersion(name), version)) return
-	yield* (yield* FileSystem.FileSystem).remove(yield* unconfirmedFile(name), {force: true})
-})
-
-// Waits for the linked release to answer as itself and records it as the last one that served.
-export const confirmRelease = Effect.fn('Update.confirmRelease')(function* (name: string, urls: Addresses) {
-	const path = yield* Path.Path
-	const linked = yield* (yield* FileSystem.FileSystem).readLink(path.join(yield* serviceDirectory(name), 'current'))
-	const version = yield* versionIn(linked)
-	yield* serving(urls, name, version)
-	yield* linkRelease(name, 'serving', linked)
-	yield* markServing(name, version)
-})
-
-function startRelease(name: string, urls: Addresses, release: string) {
-	return linkRelease(name, 'current', release).pipe(
-		Effect.andThen(restartService(name)),
-		Effect.andThen(confirmRelease(name, urls))
-	)
-}
-
-// A release is on disk only when its package and the file the unit starts are both there; a folder or a dangling link in that file's place is not one.
-const releaseExists = Effect.fnUntraced(function* (release: string) {
-	if (Option.isNone(yield* Effect.option(versionIn(release)))) return false
-	return Option.exists(
-		yield* Effect.option((yield* FileSystem.FileSystem).stat((yield* Path.Path).join(release, ENTRYPOINT))),
-		entry => entry.type === 'File'
-	)
-})
-
-const describeRelease = Effect.fnUntraced(function* (name: string, release: string) {
-	const version = yield* Effect.option(versionIn(release))
-	if (Option.isNone(version)) return `${name} at ${release}`
-	return `${name} ${version.value}`
-})
-
-// Starts the release and proves it answers; one that does not is replaced by the recorded one, proven the same way.
-const promoteRelease = Effect.fnUntraced(function* (
+// Runs a release that never served here. One that does not answer gives way to the one before it, which has to answer too: it runs on data the newer one may have migrated. The trial ends once either answers; when neither does, the machine may be at fault and the newer one is tried again. Only a trial goes back: a release that served once is never left for an older one.
+const tryRelease = Effect.fnUntraced(function* (
 	name: string,
 	urls: Addresses,
-	target: string,
-	recorded: Option.Option<string>
+	version: AppVersion,
+	before: AppVersion
 ) {
-	const promoted = yield* Effect.exit(startRelease(name, urls, target))
-	if (Exit.isSuccess(promoted)) return
-	// The recorded release runs again on the data the new one may have migrated, so it is proven, not assumed.
-	const restored = yield* pipe(
-		recorded,
-		Option.filter(release => release !== target),
-		Option.match({
-			onNone: () => Effect.succeed('No other release is recorded as serving; the service is down'),
-			onSome: Effect.fnUntraced(function* (release) {
-				// `current` moves only onto a release that is on disk with its entry file, so the next run can still start the one that failed.
-				if (!(yield* releaseExists(release))) {
-					return `The release recorded as serving at ${release} is missing or has no ${ENTRYPOINT}, so ${name} stays linked to ${yield* describeRelease(name, target)} and is down`
-				}
-				const exit = yield* Effect.exit(startRelease(name, urls, release))
-				const label = yield* describeRelease(name, release)
-				return Exit.match(exit, {
-					onFailure: cause =>
-						`${label} did not start serving again either; the service is down: ${excerpt(Cause.pretty(cause))}`,
-					onSuccess: () => `${label} is serving again`
-				})
-			})
-		})
-	)
+	const fs = yield* FileSystem.FileSystem
+	const trial = yield* trialLink(name)
+	const started = yield* Effect.exit(startRelease(name, urls, version))
+	if (Exit.isSuccess(started)) return yield* fs.remove(trial)
+	yield* linkRelease(name, before)
+	const restored = yield* Effect.exit(startRelease(name, urls, before))
+	if (Exit.isSuccess(restored)) yield* fs.remove(trial)
 	return yield* AppError.make({
-		cause: Option.some(promoted.cause),
+		cause: Option.some(started.cause),
 		exitCode: Option.none(),
-		message: `${yield* describeRelease(name, target)} did not start serving: ${excerpt(Cause.pretty(promoted.cause))}. ${restored}`
+		message: `${name} ${version} did not start serving: ${excerpt(Cause.pretty(started.cause))}. ${name} ${before} ${Exit.isSuccess(restored) ? 'is serving again' : `did not start again either; the service is down: ${excerpt(Cause.pretty(restored.cause))}`}`
 	})
-})
+}, Effect.uninterruptible)
 
-// A `current` that names a deleted release is replaced by the one recorded as serving; with neither on disk nothing moves.
-const releaseToRun = Effect.fnUntraced(function* (name: string, current: string, recorded: Option.Option<string>) {
-	if (yield* releaseExists(current)) return current
-	function missing(rest: string) {
-		return AppError.make({
-			exitCode: Option.none(),
-			message: `The ${name} release at ${current} is missing or has no ${ENTRYPOINT}, and ${rest}`
-		})
-	}
-	if (Option.isNone(recorded)) return yield* missing('none is recorded as serving')
-	if (yield* releaseExists(recorded.value)) return recorded.value
-	return yield* missing(`so is the one recorded as serving at ${recorded.value}`)
-})
-
-// Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
+// `releases` holds the release that runs and at most one more: the one before it, or a newer one that did not serve. The link `trial` names a release from before its folder exists until it has answered or given way, so an update killed at any step leaves the next one knowing what was proven. Never two processes: the service manager stops the old one before starting the new. Callers hold the lifecycle lock.
 export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: string, urls: Addresses) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const root = yield* serviceDirectory(name)
-	const releases = path.join(root, 'releases')
-	const current = yield* fs.readLink(path.join(root, 'current'))
-	const recorded = yield* Effect.option(fs.readLink(path.join(root, 'serving')))
-	const found = yield* releaseToRun(name, current, recorded)
-	const unconfirmed = yield* unconfirmedVersion(name)
-	// An update killed after it linked a release, or after that release failed to start, leaves the service on another one or down; it is brought back before anything is downloaded.
-	const restarted =
-		found !== current || Exit.isFailure(yield* Effect.exit(serving(urls, name, yield* versionIn(found))))
-	// A down release never confirmed to serve does not go first: the recorded one does, and the unconfirmed one only if that fails.
-	const fallback = Option.filter(recorded, release => release !== found)
-	const linked =
-		restarted &&
-		Option.contains(unconfirmed, yield* versionIn(found)) &&
-		Option.isSome(fallback) &&
-		(yield* releaseExists(fallback.value))
-			? fallback.value
-			: found
-	if (restarted) {
-		yield* Effect.uninterruptible(promoteRelease(name, urls, linked, linked === found ? recorded : Option.some(found)))
-	} else {
-		yield* linkRelease(name, 'serving', linked)
+	const releases = path.join(yield* serviceDirectory(name), 'releases')
+	const current = yield* fs.readLink(path.join(path.dirname(releases), 'current'))
+	const running = yield* pipe(
+		path.relative(releases, current),
+		String.split(path.sep),
+		Array.headNonEmpty,
+		Schema.decodeEffect(AppVersion)
+	)
+	const others = pipe(
+		yield* fs.readDirectory(releases),
+		Array.filter(Schema.is(AppVersion)),
+		Array.filter(version => version !== running)
+	)
+	const trial = yield* trialLink(name)
+	const tried = yield* Effect.option(fs.readLink(trial))
+	const before = Option.filter(Array.head(others), () => Option.contains(tried, running))
+	const answered = yield* Effect.exit(confirmRelease(name, urls, running))
+	if (Option.isSome(before)) {
+		yield* Exit.isSuccess(answered) ? fs.remove(trial) : tryRelease(name, urls, running, before.value)
 	}
-	const running = yield* versionIn(linked)
-	yield* markServing(name, running)
+	const serving = yield* Effect.exit(
+		Exit.isSuccess(answered) || Option.isSome(before) ? Effect.void : startRelease(name, urls, running)
+	)
 	const latest = (yield* fetchDecoded(
 		HttpClientRequest.get(`https://registry.npmjs.org/@deslop%2f${name}/latest`),
 		response =>
@@ -307,18 +267,20 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 			),
 		'15 seconds'
 	)).version
-	if (Order.isLessThan(releaseOrder)(latest, running)) {
-		return `${name} ${running} stays because the registry offers an older release ${latest}\n`
+	const failed = Array.contains(others, latest) && !Option.contains(tried, latest)
+	if (failed || !Order.isGreaterThan(releaseOrder)(latest, running)) {
+		if (Exit.isFailure(serving)) {
+			return yield* AppError.make({
+				cause: Option.some(serving.cause),
+				exitCode: Option.none(),
+				message: `${name} ${running} does not serve and there is no newer release to try: ${excerpt(Cause.pretty(serving.cause))}`
+			})
+		}
+		if (failed) {
+			return `${name} ${latest} did not serve when it was tried; ${running} stays until a newer release is published\n`
+		}
+		return `${name} ${running} ${Exit.isSuccess(answered) ? 'is current' : 'was not serving; it is serving now'}\n`
 	}
-	if (latest === running) {
-		return restarted ? `${name} ${running} was not serving; it is serving now\n` : `${name} ${running} is current\n`
-	}
-	if (Option.contains(unconfirmed, latest)) {
-		return `${name} ${latest} did not serve when it was last promoted; ${running} stays until a newer release is published\n`
-	}
-	const npm = yield* updaterNpm
-	const directory = path.join(releases, latest)
-	yield* fs.makeDirectory(releases, {mode: 0o700, recursive: true})
 	// npm writes into a fresh directory that becomes the release only once it holds the whole package.
 	const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
 	yield* Effect.ensuring(
@@ -326,7 +288,7 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 			yield* executeProcess(
 				execPath,
 				[
-					npm,
+					yield* updaterNpm,
 					'install',
 					'--prefix',
 					staging,
@@ -341,42 +303,20 @@ export const updateRelease = Effect.fn('Update.updateRelease')(function* (name: 
 				],
 				{timeout: '5 minutes'}
 			)
-			const installed = path.join(staging, 'node_modules', '@deslop', name)
-
-			if (
-				(yield* Schema.decodeEffect(Schema.fromJsonString(Schema.Struct({version: AppVersion})))(
-					yield* fs.readFileString(path.join(installed, 'package.json'))
-				)).version !== latest ||
-				!(yield* releaseExists(installed))
-			) {
-				return yield* AppError.make({exitCode: Option.none(), message: `npm did not install ${name} ${latest}`})
-			}
-			yield* fs.remove(directory, {force: true, recursive: true})
-			yield* fs.rename(staging, directory)
+			yield* replaceLink(trial, latest)
+			yield* placeRelease(staging, latest, [running])
 		}),
 		Effect.ignore(fs.remove(staging, {force: true, recursive: true}), {
 			log: 'Warn',
 			message: 'An npm staging directory was left behind'
 		})
 	)
-	// Written before the restart, so a run killed while promoting still finds it.
-	yield* markUnconfirmed(name, latest)
-	yield* Effect.uninterruptible(
-		promoteRelease(name, urls, path.join(directory, 'node_modules', '@deslop', name), Option.some(linked))
+	// One that cannot even load would take the updater down with it, since the timer runs `current` too.
+	const release = yield* releaseAt(name, latest)
+	yield* Effect.tapError(executeProcess(execPath, [path.join(release, 'dist', 'server.js'), '--version']), () =>
+		fs.remove(trial)
 	)
-	// The release before the update stays, and never the one the unit runs or the one that last served.
-	const kept = pipe(
-		[
-			linked,
-			...(yield* Effect.forEach(['current', 'serving'], link => fs.readLink(path.join(root, link)), {concurrency: 1}))
-		],
-		Array.map(target => Array.headNonEmpty(String.split(path.relative(releases, target), path.sep))),
-		Array.append(latest)
-	)
-	yield* pipe(
-		yield* fs.readDirectory(releases),
-		Array.difference(kept),
-		Effect.forEach(entry => fs.remove(path.join(releases, entry), {recursive: true}), {concurrency: 1})
-	)
+	yield* linkRelease(name, latest)
+	yield* tryRelease(name, urls, latest, running)
 	return `Updated ${name} from ${running} to ${latest}\n`
 })

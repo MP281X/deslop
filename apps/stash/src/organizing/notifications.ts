@@ -64,7 +64,6 @@ export const failedNotifications = Layer.unwrap(
 				const id = yield* Schema.decodeEffect(NoteId)(yield* Effect.fromOption(request.notice.subject))
 				yield* notes.retry(id)
 			}),
-			app: 'stash',
 			cooldown: '15 minutes',
 			every: '1 minute',
 			read: () => exhaustedNotes

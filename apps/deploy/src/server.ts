@@ -8,6 +8,7 @@ import {Auth, optionalUser} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerMcp, layerRpc} from '@deslop/runtime/server/http'
 import {ToolPath} from '@deslop/runtime/server/process'
+import {Installed} from '@deslop/runtime/server/scratch'
 import {dataDirectory} from '@deslop/runtime/server/store'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -19,7 +20,6 @@ import {MachineHealth} from '#health/server.ts'
 import {inventoryToolHandlers, inventoryTools} from '#inventory/handlers.ts'
 import {appsResource} from '#inventory/mcp-app.ts'
 import {Inventory} from '#inventory/server.ts'
-import {liveHostControls} from '#machine/controls.ts'
 import {Machine} from '#machine/server.ts'
 import {metricsToolHandlers, metricsTools} from '#metrics/handlers.ts'
 import {resourcesResource} from '#metrics/mcp-app.ts'
@@ -65,11 +65,10 @@ const signedInFraming = Effect.gen(function* () {
 const layerServices = Layer.unwrap(
 	Effect.gen(function* () {
 		const directory = yield* dataDirectory
-		const live = yield* liveHostControls(directory)
 		return MachineHealth.layer.pipe(
 			Layer.provideMerge(Machine.layer),
 			// Live exposures read port owners from the inventory.
-			Layer.provideMerge(live ? Exposures.layer(directory) : Exposures.scratch),
+			Layer.provideMerge((yield* Installed) ? Exposures.layer(directory) : Exposures.scratch),
 			Layer.provideMerge(Layer.mergeAll(Metrics.layer, Inventory.layer)),
 			Layer.provide(ToolPath.layer)
 		)

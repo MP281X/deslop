@@ -46,7 +46,6 @@ import {portOwner} from '#inventory/ownership.ts'
 import type {PortSources} from '#inventory/ownership.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
-import {scratchControlRefusal} from '#machine/controls.ts'
 import {Proxies} from '#proxies/server.ts'
 
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
@@ -67,6 +66,10 @@ function asExposureError<A, E, R>(effect: Effect.Effect<A, E, R>) {
 		})
 	})
 }
+
+export const scratchControlRefusal = Effect.fail(
+	DeployError.make({message: 'Scratch Deploy cannot change host controls'})
+)
 
 function readOwned(sql: SqlClient.SqlClient) {
 	return asStorageDeployError(

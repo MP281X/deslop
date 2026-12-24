@@ -1,4 +1,4 @@
-import {Effect, Layer, Schema} from 'effect'
+import {Effect, Layer} from 'effect'
 
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
@@ -30,13 +30,5 @@ runApp({
 		Layer.merge(scans),
 		Layer.merge(chapterNotifications),
 		Layer.provide(Layer.provideMerge(Chapters.layer, Chapters.migrations))
-	),
-	settings: {
-		APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},
-		APNS_TEAM_ID: {
-			description: 'The Apple team that owns the APNs key',
-			flag: 'apns-team-id',
-			schema: Schema.NonEmptyString
-		}
-	}
+	)
 })

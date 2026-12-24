@@ -8,7 +8,6 @@ import {
 	Config,
 	ConfigProvider,
 	Effect,
-	FileSystem,
 	Layer,
 	Logger,
 	Option,
@@ -42,14 +41,27 @@ import {
 } from '#server/http.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata, packageRoot} from '#server/package.ts'
-import {executeProcess} from '#server/process.ts'
+import {AppError, executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
-import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
-import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
-import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
+import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
+import {
+	installService,
+	installUpdateService,
+	refreshService,
+	serviceStatus,
+	uninstallService
+} from '#server/services.ts'
+import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {confirmRelease, linkRelease, runtimeUrls, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
+import {
+	confirmRelease,
+	installRelease,
+	runtimeUrls,
+	updateRelease,
+	updaterNpm,
+	withLifecycleLock
+} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
 
@@ -62,6 +74,12 @@ export type Setting = {
 }
 
 const SETTINGS = {
+	APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},
+	APNS_TEAM_ID: {
+		description: 'The Apple team that owns the APNs key',
+		flag: 'apns-team-id',
+		schema: Schema.NonEmptyString
+	},
 	DOMAIN: {
 		description: 'Parent domain for Deslop apps, read only from this flag; without it every caller is the developer',
 		flag: 'domain',
@@ -250,21 +268,25 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 			Command.withHandler(
 				Effect.fnUntraced(function* (input) {
 					const flags = Record.getSomes(input)
-					const installed = yield* isInstalled(name)
-					const port = flags['PORT'] ?? `${installed ? metadata.config.port : scratchPort(metadata.config.port)}`
-					if (!installed) {
-						yield* refuseLive(yield* Schema.decodeEffect(Schema.FiniteFromString)(port), yield* dataPath)
-					}
-					return yield* Effect.provideService(
-						Effect.gen(function* () {
-							if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
-							return yield* serve(yield* domainOrigins(flags['DOMAIN']))
-						}),
-						ConfigProvider.ConfigProvider,
-						// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
-						ConfigProvider.orElse(
-							ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
-							ConfigProvider.fromEnv()
+					const asked = yield* Schema.decodeEffect(Schema.OptionFromUndefinedOr(Schema.FiniteFromString))(flags['PORT'])
+					const installed = yield* isInstalled(name, asked)
+					const number = Option.getOrElse(asked, () =>
+						installed ? metadata.config.port : scratchPort(metadata.config.port)
+					)
+					if (!installed) yield* refuseLive(number, yield* dataPath)
+					const port = `${number}`
+					return yield* Effect.gen(function* () {
+						if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
+						return yield* serve(yield* domainOrigins(flags['DOMAIN']))
+					}).pipe(
+						Effect.provideService(Installed, installed),
+						Effect.provideService(
+							ConfigProvider.ConfigProvider,
+							// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
+							ConfigProvider.orElse(
+								ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
+								ConfigProvider.fromEnv()
+							)
 						)
 					)
 				})
@@ -275,9 +297,15 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						'install',
 						{},
 						Effect.fnUntraced(function* () {
-							const fs = yield* FileSystem.FileSystem
 							const path = yield* Path.Path
 							const flags = yield* given
+							// Its data would be the checkout's, and the installed app speaks to phones and controls the machine.
+							if (Option.isSome(yield* checkoutRoot(packageRoot))) {
+								return yield* AppError.make({
+									exitCode: Option.none(),
+									message: `A checkout cannot be the installed ${name}; install @deslop/${name} from npm`
+								})
+							}
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
 							const urls = yield* runtimeUrls(
@@ -285,19 +313,13 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 								flags['PORT'] ?? `${metadata.config.port}`,
 								Option.fromUndefinedOr(flags['DOMAIN'])
 							)
-							// The unit runs whatever `current` links to: this package now, the updater's releases later.
-							const entry = path.join(
-								yield* linkRelease(name, 'current', yield* fs.realPath(packageRoot)),
-								'dist',
-								'server.js'
-							)
+							const entry = path.join(yield* installRelease(name, metadata.version, packageRoot), 'dist', 'server.js')
 							const args = Array.flatten(
 								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
 							)
 							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
 							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
-							// The first release that answers is the one the first update falls back to.
-							yield* confirmRelease(name, urls)
+							yield* confirmRelease(name, urls, metadata.version)
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
@@ -312,7 +334,11 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 								flags['PORT'] ?? `${metadata.config.port}`,
 								Option.fromUndefinedOr(flags['DOMAIN'])
 							)
-							return yield* Effect.flatMap(withLifecycleLock(name)(updateRelease(name, urls)), output)
+							return yield* updateRelease(name, urls).pipe(
+								Effect.tap(refreshService(name)),
+								withLifecycleLock(name),
+								Effect.flatMap(output)
+							)
 						})
 					)
 				])

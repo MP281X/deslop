@@ -168,7 +168,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 }
 
 export const scopeNotifications = layerNotifications({
-	app: 'scope',
 	cooldown: '30 minutes',
 	every: '1 minute',
 	read: () => Effect.map(routeIncidents, scopeNotices)
