@@ -5256,6 +5256,39 @@ export type Unknown = 'ready' | unknown`
 	)
 
 	testApi.effect(
+		'every-so-often reports a timer a server forks, not a retry, a consumer or a stream it only returns',
+		Effect.fnUntraced(function* () {
+			const lines = reportedLines(
+				yield* lintSource({
+					'server.ts': Array.join(
+						[
+							"import {Effect, Queue, Schedule, Stream} from 'effect'",
+							'',
+							"import {check, queue} from './check.ts'",
+							'',
+							'export const timers = Effect.gen(function* () {',
+							"	yield* Stream.tick('1 minute').pipe(Stream.runForEach(() => check), Effect.forkScoped) // reported",
+							"	yield* check.pipe(Effect.repeat(Schedule.spaced('1 hour')), Effect.forkScoped) // reported",
+							"	yield* check.pipe(Effect.schedule(Schedule.fixed('1 hour')), Effect.forkScoped) // reported",
+							"	yield* check.pipe(Effect.delay('1 minute'), Effect.forever, Effect.forkScoped) // reported",
+							"	yield* Effect.forkScoped(Effect.forever(Effect.andThen(check, Effect.sleep('1 minute')))) // reported",
+							"	yield* check.pipe(Effect.retry(Schedule.spaced('1 second')), Effect.forkScoped)",
+							"	yield* check.pipe(Effect.repeat({schedule: Schedule.spaced('1 second'), times: 3}), Effect.forkScoped)",
+							'	yield* Queue.take(queue).pipe(Effect.andThen(check), Effect.forever, Effect.forkScoped)',
+							"	yield* check.pipe(Effect.delay('1 minute'), Effect.forkScoped)",
+							"	return Stream.mapEffect(Stream.tick('1 minute'), () => check)",
+							'})'
+						],
+						'\n'
+					)
+				}),
+				'every-so-often'
+			)
+			assert.deepStrictEqual(lines.reported, lines.marked)
+		})
+	)
+
+	testApi.effect(
 		'no-wall-clock reports real time read in tests, not the TestClock or fixed instants',
 		Effect.fnUntraced(function* () {
 			const lines = reportedLines(

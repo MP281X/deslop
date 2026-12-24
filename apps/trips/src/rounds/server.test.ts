@@ -303,7 +303,7 @@ const register = Effect.fnUntraced(function* (device: Registered) {
 	const devices = yield* NotificationDevices
 	const rounds = yield* Rounds
 	yield* devices.register(device)
-	return yield* rounds.tick
+	return yield* Effect.ignore(rounds.tick, {log: 'Warn', message: 'The push round failed'})
 })
 const registered = register(STARTER)
 

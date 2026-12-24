@@ -1,18 +1,4 @@
-import {
-	Array,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Layer,
-	Metric,
-	Option,
-	PubSub,
-	Schedule,
-	Schema,
-	Stream,
-	Struct
-} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Metric, Option, PubSub, Schema, Stream, Struct} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -20,6 +6,7 @@ import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {sweepDeletions, undoUntil} from '@deslop/runtime/server/deletions'
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AccessChange, AuthError, AuthReason, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
@@ -130,30 +117,30 @@ export class Sessions extends Context.Service<
 				})
 				// Live sessions now: sampled after every committed session change and each minute, when expiry moves the cutoff; independent of the sweep.
 				const activeSessions = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-				const sampleActive = Effect.ignore(
+				yield* everySoOften(
+					'Sessions.count',
+					{
+						every: REFRESH,
+						failed: 'Live sessions could not be counted',
+						when: reactivity.stream(['sessions'], Effect.void)
+					},
 					Effect.gen(function* () {
 						const now = yield* DateTime.now
 						const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
 							yield* sql`SELECT count(*) AS total FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${cutoff(now)}`
 						)
 						yield* Metric.update(activeSessions, rows[0]?.total ?? 0)
-					}),
-					{log: 'Warn', message: 'Live sessions could not be counted'}
+						return false
+					})
 				)
-				yield* sql
-					.reactive(['sessions'], sampleActive)
-					.pipe(
-						Stream.merge(Stream.mapEffect(Stream.tick(REFRESH), () => sampleActive)),
-						Stream.runDrain,
-						Effect.forkScoped
-					)
 				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
-				yield* DateTime.now.pipe(
-					Effect.flatMap(now => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)}`),
-					Effect.withSpan('Sessions.sweep'),
-					Effect.ignore({log: 'Warn', message: 'Expired sessions could not be deleted'}),
-					Effect.repeat(Schedule.spaced(Duration.hours(1))),
-					Effect.forkScoped
+				yield* everySoOften(
+					'Sessions.sweep',
+					{every: '1 hour', failed: 'Expired sessions could not be deleted'},
+					DateTime.now.pipe(
+						Effect.flatMap(now => sql`DELETE FROM ${table} WHERE lastSeenAt <= ${cutoff(now)} RETURNING id`),
+						Effect.map(Array.isReadonlyArrayNonEmpty)
+					)
 				)
 				const list = Effect.gen(function* () {
 					const since = cutoff(yield* DateTime.now)

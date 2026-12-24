@@ -36,6 +36,7 @@ import {Auth, identifyRequestOf, route} from '#server/auth.ts'
 import {layerHttp} from '#server/http.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
+import {everySoOften} from '#server/rounds.ts'
 import {SCRATCH_PORTS} from '#server/scratch.ts'
 import {dataDirectory} from '#server/store.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
@@ -438,8 +439,9 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 	}) => Effect.Effect<void, E2, R2>
 	readonly app: string
 	readonly cooldown: Duration.Input
-	readonly events: Stream.Stream<void, never, R>
+	readonly every: Duration.Input
 	readonly read: () => Effect.Effect<readonly Notice[], E, R>
+	readonly when?: Stream.Stream<unknown, never, R> | undefined
 }) {
 	return Layer.provide(
 		layerHttp(
@@ -452,7 +454,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 				const wake = yield* Queue.sliding<void>(1)
 				const check = Effect.gen(function* () {
 					const devices = yield* store.list
-					if (Array.isReadonlyArrayEmpty(devices)) return
+					if (Array.isReadonlyArrayEmpty(devices)) return false
 					const notices = yield* options.read()
 					const now = yield* DateTime.now
 					function muted(id: NoticeId) {
@@ -467,7 +469,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 						const plan = Registered.plan(device, notices, now, {cooldown: options.cooldown, muted})
 						return plan.kept.length !== device.receipts.length || Array.isReadonlyArrayNonEmpty(plan.steps)
 					})
-					if (Array.isReadonlyArrayEmpty(candidates)) return
+					if (Array.isReadonlyArrayEmpty(candidates)) return false
 					const asked = yield* store.signedIn(candidates)
 					yield* Effect.forEach(asked.gone, store.forget, {concurrency: 1, discard: true})
 					// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- store.deliver logs and recovers inside the device callback, so delivery to another device can continue.
@@ -476,17 +478,17 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 						device => store.deliver(device, notices, {app: options.app, cooldown: options.cooldown, muted}),
 						{concurrency: 4, discard: true}
 					)
+					return true
 				})
 				if (enabled) {
-					yield* Stream.merge(options.events, Stream.fromQueue(wake)).pipe(
-						Stream.runForEach(() =>
-							pipe(
-								check,
-								Effect.withSpan('Notifications.check', {root: true}),
-								Effect.catch(() => Effect.logWarning('Notifications could not be checked'))
-							)
-						),
-						Effect.forkScoped
+					yield* everySoOften(
+						'Notifications.check',
+						{
+							every: options.every,
+							failed: 'Notifications could not be checked',
+							when: Stream.merge(options.when ?? Stream.empty, Stream.fromQueue(wake))
+						},
+						check
 					)
 				}
 				// A button pressed on the phone: the notice must still reach that phone, offer that button and be current.

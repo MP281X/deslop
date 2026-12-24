@@ -5,11 +5,10 @@ import {
 	Duration,
 	Effect,
 	Layer,
-	Option,
 	MutableHashMap,
 	Number,
+	Option,
 	Ref,
-	Schedule,
 	Struct,
 	pipe
 } from 'effect'
@@ -18,6 +17,7 @@ import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import type {AppName} from '@deslop/runtime/shared/activity'
 
 import {IngestionAnswer, IngestionRejection, IngestionService, MalformedExportError, Rejection} from './contract.ts'
@@ -92,18 +92,19 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			return routine.judged > 0
 		}, sql.withTransaction)
 		// Thirty days of telemetry cover the longest time frame. A batch holds the event loop, so requests and exporters get it back after each.
-		yield* Effect.gen(function* () {
-			const now = yield* DateTime.now
-			while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
-		}).pipe(
-			Effect.ensuring(Ref.set(cleared, true)),
-			Effect.andThen(sql.withTransaction(boundSize)),
-			asTelemetryError,
-			withReactivity,
-			Effect.withSpan('Ingestion.prune'),
-			Effect.ignore({log: 'Error', message: 'Expired telemetry could not be deleted'}),
-			Effect.repeat(Schedule.fixed(Duration.hours(1))),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Ingestion.prune',
+			{every: '1 hour', failed: 'Expired telemetry could not be deleted'},
+			Effect.gen(function* () {
+				const now = yield* DateTime.now
+				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
+			}).pipe(
+				Effect.ensuring(Ref.set(cleared, true)),
+				Effect.andThen(sql.withTransaction(boundSize)),
+				Effect.as(false),
+				asTelemetryError,
+				withReactivity
+			)
 		)
 
 		const ingestLogGroups = Effect.fn('Ingestion.ingestLogGroups')(

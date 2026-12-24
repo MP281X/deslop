@@ -1,8 +1,8 @@
-import {Context, DateTime, Duration, Effect, Layer, Option, Schedule, Schema, Stream, Tuple} from 'effect'
+import {Context, DateTime, Duration, Effect, Layer, Option, Schema, Stream, Tuple} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import {detached, withOutcome} from '@deslop/runtime/shared/spans'
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {AiCall} from '#ai-metering/contract.ts'
@@ -25,26 +25,21 @@ export class Usage extends Context.Service<Usage>()('@deslop/gateway/usage/serve
 				) RETURNING at
 			`
 		})
-		const sweep = detached(
-			'Usage.sweep',
-			withOutcome(
-				// Batch after batch until one comes back short; the count is every row removed.
-				Stream.paginate(undefined, () =>
-					DateTime.now.pipe(
-						Effect.flatMap(now => deleteBefore(DateTime.subtractDuration(now, Duration.days(30)))),
-						Effect.map(rows => Tuple.make(rows, rows.length === SWEEP_BATCH ? Option.some(undefined) : Option.none()))
-					)
-				).pipe(
-					Stream.runCount,
-					Effect.tap(deleted => Effect.logInfo(`Deleted ${deleted} AI calls older than 30 days`))
-				)
+		// Batch after batch until one comes back short; the count is every row removed.
+		const sweep = Stream.paginate(undefined, () =>
+			DateTime.now.pipe(
+				Effect.flatMap(now => deleteBefore(DateTime.subtractDuration(now, Duration.days(30)))),
+				Effect.map(rows => Tuple.make(rows, rows.length === SWEEP_BATCH ? Option.some(undefined) : Option.none()))
 			)
+		).pipe(
+			Stream.runCount,
+			Effect.tap(deleted => Effect.logInfo(`Deleted ${deleted} AI calls older than 30 days`))
 		)
 		// At start, then hourly, so an owner that stopped calling is cleaned too; a failed sweep is tried again next hour.
-		yield* sweep.pipe(
-			Effect.catchCause(cause => Effect.logWarning('Old usage could not be deleted', cause)),
-			Effect.repeat(Schedule.spaced('1 hour')),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Usage.sweep',
+			{every: '1 hour', failed: 'Old usage could not be deleted'},
+			Effect.map(sweep, deleted => deleted > 0)
 		)
 		return {sweep}
 	})

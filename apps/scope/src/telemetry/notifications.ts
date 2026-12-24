@@ -1,4 +1,4 @@
-import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, Stream, pipe} from 'effect'
+import {Array, Clock, DateTime, Duration, Effect, Number, Option, Schema, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -180,6 +180,6 @@ export function scopeNotices(routes: readonly RouteIncident[]) {
 export const scopeNotifications = layerNotifications({
 	app: 'scope',
 	cooldown: '30 minutes',
-	events: Stream.tick('1 minute'),
+	every: '1 minute',
 	read: () => Effect.map(routeIncidents, scopeNotices)
 })

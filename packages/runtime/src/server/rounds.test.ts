@@ -1,0 +1,140 @@
+import {assert, it} from '@effect/vitest'
+
+import {
+	Array,
+	Deferred,
+	Effect,
+	Function,
+	Layer,
+	MutableList,
+	MutableRef,
+	Queue,
+	Scope,
+	Stream,
+	Tracer,
+	pipe
+} from 'effect'
+
+import {TestClock} from 'effect/testing'
+
+import {everySoOften, layerRounds, round} from './rounds.ts'
+
+// The spans an exporter under the rounds would send, in the order they ended.
+function exported() {
+	const names = MutableList.make<string>()
+	const layer = Layer.provide(
+		layerRounds,
+		Layer.succeed(
+			Tracer.Tracer,
+			Tracer.make({
+				span: options => {
+					const span = new Tracer.NativeSpan(options)
+					const end = span.end.bind(span)
+					span.end = (endTime, exit) => {
+						end(endTime, exit)
+						MutableList.append(names, span.name)
+					}
+					return span
+				}
+			})
+		)
+	)
+	return {
+		names: () => MutableList.toArray(names),
+		watched: <A, E, R>(work: Effect.Effect<A, E, R>) =>
+			layer.pipe(
+				Layer.build,
+				Effect.flatMap(context => Effect.provideContext(work, context)),
+				Effect.scoped
+			)
+	}
+}
+
+const step = Effect.withSpan(Effect.void, 'Spec.step')
+
+it.effect('keeps the whole trace of a round that changed something, failed, warned or was slow, and no other', () => {
+	const spans = exported()
+	return spans.watched(
+		Effect.gen(function* () {
+			yield* round('Spec.quiet', {changed: Function.constFalse}, step)
+			yield* round('Spec.changed', {changed: Function.constTrue}, step)
+			yield* Effect.exit(round('Spec.failed', {changed: Function.constFalse}, Effect.andThen(step, Effect.fail('no'))))
+			yield* round(
+				'Spec.recovered',
+				{changed: Function.constFalse},
+				Effect.exit(Effect.withSpan(Effect.fail('no'), 'Spec.fails'))
+			)
+			yield* round(
+				'Spec.warned',
+				{changed: Function.constFalse},
+				Effect.andThen(step, Effect.logWarning('passed over'))
+			)
+			yield* Effect.all(
+				[round('Spec.slow', {changed: Function.constFalse}, Effect.sleep('2 seconds')), TestClock.adjust('2 seconds')],
+				{concurrency: 'unbounded'}
+			)
+			yield* Effect.withSpan(step, 'Spec.request')
+			assert.deepStrictEqual(spans.names(), [
+				'Spec.step',
+				'Spec.changed',
+				'Spec.step',
+				'Spec.failed',
+				'Spec.fails',
+				'Spec.recovered',
+				'Spec.step',
+				'Spec.warned',
+				'Spec.slow',
+				'Spec.step',
+				'Spec.request'
+			])
+		})
+	)
+})
+
+it.effect('lets what outlives a quiet round go with it', () => {
+	const spans = exported()
+	return spans.watched(
+		Effect.gen(function* () {
+			const release = yield* Deferred.make<void>()
+			const scope = yield* Scope.Scope
+			yield* round(
+				'Spec.quiet',
+				{changed: Function.constFalse},
+				pipe(
+					Deferred.await(release),
+					Effect.withSpan('Spec.late'),
+					Effect.forkIn(scope, {startImmediately: true}),
+					Effect.andThen(step)
+				)
+			)
+			yield* Deferred.succeed(release, undefined)
+			yield* Effect.yieldNow
+			assert.deepStrictEqual(spans.names(), [])
+		})
+	)
+})
+
+it.effect('runs at start, at each interval and once for however many wakes came during a round, past a failure', () =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const rounds = MutableRef.make(0)
+			const wake = yield* Queue.unbounded<void>()
+			yield* everySoOften(
+				'Spec.rounds',
+				{every: '1 minute', failed: 'The round failed', when: Stream.fromQueue(wake)},
+				Effect.gen(function* () {
+					if (MutableRef.incrementAndGet(rounds) === 1) return yield* Effect.fail('no')
+					yield* Effect.sleep('1 second')
+					return false
+				})
+			)
+			yield* TestClock.adjust('59 seconds')
+			assert.strictEqual(MutableRef.get(rounds), 1)
+			yield* TestClock.adjust('1 second')
+			assert.strictEqual(MutableRef.get(rounds), 2)
+			yield* Queue.offerAll(wake, Array.makeBy(3, Function.constUndefined))
+			yield* TestClock.adjust('30 seconds')
+			assert.strictEqual(MutableRef.get(rounds), 3)
+		})
+	)
+)

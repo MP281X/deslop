@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -154,7 +154,7 @@ export const gatewayNotifications = Layer.unwrap(
 			}),
 			app: 'gateway',
 			cooldown: '15 minutes',
-			events: Stream.tick('30 seconds'),
+			every: '30 seconds',
 			read: () => Effect.map(readState(owner), gatewayNotices)
 		})
 	})

@@ -1,7 +1,6 @@
 import {
 	Array,
 	DateTime,
-	Duration,
 	Effect,
 	Function,
 	MutableHashMap,
@@ -17,6 +16,8 @@ import {
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
+
+import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {readablePoint} from './numbers.ts'
 
@@ -149,7 +150,11 @@ export const slotJournal = Effect.fn('Slots.slotJournal')(function* (sql: SqlCli
 	)
 
 	// Nobody watching, the journal still empties now and then, so its marks do not pile up.
-	yield* drained.pipe(Effect.delay(Duration.hours(1)), Effect.forever, Effect.forkScoped)
+	yield* everySoOften(
+		'Slots.drain',
+		{every: '1 hour', failed: 'The slot journal could not be emptied'},
+		Effect.as(drained, false)
+	)
 
 	return <A, E, R>(slot: number, load: (bounds: SlotBounds) => Effect.Effect<A, E, R>) =>
 		keptSlots({drained, listeners}, slot, load)

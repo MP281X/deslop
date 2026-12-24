@@ -269,35 +269,31 @@ export const storageSampler = Effect.fn('StorageSampler.storageSampler')(functio
 			)
 		),
 		// Each workload Deploy shows, as its pages list them; a source that fails keeps its last readings and logs why, outside the history's notice, which no disk reading appears beside.
-		refresh: Effect.withSpan(
-			Effect.gen(function* () {
-				yield* inventory.ensureFresh
-				const listed = pipe(
-					workloads((yield* inventory.snapshot).items),
-					Array.map(Struct.get('item')),
-					Array.dedupeWith((a, b) => a.id === b.id)
-				)
-				const [failed] = yield* Effect.all(
-					[
-						readServices(
-							sampler,
-							Array.filter(listed, item => item.kind === 'service')
-						),
-						readContainers(
-							sampler,
-							Array.filter(listed, item => item.kind === 'container')
-						).pipe(
-							Effect.mapError(failure("The containers' disk use could not be read.")),
-							Effect.catch(error => Effect.logWarning('Container disk use could not be read', error))
-						)
-					],
-					{concurrency: 'unbounded'}
-				)
-				yield* Ref.update(sampler.state, current => ({...current, read: true}))
-				yield* Effect.annotateCurrentSpan({failed})
-			}),
-			'Metrics.refreshAppStorage',
-			{root: true, sampled: false}
-		)
+		refresh: Effect.gen(function* () {
+			yield* inventory.ensureFresh
+			const listed = pipe(
+				workloads((yield* inventory.snapshot).items),
+				Array.map(Struct.get('item')),
+				Array.dedupeWith((a, b) => a.id === b.id)
+			)
+			const [failed] = yield* Effect.all(
+				[
+					readServices(
+						sampler,
+						Array.filter(listed, item => item.kind === 'service')
+					),
+					readContainers(
+						sampler,
+						Array.filter(listed, item => item.kind === 'container')
+					).pipe(
+						Effect.mapError(failure("The containers' disk use could not be read.")),
+						Effect.catch(error => Effect.logWarning('Container disk use could not be read', error))
+					)
+				],
+				{concurrency: 'unbounded'}
+			)
+			yield* Ref.update(sampler.state, current => ({...current, read: true}))
+			yield* Effect.annotateCurrentSpan({failed})
+		})
 	}
 })
