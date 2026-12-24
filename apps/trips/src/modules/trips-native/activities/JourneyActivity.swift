@@ -87,11 +87,11 @@ private struct Day {
         return windows
     }
 
-    private func now<Content: View>(@ViewBuilder _ content: @escaping (Leg, Window) -> Content) -> some View {
+    private func now<Content: View>(_ alignment: Alignment = .center, @ViewBuilder _ content: @escaping (Leg, Window) -> Content) -> some View {
         let windows = windows
         // A mask hides nothing from VoiceOver, so it hears only the moment this was drawn in.
         let open = windows.firstIndex { $0.closes.map { $0 > .now } ?? true }
-        return ZStack(alignment: .top) {
+        return ZStack(alignment: alignment) {
             ForEach(Array(windows.enumerated()), id: \.offset) { index, window in
                 content(props.legs[window.leg], window)
                     .mask { Clock.between(window.opens, window.closes) }
@@ -134,7 +134,7 @@ private struct Day {
     // MARK: Held open, and the Lock Screen
 
     var card: some View {
-        now { leg, window in
+        now(.top) { leg, window in
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(leg.title).layoutPriority(1)
@@ -273,15 +273,15 @@ private struct Day {
     var ring: some View {
         now { leg, window in
             tinted(leg, window) {
-                if leg.problem != nil || window.moment == .over || props.held != nil {
+                if leg.problem == nil, let late = late(leg, window) {
+                    ProgressView(value: min(1, Double(late) / 60)).overlay {
+                        Text("\(late)").font(.system(size: late < 100 ? 13 : 9, weight: .bold)).accessibilityLabel("\(late) minutes late")
+                    }
+                } else if leg.problem != nil || window.moment == .over || props.held != nil {
                     ProgressView(value: 1).overlay {
                         Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
                             .font(.system(size: 13, weight: .bold))
                             .accessibilityLabel(leg.problem ?? props.done.verb)
-                    }
-                } else if let late = late(leg, window) {
-                    ProgressView(value: min(1, Double(late) / 60)).overlay {
-                        Text("\(late)").font(.system(size: late < 100 ? 13 : 9, weight: .bold)).accessibilityLabel("\(late) minutes late")
                     }
                 } else {
                     let goal = goal(leg, window)

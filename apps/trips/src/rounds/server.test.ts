@@ -328,7 +328,6 @@ const register = Effect.fnUntraced(function* (device: Registered) {
 const registered = register(STARTER)
 const bothRegistered = Effect.andThen(registered, register(DEV_STARTER))
 
-// A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 // Where the one running activity goes, leg by leg.
 function goes(activities: RunningActivities) {
 	return Effect.map(Schema.decodeUnknownEffect(ActivityPropsJson)(activities[0]?.props), props =>
@@ -336,6 +335,7 @@ function goes(activities: RunningActivities) {
 	)
 }
 
+// A pinned airport clock and real files, so a restart reopens the database the last run wrote.
 it.layer(
 	Layer.merge(
 		NodeServices.layer,
