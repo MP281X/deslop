@@ -446,22 +446,22 @@ it('a destination correction keeps the saved leg but not the old route’s repor
 		Array.map(upsert([before], [correction]), saved => [saved.id, saved.to, saved.live]),
 		[[before.id, correction.to, Option.none()]]
 	)
-	// A station has no code: its name and city tell it.
+	// A station has no code, and two tickets may spell it differently, so a train's arrival tells its stop.
 	const train = {airline: '', airlineCode: '', mode: 'train', number: '9505'} as const
-	const napoli = Schema.decodeSync(Place)({city: 'Napoli', name: 'Napoli Centrale', timeZone: 'Europe/Rome'})
-	const roma = Schema.decodeSync(Place)({city: 'Roma', name: 'Roma Termini', timeZone: 'Europe/Rome'})
-	const tracked = Ride.make(Struct.assign(before, {...train, to: napoli}))
+	const stop = Schema.decodeSync(Place)({city: 'Napoli', name: 'Napoli Centrale', timeZone: 'Europe/Rome'})
+	const spelled = Place.make(Struct.assign(stop, {name: 'Napoli C.le'}))
+	const tracked = Ride.make(Struct.assign(before, {...train, to: stop}))
+	const earlier = DateTime.subtractDuration(tracked.arrives, Duration.hours(1))
 	assert.deepStrictEqual(
-		Array.flatMap([napoli, roma], to =>
-			Array.map(upsert([tracked], [Ride.make(Struct.assign(correction, {...train, to}))]), saved => [
+		Array.flatMap([tracked.arrives, earlier], arrives =>
+			Array.map(upsert([tracked], [Ride.make(Struct.assign(correction, {...train, arrives, to: spelled}))]), saved => [
 				saved.id,
-				saved.to.name,
 				Option.isSome(saved.live)
 			])
 		),
 		[
-			[before.id, 'Napoli Centrale', true],
-			[before.id, 'Roma Termini', false]
+			[before.id, true],
+			[before.id, false]
 		]
 	)
 })
