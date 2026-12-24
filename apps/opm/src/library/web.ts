@@ -29,6 +29,7 @@ function shelfTiles(
 		tile: (found: {readonly chapter: ChapterRow; readonly id: string}) => ({
 			badge: found.chapter.badge,
 			dimmed: found.chapter.muted,
+			fresh: found.chapter.fresh,
 			href: chapterPath({number: found.chapter.data.number, series: found.chapter.series}, section),
 			label: found.chapter.spoken,
 			lost: (picture, event) => row.coverFailed(picture, event, found.chapter.identity, found.chapter.cover ?? ''),

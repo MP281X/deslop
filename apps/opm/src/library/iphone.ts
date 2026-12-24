@@ -18,9 +18,10 @@ const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fil
 // The open Duo shows more of the same grid.
 const TILES = {narrow: 3, shape: COVER_SHAPE, wide: 5}
 
-// A cover, dimmed once read; the ones begun show how far.
+// A cover, dimmed once read and its number in the app's colour while new; the ones begun show how far.
 const tile = rowsOf((chapter: ChapterRow) => ({
 	dimmed: chapter.muted,
+	fresh: chapter.fresh,
 	id: chapter.data.id,
 	label: chapter.spoken,
 	lineMark: {kind: 'symbol', symbol: chapter.badge.symbol},
