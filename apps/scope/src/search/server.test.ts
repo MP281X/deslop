@@ -1,4 +1,3 @@
-import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
@@ -18,8 +17,7 @@ import {Telemetry} from '#telemetry/server.ts'
 // Each test builds its own database, so no case sees another's rows or clock.
 const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provideMerge(Telemetry.layer),
-	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
-	Layer.provide(NodeCrypto.layer)
+	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
 function serverExport(service: string, spans: readonly unknown[], release = '1') {

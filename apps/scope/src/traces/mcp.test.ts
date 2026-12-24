@@ -34,15 +34,13 @@ function span(
 		name: options.name ?? `Span ${id}`,
 		offsetMs: Duration.millis(start),
 		parent: Option.map(parent, SpanLocator.of),
-		run: Option.none(),
 		runtime: 'unknown',
 		service: ServiceName.make(options.service ?? '@deslop/deploy-server'),
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
 		start: DateTime.makeUnsafe(start),
 		status: options.status ?? (Option.isSome(error) ? 'failed' : 'ok'),
 		streamed: options.streamed ?? false,
-		traceId: TraceId.make(options.traceId ?? '00000000000000000000000000000150'),
-		version: Option.none()
+		traceId: TraceId.make(options.traceId ?? '00000000000000000000000000000150')
 	})
 }
 

@@ -1,4 +1,3 @@
-import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
@@ -18,11 +17,7 @@ import {Ingestion} from '#ingestion/server.ts'
 
 // Each test builds its own database, so no case sees another's rows or clock.
 const database = Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)
-const layer = Ingestion.layer.pipe(
-	Layer.provideMerge(Telemetry.layer),
-	Layer.provideMerge(database),
-	Layer.provide(NodeCrypto.layer)
-)
+const layer = Ingestion.layer.pipe(Layer.provideMerge(Telemetry.layer), Layer.provideMerge(database))
 
 function everyOperation(range: Range) {
 	return Effect.map(
@@ -108,20 +103,26 @@ it.layer(layer)(test =>
 									logRecords: [
 										...Array.map(Array.range(1, 21), number => ({
 											body: {stringValue: `linked log ${number}`},
+											severityNumber: 9,
 											spanId: root,
 											timeUnixNano: '3000000',
 											traceId: linked
 										})),
-										{body: {stringValue: 'root log'}, spanId: root, timeUnixNano: '3000000', traceId: id},
-										{body: {stringValue: 'later log'}, timeUnixNano: '1000000', traceId: logOnly},
-										{body: {stringValue: 'first log'}, timeUnixNano: '500000', traceId: logOnly}
+										{
+											body: {stringValue: 'root log'},
+											severityNumber: 9,
+											spanId: root,
+											timeUnixNano: '3000000',
+											traceId: id
+										},
+										{body: {stringValue: 'later log'}, severityNumber: 9, timeUnixNano: '1000000', traceId: logOnly},
+										{body: {stringValue: 'first log'}, severityNumber: 9, timeUnixNano: '500000', traceId: logOnly}
 									]
 								}
 							]
 						}
 					]
-				}),
-				'identified'
+				})
 			)
 			const timeline = yield* telemetry.readTimeline(id)
 			const failure = SpanLocator.make({spanId: SpanId.make(failed), traceId: id})

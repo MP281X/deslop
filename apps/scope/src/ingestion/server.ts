@@ -13,21 +13,17 @@ import {
 	pipe
 } from 'effect'
 
-import {Digest} from 'effect/crypto'
 import {SqlClient} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import type {AppName} from '@deslop/runtime/shared/activity'
 
-import {IngestionAnswer, IngestionRejection, IngestionService, MalformedExportError, Rejection} from './contract.ts'
+import {IngestionAnswer, IngestionRejection, IngestionService, Rejection} from './contract.ts'
 import type {LogsRequest, Origin, TracesRequest, RejectedExport} from './contract.ts'
-import {logBatch} from './log-batch.ts'
-import {logGroups, spansOf} from './otlp.ts'
-import type {LogGroup} from './otlp.ts'
+import {logsOf, spansOf} from './otlp.ts'
 import {ingestionStore} from './storage.ts'
 
 import {appName, sideOf} from '#telemetry/contract.ts'
-import type {Span, SpanLink} from '#telemetry/contract.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest traces go first.
@@ -38,8 +34,6 @@ const PAUSE = Duration.millis(20)
 export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/ingestion/server/Ingestion', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
-		const digest = yield* Digest.Digest
-		const utf8 = new TextEncoder()
 		const rejections = MutableHashMap.empty<RejectedExport, Rejection>()
 
 		const store = ingestionStore(sql)
@@ -80,33 +74,6 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			}).pipe(Effect.ensuring(Ref.set(cleared, true)), Effect.andThen(sql.withTransaction(boundSize)), asTelemetryError)
 		)
 
-		const ingestLogGroups = Effect.fn('Ingestion.ingestLogGroups')(function* (
-			groups: readonly LogGroup[],
-			origin: Origin
-		) {
-			const receivedAt = yield* DateTime.now
-			const batch = yield* logBatch(groups, receivedAt, digest, utf8)
-			yield* sql.withTransaction(
-				Effect.gen(function* () {
-					yield* store.saveLogs({identified: origin !== 'anonymous', logs: batch.logs})
-					yield* boundSize
-				})
-			)
-		}, asTelemetryError)
-
-		const ingestSpans = Effect.fn('Ingestion.ingestSpans')(
-			function* (
-				rows: {readonly links: readonly SpanLink[]; readonly spans: readonly Span[]},
-				origin: Origin,
-				receivedAt: DateTime.Utc
-			) {
-				yield* store.saveExport({identified: origin !== 'anonymous', links: rows.links, receivedAt, spans: rows.spans})
-				yield* boundSize
-			},
-			sql.withTransaction,
-			asTelemetryError
-		)
-
 		return {
 			checkIngestion: Effect.fn('Ingestion.checkIngestion')(function* (app: Option.Option<AppName>) {
 				const rejected = pipe(
@@ -129,25 +96,23 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				)
 				return IngestionAnswer.make({rejections: rejected, services})
 			}, asTelemetryError),
-			ingestLogGroups,
-			ingestLogs: Effect.fn('Ingestion.ingestLogs')(function* (payload: LogsRequest, origin: Origin) {
-				const batch = logGroups(payload)
-				if (batch.malformed > 0 && Array.every(batch.groups, group => Array.isReadonlyArrayEmpty(group.records))) {
-					return yield* MalformedExportError.make({})
-				}
-				yield* ingestLogGroups(batch.groups, origin)
-				return {malformed: batch.malformed}
-			}),
-			ingestSpans,
-			ingestTraces: Effect.fn('Ingestion.ingestTraces')(function* (payload: TracesRequest, origin: Origin) {
-				const receivedAt = yield* DateTime.now
-				const rows = spansOf(payload, receivedAt)
-				if (rows.rejected.malformed > 0 && Array.isReadonlyArrayEmpty(rows.spans)) {
-					return yield* MalformedExportError.make({})
-				}
-				yield* ingestSpans(rows, origin, receivedAt)
-				return rows.rejected
-			}),
+			ingestLogs: Effect.fn('Ingestion.ingestLogs')(
+				function* (payload: LogsRequest) {
+					yield* store.saveLogs({logs: logsOf(payload, yield* DateTime.now)})
+					yield* boundSize
+				},
+				sql.withTransaction,
+				asTelemetryError
+			),
+			ingestTraces: Effect.fn('Ingestion.ingestTraces')(
+				function* (payload: TracesRequest, origin: Origin) {
+					const receivedAt = yield* DateTime.now
+					yield* store.saveExport({identified: origin !== 'anonymous', receivedAt, ...spansOf(payload, receivedAt)})
+					yield* boundSize
+				},
+				sql.withTransaction,
+				asTelemetryError
+			),
 			reject: Effect.fn('Ingestion.reject')(function* (input: RejectedExport) {
 				const now = yield* DateTime.now
 				MutableHashMap.modifyAt(rejections, input, previous =>

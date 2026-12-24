@@ -148,7 +148,7 @@ export const migrations = {
 				message, attributes, content = 'logs', content_rowid = 'id', columnsize = 0
 			)
 		`
-		// Logs are never updated: a stored digest ignores its retry.
+		// Logs are never updated.
 		yield* sql`
 			CREATE TRIGGER logs_indexed AFTER INSERT ON logs BEGIN
 				INSERT INTO log_search (rowid, message, attributes) VALUES (new.id, new.message, new.attributes);

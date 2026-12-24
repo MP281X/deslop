@@ -37,7 +37,7 @@ function scopeTraces() {
 		endTimeUnixNano: String(minutesAgo(start) + BigInt(length) * 1_000_000n),
 		kind: parentSpanId ? 1 : 2,
 		name,
-		parentSpanId,
+		parentSpanId: parentSpanId || undefined,
 		spanId,
 		startTimeUnixNano: String(minutesAgo(start)),
 		status: {code: 1},

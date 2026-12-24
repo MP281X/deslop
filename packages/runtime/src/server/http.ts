@@ -33,10 +33,11 @@ import {
 	HttpRouter,
 	HttpServerRequest,
 	HttpServerResponse,
-	HttpStaticServer
+	HttpStaticServer,
+	HttpTraceContext
 } from 'effect/http'
 import {RpcSerialization, RpcServer} from 'effect/rpc'
-import type {Rpc, RpcGroup} from 'effect/rpc'
+import type {Rpc, RpcGroup, RpcMessage} from 'effect/rpc'
 
 import {Auth, clientAddress, route} from '#server/auth.ts'
 import type {AccessRoute} from '#server/auth.ts'
@@ -316,6 +317,13 @@ export const layerWeb = Layer.unwrap(
 	})
 )
 
+// Whatever a caller says its trace is reaches every span under it, so only real ids count: any other could make an export too large for Scope to take.
+export function namesTrace(message: Partial<RpcMessage.RequestEncoded>) {
+	return Option.isSome(
+		HttpTraceContext.w3c(Headers.fromInput({traceparent: `00-${message.traceId}-${message.spanId}-01`}))
+	)
+}
+
 // The socket is open to anyone: each RPC's own access word decides who may call it.
 const layerRpcProtocol = Layer.effect(
 	RpcServer.Protocol,
@@ -335,7 +343,10 @@ const layerRpcProtocol = Layer.effect(
 			run: Effect.fnUntraced(function* (receive) {
 				return yield* websocket.protocol.run((clientId, message) => {
 					if (!Predicate.isTagged(message, 'Request')) return receive(clientId, message)
-					return receive(clientId, {...message, headers: upgradeOnlyHeaders(message.headers)})
+					return receive(clientId, {
+						...(namesTrace(message) ? message : Struct.omit(message, ['spanId', 'traceId'])),
+						headers: upgradeOnlyHeaders(message.headers)
+					})
 				})
 			})
 		})

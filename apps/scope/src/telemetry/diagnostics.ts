@@ -19,7 +19,6 @@ import {
 	TraceId,
 	TraceIds
 } from './contract.ts'
-import {finite} from './numbers.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.
@@ -40,9 +39,9 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 	const spanColumns = sql`
 			lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
 			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
-			resources.service, resources.runtime, resources.run, substr(resources.version, 1, 512) AS version,
+			resources.service, resources.runtime,
 			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
-			spans.start, CASE WHEN ${finite(sql, sql`spans.duration`)} THEN spans.duration END AS duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+			spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
 			spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
 		`
 	const spanFrom = sql`
