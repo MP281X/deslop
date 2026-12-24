@@ -399,10 +399,12 @@ export const noPassThroughName = rule([
 		message: 'Export the value under one name; this second name is an alias.',
 		selector: 'ExportNamedDeclaration > VariableDeclaration[kind="const"] > VariableDeclarator[init.type="Identifier"]',
 		when: (node, context) => {
-			const definition =
-				node.type === 'VariableDeclarator' && Predicate.isNotNull(node.init)
-					? variableOf(context, node.init)?.defs[0]
-					: undefined
+			if (node.type !== 'VariableDeclarator' || Predicate.isNull(node.init)) return false
+			// Taking an imported list apart names its entries; one of the web's an app never hands on.
+			if (node.id.type !== 'Identifier') {
+				return String.startsWith(importOf(context, node.init)?.source ?? '', '@deslop/components/web/')
+			}
+			const definition = variableOf(context, node.init)?.defs[0]
 			return (
 				matches(/^(?:ClassName|FunctionName|ImportBinding)$/u)(definition?.type ?? '') ||
 				(definition?.node.type === 'VariableDeclarator' &&

@@ -232,3 +232,7 @@ export const Grid = Table // reported
 import {PRESSES} from '@deslop/components/web/menu'
 
 export const [DOWN, CLICK] = PRESSES // reported
+// file: apps/deploy/src/inventory/runs.ts
+import {APP_LIFECYCLE_MESSAGES} from './contract.ts'
+
+export const [STARTED, STOPPED] = APP_LIFECYCLE_MESSAGES
