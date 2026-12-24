@@ -7,7 +7,7 @@ import {Effect} from 'effect'
 
 import {offlineWorker} from './offline.ts'
 
-// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, one marked `?` with a connection that breaks half way and one marked `!` with a full disk; the answer is what is kept after each, with `-` when the active release cannot open its page offline, while the next is written or after.
+// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, one marked `?` with a connection that breaks half way and one marked `!` with a full disk; the answer is what is kept after each, with `-` when the active release, offline, cannot open its page while the next is written or after, or a file of a release that is kept.
 const BROWSER = `(async () => {
 	const stored = new Map()
 	const disk = {full: false}
@@ -16,10 +16,13 @@ const BROWSER = `(async () => {
 	const caches = {
 		delete: async name => stored.delete(name),
 		keys: async () => [...stored.keys()],
-		match: async (path, {cacheName}) => stored.get(cacheName)?.get(path),
+		match: async (path, {cacheName} = {}) => [...stored]
+			.filter(([name]) => cacheName === undefined || name === cacheName)
+			.map(([, files]) => files.get(path))
+			.find(file => file),
 		open: async name => {
 			if (!stored.has(name)) stored.set(name, new Map())
-			await openPage()
+			await open('/', 'navigate')
 			return {put: async (path, response) => {
 				if (disk.full) throw new TypeError('The disk is full')
 				stored.get(name).set(path, response)
@@ -28,17 +31,17 @@ const BROWSER = `(async () => {
 	}
 	const kept = []
 	let active
-	let opened = true
-	const openPage = async () => {
-		if (!active) return
-		const page = await new Promise((resolve, reject) => active.fetch({
-			request: {method: 'GET', mode: 'navigate', url: 'https://app.test/'},
-			respondWith: answered => answered.then(resolve, reject)
-		}))
-		opened &&= page !== undefined
-	}
+	let whole
+	const open = (path, mode) => active && new Promise(resolve => active.fetch({
+		request: {method: 'GET', mode, url: 'https://app.test' + path},
+		respondWith: answered => answered.catch(() => undefined).then(response => {
+			whole &&= response !== undefined
+			resolve()
+		})
+	}))
 	for (const [deploy, trouble] of deploys.split(' ')) {
 		disk.full = trouble === '!'
+		whole = true
 		const listeners = {}
 		const self = {
 			addEventListener: (type, listener) => { listeners[type] = listener },
@@ -47,18 +50,21 @@ const BROWSER = `(async () => {
 			skipWaiting: async () => {}
 		}
 		const run = type => new Promise((resolve, reject) => listeners[type]({waitUntil: done => done.then(resolve, reject)}))
+		class Request {}
 		const fetch = async request => {
-			if (request.mode === 'navigate') throw new TypeError('Offline')
+			if (!(request instanceof Request)) throw new TypeError('Offline')
 			return {clone: () => ({blob: async () => {
 				if (trouble === '?') throw new TypeError('The connection was lost')
 			}}), ok: true}
 		}
 		new Function('self', 'caches', 'fetch', 'Request', 'Response', 'crypto', workerFor(deploy))(
-			self, caches, fetch, class {}, {error: () => undefined}, crypto
+			self, caches, fetch, Request, {error: () => undefined}, crypto
 		)
 		await run('install').then(() => run('activate')).then(() => { active = listeners }, () => {})
-		await openPage()
-		kept.push([...stored].map(([name, files]) => /deslop-static-([A-Z])/.exec(name)[1] + files.size).join(' ') + (opened ? '' : ' -'))
+		await open('/', 'navigate')
+		const files = [...stored.values()].flatMap(paths => [...paths.keys()])
+		await Promise.all(files.filter(path => path !== '/index.html').map(path => open(path)))
+		kept.push([...stored].map(([name, files]) => /deslop-static-([A-Z])/.exec(name)[1] + files.size).join(' ') + (whole ? '' : ' -'))
 	}
 	return JSON.stringify(kept)
 })().catch(String).then(answer)`
@@ -71,7 +77,7 @@ function keptAfter(deploys: string) {
 				resume(Effect.succeed(kept))
 			},
 			deploys,
-			workerFor: (version: string) => offlineWorker(version, ['/index.html', '/assets/a.js'])
+			workerFor: (version: string) => offlineWorker(version, ['/index.html', `/assets/${version}.js`])
 		})
 	})
 }
