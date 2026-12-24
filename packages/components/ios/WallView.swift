@@ -668,5 +668,7 @@ private struct OpenedTile: View {
       Button("Cancel", role: .cancel) {}
       Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id]) }
     }
+    // The question ends with what it is about, so its answer never removes what took its place.
+    .onChange(of: removal.id) { asking = false }
   }
 }
