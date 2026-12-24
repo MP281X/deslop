@@ -62,9 +62,11 @@ export function Strip<M>(h: Html.H<M>) {
 	return h.div.class('ui-strip').attr('aria-label', 'Pages')
 }
 
-// One slot of the strip, a page or a spread, keyed by its `data-turn`; VoiceOver reads only the current one.
-export function Turn<M>(h: Html.H<M>, options: {readonly current: boolean; readonly key: string}) {
-	return h.div.key(options.key).attrs({'aria-hidden': options.current ? undefined : 'true', 'data-turn': options.key})
+// One slot of the strip, a page or a spread `of` its chapter, keyed by its `data-turn`; VoiceOver reads only the current one.
+export function Turn<M>(h: Html.H<M>, options: {readonly current: boolean; readonly key: string; readonly of: string}) {
+	return h.div
+		.key(options.key)
+		.attrs({'aria-hidden': options.current ? undefined : 'true', 'data-of': options.of, 'data-turn': options.key})
 }
 
 // A slot's pages laid out alone or as a spread; `columns` gives a spread's two tracks so both pages share one scale and meet at the spine.

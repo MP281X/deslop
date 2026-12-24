@@ -23,7 +23,6 @@ import {RpcClientError} from 'effect/rpc'
 import {Command, Subscription} from 'effect/ui'
 
 import {isDeniedCause, keepValueThroughOutages, reconnectOnDrop} from '@deslop/runtime/client/live-stream'
-import {writeOutcome} from '@deslop/runtime/client/protocol'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
@@ -176,7 +175,7 @@ const makeReads = Effect.fnUntraced(function* () {
 			Effect.flatMap(call => call('chapters.write', update)),
 			Effect.provideContext(context)
 		)
-	}, writeOutcome)
+	})
 
 	// Every page is kept first and sent after, so being out of reach loses none.
 	const save = Effect.fnUntraced(function* (request: {generation: number; updates: readonly PlannedTurn[]}) {

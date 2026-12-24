@@ -483,6 +483,23 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	assert.deepStrictEqual(artIn(repaired), ['a', 'b', 'new'])
 })
 
+it('finishes a chapter of one page by turning on from it', () => {
+	const first = manga(253, ['a'])
+	const next = manga(254, ['c', 'd'])
+	const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
+	const loaded = imageOf(manifested(listed, keyOf(next), answer(next)), {aspect: 0.7, index: 0, src: 'a'})
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(imageOf(moved(loaded, 1), {aspect: 0.7, index: 1, src: 'c'})).updates, turn => [
+			turn.key,
+			turn.finish
+		]),
+		[
+			[keyOf(first), true],
+			[keyOf(next), false]
+		]
+	)
+})
+
 it('turns on into a part read chapter at its kept place once, and page by page from then on', () => {
 	const first = manga(253, ['a', 'b'])
 	const next = manga(254, ['c', 'd', 'e', 'f', 'g'])

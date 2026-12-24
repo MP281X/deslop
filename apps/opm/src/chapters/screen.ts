@@ -148,11 +148,7 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 					...model,
 					reader: Option.some(
 						ReadingState.make(
-							Struct.assign(reader, {
-								page: Option.some(savedPage(found.chapter, found.places)),
-								pending: [],
-								strip: [found.chapter]
-							})
+							Struct.assign(reader, {page: Option.some(savedPage(found.chapter, found.places)), strip: [found.chapter]})
 						)
 					)
 				})

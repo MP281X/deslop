@@ -8,6 +8,7 @@ import {
 	HashMap,
 	Layer,
 	MutableRef,
+	Number,
 	Option,
 	Schema,
 	Stream,
@@ -216,19 +217,32 @@ it.layer(layer)(test => {
 		Effect.fnUntraced(function* () {
 			const registry = yield* AtomRegistry.AtomRegistry
 			const signedIn = MutableRef.make(true)
-			const unsentAtom = Atom.keepAlive(Atom.make(read(HashMap.empty(), LAST_SEEN, [3])))
+			const other = keyOf({number: ChapterNumber.make(241), series: 'manga'})
+			const kept = read(HashMap.empty(), LAST_SEEN, [3])
+			const unsentAtom = Atom.keepAlive(
+				Atom.make(
+					HashMap.set(
+						kept,
+						other,
+						ReadingSave.make({key: other, over: [], readAt: DateTime.makeUnsafe(200), reading: at(2, {done: false})})
+					)
+				)
+			)
 			const next = read(HashMap.empty(), HashMap.empty(), [1])
+			const sent = MutableRef.make(0)
 			yield* unsentWrites(
 				registry,
 				{active: () => MutableRef.get(signedIn), recheck: Function.constVoid},
 				unsentAtom,
 				Effect.fnUntraced(function* () {
+					MutableRef.update(sent, Number.increment)
 					MutableRef.set(signedIn, false)
 					registry.set(unsentAtom, next)
 					return yield* Effect.succeed(false)
 				})
 			)(0)
 			assert.strictEqual(registry.get(unsentAtom), next)
+			assert.strictEqual(MutableRef.get(sent), 1)
 		})
 	)
 

@@ -162,11 +162,7 @@ function pageAt(slot: Element) {
 }
 
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
-function navigation(
-	node: HTMLElement,
-	slot: Element,
-	options: {readonly enters: Option.Option<string>; readonly place: boolean}
-) {
+function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
@@ -188,9 +184,13 @@ function navigation(
 				block: 'nearest',
 				inline: 'start'
 			})
-			// The page counts from the key on, so leaving while the strip still moves keeps it. A chapter entered at its kept page has it already.
+			// Within its chapter a page counts from the key on, so leaving while the strip still moves keeps it. Entering another one brings pages into the strip, which would throw the slide off, so that counts once it rests.
 			const page = Option.getOrUndefined(pageAt(next))
-			if (Predicate.isNotUndefined(page) && !Option.contains(options.enters, `${page}`)) {
+			const chapter = slot.getAttribute('data-of')
+			if (
+				Predicate.isNotUndefined(page) &&
+				Array.every([current, next], place => place.getAttribute('data-of') === chapter)
+			) {
 				Queue.offerUnsafe(out, {from: current.getAttribute('data-turn') ?? '', page})
 			}
 		}
@@ -225,14 +225,7 @@ function navigation(
 
 const Pager = Mount.makeStream(
 	'Opm/Pager',
-	{
-		args: {
-			enters: Schema.Option(Schema.String),
-			placed: Schema.Natural,
-			renderer: Schema.Natural,
-			selection: Schema.String
-		}
-	},
+	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
 	(node: unknown, initial, changes) =>
 		changes.pipe(
 			Stream.mapAccum(Function.constant(-1), (previous, state) => [
@@ -258,7 +251,7 @@ const Pager = Mount.makeStream(
 					),
 					Stream.filter(page => `${page}` !== state.selection),
 					Stream.map(page => ({from: state.selection, page})),
-					Stream.merge(navigation(node, slot, {enters: state.enters, place: change.place})),
+					Stream.merge(navigation(node, slot, {place: change.place})),
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			})
@@ -299,19 +292,14 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					.watch(
 						Strip(h),
 						Mount.map(
-							Pager({
-								enters: reader.enters,
-								placed: reader.placed,
-								renderer: screen.renderer,
-								selection: reader.selection
-							}),
+							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
 							Message.Turned
 						)
 					)
 					.key(`strip:${screen.renderer}`)
 					.children(
 						Array.map(screen.turns, turn =>
-							Turn(h, {current: turn.key === reader.selection, key: turn.key}).children(
+							Turn(h, {current: turn.key === reader.selection, key: turn.key, of: `${turn.chapter}`}).children(
 								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
 								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
 								Array.isReadonlyArrayNonEmpty(turn.pages) &&

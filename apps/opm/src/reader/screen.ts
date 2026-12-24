@@ -424,16 +424,6 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			Predicate.isUndefined(visible) || atEdge ? '' : `${Number.increment(visible.page)}${last} / ${visible.count}`,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(start), chapter => ({
-				// The slot of a next chapter's kept page. The pages before it join the strip once it is entered, which would cut a slide on its way.
-				enters: pipe(
-					Option.fromUndefinedOr(reading),
-					Option.flatMap(Struct.get('landing')),
-					Option.filter(landing => landing.page > landing.first),
-					Option.flatMap(landing =>
-						Array.findFirst(reading?.turns ?? [], pages => Array.contains(pages, landing.page))
-					),
-					Option.map(pages => `${pages[0]}`)
-				),
 				id: ChapterIdentity.format(chapter),
 				placed: Option.match(model.reader, {onNone: Function.constant(0), onSome: reader => reader.placed}),
 				ready: turn >= 0,
@@ -453,6 +443,7 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		shelves,
 		// Each turn of the strip is a slot of the pager; only the turns near the one shown hold their pages.
 		turns: Array.map(reading?.turns ?? [], (indexes, at) => ({
+			chapter: reading?.pages[indexes[0]]?.chapter.number,
 			key: `${indexes[0]}`,
 			pages: Number.between(at, {maximum: turn + 2, minimum: turn - 2})
 				? pagesOf(model, reading, indexes, {visible: at === turn})
