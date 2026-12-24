@@ -174,27 +174,19 @@ function slideTo(place: Element) {
 function navigation(
 	node: HTMLElement,
 	slot: Element,
-	// The slot the keys last asked for, until the strip settles or the reader interrupts it with a drag.
+	// The slot the keys last asked for, until a drag, the wheel or the reader itself moves the strip.
 	requested: MutableRef.MutableRef<Option.Option<Element>>,
 	options: {readonly place: boolean}
 ) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
+	function reset() {
+		MutableRef.set(requested, Option.none())
+	}
 	return watch<{from: string; page: number}>(out => {
 		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
-		// A place set by the reader itself ends what the keys asked for.
-		if (options.place) MutableRef.set(requested, Option.none())
-		// Scroll animation can outlast several key presses, so each goes on from the last requested slot.
-		function away(place: Element) {
-			return Math.abs(place.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1
-		}
-		// The end of the slide before says nothing of the one a key asked for since.
-		function reset(event: Event) {
-			if (event.type !== 'scrollend' || !Option.exists(MutableRef.get(requested), away)) {
-				MutableRef.set(requested, Option.none())
-			}
-		}
+		// Scroll animation can outlast several key presses, and the page shown follows it a moment later, so each goes on from the last requested slot.
 		function turn(step: number) {
 			const current = pipe(
 				MutableRef.get(requested),
@@ -227,12 +219,12 @@ function navigation(
 			event.preventDefault()
 			turn(event.key === 'ArrowLeft' ? 1 : -1)
 		}
+		if (options.place) reset()
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('pointercancel', reset)
-		node.addEventListener('scrollend', reset)
 		node.addEventListener('wheel', reset, {passive: true})
 		const frame = requestAnimationFrame(() => {
-			if (options.place && away(slot)) {
+			if (options.place && Math.abs(slot.getBoundingClientRect().left - node.getBoundingClientRect().left) > 1) {
 				slot.scrollIntoView({behavior: 'instant', block: 'nearest', inline: 'start'})
 			}
 		})
@@ -240,7 +232,6 @@ function navigation(
 			cancelAnimationFrame(frame)
 			parent.removeEventListener('keydown', keydown)
 			node.removeEventListener('pointercancel', reset)
-			node.removeEventListener('scrollend', reset)
 			node.removeEventListener('wheel', reset)
 		}
 	})
