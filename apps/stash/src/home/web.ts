@@ -99,6 +99,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 					read: screen.read,
 					title: 'Stash'
 				},
+				listKey: 'saves',
 				name: 'Stash',
 				notice: screen.notice,
 				retry: screen.retry,

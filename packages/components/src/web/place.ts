@@ -1,16 +1,4 @@
-import {
-	Array,
-	Function,
-	MutableHashMap,
-	MutableRef,
-	Number,
-	Option,
-	Predicate,
-	Schema,
-	String,
-	pipe,
-	Struct
-} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, Schema, String, pipe, Struct} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -90,14 +78,16 @@ export function loadingPane<M>(h: Html.H<M>, options: BonesOptions) {
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
 
-// Where each keyed list was last scrolled to, for the page's life.
-const listOffsets = MutableHashMap.empty<string, number>()
-
-// On a list's scroller drawn for one key, such as a section: it opens where that key was last left, and remembers each scroll.
+// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: unknown, args) =>
 	watch<never>(() => {
 		if (!(node instanceof HTMLElement)) throw new TypeError('The list place needs an HTML element')
-		const top = pipe(listOffsets, MutableHashMap.get(args.key), Option.getOrElse(Function.constant(0)))
+		const place = `deslop.place.${args.key}`
+		const top = pipe(
+			Option.fromNullishOr(sessionStorage.getItem(place)),
+			Option.flatMap(Number.parse),
+			Option.getOrElse(Function.constant(0))
+		)
 		const opening = {frame: 0, left: 0}
 		// A list far down is short until its rows are measured, so it is taken there as it grows, unless someone scrolls first.
 		function open(frames: number) {
@@ -109,7 +99,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		open(OPENING_FRAMES)
 		function scrolled() {
 			if (node instanceof HTMLElement && node.checkVisibility()) {
-				MutableHashMap.set(listOffsets, args.key, node.scrollTop)
+				sessionStorage.setItem(place, `${node.scrollTop}`)
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
