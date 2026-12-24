@@ -233,17 +233,12 @@ function expiryOf(ride: Ride) {
 			],
 			Array.filter(DateTime.isGreaterThanOrEqualTo(live.checkedAt)),
 			Array.map(start =>
-				pipe(
-					checkEvery(ride, start),
-					// A flight reported flying long after it was due still had a check due after that one.
-					Option.orElse(() => (knownAirborne(ride) ? Option.some(airbornePace(ride, start)) : Option.none())),
-					Option.map(pace =>
-						DateTime.max(
-							start,
-							DateTime.addDuration(
-								live.checkedAt,
-								pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
-							)
+				Option.map(checkEvery(ride, start), pace =>
+					DateTime.max(
+						start,
+						DateTime.addDuration(
+							live.checkedAt,
+							pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
 						)
 					)
 				)
@@ -261,11 +256,6 @@ function staleAt(ride: Ride, now: DateTime.Utc) {
 // What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
 export function reported(ride: Ride, now: DateTime.Utc) {
 	return Option.filter(ride.live, () => !staleAt(ride, now))
-}
-
-// A flight still reported flying once checks stopped no longer leads a coming leg.
-export function airborneReportExpired(ride: Ride, now: DateTime.Utc) {
-	return trackingEnded(ride, now) && knownAirborne(ride) && staleAt(ride, now)
 }
 
 export function nextGateExpiry(rides: RideList, now: DateTime.Utc) {
@@ -293,9 +283,10 @@ export function gateAt(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed.
+// Landed counts as arrived on the phone, the island and the server alike. A report that still has it flying wins over an estimate that passed, until it is let go.
 export function arrived(ride: Ride, now: DateTime.Utc) {
 	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
+	if (trackingEnded(ride, now)) return true
 	if (knownAirborne(ride)) return false
 	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 }

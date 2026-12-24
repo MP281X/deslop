@@ -127,14 +127,11 @@ it.effect(
 )
 
 it.effect(
-	'does not put a known-airborne leg in Past when its estimate or the local day has passed',
+	'puts a leg in Past an hour after it landed',
 	Effect.fnUntraced(function* () {
 		const flying = edit(FIRST, {live: tracking({state: 'airborne'})})
 		yield* TestClock.setTime(DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T00:01:00+01:00')))
 		const now = yield* DateTime.now
-		assert.deepStrictEqual(pastOf([flying], now), [])
-		assert.deepStrictEqual(dayOf([flying, SECOND], FIRST.id), Option.some(FIRST.id))
-		assert.deepStrictEqual(itinerary([flying], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
 		assert.deepStrictEqual(pastOf([FIRST], now), [[FIRST]])
 		const arrived = edit(flying, {live: tracking({arrivalActual: Option.some(at('22:30')), state: 'landed'})})
 		assert.deepStrictEqual(pastOf([arrived], now), [])
@@ -143,25 +140,18 @@ it.effect(
 	})
 )
 
-it('keeps a day whose airborne report expired whole and off the past, without assuming a landing', () => {
-	const overdue = edit(ride('33333333', '205', BERGAMO, STANSTED, at('00:10'), at('02:19')), {
-		live: tracking({checkedAt: at('00:44'), state: 'airborne'})
-	})
-	const connected = [overdue, ride('44444444', '207', STANSTED, DUBLIN, at('06:24'), at('12:45'))]
-	const now = at('05:12')
-	assert.deepStrictEqual(dayOf(connected, connected[1]?.id ?? overdue.id), Option.some(overdue.id))
-	assert.deepStrictEqual(itinerary([overdue], now).days[0]?.legs[0]?.state, {state: 'progress', text: ''})
-	assert.deepStrictEqual(pastOf(connected, now), [])
-	// With only a cancelled train after it, nothing of that day leads or counts any more.
-	const stranded = [
-		overdue,
-		edit(ride('44444444', '207', STANSTED, DUBLIN, at('04:24'), at('05:00')), {live: tracking({state: 'cancelled'})}),
-		ride('66666666', '209', BERGAMO, STANSTED, at('23:10'), at('23:55'))
-	]
-	const board = itinerary(stranded, now)
-	assert.deepStrictEqual(Option.map(board.next, Struct.get('id')), Option.map(Array.last(stranded), Struct.get('id')))
+it('counts a flight nobody saw land as arrived two hours after it was due, and the day goes on', () => {
+	// Heard of a minute before, so the two hours alone decide.
+	const taxiing = edit(FIRST, {live: tracking({checkedAt: at('12:59'), state: 'departed'})})
+	const silent = edit(FIRST, {live: tracking({checkedAt: at('12:59'), state: 'airborne'})})
+	for (const flight of [taxiing, silent]) {
+		assert.deepStrictEqual(pastOf([flight], at('13:00')), [])
+		assert.deepStrictEqual(pastOf([flight], at('13:01')), [[flight]])
+	}
+	const board = itinerary([silent, SECOND], at('13:01'))
+	assert.deepStrictEqual(Option.map(board.next, Struct.get('active')), Option.some(SECOND.id))
 	assert.deepStrictEqual(board.notice, Option.none())
-	assert.lengthOf(legsOf(stranded, now), 1)
+	assert.lengthOf(legsOf([silent, SECOND], at('13:01')), 1)
 })
 
 it('calls a change between trains tight only under ten minutes, and one onto a flight under half an hour', () => {
@@ -273,13 +263,6 @@ it('keeps the change when a later ride of the same day was cancelled while the f
 		),
 		[['FR 1234', 'FR 206'], ['FR 1236']]
 	)
-})
-
-it('stops trusting a report that still says flying long after the landing', () => {
-	const stuck = edit(FIRST, {
-		live: tracking({checkedAt: at('15:00'), departureGate: Option.some('E38'), state: 'airborne'})
-	})
-	assert.isTrue(Option.isSome(nextGateExpiry([stuck], at('15:00'))))
 })
 
 // Each row as the list draws it under its day: its times and the line under its route, and how many legs are still to come.

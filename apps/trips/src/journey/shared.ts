@@ -2,17 +2,8 @@ import {Array, DateTime, Duration, Number, Option, pipe} from 'effect'
 
 import type {Tone} from '@deslop/components/tokens'
 
-import type {Ride, RideList, RidePhase} from '#rides/contract.ts'
-import {
-	cancelledOf,
-	departureOf,
-	arrivalOf,
-	knownAirborne,
-	airborneReportExpired,
-	reported,
-	gateAt,
-	arrived
-} from '#rides/shared.ts'
+import type {Ride, RidePhase} from '#rides/contract.ts'
+import {cancelledOf, departureOf, arrivalOf, knownAirborne, reported, gateAt, arrived} from '#rides/shared.ts'
 
 // A day's rides: each leaves from where the one before it lands. One Live Activity follows it, handed from ride to ride at each landing.
 export type Journey = Array.NonEmptyReadonlyArray<Ride>
@@ -80,16 +71,9 @@ export function stillBoarding(at: Step) {
 	)
 }
 
-export function currentLegIndexOf(rides: RideList, now: DateTime.Utc) {
-	return Array.findFirstIndex(
-		rides,
-		ride => !cancelledOf(ride) && !arrived(ride, now) && !airborneReportExpired(ride, now)
-	)
-}
-
-// The first leg still to land, or the last once all have. A diverted one is over at its arrival time, wherever it went. An expired report yields to a current leg without counting as a landing.
+// The first leg still to land, or the last once all have. A diverted one is over at its arrival time, wherever it went.
 export function legIndexOf(journey: Journey, now: DateTime.Utc) {
-	const index = pipe(
+	return pipe(
 		journey,
 		Array.findFirstIndex(
 			ride =>
@@ -98,8 +82,6 @@ export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 		),
 		Option.getOrElse(() => Number.decrement(journey.length))
 	)
-	if (!airborneReportExpired(journey[index] ?? Array.headNonEmpty(journey), now)) return index
-	return Option.getOrElse(currentLegIndexOf(journey, now), () => index)
 }
 
 // One step of the day: the ride it is at, its gate and its phase.

@@ -278,8 +278,7 @@ function lineRide(
 ) {
 	const card = legCard(day, leg, index)
 	const ride = day.journey[index] ?? Array.headNonEmpty(day.journey)
-	// Travelled, or nobody knows more of it.
-	const over = leg.past || !day.coming || day.lost
+	const over = leg.past || !day.coming
 	const runs = !over && Option.isNone(card.failed)
 	const aboard = runs && !leg.still && DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
