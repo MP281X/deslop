@@ -236,11 +236,11 @@ it('leads an open ride with the minutes left over where it goes, then with its c
 	const now = at('22:05')
 	assert.deepStrictEqual(open([GONE, first(), LATER], now), [
 		['09:00', 'Went to Milano, Fri 20 Nov', ''],
-		['17', 'min to leave', 'To Verona, 22:22 from Milano Centrale'],
+		['17', 'min to leave', 'To Verona, 22:22 from Milano Centrale, arrives 23:34, not 23:22'],
 		['17:05', 'To Udine, Wed 25 Nov', '']
 	])
 	assert.deepStrictEqual(open([first()], at('19:05')), [
-		['3\u00a0h\u00a017', 'to leave', 'To Verona, 22:22 from Milano Centrale']
+		['3\u00a0h\u00a017', 'to leave', 'To Verona, 22:22 from Milano Centrale, arrives 23:34, not 23:22']
 	])
 	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive', 'To Milano, 10:17']])
 	assert.deepStrictEqual(open([ON_BOARD], at('10:00')), [['17', 'min to arrive', 'To Milano, 10:17']])
@@ -258,7 +258,9 @@ it('leads an open ride with the minutes left over where it goes, then with its c
 	assert.deepStrictEqual(open([slow], now)[0]?.[2], 'Arrives 19:40, not 19:00')
 	assert.deepStrictEqual(closed([slow], now)[0]?.[2], 'warning')
 	// Later today it still says from where, and within one city it names the station it goes to.
-	assert.deepStrictEqual(open([first()], NOW), [['22:22', 'To Verona, Mon 23 Nov', 'From Milano Centrale']])
+	assert.deepStrictEqual(open([first()], NOW), [
+		['22:22', 'To Verona, Mon 23 Nov', 'From Milano Centrale, arrives 23:34, not 23:22']
+	])
 	const rogoredo = Schema.decodeSync(Place)({city: 'Milano', name: 'Milano Rogoredo', timeZone: 'UTC'})
 	assert.deepStrictEqual(
 		open([train('6', {arrives: at('08:10'), departs: at('08:00'), from: rogoredo, number: '1'})], NOW),

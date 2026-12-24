@@ -248,6 +248,7 @@ function leading(
 ) {
 	const none = Option.none<string>()
 	const late = Option.orElse(card.departs.tone, () => card.arrives.tone)
+	const arrival = Option.toArray(Option.map(card.arrives.was, was => `arrives ${leg.arrives}, not ${was}`))
 	if (options.past) {
 		return {figure: leg.departs, line: none, tone: Option.none<Tone>(), words: `Went to ${options.name}`}
 	}
@@ -271,9 +272,10 @@ function leading(
 		return {
 			figure: leg.departs,
 			line: pipe(
-				`From ${leg.from}`,
-				Option.liftPredicate(() => options.today),
-				Option.orElse(() => Option.map(card.arrives.was, was => `Arrives ${leg.arrives}, not ${was}`))
+				[...(options.today ? [`From ${leg.from}`] : []), ...arrival],
+				Array.join(', '),
+				String.capitalize,
+				Option.liftPredicate(String.isNonEmpty)
 			),
 			tone: late,
 			words: `To ${options.name}`
@@ -281,7 +283,7 @@ function leading(
 	}
 	return {
 		...counted(spanOf(left), 'to leave'),
-		line: Option.some(`To ${leg.toCity}, ${leg.departs} from ${leg.from}`),
+		line: Option.some(Array.join([`To ${leg.toCity}, ${leg.departs} from ${leg.from}`, ...arrival], ', ')),
 		tone: late
 	}
 }

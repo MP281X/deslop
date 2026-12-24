@@ -820,12 +820,12 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 		'?': () => Option.map(first(document, FIELD), showShortcuts),
 		ArrowDown: () => stepRow(1),
 		ArrowUp: () => stepRow(-1),
-		// Out of a reader first, else it clears the query a list is still narrowed by, else it leaves what the page opened in place.
+		// Out of a reader or a page that found nothing first, else it clears the query a list is still narrowed by, else it leaves what the page opened in place.
 		Escape: event =>
 			typing(event) || event.defaultPrevented
 				? Option.none()
 				: pipe(
-						first(document, '[data-reader] [data-back]'),
+						first(document, ':is([data-reader], .ui-lone) [data-back]'),
 						Option.map(found => found.click()),
 						Option.orElse(() =>
 							// The list is whole again, and the keyboard where it was before the search.

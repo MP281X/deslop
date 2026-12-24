@@ -105,7 +105,14 @@ function move(wall: HTMLElement, before: readonly Place[], rest: () => void) {
 export function followPull(sheet: HTMLElement) {
 	// Where and when the finger came down, and how far it pulled the sheet since.
 	const pull = {at: 0, far: 0, from: 0, held: false}
+	function springBack() {
+		sheet.style.removeProperty('translate')
+		if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+		sheet.animate([{translate: `0 ${pull.far}px`}, {translate: '0 0'}], SLIDE)
+	}
 	function begin(event: TouchEvent) {
+		// A second finger ends the pull.
+		if (pull.held && pull.far > 0) springBack()
 		pull.at = event.timeStamp
 		pull.far = 0
 		pull.from = event.touches[0]?.clientY ?? 0
@@ -127,8 +134,7 @@ export function followPull(sheet: HTMLElement) {
 			sheet.querySelector<HTMLElement>('[data-close]')?.click()
 			return
 		}
-		sheet.style.removeProperty('translate')
-		sheet.animate([{translate: `0 ${pull.far}px`}, {translate: '0 0'}], SLIDE)
+		springBack()
 	}
 	sheet.addEventListener('touchstart', begin, {passive: true})
 	sheet.addEventListener('touchmove', follow, {passive: false})

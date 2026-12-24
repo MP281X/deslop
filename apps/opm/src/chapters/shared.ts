@@ -146,9 +146,12 @@ export class PlannedTurn extends Schema.Class<PlannedTurn, {readonly brand: uniq
 	pages: Schema.Natural
 }) {}
 
-// The saved copy of a chapter's page list.
+// The saved copy of a chapter's page list. Only the server says that a chapter is missing, as it may have come out since.
 export function savedManifest(saved: SavedChapters, key: ChapterKey) {
-	return Array.findFirst(saved.manifests, manifest => Equal.equals(manifest.key, key))
+	return Array.findFirst(
+		saved.manifests,
+		manifest => Manifest.isAnyOf(['Selected'])(manifest) && Equal.equals(manifest.key, key)
+	)
 }
 
 // What is kept of a copy too large to save: every chapter without its cover, under a revision no server names, so the next connection brings the covers back.

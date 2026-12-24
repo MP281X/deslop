@@ -29,14 +29,14 @@ export type RouteValue = {readonly _tag: string}
 // The decoded search a patch names part of: every key of the routes' searches, typed as each route decodes it.
 export type SearchOf<Route> = Types.UnionToIntersection<Route extends {readonly search: infer Search} ? Search : never>
 
-// Back from an item: to the home route from any other, to the page before when the list is behind the item, else to the list.
+// Back from an item: to the page before when the list is behind the item, to the home route from any other, else to the list.
 export function goBack<Route extends RouteValue>(
 	model: {readonly hasListBehind: boolean; readonly route: Route},
 	home: RouteValue,
 	list: Partial<SearchOf<Route>>
 ) {
-	if (!Predicate.isTagged(model.route, home._tag)) return Command.asNoop(Router.Replace.make({route: home}))
 	if (model.hasListBehind) return Command.asNoop(Router.Back.make({}))
+	if (!Predicate.isTagged(model.route, home._tag)) return Command.asNoop(Router.Replace.make({route: home}))
 	return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: list, route: model.route, scroll: false}))
 }
 

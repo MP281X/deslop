@@ -63,6 +63,7 @@ const Screen = definition.make({
 		document: Option.none(),
 		error: Option.none(),
 		failure: Option.none(),
+		hasListBehind: false,
 		held: Option.none(),
 		left: Option.none(),
 		openingDocument: Option.none(),

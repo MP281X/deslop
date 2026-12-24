@@ -1,4 +1,5 @@
 import {Array, Option, Record, Schema, Stream, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
@@ -46,6 +47,10 @@ const WALL = WallRoute.Home({search: {tile: Option.none()}})
 // A plain press, as the screen's message.
 function press(message: Message) {
 	return (el: View.ContainerBuilder<Message>, event: string) => el.on(event, message)
+}
+
+function isShown(model: Model, id: TileId, now: DateTime.Utc) {
+	return Array.some(savesOf(model, now), save => save.id === id)
 }
 
 // Asked twice, as by a double click, it still goes back once.
@@ -226,8 +231,11 @@ const Screen = Component.define({
 		LoadPictures: ($, input) => loadPictures($, input.keys),
 		Notes: ($, input) => {
 			const model = landed($.model, {notes: input.result, refused: $.model.refused})
-			const isLost = leadsNowhere($.model.route.search.tile, {after: input.result, before: $.model.notes}, (_, id) =>
-				Array.some(savesOf(model, $.props.now), save => save.id === id)
+			const isLost = leadsNowhere(
+				// One shown before may have gone, or be a share that now goes by its note's id.
+				Option.filter($.model.route.search.tile, id => !isShown($.model, id, $.props.now)),
+				{after: input.result, before: $.model.notes},
+				(_, id) => isShown(model, id, $.props.now)
 			)
 			const landing = $.set(isLost ? {...model, problem: Option.some(NOWHERE)} : model)
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.

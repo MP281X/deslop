@@ -154,8 +154,8 @@ function rowOf(
 
 export type ChapterRow = ReturnType<typeof rowOf>
 
-// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name, the very number asked for first; every chapter for an empty search.
-export function matchingChapters(rows: readonly ChapterRow[], query: string) {
+// The chapters a search names: by number, as `214` or `Chapter 214`, or by a word of their name, the very number asked for first, the open section's before the other's; every chapter for an empty search.
+export function matchingChapters(rows: readonly ChapterRow[], query: string, section: SectionId = 'chapters') {
 	const words = String.toLowerCase(String.trim(query))
 	if (String.isEmpty(words)) return rows
 	const [exact, others] = pipe(
@@ -169,7 +169,7 @@ export function matchingChapters(rows: readonly ChapterRow[], query: string) {
 			Filter.fromPredicate(row => row.badge.label === words || String.toLowerCase(row.data.title) === words)
 		)
 	)
-	return [...exact, ...others]
+	return [...Array.sortWith(exact, row => row.series !== section, Order.Boolean), ...others]
 }
 
 // When each chapter came out, for ordering newest first: an undated one sits with the dated chapter before it in its series, so a new chapter without a date never sinks below the other series; an archive older than any date sorts last.
@@ -213,13 +213,13 @@ export type Shelf = {
 	readonly fresh: readonly ChapterRow[]
 	readonly pinned: Option.Option<ChapterRow>
 }
-const cachedShelves = new WeakMap<readonly ChapterRow[], {query: string; shelf: Shelf}>()
+const cachedShelves = new WeakMap<readonly ChapterRow[], {query: string; section: SectionId; shelf: Shelf}>()
 
-function shelve(rows: readonly ChapterRow[], query: string) {
+function shelve(rows: readonly ChapterRow[], query: string, section: SectionId) {
 	if (String.isNonEmpty(query)) {
 		return {
 			earlier: [],
-			found: Option.some(matchingChapters(rows, query)),
+			found: Option.some(matchingChapters(rows, query, section)),
 			fresh: [],
 			pinned: Option.none()
 		} satisfies Shelf
@@ -238,9 +238,9 @@ export function shelfOf(shelves: Shelves, section: SectionId, query: string) {
 	const searched = String.trim(query)
 	const rows = sectionRows(shelves, String.isNonEmpty(searched) ? 'chapters' : section)
 	const cached = cachedShelves.get(rows)
-	if (cached?.query === searched) return cached.shelf
-	const shelf: Shelf = shelve(rows, searched)
-	cachedShelves.set(rows, {query: searched, shelf})
+	if (cached?.query === searched && cached.section === section) return cached.shelf
+	const shelf: Shelf = shelve(rows, searched, section)
+	cachedShelves.set(rows, {query: searched, section, shelf})
 	return shelf
 }
 

@@ -181,15 +181,19 @@ button.ui-wall-tile:active {
 	display: grid;
 	flex: 1;
 	grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+	column-gap: 4px;
 	align-content: space-evenly;
 	justify-items: center;
 	box-sizing: border-box;
 	width: 100%;
 	padding: 0 8px;
 
+	> span {
+		width: min(100%, 12cqi, 32cqb, 44px);
+	}
 	.ui-wall-icon {
 		display: grid;
-		width: min(12cqi, 32cqb, 44px);
+		width: 100%;
 	}
 }
 @container tile (width < 220px) {
@@ -197,7 +201,7 @@ button.ui-wall-tile:active {
 		grid-template-columns: repeat(3, minmax(0, 1fr));
 		padding: 0;
 
-		.ui-wall-icon {
+		> span {
 			width: min(24cqi, 32cqb);
 		}
 		> :nth-child(n + 7) {

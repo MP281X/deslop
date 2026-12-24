@@ -70,8 +70,8 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 						onNone: Function.constant('Account'),
 						onSome: found => `Account, ${accountLabel(found.name)}`
 					}),
-					// Nobody to name yet, and nothing else to offer.
-					disabled: present({on: Option.isNone(account.account) && !options.shortcuts}),
+					// Nobody to name yet; `?` lists the shortcuts all the same.
+					disabled: present({on: Option.isNone(account.account)}),
 					popovertarget: 'ui-account-menu',
 					title: 'Account',
 					type: 'button'

@@ -4,7 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
-import {NOWHERE, leadsNowhere} from '@deslop/runtime/client/workspace'
+import {NOWHERE, goBack, leadsNowhere} from '@deslop/runtime/client/workspace'
 import {AuthError} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
@@ -66,6 +66,8 @@ export const Model = Schema.Struct({
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
 	failure: Schema.OptionFromUndefinedOr(Failure),
+	// Whether the page before the open ride's is home.
+	hasListBehind: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.OptionFromUndefinedOr(RideId),
 	// When the person left the screen, until they are back.
@@ -232,7 +234,8 @@ export const update = {
 			openingDocument: Option.none()
 		})
 	},
-	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
+	// Asked twice, as by a double press, it still goes back once.
+	Back: $ => $.evolve({hasListBehind: false}).run(goBack($.model, home, {})),
 	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
 	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
 	Board: ($, message) => {
@@ -245,7 +248,7 @@ export const update = {
 		return AsyncResult.isSuccess(board) &&
 			newlyAnswered($.model, next.model) &&
 			Option.exists(target, id => !hasRide(board.value.rides, id))
-			? shown.run(Command.asNoop(Router.replace(TripsRoute, home)))
+			? shown.evolve({hasListBehind: false}).run(goBack($.model, home, {}))
 			: shown
 	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
@@ -316,7 +319,7 @@ export const update = {
 		$.evolve({document: Option.none()}).run(
 			// The next ride is home's own.
 			Option.contains($.model.held, message.id)
-				? Command.asNoop(Router.replace(TripsRoute, home))
+				? goBack($.model, home, {})
 				: navigateTo($.model.route, dayRoute(message.id))
 		),
 	Reachable: ($, message) => $.evolve({reachable: message.reachable}),
@@ -351,6 +354,8 @@ export const update = {
 			failure: Option.none(),
 			...((Option.isSome(ticketLinkOf(message.route)) ||
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
+			hasListBehind:
+				Option.isSome(targetOf(message.route)) && ($.model.hasListBehind || Option.isNone(targetOf($.model.route))),
 			route: message.route
 		})
 		return (
