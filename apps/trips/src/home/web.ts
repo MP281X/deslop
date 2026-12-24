@@ -1,7 +1,7 @@
-import {Array, Function, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, Number, Option, Struct, pipe} from 'effect'
 
 import {noneOf} from '@deslop/components/format'
-import {AnswerLead, AnswerLines} from '@deslop/components/web/answer'
+import {AnswerLead, AnswerRows} from '@deslop/components/web/answer'
 import {Button, MoreMenu} from '@deslop/components/web/controls'
 import {Empty} from '@deslop/components/web/feedback'
 import {LEAVE, ROW_OPEN} from '@deslop/components/web/menu'
@@ -25,7 +25,7 @@ import {
 import type {TripsScreen} from '#app.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, noLines} from './screen.ts'
-import type {LineRide, Trip, TripLine} from './screen.ts'
+import type {LineRide, TripLine, nextLine} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
@@ -172,51 +172,51 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 	})
 }
 
-// The answer to "when is my train" in a chat: the time left, what needs a look, and a line per leg.
-export function tripAnswer(h: WebHost, trip: Option.Option<Trip>) {
-	return Option.match(trip, {
+// The answer to "when is my train" in a chat: the ride the page opens, then every ride of its day in two lines.
+export function tripAnswer(h: WebHost, next: ReturnType<typeof nextLine>) {
+	return Option.match(next, {
 		onNone: () => [Empty(h, {symbol: TRIPS_SYMBOL, title: TRIPS_WORDS.noTrips.title})],
-		onSome: found => [
-			AnswerLead(h, {
-				note: {text: found.lead.note, tone: found.lead.noteTone},
-				// A broken connection already speaks in the note.
-				trouble: Option.filter(found.trouble, trouble => trouble.text !== found.lead.note),
-				value: {text: found.lead.value, tone: found.lead.tone}
-			}),
-			AnswerLines(
-				h,
-				Array.map(found.legs, leg => ({
-					cells: [
-						Array.map([leg.departs, leg.arrives], time => ({text: time.value, tone: time.tone})),
-						Option.toArray(
-							Option.match(leg.failed, {
-								onNone: () =>
-									Option.map(leg.post, post => ({
-										text: Option.match(post.seenAt, {
-											onNone: () => `${post.label} ${post.value}`,
-											onSome: at => `${post.label} ${post.value} at ${at}`
-										}),
-										tone: post.tone
-									})),
-								onSome: failed => Option.some({text: failed, tone: Option.some('error' as const)})
-							})
-						),
-						[
-							{
-								text: pipe(
-									[leg.places, Option.getOrElse(leg.seat, Function.constant(''))],
-									Array.filter(String.isNonEmpty),
-									Array.join(', ')
-								),
-								tone: Option.none()
-							}
-						]
-					],
-					key: leg.id,
-					label: leg.label,
-					title: leg.number
-				}))
+		onSome: found => {
+			const last = Array.lastNonEmpty(found.line.rides)
+			const stops = pipe(
+				[found.ride, ...(last.id === found.ride.id ? [] : [last])],
+				Array.map(ride => `${ride.to.name}, ${ride.to.time}`),
+				Array.join(', then ')
 			)
-		]
+			return [
+				...Option.toArray(
+					Option.map(found.ride.left, left =>
+						AnswerLead(h, {
+							note: {
+								text: Array.join([...Option.toArray(found.line.date), `${found.ride.number} to ${stops}`], ', '),
+								tone: Option.none()
+							},
+							// Large already when it will not run.
+							trouble: Option.filter(found.ride.note, note => note.text !== left.text),
+							value: left
+						})
+					)
+				),
+				// Its number and times, then where to stand and sit, and at the end that it will not run or the time there is to change.
+				AnswerRows(
+					h,
+					Array.map(found.line.rides, ride => {
+						const end = pipe(
+							ride.note,
+							Option.filter(note => Option.contains(note.tone, 'error')),
+							Option.orElse(() => ride.change)
+						)
+						return {
+							end: Option.getOrUndefined(Option.map(end, Struct.get('text'))),
+							endTone: Option.getOrUndefined(Option.flatMap(end, Struct.get('tone'))),
+							key: ride.id,
+							line: Array.join([...ride.stand, ...Option.toArray(ride.place)], ', '),
+							note: `${Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')} – ${ride.to.time}`,
+							title: ride.number
+						}
+					})
+				)
+			]
+		}
 	})
 }

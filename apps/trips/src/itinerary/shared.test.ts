@@ -7,7 +7,7 @@ import {TestClock} from 'effect/testing'
 import {inZone} from '@deslop/components/format'
 
 import {comingOf, pastOf} from '#connections/shared.ts'
-import {tripOf} from '#home/screen.ts'
+import {nextLine} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {changeWords} from '#itinerary/shared.ts'
@@ -239,11 +239,10 @@ it('keeps the platform of a train that drops the stop until it leaves, never its
 })
 
 it('lays a flight on its clock: boarding at its gate, the departure beside its seat, then the arrival, the rest as details', () => {
-	const day = Option.getOrThrow(Array.head(itinerary([FIRST_AT_GATE], at('07:00')).days))
-	const leg = tripOf(day, at('07:00')).legs[0]
+	const flight = Option.getOrThrow(nextLine(itinerary([FIRST_AT_GATE], at('07:00')), at('07:00'))).ride
 	assert.deepStrictEqual(
-		[leg.departs.value, leg.arrives.value, leg.places, Option.map(leg.post, Struct.get('value'))],
-		['10:00', '11:00', 'Boards 09:30, Terminal 3, Group 3', Option.some('E38')]
+		[flight.from.time, flight.to.time, flight.stand, flight.place],
+		['10:00', '11:00', ['Gate E38', 'Boards 09:30'], Option.some('Seat 14C')]
 	)
 })
 

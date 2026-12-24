@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Option} from 'effect'
 
 import type {Html} from 'effect/ui/html'
 
@@ -48,40 +48,4 @@ export function AnswerRows<M>(h: Html.H<M>, rows: readonly (RowOptions<M> & {rea
 				.children(...rowParts(h, row))
 		)
 	)
-}
-
-// The parts of an answer as plain lines, each value in its own column, as a chat reads them; a cell of two values is a span between them.
-export function AnswerLines<M>(
-	h: Html.H<M>,
-	lines: readonly {
-		readonly cells: readonly (readonly ToldOptions[])[]
-		readonly key: string
-		readonly label: string
-		readonly title: string
-	}[]
-) {
-	return h.ul
-		.class('ui-answer-lines')
-		.style({
-			'--columns': `${Array.reduce(lines, 1, (most, line) => Number.max(most, Number.increment(line.cells.length)))}`
-		})
-		.children(
-			Array.map(lines, line =>
-				h.li
-					.key(line.key)
-					.attr('aria-label', line.label)
-					.children(
-						h.b.children(line.title),
-						...Array.map(line.cells, cell =>
-							h.span.children(
-								pipe(
-									cell,
-									Array.map(value => Told(h, value)),
-									Array.intersperse(h.span.children('–'))
-								)
-							)
-						)
-					)
-			)
-		)
 }
