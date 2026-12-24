@@ -1,4 +1,4 @@
-import {Array, Function, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, Equal, Function, Number, Option, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
 
 import {RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
@@ -6,8 +6,8 @@ import type {RuntimeConfig} from '@deslop/runtime/shared/schema'
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
 
-import {ProcessIdFromString} from '#inventory/contract.ts'
-import type {ExposureName, ProcessId} from '#inventory/contract.ts'
+import {ExposureName, ProcessIdFromString} from '#inventory/contract.ts'
+import type {ProcessId} from '#inventory/contract.ts'
 import type {socketLine, unitProperties} from '#inventory/parse.ts'
 import {ipv4Reachable} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
@@ -31,6 +31,33 @@ export function siteOf(row: Exposure) {
 `
 }
 
+// The sites a configuration Caddy runs holds, by its own account.
+export function sitesIn(config: string) {
+	return pipe(
+		String.matchAll(
+			config,
+			/"dial":"127\.0\.0\.1:(?<port>\d+)"[^"]*"match":\[\{"host":\["(?<hostname>(?<name>[^."]+)[^"]*)"/gu
+		),
+		Array.fromIterable,
+		Array.map(match =>
+			Exposure.makeOption({
+				hostname: match.groups?.['hostname'] ?? '',
+				name: ExposureName.make(match.groups?.['name'] ?? ''),
+				port: Option.getOrElse(Number.parse(match.groups?.['port'] ?? ''), Function.constant(0))
+			})
+		),
+		Array.getSomes
+	)
+}
+
+// Whether two configurations say the same; Caddy writes its own in another order than it adapts one.
+export function sameConfig(a: string, b: string) {
+	return Option.exists(
+		Schema.decodeOption(Schema.fromJsonString(Schema.Tuple([Schema.Json, Schema.Json])))(`[${a},${b}]`),
+		both => Equal.equals(both[0], both[1])
+	)
+}
+
 // Where a public app is served: its own name on the domain its Gateway answers on; none for an app without a domain.
 export function publicHost(runtime: RuntimeConfig) {
 	return pipe(
@@ -45,22 +72,25 @@ export function unitOf(app: Pick<ExposeInput, 'name'>) {
 	return `deslop-${app.name}.service`
 }
 
-// What a public app's port showed: the processes behind each of its listeners, the main process of the app's own service and what answered there as a Deslop app.
-export type Seen = {
+// What a port said: whether anything took a connection, and what answered there as a Deslop app.
+export type Answer = {readonly connects: boolean; readonly runtime: Option.Option<RuntimeConfig>}
+
+// What a public app's port showed: its answer, the processes behind each of its listeners and the main process of the app's own service.
+export type Seen = Answer & {
 	readonly listeners: readonly (readonly ProcessId[])[]
 	readonly main: Option.Option<ProcessId>
-	readonly runtime: Option.Option<RuntimeConfig>
 }
 
 export function seenOf(
 	app: ExposeInput | Exposure,
-	runtime: Seen['runtime'],
+	answer: Answer,
 	read: {
 		readonly sockets: readonly Option.Option.Value<ReturnType<typeof socketLine>>[]
 		readonly units: ReturnType<typeof unitProperties>
 	}
 ): Seen {
 	return {
+		...answer,
 		listeners: pipe(
 			read.sockets,
 			Array.filter(socket => socket.protocol === 'tcp' && socket.port === app.port && ipv4Reachable(socket.address)),
@@ -70,14 +100,13 @@ export function seenOf(
 			read.units,
 			Array.findFirst(unit => unit['Id'] === unitOf(app)),
 			Option.flatMap(unit => Schema.decodeOption(ProcessIdFromString)(unit['MainPID'] ?? ''))
-		),
-		runtime
+		)
 	}
 }
 
-// Whether anything but the main process of the app's own service is behind its port. A container's port names no process this account can see, and an answer without a listener comes from elsewhere, such as a container behind a forwarding rule.
+// Whether anything but the main process of the app's own service is behind its port. A container's port names no process this account can see, and a connection nothing listed here listens for is taken elsewhere, such as a container behind a forwarding rule.
 function isForeign(seen: Seen) {
-	if (Array.isReadonlyArrayEmpty(seen.listeners)) return Option.isSome(seen.runtime)
+	if (Array.isReadonlyArrayEmpty(seen.listeners)) return seen.connects
 	return Array.some(
 		seen.listeners,
 		processes =>
@@ -123,7 +152,7 @@ export function admit(app: ExposeInput, seen: Seen) {
 	return pipe(
 		seen.runtime,
 		Result.fromOption(() =>
-			Array.isReadonlyArrayEmpty(seen.listeners)
+			Array.isReadonlyArrayEmpty(seen.listeners) && !seen.connects
 				? `Nothing listens on 127.0.0.1:${app.port}; start it before publishing it`
 				: 'Could not verify what answers on the local port'
 		),

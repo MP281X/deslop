@@ -1,6 +1,7 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
+import type {Record} from 'effect'
 import {
 	Array,
 	ConfigProvider,
@@ -17,7 +18,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Record,
 	Sink,
 	Stream,
 	String,
@@ -25,7 +25,7 @@ import {
 	pipe
 } from 'effect'
 
-import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
+import {HttpClient, HttpClientError, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
@@ -49,11 +49,23 @@ function held(app: ExposeInput, pid: number) {
 	return `tcp LISTEN 0 511 127.0.0.1:${app.port} 0.0.0.0:* users:(("node",pid=${pid},fd=1))`
 }
 
+// Caddy's own configuration for a file, as far as Deploy reads it.
+function configOf(file: string) {
+	return `[${pipe(
+		String.matchAll(file, /^(?<host>\S+) \{\n\tencode\n\treverse_proxy (?<dial>\S+)/gmu),
+		Array.fromIterable,
+		Array.map(
+			site => `{"dial":"${site.groups?.['dial'] ?? ''}"},{"match":[{"host":["${site.groups?.['host'] ?? ''}"]}]}`
+		),
+		Array.join(',')
+	)}]`
+}
+
 // A machine whose services run Stash as process 41 and OPM as 42, and the Deploy on it, which `start` starts again on the same data. Its files are in memory, so the test's clock alone moves it.
 const machine = Effect.fnUntraced(function* () {
 	const directory = yield* Effect.flatMap(FileSystem.FileSystem, fs => fs.makeTempDirectoryScoped())
 	const files = MutableHashMap.empty<string, string>()
-	const caddy = MutableRef.make({loads: 0, sites: '', well: true})
+	const caddy = MutableRef.make({config: '', loads: 0, well: true})
 	const sockets = MutableRef.make([held(STASH, 41), held(OPM, 42)])
 	const readable = MutableRef.make(true)
 	const layer = Exposures.layer(directory).pipe(
@@ -62,20 +74,24 @@ const machine = Effect.fnUntraced(function* () {
 				Layer.succeed(
 					HttpClient.HttpClient,
 					HttpClient.make((request, url) =>
-						Effect.succeed(
-							HttpClientResponse.fromWeb(
-								request,
-								pipe(
-									Record.get(NAMES, url.port),
-									Option.filter(() => String.includes(Array.join(MutableRef.get(sockets), ' '), `:${url.port} `)),
-									Option.match({
-										onNone: () => HttpServerResponse.empty({status: 503}),
-										onSome: name =>
-											HttpServerResponse.jsonUnsafe({gateway: 'https://gateway.example.com', name, version: '0.1.1'})
-									}),
-									HttpServerResponse.toWeb
-								)
-							)
+						pipe(
+							MutableRef.get(sockets),
+							Array.findFirst(String.includes(`:${url.port} `)),
+							Option.map(
+								() => `{"gateway":"https://gateway.example.com","name":"${NAMES[url.port] ?? ''}","version":"0.1.1"}`
+							),
+							Option.orElse(() =>
+								request.headers['origin'] === 'http://127.0.0.1:20219'
+									? Option.liftPredicate(MutableRef.get(caddy).config, String.isNonEmpty)
+									: Option.none()
+							),
+							Effect.fromOption,
+							Effect.mapBoth({
+								onFailure: () =>
+									new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}),
+								onSuccess: body =>
+									HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.text(body)))
+							})
 						)
 					)
 				),
@@ -88,20 +104,22 @@ const machine = Effect.fnUntraced(function* () {
 							const lists = Array.contains(args, '-lntupe')
 							const fails = (reloads && !MutableRef.get(caddy).well) || (lists && !MutableRef.get(readable))
 							const code = ChildProcessSpawner.ExitCode(fails ? 1 : 0)
+							const file = pipe(
+								files,
+								MutableHashMap.get(`${directory}/Caddyfile`),
+								Option.getOrElse(Function.constant(''))
+							)
 							if (reloads && !fails) {
 								MutableRef.set(caddy, {
+									config: configOf(file),
 									loads: Number.increment(MutableRef.get(caddy).loads),
-									sites: pipe(
-										files,
-										MutableHashMap.get(`${directory}/Caddyfile`),
-										Option.getOrElse(Function.constant(''))
-									),
 									well: true
 								})
 							}
 							const printed = lists
 								? MutableRef.get(sockets)
 								: ['MainPID=41', 'Id=deslop-stash.service', '', 'MainPID=42', 'Id=deslop-opm.service']
+							const adapted = Array.contains(args, 'adapt') ? [configOf(file)] : printed
 							return ChildProcessSpawner.makeHandle({
 								all: Stream.empty,
 								exitCode: Effect.succeed(code),
@@ -113,7 +131,7 @@ const machine = Effect.fnUntraced(function* () {
 								pid: ChildProcessSpawner.ProcessId(1),
 								stderr: Stream.empty,
 								stdin: Sink.drain,
-								stdout: pipe(printed, Array.join('\n'), Stream.make, Stream.encodeText),
+								stdout: pipe(adapted, Array.join('\n'), Stream.make, Stream.encodeText),
 								unref: Effect.succeed(Effect.void)
 							})
 						})
@@ -142,7 +160,7 @@ const machine = Effect.fnUntraced(function* () {
 	return {
 		caddy,
 		readable,
-		serves: (app: ExposeInput) => String.includes(MutableRef.get(caddy).sites, `${app.name}.example.com {`),
+		serves: (app: ExposeInput) => String.includes(MutableRef.get(caddy).config, `"${app.name}.example.com"`),
 		sockets,
 		start: Effect.map(Layer.build(layer), context => Context.get(context, Exposures))
 	}
@@ -180,9 +198,10 @@ it.layer(NodeServices.layer)(test => {
 				})
 			)
 			assert.isTrue(Exit.isFailure(first))
-			yield* host.start
+			const second = yield* host.start
 			yield* TestClock.adjust('1 minute')
 			assert.isTrue(host.serves(STASH))
+			assert.deepStrictEqual(yield* shown(second), ['stash warns'])
 			MutableRef.update(host.caddy, Struct.assign({well: true}))
 			yield* TestClock.adjust('35 seconds')
 			assert.isFalse(host.serves(STASH))
@@ -204,6 +223,10 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(yield* shown(exposures), ['opm quiet', 'stash warns'])
 			assert.isTrue(host.serves(STASH))
 			assert.strictEqual(MutableRef.get(host.caddy).loads, loads)
+			// An older load that lands late leaves Caddy with something else than the last one gave it.
+			MutableRef.update(host.caddy, Struct.assign({config: '[]'}))
+			yield* TestClock.adjust('31 seconds')
+			assert.deepStrictEqual([host.serves(STASH), MutableRef.get(host.caddy).loads], [true, Number.increment(loads)])
 		}, Effect.scoped)
 	)
 

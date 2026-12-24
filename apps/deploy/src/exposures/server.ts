@@ -26,7 +26,8 @@ import {
 	pipe
 } from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpClientRequest} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
+import type {HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
@@ -34,13 +35,13 @@ import type {SqlError} from 'effect/sql'
 import {AppError, ToolPath, executeProcess} from '@deslop/runtime/server/process'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {installService} from '@deslop/runtime/server/services'
-import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
+import {fetchDecoded, okJson, okText} from '@deslop/runtime/shared/fetch'
 import {RUNTIME_PATH, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
-import {admit, seenOf, siteOf, trouble, unitOf, unread} from './policy.ts'
+import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unitOf, unread} from './policy.ts'
 
 import {InventoryItem, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
@@ -138,9 +139,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const revision = yield* SubscriptionRef.make(0)
 		const changed = SubscriptionRef.update(revision, Number.increment)
 
-		// The file Caddy last loaded; none while that is unknown, as at the start or after a load that failed.
-		const loaded = yield* Ref.make(Option.none<string>())
-		// The apps in it, which a removal leaves here until Caddy has let go of them.
+		// What the last load put in Caddy: the file and what it says as Caddy's own configuration; none at the start or after a load that failed.
+		const loaded = yield* Ref.make(Option.none<{readonly config: string; readonly text: string}>())
+		// The apps Caddy serves, by its own word when it last gave it.
 		const served = yield* Ref.make<readonly Exposure[]>([])
 		// The sites whose port something else holds, which no load publishes. Until the first look those are the saved apps Caddy's file leaves out, so a start of Deploy that cannot read the ports opens nothing.
 		const file = Option.getOrElse(yield* Effect.option(fs.readFileString(configFile)), Function.constant(''))
@@ -155,12 +156,36 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const refused = yield* Ref.make(Option.none<string>())
 		const lock = yield* Semaphore.make(1)
 
+		// Neither follows a redirect, which attests to nothing local, nor is recorded.
+		const ask = Effect.fnUntraced(
+			function* <A, E>(
+				request: HttpClientRequest.HttpClientRequest,
+				read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
+				deadline: Duration.Input
+			) {
+				return yield* fetchDecoded(request, read, deadline)
+			},
+			Effect.provideContext(services),
+			Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
+		)
+
+		// What Caddy really runs, which a load given up on can still change later; none while it does not answer. Caddy takes a fetch for a browser's, so it must name its origin.
+		const running = pipe(
+			ask(
+				HttpClientRequest.get(`http://${CADDY_ADMIN}/config/`, {headers: {origin: `http://${CADDY_ADMIN}`}}),
+				okText,
+				'10 seconds'
+			),
+			Effect.tap(config => Ref.set(served, sitesIn(config))),
+			Effect.option
+		)
+
 		const load = Effect.fnUntraced(function* (text: string) {
 			const binary = yield* tool('caddy')
-			const config = ['--adapter', 'caddyfile', '--config']
-			// Caddy starts from its file, so that only ever holds what Caddy accepts and changes before Caddy does: a removed app stays gone even when the reload fails.
+			const config = ['--adapter', 'caddyfile', '--config', configFile]
+			// Caddy starts from its file, so that changes before anything can fail: a removed app stays gone whatever Caddy does.
 			yield* fs.writeFileString(`${configFile}.next`, text, {mode: 0o600})
-			yield* executeProcess(binary, ['validate', ...config, `${configFile}.next`])
 			yield* fs.rename(`${configFile}.next`, configFile)
 			// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
 			const pid = yield* executeProcess('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
@@ -177,11 +202,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				outdated ? {} : {restart: false}
 			)
 			// Caddy passes over a file that says what it already serves, so a start of Deploy closes nobody's connection.
-			yield* Effect.retry(executeProcess(binary, ['reload', '--address', CADDY_ADMIN, ...config, configFile]), {
+			yield* Effect.retry(executeProcess(binary, ['reload', '--address', CADDY_ADMIN, ...config]), {
 				schedule: Schedule.spaced('200 millis'),
 				times: 10,
 				while: Schema.is(AppError)
 			})
+			return yield* executeProcess(binary, ['adapt', ...config])
 		})
 
 		// Caddy serves exactly the saved apps whose port is their own; answers whether it had to load. Every round makes it so, so a load that failed, a removal's too, is tried again.
@@ -194,15 +220,21 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Array.map(siteOf),
 				Array.join('\n')
 			)}`
-			const moved =
-				!Option.contains(yield* Ref.get(loaded), text) &&
-				// Where nothing was ever public, Caddy is not even unpacked.
-				(Array.isReadonlyArrayNonEmpty(rows) || (yield* fs.exists(configFile)))
+			const before = yield* running
+			// Where nothing was ever public, Caddy is not even unpacked.
+			if (Array.isReadonlyArrayEmpty(rows) && Option.isNone(before) && !(yield* fs.exists(configFile))) return false
+			const moved = pipe(
+				Option.all({last: yield* Ref.get(loaded), now: before}),
+				Option.filter(both => both.last.text === text && sameConfig(both.now, both.last.config)),
+				Option.isNone
+			)
 			if (moved) {
 				yield* Ref.set(loaded, Option.none())
-				yield* load(text)
-				yield* Ref.set(loaded, Option.some(text))
-				yield* Ref.set(served, rows)
+				const config = yield* load(text)
+				if (!Option.exists(yield* running, now => sameConfig(now, config))) {
+					return yield* DeployError.make({message: 'Caddy runs something else than it was given'})
+				}
+				yield* Ref.set(loaded, Option.some({config, text}))
 			}
 			if (Option.isSome(yield* Ref.getAndSet(refused, Option.none())) || moved) yield* changed
 			return moved
@@ -217,23 +249,30 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		// A saved change reaches Caddy even when whoever asked for it has gone.
 		const settled = pipe(apply, Effect.forkIn(yield* Effect.scope), Effect.flatMap(Fiber.join))
 
-		// Only a redirect-free answer attests to the local port.
-		const runtimeAt = Effect.fnUntraced(
-			function* (port: number) {
-				return yield* fetchDecoded(
-					HttpClientRequest.get(`http://127.0.0.1:${port}${RUNTIME_PATH}`),
-					okJson(RuntimeConfig),
-					'2 seconds'
-				)
-			},
-			Effect.provideContext(services),
-			Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
-		)
-
 		// What the ports of these apps show, in their order. The holders are read after the answers, so what answered is what is judged.
 		const look = Effect.fnUntraced(function* <A extends ExposeInput | Exposure>(apps: Array.NonEmptyReadonlyArray<A>) {
-			const runtimes = yield* Effect.forEach(apps, app => Effect.option(runtimeAt(app.port)), {concurrency: 8})
+			const answers = yield* Effect.forEach(
+				apps,
+				app =>
+					Effect.match(
+						ask(
+							HttpClientRequest.get(`http://127.0.0.1:${app.port}${RUNTIME_PATH}`),
+							okJson(RuntimeConfig),
+							'2 seconds'
+						),
+						{
+							// Only a connection nobody took is silence; any other failure came from something there.
+							onFailure: cause => ({
+								connects: !(
+									HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError
+								),
+								runtime: Option.none<RuntimeConfig>()
+							}),
+							onSuccess: runtime => ({connects: true, runtime: Option.some(runtime)})
+						}
+					),
+				{concurrency: 8}
+			)
 			const read = yield* Effect.all(
 				{
 					// A line that cannot be read may be any port's.
@@ -245,7 +284,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				},
 				{concurrency: 'unbounded'}
 			)
-			return Array.zipWith(apps, runtimes, (app, runtime) => seenOf(app, runtime, read))
+			return Array.zipWith(apps, answers, (app, answer) => seenOf(app, answer, read))
 		})
 
 		const troubles = Effect.fnUntraced(function* (rows: readonly Exposure[]) {

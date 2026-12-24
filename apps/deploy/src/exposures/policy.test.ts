@@ -31,11 +31,21 @@ function runtime(name: string, domain = Option.some('example.com')) {
 }
 
 // What a look at `app` finds with these lines of `ss` while Stash's service runs as process 41.
-function seen(lines: readonly string[], answer: Option.Option<RuntimeConfig>, main = 41) {
-	return seenOf(STASH, answer, {
-		sockets: Array.getSomes(Array.map(lines, socketLine)),
-		units: unitProperties(`MainPID=7\nId=deslop-trips.service\n\nMainPID=${main}\nId=deslop-stash.service\n`)
-	})
+function seen(
+	lines: readonly string[],
+	answer: Option.Option<RuntimeConfig>,
+	options: {readonly connects?: boolean; readonly main?: number} = {}
+) {
+	return seenOf(
+		STASH,
+		{connects: options.connects ?? Option.isSome(answer), runtime: answer},
+		{
+			sockets: Array.getSomes(Array.map(lines, socketLine)),
+			units: unitProperties(
+				`MainPID=7\nId=deslop-trips.service\n\nMainPID=${options.main ?? 41}\nId=deslop-stash.service\n`
+			)
+		}
+	)
 }
 
 it.each([
@@ -45,7 +55,7 @@ it.each([
 		seen([line('127.0.0.1', 41), line('[::1]', 42)], Option.some(runtime('stash'))),
 		'served'
 	],
-	['it restarts', seen([], Option.none(), 0), 'waits: Nothing listens'],
+	['it restarts', seen([], Option.none(), {main: 0}), 'waits: Nothing listens'],
 	['it is busy', seen([line('127.0.0.1', 41)], Option.none()), 'waits: stash does not answer'],
 	[
 		'another program that claims its name',
@@ -60,7 +70,7 @@ it.each([
 	],
 	[
 		'any program while its service is stopped',
-		seen([line('127.0.0.1', 42)], Option.none(), 0),
+		seen([line('127.0.0.1', 42)], Option.none(), {main: 0}),
 		'closed: Port 5108 is not held'
 	],
 	[
@@ -69,6 +79,8 @@ it.each([
 		'closed: Port 5108 is not held'
 	],
 	['an answer nothing here listens for', seen([], Option.some(runtime('stash'))), 'closed: Port 5108 is not held'],
+	['a silence nothing here listens for', seen([], Option.none(), {connects: true}), 'closed: Port 5108 is not held'],
+	['another program under an IPv6 name', seen([line('[::ffff:127.0.0.1]', 42)], Option.none()), 'closed: Port 5108'],
 	[
 		'its service without a domain',
 		seen([line('127.0.0.1', 41)], Option.some(runtime('stash', Option.none()))),
