@@ -17,7 +17,7 @@ import {
 
 import {TestClock} from 'effect/testing'
 
-import {everySoOften, layerRounds, round} from './rounds.ts'
+import {everySoOften, keepHandshake, layerRounds, round} from './rounds.ts'
 
 // The sampled spans an exporter under the rounds would send, in the order they ended.
 function exported(app: Parameters<typeof layerRounds>[0]) {
@@ -51,6 +51,11 @@ function exported(app: Parameters<typeof layerRounds>[0]) {
 }
 
 const step = Effect.withSpan(Effect.void, 'Spec.step')
+
+// One request as the server that answers it records it, however it ends.
+function request<A, E>(name: string, work: Effect.Effect<A, E>) {
+	return Effect.exit(Effect.withSpan(work, name, {kind: 'server'}))
+}
 
 it.effect('keeps the whole trace of a round that changed something, failed, warned or was slow, and no other', () => {
 	const spans = exported({everything: false})
@@ -141,7 +146,65 @@ it.effect('keeps only the slow and failed work of an app that holds everything, 
 			yield* steps.pipe(Effect.andThen(step), Effect.withSpan('Spec.request'))
 			assert.strictEqual(spans.names().length, seen + 3001)
 			// A request says its route and status only while its span is sampled.
-			assert.isTrue((yield* Effect.withSpan(Effect.currentSpan, 'Spec.request', {kind: 'server'})).sampled)
+			yield* pipe(
+				Effect.currentSpan,
+				Effect.map(span => assert.isTrue(span.sampled)),
+				Effect.withSpan('Spec.request', {kind: 'server'})
+			)
+		})
+	)
+})
+
+it.effect('sends a handshake only when it went wrong, and all of one an agent used something through', () => {
+	const spans = exported({everything: false})
+	return spans.watched(
+		Effect.gen(function* () {
+			yield* request('GET /api/runtime', step)
+			yield* request('POST /mcp', request('tools/list', step))
+			// Asked by an app that lets its own part go.
+			const quiet = Tracer.externalSpan({
+				sampled: false,
+				spanId: '1111111111111111',
+				traceId: '11111111111111111111111111111111'
+			})
+			yield* Effect.withParentSpan(request('POST /api/identify', step), quiet)
+			yield* request(
+				'POST /mcp',
+				Effect.andThen(
+					Effect.annotateCurrentSpan('rpc.stream', true),
+					request('subscriptions/listen', Effect.annotateCurrentSpan('rpc.status_code', '-32603'))
+				)
+			)
+			// Nor is what begins under one once it was answered.
+			const answered = yield* Effect.flatten(request('GET /api/runtime', Effect.currentSpan))
+			yield* Effect.withSpan(Effect.void, 'Spec.late', {parent: answered})
+			assert.deepStrictEqual(spans.names(), [])
+			yield* Effect.withParentSpan(request('POST /api/identify', Effect.fail('no')), quiet)
+			yield* request('POST /mcp', Effect.annotateCurrentSpan('http.response.status_code', 406))
+			yield* request('POST /mcp', request('tools/list', Effect.annotateCurrentSpan('rpc.status_code', '-32602')))
+			yield* request('GET /api/notes', Effect.void)
+			yield* request(
+				'POST /mcp',
+				Effect.andThen(
+					keepHandshake,
+					request(
+						'tools/call read',
+						Effect.map(Effect.currentSpan, span => assert.isTrue(span.sampled))
+					)
+				)
+			)
+			// Work an app starts by itself is no handshake.
+			yield* Effect.withSpan(Effect.void, 'Spec.start')
+			assert.deepStrictEqual(spans.names(), [
+				'POST /api/identify',
+				'POST /mcp',
+				'tools/list',
+				'POST /mcp',
+				'GET /api/notes',
+				'tools/call read',
+				'POST /mcp',
+				'Spec.start'
+			])
 		})
 	)
 })

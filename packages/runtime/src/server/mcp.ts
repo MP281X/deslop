@@ -1,5 +1,5 @@
 import type {FileSystem, Path} from 'effect'
-import {Context, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Schema, Struct, pipe} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
@@ -9,20 +9,20 @@ import {untilStop} from '#server/held-open.ts'
 import {ViewTitle, viewPage, viewStyles} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
+import {keepHandshake} from '#server/rounds.ts'
 import {AppRouter} from '#server/router.ts'
 import {MCP_PATH} from '#shared/schema.ts'
 
-// Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription.
+// Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription. Read after the sign-in check, so a stranger's message never is.
 const McpStream = HttpRouter.middleware()(app =>
 	Effect.gen(function* () {
-		if (
-			(yield* HttpServerRequest.HttpServerRequest).method === 'POST' &&
-			Option.isSome(
-				yield* Effect.option(
-					HttpServerRequest.schemaBodyJson(Schema.Struct({method: Schema.Literal('subscriptions/listen')}))
-				)
-			)
-		) {
+		const asked = yield* (yield* HttpServerRequest.HttpServerRequest).method === 'POST'
+			? Effect.option(HttpServerRequest.schemaBodyJson(Schema.Struct({method: Schema.String})))
+			: Effect.succeedNone
+		if (Option.exists(asked, call => Array.contains(['prompts/get', 'resources/read', 'tools/call'], call.method))) {
+			yield* keepHandshake
+		}
+		if (Option.exists(asked, call => call.method === 'subscriptions/listen')) {
 			yield* Effect.annotateCurrentSpan('rpc.stream', true)
 			const response = yield* app
 			if (!(response.body instanceof HttpBody.Stream)) return response
