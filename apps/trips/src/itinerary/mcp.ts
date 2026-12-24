@@ -81,7 +81,7 @@ export function legsOf(rides: RideList, now: DateTime.Utc) {
 			const landing = landingDelayOf(ride)
 			return SummaryLeg.make({
 				changes: Array.getSomes([
-					Option.map(troubleOf(ride, now), Struct.get('reason')),
+					troubleOf(ride, now),
 					Option.liftPredicate(
 						`Leaves ${spanOf(Duration.minutes(delay))} late`,
 						() => going && !cancelledOf(ride) && delay >= 5

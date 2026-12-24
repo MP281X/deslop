@@ -82,7 +82,7 @@ it.effect(
 		assert.deepStrictEqual(yield* saved(tickets), [PDF])
 		// The kept file opens without the server.
 		assert.strictEqual(yield* tickets.open(PDF, Effect.die('read')), `file:///tickets/${PDF}.pdf`)
-		yield* tickets.keep([], () => Effect.die('read'), [PDF])
+		yield* tickets.keep([PDF], () => Effect.die('read'))
 		assert.deepStrictEqual(Array.fromIterable(MutableHashMap.keys(memory.files)), [`${PDF}.pdf`])
 	})
 )
@@ -116,9 +116,9 @@ it.effect(
 			})
 			// The traveller has no network: nothing can be downloaded again.
 			yield* tickets.scan
-			yield* tickets.keep([PDF], () => Effect.fail('offline'), [PDF])
+			yield* tickets.keep([PDF], () => Effect.fail('offline'))
 			MutableRef.set(locked, false)
-			yield* tickets.keep([], () => Effect.fail('offline'), [PDF])
+			yield* tickets.keep([PDF], () => Effect.fail('offline'))
 			assert.strictEqual(yield* tickets.open(PDF, Effect.die('offline')), `file:///tickets/${PDF}.pdf`, broken)
 			assert.deepStrictEqual(yield* saved(tickets), [PDF], broken)
 		}
@@ -215,15 +215,12 @@ it.effect(
 		yield* tickets.download(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
 		const changes = yield* tickets.saved.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
 		const fiber = yield* Effect.forkChild(
-			tickets.keep(
-				[PDF],
-				id =>
-					Effect.suspend(() =>
-						MutableRef.incrementAndGet(attempts) < 3
-							? Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))
-							: Effect.succeed(document(id, 'application/pdf'))
-					).pipe(resumeTicketRead(Function.constTrue)),
-				[PASS, PDF]
+			tickets.keep([PASS, PDF], id =>
+				Effect.suspend(() =>
+					MutableRef.incrementAndGet(attempts) < 3
+						? Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))
+						: Effect.succeed(document(id, 'application/pdf'))
+				).pipe(resumeTicketRead(Function.constTrue))
 			)
 		)
 		yield* TestClock.adjust('1 minute')

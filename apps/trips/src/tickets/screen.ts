@@ -194,15 +194,11 @@ export function makeTickets(disk: TicketDisk) {
 		),
 		// Downloads and keeps one ticket on this iPhone without opening it.
 		download: <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) => Effect.asVoid(fetch(id, read)),
-		// Keep downloaded history until its booking leaves the board. A sign-out stops pending downloads.
+		// Keeps each ticket until its booking leaves the board. A sign-out stops pending downloads.
 		keep: Effect.fnUntraced(
-			function* <E>(
-				ids: readonly DocumentId[],
-				read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-				retained = ids
-			) {
+			function* <E>(ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
 				const at = MutableRef.get(epoch)
-				yield* lock.withPermit(prune(at, retained))
+				yield* lock.withPermit(prune(at, ids))
 				yield* Effect.forEach(
 					ids,
 					id =>

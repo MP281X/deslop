@@ -62,7 +62,6 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 			}))
 		)
 	)
-	const failed = Option.liftPredicate(leg.state.text, () => leg.state.state === 'error')
 	const flying = leg.mode === 'flight'
 	// Regional trains sell no seats: with none on the ticket, any will do. On any other train a missing seat is only one Trips could not read.
 	const anySeat =
@@ -94,12 +93,12 @@ function legCard(day: TripDay, leg: Leg, index: number) {
 		arrivesWas,
 		departsWas,
 		// It will not run, or not all the way.
-		failed,
+		failed: leg.failed,
 		// The leg in one sentence for VoiceOver and the screen reader, with what its colours say.
 		label: Array.join(
 			[
 				leg.number,
-				...Option.toArray(failed),
+				...Option.toArray(leg.failed),
 				...Option.toArray(
 					Option.map(post, found =>
 						Option.match(found.seenAt, {
@@ -127,9 +126,6 @@ const COUNTED = Duration.hours(12)
 
 // The time left, as large as the page has it, and what a screen reader says of it: to leave, then, on board, to arrive.
 function timeLeft(leg: Leg, ride: Ride, now: DateTime.Utc) {
-	if (leg.state.state === 'error') {
-		return {spoken: leg.state.text, text: leg.state.text, tone: Option.some(ERROR)}
-	}
 	const tone = Option.some<Tone>(paceOf(ride, now))
 	if (leg.still) return {spoken: CHECK_DEPARTURE, text: CHECK_DEPARTURE, tone}
 	if (DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)) {
@@ -204,7 +200,12 @@ function lineRide(
 		from: {name: leg.from, time: leg.departs, was: card.departsWas},
 		id: leg.id,
 		label: Array.join([card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
-		left: Option.liftPredicate(timeLeft(leg, ride, options.now), () => !over || Option.isSome(card.failed)),
+		// That it will not run stands in its place.
+		left: pipe(
+			card.failed,
+			Option.map(text => ({spoken: text, text, tone: Option.some(ERROR)})),
+			Option.orElse(() => Option.liftPredicate(timeLeft(leg, ride, options.now), () => !over))
+		),
 		// What a closed ride says under its number: that it will not run, or where to stand, and the seat that tells two bookings of one service apart.
 		note: pipe(
 			card.failed,

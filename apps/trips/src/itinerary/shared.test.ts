@@ -122,7 +122,6 @@ it.effect(
 		assert.deepStrictEqual(leg?.gate, Option.none())
 		assert.deepStrictEqual(leg?.seen, Option.some({at: '09:14', label: 'Gate', value: 'E38'}))
 		assert.strictEqual(Option.getOrUndefined(list.notice), `No updates since ${inZone(at('08:14'), 'minute')}`)
-		assert.strictEqual(leg?.state.text, '')
 	})
 )
 
@@ -253,7 +252,7 @@ it('breaks the journey at a cancelled onward leg, never leaving the first one lo
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
 	const day = itinerary([FIRST, cancelled], at('08:00')).days[0]
 	assert.deepStrictEqual(day?.legs[0]?.onward, Option.some({state: 'broken', text: 'Connection cancelled'}))
-	assert.deepStrictEqual(day?.legs[1]?.state, {state: 'error', text: 'Cancelled'})
+	assert.deepStrictEqual(day?.legs[1]?.failed, Option.some('Cancelled'))
 })
 
 it('keeps the change when a later ride of the same day was cancelled while the first was under way', () => {

@@ -2,12 +2,20 @@ import type {DateTime} from 'effect'
 import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
-import type {Tone} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
-import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoardable, stillBoarding} from '#journey/shared.ts'
+import {
+	boardsAt,
+	changeOf,
+	delayOf,
+	divertedOf,
+	landingDelayOf,
+	stepOf,
+	stillBoardable,
+	stillBoarding
+} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
-import type {Ride, RidePhase, Mode} from '#rides/contract.ts'
+import type {Ride} from '#rides/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -24,11 +32,6 @@ import {
 	reported,
 	titleOf
 } from '#rides/shared.ts'
-
-export type ProblemStatus = typeof ProblemStatus.Type
-export const ProblemStatus = Schema.Literals(['error', 'warning'])
-
-export type ListProblem = {reason: string; status: ProblemStatus}
 
 // The change from one ride to the next in words: "1h 15m to change", tight with what it was booked as when it shrank.
 export function changeWords(feeder: Ride, ride: Ride) {
@@ -49,42 +52,26 @@ export function changeWords(feeder: Ride, ride: Ride) {
 	})
 }
 
+// Why a leg will not run, or not all the way.
+function failedOf(ride: Ride) {
+	if (cancelledOf(ride)) return Option.some(STATUS.cancelled)
+	return Option.liftPredicate('Diverted', () => divertedOf(ride))
+}
+
 // Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason: "No update since 23:51".
 export function troubleOf(ride: Ride, now: DateTime.Utc) {
-	if (cancelledOf(ride)) return Option.some<ListProblem>({reason: STATUS.cancelled, status: 'error'})
-	return Option.flatMap(ride.live, live => {
-		if (live.state === 'diverted') return Option.some<ListProblem>({reason: 'Diverted', status: 'error'})
-		return Option.liftPredicate<ListProblem>(
-			{reason: `No update since ${clockIn(live.checkedAt, ride.from.timeZone)}`, status: 'warning'},
-			() => gateAt(ride, now).stale && !arrived(ride, now)
+	return Option.orElse(failedOf(ride), () =>
+		pipe(
+			ride.live,
+			Option.filter(() => gateAt(ride, now).stale && !arrived(ride, now)),
+			Option.map(live => `No update since ${clockIn(live.checkedAt, ride.from.timeZone)}`)
 		)
-	})
+	)
 }
 
 // A move between two gates or platforms, such as "platform 4 → 7"; one that stays put names its post once, "platform 4".
 export function postMove(label: string, from: string, to: string) {
 	return from === to ? `${label} ${to}` : `${label} ${from} → ${to}`
-}
-
-// A leg's or a day's state in the system's colours, with its words.
-type LegState = {readonly state: Tone; readonly text: string}
-
-// The phase words for a leg currently in motion or boarding.
-function activePhaseWords(mode: Mode, phase: RidePhase) {
-	if (mode === 'flight') {
-		if (phase === 'boarding') return 'Boarding'
-		if (phase === 'taxiing') return 'Taxiing'
-		return 'In the air'
-	}
-	return 'On board'
-}
-
-function legStatus(mode: Mode, phase: RidePhase, options: {readonly stale: boolean}) {
-	if (phase === 'cancelled') return {state: 'error', text: STATUS.cancelled} satisfies LegState
-	if (phase === 'diverted') return {state: 'error', text: 'Diverted'} satisfies LegState
-	if (phase === 'landed') return {state: 'inactive', text: ''} satisfies LegState
-	if (options.stale || phase === 'gate') return {state: 'progress', text: ''} satisfies LegState
-	return {state: 'progress', text: activePhaseWords(mode, phase)} satisfies LegState
 }
 
 export const ON_TIME = 'On time'
@@ -131,9 +118,9 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const ride = day[index] ?? Array.headNonEmpty(day)
 	const current = options.current !== false
 	const step = stepOf([ride], now)
-	const state = legStatus(ride.mode, step.phase, {stale: step.gate.stale || !current})
 	const cancelled = step.phase === 'cancelled'
-	const going = state.state === 'progress'
+	const failed = failedOf(ride)
+	const going = step.phase !== 'landed' && Option.isNone(failed)
 	const boards = going || stillBoardable(ride, now)
 	const number = titleOf(ride)
 	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
@@ -196,6 +183,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 			clockIn(ride.departs, ride.from.timeZone),
 			() => !cancelled && moved(ride.departs, departureOf(ride))
 		),
+		failed,
 		from: ride.from.name,
 		fromMapUrl: mapsLink(ride.from),
 		gate,
@@ -212,7 +200,6 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		seat: ride.reservation.seat,
 		// The platform last reported and when, once nobody can say it still holds.
 		seen,
-		state,
 		// Its departure passed and it has not left.
 		still: stillBoarding(step),
 		symbol: MODE_GLYPHS[ride.mode],

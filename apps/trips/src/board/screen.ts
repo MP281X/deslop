@@ -1,18 +1,5 @@
 import type {Scope} from 'effect'
-import {
-	Array,
-	Cause,
-	Context,
-	DateTime,
-	Effect,
-	Equivalence,
-	Function,
-	Layer,
-	Option,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Cause, Context, Effect, Equivalence, Filter, Function, Layer, Option, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
 
@@ -26,7 +13,7 @@ import type {Account} from '@deslop/runtime/shared/schema'
 import {RpcContracts} from '#contracts.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {SavedTrips, TripsRoute, keptTickets, savedTrips} from '#itinerary/contract.ts'
+import {TripsRoute} from '#itinerary/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
 import {Board} from '#rides/contract.ts'
@@ -35,11 +22,6 @@ import type {SettledShares, ShareId} from '#rides/screen.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
-const sameTickets = Equivalence.Struct({
-	ids: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>()),
-	retained: Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())
-})
-
 // The bookings the share sheet queued on the iPhone: a look at what is still on its way, and sending one again or letting it go.
 export type ShareQueue = {
 	readonly drop: (id: ShareId) => Effect.Effect<void, RidesError>
@@ -47,16 +29,15 @@ export type ShareQueue = {
 	readonly settle: Effect.Effect<SettledShares, RidesError>
 }
 
-// What each host does on its own: keeping tickets offline, opening tickets and maps, Live Activities and share queue.
+// What each host does on its own: keeping tickets offline, opening tickets, Live Activities and share queue.
 export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		// Download current tickets and keep previously downloaded tickets until they leave the board.
+		// Keeps the board's tickets on the device, and lets go of the ones that left it.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
-			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>,
-			retained: readonly DocumentId[]
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
 		) => Effect.Effect<void>
 		// Each time the person leaves the app or its tab.
 		readonly leaving: Stream.Stream<void>
@@ -65,7 +46,6 @@ export class Handset extends Context.Service<
 			id: DocumentId,
 			read: Effect.Effect<BookingDocument, E>
 		) => Effect.Effect<void, E | RidesError>
-		readonly openUrl: (url: string) => Effect.Effect<void, RidesError>
 		// Scoped local URL for an inline PDF or image.
 		readonly previewDocument: <E>(
 			id: DocumentId,
@@ -98,9 +78,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
 		const live = shell.stream(Client, call => call('rides.watch', undefined))
 		// The whole board, tickets included, so a pass opens with no connection.
-		const saved = yield* deviceView(shell, SavedTrips, TripsRoute, read =>
-			Option.map(read(live), board => savedTrips(board, DateTime.nowUnsafe()))
-		)
+		const saved = yield* deviceView(shell, Board, TripsRoute, read => read(live))
 
 		const sessionAtom = Atom.readable(get => {
 			const account = get(shell.account)
@@ -155,31 +133,19 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
 		})
 
-		// The coming tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.
+		// The board's tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.
 		const downloads = Atom.toStream(signedInAtom).pipe(
 			Stream.changes,
 			Stream.switchMap(session => (Option.isSome(session) ? Atom.toStream(live) : Stream.empty)),
-			Stream.map(AsyncResult.value),
-			Stream.mapEffect(
-				Option.match({
-					onNone: () => Effect.succeedNone,
-					onSome: board =>
-						Effect.map(keptTickets(board), ids =>
-							Option.some({ids, retained: Array.map(board.documents, Struct.get('id'))})
-						)
-				})
-			),
-			Stream.changesWith(Option.makeEquivalence(sameTickets)),
-			Stream.switchMap(
-				Option.match({
-					onNone: () => Stream.empty,
-					onSome: tickets =>
-						pipe(
-							Stream.merge(device.activation, recovered),
-							Stream.prepend([undefined]),
-							Stream.mapEffect(Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained)))
-						)
-				})
+			Stream.filterMap(Filter.fromPredicateOption(AsyncResult.value)),
+			Stream.map(board => Array.dedupe(Array.map(board.documents, Struct.get('id')))),
+			Stream.changesWith(Array.makeEquivalence(Equivalence.strictEqual<DocumentId>())),
+			Stream.switchMap(ids =>
+				pipe(
+					Stream.merge(device.activation, recovered),
+					Stream.prepend([undefined]),
+					Stream.mapEffect(Function.constant(device.keepDocuments(ids, document)))
+				)
 			),
 			Stream.drain
 		)
@@ -187,7 +153,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		return {
 			account: shell.account,
 			blocked: shell.blocked,
-			board: saved.read(live, copy => Option.some(Board.make(copy))),
+			board: saved.read(live, Option.some),
 			document,
 			owner: ownerAtom,
 			reachable: shell.reachable,

@@ -107,15 +107,7 @@ export class OpenDocument extends Command.Service<OpenDocument>()('Trips/OpenDoc
 	)
 }
 
-// Opens a link in the host, and says what went wrong, if anything.
-export class OpenUrl extends Command.Service<OpenUrl>()('Trips/OpenUrl', {
-	args: {url: Schema.String},
-	error: RidesError
-}) {
-	static readonly layer = this.toLayer(Effect.map(Handset, device => request => device.openUrl(request.url)))
-}
-
 export const layerTrips = Layer.provideMerge(
-	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer, OpenUrl.layer),
+	Layer.mergeAll(Delete.layer, ActOnShare.layer, Reload.layer, OpenDocument.layer),
 	TripsReads.layer
 )
