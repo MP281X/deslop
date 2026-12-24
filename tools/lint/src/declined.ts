@@ -54,11 +54,12 @@ export const DECLINED = {
 	'App services expose Effect UI, RPC and SQL types within the workspace, and an app operation has a single call form.':
 		['effecttsgo/api-stability-leak', 'effecttsgo/missing-pipeable-signature'],
 	'Binding every yield to a const adds a name per value.': ['effecttsgo/yield-in-call-argument'],
-	"Effect's own idioms trip it: undefined from Option.getOrUndefined, Effect<void>, spreads, optional chains, inferred return types and class-based schemas and errors.":
+	"Effect's own idioms trip it: undefined from Option.getOrUndefined, Effect<void>, spreads that copy instead of changing a value, optional chains, inferred return types and class-based schemas and errors.":
 		[
 			'eslint/no-template-curly-in-string',
 			'eslint/no-undefined',
 			'eslint/prefer-destructuring',
+			'oxc/no-map-spread',
 			'oxc/no-optional-chaining',
 			'oxc/no-rest-spread-properties',
 			'typescript/explicit-function-return-type',
