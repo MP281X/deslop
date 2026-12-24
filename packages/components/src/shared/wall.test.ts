@@ -10,7 +10,7 @@ function tile(id: string, health: Health) {
 }
 
 it('leaves no empty cell on a wall, however many tiles it holds and whichever leads', () => {
-	for (const count of Array.range(1, 12)) {
+	for (const count of Array.range(2, 12)) {
 		for (const health of ['fine', 'odd', 'broken'] as const) {
 			for (const wide of [false, true]) {
 				for (const opened of [false, true]) {
@@ -20,6 +20,15 @@ it('leaves no empty cell on a wall, however many tiles it holds and whichever le
 					assert.isAtMost(plan.last, plan.columns)
 				}
 			}
+		}
+	}
+})
+
+it('gives a tile alone the whole wall', () => {
+	for (const health of ['fine', 'odd', 'broken'] as const) {
+		for (const wide of [false, true]) {
+			const plan = planOf(1, {health, opened: wide, wide})
+			assert.strictEqual(plan.lead.across, plan.columns)
 		}
 	}
 })

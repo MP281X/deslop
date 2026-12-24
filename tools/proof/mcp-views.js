@@ -1,7 +1,7 @@
 // Serves every app's MCP views from its built server on scratch data and captures each in T3's place: light and dark at a narrow and a wide host width, plus one clip of a view following the host's theme and width live.
 // Usage, after `vp run build`: node tools/proof/mcp-views.js <out-dir> [app ...] [--clip <app>/<tool>]
 // The servers keep their data in the checkout's `.deslop`, listen on scratch ports (20000–29999) and stop when the run ends.
-import {execFileSync, spawn} from 'node:child_process'
+import {execFileSync} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
 import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
@@ -10,7 +10,7 @@ import {join, resolve} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 
 import {openBrowser} from './browser.js'
-import {freePort} from './ports.js'
+import {openTools, startServer} from './servers.js'
 
 const root = resolve(import.meta.dirname, '../..')
 const WIDTHS = {narrow: 380, wide: 760}
@@ -216,73 +216,6 @@ function contentSecurityPolicy(csp = {}) {
 }
 
 const sleep = ms => new Promise(done => setTimeout(done, ms))
-
-// One app's built server and an MCP session with it.
-async function startApp(app, extra = []) {
-	const port = await freePort()
-	const child = spawn(
-		process.execPath,
-		[join(root, 'apps', app, 'dist', 'server.js'), '--port', String(port), ...extra],
-		{cwd: root, stdio: ['ignore', 'ignore', 'pipe']}
-	)
-	let log = ''
-	child.stderr.on('data', chunk => {
-		log += chunk
-	})
-	const url = `http://127.0.0.1:${port}/mcp`
-	let session
-	let next = 1
-	async function rpc(method, params) {
-		const id = next++
-		const response = await fetch(url, {
-			body: JSON.stringify({id, jsonrpc: '2.0', method, params}),
-			headers: {
-				accept: 'application/json, text/event-stream',
-				'content-type': 'application/json',
-				...(session ? {'mcp-session-id': session} : {})
-			},
-			method: 'POST',
-			signal: AbortSignal.timeout(90_000)
-		})
-		const text = await response.text()
-		if (!response.ok) throw new Error(`${app} ${method}: HTTP ${response.status} ${text.slice(0, 200)}`)
-		session ??= response.headers.get('mcp-session-id') ?? undefined
-		const messages = response.headers.get('content-type')?.includes('event-stream')
-			? text
-					.split('\n')
-					.filter(line => line.startsWith('data:'))
-					.map(line => JSON.parse(line.slice(5)))
-			: [JSON.parse(text)]
-		const answer = messages.find(message => message.id === id)
-		if (!answer) throw new Error(`${app} ${method}: no answer`)
-		return answer
-	}
-	// A server answers 503 until its layers are up.
-	for (let attempt = 0; ; attempt++) {
-		if (child.exitCode !== null) throw new Error(`${app} exited:\n${log}`)
-		try {
-			const answer = await rpc('initialize', {
-				capabilities: {},
-				clientInfo: {name: 'mcp-views', version: '1'},
-				protocolVersion: '2025-11-25'
-			})
-			if (answer.result) break
-		} catch (error) {
-			if (attempt > 240) throw new Error(`${app} never answered: ${error.message}\n${log}`)
-		}
-		await sleep(250)
-	}
-	await fetch(url, {
-		body: JSON.stringify({jsonrpc: '2.0', method: 'notifications/initialized'}),
-		headers: {
-			accept: 'application/json, text/event-stream',
-			'content-type': 'application/json',
-			'mcp-session-id': session
-		},
-		method: 'POST'
-	})
-	return {child, port, rpc}
-}
 
 // The page T3 would embed the view in: it answers the bridge, proxies the view's tool calls to its server and draws the host's theme and width.
 const HOST_PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -517,7 +450,9 @@ async function main() {
 	})
 	try {
 		for (const app of apps) {
-			servers.set(app, await startApp(app))
+			const server = await startServer(app)
+			servers.set(app, server)
+			server.rpc = await openTools(server)
 			console.log(`${app} serving on ${servers.get(app).port}`)
 		}
 		let seed = {}

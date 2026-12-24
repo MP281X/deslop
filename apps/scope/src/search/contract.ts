@@ -84,7 +84,7 @@ export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly b
 		Release,
 		Schema.OptionFromOptionalKey,
 		Schema.annotateEncoded({
-			description: "Only runs of each app's 'current' or 'previous' release, to compare the two; omit for both."
+			description: "Only runs of each app's 'current' or 'previous' release, to compare the two; omit for all."
 		})
 	),
 	route: Schema.OptionFromOptionalKey(Schema.String),
