@@ -9,14 +9,12 @@ import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 import {
 	ChapterEntry,
 	ProgressPoint,
-	ProgressVersion,
 	ReadingChapter,
 	ChapterIdentity,
 	ChapterNumber,
 	ChaptersError,
 	Manifest,
 	Position,
-	ReadingIntent,
 	keyOf
 } from './contract.ts'
 import {
@@ -27,12 +25,13 @@ import {
 	followed,
 	forgetChapters,
 	manifested,
+	opened,
 	readerFor,
 	refreshArt,
 	revisedArt
 } from './screen.ts'
 import type {ChaptersModel} from './screen.ts'
-import {Place, Progress, PlannedSave, PlaceState} from './shared.ts'
+import {PlannedTurn, placesOf} from './shared.ts'
 
 import {OpmRoute, emptyLibrary} from '#library/screen.ts'
 import {
@@ -49,30 +48,21 @@ import {
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
 
 function manga(number: number, pages: Array.NonEmptyReadonlyArray<string>) {
-	return ReadingChapter.make({
-		base: ProgressVersion.make({epoch: 'server', version: 0}),
-		number: ChapterNumber.make(number),
-		pages,
-		reading: Option.none(),
-		series: 'manga'
-	}) satisfies ReadingChapter
+	return ReadingChapter.make({number: ChapterNumber.make(number), pages, series: 'manga'}) satisfies ReadingChapter
 }
 
 const TARGET_ID = keyOf(TARGET)
 
-function turnSave(version: number, page: number, epoch = 'server', pages = 3) {
-	return PlannedSave.make({
-		base: ProgressVersion.make({epoch, version}),
-		intent: ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page}),
-		pages,
-		seen: Option.none()
-	})
+function turnSave(over: number, page: number, key = TARGET_ID, pages = 3) {
+	return PlannedTurn.make({finish: false, key, over: DateTime.makeUnsafe(over), page, pages})
 }
 
-function progressAt(reading: Option.Option<Position>, version: number, epoch = 'server') {
-	const key = keyOf(TARGET)
-	return AsyncResult.success(
-		Progress.make({epoch, positions: HashMap.make([key, ProgressPoint.make({key, reading, version})]), version})
+function progressAt(reading: Option.Option<Position>, readAt: number, key = TARGET_ID) {
+	return pipe(
+		Option.toArray(reading),
+		Array.map(at => ProgressPoint.make({key, readAt: DateTime.makeUnsafe(readAt), reading: at})),
+		placesOf,
+		AsyncResult.success
 	)
 }
 
@@ -101,19 +91,17 @@ function empty() {
 		manifest: AsyncResult.initial(),
 		native: false,
 		nextManifest: AsyncResult.initial(),
-		places: HashMap.empty(),
-		progress: AsyncResult.initial(),
+		progress: AsyncResult.success(placesOf([])),
 		reader: readerFor(route),
 		readerSize: ReaderSize.make({height: 951, width: 669}),
-		readerVisit: 0,
 		route,
 		shapes: HashMap.empty(),
 		widePages: HashSet.empty()
 	} satisfies ChaptersModel
 }
 
-function open(chapter: ReadingChapter) {
-	return manifested<ChaptersModel>(empty(), keyOf(chapter), answer(chapter))
+function open(chapter: ReadingChapter, progress: ChaptersModel['progress'] = empty().progress) {
+	return manifested<ChaptersModel>({...empty(), progress}, keyOf(chapter), answer(chapter))
 }
 
 function artIn(model: ChaptersModel) {
@@ -143,39 +131,44 @@ function moved(model: ChaptersModel, direction: number) {
 }
 
 it('opens straight from its manifest and only takes a revision the next time it opens', () => {
-	const first = ReadingChapter.make(
-		Struct.assign(manga(253, ['253/1', '253/2', '253/3']), {
-			reading: Option.some(Position.make({done: false, page: 2}))
-		})
-	)
+	const first = manga(253, ['253/1', '253/2', '253/3'])
+	const progress = progressAt(Option.some(Position.make({done: false, page: 2})), 1)
 	const shortened = ReadingChapter.make(Struct.assign(first, {pages: ['253/new-1'] as const}))
-	const model = open(first)
+	const model = open(first, progress)
 	assert.strictEqual(pageOf(model), 2)
 	assert.strictEqual(manifested(model, keyOf(first), answer(shortened)).reader, model.reader)
-	assert.deepStrictEqual(artIn(open(shortened)), ['253/new-1'])
-	assert.strictEqual(pageOf(open(shortened)), 0)
+	assert.deepStrictEqual(artIn(open(shortened, progress)), ['253/new-1'])
+	assert.strictEqual(pageOf(open(shortened, progress)), 0)
 })
 
-it('counts page 1 of an unread chapter opened from the saved copy on the iPhone, never on the web', () => {
+it('leaves a chapter opened for a moment unread, and begins it with its first turn', () => {
 	const chapter = manga(253, ['253/1', '253/2', '253/3'])
-	const outOfReach = AsyncResult.failureWithPrevious(Cause.fail(ChaptersError.make({message: 'Out of reach'})), {
-		previous: Option.some(answer(chapter))
-	})
-	const art = {aspect: 0.7, index: 0, src: '253/1'}
-	function savesOn(on: Partial<ChaptersModel>) {
-		return visibleSaves(imageOf(manifested<ChaptersModel>({...empty(), ...on}, keyOf(chapter), outOfReach), art))
-			.updates
-	}
-	assert.deepStrictEqual(savesOn({native: true}), [turnSave(0, 0)])
-	assert.deepStrictEqual(savesOn({native: false}), [])
-	// The saved page list can be from before a restart that the saved progress is from after.
-	assert.deepStrictEqual(savesOn({native: true, progress: progressAt(Option.none(), 1, 'restarted')}), [
-		turnSave(1, 0, 'restarted')
+	const shown = imageOf(open(chapter), {aspect: 0.7, index: 0, src: '253/1'})
+	assert.isEmpty(visibleSaves(shown).updates)
+	assert.deepStrictEqual(visibleSaves(imageOf(moved(shown, 1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
+		turnSave(0, 1)
 	])
-	assert.deepStrictEqual(
-		savesOn({native: true, progress: progressAt(Option.some(Position.make({done: false, page: 2})), 1, 'restarted')}),
-		[]
+})
+
+it('opens at the place the server has, and at the saved copy’s only once the server is late or out of reach', () => {
+	const chapter = manga(253, ['253/1', '253/2', '253/3'])
+	const saved = placesOf([
+		ProgressPoint.make({key: TARGET_ID, readAt: DateTime.makeUnsafe(1), reading: Position.make({done: false, page: 1})})
+	])
+	function copy(options: {readonly waiting: boolean}) {
+		return AsyncResult.failureWithPrevious(Cause.fail(ChaptersError.make({message: 'Out of reach'})), {
+			previous: Option.some(AsyncResult.success(saved)),
+			waiting: options.waiting
+		})
+	}
+	const waiting = open(chapter, copy({waiting: true}))
+	assert.isUndefined(pageOf(waiting))
+	assert.isTrue(chaptersScreen(waiting, DateTime.makeUnsafe(0), {viewer: true}).reader?.waiting)
+	assert.strictEqual(
+		pageOf(opened({...waiting, progress: progressAt(Option.some(Position.make({done: false, page: 2})), 2)})),
+		2
 	)
+	assert.strictEqual(pageOf(opened({...waiting, progress: copy({waiting: false})})), 1)
 })
 
 it('extends an open strip when an adjacent manifest arrives but never fills a gap inside it', () => {
@@ -274,7 +267,7 @@ it('carries a verified run of turns to a pending chapter without saving skipped 
 	assert.strictEqual(pageOf(arrived), 4)
 	const loaded = visibleSaves(imageOf(arrived, {aspect: 0.7, index: 4, src: 'e'}))
 	assert.deepStrictEqual(
-		Array.map(loaded.updates, save => save.intent.chapter.number),
+		Array.map(loaded.updates, save => save.key.number),
 		[254]
 	)
 })
@@ -355,7 +348,7 @@ function waitingOf(model: ChaptersModel) {
 it('holds the list until the reading places are in, as they decide what is pinned and what is new', () => {
 	const first = manga(253, ['253/1'])
 	const listed = catalogued(open(first), AsyncResult.success([entry(first)]))
-	assert.isTrue(waitingOf(listed))
+	assert.isTrue(waitingOf({...listed, progress: AsyncResult.initial()}))
 	assert.isFalse(waitingOf({...listed, progress: progressAt(Option.none(), 1)}))
 	assert.isFalse(
 		waitingOf({...listed, progress: AsyncResult.failure(Cause.fail(ChaptersError.make({message: 'Unavailable'})))})
@@ -416,102 +409,27 @@ it('borrows the loaded half’s shape but waits for both pages before saving a c
 	assert.deepStrictEqual(visibleSaves(imageOf(one, {aspect: 0.71, index: 1, src: '253/2'})).updates, [turnSave(0, 2)])
 })
 
-it('opens at the newer saved place when a delayed manifest was sampled before the progress update', () => {
-	const chapter = manga(253, ['253/1', '253/2', '253/3'])
-	const key = keyOf(chapter)
-	const old = Struct.assign(TARGET, {done: false, page: 1})
-	const opened = manifested<ChaptersModel>(
-		{
-			...empty(),
-			places: HashMap.make([
-				key,
-				Place.make(
-					Struct.assign(turnSave(0, old.page), {
-						readerVisit: 0,
-						sequence: 1,
-						state: PlaceState.cases.Saved.make({at: ProgressVersion.make({epoch: 'server', version: 1})})
-					})
-				)
-			]),
-			progress: progressAt(Option.some(Position.make({done: false, page: 2})), 2)
-		},
-		key,
-		answer(chapter)
-	)
-	assert.strictEqual(pageOf(opened), 2)
-	assert.deepStrictEqual(
-		pipe(
-			opened.reader,
-			Option.flatMap(reader => Array.head(reader.strip)),
-			Option.map(Struct.get('base'))
-		),
-		Option.some(ProgressVersion.make({epoch: 'server', version: 2}))
-	)
-	assert.strictEqual(
-		pipe(
-			chaptersScreen(opened, DateTime.makeUnsafe(0), {viewer: true}).turns,
-			Array.flatMap(Struct.get('pages')),
-			Array.findFirst(Struct.get('visible')),
-			Option.map(Struct.get('src')),
-			Option.getOrUndefined
-		),
-		'253/3'
-	)
-})
-
 it('bases the next turn on remote progress without rebasing a turn waiting for its art', () => {
 	const model = open(manga(253, ['253/1', '253/2', '253/3']))
 	const turning = moved(model, 1)
-	const remote = Option.some(Position.make({done: true, page: 2}))
-	const progress = progressAt(remote, 2)
+
+	const progress = progressAt(Option.some(Position.make({done: true, page: 2})), 2)
 	const ready = {aspect: 0.7, index: 1, src: '253/2'}
 	assert.deepStrictEqual(visibleSaves(imageOf({...turning, progress}, ready)).updates, [turnSave(0, 1)])
 	assert.strictEqual(
 		chaptersScreen({...model, progress}, DateTime.makeUnsafe(0), {viewer: true}).turns[0]?.pages[0]?.src,
 		'253/1'
 	)
-	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [
-		PlannedSave.make(Struct.assign(turnSave(2, 1), {seen: remote}))
-	])
-})
-
-it('uses the restarted server’s witness without reopening the art', () => {
-	const progress = AsyncResult.success(Progress.make({epoch: 'restarted', positions: HashMap.empty(), version: 0}))
-	const model = {...open(manga(253, ['253/1', '253/2', '253/3'])), progress}
-	assert.strictEqual(pageOf(model), 0)
-	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, 1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
-		turnSave(0, 1, 'restarted')
-	])
-})
-
-it('shows a rejected turn only in the reader visit that sent it', () => {
-	const chapter = manga(253, ['253/1', '253/2', '253/3'])
-	const model = open(chapter)
-	const problem = 'The saved position changed before this turn could be saved.'
-	const places = HashMap.make([
-		keyOf(chapter),
-		Place.make(
-			Struct.assign(turnSave(0, 1), {readerVisit: 0, sequence: 1, state: PlaceState.cases.Stale.make({problem})})
-		)
-	])
-	const now = DateTime.makeUnsafe(0)
-	const other = ReadingChapter.make(Struct.assign(chapter, {series: 'webcomic' as const}))
-	const selected = catalogued({...model, places}, AsyncResult.success([entry(chapter), entry(other)]))
-	const screen = chaptersScreen(selected, now, {viewer: true})
-	assert.strictEqual(screen.section, 'chapters')
-	assert.strictEqual(screen.saveProblem, problem)
-	assert.isUndefined(chaptersScreen({...model, places, readerVisit: 1}, now, {viewer: true}).saveProblem)
+	assert.deepStrictEqual(visibleSaves(imageOf(moved({...model, progress}, 1), ready)).updates, [turnSave(2, 1)])
 })
 
 it('uses the live place for fresh turns without jumping the open reader', () => {
-	const chapter = ReadingChapter.make(
-		Struct.assign(manga(253, ['253/1', '253/2', '253/3']), {
-			base: ProgressVersion.make({epoch: 'server', version: 1}),
-			reading: Option.some(Position.make({done: true, page: 2}))
-		})
-	)
+	const chapter = manga(253, ['253/1', '253/2', '253/3'])
 	const key = keyOf(chapter)
-	const model = {...open(chapter), progress: progressAt(Option.none(), 2)}
+	const model = {
+		...open(chapter, progressAt(Option.some(Position.make({done: true, page: 2})), 1)),
+		progress: progressAt(Option.some(Position.make({done: false, page: 0})), 2)
+	}
 	assert.strictEqual(pageOf(model), 2)
 	assert.strictEqual(pageOf(manifested({...model, reader: readerFor(model.route)}, key, answer(chapter))), 0)
 	assert.deepStrictEqual(visibleSaves(imageOf(moved(model, -1), {aspect: 0.7, index: 1, src: '253/2'})).updates, [
@@ -533,36 +451,28 @@ it('settles swipes across chapters and discards stale rests after folding or reo
 	}
 	const preloaded = imageOf(initial, {aspect: 0.7, index: 2, src: 'c'})
 	assert.isEmpty(visibleSaves(preloaded).updates)
-	const opened = visibleSaves(imageOf(preloaded, {aspect: 0.7, index: 0, src: 'a'}))
-	assert.deepStrictEqual(Array.map(opened.updates, Struct.get('intent')), [
-		ReadingIntent.cases.Turn.make({chapter: TARGET_ID, page: 0})
-	])
+	const shown = visibleSaves(imageOf(preloaded, {aspect: 0.7, index: 0, src: 'a'}))
 	const forward = {from: '0', page: 1, placed: 0, renderer: 3}
-	const skipped = settleTurn(opened.model, {...forward, page: 3})
+	const skipped = settleTurn(shown.model, {...forward, page: 3})
 	assert.strictEqual(pageOf(skipped), 3)
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(skipped, {aspect: 0.7, index: 3, src: 'd'})).updates, Struct.get('intent')),
-		[ReadingIntent.cases.Turn.make({chapter: keyOf(next), page: 1})]
+		Array.map(visibleSaves(imageOf(skipped, {aspect: 0.7, index: 3, src: 'd'})).updates, turn => [turn.key, turn.page]),
+		[[keyOf(next), 1]]
 	)
-	const broken = imageOf(opened.model, {aspect: 0, index: 1, src: 'b'})
+	const broken = imageOf(shown.model, {aspect: 0, index: 1, src: 'b'})
 	const jumped = settleTurn(broken, {...forward, page: 2})
-	assert.deepStrictEqual(
-		Array.map(visibleSaves(jumped).updates, save => save.intent._tag),
-		['Turn']
-	)
-	const last = settleTurn(opened.model, forward)
+	assert.deepStrictEqual(Array.map(visibleSaves(jumped).updates, Struct.get('finish')), [false])
+	const last = settleTurn(shown.model, forward)
 	assert.strictEqual(pageOf(last), 1)
 	const repeated = settleTurn(last, forward)
 	assert.strictEqual(pageOf(repeated), 1)
 	assert.isTrue(Option.exists(repeated.reader, reader => reader.placed === 1))
 	const crossed = settleTurn(last, {...forward, from: '1', page: 2})
 	assert.strictEqual(pageOf(crossed), 2)
-	assert.deepStrictEqual(Array.map(visibleSaves(crossed).updates, Struct.get('intent')), [
-		ReadingIntent.cases.Turn.make({
-			chapter: ChapterIdentity.make({number: ChapterNumber.make(254), series: 'manga'}),
-			page: 0
-		})
-	])
+	assert.deepStrictEqual(
+		Array.map(visibleSaves(crossed).updates, turn => [turn.key, turn.page]),
+		[[keyOf(next), 0]]
+	)
 	const folded = replaced({...crossed, readerSize: ReaderSize.make({height: 678, width: 466})})
 	const back = {...forward, from: '2'}
 	assert.strictEqual(settleTurn(folded, back), folded)
@@ -580,13 +490,7 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	const spread = ReaderSize.make({height: 669, width: 951})
 	function ahead(reading: Option.Option<Position>, over: Partial<ChaptersModel> = {}) {
 		const listed = catalogued(open(first), AsyncResult.success(Array.map([next, first], entry)))
-		const progress = AsyncResult.success(
-			Progress.make({
-				epoch: 'server',
-				positions: HashMap.make([key, ProgressPoint.make({key, reading, version: 1})]),
-				version: 1
-			})
-		)
+		const progress = progressAt(reading, 1, key)
 		return moved(manifested({...listed, progress, ...over}, key, answer(next)), 1)
 	}
 	const kept = Option.some(Position.make({done: false, page: 3}))
@@ -597,8 +501,8 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	assert.strictEqual(pageOf(entered), 5)
 	assert.deepStrictEqual(turnsIn(entered), ['0', '1', '2', '3', '4', '5', '6'])
 	assert.deepStrictEqual(
-		Array.map(visibleSaves(imageOf(entered, {aspect: 0.7, index: 5, src: 'f'})).updates, Struct.get('intent')),
-		[ReadingIntent.cases.Turn.make({chapter: key, page: 3})]
+		Array.map(visibleSaves(imageOf(entered, {aspect: 0.7, index: 5, src: 'f'})).updates, turn => [turn.key, turn.page]),
+		[[key, 3]]
 	)
 	const returned = Array.reduce([-1, -1, -1, -1], entered, moved)
 	assert.strictEqual(pageOf(returned), 1)
@@ -609,14 +513,9 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	const reversed = settleTurn(phone, {from: '5', page: 1, placed: Option.getOrThrow(phone.reader).placed, renderer: 1})
 	assert.strictEqual(pageOf(reversed), 1)
 	assert.strictEqual(pageOf(moved(reversed, 1)), 5)
-	// The place moved on elsewhere while the chapter waited, over a restart of the server too.
-	const restarted = ReadingChapter.make(
-		Struct.assign(next, {
-			base: ProgressVersion.make({epoch: 'restarted', version: 0}),
-			reading: Option.some(Position.make({done: false, page: 1}))
-		})
-	)
-	assert.strictEqual(pageOf(moved(manifested(waiting, key, answer(restarted)), 1)), 3)
+	// The place moved on elsewhere while the chapter waited.
+	const elsewhere = progressAt(Option.some(Position.make({done: false, page: 1})), 2, key)
+	assert.strictEqual(pageOf(moved({...waiting, progress: elsewhere}, 1)), 3)
 
 	// Half of a spread is kept as that half.
 	assert.strictEqual(pageOf(moved(ahead(kept, {readerSize: spread}), 1)), 5)
@@ -627,17 +526,7 @@ it('turns on into a part read chapter at its kept place once, and page by page f
 	// A place kept offline counts, and so does a chapter whose pages arrive while the reader waits for them.
 	const edge = {
 		...moved(moved(catalogued(open(first), AsyncResult.success(Array.map([next, first], entry))), 1), 1),
-		places: HashMap.make([
-			key,
-			Place.make({
-				base: next.base,
-				intent: ReadingIntent.cases.Turn.make({chapter: key, page: 2}),
-				pages: 5,
-				readerVisit: 0,
-				sequence: 1,
-				state: PlaceState.cases.Saving.make({})
-			})
-		])
+		progress: progressAt(Option.some(Position.make({done: false, page: 2})), 1, key)
 	}
 	const arrived = {...rested(manifested(edge, key, answer(next)), 2), native: true, renderer: 1}
 	assert.strictEqual(pageOf(arrived), 4)

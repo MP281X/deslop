@@ -1,27 +1,21 @@
 import {
-	DateTime,
-	Number,
 	Predicate,
 	Struct,
 	Array,
 	Effect,
-	Equal,
 	Function,
-	HashMap,
 	Option,
 	Result,
 	Schedule,
 	Schema,
 	SchemaGetter,
-	Semaphore,
 	Stream,
-	SubscriptionRef,
 	Tuple,
-	flow,
 	pipe
 } from 'effect'
 
-import {Digest, SecureRandom} from 'effect/crypto'
+import {Digest} from 'effect/crypto'
+import {Reactivity} from 'effect/reactivity'
 import type {SqlError} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -31,25 +25,20 @@ import type {ListEvent} from '@deslop/runtime/shared/list'
 import {
 	Chapter,
 	CatalogueEvent,
-	ProgressEvent,
 	ChapterEntry,
 	ChapterIdentity,
 	ChapterNumber,
 	ChaptersError,
 	Manifest,
 	ProgressPoint,
-	ProgressVersion,
 	ReadingChapter,
 	ReadingError,
-	ReadingIntent,
 	ReadingPosition,
-	ReadingWrite,
 	Position,
-	keyOf,
-	readingAt
+	keyOf
 } from './contract.ts'
 import type {ChapterKey, ReadingSave} from './contract.ts'
-import {Progress, reduceChapters} from './shared.ts'
+import {reduceChapters} from './shared.ts'
 
 export type EntryRow = typeof EntryRow.Type
 export const EntryRow = Schema.Struct({
@@ -117,40 +106,9 @@ export function catalogueEvent(
 	})
 }
 
-// Every point carries the version that set it, so a reader is sent the points after the version it holds. A restart starts the versions again under a new epoch.
-export function progressEvent(held: Option.Option<ProgressVersion>, current: Progress) {
-	const since = pipe(
-		held,
-		Option.filter(found => found.epoch === current.epoch),
-		Option.map(Struct.get('version'))
-	)
-	return ProgressEvent.make({
-		epoch: current.epoch,
-		reset: Option.isNone(since),
-		upserted: pipe(
-			HashMap.values(current.positions),
-			Array.fromIterable,
-			Array.filter(point => !Option.exists(since, version => point.version <= version))
-		),
-		version: current.version
-	})
-}
-
-// When a place was read: now, or when the iPhone that kept it says. Never before its chapter was last read, nor in the future.
-export function readTime(intent: ReadingIntent, now: DateTime.Utc, before: ProgressPoint['readAt']) {
-	const at = pipe(
-		Option.liftPredicate(intent, ReadingIntent.isAnyOf(['Resume'])),
-		Option.flatMap(Struct.get('readAt')),
-		Option.getOrElse(Function.constant(now))
-	)
-	return DateTime.min(
-		now,
-		Option.match(before, {onNone: Function.constant(at), onSome: last => DateTime.max(at, last)})
-	)
-}
-
 export const makeCatalogue = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
+	const reactivity = yield* Reactivity.Reactivity
 	const digest = yield* Digest.Digest
 	const listCatalogue = Effect.flatMap(
 		sql`
@@ -195,47 +153,32 @@ export const makeCatalogue = Effect.gen(function* () {
 			WHERE series = ${chapter.series} AND number = ${chapter.number}
 		`
 	})
-	// A manifest's page count without decoding its URLs; invalid or empty pages read as none.
-	const readPageCount = SqlSchema.findOneOption({
-		Request: ChapterIdentity,
-		Result: Schema.Struct({pageCount: Schema.OptionFromNullOr(Schema.Natural)}),
-		execute: chapter => sql`
-			SELECT CASE
-				WHEN json_valid(pages) AND json_type(pages) = 'array'
-					AND json_array_length(pages) > 0
-					AND NOT EXISTS (SELECT 1 FROM json_each(pages) WHERE json_each.type <> 'text' OR json_each.value = '')
-				THEN json_array_length(pages)
-			END AS pageCount
-			FROM chapters
-			WHERE series = ${chapter.series} AND number = ${chapter.number}
-		`
-	})
-
-	const positions = yield* sql`SELECT * FROM ${sql(ReadingPosition.table)}`.pipe(
+	const places = sql`SELECT * FROM ${sql(ReadingPosition.table)}`.pipe(
 		Effect.flatMap(readable(ReadingPosition.select)),
-		Effect.mapError(readError)
-	)
-	// An Unread leaves its chapter's point without a position, so the version a reader saw stays comparable until the next restart.
-	const epoch = yield* Effect.sync(() => SecureRandom.uuidV4Unsafe())
-	const progress = yield* SubscriptionRef.make(
-		Progress.make({
-			epoch,
-			positions: HashMap.fromIterable(
-				Array.map(positions, position => {
-					const key = keyOf(position)
-					const reading = Option.some(Position.make({done: position.done, page: position.page}))
-					return Tuple.make(key, ProgressPoint.make({key, readAt: position.readAt, reading, version: 0}))
+		Effect.mapBoth({
+			onFailure: readError,
+			onSuccess: Array.map(row =>
+				ProgressPoint.make({
+					key: keyOf(row),
+					readAt: row.readAt,
+					reading: Position.make(Struct.pick(row, ['done', 'page']))
 				})
-			),
-			version: 0
+			)
 		})
 	)
 
-	const permit = Semaphore.makeUnsafe(1)
-	const upsert = SqlSchema.void({
-		Request: ReadingPosition.insert,
-		execute: row =>
-			sql`INSERT INTO ${sql(ReadingPosition.table)} ${sql.insert(row)} ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt`
+	// Taken where the chapter still has the page and stands at a place this one was read over, or at this very one, whose answer was lost.
+	const take = SqlSchema.findOneOption({
+		Request: Schema.Struct({...ReadingPosition.insert.fields, over: Schema.Array(ReadingPosition.fields.readAt)}),
+		Result: ChapterIdentity,
+		execute: row => sql`
+			INSERT INTO reading (series, number, done, page, readAt)
+			SELECT series, number, ${row.done}, ${row.page}, ${row.readAt} FROM chapters
+			WHERE series = ${row.series} AND number = ${row.number} AND json_array_length(pages) > ${row.page}
+			ON CONFLICT (series, number) DO UPDATE SET done = excluded.done, page = excluded.page, readAt = excluded.readAt
+			WHERE reading.readAt IN ${sql.in(row.over)}
+			RETURNING series, number
+		`
 	})
 
 	return {
@@ -251,100 +194,39 @@ export const makeCatalogue = Effect.gen(function* () {
 			const key = keyOf(chapter)
 			return sql.reactive([ChapterIdentity.format(chapter)], readManifest(chapter)).pipe(
 				Stream.mapError(readError),
-				Stream.mapEffect(
-					Effect.fnUntraced(function* (row) {
-						const saved = yield* SubscriptionRef.get(progress)
-						const found = Option.getOrUndefined(row)
-						if (Predicate.isUndefined(found)) return Manifest.cases.Missing.make({key})
-						const pages = Option.getOrUndefined(Schema.decodeOption(ManifestPages)(found.pages))
-						if (Predicate.isUndefined(pages)) return Manifest.cases.Missing.make({key})
-						const point = Option.getOrUndefined(HashMap.get(saved.positions, key))
-						return Manifest.cases.Selected.make({
-							chapter: ReadingChapter.make({
-								base: ProgressVersion.make({epoch, version: point?.version ?? 0}),
-								number: found.number,
-								pages,
-								reading: readingAt(saved.positions, key),
-								series: found.series
-							}),
-							key,
-							revision: found.revisedAt
-						})
+				Stream.map(row => {
+					const found = Option.getOrUndefined(row)
+					if (Predicate.isUndefined(found)) return Manifest.cases.Missing.make({key})
+					const pages = Option.getOrUndefined(Schema.decodeOption(ManifestPages)(found.pages))
+					if (Predicate.isUndefined(pages)) return Manifest.cases.Missing.make({key})
+					return Manifest.cases.Selected.make({
+						chapter: ReadingChapter.make({number: found.number, pages, series: found.series}),
+						key,
+						revision: found.revisedAt
 					})
-				),
+				}),
 				Stream.changes
 			)
 		},
-		progress: (request: {readonly held: Option.Option<ProgressVersion>}) =>
-			SubscriptionRef.changes(progress).pipe(
-				Stream.buffer({capacity: 1, strategy: 'sliding'}),
-				Stream.mapAccum(
-					() => request.held,
-					(held, snapshot) => {
-						const event = progressEvent(held, snapshot)
-						return Tuple.make(Option.some(ProgressVersion.make(snapshot)), [event])
-					}
-				)
-			),
-		write: Effect.fn('Chapters.write')(
-			function* (save: ReadingSave) {
-				const key = keyOf(save.intent.chapter)
-				const current = yield* SubscriptionRef.get(progress)
-				const point = Option.getOrUndefined(HashMap.get(current.positions, key))
-				const before = readingAt(current.positions, key)
-				const base = ProgressVersion.make({epoch, version: point?.version ?? 0})
-				// Another reader's commit is not the base this intent was decided against.
-				if (!Equal.equals(save.base, base)) return ReadingWrite.cases.Stale.make({base, reading: before})
-				const reading = yield* Effect.mapBoth(readPageCount(save.intent.chapter), {
-					onFailure: cause => ReadingError.make({cause: Option.some(cause), message: 'The chapter is unavailable.'}),
-					onSuccess: flow(
-						Option.flatMap(Struct.get('pageCount')),
-						Option.match({
-							onNone: () => Result.fail('The chapter is unavailable.'),
-							onSome: pages =>
-								Result.fromOption(
-									Position.commit(save.intent, pages, before),
-									Function.constant('The chapter’s pages changed before this page could be saved.')
-								)
-						})
-					)
+		progress: sql.reactive(['reading'], places),
+		write: Effect.fn('Chapters.write')(function* (save: ReadingSave) {
+			yield* Effect.annotateCurrentSpan({chapter: save.key.number, series: save.key.series})
+			return yield* pipe(
+				take({
+					done: save.reading.done,
+					number: save.key.number,
+					over: [...save.over, save.readAt],
+					page: save.reading.page,
+					readAt: save.readAt,
+					series: save.key.series
+				}),
+				taken => reactivity.mutation(['reading'], taken),
+				Effect.mapBoth({
+					onFailure: cause =>
+						ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'}),
+					onSuccess: Option.isSome
 				})
-				if (Result.isFailure(reading)) {
-					// A kept place whose chapter or page is gone is outdated, not a problem to report or to try again.
-					if (ReadingIntent.isAnyOf(['Resume'])(save.intent)) {
-						return ReadingWrite.cases.Stale.make({base, reading: before})
-					}
-					return yield* ReadingError.make({message: reading.failure})
-				}
-				const last = Option.flatMap(Option.fromUndefinedOr(point), Struct.get('readAt'))
-				const readAt = Option.some(readTime(save.intent, yield* DateTime.now, last))
-				// A page turned to again was read later. A Finish that changes nothing is no commit, which would outdate a place kept elsewhere.
-				const read = ReadingIntent.isAnyOf(['Resume', 'Turn'])(save.intent) && !Equal.equals(readAt, last)
-				if (Option.contains(before, reading.success) && !read) {
-					return ReadingWrite.cases.Saved.make({base})
-				}
-				yield* Effect.mapError(
-					upsert(ReadingPosition.make(Struct.assign(save.intent.chapter, Struct.assign(reading.success, {readAt})))),
-					cause => ReadingError.make({cause: Option.some(cause), message: 'The reading position could not be saved.'})
-				)
-				// A committed point and its version refer to the same commit.
-				const version = Number.increment(current.version)
-				const next = ProgressPoint.make({key, readAt, reading: Option.some(reading.success), version})
-				yield* SubscriptionRef.set(
-					progress,
-					Progress.make({epoch, positions: HashMap.set(current.positions, key, next), version})
-				)
-				return ReadingWrite.cases.Saved.make({base: ProgressVersion.make({epoch, version})})
-			},
-			(effect, save) =>
-				Effect.andThen(
-					Effect.annotateCurrentSpan({
-						chapter: save.intent.chapter.number,
-						intent: save.intent._tag,
-						series: save.intent.chapter.series
-					}),
-					permit.withPermit(Effect.uninterruptible(effect))
-				)
-		)
+			)
+		})
 	}
 })

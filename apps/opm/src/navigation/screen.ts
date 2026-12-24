@@ -1,18 +1,4 @@
-import {
-	HashSet,
-	Equal,
-	Array,
-	Effect,
-	Function,
-	HashMap,
-	Option,
-	Order,
-	Predicate,
-	Schema,
-	Stream,
-	Struct,
-	pipe
-} from 'effect'
+import {HashSet, Equal, Array, Effect, Function, HashMap, Option, Predicate, Schema, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult, AtomRegistry} from 'effect/reactivity'
 import {Router, Subscription, UiSchema} from 'effect/ui'
@@ -32,9 +18,8 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {OpmReads, watchManifest} from '#reads'
 
-import {ChapterKey, ChapterIdentity, ReadingIntent, keyOf} from '#chapters/contract.ts'
+import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, chaptersFields, chaptersMessages, liveness, nextTargetOf, openedOf} from '#chapters/screen.ts'
-import {problemOf} from '#chapters/shared.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
@@ -57,9 +42,7 @@ export const Model = Schema.Struct({
 	// What the search looks for among both series' chapters, by number, name or series.
 	query: Schema.String.pipe(Schema.withConstructorDefault(Effect.succeed(''))),
 	reported: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<string>()))),
-	route: OpmRoute,
-	// The last failed save the reader was told of, by its write's sequence.
-	seenSave: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0)))
+	route: OpmRoute
 })
 
 export type Step = typeof Step.Type
@@ -83,7 +66,6 @@ export const Message = UiSchema.TaggedEnum({
 
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
-	SaveSeen: {sequence: Schema.Natural},
 	Searched: {query: Schema.String},
 	Select: {chapter: Schema.Option(ChapterKey)}
 })
@@ -145,7 +127,7 @@ export function chapterSubscriptions(model: Model) {
 				Effect.map(OpmReads, reads =>
 					Stream.merge(
 						Stream.drain(observeRead(reads.progressAtom, Function.identity)),
-						observe(reads.progressViewAtom, Message.Progress)
+						observe(reads.progressViewAtom, progress => Message.Progress({progress}))
 					)
 				)
 			)
@@ -222,21 +204,6 @@ export function chapterParts(p: Parts, model: Model) {
 	const failed = Option.isSome(failure)
 	const freshness = freshnessOf(liveness(model.catalogue))
 	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
-	const issue = pipe(
-		HashMap.values(model.places),
-		Array.fromIterable,
-		Array.filter(place => place.sequence > model.seenSave && Option.isSome(problemOf(place))),
-		Array.match({
-			onEmpty: Option.none,
-			onNonEmpty: places =>
-				Option.some(
-					Array.min(
-						places,
-						Order.mapInput(Order.Number, place => place.sequence)
-					)
-				)
-		})
-	)
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
 		...chapters,
@@ -284,22 +251,6 @@ export function chapterParts(p: Parts, model: Model) {
 		routeMissing: OpmRoute.isAnyOf(['NotFound'])(model.route) && !failed,
 		// What a list row answers to: its cover failing, and a press that opens it.
 		row: rowPartsOf(p, model.library),
-		saveAlert: Option.map(issue, place => ({
-			cause: Option.getOrElse(problemOf(place), Function.constant('Try again.')),
-			title: ReadingIntent.match(place.intent, {
-				Finish: finish => `Couldn’t save chapter ${finish.chapter.number}`,
-				Resume: resume => `Couldn’t save chapter ${resume.chapter.number}`,
-				Turn: turn => `Couldn’t save chapter ${turn.chapter.number}`
-			})
-		})),
-		saveSeen: p.part((el, event: string) =>
-			el.on(
-				event,
-				Message.SaveSeen({
-					sequence: Option.match(issue, {onNone: () => model.seenSave, onSome: place => place.sequence})
-				})
-			)
-		),
 		// Each edit of the search.
 		searchInput: p.part(searchEdit(query => Message.Searched({query}))),
 		selection: selection(p, {

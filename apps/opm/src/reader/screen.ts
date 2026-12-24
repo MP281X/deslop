@@ -6,10 +6,10 @@ import {AsyncResult} from 'effect/reactivity'
 import {readingOf as loadingOf} from '@deslop/components/format'
 
 import type {ChapterKey, ReadingChapter} from '#chapters/contract.ts'
-import {ChapterIdentity, Manifest, ReadingIntent, chapterTitle, keyOf} from '#chapters/contract.ts'
+import {ChapterIdentity, Manifest, chapterTitle, keyOf, readingAt} from '#chapters/contract.ts'
 import type {ChaptersModel} from '#chapters/screen.ts'
-import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, readingOf} from '#chapters/screen.ts'
-import {PlaceState, basedTurn, bookOf, openedPlace, problemOf, savedPage, turnPage, turnsOf} from '#chapters/shared.ts'
+import {ReadingState, emptyPositions, nextTargetOf, opened, openedOf, planned, readingOf} from '#chapters/screen.ts'
+import {bookOf, savedPage, turnPage, turnsOf} from '#chapters/shared.ts'
 import {libraryRows, sectionOf, sectionRows} from '#library/screen.ts'
 
 type ReadingPages = readonly {chapter: ChapterKey; count: number; page: number; src: string}[]
@@ -31,6 +31,10 @@ function viewOf(found: Strip, current: number) {
 	return {landing: found.landing, pages: found.pages, turn, turns: found.turns}
 }
 
+function placesIn(model: ChaptersModel) {
+	return Option.getOrElse(AsyncResult.value(model.progress), () => emptyPositions)
+}
+
 function stripView(model: ChaptersModel, reader: ReadingState, page: number) {
 	// Where turning on enters the chapter that arrived ahead: its kept place while it is part read, as opening it does, else its first page. None once it was turned to.
 	const landing: Landing = pipe(
@@ -42,8 +46,14 @@ function stripView(model: ChaptersModel, reader: ReadingState, page: number) {
 				Array.map(chapter => chapter.pages.length),
 				Number.sumAll
 			)
-			const place = openedPlace(next, model.places, AsyncResult.value(model.progress))
-			return {first, page: Option.exists(place.reading, kept => !kept.done) ? first + savedPage(place) : first}
+			const places = placesIn(model)
+
+			return {
+				first,
+				page: Option.exists(readingAt(places, keyOf(next)), kept => !kept.done)
+					? first + savedPage(next, places)
+					: first
+			}
 		})
 	)
 	const spread = bookOf(model.readerSize)
@@ -136,7 +146,6 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 	if (Predicate.isUndefined(current) || Predicate.isUndefined(reading)) return model
 	const pages = reading.turns[index]
 	if (Predicate.isUndefined(pages)) return model
-	const progress = AsyncResult.value(model.progress)
 	const landing = Option.filter(reading.landing, found => Array.lastNonEmpty(pages) >= found.first)
 	const turned = pipe(
 		landing,
@@ -156,20 +165,9 @@ function turnTo<Model extends ChaptersModel>(model: Model, index: number) {
 		end.page === Number.decrement(end.count) &&
 		Array.every(before, page => HashSet.has(model.loaded, page))
 	const pending = pipe(
-		turned.saves,
-		Array.filter(
-			(save, at) =>
-				at === Number.decrement(turned.saves.length) ||
-				(ReadingIntent.isAnyOf(['Finish'])(save.intent) && finished && Equal.equals(save.intent.chapter, end.chapter))
-		),
-		Array.flatMap(save =>
-			pipe(
-				current.strip,
-				Array.findFirst(chapter => Equal.equals(keyOf(chapter), save.intent.chapter)),
-				Option.map(chapter => basedTurn(save, chapter, progress)),
-				Option.toArray
-			)
-		)
+		turned.turns,
+		Array.filter(turn => !turn.finish || (finished && Equal.equals(keyOf(turn.chapter), end.chapter))),
+		Array.map(turn => planned(turn.chapter, placesIn(model), {finish: turn.finish, page: turn.page}))
 	)
 	// A swipe back right after entering a chapter at its kept place can come before the iPhone's pager holds the pages in front of it, and shows the chapter before. That one stays, and turning on enters the kept place again.
 	const from = Predicate.isUndefined(before) ? undefined : reading.pages[Array.headNonEmpty(before)]
@@ -380,17 +378,6 @@ function pagesOf(
 	)
 }
 
-function shelvesOf(model: ChaptersModel, now: DateTime.Utc) {
-	const saved = {
-		places: model.places,
-		positions: Option.getOrUndefined(AsyncResult.value(model.progress))?.positions ?? emptyPositions
-	}
-	return {
-		manga: libraryRows(model.library, 'manga', now, saved),
-		webcomic: libraryRows(model.library, 'webcomic', now, saved)
-	}
-}
-
 export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options: {readonly viewer: boolean}) {
 	const start = openedOf(model)
 	// The list waits for the reading places too: they decide what is pinned and what is new, so rows never regroup once drawn.
@@ -400,7 +387,11 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 		(Option.isNone(AsyncResult.value(model.progress)) && !AsyncResult.isFailure(model.progress))
 	const reading = options.viewer ? chapterView(model) : undefined
 	const current = Option.map(model.reader, readingOf)
-	const shelves = shelvesOf(model, now)
+	const places = placesIn(model)
+	const shelves = {
+		manga: libraryRows(model.library, 'manga', now, places),
+		webcomic: libraryRows(model.library, 'webcomic', now, places)
+	}
 	const section = sectionOf(model.route)
 	const turn = reading?.turn ?? -1
 	// The chapter after the last one in the strip, while its pages have not come into it.
@@ -433,6 +424,16 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 			Predicate.isUndefined(visible) || atEdge ? '' : `${Number.increment(visible.page)}${last} / ${visible.count}`,
 		reader: Option.getOrUndefined(
 			Option.map(Option.fromUndefinedOr(start), chapter => ({
+				// The slot of a next chapter's kept page. The pages before it join the strip once it is entered, which would cut a slide on its way.
+				enters: pipe(
+					Option.fromUndefinedOr(reading),
+					Option.flatMap(Struct.get('landing')),
+					Option.filter(landing => landing.page > landing.first),
+					Option.flatMap(landing =>
+						Array.findFirst(reading?.turns ?? [], pages => Array.contains(pages, landing.page))
+					),
+					Option.map(pages => `${pages[0]}`)
+				),
 				id: ChapterIdentity.format(chapter),
 				placed: Option.match(model.reader, {onNone: Function.constant(0), onSome: reader => reader.placed}),
 				ready: turn >= 0,
@@ -442,15 +443,10 @@ export function chaptersScreen(model: ChaptersModel, now: DateTime.Utc, options:
 				waiting:
 					turn < 0 &&
 					(!options.viewer ||
-						(!AsyncResult.isFailure(model.manifest) && Option.exists(model.reader, reader => !reader.expired)))
+						// The pages can be there before the place to open them at.
+						((!AsyncResult.isFailure(model.manifest) || Option.isSome(AsyncResult.value(model.manifest))) &&
+							Option.exists(model.reader, reader => !reader.expired)))
 			}))
-		),
-		saveProblem: pipe(
-			current,
-			Option.flatMap(chapter => HashMap.get(model.places, chapter)),
-			Option.filter(place => !PlaceState.isAnyOf(['Stale'])(place.state) || place.readerVisit === model.readerVisit),
-			Option.flatMap(problemOf),
-			Option.getOrUndefined
 		),
 		section,
 		// Every series' chapters, for the sections' counts of what is new.

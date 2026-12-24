@@ -8,6 +8,7 @@ import {
 	Number,
 	Option,
 	Predicate,
+	Queue,
 	Schema,
 	String,
 	Stream,
@@ -155,42 +156,56 @@ const ReaderChrome = Mount.makeStream('Opm/ReaderChrome', {args: {}}, (node: unk
 	)
 })
 
+// The page a slot of the strip starts with.
+function pageAt(slot: Element) {
+	return Option.filter(Number.parse(slot.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
+}
+
 // Only keys request smooth scrolling. Catching up with a settled swipe never moves the strip.
-function navigation(node: HTMLElement, slot: Element, options: {readonly place: boolean}) {
+function navigation(
+	node: HTMLElement,
+	slot: Element,
+	options: {readonly enters: Option.Option<string>; readonly place: boolean}
+) {
 	// The keys reach the whole reader.
 	const parent = node.closest<HTMLElement>('[data-reader]')
 	if (Predicate.isNull(parent)) return Stream.empty
-	// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
-	// Scroll animation can outlast several key presses. Advance the last requested
-	// slot until the strip settles or the reader interrupts it with a drag.
-	const requested = MutableRef.make(slot)
-	function reset(event: Event) {
-		if (event.type === 'pointercancel' || event.target === node) MutableRef.set(requested, slot)
-	}
-	function turn(step: number) {
-		const current = MutableRef.get(requested)
-		const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
-		if (Predicate.isNull(next)) return
-		MutableRef.set(requested, next)
-		next.scrollIntoView({
-			behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-			block: 'nearest',
-			inline: 'start'
-		})
-	}
-	// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
-	function keydown(event: KeyboardEvent) {
-		if (event.altKey || event.metaKey || event.ctrlKey) return
-		if (event.key === ' ') {
-			event.preventDefault()
-			turn(event.shiftKey ? -1 : 1)
-			return
+	return watch<{from: string; page: number}>(out => {
+		// Pages read right to left, so a step of 1, to the left, is the next slot and -1, to the right, the one before.
+		// Scroll animation can outlast several key presses. Advance the last requested
+		// slot until the strip settles or the reader interrupts it with a drag.
+		const requested = MutableRef.make(slot)
+		function reset(event: Event) {
+			if (event.type === 'pointercancel' || event.target === node) MutableRef.set(requested, slot)
 		}
-		if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
-		event.preventDefault()
-		turn(event.key === 'ArrowLeft' ? 1 : -1)
-	}
-	return watch<never>(() => {
+		function turn(step: number) {
+			const current = MutableRef.get(requested)
+			const next = step > 0 ? current.nextElementSibling : current.previousElementSibling
+			if (Predicate.isNull(next)) return
+			MutableRef.set(requested, next)
+			next.scrollIntoView({
+				behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+				block: 'nearest',
+				inline: 'start'
+			})
+			// The page counts from the key on, so leaving while the strip still moves keeps it. A chapter entered at its kept page has it already.
+			const page = Option.getOrUndefined(pageAt(next))
+			if (Predicate.isNotUndefined(page) && !Option.contains(options.enters, `${page}`)) {
+				Queue.offerUnsafe(out, {from: current.getAttribute('data-turn') ?? '', page})
+			}
+		}
+		// ← turns to the next page and → back, as the pages read; Space turns to the next and Shift+Space back, as a book reader's does.
+		function keydown(event: KeyboardEvent) {
+			if (event.altKey || event.metaKey || event.ctrlKey) return
+			if (event.key === ' ') {
+				event.preventDefault()
+				turn(event.shiftKey ? -1 : 1)
+				return
+			}
+			if (event.shiftKey || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return
+			event.preventDefault()
+			turn(event.key === 'ArrowLeft' ? 1 : -1)
+		}
 		parent.addEventListener('keydown', keydown)
 		node.addEventListener('pointercancel', reset)
 		node.addEventListener('scrollend', reset)
@@ -210,7 +225,14 @@ function navigation(node: HTMLElement, slot: Element, options: {readonly place: 
 
 const Pager = Mount.makeStream(
 	'Opm/Pager',
-	{args: {placed: Schema.Natural, renderer: Schema.Natural, selection: Schema.String}},
+	{
+		args: {
+			enters: Schema.Option(Schema.String),
+			placed: Schema.Natural,
+			renderer: Schema.Natural,
+			selection: Schema.String
+		}
+	},
 	(node: unknown, initial, changes) =>
 		changes.pipe(
 			Stream.mapAccum(Function.constant(-1), (previous, state) => [
@@ -222,23 +244,22 @@ const Pager = Mount.makeStream(
 				if (!(node instanceof HTMLElement) || state.renderer !== initial.renderer) return Stream.empty
 				const slot = node.querySelector(`[data-turn="${CSS.escape(state.selection)}"]`)
 				if (Predicate.isNull(slot)) return Stream.empty
-				return Stream.merge(
-					navigation(node, slot, {place: change.place}),
-					Stream.fromEventListener(node, 'scrollend').pipe(
-						Stream.filterMap(
-							Filter.fromPredicateOption(() => {
-								const frame = node.getBoundingClientRect()
-								if (frame.width <= 0) return Option.none()
-								const turned = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
-								if (Predicate.isNull(turned) || Math.abs(turned.getBoundingClientRect().left - frame.left) > 1) {
-									return Option.none()
-								}
-								return Option.filter(Number.parse(turned.getAttribute('data-turn') ?? ''), Schema.is(Schema.Natural))
-							})
-						),
-						Stream.filter(page => `${page}` !== state.selection),
-						Stream.map(page => ({from: state.selection, page, placed: state.placed, renderer: state.renderer}))
-					)
+				return Stream.fromEventListener(node, 'scrollend').pipe(
+					Stream.filterMap(
+						Filter.fromPredicateOption(() => {
+							const frame = node.getBoundingClientRect()
+							if (frame.width <= 0) return Option.none()
+							const turned = node.children.item(Number.round(Math.abs(node.scrollLeft) / frame.width, 0))
+							if (Predicate.isNull(turned) || Math.abs(turned.getBoundingClientRect().left - frame.left) > 1) {
+								return Option.none()
+							}
+							return pageAt(turned)
+						})
+					),
+					Stream.filter(page => `${page}` !== state.selection),
+					Stream.map(page => ({from: state.selection, page})),
+					Stream.merge(navigation(node, slot, {enters: state.enters, place: change.place})),
+					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			})
 		)
@@ -278,7 +299,12 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 					.watch(
 						Strip(h),
 						Mount.map(
-							Pager({placed: reader.placed, renderer: screen.renderer, selection: reader.selection}),
+							Pager({
+								enters: reader.enters,
+								placed: reader.placed,
+								renderer: screen.renderer,
+								selection: reader.selection
+							}),
 							Message.Turned
 						)
 					)
@@ -341,7 +367,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 
 // On phones a tap brings back the chapter title and Back without a page counter.
 export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
-	const line = screen.saveProblem ?? screen.notice ?? ''
+	const line = screen.notice ?? ''
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
 	return Reader(h, {

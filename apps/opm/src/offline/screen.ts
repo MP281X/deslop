@@ -7,8 +7,9 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {Manifest} from '#chapters/contract.ts'
+import type {ProgressPoint, ReadingSave} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
-import type {Catalogue, Progress, Unsent} from '#chapters/shared.ts'
+import type {Catalogue} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
@@ -18,9 +19,9 @@ export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manif
 
 export type RememberOptions = {
 	readonly catalogue?: Catalogue
-	readonly progress?: Progress
+	readonly progress?: readonly ProgressPoint[]
 	readonly revision?: Manifest
-	readonly unsent?: readonly Unsent[]
+	readonly unsent?: readonly ReadingSave[]
 }
 
 export const chapterSnapshot = Effect.gen(function* () {

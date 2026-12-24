@@ -19,6 +19,7 @@ import {numbersOf, missingRanges, rangeLabel} from '#chapters/sources.ts'
 declare module 'effect/reactivity/Reactivity' {
 	interface Keys {
 		readonly chapters: never
+		readonly reading: never
 		// Reactivity subscribes all record keys to their common parent. Separate strings keep a repair local to its chapter.
 		readonly [manifest: `${string}:${number}`]: never
 	}

@@ -179,7 +179,7 @@ function seedOpm(db, now) {
 			now - (31 - number) * 7 * DAY
 		)
 	}
-	const read = db.prepare('INSERT INTO reading (series, number, done, page) VALUES (?, ?, 1, 11)')
+	const read = db.prepare('INSERT INTO reading (series, number, done, page, readAt) VALUES (?, ?, 1, 11, 1)')
 	for (let number = 1; number <= 20; number++) read.run('manga', number)
 }
 

@@ -1,11 +1,10 @@
 import {Array, Option, Predicate} from 'effect'
 
-import {failureAlert} from '@deslop/components/components'
 import {listTitle} from '@deslop/components/format'
 import {LOADING, READY} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
-import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
+import {accountNotice, webComponents} from '@deslop/components/web/components'
 import {SearchInput} from '@deslop/components/web/controls'
 import {ROW_OPEN} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
@@ -66,12 +65,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 					.value(screen.query)
 			}).key('library'),
 			Predicate.isNotUndefined(screen.reader) && ChapterReader(h, screen, screen.reader),
-			...Option.toArray(
-				Option.match(screen.saveAlert, {
-					onNone: () => accountNotice(h, screen.accountSignOut),
-					onSome: issue => Option.some(failureToast(h, failureAlert({...issue, dismiss: screen.saveSeen})))
-				})
-			)
+			...Option.toArray(accountNotice(h, screen.accountSignOut))
 		)
 	)
 }
