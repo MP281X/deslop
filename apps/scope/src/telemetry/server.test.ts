@@ -7,7 +7,7 @@ import {Array, DateTime, Duration, Effect, Layer, Number, Option, Predicate, Sch
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import type {TimeFrame} from '@deslop/runtime/shared/time'
+import type {Range} from '@deslop/components/range'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, ourService} from './contract.ts'
 import type {LogCursor} from './contract.ts'
@@ -25,7 +25,7 @@ const layer = Ingestion.layer.pipe(
 	Layer.provide(NodeCrypto.layer)
 )
 
-function everyOperation(range: TimeFrame) {
+function everyOperation(range: Range) {
 	return Effect.map(
 		Telemetry.use(reads =>
 			reads.readOperations({release: Option.none(), since: range, streams: false}, groups => ({

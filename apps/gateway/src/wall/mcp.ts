@@ -2,9 +2,9 @@ import {Array, Duration, Effect, Schema, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
+import {RANGE_DURATIONS} from '@deslop/components/range'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 import {AuthError, CurrentUser} from '@deslop/runtime/shared/auth'
-import {TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
 import {AppSpend, UseRange} from './contract.ts'
 import {GatewayWall} from './server.ts'
@@ -62,7 +62,7 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 			read_ai_use: Effect.fnUntraced(function* (input) {
 				return {
 					apps: pipe(
-						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(TIME_FRAME_DURATIONS[input.range])),
+						yield* metering.hours((yield* CurrentUser).id, Duration.toHours(RANGE_DURATIONS[input.range])),
 						byApp,
 						Array.map(app => AppSpend.make({...app.use, app: app.name, models: byModel(app.calls)}))
 					),
