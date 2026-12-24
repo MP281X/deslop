@@ -24,7 +24,7 @@ import {detached, layerSpans, outcomeOf, withOutcome} from '#shared/spans.ts'
 const SLOW = Duration.seconds(1)
 
 // The requests programs send each other by themselves: which release answers, who a caller is, and an agent connecting.
-const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `POST ${MCP_PATH}`]
+export const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`, `POST ${MCP_PATH}`]
 
 // Marks the span a round starts with.
 const Leads = Context.Reference('@deslop/runtime/server/rounds/Leads', {defaultValue: Function.constFalse})

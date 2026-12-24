@@ -1,12 +1,12 @@
-import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema} from 'effect'
 
 import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
 import {CLIENT_HEADER} from '#shared/auth.ts'
 import {layerSpans} from '#shared/spans.ts'
 
-// What Effect's server and MCP spans say of the caller, and the link they came by, which may carry a click id.
-const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.query', 'user_agent.original']
+// What Effect's server and MCP spans say of the caller, and what they typed or followed, which may carry a click id.
+const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.path', 'url.query', 'user_agent.original']
 
 // Whether strangers open this app. What it records then says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
 export const Strangers = Context.Reference('@deslop/runtime/server/strangers/Strangers', {
@@ -46,24 +46,21 @@ export const layerWithoutCallers = Layer.mergeAll(
 		if (options.kind !== 'server') return span
 		const record = span.attribute.bind(span)
 		span.attribute = (key, value) => {
-			if (Array.contains(CALLER, key)) return
-			// Only a path the app serves by name; any other is what the visitor typed or followed.
-			if (
-				key === 'url.path' &&
-				!Array.contains(['/', ...pipe(options.name, String.split(' '), Array.drop(1))], value)
-			) {
-				return
-			}
-			record(key, value)
+			if (!Array.contains(CALLER, key)) record(key, value)
 		}
 		const end = span.end.bind(span)
 		span.end = (endTime, exit) => {
+			const route = span.attributes.get('http.route')
 			end(
 				endTime,
 				Exit.isSuccess(exit)
 					? exit
 					: Exit.failCause(
-							Cause.fromReasons(Array.map(exit.cause.reasons, reason => hideAddress(reason, options.name)))
+							Cause.fromReasons(
+								Array.map(exit.cause.reasons, reason =>
+									hideAddress(reason, Predicate.isString(route) ? route : options.name)
+								)
+							)
 						)
 			)
 		}

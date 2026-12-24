@@ -79,10 +79,8 @@ export function layerHttp<const Routes extends readonly AccessRoute<unknown, unk
 > {
 	return Layer.effectDiscard(
 		Effect.gen(function* () {
-			const router = yield* AppRouter
 			const registered = yield* Effect.isEffect(routes) ? routes : Effect.succeed(routes)
-			yield* router.router.addAll(registered)
-			router.named(registered)
+			yield* (yield* AppRouter).router.addAll(registered)
 		})
 	)
 }
@@ -329,15 +327,13 @@ const layerRpcProtocol = Layer.effect(
 	RpcServer.Protocol,
 	Effect.gen(function* () {
 		const websocket = yield* RpcServer.makeProtocolWithHttpEffectWebsocket
-		const router = yield* AppRouter
-		yield* router.router.add(
+		yield* (yield* AppRouter).router.add(
 			'GET',
 			RPC_PATH,
 			Effect.updateService(websocket.httpEffect, HttpServerRequest.HttpServerRequest, request =>
 				request.modify({headers: pipe(request.headers, Headers.remove(FRAME_HEADERS), Headers.set(FRAME_HEADERS, ''))})
 			)
 		)
-		router.named([{method: 'GET', path: RPC_PATH}])
 		return RpcServer.Protocol.of({
 			...websocket.protocol,
 			run: Effect.fnUntraced(function* (receive) {
