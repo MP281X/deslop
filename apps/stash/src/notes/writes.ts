@@ -8,7 +8,7 @@ import {SqlModel, SqlSchema} from 'effect/sql'
 import type {newNote} from './changes.ts'
 import {wordsWith} from './changes.ts'
 import {NamedTag, Note, NoteAnswer, NoteId, NoteTag, NotesError, RetiredNote, Tag, TagEntry} from './contract.ts'
-import type {Capture, Failure, Organization} from './contract.ts'
+import type {Capture, Failure, Organization, TagName} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Folder, Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
@@ -150,28 +150,40 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		input: {
 			author: Option.Option<string>
 			document: string
+			// The tags in use when the organizer filed it.
+			offered: readonly TagName[]
 			organization: Organization
 			pictures: Option.Option<Staged>
 			text: string
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
-		// Its words are all that can have changed since then, and that change asked for a read of its own.
+		// Its words are all that can have changed since then, and that change asked for a read of its own while it waited.
 		if (note?.text !== input.text) return Option.none<Folder>()
 		const readAt = yield* asNotesError(nextReadAt)
 		// Only a new save is filed by the organizer: one read again stays under the tags it has by now, also where one split during the read.
 		if (Option.isNone(yield* filed(id))) {
-			yield* Array.match(
-				reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name'))).tags,
-				{
-					onEmpty: () => Effect.void,
-					onNonEmpty: tags =>
-						Effect.andThen(
-							defineTags(tags),
-							insertNoteTags(Array.map(tags, (entry, position) => ({noteId: id, position, tag: entry.name})))
-						)
-				}
-			)
+			const inUse = Array.map(yield* listTagEntries(), Struct.get('name'))
+			const tags = reconcileOrganization(input.organization, inUse).tags
+			// Filed under a tag split meanwhile, it is asked again, so the tag does not come back beside its halves.
+			if (
+				pipe(
+					Array.map(tags, Struct.get('name')),
+					Array.intersection(Array.difference(input.offered, inUse)),
+					Array.isReadonlyArrayNonEmpty
+				)
+			) {
+				yield* organizeLater(id)
+				return Option.none<Folder>()
+			}
+			yield* Array.match(tags, {
+				onEmpty: () => Effect.void,
+				onNonEmpty: named =>
+					Effect.andThen(
+						defineTags(named),
+						insertNoteTags(Array.map(named, (entry, position) => ({noteId: id, position, tag: entry.name})))
+					)
+			})
 		}
 		const previous = yield* pictures.replace(note, input.pictures)
 		yield* updateRead({

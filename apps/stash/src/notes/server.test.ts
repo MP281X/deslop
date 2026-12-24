@@ -67,6 +67,7 @@ const readWith = Effect.fnUntraced(function* (
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
+		offered: [],
 		organization: Organization.make({
 			definitions: [],
 			lessons: [],
@@ -208,6 +209,7 @@ it.layer(notesLayer)(test =>
 			yield* notes.read(FIRST, {
 				author: Option.none(),
 				document: 'Stale',
+				offered: [],
 				organization: Organization.make({
 					definitions: [],
 					lessons: [],
@@ -422,6 +424,7 @@ it.layer(notesLayer)(test =>
 				yield* notes.read(id, {
 					author: Option.none(),
 					document: 'A post',
+					offered: [],
 					organization: Organization.make({
 						definitions: [],
 						lessons: [],

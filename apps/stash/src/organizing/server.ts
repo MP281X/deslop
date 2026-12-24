@@ -91,7 +91,7 @@ export const layerOrganizing = Layer.effectDiscard(
 				{attributes: {'note.id': id}, trigger: Option.getOrUndefined(request)}
 			)
 		})
-		// What nothing reads though it waits: a restart cut it short, its tags changed while it was read, or its read could not start. The note saved last goes first.
+		// What nothing reads though it waits: a restart cut it short, or its read could not start. The note saved last goes first.
 		const resume = Effect.gen(function* () {
 			const waiting = Array.filter(yield* listOrganizing(), note => !FiberMap.hasUnsafe(runs.running, note.id))
 			yield* Queue.offerAll(

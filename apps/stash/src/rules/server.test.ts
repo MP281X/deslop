@@ -48,6 +48,7 @@ const read = Effect.fnUntraced(function* (id: NoteId) {
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',
+		offered: [],
 		organization: Organization.make({
 			definitions: [],
 			lessons: [Lesson.make({heading: 'Grid', rule: 'Align'})],

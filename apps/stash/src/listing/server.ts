@@ -23,26 +23,28 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		return {
 			// The whole list each time it changes, and at once for a reader that opens it: without its notes where it holds them already.
 			events: (held: Option.Option<string>) =>
-				sql
-					.reactive(['notes'], queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}))
-					.pipe(
-						// The answer to a write goes out first, and writes close together make one list.
-						Stream.debounce('20 millis'),
-						Stream.mapEffect(
-							Effect.fnUntraced(function* (items, sent) {
-								const notes = Array.map(items, tileOf)
-								const text = yield* Schema.encodeEffect(TilesJson)(notes)
-								const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
-								// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
-								return NotesEvent.make({
-									notes: Option.liftPredicate(notes, () => sent > 0 || !Option.contains(held, revision)),
-									revision
-								})
+				sql.reactive(['notes'], Effect.void).pipe(
+					Stream.buffer({capacity: 1, strategy: 'sliding'}),
+					Stream.mapEffect(
+						Effect.fnUntraced(function* (_, sent) {
+							// The answer to a write goes out first, and writes close together make one list.
+							if (sent > 0) yield* Effect.sleep('20 millis')
+							const notes = Array.map(
+								yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
+								tileOf
+							)
+							const text = yield* Schema.encodeEffect(TilesJson)(notes)
+							const revision = yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))
+							// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
+							return NotesEvent.make({
+								notes: Option.liftPredicate(notes, () => sent > 0 || !Option.contains(held, revision)),
+								revision
 							})
-						),
-						Stream.mapError(asStorageNotesError),
-						Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
+						})
 					),
+					Stream.mapError(asStorageNotesError),
+					Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
+				),
 			// The notes with these ids, newest first, as a page lists them; an id no longer saved is left out.
 			items: Effect.fn('Listing.items')(function* (ids: readonly NoteId[]) {
 				if (Array.isReadonlyArrayEmpty(ids)) return Array.empty<NoteItem>()

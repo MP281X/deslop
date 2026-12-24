@@ -45,6 +45,7 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
+const SECOND = NoteId.make('7a2d0b63-9e1f-4d4c-8b62-3a7e8f9c0d12')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const REFUSAL = MediaError.make({
 	message: 'Save your OpenCode service account key in Gateway',
@@ -103,12 +104,13 @@ const start = Effect.fnUntraced(function* (
 							: Array.filter(input.links, (link: Linked) => link.text === 'Docs')
 					}),
 					organize: Effect.fnUntraced(function* () {
+						const name = yield* Ref.get(tag)
 						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
 						return Organization.make({
 							definitions: [],
 							lessons: [],
 							summary: 'Summary',
-							tags: [TagName.make(yield* Ref.get(tag))],
+							tags: [TagName.make(name)],
 							title: 'An article'
 						})
 					})
@@ -137,8 +139,8 @@ const start = Effect.fnUntraced(function* (
 		reader: Context.get(context, Reader),
 		reads,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
-		settled: Effect.fnUntraced(function* (retries = 0) {
-			return yield* sql.reactive(['notes'], notes.get(FIRST)).pipe(
+		settled: Effect.fnUntraced(function* (retries = 0, id: NoteId = FIRST) {
+			return yield* sql.reactive(['notes'], notes.get(id)).pipe(
 				Stream.filter(note => note.status === 'ready' || (note.status === 'failed' && note.retries === retries)),
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
@@ -303,6 +305,30 @@ it.layer(NodeServices.layer)(test => {
 			)
 			yield* server.reader.readWhole(first)
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['layout'])
+		})
+	)
+
+	test.effect(
+		'files a new note again when the tag chosen for it was split meanwhile',
+		Effect.fnUntraced(function* () {
+			const tag = yield* Ref.make('interface')
+			const server = yield* start(yield* Ref.make(0), tag)
+			yield* server.notes.capture(Capture.make({id: SECOND, text: 'Grid layouts'}))
+			yield* server.settled(0, SECOND)
+			yield* Ref.set(
+				server.meanwhile,
+				pipe(
+					server.sql`INSERT INTO tags (name) VALUES ('layout')`,
+					Effect.andThen(server.sql`UPDATE note_tags SET tag = 'layout'`),
+					Effect.andThen(server.sql`DELETE FROM tags WHERE name = 'interface'`),
+					Effect.andThen(Ref.set(tag, 'layout')),
+					Effect.mapError(() => GONE)
+				)
+			)
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			assert.strictEqual((yield* server.settled()).status, 'ready')
+			const tags = yield* server.notes.tagEntries()
+			assert.deepStrictEqual(Array.map(tags, Struct.pick(['count', 'name'])), [{count: 2, name: 'layout'}])
 		})
 	)
 

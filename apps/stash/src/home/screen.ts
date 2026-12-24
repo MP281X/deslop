@@ -305,11 +305,12 @@ function saveOf(input: SaveInput) {
 
 // A save is worked out again only when it changes, or as a stuck one's hours go by, so a new list or a clock tick redraws no other tile.
 const saves = MutableHashMap.empty<string, {readonly from: Saved; readonly now: DateTime.Utc; readonly save: Save}>()
+const isSame = Schema.toEquivalence(Saved)
 
 function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 	return pipe(
 		MutableHashMap.get(saves, from.id),
-		Option.filter(known => Equal.equals(known.from, from) && (known.now === now || Option.isNone(known.save.trouble))),
+		Option.filter(known => isSame(known.from, from) && (known.now === now || Option.isNone(known.save.trouble))),
 		Option.map(Struct.get('save')),
 		Option.getOrElse(() => {
 			const save = make()

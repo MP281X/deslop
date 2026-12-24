@@ -381,6 +381,7 @@ function* makeReader() {
 			yield* notes.read(note.id, {
 				author: found.author,
 				document: document.markdown,
+				offered: Array.map(tags, Struct.get('name')),
 				organization,
 				pictures: document.pictures,
 				text: note.text

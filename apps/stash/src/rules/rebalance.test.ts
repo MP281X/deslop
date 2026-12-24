@@ -34,6 +34,7 @@ const file = Effect.fnUntraced(function* (number: number, tag: string) {
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'Article',
+		offered: [],
 		organization: Organization.make({
 			definitions: [],
 			lessons: [],
