@@ -6,7 +6,7 @@ export type Scheme = typeof Scheme.Type
 export const Scheme = Schema.Literals(['light', 'dark'])
 
 export type Tone = typeof Tone.Type
-export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new', 'scheduled'])
+export const Tone = Schema.Literals(['healthy', 'warning', 'error', 'progress', 'inactive', 'new'])
 
 // On the web, a value can also take the app's own tint (`--accent`) where it marks what to pick up or what is new to the app, such as reading progress and a new chapter.
 export type TextTone = typeof TextTone.Type
@@ -37,7 +37,6 @@ export const iphonePalettes = {
 		ink3: '#5a5a5e',
 		new: '#ffffff',
 		progress: '#ffffff',
-		scheduled: '#66e0d5',
 		tile: '#2c2c2e',
 		warning: '#ff9f0a'
 	},
@@ -54,7 +53,6 @@ export const iphonePalettes = {
 		ink3: '#c4c4c7',
 		new: '#000000',
 		progress: '#000000',
-		scheduled: '#005f5f',
 		tile: '#e5e5ea',
 		warning: '#a62a00'
 	}

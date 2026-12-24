@@ -225,18 +225,13 @@ export function dayOf(at: DateTime.DateTime, now: DateTime.DateTime) {
 	return inZone(at, 'dayWithYear')
 }
 
-// The word each state takes on every surface, so a state never reads two ways: a chip on the web, its row in an MCP view and its label on the iPhone. An app's own states, such as a span that passed, stay in its screen model.
+// The word each state takes on every surface, so a state never reads two ways. An app's own states, such as a span that passed, stay in its screen model.
 export const STATUS = {
 	cancelled: 'Cancelled',
 	failed: 'Failed',
-	idle: 'Idle',
-	live: 'Live',
 	new: 'New',
 	reading: 'Reading',
-	running: 'Running',
-	starting: 'Starting',
 	stopped: 'Stopped',
-	stopping: 'Stopping',
 	waiting: 'Waiting'
 } as const
 

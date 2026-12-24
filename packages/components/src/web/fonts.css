@@ -1,9 +1,5 @@
 /* Geist beside Geist Mono, Fontsource 5.3.1, for a public page with a design of its own. */
 @import './mono.css';
-:where(:root) {
-	--font-sans: 'Geist Variable', system-ui, sans-serif;
-	--font-mono: 'Geist Mono Variable', ui-monospace, monospace;
-}
 
 @font-face {
 	font-family: 'Geist Variable';

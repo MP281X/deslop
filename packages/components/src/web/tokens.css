@@ -60,27 +60,21 @@
 }
 
 /* Each app's muted, earthy tint, as APP_TINTS gives it to the iPhone. Never blue or purple. */
-:root[data-app='deploy'],
 [data-app='deploy'] {
 	--accent: light-dark(#7f4a2c, #c49a7a);
 }
-:root[data-app='gateway'],
 [data-app='gateway'] {
 	--accent: light-dark(#b0476b, #ee8aa2);
 }
-:root[data-app='opm'],
 [data-app='opm'] {
 	--accent: light-dark(#6f5220, #c2a06a);
 }
-:root[data-app='scope'],
 [data-app='scope'] {
 	--accent: light-dark(#1f7f7c, #9be4df);
 }
-:root[data-app='stash'],
 [data-app='stash'] {
 	--accent: light-dark(#8a6210, #e8c06e);
 }
-:root[data-app='trips'],
 [data-app='trips'] {
 	--accent: light-dark(#3c6a4d, #8fb39b);
 }

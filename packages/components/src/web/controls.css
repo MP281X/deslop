@@ -30,6 +30,11 @@
 	color: var(--panel);
 }
 
+/* Ink on ink would hide the ring, so it stands off the button. */
+.ui-button[data-variant='primary']:focus-visible {
+	outline-offset: 2px;
+}
+
 .ui-button[data-variant='danger'] {
 	color: var(--error);
 }
