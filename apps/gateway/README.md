@@ -1,6 +1,6 @@
 # Gateway
 
-Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps, by tailnet device or browser session, signs its owner in with GitHub, holds their AI keys and shows it all on one screen: what each app spends on AI, each key, and each browser signed in.
+Gateway is the identity service and the AI gateway for one person. It names every caller for the other apps and holds the owner's AI keys.
 
 Two things open the apps, and nothing else does:
 
@@ -12,5 +12,3 @@ For hosted GitHub sign-in, pass `--domain` and set the GitHub OAuth application'
 If `GITHUB_ADMINS` is ever wrong, the tailnet still lets you in: put the right id in `~/.deslop/gateway.env` and run `systemctl --user restart deslop-gateway`. A missing or malformed id stops a new release from starting, and the updater puts the last serving one back.
 
 Without `--domain` every caller is the developer, so a local Gateway needs no GitHub app.
-
-Gateway's MCP server says which AI keys are saved and whether they work, and what AI cost by app and model, never a key, a device or a sign-in. Agents reach other MCP servers through T3, not Gateway.

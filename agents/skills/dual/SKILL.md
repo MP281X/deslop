@@ -25,15 +25,22 @@ Give the user the link once and end the turn. Go on when they are back.
 Project `DOS`, board 1053, through DualOS.
 
 - DualOS signs in as a service account, so `currentUser()` is not the user: use `712020:87e4f57e-6b5d-40ab-8dfa-faf159ead71a`.
-- To Do is `status = "To Do"`. `statusCategory` also returns the Backlog.
-- For "all tickets", read every page, unassigned ones too.
-- **What to work on next:** rank the unassigned To Do by priority (P1 first), size and how well you can solve it alone. Change nothing.
-- **Taking a ticket:** assign it to the user and move it to Doing (transition 21).
-- **Before building one,** check whether the code already does it.
+- To Do is `status = "To Do"`. `statusCategory` also returns the Backlog. Read every page.
+- **Not yours:** never move, assign or work on a ticket that is assigned to someone else or that they work on.
+- **What to propose:** the user's own and the unassigned ones in To Do and Backlog. With few big things open, a big one to plan; with many, small ones that need little or no planning. P1 first.
+- **Before proposing one,** reproduce it on the current code and look for a fix already made, in the code, the open MRs and production. Say whether it still makes sense: old ones may be useless or replaced.
+- **Once picked:** assign it to the user, move it to Doing (transition 21) and link it to its thread. Small tickets share one MR, one commit each.
+- **After that** it follows its MR, whatever the repository's own rule says: marked ready is PR Review, merged is To deploy, in production is Done. No comments, no new tickets.
+
+## Production data
+
+`~/dumps/prod-db` starts this worktree's own copy of production in seconds and prints its address; `preview` runs on one too. Settling the thread deletes both. Keys, sign-ins and real addresses are taken out and nothing in it runs by itself.
+
+Use it without being told, for every migration, query, list or screen: no row lost, no slow query, nothing that breaks on real names and sizes. Never show customer names in a PR or a page.
 
 ## Preview
 
-The `preview` script runs the worktree's own build and database. `settle` deletes both. To read its data:
+The `preview` script runs the worktree's own build on its own copy of production, signed in as a superadmin. `settle` deletes both. To read its data:
 
 ```bash
 stage="wt-$(printf %s "$(git rev-parse --show-toplevel)" | sha256sum | cut -c 1-12)"

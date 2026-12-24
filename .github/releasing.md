@@ -7,9 +7,7 @@ Actions use major tags (e.g. `actions/checkout@v7`), never commits; `setup-vp` p
 
 ## Pull requests
 
-Push restacked branches together so the stack tip has every lower head. Lower layers run `vp check`; standalone PRs and stack tips merge `main` and run checks, builds and tests in parallel. Shared changes run the generator; changes to only agent settings and Markdown (not in an app's source or generator template) check format, places, text and manifests. If a stack splits or loses its tip, rerun the full run (`gh run rerun <run>`) on each new tip before merging (rerunning `Verify` alone reruns nothing).
-
-`Verify` is required and passes only when all parts pass; it caches exact content for 14 days so `main` publishes without re-running if nothing landed in between.
+Push restacked branches together so the stack tip has every lower head. Lower layers run `vp check`; standalone PRs and stack tips merge `main` and run checks, builds and tests in parallel. Shared changes run the generator; changes to only agent settings and Markdown (not in an app's source or generator template) check format, places, text and manifests. If a stack splits or loses its tip, rerun the full run (`gh run rerun <run>`) on each new tip before merging.
 
 PR edits never trigger Verify. After changing base branch, push a commit or reopen the PR to verify the new merge.
 
@@ -43,8 +41,7 @@ Merging to `main` publishes changed npm packages and skips Apple (daily upload c
 
 - **Manual npm:** `gh workflow run deploy.yaml -f servers=true` from `main`.
 - **Reruns:** keep their run number, skipping npm or TestFlight if a later run already shipped (summary says which).
-- **Apple:** up to 5 Macs archive/upload changed apps in parallel; summaries list uploaded/skipped/failed per stage, and one failure doesn't block others. Accepted uploads record a `testflight-<app>` GitHub deployment with build fingerprint (valid 85 days so unchanged apps re-upload before 90-day expiry). Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next daily re-uploads it. Uploaded ≠ processed: check TestFlight tab.
-- **Locks:** newer pushes cancel older PR or npm runs; merges never cancel daily/requested uploads. TestFlight serializes under one lock, re-checking latest records before archiving.
+- **Apple:** one app's failure doesn't block the others. Apple rejects duplicate build numbers, so a run failing after upload without recording can't be retried; next daily re-uploads it. Uploaded ≠ processed: check TestFlight tab.
 - **npm:** published versions appear via `npm view @deslop/<name> version` (registry may lag several minutes).
 - **Production:** update timer installed the release once `/api/runtime` returns 200 with the new version.
 - **Follow-up:** once authorized, finish Apple Developer IDs/capabilities and App Store Connect TestFlight groups in T3 browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/server/references/setup.md#keyring-and-mcp)) for new/moved MCP servers.
