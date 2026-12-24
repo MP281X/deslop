@@ -77,9 +77,9 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               profile(pose.window)
-              // With no button at all the bar goes and the page moves up, to jump down when the account arrives.
+              // With nothing in it the bar goes and the page moves up, to jump down when the account arrives.
               if !hasAccount {
-                ToolbarItem(placement: .topBarTrailing) { Button {} label: { Image(systemName: "circle").opacity(0) }.disabled(true).accessibilityHidden(true) }
+                ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
                   .sharedBackgroundVisibility(.hidden)
               }
             }

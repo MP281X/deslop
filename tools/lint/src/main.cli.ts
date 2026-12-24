@@ -87,12 +87,23 @@ function repositoryPlacement(file: string) {
 	return undefined
 }
 
+// `:(glob)` lets `**/` match no folder at all; without it a file directly in `ios/` is missed.
 const workspaceFiles = Effect.fnUntraced(function* (...paths: readonly string[]) {
 	return pipe(
 		yield* (yield* ChildProcessSpawner.ChildProcessSpawner).string(
-			ChildProcess.make('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...paths], {
-				forceKillAfter: '5 seconds'
-			})
+			ChildProcess.make(
+				'git',
+				[
+					'ls-files',
+					'-z',
+					'--cached',
+					'--others',
+					'--exclude-standard',
+					'--',
+					...Array.map(paths, path => `:(glob)${path}`)
+				],
+				{forceKillAfter: '5 seconds'}
+			)
 		),
 		String.split('\0'),
 		Array.filter(String.isNonEmpty)
