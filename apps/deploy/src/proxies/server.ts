@@ -59,6 +59,11 @@ export class CaddyConfig extends Schema.Class<CaddyConfig, {readonly brand: uniq
 	)
 }) {}
 
+// One site as the Caddyfile holds it.
+function siteOf(row: Exposure) {
+	return `${row.hostname} {\n\tencode\n\treverse_proxy 127.0.0.1:${row.port}\n}\n`
+}
+
 // The Deslop runtime a port's server reports, if it answers as one. A local server need not speak Deslop, but a redirect cannot attest to the local origin.
 const readRuntime = Effect.fnUntraced(function* (port: number) {
 	yield* Effect.annotateCurrentSpan({port})
@@ -90,39 +95,36 @@ const readRuntime = Effect.fnUntraced(function* (port: number) {
 })
 
 // Those of `rows` that Caddy holds at their address and port.
-const readServed = Effect.fnUntraced(
-	function* (rows: readonly Exposure[]) {
-		const addresses = pipe(
-			yield* fetchDecoded(
-				// Caddy answers a fetch only when it names Caddy's own address as its origin.
-				HttpClientRequest.get(`${CADDY_ADMIN}/config/`, {headers: {origin: CADDY_ADMIN}}),
-				okJson(CaddyConfig),
-				Duration.seconds(2)
-			),
-			config => Option.toArray(config.apps),
-			Array.flatMap(apps => Record.values(apps.http.servers)),
-			Array.flatMap(Struct.get('routes')),
-			Array.flatMap(route =>
-				pipe(
-					route.match,
-					Array.flatMap(Struct.get('host')),
-					Array.cartesianWith(
-						pipe(
-							route.handle,
-							Array.flatMap(Struct.get('routes')),
-							Array.flatMap(Struct.get('handle')),
-							Array.flatMap(step => Array.flatten(Option.toArray(step.upstreams)))
-						),
-						(host, upstream) => `${host} ${upstream.dial}`
-					)
+const readServed = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+	const addresses = pipe(
+		yield* fetchDecoded(
+			// Caddy answers a fetch only when it names Caddy's own address as its origin.
+			HttpClientRequest.get(`${CADDY_ADMIN}/config/`, {headers: {origin: CADDY_ADMIN}}),
+			okJson(CaddyConfig),
+			Duration.seconds(2)
+		),
+		config => Option.toArray(config.apps),
+		Array.flatMap(apps => Record.values(apps.http.servers)),
+		Array.flatMap(Struct.get('routes')),
+		Array.flatMap(route =>
+			pipe(
+				route.match,
+				Array.flatMap(Struct.get('host')),
+				Array.cartesianWith(
+					pipe(
+						route.handle,
+						Array.flatMap(Struct.get('routes')),
+						Array.flatMap(Struct.get('handle')),
+						Array.flatMap(step => Array.flatten(Option.toArray(step.upstreams)))
+					),
+					(host, upstream) => `${host} ${upstream.dial}`
 				)
-			),
-			HashSet.fromIterable
-		)
-		return Array.filter(rows, row => HashSet.has(addresses, `${row.hostname} 127.0.0.1:${row.port}`))
-	},
-	Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: 'Caddy did not say what it serves'}))
-)
+			)
+		),
+		HashSet.fromIterable
+	)
+	return Array.filter(rows, row => HashSet.has(addresses, `${row.hostname} 127.0.0.1:${row.port}`))
+})
 
 // This worker's HTTPS front, Caddy, and what a port's server says it is.
 export class Proxies extends Context.Service<
@@ -132,7 +134,7 @@ export class Proxies extends Context.Service<
 		readonly apply: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
 		// The Deslop runtime a port's server reports, if it answers as one.
 		readonly runtime: (port: number) => Effect.Effect<Option.Option<RuntimeConfig>, DeployError>
-		// Those of these rows that Caddy serves now, at the same address and port. Its file may hold what it refused to load.
+		// Those of these rows that Caddy serves now and its file, Deploy's last decision, still holds. After a failed load the two differ: a site only in the file was never served, and one only in Caddy was withdrawn.
 		readonly served: (rows: readonly Exposure[]) => Effect.Effect<readonly Exposure[], DeployError>
 		// Caddy accepts these rows; nothing changes.
 		readonly validate: (rows: readonly Exposure[]) => Effect.Effect<void, DeployError>
@@ -182,7 +184,7 @@ export class Proxies extends Context.Service<
 						staged,
 						`{\n\tadmin 127.0.0.1:${CADDY_ADMIN_PORT}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.String))(path.join(directory, 'caddy'))}\n\t}\n}\n\n${pipe(
 							rows,
-							Array.map(row => `${row.hostname} {\n\tencode\n\treverse_proxy 127.0.0.1:${row.port}\n}\n`),
+							Array.map(siteOf),
 							Array.join('\n')
 						)}`
 					)
@@ -231,7 +233,16 @@ export class Proxies extends Context.Service<
 						)
 					),
 					runtime: Effect.fn('Proxies.runtime')(port => Effect.provideContext(readRuntime(port), http)),
-					served: Effect.fn('Proxies.served')(rows => Effect.provideContext(readServed(rows), http)),
+					served: Effect.fn('Proxies.served')(
+						function* (rows) {
+							const file = yield* fs.readFileString(configFile)
+							return Array.filter(yield* readServed(rows), row => String.includes(file, `\n${siteOf(row)}`))
+						},
+						Effect.provideContext(http),
+						Effect.mapError(cause =>
+							DeployError.make({cause: Option.some(cause), message: 'Caddy did not say what it serves'})
+						)
+					),
 					validate: Effect.fn('Proxies.validate')(
 						function* (rows) {
 							yield* written(rows)

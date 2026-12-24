@@ -43,37 +43,44 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 	rows: readonly ReturnType<typeof decision>[]
 ) {
 	const previous = yield* Ref.get(loaded)
-	// A site whose port cannot be read stays as Caddy has it, so it neither goes down nor holds back the others.
 	const unreadable = Array.filter(rows, entry => entry.seen === 'Unavailable')
-	const prior = HashSet.fromIterable(
-		Array.map(
-			yield* Option.match(previous, {
-				onNone: () =>
-					Array.isReadonlyArrayEmpty(unreadable)
-						? Effect.succeed(Array.empty<Exposure>())
-						: proxies.served(Array.map(unreadable, Struct.get('row'))),
-				onSome: Effect.succeed
-			}),
-			Struct.get('name')
-		)
-	)
-	const sites = pipe(
-		rows,
-		Array.filter(entry => entry.publish || (entry.seen === 'Unavailable' && HashSet.has(prior, entry.row.name))),
-		Array.map(Struct.get('row'))
-	)
-	const failure = yield* Option.match(previous, {
-		onNone: () => Array.isReadonlyArrayNonEmpty(rows),
-		onSome: last =>
-			!Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
-	})
-		? proxies.apply(sites).pipe(
-				Effect.andThen(Ref.set(loaded, Option.some(sites))),
-				Effect.onError(() => Ref.set(loaded, Option.none())),
-				Effect.flip,
-				Effect.option
+	const failure = yield* pipe(
+		Effect.gen(function* () {
+			// A site whose port cannot be read stays as Caddy has it, so it neither goes down nor holds back the others.
+			const prior = HashSet.fromIterable(
+				Array.map(
+					yield* Option.match(previous, {
+						onNone: () =>
+							Array.isReadonlyArrayEmpty(unreadable)
+								? Effect.succeed(Array.empty<Exposure>())
+								: proxies.served(Array.map(unreadable, Struct.get('row'))),
+						onSome: Effect.succeed
+					}),
+					Struct.get('name')
+				)
 			)
-		: Effect.succeedNone
+			const sites = pipe(
+				rows,
+				Array.filter(entry => entry.publish || (entry.seen === 'Unavailable' && HashSet.has(prior, entry.row.name))),
+				Array.map(Struct.get('row'))
+			)
+			if (
+				Option.match(previous, {
+					onNone: () => Array.isReadonlyArrayEmpty(rows),
+					onSome: last =>
+						Array.makeEquivalence<Exposure>((a, b) => a.hostname === b.hostname && a.port === b.port)(last, sites)
+				})
+			) {
+				return
+			}
+			yield* proxies.apply(sites).pipe(
+				Effect.andThen(Ref.set(loaded, Option.some(sites))),
+				Effect.onError(() => Ref.set(loaded, Option.none()))
+			)
+		}),
+		Effect.flip,
+		Effect.option
+	)
 	if (Option.isNone(failure)) {
 		yield* pipe(
 			rows,

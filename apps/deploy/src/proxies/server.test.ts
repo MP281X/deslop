@@ -61,8 +61,8 @@ const LOADED = {
 	}
 }
 
-// The proxies over a machine whose HTTP requests `answer` answers, with no program and no tool to run.
-function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.HttpServerResponse>) {
+// The proxies over a machine whose HTTP requests `answer` answers and whose Caddyfile is `file`, with no program and no tool to run.
+function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.HttpServerResponse>, file = '') {
 	return Effect.map(
 		Proxies.layer('/fixture').pipe(
 			Layer.provide(
@@ -80,7 +80,11 @@ function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.Htt
 					}),
 					Layer.succeed(
 						FileSystem.FileSystem,
-						FileSystem.makeNoop({makeDirectory: () => Effect.void, readDirectory: () => Effect.succeed([])})
+						FileSystem.makeNoop({
+							makeDirectory: () => Effect.void,
+							readDirectory: () => Effect.succeed([]),
+							readFileString: () => Effect.succeed(file)
+						})
 					),
 					Layer.succeed(ToolPath, () => Effect.die('No tool expected')),
 					Path.layer
@@ -138,7 +142,7 @@ it.effect(
 )
 
 it.effect(
-	'a site counts as served only at the address and port Caddy itself names',
+	'a site counts as served only at the address and port that both Caddy and its file name',
 	Effect.fnUntraced(function* () {
 		const row = Exposure.make({
 			hostname: 'web.example.com',
@@ -152,9 +156,11 @@ it.effect(
 			Exposure.make(Struct.assign(row, {port: 5174})),
 			Exposure.make(Struct.assign(row, {hostname: 'example.com'}))
 		]
-		const full = yield* answering(() => Effect.succeed(HttpServerResponse.jsonUnsafe(LOADED)))
-		assert.deepStrictEqual(yield* full.served(rows), [row])
-		const empty = yield* answering(() => Effect.succeed(HttpServerResponse.jsonUnsafe({admin: LOADED.admin})))
-		assert.deepStrictEqual(yield* empty.served(rows), [])
+		const file = '{\n}\n\nweb.example.com {\n\tencode\n\treverse_proxy 127.0.0.1:5173\n}\n'
+		const loaded = Effect.succeed(HttpServerResponse.jsonUnsafe(LOADED))
+		assert.deepStrictEqual(yield* (yield* answering(() => loaded, file)).served(rows), [row])
+		assert.deepStrictEqual(yield* (yield* answering(() => loaded)).served(rows), [])
+		const empty = Effect.succeed(HttpServerResponse.jsonUnsafe({admin: LOADED.admin}))
+		assert.deepStrictEqual(yield* (yield* answering(() => empty, file)).served(rows), [])
 	}, Effect.scoped)
 )

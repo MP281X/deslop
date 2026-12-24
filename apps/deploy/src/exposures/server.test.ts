@@ -102,7 +102,10 @@ const worker = Effect.fnUntraced(function* () {
 		} satisfies PortSources
 	})
 	const caddyUp = MutableRef.make(true)
+	// Caddy's file, replaced before each load, and what Caddy serves, replaced by a load that succeeds.
+	const file = MutableRef.make<readonly Exposure[]>([])
 	const serving = MutableRef.make<readonly Exposure[]>([])
+	const adminUp = MutableRef.make(true)
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -110,6 +113,7 @@ const worker = Effect.fnUntraced(function* () {
 	const probed = yield* Queue.unbounded<number>()
 
 	return {
+		adminUp,
 		afterCheck,
 		asked,
 		caddyUp,
@@ -121,6 +125,7 @@ const worker = Effect.fnUntraced(function* () {
 				apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 					MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
 					yield* Queue.offer(asked, Array.map(rows, Struct.get('name')))
+					MutableRef.set(file, rows)
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
 					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
@@ -133,10 +138,11 @@ const worker = Effect.fnUntraced(function* () {
 					}
 					return Record.get(MutableRef.get(runtime), `${port}`)
 				}),
-				served: rows =>
-					Effect.succeed(
-						Array.filter(rows, row => Array.some(MutableRef.get(serving), site => site.hostname === row.hostname))
-					),
+				served: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
+					if (!MutableRef.get(adminUp)) return yield* DeployError.make({message: 'Caddy is silent'})
+					const held = Array.intersectionWith<Exposure>((a, b) => a.hostname === b.hostname)
+					return held(held(rows, MutableRef.get(serving)), MutableRef.get(file))
+				}),
 				validate: () => MutableRef.get(afterCheck)
 			}),
 			Layer.mock(Inventory, {portOwnership})
@@ -265,6 +271,54 @@ it.layer(NodeServices.layer)(test => {
 			MutableRef.set(host.ownershipUnavailable, true)
 			yield* TestClock.adjust('5 seconds')
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a withdrawal Caddy failed to load stands while its port cannot be read',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			yield* (yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)).expose(WEB)
+			MutableRef.set(host.owner, Option.some('other.service'))
+			MutableRef.set(host.caddyUp, false)
+			yield* TestClock.adjust('30 seconds')
+			MutableRef.set(host.ownershipUnavailable, true)
+			yield* TestClock.adjust('5 seconds')
+			MutableRef.set(host.caddyUp, true)
+			yield* TestClock.adjust('10 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], [], [], []])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'an owner that changed is told even while Caddy does not say what it serves',
+		Effect.fnUntraced(function* () {
+			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const host = yield* worker()
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* start(folder, host.layer)
+					yield* exposures.expose(WEB)
+					yield* exposures.expose(SECOND)
+				})
+			)
+			yield* Queue.takeAll(host.asked)
+			MutableRef.set(host.owner, Option.some('other.service'))
+			MutableRef.set(host.unreadableRuntime, Option.some(5174))
+			MutableRef.set(host.adminUp, false)
+			const exposures = yield* start(folder, host.layer)
+			assert.strictEqual(yield* Queue.size(host.asked), 0)
+			const reason = pipe(
+				yield* exposures.items,
+				Array.findFirst(item => item.name === WEB.name),
+				Option.flatMap(Struct.get('failure')),
+				Option.getOrThrow
+			).reason
+			assert.include(reason, 'user:other.service')
+			assert.include(reason, 'Caddy is silent')
+			MutableRef.set(host.adminUp, true)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['second']])
 		}, Effect.scoped)
 	)
 
