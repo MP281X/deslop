@@ -74,10 +74,11 @@ it.effect(
 		const app = yield* openings
 		const answer = MutableRef.make<Effect.Effect<User, AuthError>>(Effect.succeed(lena))
 		const page = yield* app.open(answer)
-		yield* TestClock.adjust('4 minutes')
+		// Also when the question of every five minutes is still without an answer.
 		MutableRef.set(answer, outage)
+		yield* TestClock.adjust('6 minutes')
 		yield* app.end
-		yield* TestClock.adjust('14 seconds')
+		yield* TestClock.adjust('19 seconds')
 		assert.isTrue(isOpen(page))
 		yield* TestClock.adjust('1 second')
 		assert.isTrue(Option.isSome((yield* Fiber.join(page)).readmit))
