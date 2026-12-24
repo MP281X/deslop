@@ -144,6 +144,7 @@ const forwarding = Effect.gen(function* () {
 			options: {
 				readonly as?: User
 				readonly body?: Schema.Json
+				readonly type?: string
 				// Runs while the body is still on its way.
 				readonly uploading?: Effect.Effect<void, AuthError>
 			} = {}
@@ -154,7 +155,7 @@ const forwarding = Effect.gen(function* () {
 				headers: {
 					'anthropic-version': '2023-06-01',
 					authorization: 'Bearer from-the-caller',
-					'content-type': 'application/json',
+					'content-type': options.type ?? 'application/json',
 					cookie: `${SESSION_COOKIE}=secret`,
 					'x-api-key': 'from-the-caller',
 					'x-forwarded-for': '100.64.0.1'
@@ -233,6 +234,8 @@ it.effect(
 		assert.strictEqual((yield* forwarded.call('anthropic/v1/messages')).status, 404)
 		const without = yield* forwarded.call('anthropic/v1/messages', {as: SOMEBODY, body: TO_CLAUDE})
 		assert.deepStrictEqual([without.status, without.sent.length], [402, 0])
+		const plain = yield* forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE, type: 'text/plain'})
+		assert.deepStrictEqual([plain.status, plain.sent.length], [415, 0])
 		const large = yield* Effect.provideService(
 			forwarded.call('anthropic/v1/messages', {body: TO_CLAUDE}),
 			HttpIncomingMessage.MaxBodySize,
