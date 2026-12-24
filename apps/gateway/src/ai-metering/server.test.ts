@@ -1,14 +1,14 @@
 import {NodeCrypto, NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option, Order, Stream, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, FileSystem, Function, Layer, Option, Order, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
 import {layerDataStore} from '@deslop/runtime/server/store'
 import {UserId} from '@deslop/runtime/shared/auth'
 
-import type {AiUsageRoute} from './contract.ts'
+import type {AiHour} from './contract.ts'
 import {AiMetering} from './server.ts'
 
 import {AiKeyId, AiKeyIdentity} from '#ai-proxy/contract.ts'
@@ -18,19 +18,17 @@ import {AiProxy} from '#ai-proxy/server.ts'
 const OWNER = UserId.make('github:1')
 const DAY = Duration.toMillis(Duration.days(1))
 
-type Window = {readonly routes: readonly AiUsageRoute[]}
-
-// Each route's model, cost and whether `~` marks it, the costliest first.
-function spend(window: Window) {
+// Each model's model, cost and whether `~` marks it, the costliest first.
+function spend(calls: readonly AiHour[]) {
 	return pipe(
-		window.routes,
+		calls,
 		Array.sortBy(Order.mapInput(Order.flip(Order.Number), route => route.costUsd)),
 		Array.map(route => [Option.getOrElse(route.model, Function.constant('')), route.costUsd, route.costUncertain])
 	)
 }
 
-function receipts(window: Window) {
-	return Array.map(window.routes, route => [
+function receipts(calls: readonly AiHour[]) {
+	return Array.map(calls, route => [
 		Option.getOrUndefined(route.provider),
 		route.costUncertain,
 		route.tokensUncertain,
@@ -38,7 +36,7 @@ function receipts(window: Window) {
 	])
 }
 
-const layer = Layer.mergeAll(AiMetering.layer, AiProxy.migrations).pipe(
+const layer = Layer.provide(AiMetering.layer, AiProxy.migrations).pipe(
 	Layer.provideMerge(
 		Layer.unwrap(
 			Effect.map(
@@ -94,7 +92,7 @@ it.layer(layer)(test =>
 				'{"model":"other","usage":{"cost":10,"opencode":{"billing_source":"go"}}}',
 				'opencode'
 			)
-			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '7d')))), [
+			assert.deepStrictEqual(spend(yield* metering.hours(OWNER, 168)), [
 				['estimated', 2.5, true],
 				['byok', 1.25, true],
 				['go-plus', 1, false],
@@ -103,7 +101,7 @@ it.layer(layer)(test =>
 				['free', 0.25, false],
 				['', 0, true]
 			])
-			assert.deepStrictEqual(spend(Option.getOrThrow(yield* Stream.runHead(metering.usage(OWNER, '24h')))), [
+			assert.deepStrictEqual(spend(yield* metering.hours(OWNER, 24)), [
 				['estimated', 2.5, true],
 				['', 0, true]
 			])
@@ -124,7 +122,7 @@ it.layer(layer)(test =>
 					{accepted: true, sse: true}
 				)
 			}
-			const read = metering.usage(OWNER, '24h').pipe(Stream.runHead, Effect.flatMap(Effect.fromOption))
+			const read = metering.hours(OWNER, 24)
 			yield* observe('openai')
 			const partial = yield* observe('anthropic')
 			const routed = yield* observe('opencode')

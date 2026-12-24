@@ -44,7 +44,7 @@ export const Role = Schema.Literals([
 // Each app's one muted, earthy tint, light and dark: only the control that is active, such as the section shown, and nothing else takes it. Never blue or purple.
 export const APP_TINTS = {
 	deploy: {dark: '#c49a7a', light: '#7f4a2c'},
-	gateway: {dark: '#b8a88f', light: '#625238'},
+	gateway: {dark: '#ee8aa2', light: '#b0476b'},
 	opm: {dark: '#c2a06a', light: '#6f5220'},
 	scope: {dark: '#9be4df', light: '#1f7f7c'},
 	stash: {dark: '#9fae84', light: '#4b5a32'},

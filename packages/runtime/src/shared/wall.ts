@@ -20,8 +20,15 @@ export class WallError extends Schema.TaggedError<WallError, {readonly brand: un
 export const WallRpcs = RpcGroup.make(
 	// The wall as it changes.
 	Rpc.make('wall.watch', {error: WallError, stream: true, success: Wall}),
-	// Does what an opened tile offers.
-	Rpc.make('wall.act', {error: WallError, payload: {action: TileActionId, tile: TileId}})
+	// Does what an opened tile offers, with what was pasted when it takes a paste: maybe a key, so no log or trace shows it.
+	Rpc.make('wall.act', {
+		error: WallError,
+		payload: {
+			action: TileActionId,
+			pasted: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.String)),
+			tile: TileId
+		}
+	})
 ).middleware(RpcMember)
 
 // What `wall.watch` answers: a wall of the tiles a server works out, each time one changes, `message` said where they cannot be read.
@@ -34,7 +41,11 @@ export function watchTiles<E, R>(stands: Stream.Stream<readonly {readonly tile: 
 	)
 }
 
-const search = {tile: Schema.OptionFromOptionalKey(TileId)}
+const search = {
+	// Why the sign-in that came back here failed.
+	error: Schema.OptionFromOptionalKey(Schema.String),
+	tile: Schema.OptionFromOptionalKey(TileId)
+}
 
 export type WallRoute = typeof WallRoute.Type
 export const WallRoute = Route.union({Home: Route.make('/', {search}), NotFound: Route.make('/*', {search})})

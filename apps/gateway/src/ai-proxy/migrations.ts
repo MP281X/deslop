@@ -1,4 +1,4 @@
-import {Effect} from 'effect'
+import {Clock, Effect} from 'effect'
 
 import {SqlClient} from 'effect/sql'
 
@@ -61,5 +61,13 @@ export const migrations = {
 		sql => sql`ALTER TABLE revoked_keys DROP COLUMN addedAt`
 	),
 	// A deleted key is gone at once: nothing waits for an Undo.
-	'0022_no_revoked_keys': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE revoked_keys`)
+	'0022_no_revoked_keys': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE revoked_keys`),
+	// How many calls in a row a provider refused, and since when. A key refused before this was counted starts at one, now; a 403 said nothing of the key.
+	'0023_refused_calls': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE ai_keys ADD COLUMN refusedCalls INTEGER NOT NULL DEFAULT 0`
+		yield* sql`ALTER TABLE ai_keys ADD COLUMN refusedSince INTEGER`
+		yield* sql`UPDATE ai_keys SET refusedCalls = 1, refusedSince = ${yield* Clock.currentTimeMillis} WHERE lastStatus = 401`
+		yield* sql`UPDATE ai_keys SET lastStatus = NULL WHERE lastStatus = 403`
+	})
 }

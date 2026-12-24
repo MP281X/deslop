@@ -74,7 +74,7 @@
 }
 :root[data-app='gateway'],
 [data-app='gateway'] {
-	--accent: light-dark(#625238, #b8a88f);
+	--accent: light-dark(#b0476b, #ee8aa2);
 }
 :root[data-app='opm'],
 [data-app='opm'] {

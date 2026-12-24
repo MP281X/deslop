@@ -1,6 +1,20 @@
 import './system.css'
 
-import {Array, Effect, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Cause,
+	Effect,
+	FiberSet,
+	Function,
+	Number,
+	Option,
+	Predicate,
+	Redacted,
+	Schema,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import {Component, Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -8,6 +22,7 @@ import type {Html} from 'effect/ui/html'
 
 import {accountNotice, failureToast, webComponents} from './components.ts'
 import {IconButton} from './controls.ts'
+import {Question} from './feedback.ts'
 import {Icon} from './icon.ts'
 import type {WebHost} from './page.ts'
 import {Screen, Shell} from './shell.ts'
@@ -15,12 +30,13 @@ import {Screen, Shell} from './shell.ts'
 import {ACTION_FAILED, failureAlert} from '#src/shared/components.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {shellProblem} from '#src/shared/shell.ts'
-import {HOURS, Hour, Tile, Wall, planOf, plansOf, tileColor} from '#src/shared/wall.ts'
+import {HOURS, Hour, Tile, TilePress, TileRemoval, Wall, planOf, plansOf, tileColor} from '#src/shared/wall.ts'
 import type {Plan, WallScreenOptions} from '#src/shared/wall.ts'
 
 // What a screen does with its wall; a card in T3 only shows it.
 export type WallPresses = {
 	readonly act: WallScreenOptions['act']
+	readonly ask: Press
 	readonly close: Press
 	readonly open: Selection['select']
 	// The opened tile's action under way.
@@ -96,13 +112,21 @@ function coverPage() {
 	}
 }
 
-// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, unless another opened; Escape closes it, unless a menu or a sheet over it takes the key.
+// A menu or a sheet over the page takes its keys.
+function isCovered() {
+	return Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
+}
+
+// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, or to the first where it is gone, unless another opened. Escape closes it and ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 	function close(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || event.defaultPrevented) return
-		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
+		if (event.key !== 'Escape' || event.defaultPrevented || isCovered()) return
 		event.preventDefault()
 		node.querySelector<HTMLElement>('[data-close]')?.click()
+	}
+	function paste(event: ClipboardEvent) {
+		if (isCovered() || (event.target instanceof Node && node.contains(event.target))) return
+		node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
 	}
 	return Effect.as(
 		Effect.acquireUseRelease(
@@ -110,27 +134,83 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				node.focus({preventScroll: true})
 				coverPage()
 				document.addEventListener('keydown', close)
+				document.addEventListener('paste', paste)
 				addEventListener('resize', coverPage)
 			}),
 			() => Effect.never,
 			Effect.fnUntraced(function* () {
 				document.removeEventListener('keydown', close)
+				document.removeEventListener('paste', paste)
 				removeEventListener('resize', coverPage)
 				yield* Effect.yieldNow
 				coverPage()
 				// One that opened inside another gives it back to its own tile there, or to that one's once both are closed.
-				document
-					.querySelector<HTMLElement>(
-						Predicate.isNull(document.querySelector('[data-opened]'))
-							? `[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`
-							: `[data-opened] [data-tile="${node.dataset['opened']}"]`
-					)
-					?.focus({preventScroll: true})
+				const next = Predicate.isNull(document.querySelector('[data-opened]'))
+					? (document.querySelector<HTMLElement>(
+							`[data-tile="${node.dataset['opened']}"], [data-tile="${node.dataset['on']}"]`
+						) ?? document.querySelector<HTMLElement>('[data-tile]'))
+					: document.querySelector<HTMLElement>(`[data-opened] [data-tile="${node.dataset['opened']}"]`)
+				next?.focus({preventScroll: true})
 			})
 		),
 		Component.noop
 	)
 })
+
+// A press on Paste reads the clipboard, which the browser allows only within the press, and pastes it as ⌘V would. One it keeps from the page pastes nothing.
+const PasteOnPress = Mount.make('DeslopPasteOnPress', {}, (node: HTMLElement) =>
+	Effect.gen(function* () {
+		const run = yield* FiberSet.makeRuntime()
+		const paste = pipe(
+			Effect.tryPromise({catch: Cause.fail, try: () => navigator.clipboard.readText()}),
+			Effect.option,
+			Effect.map(text => {
+				const clipboardData = new DataTransfer()
+				clipboardData.setData('text/plain', Option.getOrElse(text, Function.constant('')))
+				node.dispatchEvent(new ClipboardEvent('paste', {bubbles: true, clipboardData}))
+			})
+		)
+		node.addEventListener('click', () => {
+			// The button is off while the paste is under way, so its tile keeps the focus.
+			node.closest<HTMLElement>('[data-opened]')?.focus({preventScroll: true})
+			run(paste)
+		})
+		return yield* Effect.never
+	}).pipe(Effect.scoped, Effect.as(Component.noop))
+)
+
+// The opened tile's buttons: what it offers, and what ends for good, which beside another button is its symbol alone.
+function openedActs<M>(h: Html.H<M>, tile: Tile, presses: WallPresses) {
+	const act = Option.map(tile.action, action => {
+		const button = h.button
+			.class('ui-wall-action')
+			.attrs({disabled: presses.running ? '' : undefined, type: 'button'})
+			.children(action.label)
+		return action.paste
+			? button.onMount(PasteOnPress({}))
+			: presses.act(button, 'click', () => Option.some(TilePress.make({action: action.id})))
+	})
+	const link = Option.map(tile.url, url =>
+		h.a
+			.class('ui-wall-action')
+			.attrs({href: url, rel: 'noreferrer', target: '_blank'})
+			.children('Open', Icon(h, 'arrow.up.right'))
+	)
+	const isAlone = Option.isNone(act) && Option.isNone(link)
+	const acts = Array.getSomes([
+		act,
+		link,
+		Option.map(tile.removal, removal => {
+			const end = TileRemoval.act(removal)
+			return presses
+				.ask(h.button, 'click')
+				.class('ui-wall-remove')
+				.attrs({'aria-label': end.label, disabled: presses.running ? '' : undefined, type: 'button'})
+				.children(isAlone ? end.label : Icon(h, end.symbol))
+		})
+	])
+	return Array.isReadonlyArrayNonEmpty(acts) && h.div.class('ui-wall-acts').children(...acts)
+}
 
 // A name for its motion that CSS accepts, whatever its id holds.
 function motionOf(tile: Tile) {
@@ -178,22 +258,7 @@ function openedBody<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPres
 			)
 		),
 		...Array.flatMap(tile.measures, measure => [figure(h, measure), day(h, measure.hours)]),
-		...Option.toArray(
-			Option.zipWith(presses, tile.action, (found, action) =>
-				found
-					.act(h.button.class('ui-wall-action'), 'click', () => Option.some(action.id))
-					.attrs({disabled: found.running ? '' : undefined, type: 'button'})
-					.children(action.label)
-			)
-		),
-		...Option.toArray(
-			Option.zipWith(presses, tile.url, (_, url) =>
-				h.a
-					.class('ui-wall-action')
-					.attrs({href: url, rel: 'noreferrer', target: '_blank'})
-					.children('Open', Icon(h, 'arrow.up.right'))
-			)
-		)
+		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
 	]
 }
 
@@ -204,7 +269,7 @@ function openedTile<M>(
 	options: {readonly app: string; readonly held: readonly Tile[]; readonly presses: Option.Option<WallPresses>}
 ) {
 	const isGroup = Array.isReadonlyArrayNonEmpty(options.held)
-	const panel = h.section
+	const section = h.section
 		.key(`opened:${opened.tile.id}`)
 		.class('ui-wall-opened')
 		.attrs({
@@ -215,7 +280,20 @@ function openedTile<M>(
 			tabindex: '-1'
 		})
 		.style({...inks(opened.tile, options.app), '--motion': motionOf(opened.on)})
-	return (Option.isSome(options.presses) ? panel.onMount(HoldOpened({})) : panel).children(
+	const panel = Option.isSome(options.presses) ? section.onMount(HoldOpened({})) : section
+	// What is pasted here, by its button or by ⌘V, goes to the action that takes it.
+	return pipe(
+		opened.tile.action,
+		Option.filter(Struct.get('paste')),
+		Option.zipWith(options.presses, (action, found) =>
+			found.act(panel, 'paste', payload =>
+				Option.map(Schema.decodeUnknownOption(Schema.Struct({text: Schema.String}))(payload), paste =>
+					TilePress.make({action: action.id, pasted: Option.some(Redacted.make(paste.text))})
+				)
+			)
+		),
+		Option.getOrElse(() => panel)
+	).children(
 		h.header.children(
 			...Option.toArray(
 				Option.zipWith(options.presses, opened.tile.within, (found, holder) =>
@@ -309,6 +387,7 @@ export function WallView<M>(
 			...Array.map(tiles, tile =>
 				face(h, tile, {app: options.app, presses})
 					.attrs({
+						'data-dimmed': tile.dimmed ? '' : undefined,
 						'data-last': pipe(tiles, Array.last, Option.contains(tile)) ? '' : undefined,
 						'data-last-beside': pipe(beside, Array.last, Option.contains(tile)) ? '' : undefined,
 						'data-lead': tile === tiles[0] && tile.health !== 'fine' ? '' : undefined,
@@ -365,6 +444,7 @@ export function WallPage(
 									opened: screen.opened,
 									presses: {
 										act: screen.act,
+										ask: screen.ask,
 										close: screen.selection.back,
 										open: screen.selection.select,
 										running: screen.running
@@ -387,7 +467,8 @@ export function WallPage(
 					failureToast(h, failureAlert({cause, dismiss: screen.failureDismiss, title: ACTION_FAILED}))
 				)
 			),
-			...Option.toArray(accountNotice(h, screen.accountSignOut))
+			...Option.toArray(accountNotice(h, screen.accountSignOut)),
+			Question(h, screen.question)
 		)
 	)
 }
