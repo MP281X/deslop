@@ -36,7 +36,8 @@
 		{"serverUrl": "https://deploy.mp281x.xyz/mcp"},
 		{"serverUrl": "https://gateway.mp281x.xyz/mcp"},
 		{"serverUrl": "https://scope.mp281x.xyz/mcp"},
-		{"serverUrl": "https://stash.mp281x.xyz/mcp"}
+		{"serverUrl": "https://stash.mp281x.xyz/mcp"},
+		{"serverUrl": "https://trips.mp281x.xyz/mcp"}
 	],
 	"disableWorkflows": true,
 	"enabledPlugins": {

@@ -4,12 +4,12 @@ import {
 	DateTime,
 	Duration,
 	Effect,
+	Equal,
 	Layer,
 	Option,
 	Predicate,
 	Queue,
 	Record,
-	Schedule,
 	Semaphore,
 	Stream,
 	Tuple,
@@ -17,7 +17,7 @@ import {
 } from 'effect'
 
 import {Apns} from '@deslop/runtime/server/apns'
-import {detached, withOutcome} from '@deslop/runtime/shared/spans'
+import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {activeWindow, expiredActivities, resumed, showPlan} from '#activities/policy.ts'
 import {Activities} from '#activities/server.ts'
@@ -34,78 +34,74 @@ export class Rounds extends Context.Service<Rounds>()('@deslop/trips/rounds/serv
 		const activities = yield* Activities
 		const apns = yield* Apns
 
-		const ticking = yield* Semaphore.make(1)
-		const tick = Effect.ignore(
-			detached(
-				'Push.round',
-				pipe(
-					Effect.gen(function* () {
-						if (!apns.enabled) return
-						const latest = yield* latestBoard(flights.watch)
-						if (Predicate.isUndefined(latest)) return
+		// One round at a time.
+		const tick = Semaphore.withPermit(
+			yield* Semaphore.make(1),
+			Effect.gen(function* () {
+				if (!apns.enabled) return false
+				const latest = yield* latestBoard(flights.watch)
+				if (Predicate.isUndefined(latest)) return false
 
-						const now = yield* DateTime.now
-						const journeys = flightIndex(latest.flights).journeys
-						const starters = yield* activities.signedIn
-						const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
+				const now = yield* DateTime.now
+				const journeys = flightIndex(latest.flights).journeys
+				const before = yield* activities.list
+				const starters = yield* activities.signedIn
+				const state = {activities: resumed(yield* activities.list, journeys, yield* flights.returned), starters}
 
-						const alerts = Record.fromIterableWith(latest.flights, flight =>
-							Tuple.make(flight.id, alertsOf(flight, now, latest))
-						)
-						// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
-						const active = pipe(
-							journeys,
-							Array.findFirst(journey => {
-								const window = Option.getOrUndefined(activeWindow(journey, now))
-								return (
-									Predicate.isNotUndefined(window) &&
-									Array.isReadonlyArrayNonEmpty(showPlan(state.starters, state.activities, journey, window))
-								)
-							}),
-							Option.toArray
-						)
-						yield* Effect.forEach(
-							expiredActivities(state.activities, active, now),
-							activity => activities.finish(activity, now),
-							{concurrency: 1, discard: true}
-						)
-						yield* Effect.forEach(
-							active,
-							journey =>
-								Option.match(activeWindow(journey, now), {
-									onNone: () => Effect.void,
-									onSome: window => activities.show(journey, window, now, state, {alerts})
-								}),
-							{concurrency: 1, discard: true}
-						)
-						// Nothing reads an ended activity after two days or once its day left.
-						yield* asPushSaveError(
-							activities.forgetEnded({
-								before: DateTime.subtractDuration(now, Duration.days(2)),
-								days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
-							})
+				const alerts = Record.fromIterableWith(latest.flights, flight =>
+					Tuple.make(flight.id, alertsOf(flight, now, latest))
+				)
+				// When windows overlap, keep a single journey on the Island. A finished window cannot suppress another start.
+				const active = pipe(
+					journeys,
+					Array.findFirst(journey => {
+						const window = Option.getOrUndefined(activeWindow(journey, now))
+						return (
+							Predicate.isNotUndefined(window) &&
+							Array.isReadonlyArrayNonEmpty(showPlan(state.starters, state.activities, journey, window))
 						)
 					}),
-					Semaphore.withPermit(ticking),
-					withOutcome
+					Option.toArray
 				)
-			),
-			{log: 'Warn', message: 'The push round failed'}
-		)
-
-		yield* tick.pipe(Effect.repeat(Schedule.spaced('30 seconds')), Effect.forkScoped)
-		yield* Effect.forkScoped(
-			pipe(
-				flights.watch,
-				retryBoard,
-				Stream.debounce('2 seconds'),
-				Stream.runForEach(() => tick),
-				Effect.ignore({log: 'Warn', message: 'The flights stopped reaching the push rounds'})
-			)
+				yield* Effect.forEach(
+					expiredActivities(state.activities, active, now),
+					activity => activities.finish(activity, now),
+					{concurrency: 1, discard: true}
+				)
+				yield* Effect.forEach(
+					active,
+					journey =>
+						Option.match(activeWindow(journey, now), {
+							onNone: () => Effect.void,
+							onSome: window => activities.show(journey, window, now, state, {alerts})
+						}),
+					{concurrency: 1, discard: true}
+				)
+				// Nothing reads an ended activity after two days or once its day left.
+				yield* asPushSaveError(
+					activities.forgetEnded({
+						before: DateTime.subtractDuration(now, Duration.days(2)),
+						days: Array.map(journeys, journey => Array.headNonEmpty(journey).id)
+					})
+				)
+				return !Equal.equals(before, yield* activities.list)
+			})
 		)
 
 		const registered = yield* Queue.sliding<void>(1)
-		yield* Queue.take(registered).pipe(Effect.andThen(tick), Effect.forever, Effect.forkScoped)
+		const flown = pipe(
+			flights.watch,
+			retryBoard,
+			Stream.debounce('2 seconds'),
+			Stream.catch(error =>
+				Stream.fromEffectDrain(Effect.logWarning('The flights stopped reaching the push rounds', error))
+			)
+		)
+		yield* everySoOften(
+			'Push.round',
+			{every: '30 seconds', failed: 'The push round failed', when: Stream.merge(flown, Stream.fromQueue(registered))},
+			tick
+		)
 		return {registered: Effect.asVoid(Queue.offer(registered, undefined)), tick}
 	})
 }) {

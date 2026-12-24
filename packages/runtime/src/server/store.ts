@@ -1,12 +1,13 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Duration, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
+import {Config, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
+import {everySoOften} from '#server/rounds.ts'
 
 // A checkout holds `pnpm-workspace.yaml` at its root; an npm installation has none above it.
 const checkoutRoot = Effect.fnUntraced(function* (
@@ -57,15 +58,18 @@ const tuned = Layer.effectDiscard(
 			execute: () => sql`PRAGMA freelist_count`
 		})()
 		// node:sqlite blocks the event loop per statement: in a database of 4 GB, 1024 pages took about 0.1 s and up to 0.9 s, 128 pages take about 15 ms.
-		yield* sql`PRAGMA incremental_vacuum(128)`.pipe(
+		const maintain = sql`PRAGMA incremental_vacuum(128)`.pipe(
 			Effect.andThen(freePages),
 			Effect.repeat({schedule: Schedule.spaced('50 millis'), while: Option.exists(row => row.freelist_count > 0)}),
 			Effect.andThen(sql`PRAGMA optimize`),
-			Effect.withSpan('Store.maintain'),
-			Effect.ignore({log: 'Warn', message: 'The database could not be compacted'}),
-			Effect.schedule(Schedule.spaced(Duration.hours(1))),
-			Effect.forkScoped
+			Effect.as(false)
 		)
+		// Never while the app starts.
+		yield* everySoOften(
+			'Store.maintain',
+			{every: '1 hour', failed: 'The database could not be compacted'},
+			maintain
+		).pipe(Effect.delay('1 hour'), Effect.forkScoped)
 	})
 )
 

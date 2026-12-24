@@ -150,8 +150,8 @@ function seedGateway(db, now) {
 		['trips', 'gpt-6.3-astra', 'openai', 'openai', 0.05],
 		['opm', 'gemini-4-neon', 'opencode', 'balance', 0.03]
 	]
-	// Ten rounds a day, as many calls as a busy month really holds.
-	for (let round = 0; round < 295; round++) {
+	// Ten rounds a day, as many calls as a busy month really holds, for the 29 days that always fall within the last 30 dates.
+	for (let round = 0; round < 290; round++) {
 		uses.forEach(([app, model, provider, payer, cost], index) => {
 			const at = now - Math.round(round * 2.4 * HOUR) - index * 60_000
 			call.run(`scratch-call-${round}-${index}`, at, app, model, provider, payer, cost * (1 + ((round * 7) % 10) / 10))
@@ -370,9 +370,9 @@ export const journeys = {
 		name: 'Look at one week of spend',
 		servers: [{app: 'gateway', seed: seedGateway}],
 		steps: [
-			{label: 'month', wait: '~$98.3'},
+			{label: 'month', wait: '~$96.7'},
 			// The month's total, which the seed always adds up to, gives way to the week's.
-			{click: '7d', gone: '~$98.3', label: 'week', result: true}
+			{click: '7d', gone: '~$96.7', label: 'week', result: true}
 		]
 	},
 	opm: {

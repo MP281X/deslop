@@ -1,4 +1,4 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, Stream, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, String, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
@@ -65,7 +65,7 @@ export const failedNotifications = Layer.unwrap(
 			}),
 			app: 'stash',
 			cooldown: '15 minutes',
-			events: Stream.tick('1 minute'),
+			every: '1 minute',
 			read: () => exhaustedNotes
 		})
 	)

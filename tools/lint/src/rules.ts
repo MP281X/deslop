@@ -8,6 +8,7 @@ import {confirmQuestion} from '#lint/confirm-question.ts'
 import {designScale} from '#lint/design-scale.ts'
 import {effectCallForm} from '#lint/effect-call-form.ts'
 import {effectOperators} from '#lint/effect-operators.ts'
+import {everySoOften} from '#lint/every-so-often.ts'
 import {featureRpc} from '#lint/feature-rpc.ts'
 import {fixedOrFlexibleFrame} from '#lint/fixed-or-flexible-frame.ts'
 import {isolateItemFailure} from '#lint/isolate-item-failure.ts'
@@ -72,6 +73,7 @@ export const RULES = {
 	'design-scale': designScale,
 	'effect-call-form': effectCallForm,
 	'effect-operators': effectOperators,
+	'every-so-often': everySoOften,
 	'feature-rpc': featureRpc,
 	'fixed-or-flexible-frame': fixedOrFlexibleFrame,
 	'isolate-item-failure': isolateItemFailure,

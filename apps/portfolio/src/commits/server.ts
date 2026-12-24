@@ -1,7 +1,8 @@
-import {Array, Context, Effect, Layer, Option, Schedule, Schema, Stream, String, SubscriptionRef} from 'effect'
+import {Array, Context, Effect, Equal, Layer, Option, Schema, Stream, String, SubscriptionRef} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 
 import {Commit, CommitApp} from './contract.ts'
@@ -39,15 +40,19 @@ export class Commits extends Context.Service<Commits, {readonly latest: Stream.S
 		Effect.gen(function* () {
 			const latest = yield* SubscriptionRef.make<readonly Commit[]>([])
 			// Twenty reads an hour stay well inside the sixty GitHub allows an address without an account.
-			yield* SubscriptionRef.get(latest).pipe(
-				Effect.flatMap(kept =>
-					Effect.forEach(CommitApp.literals, app => newest(app, kept), {concurrency: CommitApp.literals.length})
-				),
-				Effect.flatMap(read => SubscriptionRef.set(latest, Array.getSomes(read))),
-				// One pass is one trace, not a request apiece.
-				Effect.withSpan('Commits.refresh', {root: true}),
-				Effect.repeat(Schedule.spaced('15 minutes')),
-				Effect.forkScoped
+			yield* everySoOften(
+				'Commits.refresh',
+				{every: '15 minutes', failed: 'The newest commits could not be read'},
+				Effect.gen(function* () {
+					const kept = yield* SubscriptionRef.get(latest)
+					const read = Array.getSomes(
+						yield* Effect.forEach(CommitApp.literals, app => newest(app, kept), {
+							concurrency: CommitApp.literals.length
+						})
+					)
+					yield* SubscriptionRef.set(latest, read)
+					return !Equal.equals(kept, read)
+				})
 			)
 			return Commits.of({latest: Stream.filter(SubscriptionRef.changes(latest), Array.isReadonlyArrayNonEmpty)})
 		})

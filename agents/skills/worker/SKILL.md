@@ -12,8 +12,10 @@ One worktree and branch per deliverable, one draft PR by default. Split into a n
 - **Tools.** `gh` / `glab` only where T3 has no tool, such as media uploads, workflow runs and PR search.
 - **PR body.** Follow `.github/pull_request_template.md`.
 - **Draft.** On pushback, return to draft and prefix the title with `WIP:`.
-- **Shared changes.** When the diff touches a part several apps use, launch every app that uses it from cold, on each platform it has, and check what changed there; testing the apps already open missed a lost account button. Do it on the final code.
-- **Merge gate.** Proof covers the diff, shared changes included; CI is green on the exact HEAD; zero blockers; never `--admin` or auto-merge. Rebase only on a conflict or when the base has since changed the same files or a shared package this PR changes or uses; otherwise merge as it is, however far behind. Mark it ready for review, then merge with `pull_request_merge` (`stack: true` for stacks).
+- **Shared changes.** When the diff touches a part several apps use, launch every app that uses it from cold, on each platform it has, on the final code.
+- **Merge gate.** Proof covers the diff, shared changes included; CI is green on the exact HEAD; zero blockers; never `--admin` or auto-merge. Rebase only on a conflict or when the base has since changed the same files or a shared package this PR changes or uses; otherwise merge as it is, however far behind. The planning thread never rebases another thread's branch: it sends `align` to that thread and continues when it reports back. Mark it ready for review, then merge with `pull_request_merge` (`stack: true` for stacks).
+- **After merge.** As the one exception to staying in the assigned checkout, move the acting thread's checkout, and the repo root if different, to the latest tip of the remote's default branch, detaching where needed. Skip any with uncommitted changes or commits missing from both that branch and the merged PRs, then stop.
+- **Align.** Fetch the default branch and handle every open PR linked to the thread, never unlinking one. A PR this thread owns: close it with the reason if its change landed or is superseded, otherwise rebase, rerun checks, push and give a one-line verdict. Relay `align` to the thread that owns any other and leave the rest untouched.
 - **Replace.** Before closing a superseded draft, link its replacement and keep unique work and feedback.
 
 ## Screenshots and video
@@ -32,4 +34,4 @@ Tailnet HTTPS: `<host>.tailnet-8c4c.ts.net`. Reuse existing sessions and keep-aw
 - `matteopaludgnach@macbook-pro`: Duo Simulator. Scratch builds use `xyz.mp281x.scratch.<app>` and matching extension IDs; re-sign with `codesign -f -s -` (extensions first) to drop restricted entitlements.
 - Project `preview`, `stop` and `settle` scripts isolate data and ports 20000–29999 locally (`127.0.0.1`). Deslop needs `APP=<app>` at the worktree root. Open a preview on the phone on demand, tailnet only, with `tailscale serve --bg --https=<port> http://127.0.0.1:<port>`, and close it with `tailscale serve --https=<port> off`.
 
-[Pools](references/pools.md) for choosing a provider before heavy work. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for host maintenance, agent links and machine provisioning.
+[Pools](references/pools.md) for choosing a provider before heavy work. [Dual](references/dual.md) for Dual accounts, Jira, previews and traces. [Maintenance](references/maintenance.md) for the host and agent links. [Setup](references/setup.md) only to rebuild the machine.

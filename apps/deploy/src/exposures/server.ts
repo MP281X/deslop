@@ -22,6 +22,8 @@ import {
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 import type {SqlError} from 'effect/sql'
 
+import {round} from '@deslop/runtime/server/rounds'
+
 import {Exposure} from './contract.ts'
 import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
@@ -116,6 +118,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 
 		const pass = Effect.gen(function* () {
 			const rows = yield* owned
+			const before = yield* Ref.get(loaded)
 			// Read after the rows, so a row saved just before this pass is judged on what listens once it was saved.
 			const sources = yield* Effect.result(
 				Array.some(rows, row => row.state === 'active' && Option.isNone(reservedPort(row.port)))
@@ -168,19 +171,22 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				refused: Record.size(refused)
 			})
 			const previous = yield* Ref.getAndSet(problems, found)
-			if (
+			const news =
 				Option.isSome(yield* Ref.getAndSet(passFailure, Option.none())) ||
 				!Record.makeEquivalence(String.Equivalence)(previous, found)
-			) {
+			if (news) {
 				yield* changed
 				if (!Record.isEmptyRecord(found)) {
 					yield* Effect.logWarning('Owned exposures are not yet as saved; Deploy tries again', found)
 				}
 			}
-			return found
+			return {
+				changed: news || before !== (yield* Ref.get(loaded)) || Array.some(rows, row => row.state === 'removing'),
+				found
+			}
 		}).pipe(
-			// The reconciler runs it for as long as Deploy does: each pass is a trace of its own, so one failure never marks the others.
-			Effect.withSpan('Exposures.reconcile', {root: true}),
+			work => round('Exposures.reconcile', {changed: Struct.get('changed')}, work),
+			Effect.map(Struct.get('found')),
 			Semaphore.withPermit(passLock),
 			Effect.timeoutOrElse({
 				duration: '45 seconds',

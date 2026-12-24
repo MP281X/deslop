@@ -7,7 +7,9 @@ Actions use their major tag, such as `actions/checkout@v7`, never a commit; `set
 
 ## Pull requests
 
-Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and check the repository. Standalone changes confined to Markdown, agent files and app sources build and test only the touched apps, including the shared table checks, or run the agent text suite alone when no app source changed. Other changes and stack tips get all builds and tests. Shared changes also exercise both generators. If a stack splits or loses its tip, rerun Verify on each new tip before merging.
+Push restacked branches together so the stack tip includes every lower head; lower layers run `vp check` while standalone PRs and stack tips integrate `main` and run every check, build and test in parallel. Shared changes also exercise both generators; a standalone change to Markdown and agent files alone runs `vp run check` and the agent text suite. If a stack splits or loses its tip, rerun the whole run (`gh run rerun <run>`) of each new tip before merging; rerunning the `Verify` job alone repeats none of its parts.
+
+`Verify` is the required check and passes only when every part did. It then records that exact content for 14 days, so `main` publishes without a second pass when nothing else landed in between; any other content is checked in full.
 
 PR edits never start Verify. After changing the base branch, push a commit or reopen the PR to verify the new merge result before merging.
 
@@ -50,10 +52,10 @@ A merge to `main` publishes the changed npm packages and uploads nothing to Appl
 - **By hand.** `gh workflow run deploy.yaml -f servers=true` releases the npm packages from `main` without a merge.
 - **Reruns.** A rerun keeps its run's number, so it skips npm or TestFlight once a later run has shipped there; its summary says which.
 - **Apple.** Up to five Macs archive and upload changed apps in parallel; each Mac's summary lists its apps as uploaded, skipped or failed at a stage, and one app's failure leaves the others to ship. Each upload gets a `<app>-testflight-<fingerprint>` receipt kept for 85 days, so an unchanged app uploads again just before its build expires at 90. Apple refuses a build number twice, so a run that ended after upload without its receipt can't be retried; the next daily run uploads that fingerprint again. Uploaded is not processed: check the app's TestFlight tab.
-- **Locks.** Only Verify cancels on a newer push, and a merge never cancels a daily or requested upload; TestFlight queues under one lock through its receipt jobs and rechecks receipts on each Mac before archiving.
+- **Locks.** A newer push cancels the pull request's or npm release's older run, and a merge never cancels a daily or requested upload; TestFlight queues under one lock through its receipt jobs and rechecks receipts on each Mac before archiving.
 - **npm.** Each package listed with a version in the Publish summary answers it to `npm view @deslop/<name> version`; the public registry can take several minutes to serve a new version.
 - **Production.** Each app's update timer installed the release once `/api/runtime` answers 200 with the new version.
-- **Follow-up.** Once authorized, finish what the release needs: Apple Developer identifiers and capabilities and App Store Connect TestFlight groups in the T3 Code browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/worker/references/maintenance.md#keyring-and-mcp)) for a new or moved MCP server.
+- **Follow-up.** Once authorized, finish what the release needs: Apple Developer identifiers and capabilities and App Store Connect TestFlight groups in the T3 Code browser, and T3 MCP registration ([Keyring and MCP](../agents/skills/worker/references/setup.md#keyring-and-mcp)) for a new or moved MCP server.
 - **Audit.** List Apple Developer capabilities, profiles, identifiers and App Groups that no entitlement under `apps/` uses. Check installed builds and active TestFlight builds before proposing a removal group for [approval](../agents/preferences.md#permissions).
 
 Public TestFlight and App Store release are separate outward actions.

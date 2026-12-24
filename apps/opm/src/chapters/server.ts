@@ -1,5 +1,5 @@
 import type {Schema} from 'effect'
-import {Array, Context, Effect, Layer, Metric, Option, Order, Queue, Struct, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Metric, Option, Order, Queue, Stream, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -7,8 +7,8 @@ import type {SqlError} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {notificationMigrations} from '@deslop/runtime/server/notification-migrations'
+import {everySoOften} from '@deslop/runtime/server/rounds'
 import {counted} from '@deslop/runtime/shared/metrics'
-import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {makeCatalogue, readable} from './catalogue.ts'
 import {Chapter, ChapterIdentity, ChapterRepair, ChapterState, ChaptersError, Series} from './contract.ts'
@@ -133,6 +133,7 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				if (round.readerOutage) {
 					return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
 				}
+				return changed
 			})
 		)
 
@@ -143,22 +144,11 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			yield* discovery.report(current.value, request.src)
 			yield* Queue.offer(repairs, undefined)
 		})
-		const cycle = detached(
-			'Chapters.sync',
-			withOutcome(Effect.ignore(sync, {log: 'Warn', message: 'The chapter sync failed'}))
-		)
-
 		// An hour passes, or a reader reports a dead page, before both communities are read again.
-		yield* cycle.pipe(
-			Effect.andThen(
-				Effect.forever(
-					Effect.gen(function* () {
-						yield* Effect.timeoutOrElse(Queue.take(repairs), {duration: '1 hour', orElse: () => Effect.void})
-						yield* cycle
-					})
-				)
-			),
-			Effect.forkScoped
+		yield* everySoOften(
+			'Chapters.sync',
+			{every: '1 hour', failed: 'The chapter sync failed', when: Stream.fromQueue(repairs)},
+			sync
 		)
 
 		return {...catalogueReads, repair}

@@ -45,9 +45,7 @@ export const machineSampler = Effect.fn('MachineSampler.machineSampler')(functio
 		Effect.tap(disks => Effect.annotateCurrentSpan('disks', disks.length)),
 		Effect.flatMap(disks => Ref.set(storage, disks)),
 		Effect.andThen(report('disks', Option.none())),
-		Effect.withSpan('Metrics.refreshStorage', {root: true, sampled: false}),
-		Effect.tapError(cause => report('disks', Option.some(cause.message))),
-		Effect.ignore({log: 'Warn', message: 'The disk sizes were not read'})
+		Effect.tapError(cause => report('disks', Option.some(cause.message)))
 	)
 	return {
 		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.

@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, Function, Layer, Option, Stream, String, pipe} from 'effect'
+import {Array, Duration, Effect, Function, Layer, Option, String, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
@@ -41,8 +41,9 @@ export const chapterNotifications = Layer.unwrap(
 		layerNotifications({
 			app: 'opm',
 			cooldown: Duration.zero,
-			events: Stream.merge(Stream.tick('1 minute'), reactivity.stream(['chapters'], Effect.void)),
-			read: () => newChapters
+			every: '1 minute',
+			read: () => newChapters,
+			when: reactivity.stream(['chapters'], Effect.void)
 		})
 	)
 )

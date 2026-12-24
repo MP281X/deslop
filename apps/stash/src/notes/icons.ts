@@ -1,8 +1,10 @@
-import {Context, DateTime, Effect, Layer, Option, Schema, Stream, Struct, pipe} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Option, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {SiteIcon} from './contract.ts'
 import {asNotesError} from './writes.ts'
@@ -55,22 +57,20 @@ export class SiteIcons extends Context.Service<SiteIcons>()('@deslop/stash/notes
 		})
 		const pass = Effect.gen(function* () {
 			const now = yield* DateTime.now
-			for (const row of yield* due({
-				day: DateTime.subtract(now, {days: 1}),
-				month: DateTime.subtract(now, {days: 30})
-			})) {
+			const sites = yield* due({day: DateTime.subtract(now, {days: 1}), month: DateTime.subtract(now, {days: 30})})
+			for (const row of sites) {
 				yield* Effect.catch(refresh(row.site), error => Effect.logWarning('A site’s icon could not be kept', error))
 			}
+			return Array.isReadonlyArrayNonEmpty(sites)
 		})
-		yield* Stream.merge(Stream.tick('1 hour'), sql.reactive(['notes'], Effect.void)).pipe(
-			Stream.debounce('1 second'),
-			Stream.runForEach(() =>
-				pass.pipe(
-					Effect.withSpan('SiteIcons.pass', {root: true}),
-					Effect.catch(error => Effect.logWarning('The sites without an icon could not be listed', error))
-				)
-			),
-			Effect.forkScoped
+		yield* everySoOften(
+			'SiteIcons.pass',
+			{
+				every: '1 hour',
+				failed: 'The sites without an icon could not be listed',
+				when: Stream.debounce(reactivity.stream(['notes'], Effect.void), '1 second')
+			},
+			pass
 		)
 
 		return {

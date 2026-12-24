@@ -1,6 +1,8 @@
-import {DateTime, Duration, Effect, Option, Predicate, Schema, Stream, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Option, Predicate, Schema, Stream, Tuple, pipe} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
+
+import {round} from '#server/rounds.ts'
 
 // When a row deleted now goes for good, as its `deleteAt` keeps it: the server keeps it 15 minutes, so Undo can bring it back. The screen offers Undo for seconds after the latest of several deletes, and each waits its turn, which leaves room for a long run of slow ones before the first is asked for again. What waits until a delete is final, such as Stash's rules, waits as long.
 export const undoUntil = Effect.map(DateTime.now, DateTime.addDuration('15 minutes'))
@@ -28,7 +30,7 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 	// Each due time still to come, as it passes. A timer may fire a moment early, and what it was set for is due all the same.
 	const passing = Effect.fnUntraced(function* (after: DateTime.Utc) {
 		const due = Option.getOrUndefined(
-			(yield* Effect.withSpan(nextAfter(after), 'Deletions.next', {attributes: {table}, root: true})).deleteAt
+			(yield* round('Deletions.next', {attributes: {table}, changed: Function.constFalse}, nextAfter(after))).deleteAt
 		)
 		if (Predicate.isUndefined(due)) return undefined
 		yield* Effect.sleep(pipe(yield* DateTime.now, DateTime.distance(due), Duration.max(Duration.zero)))
@@ -42,8 +44,11 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 	)
 	const sweep = Effect.fnUntraced(function* (passed: DateTime.Utc) {
 		const due = DateTime.max(yield* DateTime.now, passed)
-		yield* Effect.forEach(yield* dueBy(due), row => purge(row.id, due), {concurrency: 1, discard: true})
+		const rows = yield* dueBy(due)
+		yield* Effect.forEach(rows, row => purge(row.id, due), {concurrency: 1, discard: true})
+		return Array.isReadonlyArrayNonEmpty(rows)
 	})
+	// oxlint-disable-next-line @deslop/lint/every-so-often -- Each row goes at its own due time, which no fixed interval follows; every pass is still a round.
 	yield* pipe(
 		sql.reactive(options.keys, DateTime.now),
 		// A change may land at the very moment a row is due and restart its timer, so each one also sweeps at once, which finishes what an earlier run left due too.
@@ -51,7 +56,9 @@ export const sweepDeletions = Effect.fn('Deletions.sweep')(function* <Id extends
 		// What failed is tried again.
 		Stream.merge(Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now)),
 		// The app's start runs it for good: each pass, and each look for the next one, is a trace of its own.
-		Stream.runForEach(passed => Effect.withSpan(sweep(passed), 'Deletions.pass', {attributes: {table}, root: true})),
+		Stream.runForEach(passed =>
+			round('Deletions.pass', {attributes: {table}, changed: Function.identity}, sweep(passed))
+		),
 		// A database busy for a moment must not end the sweep until the next restart.
 		Effect.catch(error =>
 			Effect.andThen(
