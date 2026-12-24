@@ -14,7 +14,7 @@ Everything a building thread needs to reach a green draft PR without asking. Giv
 - **Objective:** what is true when it is done, and how to prove it.
 - **Settled:** what the user chose, what they turned down, what is out of scope.
 - **Facts:** what you already found out: causes, numbers, links, tickets.
-- **Allowed:** exactly what the user approved, normally "build it, up to a green draft PR".
+- **Allowed:** the user's `proceed`, for exactly this, and any `approve N`. Nothing else counts as permission.
 
 Read it as someone who saw nothing else, and answer what they would ask.
 
@@ -22,7 +22,7 @@ Read it as someone who saw nothing else, and answer what they would ask.
 
 - One thread per PR: `t3_thread_launch` with its own worktree from the default branch on the remote and `notifyOnCompletion`. If the machine is busy, start the rest later.
 - This thread is called `Orchestrator`, the group after the project, each building thread after what changes, in plain words.
-- Work found on the way that isn't part of a thread's objective gets its own thread.
+- Work found on the way that isn't part of a thread's objective is a proposal in your next page. Once the user types `proceed`, it gets its own thread.
 
 ## Questions
 
@@ -37,5 +37,5 @@ Update the names and the briefs not sent yet. Write once to the running threads 
 
 ## After a merge or a compaction
 
-- Never write to a thread whose PR is merged. Settle yourself the threads that end without a PR.
+- Never write to a thread whose PR is merged. Settle yourself a thread that ended without a PR, if it left no question and nothing in it runs.
 - After a compaction, read your group, the open PRs and the user's own messages again. Don't trust the summary.

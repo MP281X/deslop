@@ -25,10 +25,10 @@ Start nothing without one of these words. Everything else I write, requests incl
 | ----------------------------------------------------- | --------------------------------------------------------- |
 | Comment on a colleague's PR, or ask them for a review | Read anything, anywhere                                   |
 | Mark a PR ready or merge it, if I didn't type `merge` | After `proceed`: push to your own branch, open a draft PR |
-| Push straight to the default branch                   | After `proceed`: move my own Jira tickets                 |
-| Change production, or who has access                  | Change a preview or a local copy                          |
+| Push straight to the default branch                   | After `proceed`: take a free Jira ticket, move my own     |
+| Change production, or who has access                  | After `proceed`: change a preview or a local copy         |
 | Spend money, share private data                       | Use the subscriptions I already have                      |
-| Delete something that can't be made again             | Delete what you made yourself                             |
+| Delete something that can't be made again             | Delete what you made and can make again                   |
 
 Never open or offer a ticket, issue or feedback report.
 
