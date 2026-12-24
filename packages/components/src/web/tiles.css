@@ -1,6 +1,7 @@
 /* Pictures edge to edge, a hairline between them, as many across as fit at 176 px. */
 .ui-tiles {
 	display: grid;
+	overflow: clip;
 }
 
 /* Only standing in for a tile out of sight. */
@@ -13,6 +14,8 @@
 	grid-template-columns: repeat(auto-fill, minmax(min(176px, 100% / 3.01), 1fr));
 	/* Each keeps its own height, which the list measures: one stretched to its line's would count the room left out before it. */
 	align-items: start;
+	/* The last column's line would divide nothing, so it falls outside. */
+	margin-right: calc(1px * -1);
 
 	> .ui-tile,
 	> .ui-tile-cover {
@@ -111,6 +114,8 @@
 	> img {
 		width: 48px;
 		height: 48px;
+		/* Large text takes its room before the graph's. */
+		min-height: 0;
 		object-fit: cover;
 	}
 	> strong {
@@ -153,7 +158,7 @@
 
 /* The words stand under it. */
 .ui-tile-cover:has(> b) > .ui-tile-words {
-	padding-top: calc(20px + 4px);
+	padding-top: calc(1.25rem + 4px);
 }
 
 .ui-tile-cover > i {
