@@ -1,6 +1,6 @@
+import type {DateTime} from 'effect'
 import {
 	Array,
-	DateTime,
 	Duration,
 	Function,
 	HashSet,
@@ -30,8 +30,8 @@ import type {Tone} from '@deslop/components/tokens'
 import {SIDES} from '#list/screen.ts'
 import type {TraceRow} from '#search/contract.ts'
 import {OperationTrace, SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
-import type {Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
-import {brokenSpans, causeOf, failureMessage} from '#telemetry/shared.ts'
+import type {Side, TraceSpan} from '#telemetry/contract.ts'
+import {brokenSpans, causeOf} from '#telemetry/shared.ts'
 
 // How many steps of a run are shown before the rest are only counted.
 const STEPS_SHOWN = 8
@@ -135,12 +135,14 @@ export function timelineOf(
 	return Array.map(spans, span => {
 		const state = stateOf(span)
 		const value = durationOf(span.durationMs)
+		const left = end > 0 ? Number.min(Duration.toMillis(span.offsetMs) / end, 1) : 0
 		return {
 			depth: Number.min(span.depth, 5),
-			fraction: end > 0 ? Duration.toMillis(span.durationMs) / end : 0,
+			// A subscription goes on past the end of the run.
+			fraction: end > 0 ? Number.min(Duration.toMillis(span.durationMs) / end, 1 - left) : 0,
 			id: SpanLocator.key(span),
 			label: spanLabel(span, state, value, sideOf(span.service, span.runtime)),
-			left: end > 0 ? Duration.toMillis(span.offsetMs) / end : 0,
+			left,
 			span,
 			state,
 			value
@@ -150,32 +152,6 @@ export function timelineOf(
 
 // One step of a run on its timeline.
 export type TimelineRow = ReturnType<typeof timelineOf>[number]
-
-// What the run a trace is read for came to: when it started, how long it took, and why it failed in the words its route's row uses. A trace can be drawn with others joined to it by links, so only its own spans count, as they do for the row.
-export function outcomeOf(trace: TraceTree) {
-	const own = Array.filter(trace.spans, span => span.traceId === trace.id)
-	function ownAt(locator: Option.Option<SpanLocator>) {
-		return Option.flatMap(locator, found => Array.findFirst(own, span => SpanLocator.same(span, found)))
-	}
-	const root = Option.orElse(ownAt(trace.root), () => Array.head(own))
-	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
-	const duration = pipe(
-		own,
-		Array.reduce(Duration.zero, (end, span) => Duration.max(end, Duration.sum(span.offsetMs, span.durationMs))),
-		Duration.subtract(from)
-	)
-	const failed = ownAt(trace.failure)
-	return {
-		duration,
-		failed,
-		line: Option.match(failed, {
-			onNone: () => `${SPAN_STATES.passed.label} in ${durationOf(duration)}`,
-			onSome: span => causeOf({error: failureMessage(span), span: span.name})
-		}),
-		root,
-		start: DateTime.addDuration(trace.start, from)
-	}
-}
 
 // The steps of a run that explain it: the ones asked for, where it broke with what led there, then the longest, in the order they ran.
 export function stepsOf(
@@ -211,7 +187,14 @@ export function stepsOf(
 					)
 				)
 			),
-			...Array.sortWith(rows, row => row.span.durationMs, Order.flip(Duration.Order))
+			...Array.sort(
+				rows,
+				pipe(
+					Order.Boolean,
+					Order.mapInput((row: TimelineRow) => row.span.streamed),
+					Order.combine(Order.mapInput(Order.flip(Duration.Order), (row: TimelineRow) => row.span.durationMs))
+				)
+			)
 		],
 		Array.map(Struct.get('id')),
 		Array.dedupe,

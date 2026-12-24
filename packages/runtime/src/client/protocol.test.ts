@@ -58,7 +58,7 @@ it.effect(
 		yield* TestClock.adjust('1 minute')
 		yield* Deferred.succeed(opening, undefined)
 		yield* TestClock.adjust('1 second')
-		assert.isTrue(Schema.is(Socket.SocketReadError)((yield* Fiber.join(writing)).reason))
+		assert.isTrue(Schema.is(Socket.SocketCloseError)((yield* Fiber.join(writing)).reason))
 		assert.deepStrictEqual(yield* Queue.clear(protocol.sent), [Frames.Interrupt({requestId: 1})])
 	})
 )
@@ -72,7 +72,7 @@ it.effect(
 		assert.deepStrictEqual(yield* Queue.take(protocol.sent), frame)
 
 		yield* TestClock.adjust('1 minute')
-		assert.isTrue(Schema.is(Socket.SocketReadError)((yield* Fiber.join(writing)).reason))
+		assert.isTrue(Schema.is(Socket.SocketCloseError)((yield* Fiber.join(writing)).reason))
 		assert.deepStrictEqual(yield* Queue.clear(protocol.sent), [Frames.Interrupt({requestId: 1})])
 	})
 )
@@ -108,7 +108,7 @@ it.effect(
 			return assert.fail('Expected a first-answer deadline failure')
 		}
 		assert.deepStrictEqual(expired.requestIds, [1])
-		assert.isTrue(Schema.is(Socket.SocketReadError)(expired.error.reason))
+		assert.isTrue(Schema.is(Socket.SocketCloseError)(expired.error.reason))
 		assert.deepStrictEqual(yield* Queue.clear(protocol.sent), [frame, Frames.Interrupt({requestId: 1})])
 	})
 )

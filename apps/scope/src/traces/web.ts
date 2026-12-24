@@ -14,8 +14,9 @@ import type {WebHost} from '@deslop/components/web/page'
 import {Cell, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {SPAN_STATES, milliseconds, outcomeOf, stepsOf, timelineOf} from './screen.ts'
+import {SPAN_STATES, milliseconds, stepsOf, timelineOf} from './screen.ts'
 import type {TimelineRow} from './screen.ts'
+import {outcomeOf} from './shared.ts'
 
 import {SpanLocator, appName} from '#telemetry/contract.ts'
 import type {Attributes, DiagnosticLog, LogLevel, TraceSpan, TraceTree} from '#telemetry/contract.ts'

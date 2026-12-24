@@ -171,6 +171,8 @@ export type AppOptions<A, E> = {
 		never,
 		Auth
 	>
+	// Scope receives every app's telemetry, so of its own it sends only what was slow or failed.
+	readonly receiver?: true
 	// What the app serves beside its icon and its web page.
 	readonly routes?: Routes<A, E>
 	readonly settings?: Record<string, Setting>
@@ -178,8 +180,6 @@ export type AppOptions<A, E> = {
 	readonly store?: false
 	// Strangers open this app: Scope still gets its routes, speed, results and errors, and nothing that says who asked.
 	readonly strangers?: true
-	// Scope receives telemetry, so it never exports its own.
-	readonly telemetry?: false
 }
 
 function server<A, E>(app: AppOptions<A, E>) {
@@ -203,7 +203,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 	return layerHeldOpen(HttpRouter.serve(routes, {disableLogger: true, middleware: serverMiddleware})).pipe(
 		Layer.provide(auth),
 		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
-		Layer.provide(Layer.mergeAll(layerServerProtocol, app.telemetry === false ? Layer.empty : layerTelemetry)),
+		Layer.provide(Layer.mergeAll(layerServerProtocol, layerTelemetry({receiver: app.receiver === true}))),
 		Layer.provideMerge(layerNodeHttpServer(frames)),
 		Layer.provide(Layer.succeed(Strangers, app.strangers === true)),
 		Layer.provide(layerPlatform)

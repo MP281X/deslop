@@ -1,4 +1,4 @@
-import {Array, Number, Option, Order, Record, Struct, pipe} from 'effect'
+import {Array, Option, Record, pipe} from 'effect'
 import type {Duration} from 'effect'
 
 import {OperationKey} from './contract.ts'
@@ -33,7 +33,7 @@ function failureOf(row: Parameters<typeof failureMessage>[0] & {readonly broken:
 // What a row says of a run beyond its numbers, by the order it arrived in.
 export type RunDetail = Parameters<typeof failureOf>[0] & {readonly arrival: number; readonly id: TraceId}
 
-// What a tool says of the operations it picked, by app: the slowest run of each and its newest failure in full, the apps with failures first and then the busiest.
+// What a tool says of the operations it picked: the slowest run of each and its newest failure in full.
 export function foundOperations(counted: readonly CountedRuns[], details: readonly RunDetail[]) {
 	const byArrival = Record.fromIterableBy(details, row => `${row.arrival}`)
 	function detailOf(run: CountedRuns['slowest']) {
@@ -45,25 +45,11 @@ export function foundOperations(counted: readonly CountedRuns[], details: readon
 			const failed = Option.flatMap(found.newestFailure, detailOf)
 			const failure = Option.flatMap(failed, failureOf)
 			return Option.map(detailOf(found.slowest), slowest => ({
-				app: found.operation.app,
-				row: {
-					failure: Option.zipWith(failure, failed, (told, row) => ({...told, trace: row.id})),
-					operation: found.operation,
-					slowest: slowest.id
-				}
+				failure: Option.zipWith(failure, failed, (told, row) => ({...told, trace: row.id})),
+				operation: found.operation,
+				slowest: slowest.id
 			}))
 		}),
-		Array.getSomes,
-		Array.groupBy(Struct.get('app')),
-		Record.values,
-		Array.map(rows => ({name: rows[0].app, operations: Array.map(rows, Struct.get('row'))})),
-		Array.sortBy(
-			Order.mapInput(Order.flip(Order.Number), app =>
-				Number.sumAll(Array.map(app.operations, row => row.operation.failures))
-			),
-			Order.mapInput(Order.flip(Order.Number), app =>
-				Number.sumAll(Array.map(app.operations, row => row.operation.count))
-			)
-		)
+		Array.getSomes
 	)
 }

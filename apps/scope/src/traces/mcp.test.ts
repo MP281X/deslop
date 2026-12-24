@@ -19,6 +19,7 @@ function span(
 		readonly name?: string
 		readonly service?: string
 		readonly status?: typeof TraceSpan.fields.status.Type
+		readonly streamed?: boolean
 	} = {}
 ) {
 	const time = Duration.millis(duration)
@@ -38,6 +39,7 @@ function span(
 		spanId: SpanId.make(String.padStart(`${id}`, 16, '0')),
 		start: DateTime.makeUnsafe(start),
 		status: options.status ?? (Option.isSome(error) ? 'failed' : 'ok'),
+		streamed: options.streamed ?? false,
 		traceId: TraceId.make('00000000000000000000000000000150'),
 		version: Option.none()
 	})
@@ -55,15 +57,39 @@ const tree = TraceTree.make({
 	start: DateTime.makeUnsafe(0)
 })
 
-it('gives the model the failing span, its full error and the slowest spans below the root', () => {
+it('gives the model the failing span, its full error and the slow spans below the root, and counts the rest', () => {
 	const verdict = verdictOf(tree, [])
 	const origin = Array.findFirst(verdict.timeline, row => row.spanId === broken.spanId)
 	assert.deepEqual(Option.flatMap(origin, Struct.get('error')), Option.some('Could not verify the port\nat stack'))
 	assert.strictEqual(verdict.spans, 4)
 	assert.deepEqual(verdict.app, Option.some(AppName.make('deploy')))
-	assert.deepEqual(verdict.operation, Option.some('Span 1'))
-	assert.deepEqual(verdict.omitted, Option.none())
-	assert.deepEqual(Array.map(verdict.timeline, Struct.get('name')), ['Span 2', 'Span 3', 'Span 4'])
+	assert.deepEqual(verdict.route, Option.some('Span 1'))
+	// The last step is under 1% of the run.
+	assert.deepEqual(verdict.omitted, Option.some(1))
+	assert.deepEqual(Array.map(verdict.timeline, Struct.get('name')), ['Span 2', 'Span 3'])
+})
+
+it('tells a short step by the long work it set off, and equal failures by the one the run is blamed on', () => {
+	const screen = span(20, 0, 5000, Option.none())
+	const offer = span(21, 0, 1, Option.some(screen), {name: 'Queue.offer'})
+	const fetch = span(22, 1, 4900, Option.some(offer), {name: 'Sources.fetch'})
+	const later = span(23, 0, 300, Option.some(screen), {name: 'Item.read'})
+	const earlier = span(24, 10, 300, Option.some(screen), {name: 'Item.read'})
+	const second = span(25, 250, 10, Option.some(later), {error: Option.some('Refused'), name: 'Http.get'})
+	const first = span(26, 50, 10, Option.some(earlier), {error: Option.some('Refused'), name: 'Http.get'})
+	const verdict = verdictOf(
+		TraceTree.make({
+			durationMs: screen.durationMs,
+			failure: Option.some(SpanLocator.of(first)),
+			id: screen.traceId,
+			spans: [screen, offer, fetch, later, second, earlier, first],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.isTrue(Array.some(verdict.timeline, row => row.spanId === fetch.spanId))
+	const failed = Array.findFirst(verdict.timeline, row => Option.isSome(row.error))
+	assert.deepEqual(Option.map(failed, Struct.get('spanId')), Option.some(first.spanId))
 })
 
 it('keeps multiple failures with HTTP formatting and timing offsets without marking wrapper spans failed', () => {
@@ -90,15 +116,15 @@ it('keeps multiple failures with HTTP formatting and timing offsets without mark
 	})
 	const verdict = verdictOf(multiTree, [])
 	assert.deepEqual(verdict.app, Option.some(AppName.make('gateway')))
-	assert.deepEqual(verdict.operation, Option.some('Gateway.discover'))
+	assert.deepEqual(verdict.route, Option.some('Gateway.discover'))
 	assert.deepEqual(verdict.omitted, Option.none())
 	assert.deepEqual(
 		Array.map(verdict.timeline, entry => ({
 			detail: entry.detail,
 			error: entry.error,
-			ms: entry.ms,
+			ms: Duration.toMillis(entry.ms),
 			name: entry.name,
-			offsetMs: entry.offsetMs
+			offsetMs: Duration.toMillis(entry.offsetMs)
 		})),
 		[
 			{
@@ -151,7 +177,7 @@ it('bounds large timelines to twelve spans, retains failures and slowest work, a
 	assert.isTrue(Array.contains(names, 'child-15'))
 	assert.isTrue(Array.contains(names, 'child-20'))
 	assert.isTrue(Array.contains(names, 'child-18'))
-	const offsets = Array.map(verdict.timeline, Struct.get('offsetMs'))
+	const offsets = Array.map(verdict.timeline, step => Duration.toMillis(step.offsetMs))
 	assert.deepEqual(offsets, Array.sort(offsets, Order.Number))
 })
 
@@ -209,7 +235,7 @@ it('keeps a single-span trace visible and handles a log-only trace with no spans
 	)
 	assert.strictEqual(logOnly.timeline.length, 0)
 	assert.deepEqual(logOnly.omitted, Option.none())
-	assert.deepEqual(logOnly.operation, Option.none())
+	assert.deepEqual(logOnly.route, Option.none())
 })
 
 it('keeps queries and credentials out of diagnostics even with punctuation or truncation', () => {
@@ -221,4 +247,43 @@ it('keeps queries and credentials out of diagnostics even with punctuation or tr
 		assert.isFalse(Option.exists(result.error, String.includes('secret')))
 		assert.isFalse(Option.exists(result.detail, String.includes('secret')))
 	}
+})
+
+it('tells seven downloads in turn inside three wrappers as one step, and equal calls that overlap as together', () => {
+	const run = span(1, 0, 23_000, Option.none(), {name: 'Notes.read'})
+	const downloads = Array.flatMap(Array.range(0, 6), index => {
+		const image = span(10 + index * 3, index * 3000, 2900, Option.some(run), {name: 'Sources.image'})
+		const follow = span(11 + index * 3, index * 3000 + 5, 2890, Option.some(image), {name: 'Http.follow'})
+		return [image, follow, span(12 + index * 3, index * 3000 + 9, 2880, Option.some(follow), {name: 'Sources.fetch'})]
+	})
+	const writes = Array.makeBy(3, index =>
+		span(40 + index, 22_000 + index * 10, 500, Option.some(run), {name: 'Files.write'})
+	)
+	const watch = span(50, 5, 900_000, Option.some(run), {name: 'Tags.watch', streamed: true})
+	const verdict = verdictOf(
+		TraceTree.make({
+			durationMs: run.durationMs,
+			failure: Option.none(),
+			id: run.traceId,
+			spans: [run, ...downloads, ...writes, watch],
+			start: DateTime.makeUnsafe(0)
+		}),
+		[]
+	)
+	assert.strictEqual(Duration.toMillis(verdict.ms), 23_000)
+	assert.deepEqual(verdict.omitted, Option.none())
+	assert.deepEqual(
+		Array.map(verdict.timeline, step => [
+			step.name,
+			step.calls,
+			step.order,
+			Duration.toMillis(step.ms),
+			Option.isSome(step.stream)
+		]),
+		[
+			['Sources.image > Http.follow > Sources.fetch', Option.some(7), Option.some('one after another'), 20_300, false],
+			['Tags.watch', Option.none(), Option.none(), 900_000, true],
+			['Files.write', Option.some(3), Option.some('together'), 520, false]
+		]
+	)
 })

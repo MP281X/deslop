@@ -4,7 +4,8 @@ import {Number, Array, DateTime, Duration, Function, HashSet, Option, String, St
 
 import {durationOf} from '@deslop/components/format'
 
-import {milliseconds, outcomeOf, spanLabel, spanStates, stepsOf, timelineOf} from './screen.ts'
+import {milliseconds, spanLabel, spanStates, stepsOf, timelineOf} from './screen.ts'
+import {outcomeOf} from './shared.ts'
 
 import {ServiceName, SpanId, SpanLocator, TraceId, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {spanDetail} from '#telemetry/screen.ts'

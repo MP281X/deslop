@@ -24,6 +24,9 @@ import {Log, ReleaseVersion, ServiceName, Span, SpanLink, SpanLocator} from '#te
 import type {Attributes, LogId} from '#telemetry/contract.ts'
 import {publicText, wordsIn} from '#telemetry/shared.ts'
 
+// How a connection breaks once open: not one that never opened, nor 4408, the clients' own code for a call never answered.
+const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
+
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 export function attributesOf(attributes: readonly Attribute[]) {
 	return Record.fromIterableWith<Attribute, string, Schema.Json>(attributes, attribute => {
@@ -144,7 +147,8 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 		groups,
 		Array.flatMap(group =>
 			Array.map(group.records, span => {
-				const attributes = attributesOf(Option.getOrElse(span.attributes, Array.empty))
+				// Which session asked is no one's to read later.
+				const attributes = Record.remove(attributesOf(Option.getOrElse(span.attributes, Array.empty)), 'mcp.session.id')
 				const name = Option.getOrElse(span.name, Function.constant(''))
 				const method = textOf(attributes, 'http.request.method')
 				const route = Option.getOrUndefined(Option.filter(textOf(attributes, 'http.route'), String.isNonEmpty))
@@ -157,7 +161,14 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 							Array.map(event => attributesOf(Option.getOrElse(event.attributes, Array.empty)))
 						)
 				})
-				const failed = Option.exists(span.status, status => Option.contains(status.code, 2))
+				// A subscription whose connection dropped ended, as every one does; its error still says how.
+				const dropped =
+					attributes['rpc.stream'] === true &&
+					Array.isReadonlyArrayNonEmpty(exceptions) &&
+					Array.every(exceptions, exception =>
+						Option.isSome(Option.flatMap(textOf(exception, 'exception.message'), String.match(DROPPED)))
+					)
+				const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))
 				// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
 				const failure =
 					attributes['http.response.status_code'] === 401 ||
@@ -200,7 +211,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 							span.status,
 							Option.flatMap(Struct.get('message')),
 							Option.filter(Predicate.isString),
-							Option.filter(message => failed && String.isNonEmpty(message))
+							Option.filter(message => (failed || dropped) && String.isNonEmpty(message))
 						),
 						exception: pipe(
 							Array.head(exceptions),

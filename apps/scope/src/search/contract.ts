@@ -62,21 +62,23 @@ export const Since = pipe(
 	Schema.annotateEncoded({description: `Time window: ${Array.join(TimeFrame.literals, ', ')}; default '1h'.`})
 )
 
-// The last row's place in list_operations' order: failing first, then app, name and side.
-export class OperationCursor extends Schema.Class<OperationCursor, {readonly brand: unique symbol}>(
-	'scope/OperationCursor'
-)({app: AppName, failed: Schema.Boolean, name: Schema.String, side: Schema.String}) {}
+// The last row's place in list_operations' order: the most time first, then app, name and side.
+export class RouteCursor extends Schema.Class<RouteCursor, {readonly brand: unique symbol}>('scope/RouteCursor')({
+	app: AppName,
+	name: Schema.String,
+	side: Schema.String,
+	totalMs: DurationFromFiniteMillis
+}) {}
 
-export class ListOperationsParams extends Schema.Class<ListOperationsParams, {readonly brand: unique symbol}>(
-	'scope/ListOperationsParams'
+export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly brand: unique symbol}>(
+	'scope/ListRoutesParams'
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
-	cursor: Schema.OptionFromOptionalKey(OperationCursor),
+	cursor: Schema.OptionFromOptionalKey(RouteCursor),
 	limit: pipe(
 		Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
 	),
-	operation: Schema.OptionFromOptionalKey(Schema.String),
 	release: pipe(
 		Release,
 		Schema.OptionFromOptionalKey,
@@ -84,6 +86,7 @@ export class ListOperationsParams extends Schema.Class<ListOperationsParams, {re
 			description: "Only runs of each app's 'current' or 'previous' release, to compare the two; omit for both."
 		})
 	),
+	route: Schema.OptionFromOptionalKey(Schema.String),
 	since: Since,
 	streams: pipe(
 		Schema.Boolean,
@@ -111,7 +114,7 @@ export const TraceQuery = Schema.Struct({
 	cursor: Schema.OptionFromNullOr(TraceCursor),
 	errors: Schema.Boolean,
 	limit: Schema.Int,
-	operation: Schema.OptionFromNullOr(Span.fields.name),
+	route: Schema.OptionFromNullOr(Span.fields.name),
 	slowest: Schema.Boolean,
 	span: Schema.OptionFromNullOr(Span.fields.name),
 	text: Schema.OptionFromNullOr(Schema.String)
@@ -133,10 +136,10 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
 		Schema.annotateEncoded({description: 'Rows to return, 1 to 50; default 10.'})
 	),
-	operation: pipe(
+	route: pipe(
 		Schema.String,
 		Schema.OptionFromOptionalKey,
-		Schema.annotateEncoded({description: 'Root operation name, exactly as list_operations shows it.'})
+		Schema.annotateEncoded({description: 'Route name, exactly as list_operations shows it.'})
 	),
 	since: Since,
 	sort: pipe(
@@ -207,7 +210,8 @@ export class MeasureLatencyParams extends Schema.Class<MeasureLatencyParams, {re
 	since: Since
 }) {}
 
-export class OperationRow extends Schema.Class<OperationRow, {readonly brand: unique symbol}>('scope/OperationRow')({
+export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique symbol}>('scope/RouteRow')({
+	app: AppName,
 	failedTraces: Schema.OptionFromOptionalKey(
 		Schema.Int.annotate({description: 'Runs whose trace holds any failed span, not only a failed root.'})
 	),
@@ -223,6 +227,7 @@ export class OperationRow extends Schema.Class<OperationRow, {readonly brand: un
 	state: OperationState.annotate({
 		description: 'Reliable health state in the window: failing, partial, recovered, slow, or healthy.'
 	}),
+	totalMs: DurationFromFiniteMillis.annotate({description: 'What all its runs took together, in ms.'}),
 	usualMs: Schema.OptionFromOptionalKey(
 		DurationFromFiniteMillis.annotate({
 			description:
@@ -231,11 +236,9 @@ export class OperationRow extends Schema.Class<OperationRow, {readonly brand: un
 	)
 }) {}
 
-export class OperationsAnswer extends Schema.Class<OperationsAnswer, {readonly brand: unique symbol}>(
-	'scope/OperationsAnswer'
-)({
-	apps: Schema.Array(Schema.Struct({app: AppName, operations: Schema.Array(OperationRow)})),
-	nextCursor: Schema.OptionFromOptionalKey(OperationCursor)
+export class RoutesAnswer extends Schema.Class<RoutesAnswer, {readonly brand: unique symbol}>('scope/RoutesAnswer')({
+	nextCursor: Schema.OptionFromOptionalKey(RouteCursor),
+	routes: Schema.Array(RouteRow)
 }) {}
 
 export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique symbol}>('scope/TraceRow')({
@@ -246,7 +249,7 @@ export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique sym
 	),
 	id: TraceId,
 	ms: DurationFromFiniteMillis.annotate({description: 'Trace duration in milliseconds.'}),
-	operation: Schema.String,
+	route: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),
 	spans: Schema.Int
 }) {}

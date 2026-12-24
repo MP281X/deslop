@@ -71,11 +71,13 @@ export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Se
 				lastPass: 0,
 				newestFailure: Option.none<Run>(),
 				oldest: Option.none<Run>(),
-				slowest: Option.none<Run>()
+				slowest: Option.none<Run>(),
+				totalMs: 0
 			}
 			eachRun(columns, settled, run => {
 				durations[seen.count] = run.duration
 				seen.count += 1
+				seen.totalMs += run.duration
 				if (Option.isNone(seen.oldest)) seen.oldest = Option.some(run)
 				if (!Option.exists(seen.slowest, found => found.duration >= run.duration)) seen.slowest = Option.some(run)
 				if (!run.failed) {
@@ -167,6 +169,7 @@ export function countedRuns(
 				trailingPasses: tally.count - tally.lastFailure,
 				usualMs
 			}),
+			totalMs: Duration.millis(tally.totalMs),
 			usualMs
 		}),
 		slowest: tally.slowest

@@ -2,17 +2,13 @@ import {Array, DateTime, Duration, HashMap, HashSet, Number, Option, Order, Reco
 
 import {SpanLink, SpanLocator, TraceSpan, TraceTree} from './contract.ts'
 import type {SpanMetadata, TraceId} from './contract.ts'
-import {brokenSpans, publicText} from './shared.ts'
+import {brokenSpans, lengthOf, publicText, workOf} from './shared.ts'
 
 const byStart = Order.mapInput(DateTime.Order, (span: Pick<SpanMetadata, 'start'>) => span.start)
 
-// How long a span ran; an open one has run no time yet.
-function spanDuration(span: Pick<SpanMetadata, 'duration'>) {
-	return Option.getOrElse(span.duration, () => Duration.zero)
-}
-
 // The spans a tree walk has still to visit, first on top.
-type Pending = Option.Option<{readonly depth: number; readonly node: TreeNode; readonly rest: Pending}>
+type Step = {readonly depth: number; readonly node: TreeNode; readonly streamed: boolean}
+type Pending = Option.Option<Step & {readonly rest: Pending}>
 
 // A span in start order, with the span it hangs under when the trace holds it.
 type TreeNode = {
@@ -21,12 +17,13 @@ type TreeNode = {
 	readonly span: WalkSpan
 }
 
-function pendingOf(steps: readonly {depth: number; node: TreeNode}[], rest: Pending) {
+function pendingOf(steps: readonly Step[], rest: Pending) {
 	return Array.reduceRight(steps, rest, (tail, step) => Option.some({...step, rest: tail}))
 }
 
 export type WalkSpan = Pick<SpanMetadata, keyof typeof SpanMetadata.fields> & {
 	readonly failedChildOmitted: boolean
+	readonly stream: boolean
 	readonly visible: boolean
 }
 
@@ -41,22 +38,10 @@ export function traceTree(
 	const ordered = Array.sort(spans, byStart)
 	const indexed = Array.map(ordered, (span, index) => ({index, span}))
 	const byId = HashMap.fromIterable(Array.map(indexed, item => Tuple.make(SpanLocator.of(item.span), item)))
-	// SQL resolves one link per member, from its root to the span that started it.
+	// SQL resolves one link per member, from its root to the span it hangs under.
 	const linked = HashMap.fromIterable(Array.map(links, link => Tuple.make(SpanLocator.of(link), SpanLink.target(link))))
 
-	// A trace's start and length, without assembling its tree.
-	const timing = Array.match(ordered, {
-		onEmpty: () => ({durationMs: Duration.zero, start: at}),
-		onNonEmpty: group => {
-			const start = pipe(group, Array.map(Struct.get('start')), Array.min<DateTime.Utc>(DateTime.Order))
-			return {
-				durationMs: Array.reduce(group, Duration.zero, (end, span) =>
-					pipe(DateTime.distance(start, span.start), Duration.sum(spanDuration(span)), Duration.max(end))
-				),
-				start
-			}
-		}
-	})
+	const start = Array.match(ordered, {onEmpty: () => at, onNonEmpty: group => group[0].start})
 	const nodes = Array.map(
 		indexed,
 		item =>
@@ -78,12 +63,13 @@ export function traceTree(
 	// One walk from the roots in start order, each span's children after it; a span whose parents loop through links starts its own branch.
 	const walked = Array.map(
 		Array.getSomes(
-			Array.unfold<{pending: Pending; seen: HashSet.HashSet<number>}, Option.Option<{depth: number; node: TreeNode}>>(
+			Array.unfold<{pending: Pending; seen: HashSet.HashSet<number>}, Option.Option<Step>>(
 				{
 					pending: pendingOf(
 						Array.map([...Array.filter(nodes, node => Option.isNone(node.parent)), ...nodes], node => ({
 							depth: 0,
-							node
+							node,
+							streamed: node.span.stream
 						})),
 						Option.none()
 					),
@@ -96,7 +82,11 @@ export function traceTree(
 							children,
 							Record.get(`${top.node.index}`),
 							Option.getOrElse(() => []),
-							Array.map(entry => ({depth: Number.increment(top.depth), node: entry.child}))
+							Array.map(entry => ({
+								depth: Number.increment(top.depth),
+								node: entry.child,
+								streamed: top.streamed || entry.child.span.stream
+							}))
 						)
 						return Tuple.make(
 							Option.liftPredicate(top, row => row.node.span.visible),
@@ -121,15 +111,18 @@ export function traceTree(
 					'version'
 				]),
 				depth: step.depth,
-				durationMs: spanDuration(step.node.span),
+				// An open one has run no time yet.
+				durationMs: Option.getOrElse(step.node.span.duration, () => Duration.zero),
 				failedChildOmitted: step.node.span.failedChildOmitted,
 				// One stored before names were cleaned on arrival is cleaned here.
 				name: publicText(step.node.span.name),
-				offsetMs: DateTime.distance(timing.start, step.node.span.start),
+				offsetMs: DateTime.distance(start, step.node.span.start),
 				// The span the walk reached it from, so a span that starts its own branch where parents loop has none and no parent chain loops.
-				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span))
+				parent: step.depth === 0 ? Option.none() : Option.map(step.node.parent, parent => SpanLocator.of(parent.span)),
+				streamed: step.streamed
 			})
 	)
+	const own = Array.filter(walked, span => span.traceId === id)
 	// The earliest span of these where a failure began, read from the walked tree as the rows read it.
 	function firstBroken(among: readonly TraceSpan[]) {
 		const broken = brokenSpans(among)
@@ -148,9 +141,9 @@ export function traceTree(
 		span => span.traceId === id && !Option.exists(SpanLocator.parentOf(span), parent => HashMap.has(byId, parent))
 	)
 	return TraceTree.make({
-		durationMs: timing.durationMs,
+		durationMs: lengthOf(Array.every(own, Struct.get('streamed')) ? walked : workOf(walked), Duration.zero),
 		// Where the trace itself broke, as its row says it, before where one joined to it did.
-		failure: Option.orElse(firstBroken(Array.filter(walked, span => span.traceId === id)), () => firstBroken(walked)),
+		failure: Option.orElse(firstBroken(own), () => firstBroken(walked)),
 		id,
 		omitted: total - walked.length,
 		root: pipe(
@@ -160,6 +153,6 @@ export function traceTree(
 			Option.map(SpanLocator.of)
 		),
 		spans: walked,
-		start: timing.start
+		start
 	})
 }

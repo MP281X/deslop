@@ -31,8 +31,8 @@ import {
 	TraceQuery,
 	TracesAnswer
 } from './contract.ts'
-import type {FindTracesParams, ListOperationsParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {attributesFlat, operationPage, pageOf, phrase, pickOperations, traceRow} from './results.ts'
+import type {FindTracesParams, ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
+import {attributesFlat, pageOf, phrase, pickRoutes, routePage, traceRow} from './results.ts'
 
 import {LOG_LEVELS, Log, LogCursor, Span, appName, sideOf} from '#telemetry/contract.ts'
 import type {ServiceName} from '#telemetry/contract.ts'
@@ -79,11 +79,12 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
 							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
-							Option.map(Option.fromNullOr(query.operation), name => sql`traces.name = ${name}`),
+							Option.map(Option.fromNullOr(query.route), name => sql`traces.name = ${name}`),
 							Option.map(
 								Option.fromNullOr(query.span),
 								name =>
-									sql`EXISTS (SELECT 1 FROM spans AS named WHERE named.trace = traces.id AND named.name = ${name})`
+									// A span starts with its trace or later.
+									sql`traces.id IN (SELECT trace FROM spans WHERE name = ${name} AND start >= ${query.cutoff})`
 							),
 							Option.map(
 								Option.fromNullOr(query.text),
@@ -177,7 +178,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						cutoff,
 						errors: input.errors,
 						limit: input.limit,
-						operation: input.operation,
+						route: input.route,
 						services,
 						slowest: input.sort === 'slowest',
 						span: input.span,
@@ -190,8 +191,8 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					traces: Array.map(page.items, traceRow)
 				})
 			}, asTelemetryError),
-			listOperations: Effect.fn('Search.listOperations')(function* (input: ListOperationsParams) {
-				return operationPage(yield* telemetry.readOperations(input, pickOperations(input)))
+			listRoutes: Effect.fn('Search.listRoutes')(function* (input: ListRoutesParams) {
+				return routePage(yield* telemetry.readOperations(input, pickRoutes(input)))
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures, outcomes and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {

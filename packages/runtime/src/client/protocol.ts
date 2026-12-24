@@ -116,7 +116,11 @@ export const layerAnswerDeadline = Layer.effect(
 							if (Predicate.isUndefined(expired)) return
 							// A send can reach the wire before its effect finishes.
 							const error = RpcClientError.RpcClientError.make({
-								reason: Socket.SocketReadError.make({cause: `No answer within ${Duration.format(ANSWER_WITHIN)}`})
+								// A code of its own, by which Scope tells a server that hangs from a connection that dropped.
+								reason: Socket.SocketCloseError.make({
+									closeReason: `No answer within ${Duration.format(ANSWER_WITHIN)}`,
+									code: 4408
+								})
 							})
 							yield* Deferred.fail(expired.timedOut, error)
 							const receive = Option.getOrUndefined(MutableHashMap.get(receivers, clientId))

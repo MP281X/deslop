@@ -33,7 +33,7 @@ function everyOperation(range: TimeFrame) {
 				last: Option.none()
 			}))
 		),
-		Struct.get('apps')
+		Struct.get('operations')
 	)
 }
 
@@ -188,7 +188,7 @@ it.layer(layer)(test =>
 				}),
 				'identified'
 			)
-			const [operation] = Array.flatMap(yield* everyOperation('24h'), Struct.get('operations'))
+			const [operation] = yield* everyOperation('24h')
 			assert.deepStrictEqual(
 				Option.map(Option.fromUndefinedOr(operation?.operation), found => [
 					found.count,
@@ -506,7 +506,6 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(
 				pipe(
 					yield* everyOperation('1h'),
-					Array.flatMap(Struct.get('operations')),
 					Array.map(Struct.get('operation')),
 					Array.map(row => [row.name, row.state, Option.getOrUndefined(Option.map(row.usualMs, Duration.toMillis))])
 				),
