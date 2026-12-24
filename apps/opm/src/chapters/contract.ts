@@ -1,10 +1,8 @@
 import {
 	DateTime,
-	Effect,
 	Array,
 	Function,
 	HashMap,
-	Number,
 	Option,
 	Order,
 	Schema,
@@ -90,32 +88,16 @@ export class ReadingError extends Schema.TaggedError<ReadingError, {readonly bra
 	message: Schema.String
 }) {}
 
+// Where reading a chapter stands, and when it was read, which names that very place.
 export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPosition')({
 	done: Schema.BooleanFromBit,
 	number: StoredNumber,
 	page: Schema.Natural,
-	// When it was last read, none for a place kept from before that was noted.
-	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
+	readAt: Schema.DateTimeUtcFromMillis,
 	series: Series
 }) {
 	static readonly table = 'reading'
 }
-
-// What a reader asked for. The server derives the committed position from it: a turn keeps a finished chapter finished, a finish ends on the last page, and a Resume is the whole place an iPhone kept while the server was out of reach.
-export type ReadingIntent = typeof ReadingIntent.Type
-export const ReadingIntent = Schema.TaggedUnion({
-	Finish: {chapter: ChapterIdentity},
-	Resume: {
-		chapter: ChapterIdentity,
-		done: Schema.Boolean,
-		page: Schema.Natural,
-		// When it was read, by the iPhone's clock; none from an app that does not say.
-		readAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
-			Schema.withConstructorDefault(Effect.succeedNone)
-		)
-	},
-	Turn: {chapter: ChapterIdentity, page: Schema.Natural}
-})
 
 export type Reading = typeof Reading.Type
 export const Reading = Schema.Literals(['unread', 'reading', 'read'])
@@ -125,31 +107,12 @@ export class Position extends Schema.Class<Position, {readonly brand: unique sym
 	done: Schema.Boolean,
 	page: Schema.Natural
 }) {
-	// The position an intent commits over the one before it; none when the chapter has no such page.
-	static commit(intent: ReadingIntent, pages: number, before: Option.Option<Position>) {
-		return ReadingIntent.match(intent, {
-			Finish: () => Position.makeOption({done: true, page: Number.decrement(pages)}),
-			Resume: kept => {
-				const done = kept.done || Option.exists(before, position => position.done)
-				return Position.turn(Option.some(Position.make({done, page: kept.page})), kept.page, pages)
-			},
-			Turn: turn => Position.turn(before, turn.page, pages)
-		})
-	}
-
 	// One meaning everywhere: a chapter is opened from its first page on, and read once finished.
 	static reading(position: Option.Option<Position>) {
 		return Option.match(position, {
 			onNone: Function.constant<Reading>('unread'),
 			onSome: found => (found.done ? 'read' : 'reading')
 		})
-	}
-
-	// A turn to a page the chapter has; reaching the last page finishes it, and a finished chapter stays finished.
-	static turn(before: Option.Option<Position>, page: number, pages: number) {
-		if (page >= pages) return Option.none<Position>()
-		const done = page === Number.decrement(pages) || Option.exists(before, position => position.done)
-		return Position.makeOption({done, page})
 	}
 }
 
@@ -161,17 +124,8 @@ export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: un
 	title: Schema.String
 }) {}
 
-export class ProgressVersion extends Schema.Class<ProgressVersion, {readonly brand: unique symbol}>(
-	'opm/ProgressVersion'
-)({epoch: Schema.String, version: Schema.Natural}) {}
-
 export class ReadingChapter extends Schema.Class<ReadingChapter, {readonly brand: unique symbol}>('opm/ReadingChapter')(
-	{
-		...ChapterIdentity.fields,
-		base: ProgressVersion,
-		pages: Schema.NonEmptyArray(Schema.NonEmptyString),
-		reading: Schema.OptionFromOptionalKey(Position)
-	}
+	{...ChapterIdentity.fields, pages: Schema.NonEmptyArray(Schema.NonEmptyString)}
 ) {}
 
 export type ChapterList = readonly ReadingChapter[]
@@ -188,50 +142,31 @@ export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand
 
 // A chapter's committed position among the points, none while it is unread.
 export function readingAt(positions: HashMap.HashMap<ChapterKey, ProgressPoint>, key: ChapterKey) {
-	return pipe(positions, HashMap.get(key), Option.flatMap(Struct.get('reading')))
+	return pipe(positions, HashMap.get(key), Option.map(Struct.get('reading')))
 }
 
-// A chapter's committed point: where reading stands, none while it was never opened, and the version that set it.
+// A chapter's point: where reading stands, and when that was read.
 export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: unique symbol}>('opm/ProgressPoint')({
 	key: ChapterKey,
-	// When it was last read, where that is known.
-	readAt: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
-		Schema.withConstructorDefault(Effect.succeedNone)
-	),
-	reading: Schema.OptionFromOptionalKey(Position),
-	version: Schema.Natural
+	readAt: Schema.DateTimeUtcFromMillis,
+	reading: Position
 }) {}
 
-// None, where nobody noted the time, comes before every time.
-export const byReadTime = Order.mapInput(Option.makeOrder(Order.Number), (readAt: ProgressPoint['readAt']) =>
-	Option.map(readAt, DateTime.toEpochMillis)
-)
-
-// The chapter to pick up among those part read: the one read last. Those whose time nobody noted follow, in the order given.
-export function lastRead<Chapter>(readAt: (chapter: Chapter) => ProgressPoint['readAt']) {
-	const byReadAt = Order.mapInput(byReadTime, readAt)
+// The chapter to pick up among those part read: the one read last.
+export function lastRead<Chapter>(readAt: (chapter: Chapter) => Option.Option<DateTime.Utc>) {
+	const byReadAt = Order.mapInput(Option.makeOrder(DateTime.Order), readAt)
 	return (partRead: readonly Chapter[]) =>
 		pipe(partRead, Option.liftPredicate(Array.isReadonlyArrayNonEmpty), Option.map(Array.max(byReadAt)))
 }
 
-export class ProgressEvent extends Schema.Class<ProgressEvent, {readonly brand: unique symbol}>('opm/ProgressEvent')({
-	...ProgressVersion.fields,
-	reset: Schema.Boolean,
-	upserted: Schema.Array(ProgressPoint)
-}) {}
+// A chapter nobody read was read at this time.
+export const NEVER = DateTime.makeUnsafe(0)
 
-// An intent and the committed version it was decided against.
+// A place read, and the times of the places it was read over: the server takes it only where it stands at one of them.
 export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: unique symbol}>('opm/ReadingSave')({
-	base: ProgressVersion,
-	intent: ReadingIntent
+	...ProgressPoint.fields,
+	over: Schema.Array(Schema.DateTimeUtcFromMillis)
 }) {}
-
-export type ReadingWrite = typeof ReadingWrite.Type
-// A Stale answer says where the server stands, so an iPhone can tell its own earlier save from another reader's.
-export const ReadingWrite = Schema.TaggedUnion({
-	Saved: {base: ProgressVersion},
-	Stale: {base: ProgressVersion, reading: Schema.OptionFromOptionalKey(Position)}
-})
 
 // A chapter is new while unread and after the last one finished in its series; before any is finished, none is.
 export function isNewRelease(reading: Reading, number: ChapterNumber, finished: Option.Option<ChapterNumber>) {
@@ -274,14 +209,9 @@ export const ChaptersRpcs = RpcGroup.make(
 		success: CatalogueEvent
 	}),
 	Rpc.make('chapters.manifest', {error: ChaptersError, payload: ChapterIdentity, stream: true, success: Manifest}),
-	Rpc.make('chapters.progress', {
-		error: ChaptersError,
-		payload: {held: Schema.OptionFromOptionalKey(ProgressVersion)},
-		stream: true,
-		success: ProgressEvent
-	}),
+	Rpc.make('chapters.progress', {error: ChaptersError, stream: true, success: Schema.Array(ProgressPoint)}),
 	Rpc.make('chapters.repair', {error: ChaptersError, payload: ChapterRepair}),
-	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingSave, success: ReadingWrite})
+	Rpc.make('chapters.write', {error: ReadingError, payload: ReadingSave, success: Schema.Boolean})
 )
 
 // One row of `chapters`: catalogue and provenance. Reading progress lives in its own table.

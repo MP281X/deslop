@@ -1,9 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, HashMap, HashSet, Option, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, HashMap, HashSet, Option, Struct, pipe} from 'effect'
 
 import {ProgressPoint, ChapterEntry, ChapterNumber, Position, keyOf} from '#chapters/contract.ts'
 import type {Series} from '#chapters/contract.ts'
+import {placesOf} from '#chapters/shared.ts'
 import {
 	gridOf,
 	indexLibrary,
@@ -34,23 +35,15 @@ function saved(
 	opened: readonly {done: boolean; number: number; page: number}[],
 	readAt: Readonly<Record<number, number>> = {}
 ) {
-	return {
-		places: HashMap.empty(),
-		positions: HashMap.fromIterable(
-			Array.map(opened, point => {
-				const key = keyOf({number: ChapterNumber.make(point.number), series: 'manga'})
-				return Tuple.make(
-					key,
-					ProgressPoint.make({
-						key,
-						readAt: Option.map(Option.fromUndefinedOr(readAt[point.number]), DateTime.makeUnsafe),
-						reading: Option.some(Position.make({done: point.done, page: point.page})),
-						version: 0
-					})
-				)
+	return placesOf(
+		Array.map(opened, point =>
+			ProgressPoint.make({
+				key: keyOf({number: ChapterNumber.make(point.number), series: 'manga'}),
+				readAt: DateTime.makeUnsafe(readAt[point.number] ?? 1),
+				reading: Position.make({done: point.done, page: point.page})
 			})
 		)
-	}
+	)
 }
 
 function newOf(numbers: readonly number[], opened: Parameters<typeof saved>[0]) {
@@ -110,10 +103,7 @@ it('keeps every row a mark does not touch, and the whole list while nothing chan
 	const before = saved([{done: true, number: 243, page: 9}])
 	const rows = libraryRows(library, 'manga', now, before)
 	assert.strictEqual(libraryRows(library, 'manga', DateTime.makeUnsafe(60_000), before), rows)
-	const after = libraryRows(library, 'manga', now, {
-		...before,
-		positions: HashMap.union(before.positions, saved([{done: false, number: 244, page: 1}]).positions)
-	})
+	const after = libraryRows(library, 'manga', now, HashMap.union(before, saved([{done: false, number: 244, page: 1}])))
 	assert.deepStrictEqual(
 		Array.map(after, (row, index) => row === rows[index]),
 		[true, false, true, true]
@@ -148,16 +138,15 @@ const both = indexLibrary([
 
 function shelvesOf(opened: readonly {done: boolean; number: number; page: number; series: Series}[]) {
 	const at = DateTime.makeUnsafe(40 * DAY)
-	const positions = HashMap.fromIterable(
-		Array.map(opened, point => {
-			const key = keyOf({number: ChapterNumber.make(point.number), series: point.series})
-			return Tuple.make(
-				key,
-				ProgressPoint.make({key, reading: Option.some(Position.make({done: point.done, page: point.page})), version: 0})
-			)
-		})
+	const progress = placesOf(
+		Array.map(opened, point =>
+			ProgressPoint.make({
+				key: keyOf({number: ChapterNumber.make(point.number), series: point.series}),
+				readAt: DateTime.makeUnsafe(1),
+				reading: Position.make({done: point.done, page: point.page})
+			})
+		)
 	)
-	const progress = {places: HashMap.empty(), positions}
 	return {manga: libraryRows(both, 'manga', at, progress), webcomic: libraryRows(both, 'webcomic', at, progress)}
 }
 

@@ -21,6 +21,7 @@ import {
 	isChapter,
 	liveness,
 	manifested,
+	opened,
 	readerFor,
 	refreshArt,
 	revisedArt
@@ -240,9 +241,9 @@ const Screen = Component.define({
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
 		Progress: ($, next) => {
-			const model = {...$.model, places: next.places, progress: next.progress}
+			const model = {...$.model, progress: next.progress}
 			if (denied(next.progress)) return $.set(newRenderer(forgetChapters(model)))
-			return $.set(model)
+			return $.set(opened(model))
 		},
 		ReaderLayout: ($, next) => {
 			if (next.size.width <= 0 || next.size.height <= 0 || Equal.equals($.model.readerSize, next.size)) return $.model
@@ -272,7 +273,6 @@ const Screen = Component.define({
 				nextManifest: AsyncResult.initial(),
 				query: Predicate.isNotUndefined(target) ? '' : $.model.query,
 				reader: readerFor(next.route),
-				readerVisit: Number.increment($.model.readerVisit),
 				renderer: Number.increment($.model.renderer),
 				reported: HashSet.empty(),
 				route: next.route
@@ -282,7 +282,6 @@ const Screen = Component.define({
 			}
 			return slide(result, isChapter, $.model.route, next.route)
 		},
-		SaveSeen: ($, next) => $.evolve({seenSave: Number.max($.model.seenSave, next.sequence)}),
 		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
 		Select: ($, next) => {
 			if (!OpmRoute.isAnyOf(['Library'])($.model.route)) return $.model

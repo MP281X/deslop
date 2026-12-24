@@ -7,8 +7,9 @@ import {isSavedRead} from '@deslop/runtime/client/snapshot'
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads'
 
 import type {ProgressPoint} from './contract.ts'
-import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ReadingIntent, keyOf} from './contract.ts'
-import {PlannedSave, Places, basedTurn, openedPlace, savedPage} from './shared.ts'
+import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, keyOf} from './contract.ts'
+import {PlannedTurn, readTime, savedPage} from './shared.ts'
+import type {Places} from './shared.ts'
 
 import {targetOf, Library, emptyLibrary, indexLibrary} from '#library/screen.ts'
 import type {OpmRoute} from '#library/screen.ts'
@@ -28,7 +29,7 @@ export class ReadingState extends Schema.Class<ReadingState, {readonly brand: un
 	// The chapter the strip starts with. The address moves on to the chapter in view while this one stays.
 	opened: ChapterIdentity,
 	page: Schema.OptionFromUndefinedOr(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	pending: Schema.Array(PlannedSave).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
+	pending: Schema.Array(PlannedTurn).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	// How often the pager was told to come back to the turn shown: a reflow or a rest that was no turn.
 	placed: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	strip: Schema.Array(ReadingChapter).pipe(Schema.withConstructorDefault(Effect.succeed([])))
@@ -46,12 +47,10 @@ export const chaptersFields = {
 	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty<number>()))),
 	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	nextManifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
-	places: Places.pipe(Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))),
 	progress: ProgressRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	reader: Schema.OptionFromUndefinedOr(ReadingState),
 	// The reader's own size, measured on both hosts; landscape and wide enough, it pairs pages into spreads.
 	readerSize: ReaderSize.pipe(Schema.withConstructorDefault(Effect.succeed(ReaderSize.make({})))),
-	readerVisit: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	shapes: Schema.HashMap(Schema.String, Schema.Finite).pipe(
 		Schema.withConstructorDefault(Effect.succeed(HashMap.empty<string, number>()))
 	),
@@ -64,7 +63,7 @@ export const chaptersMessages = {
 	Expired: {chapter: ChapterIdentity},
 	Image: {aspect: Schema.Finite, index: Schema.Natural, src: Schema.String},
 	Manifest: {key: ChapterKey, result: ManifestRead},
-	Progress: {places: Places, progress: ProgressRead},
+	Progress: {progress: ProgressRead},
 	Turned: {from: Schema.String, page: Schema.Natural, placed: Schema.Natural, renderer: Schema.Natural}
 }
 
@@ -109,6 +108,16 @@ function selected(read: ChaptersModel['manifest'], key: ChapterKey) {
 	return Option.none()
 }
 
+// A turn is decided against the place shown at the gesture, which stays fixed while the art loads.
+export function planned(
+	chapter: ReadingChapter,
+	places: Places,
+	turn: {readonly finish: boolean; readonly page: number}
+) {
+	const key = keyOf(chapter)
+	return PlannedTurn.make({...turn, key, over: readTime(places, key), pages: chapter.pages.length})
+}
+
 // Opening another chapter only extends the strip. Repairs replace artwork separately.
 export function opened<Model extends ChaptersModel>(model: Model) {
 	return Option.match(model.reader, {
@@ -122,46 +131,27 @@ export function opened<Model extends ChaptersModel>(model: Model) {
 					onSome: chapter => ({
 						...model,
 						reader: Option.some(
-							ReadingState.make(
-								Struct.assign(reader, {
-									ahead: true,
-									strip: [...reader.strip, openedPlace(chapter, model.places, AsyncResult.value(model.progress))]
-								})
-							)
+							ReadingState.make(Struct.assign(reader, {ahead: true, strip: [...reader.strip, chapter]}))
 						)
 					})
 				})
 			}
-			return Option.match(selected(model.manifest, reader.opened), {
+			// The reader opens at the place the progress holds, so it waits for both. A saved copy's place can be outdated by another device, so it counts only once the server is late or out of reach.
+			const places = Option.filter(
+				AsyncResult.value(model.progress),
+				() => AsyncResult.isSuccess(model.progress) || !model.progress.waiting
+			)
+			return Option.match(Option.all({chapter: selected(model.manifest, reader.opened), places}), {
 				onNone: () => model,
-				onSome: chapter => {
-					const shown = openedPlace(chapter, model.places, AsyncResult.value(model.progress))
-					// Preloading a neighbour must never count as opening it.
-					const pending = pipe(
-						Option.some(
-							basedTurn(
-								{base: shown.base, intent: ReadingIntent.cases.Turn.make({chapter: keyOf(shown), page: 0})},
-								shown,
-								AsyncResult.value(model.progress)
-							)
-						),
-						Option.filter(
-							first =>
-								Option.isNone(shown.reading) &&
-								Option.isNone(first.seen) &&
-								// An iPhone keeps what it reads from its saved copy too.
-								(model.native || AsyncResult.isSuccess(model.manifest)) &&
-								!HashMap.has(model.places, keyOf(shown))
-						),
-						Option.toArray
-					)
-					return {
-						...model,
-						reader: Option.some(
-							ReadingState.make(Struct.assign(reader, {page: Option.some(savedPage(shown)), pending, strip: [shown]}))
+				// Opening saves nothing: a chapter counts as begun once a page of it is turned.
+				onSome: found => ({
+					...model,
+					reader: Option.some(
+						ReadingState.make(
+							Struct.assign(reader, {page: Option.some(savedPage(found.chapter, found.places)), strip: [found.chapter]})
 						)
-					}
-				}
+					)
+				})
 			})
 		}
 	})
@@ -300,7 +290,7 @@ export function refreshArt<Model extends ChaptersModel>(model: Model, result = m
 			ReadingState.make(
 				Struct.assign(reader, {
 					page: Option.some(shifted),
-					pending: Array.filter(reader.pending, save => !Equal.equals(save.intent.chapter, revision.key)),
+					pending: Array.filter(reader.pending, turn => !Equal.equals(turn.key, revision.key)),
 					strip: Array.map(reader.strip, (original, at) => (at === index ? chapter : original))
 				})
 			)
@@ -323,26 +313,5 @@ export function manifested<Model extends ChaptersModel>(
 		if (denied(result)) return forgetChapters({...model, nextManifest: result})
 		return opened({...model, nextManifest: result})
 	}
-	// A chapter that arrived ahead is entered at its place, which can still change elsewhere while it waits. Its art is refreshed on its own.
-	const selection = Option.getOrUndefined(selected(result, key))
-	const reader = Option.getOrUndefined(Option.filter(model.reader, Struct.get('ahead')))
-	const waiting = Option.getOrUndefined(
-		Option.flatMap(Option.fromUndefinedOr(reader), found => Array.last(found.strip))
-	)
-	if (
-		Predicate.isUndefined(selection) ||
-		Predicate.isUndefined(reader) ||
-		Predicate.isUndefined(waiting) ||
-		!Equal.equals(keyOf(waiting), key) ||
-		!Equal.equals(waiting.pages, selection.pages) ||
-		(Equal.equals(waiting.base, selection.base) && Equal.equals(waiting.reading, selection.reading))
-	) {
-		return model
-	}
-	return {
-		...model,
-		reader: Option.some(
-			ReadingState.make(Struct.assign(reader, {strip: [...Array.dropRight(reader.strip, 1), selection]}))
-		)
-	}
+	return model
 }

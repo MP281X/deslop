@@ -39,8 +39,8 @@ import {
 	SERIES_NAMES,
 	chapterTitle
 } from '#chapters/contract.ts'
-import {CHAPTER_STATES, PlaceState, pageLine, shownReading} from '#chapters/shared.ts'
-import type {Place, Places, Progress} from '#chapters/shared.ts'
+import {CHAPTER_STATES, pageLine} from '#chapters/shared.ts'
+import type {Places} from '#chapters/shared.ts'
 
 export class Library extends Schema.Class<Library, {readonly brand: unique symbol}>('opm/Library')({
 	adjacent: Schema.HashMap(ChapterKey, ChapterEntry),
@@ -105,7 +105,7 @@ function rowOf(
 	entry: ChapterEntry,
 	now: DateTime.Utc,
 	reading: Option.Option<Position>,
-	options: {readonly fresh: boolean; readonly readAt: ProgressPoint['readAt']}
+	options: {readonly fresh: boolean; readonly readAt: Option.Option<DateTime.Utc>}
 ) {
 	const done = Option.exists(reading, Struct.get('done'))
 	const progress = pipe(
@@ -267,51 +267,32 @@ export function newIn(rows: readonly ChapterRow[]) {
 	return Array.countBy(rows, Struct.get('fresh'))
 }
 
-export type Selection = {readonly places: Places; readonly positions: Progress['positions']}
-
-// Whether two hold the very same value, without comparing what is in it.
-function sameValue<Value>(one: Option.Option<Value>, other: Option.Option<Value>) {
-	return Option.getOrUndefined(one) === Option.getOrUndefined(other)
-}
-
 // Where one chapter stands, with what it was read from.
-type Mark = {
-	readonly place: Option.Option<Place>
-	readonly point: Option.Option<ProgressPoint>
-	readonly reading: Option.Option<Position>
-}
-type Rows = Selection & {
+type Mark = {readonly point: Option.Option<ProgressPoint>; readonly reading: Option.Option<Position>}
+type Rows = {
 	readonly finished: Option.Option<ChapterNumber>
 	readonly marks: readonly Mark[]
+	readonly places: Places
 	readonly rows: readonly ChapterRow[]
 	readonly today: string
 }
 const cachedRows = new WeakMap<readonly ChapterEntry[], Rows>()
 
 // Image, gesture and layout messages don't derive the catalogue again. Progress only reshapes rows whose position changed, and the clock only on a new day. A save that moves no row leaves the same list, so nothing drawn from it is drawn again.
-export function libraryRows(library: Library, series: Series, now: DateTime.Utc, saved: Selection) {
+export function libraryRows(library: Library, series: Series, now: DateTime.Utc, places: Places) {
 	const entries = library[series]
 	const today = dayOf(now, now)
 	const previous = cachedRows.get(entries)
 	const kept = previous?.today === today ? previous : undefined
-	if (kept?.places === saved.places && kept.positions === saved.positions) return kept.rows
+	if (kept?.places === places) return kept.rows
 	const marks = Array.map(entries, (chapter, index) => {
 		// A row keeps its key, whose hash is worked out once.
 		const key = previous?.rows[index]?.identity ?? keyOf(chapter)
 		const was = previous?.marks[index]
-		const place = HashMap.get(saved.places, key)
-		// Most saves move no point, and a map of thousands is slow to ask on a phone.
-		const point =
-			Predicate.isNotUndefined(was) && previous?.positions === saved.positions
-				? was.point
-				: HashMap.get(saved.positions, key)
-		if (Predicate.isNotUndefined(was) && sameValue(was.place, place) && sameValue(was.point, point)) return was
-		// The reader moves immediately. The shelf reports a finish only once acknowledged.
-		const committed = Option.filter(place, found => PlaceState.isAnyOf(['Saved'])(found.state))
-		const reading = shownReading(committed, Option.flatMap(point, Struct.get('reading')))
-
+		const point = HashMap.get(places, key)
+		if (Predicate.isNotUndefined(was) && Option.getOrUndefined(was.point) === Option.getOrUndefined(point)) return was
+		const reading = Option.map(point, Struct.get('reading'))
 		return {
-			place,
 			point,
 			reading: Predicate.isNotUndefined(was) && Equal.equals(was.reading, reading) ? was.reading : reading
 		} satisfies Mark
@@ -321,7 +302,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 	const drawn = Array.map(entries, (chapter, index) => {
 		const reading = marks[index]?.reading ?? Option.none()
 		const cached = kept?.rows[index]
-		const readAt = Option.flatMap(marks[index]?.point ?? Option.none(), Struct.get('readAt'))
+		const readAt = Option.map(marks[index]?.point ?? Option.none(), Struct.get('readAt'))
 		const moved = kept?.marks[index]?.reading !== reading || !Equal.equals(cached?.readAt, readAt)
 		if (Predicate.isNotUndefined(cached) && lasts && !moved) return cached
 		const fresh = isNewRelease(Position.reading(reading), chapter.number, finished)
@@ -329,7 +310,7 @@ export function libraryRows(library: Library, series: Series, now: DateTime.Utc,
 		return rowOf(chapter, now, reading, {fresh, readAt})
 	})
 	const rows = Array.every(drawn, (row, index) => row === kept?.rows[index]) ? (kept?.rows ?? drawn) : drawn
-	cachedRows.set(entries, {...saved, finished, marks, rows, today})
+	cachedRows.set(entries, {finished, marks, places, rows, today})
 	return rows
 }
 

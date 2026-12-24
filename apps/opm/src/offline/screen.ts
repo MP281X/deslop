@@ -7,8 +7,9 @@ import {Shell} from '@deslop/runtime/client/shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
 
 import {Manifest} from '#chapters/contract.ts'
+import type {ProgressPoint, ReadingSave} from '#chapters/contract.ts'
 import {PageDevice, SavedChapters, withoutCovers} from '#chapters/shared.ts'
-import type {Catalogue, Progress, Unsent} from '#chapters/shared.ts'
+import type {Catalogue} from '#chapters/shared.ts'
 
 export function denied(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	return AsyncResult.isFailure(read) && isDeniedCause(read.cause)
@@ -18,9 +19,9 @@ export const NOTHING_SAVED = SavedChapters.make({catalogue: Option.none(), manif
 
 export type RememberOptions = {
 	readonly catalogue?: Catalogue
-	readonly progress?: Progress
+	readonly progress?: readonly ProgressPoint[]
 	readonly revision?: Manifest
-	readonly unsent?: readonly Unsent[]
+	readonly unsent?: readonly ReadingSave[]
 }
 
 export const chapterSnapshot = Effect.gen(function* () {
@@ -31,6 +32,8 @@ export const chapterSnapshot = Effect.gen(function* () {
 	const launched = yield* DateTime.now
 	const remembered = MutableRef.make({
 		generation: 0,
+		// Whether the device's storage holds the value, so one it could not take is written again.
+		kept: true,
 		savedAt: Option.getOrElse(copy?.value.updatedAt ?? Option.none(), () => copy?.savedAt ?? launched),
 		value: copy?.value ?? NOTHING_SAVED
 	})
@@ -112,15 +115,19 @@ export const chapterSnapshot = Effect.gen(function* () {
 						updatedAt: base.updatedAt
 					})
 					// A new sign-in's first live read is saved even when it is empty; having nothing unsent is not a copy.
-					if (!Equal.equals(value, base) || (!same && Predicate.isUndefined(options.unsent))) {
+					if (
+						(same && !before.kept) ||
+						!Equal.equals(value, base) ||
+						(!same && Predicate.isUndefined(options.unsent))
+					) {
 						// The copy is as old as the server's last word, not as the last page read.
 						const savedAt = yield* same && Predicate.isNotUndefined(options.unsent)
 							? Effect.succeed(before.savedAt)
 							: DateTime.now
 						const next = SavedChapters.make(Struct.assign(value, {updatedAt: Option.some(savedAt)}))
-						yield* snapshot.save(generation, next)
+						const kept = yield* snapshot.save(generation, next)
 						if (!current()) return
-						MutableRef.set(remembered, {generation, savedAt, value: next})
+						MutableRef.set(remembered, {generation, kept, savedAt, value: next})
 					}
 					if (Option.isSome(revision) && Predicate.isNotUndefined(device)) {
 						yield* Effect.ignore(device.manifest(revision.value), {log: 'Warn'})

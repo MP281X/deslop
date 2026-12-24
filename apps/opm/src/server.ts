@@ -17,7 +17,7 @@ const handlers = RpcContracts.toLayer(
 		return RpcContracts.of({
 			'chapters.events': chapters.events,
 			'chapters.manifest': chapters.manifest,
-			'chapters.progress': chapters.progress,
+			'chapters.progress': () => chapters.progress,
 			'chapters.repair': chapters.repair,
 			'chapters.write': chapters.write
 		})
