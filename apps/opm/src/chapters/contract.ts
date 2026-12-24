@@ -132,7 +132,7 @@ export type ChapterList = readonly ReadingChapter[]
 
 // The chapters newest first, left out for a reader that holds them already, and the revision that names the list.
 export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand: unique symbol}>('opm/CatalogueEvent')(
-	{entries: Schema.OptionFromOptionalKey(Schema.Array(ChapterEntry)), revision: Schema.String}
+	{entries: Schema.OptionFromNullOr(Schema.Array(ChapterEntry)), revision: Schema.String}
 ) {}
 
 // A chapter's committed position among the points, none while it is unread.
