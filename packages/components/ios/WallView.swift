@@ -555,7 +555,7 @@ private struct OpenedTile: View {
     VStack(alignment: .leading, spacing: 16) {
       HStack(spacing: 12) {
         if tile.id != root.id {
-          Button { props.onChoose(["selection": [root.id]]) } label: { Label(root.name, systemImage: "chevron.left") }
+          Button { props.onChoose(["selection": [root.id]]) } label: { Label(root.name, systemImage: "chevron.backward") }
             .buttonStyle(.bordered).buttonBorderShape(.circle).labelStyle(.iconOnly).tint(.secondary)
         }
         if tile.held.isEmpty { TileIcon(tile: tile, side: 44, squared: tile.id != root.id) }
