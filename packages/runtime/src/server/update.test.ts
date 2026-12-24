@@ -164,7 +164,6 @@ const machine = Effect.fnUntraced(function* (options: {
 		Effect.provideService(FileSystem.FileSystem, {
 			...disk,
 			makeTempDirectory: (...args) => step(disk.makeTempDirectory(...args)),
-			// Deleting a folder is a step for each thing in it.
 			// A folder is emptied in one step and deleted in the next, so a kill can leave an empty one.
 			remove: (...args) =>
 				step(disk.remove(path.join(args[0], 'node_modules'), {force: true, recursive: true})).pipe(

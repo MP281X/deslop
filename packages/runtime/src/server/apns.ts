@@ -140,7 +140,7 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		const signer = Option.filter(Option.all({keyId, privateKey, teamId}), Function.constant(live))
 		if (Option.isNone(signer)) {
 			yield* Effect.logWarning(
-				'Pushes are off: this is not the installed app, or it has no APNS_KEY, APNS_KEY_ID or APNS_TEAM_ID'
+				'Pushes are off: this is not the installed app, or it has no domain, APNS_KEY, APNS_KEY_ID or APNS_TEAM_ID'
 			)
 		}
 		const signingKey = yield* Effect.cached(

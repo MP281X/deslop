@@ -70,7 +70,7 @@ it.effect(
 )
 
 it.effect(
-	'leaves every kept release alone when the next one cannot be fetched or stored whole',
+	'leaves every kept release alone when a new one cannot be fetched or stored whole',
 	Effect.fnUntraced(function* () {
 		assert.strictEqual(yield* keptAfter('A B C? A? C'), '["A2","A2 B2","A2 B2","A2 B2","B2 C2"]')
 		assert.strictEqual(yield* keptAfter('A B C! D'), '["A2","A2 B2","A2 B2","B2 D2"]')
