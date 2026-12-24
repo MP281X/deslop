@@ -124,3 +124,17 @@ import {noteList} from './web.ts'
 
 export const view = resultView(tool, 'ui://stash/notes')
 renderMcp(noteList)
+// file: apps/scope/src/health/mcp.ts
+import {WallView} from '@deslop/components/web/wall'
+import {renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+
+declare const tool: object
+export const view = resultView(tool, 'ui://scope/apps')
+export const draw = renderMcp(h => WallView(h, {}))
+// file: apps/scope/src/health/mcp.ts
+import {WallBones} from '@deslop/components/web/wall'
+import {renderMcp, resultView} from '@deslop/runtime/server/mcp-app'
+
+declare const tool: object
+export const view = resultView(tool, 'ui://scope/apps')
+export const draw = renderMcp(h => WallBones(h, 3)) // reported

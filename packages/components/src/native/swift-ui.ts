@@ -20,8 +20,6 @@ export type SwiftUIPropsEncoded<Known extends object> = Known & {
 	readonly modifiers?: readonly Modifier[] | undefined
 } & Readonly<Record<string, PropValueEncoded>>
 
-export type FieldAxis = typeof FieldAxis.Type
-export const FieldAxis = Schema.Literals(['horizontal', 'vertical'])
 export type ColumnAlignment = typeof ColumnAlignment.Type
 export const ColumnAlignment = Schema.Literals(['center', 'leading', 'trailing'])
 export type RowAlignment = typeof RowAlignment.Type
@@ -43,13 +41,6 @@ export type SwiftUIViewsEncoded = {
 	// SwiftUI's role is not the RN view's accessibility role, so the button takes it as `buttonRole`.
 	Button: {readonly buttonRole?: ButtonRole | undefined; readonly label?: string; readonly systemImage?: SFSymbol}
 	Column: {readonly alignment?: ColumnAlignment; readonly spacing?: number}
-	// A field's text is the object id of the shared state that holds it.
-	Field: {
-		readonly autoFocus?: boolean
-		readonly axis?: FieldAxis
-		readonly placeholder?: string
-		readonly text?: number | undefined
-	}
 	// The host hands Swift its content's size split by axis.
 	Host: {
 		readonly colorScheme?: Scheme | undefined
@@ -67,7 +58,6 @@ export type SwiftUIViewsEncoded = {
 		readonly matchContentsVertical?: boolean
 	}
 	Section: {readonly title?: string | undefined}
-	SecureField: {readonly autoFocus?: boolean; readonly placeholder?: string; readonly text?: number | undefined}
 	// A slot names the part of its parent it fills; its extra props are the parent's settings for that part.
 	Slot: {readonly extraProps?: Readonly<Record<string, Schema.Json>>; readonly name: string}
 	Stack: {readonly alignment?: RowAlignment; readonly spacing?: number}
@@ -107,7 +97,6 @@ export const system = {
 	Alert: expoView<SwiftUIViewEncoded<'Alert'>>('Alert'),
 	Button: expoView<SwiftUIViewEncoded<'Button'>>('Button'),
 	Column: expoView<SwiftUIViewEncoded<'Column'>>('Column'),
-	Field: expoView<SwiftUIViewEncoded<'Field'>>('Field'),
 	Group: expoView<SwiftUIPropsEncoded<object>>('Group'),
 	Host: <M>() => hostView<M>().prop('seedColor', CONTROL_TINT),
 	Image: image,
@@ -119,7 +108,6 @@ export const system = {
 	RNHost: expoView<SwiftUIViewEncoded<'RNHost'>>('RNHost'),
 	Scroll: expoView<SwiftUIPropsEncoded<object>>('Scroll'),
 	Section: expoView<SwiftUIViewEncoded<'Section'>>('Section'),
-	SecureField: expoView<SwiftUIViewEncoded<'SecureField'>>('SecureField'),
 	Sheet: expoView<SwiftUIPropsEncoded<object>>('Sheet'),
 	Slot: expoView<SwiftUIViewEncoded<'Slot'>>('Slot'),
 	Spacer: expoView<SwiftUIPropsEncoded<object>>('Spacer'),

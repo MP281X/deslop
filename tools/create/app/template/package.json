@@ -23,10 +23,7 @@
 	],
 	"main": "src/iphone/main.ts",
 	"imports": {
-		"#app": "./src/app.ts",
-		"#contracts": "./src/contracts.ts",
-		"#items/*": "./src/items/*",
-		"#reads": "./src/reads.ts"
+		"#items/*": "./src/items/*"
 	},
 	"publishConfig": {
 		"access": "public"

@@ -19,11 +19,11 @@ import {
 import {APP_NAMES} from '@deslop/components/apps'
 import {appTitle} from '@deslop/components/components'
 import {countFormat, dayOf, inZone, isSameDay, nounOf, percentOf} from '@deslop/components/format'
-import {executableMark} from '@deslop/components/marks'
 import type {SymbolName} from '@deslop/components/model'
 import {HOURS, Hour, Tile, TileId, TileMark} from '@deslop/components/wall'
 import type {Health} from '@deslop/components/wall'
 
+import {executableMark} from './marks.ts'
 import type {Trouble} from './trouble.ts'
 
 import {MACHINE} from '#inventory/contract.ts'

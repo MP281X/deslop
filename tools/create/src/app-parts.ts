@@ -1,13 +1,10 @@
 import {Array, Effect, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
-// The template's files that belong to parts; any other is the server's.
-const PART_FILES: readonly (readonly [files: RegExp, parts: readonly Part[]])[] = [
-	[/^src\/iphone(?:\/|$)|\/iphone\.ts$/u, ['iphone']],
-	[/^src\/web(?:\/|$)|\/web\.ts$/u, ['web']],
-	[/\/mcp(?:-app)?\.ts$/u, ['mcp']],
-	[/\/view\.ts$/u, ['web', 'mcp']],
-	// The screen a page and an iPhone app share, and the calls it makes.
-	[/^src\/(?:app|contracts|reads)\.ts$|\/(?:handlers|screen)\.ts$/u, ['web', 'iphone']]
+// The template's files that belong to a part; any other is the server's.
+const PART_FILES: readonly (readonly [files: RegExp, part: Part])[] = [
+	[/^src\/iphone(?:\/|$)/u, 'iphone'],
+	[/^src\/web(?:\/|$)/u, 'web'],
+	[/\/mcp(?:-app)?\.ts$/u, 'mcp']
 ]
 // Lines inside a shared file that belong to parts, between `part: web, iphone` and `end part` comments.
 const PART_LINES =
@@ -24,10 +21,7 @@ export function hasFile(file: string, parts: readonly Part[]) {
 	return pipe(
 		PART_FILES,
 		Array.findFirst(entry => Option.isSome(String.match(file, entry[0]))),
-		Option.match({
-			onNone: Function.constTrue,
-			onSome: entry => Array.isReadonlyArrayNonEmpty(Array.intersection(entry[1], parts))
-		})
+		Option.match({onNone: Function.constTrue, onSome: entry => Array.contains(parts, entry[1])})
 	)
 }
 
@@ -63,7 +57,6 @@ export const Manifest = Schema.fromJsonString(
 		Schema.Struct({
 			config: Schema.Record(Schema.String, Schema.Unknown),
 			devDependencies: Schema.Record(Schema.String, Schema.String),
-			imports: Schema.Record(Schema.String, Schema.String),
 			scripts: Schema.Record(Schema.String, Schema.String),
 			sideEffects: Schema.Array(Schema.String)
 		}),
@@ -81,7 +74,6 @@ export const partManifest = Effect.fn('AppParts.partManifest')(function* (conten
 		devDependencies: iphone
 			? manifest.devDependencies
 			: Record.filter(manifest.devDependencies, (_, name) => Option.isNone(String.match(name, IPHONE_PACKAGE))),
-		imports: Record.filter(manifest.imports, target => hasFile(String.replace(target, './', ''), parts)),
 		scripts: iphone ? manifest.scripts : Record.map(manifest.scripts, String.replace(' && deslop-iphone', '')),
 		sideEffects: Array.filter(manifest.sideEffects, entry =>
 			String.startsWith(entry, './src/')
