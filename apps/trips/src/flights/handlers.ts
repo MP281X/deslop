@@ -7,7 +7,7 @@ import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {CurrentUser} from '@deslop/runtime/shared/auth'
 
-import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, ImportReceipt, TicketSource} from './contract.ts'
+import {FlightsError, FlightsRpcs, IMAGE_BYTES, ImportId, ImportError, SavedImport, TicketSource} from './contract.ts'
 import {BookingSource, retryable} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Flights} from './server.ts'
@@ -64,8 +64,12 @@ export const flightsHttp = layerHttp(
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				// The type decides before the body is read, so an unsupported share is refused without buffering it.
-				const type = String.trim(String.split(request.headers['content-type'] ?? '', ';')[0])
-				const source = Option.getOrUndefined(Record.get(shareSources, type))
+				const source = pipe(
+					String.split(request.headers['content-type'] ?? '', ';')[0],
+					String.trim,
+					type => Record.get(shareSources, type),
+					Option.getOrUndefined
+				)
 				if (Predicate.isUndefined(source)) {
 					return HttpServerResponse.text('Share booking text, an image, a PDF or a Wallet pass.', {status: 415})
 				}
@@ -73,8 +77,10 @@ export const flightsHttp = layerHttp(
 				const id = Option.getOrUndefined(Schema.decodeUnknownOption(ImportId)(request.headers['idempotency-key']))
 				if (Predicate.isUndefined(id)) return HttpServerResponse.text('A share ID is required.', {status: 400})
 				const bytes = new Uint8Array(yield* request.arrayBuffer)
-				const result = yield* flights.save((yield* CurrentUser).id, source(bytes), Option.some({bytes, id, type}))
-				return yield* HttpServerResponse.schemaJson(ImportReceipt)(result.receipt)
+				const saved = yield* flights.save((yield* CurrentUser).id, id, source(bytes))
+				return yield* HttpServerResponse.schemaJson(
+					Schema.Struct(Struct.pick(SavedImport.fields, ['unmatchedCancellations']))
+				)(saved)
 			}).pipe(
 				Effect.provideService(HttpIncomingMessage.MaxBodySize, ByteSize.bytes(IMAGE_BYTES)),
 				// A refusal is encoded from the failure through these fields, so Share gets its safe copy and never its cause.
@@ -95,9 +101,9 @@ export const flightsHttp = layerHttp(
 						),
 					// Share retains an uncertain upload for the traveller to check before sending again.
 					ImportError: error =>
-						HttpServerResponse.schemaJson(
-							Schema.Struct(Struct.pick(ImportError.fields, ['issues', 'message', 'reason']))
-						)(error, {status: retryable(error) ? 503 : 422})
+						HttpServerResponse.schemaJson(Schema.Struct(Struct.pick(ImportError.fields, ['message'])))(error, {
+							status: retryable(error) ? 503 : 422
+						})
 				}),
 				Effect.catchTag('HttpBodyError', cause =>
 					Effect.as(

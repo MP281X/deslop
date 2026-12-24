@@ -86,5 +86,14 @@ export const migrations = {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`UPDATE flights SET live = json_remove(live, '$.aircraft', '$.takeoffActual') WHERE live IS NOT NULL`
 		yield* sql`UPDATE import_receipts SET result = json_remove(result, '$.cut')`
+	}),
+	// A share keeps only its answer: one person shares, under ids the phone makes.
+	'0021_import_answers': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`ALTER TABLE import_receipts ADD COLUMN unmatchedCancellations INTEGER NOT NULL DEFAULT 0`
+		yield* sql`UPDATE import_receipts SET unmatchedCancellations = result ->> '$.receipt.unmatchedCancellations'`
+		yield* sql`ALTER TABLE import_receipts DROP COLUMN owner`
+		yield* sql`ALTER TABLE import_receipts DROP COLUMN fingerprint`
+		yield* sql`ALTER TABLE import_receipts DROP COLUMN result`
 	})
 }

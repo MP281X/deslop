@@ -3,7 +3,7 @@ import {Duration, Effect, Schema, SchemaGetter, Option, String, Tuple, pipe} fro
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcMember, UserId} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
@@ -43,15 +43,8 @@ export class FlightsError extends Schema.TaggedError<FlightsError, {readonly bra
 	message: Schema.String
 }) {}
 
-export class SegmentIssue extends Schema.Class<SegmentIssue, {readonly brand: unique symbol}>('trips/SegmentIssue')({
-	detail: Schema.String,
-	field: Schema.Literals(['from', 'to', 'boarding', 'departure', 'arrival']),
-	segment: Schema.Int
-}) {}
-
 export class ImportError extends Schema.TaggedError<ImportError, {readonly brand: unique symbol}>()('ImportError', {
 	cause: LocalCause,
-	issues: Schema.OptionFromOptionalKey(Schema.Array(SegmentIssue)),
 	message: Schema.String,
 	reason: Schema.Literals(['bare-url', 'no-flight', 'code-only', 'invalid-segments', 'preparation-timeout', 'outage'])
 }) {}
@@ -61,7 +54,7 @@ export const bareUrlMessage = 'Use booking text, an image or a PDF instead.'
 export const rejectBookingLink = Effect.fn('Flights.rejectBookingLink')(function* (text: string) {
 	// A link alone is not a ticket. Keep the text of a confirmation that includes one.
 	if (Option.isSome(String.match(String.trim(text), /^https?:\/\/[^\s]+$/iu))) {
-		return yield* ImportError.make({issues: Option.none(), message: bareUrlMessage, reason: 'bare-url'})
+		return yield* ImportError.make({message: bareUrlMessage, reason: 'bare-url'})
 	}
 })
 
@@ -208,31 +201,6 @@ export class Board extends Schema.Class<Board, {readonly brand: unique symbol}>(
 	flights: Schema.Array(Flight.json)
 }) {}
 
-export class FlightChanges extends Schema.Class<FlightChanges, {readonly brand: unique symbol}>('trips/FlightChanges')({
-	count: Schema.Int,
-	ids: Schema.Array(FlightId)
-}) {
-	static of(ids: readonly FlightId[]) {
-		return FlightChanges.make({count: ids.length, ids})
-	}
-}
-
-export class ImportReceipt extends Schema.Class<ImportReceipt, {readonly brand: unique symbol}>('trips/ImportReceipt')({
-	cancelled: Schema.Array(FlightId),
-	inserted: FlightChanges,
-	removed: FlightChanges,
-	unchanged: FlightChanges,
-	unmatchedCancellations: Schema.Int,
-	updated: FlightChanges
-}) {}
-
-export class BookingImport extends Schema.Class<BookingImport, {readonly brand: unique symbol}>('trips/BookingImport')({
-	documents: Schema.Array(FlightDocument),
-	receipt: ImportReceipt,
-	replayed: Schema.Boolean,
-	upserted: Schema.Array(Flight.json)
-}) {}
-
 // Times as the ticket prints them: local "2026-10-28T16:40", or with an offset when the source gives one.
 export type LocalTime = typeof LocalTime.Type
 export const LocalTime = pipe(
@@ -338,11 +306,10 @@ export class FlightExtraction extends Schema.Class<FlightExtraction, {readonly b
 export type ImportId = typeof ImportId.Type
 export const ImportId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('ImportId'))
 
-export class StoredImport extends Model.Class<StoredImport>('StoredImport')({
-	fingerprint: Schema.String,
+// A share already saved and its answer, the cancellations that matched no booking, so one that iOS sends again is neither read nor saved twice.
+export class SavedImport extends Model.Class<SavedImport>('SavedImport')({
 	id: ImportId,
-	owner: UserId,
-	result: Schema.fromJsonString(Schema.Struct({receipt: ImportReceipt}))
+	unmatchedCancellations: Schema.Int
 }) {
 	static readonly table = 'import_receipts'
 }
