@@ -3,6 +3,7 @@ import {
 	Cause,
 	Clock,
 	Effect,
+	Exit,
 	Function,
 	MutableRef,
 	Option,
@@ -73,14 +74,6 @@ export function blockingFailure<A, E>(result: AsyncResult.AsyncResult<A, E>) {
 	return Option.some(result.cause)
 }
 
-// Whether an open span is exported once it ends. The request it already sent stands, so the server records its own side.
-function recordCall(call: ReadCall, options: {readonly recorded: boolean}) {
-	Option.map(call.span, span => {
-		const sampling: {sampled: boolean} = span
-		sampling.sampled = options.recorded
-	})
-}
-
 // An atom's live read keeps its last value through an outage and clears it on a refusal; it observes the read before `recover` can swallow a refusal, since only a real emission restores authorization.
 export function keepValueThroughOutages<A, E, R, R2 = never>(
 	get: {
@@ -133,9 +126,7 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 				Stream.tap(
 					Effect.fnUntraced(function* () {
 						const answered = pipe(calls, MutableRef.getAndSet(Option.none()), Option.getOrElse(Array.empty<ReadCall>))
-						if (!sampled) return
-						for (const call of answered) recordCall(call, {recorded: true})
-						if (!MutableRef.getAndSet(useful, true)) {
+						if (sampled && !MutableRef.getAndSet(useful, true)) {
 							const call = Array.head(answered)
 							yield* sink({
 								call: Option.flatMap(call, Struct.get('span')),
@@ -149,9 +140,16 @@ export function keepValueThroughOutages<A, E, R, R2 = never>(
 				Stream.provideService(
 					NoteCall,
 					Option.some(call => {
-						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second, and only the call that answers counts.
-						if (Option.isSome(MutableRef.get(calls)) && MutableRef.get(misses) > 0) {
-							recordCall(call, {recorded: false})
+						// An outage is recorded once, by the call that met it: a read that can't reopen asks again each second. The refusal that ends one is recorded too, and the server records its own side.
+						for (const span of MutableRef.get(misses) > 0 ? Option.toArray(call.span) : []) {
+							const sampling: {sampled: boolean} = span
+							const end = span.end.bind(span)
+							span.end = (at, exit) => {
+								if (Exit.isFailure(exit) && Option.isSome(MutableRef.get(calls)) && !isDeniedCause(exit.cause)) {
+									sampling.sampled = false
+								}
+								end(at, exit)
+							}
 						}
 						MutableRef.update(calls, Option.map(Array.append(call)))
 					})

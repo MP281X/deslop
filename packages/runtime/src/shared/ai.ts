@@ -8,8 +8,6 @@ const FAMILY_WORDS: Record<string, string> = {
 	gpt: 'GPT',
 	minimax: 'MiniMax'
 }
-// A snapshot's date, as `-20251001`, `-2025-10-01` or OpenAI's `-0613` ends an id.
-const SNAPSHOT_DATE = /-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$/u
 // A hyphen between two numbers of one version, as Claude writes 5.5 as `5-5`.
 const VERSION_HYPHEN = /(?<=(?:^|-)\d{1,2}(?:\.\d+)*)-(?=\d{1,2}(?:\.\d+)*(?:-|$))/gu
 // A hyphen between two words, but the one GPT takes before its version, as OpenAI writes GPT-5.
@@ -18,6 +16,9 @@ const WORD_BREAK = /(?<!^gpt)-|-(?!o?\d)/u
 const VERSION_WORD = /^o?\d/u
 // The letters a word leads with, such as `gpt` in `gpt-4.1` or `v` in `v4.1`.
 const LEADING_LETTERS = /^[a-z]+/u
+
+// A snapshot's date, as `-20251001`, `-2025-10-01` or OpenAI's `-0613` ends an id.
+export const SNAPSHOT_DATE = /-(?:\d{8}|\d{4}-\d{2}-\d{2}|\d{4})$/u
 
 // A reporting label, never a caller identity.
 export const AI_APP_HEADER = 'x-deslop-app'

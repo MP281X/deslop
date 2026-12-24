@@ -132,7 +132,7 @@ it.effect(
 )
 
 it.effect(
-	'links a read to the call it waited for and records an outage once, however often it asks again',
+	'links a read to the call it waited for and records an outage once, with the refusal that ends it',
 	Effect.fnUntraced(function* () {
 		const samples = yield* Ref.make<readonly FirstValue[]>([])
 		const spans = MutableRef.make<readonly Tracer.Span[]>([])
@@ -154,14 +154,14 @@ it.effect(
 				call('third', dropped),
 				call('fourth', Stream.concat(Stream.make('fresh'), dropped)),
 				call('fifth', dropped),
-				call('sixth', Stream.never)
+				call('sixth', Stream.fail(denied))
 			]),
 			FirstValueSink,
 			sample => Ref.update(samples, Array.append(sample))
 		)
 		yield* TestClock.adjust('10 seconds')
 		const kept = Array.filter(MutableRef.get(spans), Struct.get('sampled'))
-		assert.deepStrictEqual(Array.map(kept, Struct.get('name')), ['first', 'fourth'])
+		assert.deepStrictEqual(Array.map(kept, Struct.get('name')), ['first', 'fourth', 'sixth'])
 		const reads = yield* Ref.get(samples)
 		assert.deepStrictEqual(Array.map(reads, Struct.get('method')), [Option.some('fourth')])
 		assert.isTrue(Option.isSome(reads[0]?.call ?? Option.none()))

@@ -10,7 +10,9 @@ import {
 	Option,
 	Predicate,
 	Schema,
-	Tracer
+	Struct,
+	Tracer,
+	pipe
 } from 'effect'
 
 import {HttpClientRequest, HttpClientResponse, UrlParams} from 'effect/http'
@@ -31,7 +33,12 @@ export type FirstValue = {
 
 // Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
 export function callLinks(call: FirstValue['call']) {
-	return Option.toArray(Option.map(call, span => ({attributes: {}, span})))
+	return pipe(
+		call,
+		Option.filter(Struct.get('sampled')),
+		Option.map(span => ({attributes: {}, span})),
+		Option.toArray
+	)
 }
 
 export function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {

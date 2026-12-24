@@ -1,6 +1,6 @@
 import {Array, Function, Option, Record, String, Struct, pipe} from 'effect'
 
-import {CLAUDE_INPUT_USD} from '@deslop/runtime/shared/ai'
+import {CLAUDE_INPUT_USD, SNAPSHOT_DATE} from '@deslop/runtime/shared/ai'
 
 import {AiUsageEntry} from './contract.ts'
 import type {ProviderUsage} from './contract.ts'
@@ -99,7 +99,9 @@ export function anthropicEntry(decoded: ProviderUsage, current: AiUsageEntry, op
 	// An answer can name its model with a date after the id it was asked by.
 	const costUsd = pipe(
 		current.model,
-		Option.flatMap(model => Array.findFirst(Struct.keys(CLAUDE_INPUT_USD), id => String.startsWith(model, id))),
+		Option.flatMap(model =>
+			Array.findFirst(Struct.keys(CLAUDE_INPUT_USD), id => id === String.replace(model, SNAPSHOT_DATE, ''))
+		),
 		Option.map(id => {
 			const rate = CLAUDE_INPUT_USD[id]
 			return (
