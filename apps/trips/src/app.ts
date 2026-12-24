@@ -1,6 +1,6 @@
 import {Array, Function, HashMap, HashSet, Option, Record, Schema, Stream, String, Struct, Tuple, pipe} from 'effect'
 
-import {AsyncResult, Atom} from 'effect/reactivity'
+import {AsyncResult} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
@@ -58,6 +58,7 @@ const Screen = definition.make({
 	init: $ => ({
 		account: AsyncResult.initial(),
 		asking: Option.none(),
+		blocked: false,
 		board: AsyncResult.initial(),
 		document: Option.none(),
 		error: Option.none(),
@@ -111,7 +112,9 @@ const Screen = definition.make({
 			Option.flatMap(chosen => Array.findFirst(tickets, doc => doc.id === chosen)),
 			Option.orElse(() => Array.findFirst(tickets, doc => linked && doc.mime !== 'application/vnd.apple.pkpass'))
 		)
-		const writable = !read.local && !read.stale
+		const awaited = model.blocked ? model.account : model.board
+		// The board can answer before the sign-in does.
+		const writable = !read.local && !read.stale && Option.isSome(ownerOf(model.account))
 		// What the open ride offers.
 		const actions: readonly LegAction[] = Option.match(open, {
 			onNone: Array.empty<LegAction>,
@@ -147,6 +150,8 @@ const Screen = definition.make({
 			Array.groupBy(Struct.get('id')),
 			Record.map(links => Array.getSomes(Array.map(links, link => HashMap.get(byId, link.rideId))))
 		)
+		// How old the times are says more than that the server is away, so it comes first; a saved board tells its own age.
+		const overdue = read.local ? Option.none<string>() : Option.flatMap(board, Struct.get('notice'))
 		const previewIds = pipe(
 			readable,
 			Array.filter(doc => Option.exists(open, shown => shown.id === doc.rideId)),
@@ -187,14 +192,9 @@ const Screen = definition.make({
 			error: model.error,
 			failure: model.failure,
 			// Waiting for the board, or it failed with nothing saved to show.
-			listRead: notFound ? READY : paneRead([model.board], {app: 'Trips', noun: 'trips'}),
+			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
 			local: read.local,
-			// How old the times are says more than that the server is away, so it comes first.
-			notice: pipe(
-				Array.getSomes([Option.flatMap(board, Struct.get('notice')), read.notice]),
-				Array.join('. '),
-				Option.liftPredicate(String.isNonEmpty)
-			),
+			notice: pipe(Array.getSomes([overdue, read.notice]), Array.join('. '), Option.liftPredicate(String.isNonEmpty)),
 			// Opens a ride where it stands, by its id.
 			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<RideId>) =>
 				el.on(event, payload =>
@@ -272,10 +272,12 @@ const Screen = definition.make({
 			Subscription.make(
 				'reachable',
 				Stream.unwrap(
-					TripsReads.useSync(reads =>
-						Stream.map(Atom.toStream(reads.reachable), reachable => Message.Reachable({reachable}))
-					)
+					TripsReads.useSync(reads => observe(reads.reachable, reachable => Message.Reachable({reachable})))
 				)
+			),
+			Subscription.make(
+				'blocked',
+				Stream.unwrap(TripsReads.useSync(reads => observe(reads.blocked, blocked => Message.Blocked({blocked}))))
 			),
 			Subscription.make('push', registering),
 			Subscription.make(

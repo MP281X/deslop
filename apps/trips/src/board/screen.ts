@@ -186,6 +186,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 
 		return {
 			account: shell.account,
+			blocked: shell.blocked,
 			board: saved.read(live, copy => Option.some(Board.make(copy))),
 			document,
 			owner: ownerAtom,

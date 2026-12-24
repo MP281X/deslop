@@ -59,6 +59,8 @@ export const Model = Schema.Struct({
 	account: AccountRead,
 	// The train asked about before it goes.
 	asking: Schema.OptionFromUndefinedOr(RideId),
+	// Nothing is shown until the server names the account again.
+	blocked: Schema.Boolean,
 	board: BoardRead,
 	document: Schema.OptionFromUndefinedOr(DocumentId),
 	error: Schema.OptionFromUndefinedOr(Schema.String),
@@ -89,6 +91,7 @@ export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	Account: {result: AccountRead},
 	Back: {},
+	Blocked: {blocked: Schema.Boolean},
 	Board: {result: BoardRead},
 	ClosedFailure: {},
 	// The iPhone's way back from a ticket to its leg's page.
@@ -237,6 +240,7 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
+	Blocked: ($, message) => $.evolve({blocked: message.blocked}),
 	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
 	Board: ($, message) => {
 		const next = withBoard($, message.result)
