@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Order, Record, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
@@ -7,10 +7,9 @@ import {AppName} from '@deslop/runtime/shared/activity'
 
 import {AppChoice} from './contract.ts'
 
-import {OperationKey, appName} from '#telemetry/contract.ts'
+import {appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
-import {RULES} from '#telemetry/notifications.ts'
-import type {RouteIncident} from '#telemetry/notifications.ts'
+import type {Incident, RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
 import type {SlotUse, Use} from '#telemetry/runs.ts'
@@ -87,6 +86,7 @@ function appOf(
 		readonly failing: readonly RouteIncident[]
 		readonly frame: RangeFrame
 		readonly hour: readonly Use[]
+		readonly incidents: readonly Incident[]
 		readonly now: DateTime.Utc
 		readonly runs: number
 		readonly uses: readonly SlotUse[]
@@ -99,19 +99,19 @@ function appOf(
 		Array.getSomes,
 		Array.match({onEmpty: Option.none, onNonEmpty: starts => Option.some(Array.min(starts, DateTime.Order))})
 	)
-	const broke = Option.map(since, start => hourOf(DateTime.toEpochMillis(start) / read.frame.slot, read.frame))
+	function hourAt(at: DateTime.Utc) {
+		return hourOf(DateTime.toEpochMillis(at) / read.frame.slot, read.frame)
+	}
+	// The first and last hour of each incident, one still going up to now.
+	const broken = Array.map(read.incidents, incident => ({
+		maximum: hourAt(incident.open ? read.now : incident.chainEnd),
+		minimum: hourAt(incident.chainStart)
+	}))
 	const shared = {
 		hours: Array.makeBy(HOURS, at => {
-			const uses = byHour[`${at}`] ?? []
-			const pace = paceOf(uses, read.frame)
-			// One route failed as often as its alert asks for.
-			const failedOften = pipe(
-				Array.groupBy(uses, use => OperationKey.id(use.key)),
-				Record.map(found => Number.sumAll(Array.map(found, Struct.get('failures')))),
-				Record.some(Number.isGreaterThanOrEqualTo(RULES.failures))
-			)
+			const pace = paceOf(byHour[`${at}`] ?? [], read.frame)
 			// The hours of a failure reach high, however quick it is to fail, also once it is over.
-			if (Option.exists(broke, from => at >= from) || failedOften) {
+			if (Array.some(broken, hours => Number.between(at, hours))) {
 				return Hour.make({health: 'broken', much: Number.max(2.2, pace.much)})
 			}
 			return Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
@@ -173,12 +173,17 @@ function appOf(
 }
 
 // Every app of ours over the last day: broken while a route of its keeps failing, as its alert says, odd while it runs slower than its own usual, else fine.
-export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now: DateTime.Utc) {
+export function appsOf(
+	frame: RangeFrame,
+	found: {readonly incidents: readonly Incident[]; readonly routes: readonly RouteIncident[]},
+	now: DateTime.Utc
+) {
 	const failing = pipe(
-		routes,
-		Array.filter(route => route.incident && route.open),
+		found.routes,
+		Array.filter(Struct.get('open')),
 		Array.groupBy(route => appName(route.service))
 	)
+	const incidents = Array.groupBy(found.incidents, incident => appName(incident.service))
 	return Array.map(AppChoice.literals, name => {
 		const app = AppName.make(name)
 		function ofApp(use: Use) {
@@ -188,11 +193,12 @@ export function appsOf(frame: RangeFrame, routes: readonly RouteIncident[], now:
 			failing: failing[app] ?? [],
 			frame,
 			hour: Array.filter(frame.hour, ofApp),
+			incidents: incidents[app] ?? [],
 			now,
 			runs: pipe(
 				frame.counted,
-				Array.filter(found => found.operation.app === app),
-				Array.map(found => found.operation.count),
+				Array.filter(counted => counted.operation.app === app),
+				Array.map(counted => counted.operation.count),
 				Number.sumAll
 			),
 			uses: Array.filter(frame.uses, ofApp)
