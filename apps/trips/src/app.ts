@@ -26,7 +26,7 @@ import {queuedShares} from '#capture/screen.ts'
 import {tripLines} from '#home/screen.ts'
 import type {TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {itinerary, nextRide, travelled} from '#itinerary/screen.ts'
+import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {ShareId, shownBoard} from '#rides/screen.ts'
@@ -34,13 +34,7 @@ import {placeAndDay, titleOf} from '#rides/shared.ts'
 
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
-	return Option.flatMap(ride, id =>
-		pipe(
-			board.days,
-			Array.findFirst(day => Array.some(day.legs, leg => leg.id === id)),
-			Option.map(day => ({day, id}))
-		)
-	)
+	return Option.flatMap(ride, id => Option.map(dayOf(board, id), day => ({day, id})))
 }
 
 const Screen = definition.make({
@@ -90,7 +84,7 @@ const Screen = definition.make({
 		const board = pipe(
 			rides,
 			Option.filter(() => loaded),
-			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale, target: id}))
+			Option.map(rows => itinerary(rows, now, {current: !read.local && !read.stale}))
 		)
 		const linked = Option.isSome(ticketLinkOf(model.route))
 		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.

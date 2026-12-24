@@ -55,7 +55,6 @@ import {trackingIdentity} from '#tracking/status.ts'
 class Airport extends Schema.Class<Airport, {readonly brand: unique symbol}>('trips/Airport')({
 	city: Schema.String,
 	iata: PlaceCode.check(Schema.isMinLength(1)),
-	icao: Schema.String,
 	lat: Schema.Finite,
 	lon: Schema.Finite,
 	name: Schema.String,

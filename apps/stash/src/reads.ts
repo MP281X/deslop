@@ -241,8 +241,7 @@ export class Run extends Command.Service<Run>()('Stash/Run', {
 						orElse: () =>
 							WriteError.make({
 								cause: 'timeout',
-								message: 'Stash could not confirm the action. Check your notes before repeating it.',
-								outcome: 'uncertain'
+								message: 'Stash could not confirm the action. Check your notes before repeating it.'
 							})
 					}),
 					Effect.matchCause({

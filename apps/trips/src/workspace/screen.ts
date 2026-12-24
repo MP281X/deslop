@@ -21,7 +21,7 @@ import {
 } from '#reads.ts'
 
 import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
-import {itinerary, nextRide, travelled} from '#itinerary/screen.ts'
+import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
 import {placeAndDay} from '#rides/shared.ts'
@@ -154,12 +154,10 @@ function shownRides(model: Model) {
 function heldRide(model: Model, props: Step['props']) {
 	const read = shownBoard(model)
 	return Option.flatMap(read.snapshot, board => {
-		const found = itinerary(board.rides, clockOf(model, props.now), {
-			current: !read.local && !read.stale,
-			target: ticketLinkOf(model.route)
-		})
+		const found = itinerary(board.rides, clockOf(model, props.now), {current: !read.local && !read.stale})
 		return pipe(
-			found.selected,
+			ticketLinkOf(model.route),
+			Option.flatMap(id => dayOf(found, id)),
 			Option.map(Struct.get('active')),
 			Option.orElse(() => nextRide(found))
 		)
@@ -168,9 +166,7 @@ function heldRide(model: Model, props: Step['props']) {
 
 // Whether a ride the board had stands with the trips travelled.
 function wasTravelled($: Step, id: RideId) {
-	return Option.exists(shownRides($.model), rides =>
-		travelled(itinerary(rides, clockOf($.model, $.props.now), {target: Option.some(id)}), id)
-	)
+	return Option.exists(shownRides($.model), rides => travelled(itinerary(rides, clockOf($.model, $.props.now)), id))
 }
 
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.

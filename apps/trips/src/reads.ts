@@ -1,4 +1,4 @@
-import {Cause, Effect, Layer, Option, Predicate, Schema} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate, Schema, Struct} from 'effect'
 
 import {AtomRegistry} from 'effect/reactivity'
 import {RpcClientError} from 'effect/rpc'
@@ -11,9 +11,6 @@ import {Handset, TripsReads} from './board/screen.ts'
 
 import {DocumentId, RideId, RidesError, ImportError} from '#rides/contract.ts'
 import {SettledShares, ShareId} from '#rides/screen.ts'
-
-// What a write that never answered leaves to do.
-const UNCONFIRMED = 'Trips couldn’t confirm this. Check the trip after reconnecting before trying again.'
 
 export const RidesReadFailure = Schema.Union([
 	AuthError,
@@ -34,7 +31,7 @@ export function writeProblem(cause: WriteCause) {
 			if (Predicate.isError(defect)) return defect.message
 			return Cause.pretty(cause)
 		},
-		onSome: error => (Schema.is(WriteError)(error) && error.outcome === 'uncertain' ? UNCONFIRMED : error.message)
+		onSome: Struct.get('message')
 	})
 }
 
