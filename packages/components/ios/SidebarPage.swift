@@ -339,6 +339,8 @@ public struct PagePose {
   public let foot: CGFloat = 20
   // The window's shape, and the side its strip is on.
   let window: String
+  // How wide the page is beside its strip.
+  var room: CGFloat { size.width - insets.leading - insets.trailing }
   // With no strip at the side, the items lie along the top.
   let across: Bool
   // The sidebar's strip is on the leading side, such as with the Duo turned over.

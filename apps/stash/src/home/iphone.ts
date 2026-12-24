@@ -32,7 +32,12 @@ const savesView = packageView<SavesEncoded>(
 	'StashNative'
 )
 
-type Look = {readonly file: Option.Option<string>; readonly pending: boolean; readonly waits: boolean}
+type Look = {
+	readonly file: Option.Option<string>
+	readonly lost: boolean
+	readonly pending: boolean
+	readonly waits: boolean
+}
 
 // A save's own picture, else its site's icon or the symbol of what it is over its title.
 const tile = rowsOf((save: Save, look: Look) => {
@@ -50,7 +55,8 @@ const tile = rowsOf((save: Save, look: Look) => {
 		label: save.spoken,
 		mark: Option.match(save.picture, {
 			onNone: () => ({...drawn, kind: 'logo' as const, wants: Option.getOrUndefined(save.icon)}),
-			onSome: wants => ({...drawn, kind: 'picture' as const, wants})
+			// One that would not load is not on its way: its tile says its title until Stash gets it.
+			onSome: key => ({...drawn, kind: 'picture' as const, wants: look.lost ? undefined : key})
 		}),
 		pending: look.pending,
 		title: save.title,
@@ -89,6 +95,7 @@ function wall(screen: StashScreen, theme: Theme) {
 							Option.orElse(() => save.icon),
 							Option.flatMap(screen.file)
 						),
+						lost: Option.exists(save.picture, screen.isLost),
 						pending: screen.isWaiting(save.id),
 						waits: waitsFor(screen, save)
 					})

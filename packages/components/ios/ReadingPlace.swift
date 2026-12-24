@@ -76,6 +76,24 @@ final class ReadingPosition {
     top = read ?? list.flatMap(place(of:))
     waitingTries = 0
     folded = CACurrentMediaTime()
+    // The list's next layout goes back to the place; another text size measures the rows anew but brings none.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+      if self?.top != nil { self?.restore() }
+    }
+  }
+
+  // Where the list stands now, however it was scrolled there; just after a fold, where the reader left it.
+  func held() -> Place? {
+    if returning { return nil }
+    return CACurrentMediaTime() - folded < 1 ? read : list.flatMap(place(of:))
+  }
+
+  // Rows came or went, or a line of words above them: the row that was held stays where it was. A fold's own place comes first.
+  func keep(_ place: Place?) {
+    guard let place, top == nil, list != nil else { return }
+    top = place
+    waitingTries = 0
+    restore()
   }
 
   // Whether this list's first rows were already looked through for the page's place.
