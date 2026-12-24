@@ -200,15 +200,11 @@ function previousPlatform(train: Ride, current: Option.Option<string>, planned: 
 // Only the operator's own word cancels a train: the whole run, or its stop at the boarding station. One that drops the booked destination still runs, but not to there.
 function trenitaliaState(
 	run: TrenitaliaRun,
-	leg: {readonly after: readonly TrenitaliaCall[]; readonly board: TrenitaliaCall; readonly off: TrenitaliaCall}
+	leg: {readonly board: TrenitaliaCall; readonly left: boolean; readonly off: TrenitaliaCall}
 ) {
 	if (TrenitaliaRun.cancelled(run) || TrenitaliaCall.cancelled(leg.board)) return 'cancelled'
 	if (TrenitaliaCall.cancelled(leg.off)) return 'diverted'
-	return stateOf(leg.off.arrived, {
-		left:
-			Option.isSome(leg.board.departed) ||
-			Array.some(leg.after, call => Option.isSome(call.arrived) || Option.isSome(call.departed))
-	})
+	return stateOf(leg.off.arrived, {left: leg.left})
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
@@ -225,28 +221,33 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string,
 		),
 		Option.flatMap(ends =>
 			Option.all({
-				after: Option.some(Array.drop(run.calls, Number.increment(ends.from))),
 				board: Array.get(run.calls, ends.from),
-				off: Array.get(run.calls, ends.to)
+				off: Array.get(run.calls, ends.to),
+				// Seen at a stop after the boarding one.
+				seen: Option.some(
+					pipe(
+						run.calls,
+						Array.drop(Number.increment(ends.from)),
+						Array.some(call => Option.isSome(call.arrived) || Option.isSome(call.departed))
+					)
+				)
 			})
 		),
 		Option.map(leg => {
-			const departed = leg.board.departed
+			const due = Option.map(leg.board.departure, DateTime.addDuration(late))
+			// An operator can miss a departure: seen further on, it left as it was due.
+			const departed = Option.orElse(leg.board.departed, () => Option.filter(due, () => leg.seen))
 			const departureGate = platform(leg.board.platform)
 			return RideTracking.make({
 				arrivalActual: leg.off.arrived,
 				arrivalEstimated: Option.map(leg.off.arrival, DateTime.addDuration(late)),
 				checkedAt: now,
 				departureActual: departed,
-				departureEstimated: pipe(
-					leg.board.departure,
-					Option.map(DateTime.addDuration(late)),
-					Option.filter(() => Option.isNone(departed))
-				),
+				departureEstimated: Option.filter(due, () => Option.isNone(departed)),
 				departureGate,
 				previousGate: previousPlatform(train, departureGate, leg.board.plannedPlatform),
 				providerId: Option.some(ProviderFlightId.make(key)),
-				state: trenitaliaState(run, leg)
+				state: trenitaliaState(run, {...leg, left: Option.isSome(departed)})
 			})
 		})
 	)

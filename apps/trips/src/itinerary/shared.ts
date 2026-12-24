@@ -1,10 +1,11 @@
-import {Array, DateTime, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
+import {Array, Duration, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 import type {State} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
-import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoarding} from '#journey/shared.ts'
+import {boardsAt, changeOf, delayOf, landingDelayOf, stepOf, stillBoardable, stillBoarding} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride, RidePhase, Mode} from '#rides/contract.ts'
 import {
@@ -135,8 +136,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 	const state = legStatus(ride.mode, step.phase, {stale: step.gate.stale || !current})
 	const cancelled = step.phase === 'cancelled'
 	const going = state.state === 'progress'
-	// A train that drops the stop can still be boarded, so its platform stays until it leaves.
-	const boards = going || (step.phase === 'diverted' && DateTime.isLessThan(now, departureOf(ride)))
+	const boards = going || stillBoardable(ride, now)
 	const number = titleOf(ride)
 	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
 	const gate = pipe(
@@ -185,13 +185,15 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		// The booked arrival, struck beside the late one where it moved.
 		arrivesWas: Option.liftPredicate(
 			clockIn(ride.arrives, ride.to.timeZone),
-			() => !cancelled && moved(ride.arrives, arrivalOf(ride))
+			() => !cancelled && step.phase !== 'diverted' && moved(ride.arrives, arrivalOf(ride))
 		),
 		boarding: pipe(
 			ride.boardingAt,
 			Option.filter(() => step.phase === 'gate' && ride.mode === 'flight'),
 			Option.map(() => clockIn(boardsAt(ride), ride.from.timeZone))
 		),
+		// Under way or still to leave, even one that drops the stop.
+		boards,
 		coach: ride.reservation.coach,
 		departs,
 		departsAt: departureOf(ride),

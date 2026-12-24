@@ -196,29 +196,50 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 })
 
 it('keeps the platform of a train that drops the stop until it leaves, never its arrival, and goes on to the next ride', () => {
-	const dropped = edit(FIRST, {
-		live: tracking({
-			arrivalEstimated: Option.some(at('11:20')),
-			checkedAt: at('08:30'),
-			departureEstimated: Option.some(at('09:20')),
-			departureGate: Option.some('7'),
-			state: 'diverted'
-		}),
-		mode: 'train'
-	})
-	const all = [dropped, SECOND]
-	function shown(time: string) {
-		return Option.map(itinerary(all, at(time)).days[0]?.legs[0]?.gate ?? Option.none(), Struct.get('value'))
+	function heard(time: string, fields: Partial<RideTracking> = {}) {
+		return edit(FIRST, {
+			live: tracking({
+				arrivalEstimated: Option.some(at('11:20')),
+				checkedAt: at(time),
+				departureEstimated: Option.some(at('09:20')),
+				departureGate: Option.some('7'),
+				state: 'diverted',
+				...fields
+			}),
+			mode: 'train'
+		})
 	}
-	assert.deepStrictEqual([shown('08:32'), shown('09:21')], [Option.some('7'), Option.none()])
-	assert.deepStrictEqual(Array.map(alertsOf(dropped, at('08:32'), {rides: all}), Struct.get('title')), [
-		'FR 1234 is diverted',
-		'FR 1234 · Platform 7',
-		'FR 1234 is 20\u00a0min late'
-	])
-	assert.deepStrictEqual(Array.map(alertsOf(dropped, at('09:21'), {rides: all}), Struct.get('category')), ['diverted'])
+	function told(dropped: Ride, time: string) {
+		const all = [dropped, SECOND]
+		return {
+			alerts: Array.map(alertsOf(dropped, at(time), {rides: all}), Struct.get('title')),
+			changes: legsOf(all, at(time))[0]?.changes,
+			gate: Option.map(itinerary(all, at(time)).days[0]?.legs[0]?.gate ?? Option.none(), Struct.get('value'))
+		}
+	}
+	const waiting = {
+		alerts: ['FR 1234 is diverted', 'FR 1234 · Platform 7', 'FR 1234 is 20\u00a0min late'],
+		changes: ['Diverted', 'Leaves 20\u00a0min late'],
+		gate: Option.some('7')
+	}
+	assert.deepStrictEqual(told(heard('08:30'), '08:32'), waiting)
+	// Its time passed and nobody saw it leave.
+	assert.deepStrictEqual(told(heard('09:22'), '09:23'), waiting)
+	assert.deepStrictEqual(told(heard('09:22', {departureActual: Option.some(at('09:01'))}), '09:23'), {
+		alerts: ['FR 1234 is diverted'],
+		changes: ['Diverted'],
+		gate: Option.none()
+	})
+	// Another ride that leaves meanwhile does not take its place while it can be boarded.
+	const other = ride('33333333', '208', BERGAMO, DUBLIN, at('10:30'), at('12:30'))
 	assert.deepStrictEqual(
-		Array.map(['11:19', '11:20'], time => nextRide(itinerary(all, at(time)))),
+		Array.map([heard('08:30'), heard('09:22', {departureActual: Option.some(at('09:20'))})], dropped =>
+			nextRide(itinerary([dropped, other], at('09:23')))
+		),
+		[Option.some(FIRST.id), Option.some(other.id)]
+	)
+	assert.deepStrictEqual(
+		Array.map(['11:19', '11:20'], time => nextRide(itinerary([heard('08:30'), SECOND], at(time)))),
 		[Option.some(FIRST.id), Option.some(SECOND.id)]
 	)
 })

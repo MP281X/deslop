@@ -19,6 +19,15 @@ export function divertedOf(ride: Ride) {
 	return Option.exists(ride.live, live => live.state === 'diverted')
 }
 
+// A train that drops the stop says so before it leaves, and can be boarded until its operator saw it go.
+export function stillBoardable(ride: Ride, now: DateTime.Utc) {
+	return (
+		divertedOf(ride) &&
+		Option.exists(ride.live, live => Option.isNone(live.departureActual)) &&
+		DateTime.isLessThan(now, arrivalOf(ride))
+	)
+}
+
 // The least time a change needs before it is tight: ten minutes between trains or buses, as a station change takes, and half an hour where a flight is involved.
 const RIDE_CHANGE = Duration.minutes(10)
 const FLIGHT_CHANGE = Duration.minutes(30)
