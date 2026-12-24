@@ -88,9 +88,14 @@ private struct Day {
     }
 
     private func now<Content: View>(@ViewBuilder _ content: @escaping (Leg, Window) -> Content) -> some View {
-        ZStack {
-            ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                content(props.legs[window.leg], window).mask { Clock.between(window.opens, window.closes) }
+        let windows = windows
+        // A mask hides nothing from VoiceOver, so it hears only the moment this was drawn in.
+        let open = windows.firstIndex { $0.closes.map { $0 > .now } ?? true }
+        return ZStack(alignment: .top) {
+            ForEach(Array(windows.enumerated()), id: \.offset) { index, window in
+                content(props.legs[window.leg], window)
+                    .mask { Clock.between(window.opens, window.closes) }
+                    .accessibilityHidden(index != open)
             }
         }
     }
@@ -98,7 +103,7 @@ private struct Day {
     // Green while there is time and on board, amber from when it is time to go, red when late or not running.
     @ViewBuilder
     private func ink(_ leg: Leg, _ window: Window) -> some View {
-        if window.moment == .waiting {
+        if window.moment == .waiting || leg.problem != nil {
             Self.ink(leg.paces.waiting)
             if leg.paces.going != leg.paces.waiting {
                 Self.ink(leg.paces.going).mask { Clock.between(leg.goAt, nil) }
@@ -236,8 +241,9 @@ private struct Day {
     }
 
     private func post(_ post: JourneyProps.Post) -> some View {
-        fact(stale ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was)
-            .opacity(stale ? 0.6 : 1)
+        let last = stale || post.last == true
+        return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was)
+            .opacity(last ? 0.6 : 1)
     }
 
     private func fact(_ label: String, _ value: String, was: String? = nil) -> some View {
@@ -267,9 +273,9 @@ private struct Day {
     var ring: some View {
         now { leg, window in
             tinted(leg, window) {
-                if leg.problem != nil || window.moment == .over {
+                if leg.problem != nil || window.moment == .over || props.held != nil {
                     ProgressView(value: 1).overlay {
-                        Image(systemName: leg.problem == nil ? "checkmark" : "exclamationmark")
+                        Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
                             .font(.system(size: 13, weight: .bold))
                             .accessibilityLabel(leg.problem ?? props.done.verb)
                     }
@@ -297,6 +303,9 @@ private struct Day {
         .tint(.white)
         .foregroundStyle(.white)
     }
+
+    // How the day ends when there is still something to check.
+    private static let asking = ["exclamationmark.triangle.fill", "figure.walk"]
 
     private func goal(_ leg: Leg, _ window: Window) -> Date {
         window.moment == .aboard ? leg.arrivesAt : leg.departsAt

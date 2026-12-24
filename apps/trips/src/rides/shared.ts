@@ -124,8 +124,7 @@ export function placeAndDay(ride: Ride) {
 
 // "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".
 export function routeOf(ride: Ride) {
-	if (cityOf(ride.from) === cityOf(ride.to)) return `${ride.from.name} → ${ride.to.name}`
-	return `${cityOf(ride.from)} → ${cityOf(ride.to)}`
+	return `${originOf(ride)} → ${destinationOf(ride)}`
 }
 
 export const HORIZON = Duration.hours(47)

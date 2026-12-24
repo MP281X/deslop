@@ -107,7 +107,14 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 						post: Option.liftPredicate(
 							{
 								label: leg.post,
-								value: cut(Option.map(leg.gate, Struct.get('value'))),
+								last: Option.as(leg.seen, true as const),
+								value: cut(
+									pipe(
+										leg.gate,
+										Option.map(Struct.get('value')),
+										Option.orElse(() => Option.map(leg.seen, Struct.get('value')))
+									)
+								),
 								was: cut(Option.flatMap(leg.gate, Struct.get('previous')))
 							},
 							() => leg.state.state === 'progress'

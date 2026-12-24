@@ -47,6 +47,7 @@ struct JourneyProps: Decodable {
     // Where to stand, with no value until it is posted.
     struct Post: Decodable {
         let label: String
+        let last: Bool?
         let value: String?
         let was: String?
     }
