@@ -2,7 +2,7 @@ import {NodeServices} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Effect, FileSystem, Path} from 'effect'
+import {Effect, FileSystem, Option, Path} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
@@ -36,12 +36,24 @@ const write = Effect.fnUntraced(
 
 it.layer(NodeServices.layer)(test => {
 	test.effect(
-		'only what the unit links to under the account’s own home is the installed app',
+		'only what the unit links to under the account’s own home, away from the test ports, is the installed app',
 		Effect.fnUntraced(function* () {
-			assert.isTrue(yield* isInstalled('deploy', '/home/a/.deslop/deploy/current/dist/server.js', '/home/a'))
-			assert.isFalse(yield* isInstalled('deploy', '/tmp/x/.deslop/deploy/current/dist/server.js', '/home/a'))
-			assert.isFalse(yield* isInstalled('deploy', '/home/a/.deslop/scope/current/dist/server.js', '/home/a'))
-			assert.isFalse(yield* isInstalled('deploy', '/home/a/deslop/apps/deploy/dist/server.js', '/home/a'))
+			assert.isTrue(
+				yield* isInstalled('deploy', Option.none(), '/home/a/.deslop/deploy/current/dist/server.js', '/home/a')
+			)
+			assert.isFalse(
+				yield* isInstalled('deploy', Option.none(), '/tmp/x/.deslop/deploy/current/dist/server.js', '/home/a')
+			)
+			assert.isFalse(
+				yield* isInstalled('deploy', Option.none(), '/home/a/.deslop/scope/current/dist/server.js', '/home/a')
+			)
+			assert.isFalse(
+				yield* isInstalled('deploy', Option.none(), '/home/a/deslop/apps/deploy/dist/server.js', '/home/a')
+			)
+			const entry = '/home/a/.deslop/deploy/current/dist/server.js'
+			assert.isTrue(yield* isInstalled('deploy', Option.some(30_000), entry, '/home/a'))
+			assert.isFalse(yield* isInstalled('deploy', Option.some(20_000), entry, '/home/a'))
+			assert.isFalse(yield* isInstalled('deploy', Option.some(29_999), entry, '/home/a'))
 			assert.strictEqual(scratchPort(5102), 25_102)
 			assert.strictEqual(scratchPort(30_001), 20_001)
 		})

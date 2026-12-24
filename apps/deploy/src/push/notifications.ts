@@ -13,7 +13,6 @@ export const deployNotifications = Layer.unwrap(
 		const health = yield* MachineHealth
 		const inventory = yield* Inventory
 		return layerNotifications({
-			app: 'deploy',
 			cooldown: '30 minutes',
 			every: '30 seconds',
 			read: Effect.fnUntraced(function* () {

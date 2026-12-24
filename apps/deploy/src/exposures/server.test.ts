@@ -27,13 +27,12 @@ import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {ExposeInput} from './contract.ts'
 import type {Exposure} from './contract.ts'
-import {Exposures} from './server.ts'
+import {Exposures, scratchControlRefusal} from './server.ts'
 
 import {ExposureName, InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
 import type {PortSources} from '#inventory/ownership.ts'
 import {Inventory} from '#inventory/server.ts'
 import {DeployError} from '#machine/contract.ts'
-import {scratchControlRefusal} from '#machine/controls.ts'
 import {Proxies} from '#proxies/server.ts'
 
 const WEB = ExposeInput.make({name: ExposureName.make('web'), port: 5173})

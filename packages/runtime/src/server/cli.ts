@@ -45,7 +45,7 @@ import {appName, packageMetadata, packageRoot} from '#server/package.ts'
 import {executeProcess} from '#server/process.ts'
 import type {AppRouter} from '#server/router.ts'
 import {layerAppRouter} from '#server/router.ts'
-import {isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
+import {Installed, isInstalled, refuseLive, scratchPort} from '#server/scratch.ts'
 import {installService, installUpdateService, serviceStatus, uninstallService} from '#server/services.ts'
 import {dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
@@ -62,6 +62,12 @@ export type Setting = {
 }
 
 const SETTINGS = {
+	APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},
+	APNS_TEAM_ID: {
+		description: 'The Apple team that owns the APNs key',
+		flag: 'apns-team-id',
+		schema: Schema.NonEmptyString
+	},
 	DOMAIN: {
 		description: 'Parent domain for Deslop apps, read only from this flag; without it every caller is the developer',
 		flag: 'domain',
@@ -250,21 +256,25 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 			Command.withHandler(
 				Effect.fnUntraced(function* (input) {
 					const flags = Record.getSomes(input)
-					const installed = yield* isInstalled(name)
-					const port = flags['PORT'] ?? `${installed ? metadata.config.port : scratchPort(metadata.config.port)}`
-					if (!installed) {
-						yield* refuseLive(yield* Schema.decodeEffect(Schema.FiniteFromString)(port), yield* dataPath)
-					}
-					return yield* Effect.provideService(
-						Effect.gen(function* () {
-							if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
-							return yield* serve(yield* domainOrigins(flags['DOMAIN']))
-						}),
-						ConfigProvider.ConfigProvider,
-						// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
-						ConfigProvider.orElse(
-							ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
-							ConfigProvider.fromEnv()
+					const asked = yield* Schema.decodeEffect(Schema.OptionFromUndefinedOr(Schema.FiniteFromString))(flags['PORT'])
+					const installed = yield* isInstalled(name, asked)
+					const number = Option.getOrElse(asked, () =>
+						installed ? metadata.config.port : scratchPort(metadata.config.port)
+					)
+					if (!installed) yield* refuseLive(number, yield* dataPath)
+					const port = `${number}`
+					return yield* Effect.gen(function* () {
+						if (Predicate.isUndefined(flags['DOMAIN'])) return yield* serveOnTailnet(port, serve)
+						return yield* serve(yield* domainOrigins(flags['DOMAIN']))
+					}).pipe(
+						Effect.provideService(Installed, installed),
+						Effect.provideService(
+							ConfigProvider.ConfigProvider,
+							// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
+							ConfigProvider.orElse(
+								ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
+								ConfigProvider.fromEnv()
+							)
 						)
 					)
 				})

@@ -1,4 +1,4 @@
-import {ByteSize, Effect, Layer, Schema} from 'effect'
+import {ByteSize, Effect, Layer} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {Digest} from 'effect/crypto'
@@ -33,7 +33,6 @@ const layerRegistration = Layer.provide(
 			const activities = yield* Activities
 			const rounds = yield* Rounds
 			return yield* registrationRoutes({
-				app: 'trips',
 				registered: device => Effect.andThen(activities.clearStartHold(device), rounds.registered),
 				told: Effect.succeed([])
 			})
@@ -78,13 +77,5 @@ runApp({
 		Layer.provide(Layer.provide(Flights.layer, Layer.mergeAll(Places.layer, Extractor.layer))),
 		Layer.provide(Layer.provide(Apns.layer, layerApnsClient)),
 		Layer.provide(AiGateway.layer)
-	),
-	settings: {
-		APNS_KEY_ID: {description: "The APNs signing key's id", flag: 'apns-key-id', schema: Schema.NonEmptyString},
-		APNS_TEAM_ID: {
-			description: 'The Apple team that owns the APNs key',
-			flag: 'apns-team-id',
-			schema: Schema.NonEmptyString
-		}
-	}
+	)
 })

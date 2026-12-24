@@ -113,7 +113,6 @@ export const gatewayNotifications = Layer.unwrap(
 				if (request.action !== 'sign-out') return
 				yield* sessions.remove(yield* Effect.fromOption(request.notice.subject))
 			}),
-			app: 'gateway',
 			cooldown: '15 minutes',
 			every: '30 seconds',
 			read: () =>
