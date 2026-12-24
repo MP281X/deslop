@@ -21,7 +21,7 @@ import {
 	writeProblem
 } from '#reads.ts'
 
-import {TripsRoute, dayRoute, hasRide, home, navigateTo, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
+import {TripsRoute, dayRoute, hasRide, home, navigateTo, past, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {itinerary, nextRide} from '#itinerary/screen.ts'
 import {DocumentId, RideId, Board} from '#rides/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#rides/screen.ts'
@@ -108,6 +108,8 @@ export const Message = UiSchema.TaggedEnum({
 	DropShare: {id: ShareId},
 	GateExpired: {now: DateTimeUtcFromFiniteMillis},
 	Left: {},
+	// Shows the trips travelled, or the ones to come again.
+	Looked: {past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
 	OpenUrl: {url: Schema.String},
 	// Opens a ride where it stands.
@@ -300,6 +302,8 @@ export const update = {
 			)
 		}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
+	Looked: ($, message) =>
+		$.run(Command.asNoop(message.past ? Router.push(TripsRoute, past) : Router.replace(TripsRoute, home))),
 	OpenDocument: ($, message) =>
 		$.evolve({error: Option.none(), openingDocument: Option.some(message.id)}).run(
 			Command.match(OpenDocument.make({id: message.id}), {

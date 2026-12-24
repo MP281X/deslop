@@ -23,8 +23,8 @@ import type {TicketCode} from './tickets/shared.ts'
 import {Message, Writes, askedOf, clockOf, definition, ownerOf, update} from './workspace/screen.ts'
 
 import {queuedShares} from '#capture/screen.ts'
-import {rideCards} from '#home/screen.ts'
-import type {RideCard} from '#home/screen.ts'
+import {rideCards, tripLines} from '#home/screen.ts'
+import type {RideCard, TripLine} from '#home/screen.ts'
 import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
 import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
@@ -102,6 +102,13 @@ const Screen = definition.make({
 				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
+		// The trips travelled stand on a page of their own, which a link to one of their rides opens too.
+		const past =
+			TripsRoute.isAnyOf(['Past'])(model.route) ||
+			(!linked &&
+				Option.exists(Option.all({board, id}), asked =>
+					Array.some(asked.board.behind, day => Array.some(day.legs, leg => leg.id === asked.id))
+				))
 		const tickets = Option.match(open, {
 			onNone: Array.empty<TripDocument>,
 			onSome: shown =>
@@ -192,6 +199,7 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			error: model.error,
 			failure: model.failure,
+			lines: Option.match(board, {onNone: Array.empty<TripLine>, onSome: found => tripLines(found, now, {past})}),
 			// Waiting for the board, or it failed with nothing saved to show.
 			listRead: notFound ? READY : paneRead([awaited], {app: 'Trips', noun: 'trips'}),
 			local: read.local,
@@ -208,6 +216,12 @@ const Screen = definition.make({
 			// The ride on show.
 			opened: Option.map(open, Struct.get('id')),
 			openingDocument: model.openingDocument,
+			// The page of the trips travelled, whether there is one, and the way there and back.
+			past: {
+				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
+				look: p.part((el, event: string) => el.on(event, Message.Looked({past: !past}))),
+				shown: past
+			},
 			previewIds,
 			// Asked before a train goes.
 			question: Option.map(askedOf(model), ride =>

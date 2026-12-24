@@ -235,6 +235,16 @@ public struct PagePose {
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
   }
 
+  // How wide the round button under the thumb is.
+  public static let thumbed: CGFloat = 64
+
+  // From the page's foot at its trailing side to that button's place: onto the strip where there is one, else clear of the edge.
+  public var thumb: CGSize {
+    if across { return CGSize(width: -16, height: 0) }
+    let center = max(insets.leading, insets.trailing) - 36
+    return CGSize(width: leading ? -room + Self.thumbed / 2 - insets.leading + center : insets.trailing - center + Self.thumbed / 2, height: insets.bottom / 2)
+  }
+
   // Where the items may lie on the whole screen: what the system and the account leave of the strip.
   func strip(_ screen: GeometryProxy, account: Bool) -> CGRect {
     let gap: CGFloat = 12

@@ -1,4 +1,4 @@
-import {Array, DateTime, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
+import {Array, DateTime, Filter, HashSet, Number, Option, Order, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
@@ -94,7 +94,10 @@ export function itinerary(
 		Array.map(day => daySection(day, now, {...options, coming: true}))
 	)
 	const past = Array.map(pastOf(rides, now), day => daySection(day, now, {...options, coming: false}))
-	const current = Array.filter(upcoming, day => !day.lost)
+	const [current, lost] = Array.partition(
+		upcoming,
+		Filter.fromPredicate(day => !day.lost)
+	)
 	const listed = Array.sort([...past, ...upcoming], BY_DAY)
 	const selected = pipe(
 		options.target ?? Option.none<RideId>(),
@@ -107,11 +110,19 @@ export function itinerary(
 			)
 		)
 	)
+	// A link can name a trip too old to be listed; it goes before the rest.
+	const old = Option.filter(selected, day => !Array.contains(listed, day))
+	// A flight nobody knows more of stands with the coming ones only when it is all there is.
+	const alone = Array.isReadonlyArrayEmpty(current)
 	return {
-		// A link can name a trip too old to be listed; it goes on top.
-		days: Option.exists(selected, day => !Array.contains(listed, day))
-			? [...Option.toArray(selected), ...listed]
-			: listed,
+		// The days to come, soonest first, and the ones travelled, newest first.
+		ahead: alone ? lost : current,
+		behind: pipe(
+			alone ? past : Array.sort([...past, ...lost], BY_DAY),
+			Array.reverse,
+			Array.appendAll(Option.toArray(old))
+		),
+		days: [...Option.toArray(old), ...listed],
 		// The trip Trips opens on: the first with a leg still to arrive, else the last one travelled.
 		next: pipe(
 			current,
@@ -136,8 +147,9 @@ export function itinerary(
 // The ride of the next trip that stands large. One that will not run gives way to a ride that does and leaves before it would have arrived, taken in its place. One last heard of in the air stands there when it is all there is.
 export function nextRide(board: Itinerary) {
 	return pipe(
-		board.next,
+		Option.filter(board.next, Struct.get('coming')),
 		Option.orElse(() => Array.findLast(board.days, Struct.get('lost'))),
+		Option.orElse(() => board.next),
 		Option.flatMap(trip => {
 			const leg = Array.findFirst(trip.legs, found => found.id === trip.active)
 			return pipe(
