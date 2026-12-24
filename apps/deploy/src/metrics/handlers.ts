@@ -18,7 +18,7 @@ import {Machine} from '#machine/server.ts'
 
 const readResourceHistory = Tool.make('read_resource_history', {
 	description:
-		"Inspect window-weighted CPU and RAM consumers, the disk space each app owns (data directories, or a container's image, layer and volumes), machine capacity and min/mean/max/last percentages over minutes (default 60). Filter with app, rank with sort (memory, cpu or disk) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).",
+		'Inspect window-weighted CPU and RAM consumers, machine capacity and min/mean/max/last CPU, RAM and disk percentages over minutes (default 60). Filter with app, rank with sort (memory or cpu) and cap with limit. Set series=true for aligned 60-point history (including matched apps when app is set).',
 	failure: DeployError,
 	parameters: ResourceHistoryInput,
 	success: ResourceSummary

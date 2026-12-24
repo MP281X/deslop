@@ -1,22 +1,8 @@
 import type {Schema} from 'effect'
-import {
-	Array,
-	DateTime,
-	Filter,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	Struct,
-	pipe,
-	Result
-} from 'effect'
+import {Array, DateTime, Filter, HashSet, Number, Option, Order, Predicate, String, Struct, pipe, Result} from 'effect'
 
 import {EndedRun, ExposureName, HttpsExposure, Job, JobName, ManagedApp, ProcessSummary} from './contract.ts'
-import type {AppId, InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
+import type {InventoryItem, Snapshot, InventoryCursor, InventoryQuery} from './contract.ts'
 import {healthRank, itemOwner, rowOrder, workloadName, workloads} from './shared.ts'
 import type {Row} from './shared.ts'
 
@@ -82,7 +68,7 @@ export function inventoryPage(
 		processLimit: number
 		processOffset: number
 	},
-	read: {readonly starts: Result.Result<AppStarts, DeployError>; readonly storage: Readonly<Record<AppId, number>>}
+	read: {readonly starts: Result.Result<AppStarts, DeployError>}
 ) {
 	const starts = Result.getOrElse(read.starts, Array.empty<AppStarts[number]>)
 	const app = Option.filter(input.app, String.isNonEmpty)
@@ -114,11 +100,6 @@ export function inventoryPage(
 			const url = Option.flatMap(Array.head(row.exposures), Struct.get('url'))
 			return ManagedApp.make({
 				...failureOf(row.item),
-				diskMib: pipe(
-					read.storage,
-					Record.get(itemOwner(row.item)),
-					Option.map(bytes => Number.round(bytes / 1024 ** 2, 0))
-				),
 				ended: pipe(
 					starts,
 					Array.findFirst(found => found.id === itemOwner(row.item)),

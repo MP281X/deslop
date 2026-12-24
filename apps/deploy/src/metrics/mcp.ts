@@ -11,16 +11,14 @@ import {
 	Schema,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
 import {AppResourceUsage, HistoryQuery, MachineNow, MetricSeries, ResourceHistory, ResourceSort} from './contract.ts'
-import type {AppSample, AppStorage, HistoryRead, Sample} from './contract.ts'
+import type {AppSample, HistoryRead, Sample} from './contract.ts'
 import {bandName, chartWindow, meansOf, roundedPercent} from './shared.ts'
 
-import {AppId} from '#inventory/contract.ts'
-import type {Snapshot} from '#inventory/contract.ts'
+import type {AppId, Snapshot} from '#inventory/contract.ts'
 import {ownerNames} from '#inventory/shared.ts'
 
 export type ResourceLimit = typeof ResourceLimit.Type
@@ -45,7 +43,7 @@ export class ResourceHistoryInput extends Schema.Class<ResourceHistoryInput, {re
 	sort: pipe(
 		ResourceSort,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed('memory' as const)),
-		Schema.annotate({description: 'Rank apps by window mean cpu or memory, or by the disk space each owns now.'})
+		Schema.annotate({description: 'Rank apps by window mean cpu or memory.'})
 	)
 }) {}
 
@@ -96,7 +94,6 @@ export class MetricSummary extends Schema.Class<MetricSummary, {readonly brand: 
 
 export class AppSeries extends Schema.Class<AppSeries, {readonly brand: unique symbol}>('deploy/AppSeries')({
 	cpuPct: MetricSeries,
-	diskMib: MetricSeries,
 	mib: MetricSeries,
 	name: Schema.String
 }) {}
@@ -143,7 +140,6 @@ function measuredCpu(app: AppSample) {
 
 type RankedApp = {
 	readonly cpu: Option.Option<number>
-	readonly disk: Option.Option<number>
 	readonly id: AppId
 	readonly memory: number
 	readonly usage: AppResourceUsage
@@ -153,9 +149,6 @@ const cpuOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) =>
 	Option.getOrElse(entry.cpu, Function.constant(-1))
 )
 const memoryOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) => entry.memory)
-const diskOrder = Order.mapInput(Order.flip(Order.Number), (entry: RankedApp) =>
-	Option.getOrElse(entry.disk, Function.constant(-1))
-)
 const byName = pipe(
 	Order.String,
 	Order.mapInput((entry: RankedApp) => String.toLowerCase(entry.usage.name)),
@@ -163,20 +156,10 @@ const byName = pipe(
 )
 const ORDERS = {
 	cpu: pipe(cpuOrder, Order.combine(memoryOrder), Order.combine(byName)),
-	disk: pipe(diskOrder, Order.combine(memoryOrder), Order.combine(cpuOrder), Order.combine(byName)),
 	memory: pipe(memoryOrder, Order.combine(cpuOrder), Order.combine(byName))
 } satisfies Record<ResourceSort, Order.Order<RankedApp>>
 
-// A sample's disk reading of each workload, by id.
-function storageOf(sample: Sample) {
-	return pipe(
-		sample.appStorage,
-		Option.getOrElse(Array.empty<AppStorage>),
-		Record.fromIterableWith(app => Tuple.make(app.id, app.used))
-	)
-}
-
-// Focused window summary for agents: window-weighted app CPU/RAM means and peaks, the disk space each workload owns, optional app filter, explicit ranking and limit, and optional aligned 60-point series.
+// Focused window summary for agents: window-weighted app CPU/RAM means and peaks, optional app filter, explicit ranking and limit, and optional aligned 60-point series.
 export function focusedResourceHistory(
 	value: {readonly history: HistoryRead; readonly snapshot: Snapshot},
 	input: ResourceHistoryInput
@@ -190,12 +173,6 @@ export function focusedResourceHistory(
 	})
 	const query = pipe(input.app, Option.filter(String.isNonEmpty), Option.map(String.toLowerCase))
 	const means = meansOf(samples)
-	// Disk space is a size: the window's newest reading, which lists stopped workloads too.
-	const storage = pipe(
-		samples,
-		Array.findLast(sample => Option.isSome(sample.appStorage)),
-		Option.match({onNone: () => Record.empty<AppId, number>(), onSome: storageOf})
-	)
 	const peaks = pipe(
 		samples,
 		Array.flatMap(sample =>
@@ -221,27 +198,17 @@ export function focusedResourceHistory(
 	)
 
 	const rankedApps = pipe(
-		Array.dedupe([...Record.keys(means.apps), ...Record.keys(storage)]),
-		Array.map(key => {
-			const id = AppId.make(key)
-			const usage = pipe(
-				means.apps,
-				Record.get(id),
-				Option.getOrElse(() => ({cpu: Option.none(), memory: Option.none()}))
-			)
-			const disk = Record.get(storage, id)
+		Record.collect(means.apps, (id, usage) => {
 			const name = bandName(id, labels)
 			const meanMib = Option.match(usage.memory, {onNone: Function.constant(0), onSome: mib})
 			const peak = Record.get(peaks, id)
 			return {
 				cpu: usage.cpu,
-				disk,
 				id,
 				memory: Option.getOrElse(usage.memory, Function.constant(0)),
 				usage: AppResourceUsage.make({
 					cpu: Option.map(usage.cpu, roundedPercent),
 					cpuMax: Option.flatMap(peak, Struct.get('cpuMax')),
-					diskMib: Option.map(disk, mib),
 					mib: meanMib,
 					mibMax: Option.match(peak, {
 						onNone: Function.constant(meanMib),
@@ -277,7 +244,6 @@ export function focusedResourceHistory(
 		point.memoryTotal > 0 ? Option.some((point.memoryUsed / point.memoryTotal) * 100) : Option.none()
 	)
 
-	const slotStorage = Array.map(value.history.slots, slot => Option.map(slot, storageOf))
 	const slotApps = Array.map(value.history.slots, slot =>
 		pipe(
 			slot,
@@ -298,9 +264,6 @@ export function focusedResourceHistory(
 						return AppSeries.make({
 							cpuPct: Array.map(readings, reading =>
 								pipe(reading, Option.flatMap(measuredCpu), Option.map(roundedPercent))
-							),
-							diskMib: Array.map(slotStorage, found =>
-								pipe(found, Option.flatMap(Record.get(entry.id)), Option.map(mib))
 							),
 							mib: Array.map(readings, reading => Option.map(reading, app => mib(app.memory))),
 							name: entry.usage.name

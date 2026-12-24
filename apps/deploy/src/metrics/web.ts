@@ -8,12 +8,12 @@ import {Plot} from '@deslop/components/web/chart'
 import type {WebHost} from '@deslop/components/web/page'
 import {Mark} from '@deslop/components/web/status'
 
-import type {AppResourceUsage, HistoryRead, ResourceSort, Sample} from './contract.ts'
+import type {AppResourceUsage, HistoryRead, ResourceSort} from './contract.ts'
 import {bytesLabel} from './shared.ts'
 
 import type {AppId} from '#inventory/contract.ts'
 
-const MEASURES = {cpu: 'CPU', disk: 'Disk', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
+const MEASURES = {cpu: 'CPU', memory: 'Memory'} as const satisfies Record<ResourceSort, string>
 
 // The chart names three moments and its end.
 const TICKS = [0, SLOTS / 3, (SLOTS * 2) / 3, Number.decrement(SLOTS)]
@@ -29,7 +29,6 @@ export type ResourceAnswer = {
 	readonly app: Option.Option<string>
 	readonly apps: readonly AppResourceUsage[]
 	readonly cpuPct: Percents
-	readonly diskPct: Percents
 	readonly host: string
 	readonly memoryPct: Percents
 	readonly minutes: Duration.Duration
@@ -40,12 +39,11 @@ function mebibytes(value: number) {
 	return bytesLabel(value * 1024 ** 2)
 }
 
-// What an app used on average over the window, and its peak, in the measure asked for; disk space is what it holds now.
+// What an app used on average over the window, and its peak, in the measure asked for.
 function usageOf(app: AppResourceUsage, sort: ResourceSort) {
 	if (sort === 'cpu') {
 		return {mean: Option.map(app.cpu, percentOf), peak: Option.map(app.cpuMax, percentOf)}
 	}
-	if (sort === 'disk') return {mean: Option.map(app.diskMib, mebibytes), peak: Option.none<string>()}
 	return {mean: Option.some(mebibytes(app.mib)), peak: Option.some(mebibytes(app.mibMax))}
 }
 
@@ -60,36 +58,25 @@ function said(sort: ResourceSort, use: ReturnType<typeof usageOf>) {
 	})
 }
 
-// What an app used in a slot, which used nothing in one that read apps without it.
-function usedBy(id: AppId, sample: Sample, sort: ResourceSort) {
-	if (sort === 'disk') {
-		return pipe(
-			sample.appStorage,
-			Option.flatMap(Array.findFirst(found => found.id === id)),
-			Option.map(Struct.get('used'))
-		)
-	}
-	return Option.flatMap(sample.apps, apps =>
-		pipe(
-			apps,
-			Array.findFirst(found => found.id === id),
-			Option.match({
-				onNone: () => Option.some(0),
-				onSome: found => (sort === 'cpu' ? found.cpu : Option.some(found.memory))
-			})
-		)
-	)
-}
-
 // The measure over the window, its scale from nothing to the machine's whole or, for an app's bytes, a round step above its peak.
 function chartOf(h: WebHost, history: HistoryRead, answer: ResourceAnswer, id: Option.Option<AppId>) {
 	const points = Array.map(
 		history.slots,
 		Option.flatMap(sample =>
 			Option.match(id, {
-				onNone: () =>
-					({cpu: sample.cpu, disk: sample.storageUsed, memory: Option.some(sample.memoryUsed)})[answer.sort],
-				onSome: app => usedBy(app, sample, answer.sort)
+				onNone: () => (answer.sort === 'cpu' ? sample.cpu : Option.some(sample.memoryUsed)),
+				// An app that a slot read without it used nothing then.
+				onSome: app =>
+					Option.flatMap(sample.apps, apps =>
+						pipe(
+							apps,
+							Array.findFirst(found => found.id === app),
+							Option.match({
+								onNone: () => Option.some(0),
+								onSome: found => (answer.sort === 'cpu' ? found.cpu : Option.some(found.memory))
+							})
+						)
+					)
 			})
 		)
 	)
@@ -134,21 +121,13 @@ export function resourcesAnswer(
 	function titleOf(name: string) {
 		return pipe(read.tiles, Record.get(name), Option.match({onNone: () => name, onSome: Struct.get('name')}))
 	}
-	const whole = {cpu: answer.cpuPct, disk: answer.diskPct, memory: answer.memoryPct}[answer.sort]
+	const whole = answer.sort === 'cpu' ? answer.cpuPct : answer.memoryPct
 	return Option.match(only, {
 		onNone: () => [
 			AnswerLead(h, {
 				named: true,
 				note: {
-					text: said(answer.sort, {
-						// Disk space is what it holds now.
-						mean: Option.map(answer.sort === 'disk' ? whole.last : whole.mean, percentOf),
-						peak: pipe(
-							whole.max,
-							Option.filter(() => answer.sort !== 'disk'),
-							Option.map(percentOf)
-						)
-					}),
+					text: said(answer.sort, {mean: Option.map(whole.mean, percentOf), peak: Option.map(whole.max, percentOf)}),
 					tone: Option.none()
 				},
 				value: {text: answer.host, tone: Option.none()}

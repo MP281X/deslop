@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Option, Predicate, Record, Result, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Predicate, Result, Schema, String, Struct, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -13,8 +13,7 @@ import {MachineHealth} from '#health/server.ts'
 import {appsView} from '#health/web.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
-import type {AppStarts, AppStorage} from '#metrics/contract.ts'
-import {Metrics} from '#metrics/server.ts'
+import type {AppStarts} from '#metrics/contract.ts'
 
 export type PageLimit = typeof PageLimit.Type
 export const PageLimit = pipe(
@@ -32,7 +31,7 @@ class PageInput extends InventoryQuery.extend<PageInput>('deploy/PageInput')({
 
 const listApps = Tool.make('list_apps', {
 	description:
-		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on, each app with the disk space it owns (diskMib, read at least ten minutes apart and costly directories less often); app focuses on matching names, says why and when each of their runs of the last hour ended, and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
+		'Inspect the apps, jobs and owned HTTPS exposures on the machine Deploy runs on; app focuses on matching names, says why and when each of their runs of the last hour ended, and includes process trees with CPU and RAM totals for each subtree. Continue with nextCursor; processOffset pages a focused app’s tree, retaining ancestors of selected nodes.',
 	failure: DeployError,
 	parameters: PageInput,
 	success: AppList.mapFields(fields => ({
@@ -58,14 +57,12 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 		const health = yield* MachineHealth
 		const inventory = yield* Inventory
 		const machine = yield* Machine
-		const metrics = yield* Metrics
 		return inventoryTools.of({
 			// One page of the list: the apps, jobs and exposures after the cursor, focused on the matching app when one is named.
 			list_apps: Effect.fnUntraced(function* (input) {
-				const [snapshot, storage, starts] = yield* Effect.all(
+				const [snapshot, starts] = yield* Effect.all(
 					[
 						machine.snapshot,
-						metrics.appStorage,
 						Option.match(input.app, {
 							onNone: () => Effect.succeed(Result.succeed<AppStarts>([])),
 							onSome: () => Effect.result(Effect.flatMap(DateTime.now, inventory.starts))
@@ -73,14 +70,7 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 					],
 					{concurrency: 'unbounded'}
 				)
-				return inventoryPage(snapshot, input, {
-					starts,
-					storage: pipe(
-						storage,
-						Option.getOrElse(Array.empty<AppStorage>),
-						Record.fromIterableWith(app => Tuple.make(app.id, app.used))
-					)
-				})
+				return inventoryPage(snapshot, input, {starts})
 			}),
 			// The screen's own tiles of what the model received.
 			list_apps_view: Effect.fnUntraced(function* (input) {

@@ -67,7 +67,7 @@ function coverageSum(bucket: readonly Sample[], coverage: (point: Sample, index:
 	return Array.reduce(bucket, Duration.zero, (sum, point, index) => Duration.sum(sum, coverage(point, index)))
 }
 
-// A bucket's samples as one point: its use averaged over the bucket, so a short spike still counts; sizes and totals from the latest, as is each workload's disk space, which a reading every few minutes measures whole.
+// A bucket's samples as one point: its use averaged over the bucket, so a short spike still counts; sizes and totals from the latest.
 function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 	if (bucket.length === 1) return bucket[0]
 	const reported = Array.filter(bucket, point => Option.isSome(point.apps))
@@ -87,11 +87,6 @@ function merge(bucket: Array.NonEmptyReadonlyArray<Sample>) {
 	const last = Array.lastNonEmpty(bucket)
 	return Sample.make({
 		...Struct.pick(last, ['memoryTotal', 'step', 'time']),
-		appStorage: pipe(
-			bucket,
-			Array.findLast(point => Option.isSome(point.appStorage)),
-			Option.flatMap(Struct.get('appStorage'))
-		),
 		apps: Array.match(reported, {
 			onEmpty: () => Option.none(),
 			onNonEmpty: () =>
