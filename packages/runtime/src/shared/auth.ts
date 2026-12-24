@@ -82,14 +82,9 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 	session: Schema.OptionFromOptionalKey(Schema.RedactedFromValue(Schema.NonEmptyString))
 }) {}
 
-// Gateway keeps this answer open to each app on its machine: an empty line once it listens and as a sign of life, and one `AccessChange` after each change.
+// Gateway keeps this answer open to each app on its machine: `ENDED` once it listens and after each session that ended, an empty line as a sign of life.
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
-export const CHANGES_TYPE = 'application/x-ndjson'
-
-// The sessions one committed change ended.
-export class AccessChange extends Schema.Class<AccessChange, {readonly brand: unique symbol}>('runtime/AccessChange')({
-	sessions: Schema.Array(SessionId)
-}) {}
+export const ENDED = 'ended'
 
 export const DEVELOPER = User.make({id: UserId.make('github:0'), name: 'dev'})
 
@@ -134,7 +129,6 @@ export function failureOptions(error: AuthError) {
 }
 
 export const IDENTITY_RECHECK = Duration.minutes(5)
-const IDENTITY_LEASE = Duration.minutes(15)
 
 // Ends what a caller has open once their access changed; whoever they are now is let in anew.
 export const accountChanged = AuthError.make({
@@ -143,30 +137,31 @@ export const accountChanged = AuthError.make({
 	reason: 'Refused'
 })
 
-// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old, counting the time an unanswered check is in flight.
-// `sooner` asks before the five minutes are up, within the same fifteen.
+const outlasted = AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'})
+
+// Fails once Gateway refuses the caller or names another account, or stays unreachable until its last answer is fifteen minutes old.
+// `ended` asks at once, whatever is being asked. This session may be the one that ended, so without an answer it closes within seconds.
 export function recheckUser(
 	current: Effect.Effect<User, AuthError>,
 	found: User,
-	sooner: Effect.Effect<void> = Effect.never
+	ended: Effect.Effect<void> = Effect.never
 ) {
-	return current.pipe(
-		Effect.retry({
-			schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: IDENTITY_LEASE}),
-			while: error => error.reason === 'Unavailable'
-		}),
-		asked =>
-			pipe(
-				sooner,
-				Effect.timeoutOrElse({duration: IDENTITY_RECHECK, orElse: () => Effect.void}),
-				Effect.andThen(asked)
-			),
-		// Each pass starts at an answer, so the lease ends this long after it, whichever check is still running.
+	function ask(within: Duration.Duration, unanswered: AuthError) {
+		return current.pipe(
+			Effect.retry({
+				schedule: Schedule.upTo(Schedule.spaced('5 seconds'), {duration: '15 minutes'}),
+				while: error => error.reason === 'Unavailable'
+			}),
+			Effect.timeoutOrElse({duration: within, orElse: () => Effect.fail(unanswered)})
+		)
+	}
+	const heard = Effect.as(ended, ask(Duration.seconds(20), accountChanged))
+	return heard.pipe(
 		Effect.timeoutOrElse({
-			duration: IDENTITY_LEASE,
-			orElse: () =>
-				Effect.fail(AuthError.make({message: 'Gateway did not answer for fifteen minutes', reason: 'Unavailable'}))
+			duration: IDENTITY_RECHECK,
+			orElse: () => Effect.raceFirst(heard, Effect.map(ask(Duration.minutes(10), outlasted), Effect.succeed))
 		}),
+		Effect.flatten,
 		Effect.filterOrFail(
 			next => next.id === found.id,
 			() => accountChanged

@@ -14,8 +14,7 @@ import {
 	Predicate,
 	Queue,
 	Stream,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {Headers} from 'effect/http'
@@ -25,8 +24,8 @@ import {TestClock} from 'effect/testing'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
-import type {AccessChange, IdentifyPurpose} from '@deslop/runtime/shared/auth'
+import {ENDED, CLIENT_HEADER} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
 import {Sessions} from './server.ts'
@@ -220,19 +219,18 @@ it.effect(
 
 it.layer(layer)(test =>
 	test.effect(
-		'apps are told once per committed change of access, by the session it touched, and never of a check or a sign-in',
+		'apps are told once per committed change of access, and never of a check or a sign-in',
 		Effect.fnUntraced(function* () {
 			const sessions = yield* Sessions
 			const sql = yield* SqlClient.SqlClient
 			const machine = yield* machineCaller(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1'}), 'Only this machine')
-			const told = yield* Queue.unbounded<Option.Option<AccessChange>>()
+			const told = yield* Queue.unbounded<string>()
 			yield* sessions.changes(machine).pipe(
 				Stream.runForEach(change => Queue.offer(told, change)),
 				Effect.forkScoped
 			)
-			// The first, empty one says the app is listening.
-			assert.isTrue(Option.isNone(yield* Queue.take(told)))
-			const next = pipe(Queue.take(told), Effect.flatMap(Effect.fromOption), Effect.map(Struct.get('sessions')))
+			// The first says the app is listening.
+			assert.strictEqual(yield* Queue.take(told), ENDED)
 			const secret = yield* sessions.create(browser('Firefox'))
 			yield* sessions.current(secret, 'verify')
 			const id = (yield* Effect.flatMap(sessions.current(secret, 'use'), Effect.fromOption)).id
@@ -243,13 +241,13 @@ it.layer(layer)(test =>
 				yield* end.pipe(Effect.andThen(Effect.fail('undone')), sql.withTransaction, Effect.flip)
 			}
 			yield* sessions.remove(id)
-			assert.deepStrictEqual(yield* next, [id])
+			assert.strictEqual(yield* Queue.take(told), ENDED)
 			assert.isTrue(Option.isNone(yield* sessions.current(secret, 'verify')))
 			// Asked again it already ended, and nobody has anything open.
 			yield* Effect.flip(sessions.remove(id))
 			yield* sessions.forget(secret)
 			yield* sessions.forget(held)
-			assert.deepStrictEqual(yield* next, [kept])
+			assert.strictEqual(yield* Queue.take(told), ENDED)
 			assert.strictEqual(yield* Queue.size(told), 0)
 		})
 	)

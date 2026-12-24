@@ -1,225 +1,77 @@
-import {
-	Array,
-	Context,
-	Duration,
-	Effect,
-	Function,
-	MutableHashMap,
-	MutableRef,
-	Option,
-	Predicate,
-	Queue,
-	Redacted,
-	Result,
-	Schedule,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Context, Duration, Effect, Function, PubSub, Schedule, Scope, Stream, String} from 'effect'
 
-import {Digest} from 'effect/crypto'
-import {Base64Url} from 'effect/encoding'
-import {Cookies, Headers, HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
+import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
-import {
-	AccessChange,
-	AuthError,
-	CHANGES_PATH,
-	CHANGES_TYPE,
-	SESSION_COOKIE,
-	SessionId,
-	accountChanged,
-	recheckUser
-} from '#shared/auth.ts'
+import {AuthError, CHANGES_PATH, recheckUser} from '#shared/auth.ts'
 import type {User} from '#shared/auth.ts'
 
 // Two of Gateway's empty lines missed: the connection is dead even when nothing closed it.
 const SILENCE = Duration.seconds(50)
 
-// One thing an app keeps open for a caller, from before Gateway is asked about them until it closes.
-export type Follower = {
-	// Resolves once for each new connection to Gateway: changes may have been missed before it.
-	readonly connected: Effect.Effect<void>
-	readonly leave: Effect.Effect<void>
-	// Resolves once for each change that names this session.
-	readonly named: Effect.Effect<void>
+const silent = AuthError.make({message: 'Gateway does not say when a session ends', reason: 'Unavailable'})
+
+// Starts to listen, for as long as its scope lasts, and answers what resolves once for each time a session ended.
+export type HearEnded = Effect.Effect<Effect.Effect<void>, never, Scope.Scope>
+
+// A local install and a test hear nothing: the periodic checks remain.
+export const unheard: HearEnded = Effect.succeed(Effect.never)
+
+export function hearing(ended: PubSub.PubSub<void>): HearEnded {
+	return Effect.map(PubSub.subscribe(ended), PubSub.take)
 }
 
-export type Changes = {
-	// Accepts Gateway's answer only while no session ended or came back since it was asked, else asks again: an answer from before a change neither lets a caller in nor keeps them. An outage says nothing of anyone, so it stands.
-	readonly asOf: <A>(ask: Effect.Effect<A, AuthError>) => Effect.Effect<A, AuthError>
-	readonly follow: (headers: Headers.Headers) => Effect.Effect<Follower>
-}
-
-// Gateway itself, a local install and a test hear nothing: their periodic checks remain.
-export const unheard: Changes = {
-	asOf: Function.identity,
-	follow: () => Effect.succeed({connected: Effect.never, leave: Effect.void, named: Effect.never})
-}
-
-// The browser session a request carries, still its secret.
-export function sessionSecret(headers: Headers.Headers) {
-	return Option.map(
-		Option.fromNullishOr(Cookies.parseHeader(headers['cookie'] ?? '')[SESSION_COOKIE]),
-		Redacted.make<string>
-	)
-}
-
-type Entry = {
-	readonly connected: Queue.Queue<void>
-	readonly named: Queue.Queue<void>
-	readonly session: Option.Option<SessionId>
-}
-
-// What this app has open, and what it heard of the sessions. Each step is one turn, so no answer is accepted halfway through a change.
-export function makeChanges(digest: Digest.Digest['Service']) {
-	const counted = MutableRef.make(0)
-	const ids = MutableRef.make(0)
-	const entries = MutableHashMap.empty<number, Entry>()
-
-	// A session as Gateway names it: the hash of its secret, never the secret itself.
-	const sessionOf = Effect.fnUntraced(function* (headers: Headers.Headers) {
-		const secret = Option.getOrUndefined(sessionSecret(headers))
-		if (Predicate.isUndefined(secret)) return Option.none<SessionId>()
-		const bytes = yield* digest.digest(Digest.sha256, new TextEncoder().encode(Redacted.value(secret)))
-		return Option.some(SessionId.make(Base64Url.encode(bytes)))
-	})
-
-	function asOf<A>(ask: Effect.Effect<A, AuthError>): Effect.Effect<A, AuthError> {
-		return Effect.gen(function* () {
-			const asked = MutableRef.get(counted)
-			const answer = yield* Effect.result(ask)
-			if (Result.isFailure(answer) && answer.failure.reason === 'Unavailable') {
-				return yield* answer.failure
-			}
-			if (asked !== MutableRef.get(counted)) return yield* asOf(ask)
-			return yield* Effect.fromResult(answer)
-		})
-	}
-
-	return {
-		asOf,
-		connected: Effect.sync(() => {
-			MutableRef.increment(counted)
-			Array.forEach(MutableHashMap.values(entries), entry => {
-				Queue.offerUnsafe(entry.connected, undefined)
-			})
-		}),
-		// How many changes were heard, so an answer reused by this number is never one from before a change.
-		count: Effect.sync(() => MutableRef.get(counted)),
-		follow: Effect.fnUntraced(function* (headers: Headers.Headers) {
-			const connected = yield* Queue.sliding<void>(1)
-			const named = yield* Queue.sliding<void>(1)
-			const session = yield* sessionOf(headers)
-			const id = MutableRef.incrementAndGet(ids)
-			MutableHashMap.set(entries, id, {connected, named, session})
-			return {
-				connected: Queue.take(connected),
-				leave: Effect.sync(() => MutableHashMap.remove(entries, id)),
-				named: Queue.take(named)
-			} satisfies Follower
-		}),
-		heard: (change: AccessChange) => {
-			MutableRef.increment(counted)
-			Array.forEach(MutableHashMap.values(entries), entry => {
-				if (Option.exists(entry.session, session => Array.contains(change.sessions, session))) {
-					Queue.offerUnsafe(entry.named, undefined)
-				}
-			})
-		}
-	} satisfies Changes & Record<string, unknown>
-}
-
-// Runs what a caller opened for only as long as their access stands: from before Gateway is first asked until a change names their session, a check refuses them or its answers run out.
+// Runs what a caller opened for only as long as their access stands: until a check refuses them or its answers run out. It listens from before Gateway is first asked, so an answer from before a session ended is asked for again at once.
 export function whileAdmitted<A, E, R>(
-	changes: Changes,
-	headers: Headers.Headers,
+	hearEnded: HearEnded,
 	checks: {readonly again: Effect.Effect<User, AuthError>; readonly first: Effect.Effect<User, AuthError>},
 	opened: (user: User) => Effect.Effect<A, E, R>
 ) {
 	return Effect.acquireUseRelease(
-		changes.follow(headers),
-		follower =>
-			pipe(
-				changes.asOf(checks.first),
-				Effect.flatMap(found =>
-					Effect.raceFirst(opened(found), recheckUser(changes.asOf(checks.again), found, follower.connected))
-				),
-				// Ends first and asks nothing: the page comes back for whoever its device still lets in.
-				Effect.raceFirst(Effect.andThen(follower.named, accountChanged))
-			),
-		Struct.get('leave')
+		Scope.make(),
+		Effect.fnUntraced(function* (scope) {
+			const ended = yield* Scope.provide(hearEnded, scope)
+			const found = yield* checks.first
+			return yield* Effect.raceFirst(opened(found), recheckUser(checks.again, found, ended))
+		}),
+		Scope.close
 	)
 }
 
-const unusable = AuthError.make({message: 'Gateway does not say whose access changes', reason: 'Unavailable'})
-
-// Hears every line of a connection to Gateway and opens it again whenever it ends, sooner or later, for as long as this app runs. The wait doubles from a second to a minute, and starts over once a connection has lasted past its first line: one that only ever opens never makes an app check everyone each second.
-export function hearChanges<E, R>(changes: ReturnType<typeof makeChanges>, connection: Stream.Stream<string, E, R>) {
-	// Whether Gateway is heard, unknown until the first answer: each turn is said once.
-	const hearing = MutableRef.make(Option.none<boolean>())
-	function turned(options: {readonly now: boolean}) {
-		const before = MutableRef.get(hearing)
-		MutableRef.set(hearing, Option.some(options.now))
-		return !Option.contains(before, options.now)
-	}
-
+// Tells of each session that ended, or that may have while nobody listened, and connects again whenever the connection ends. Without Gateway only the periodic checks remain.
+export function followGateway<E, R>(told: Effect.Effect<unknown>, connection: Stream.Stream<string, E, R>) {
 	return connection.pipe(
-		Stream.timeoutOrElse({duration: SILENCE, orElse: () => Stream.fail(unusable)}),
-		// Gateway never ends it: one that ends without a word was cut on the way.
-		Stream.concat(Stream.fail(unusable)),
-		Stream.zipWithIndex,
-		Stream.mapEffect(
-			Effect.fnUntraced(function* (entry) {
-				const [line, index] = entry
-				if (index > 0) {
-					// A line this app cannot read may name someone: the next connection checks everyone.
-					if (!String.isEmpty(line)) {
-						changes.heard(yield* Schema.decodeEffect(Schema.fromJsonString(AccessChange))(line))
-					}
-					return true
-				}
-				if (!String.isEmpty(line)) return yield* unusable
-				yield* changes.connected
-				if (turned({now: true})) yield* Effect.logInfo('Gateway says at once whose access changes')
-				return false
-			})
+		Stream.timeoutOrElse({duration: SILENCE, orElse: () => Stream.fail(silent)}),
+		// Gateway never ends it: one that ends was cut on the way.
+		Stream.concat(Stream.fail(silent)),
+		Stream.tap(line => (String.isEmpty(line) ? Effect.void : told)),
+		// The wait starts over at a sign of life, never at the first line: a connection that only ever opens must not make an app check everyone each second.
+		Stream.filter(String.isEmpty),
+		Stream.tapError(cause =>
+			Effect.logWarning('Gateway does not say when a session ends; only the periodic checks remain', cause)
 		),
-		Stream.filter(Function.identity),
-		Stream.tapError(cause => {
-			if (!turned({now: false})) return Effect.void
-			return Effect.logWarning('Gateway does not say whose access changes; only the periodic checks remain', cause)
-		}),
 		// oxlint-disable-next-line @deslop/lint/retry-policy -- the app listens for as long as it runs; the backoff caps at a minute.
 		Stream.retry(Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('1 minute')])),
 		Stream.runDrain
 	)
 }
 
-// Keeps one connection to Gateway. Without it, or with a Gateway too old to have it, only the periodic checks remain.
-export const listenToGateway = Effect.fn('Changes.listenToGateway')(function* (gateway: URL) {
+// `forget` drops the answers this app kept: first, so nobody asked again hears one from before.
+export const listenToGateway = Effect.fn('Changes.listenToGateway')(function* (
+	gateway: URL,
+	forget: Effect.Effect<void>
+) {
 	const client = Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-	const changes = makeChanges(yield* Digest.Digest)
-
-	yield* hearChanges(
-		changes,
+	const ended = yield* PubSub.sliding<void>(1)
+	yield* followGateway(
+		Effect.andThen(forget, PubSub.publish(ended, undefined)),
 		HttpClient.withScope(client)
 			.execute(HttpClientRequest.get(new URL(CHANGES_PATH, gateway).href))
 			.pipe(
-				// An older Gateway answers this path with its web page.
-				Effect.filterOrFail(
-					response =>
-						response.status === 200 &&
-						pipe(response.headers, Headers.get('content-type'), Option.exists(String.startsWith(CHANGES_TYPE))),
-					() => unusable
-				),
+				Effect.flatMap(HttpClientResponse.filterStatusOk),
 				HttpClientResponse.stream,
 				Stream.decodeText,
 				Stream.splitLines
 			)
 	).pipe(Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue), Effect.forkScoped)
-
-	return changes
+	return ended
 })
