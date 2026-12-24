@@ -89,7 +89,7 @@
 	background: none;
 }
 
-/* Search: the field under its glass, with the key that focuses it where a keyboard is likely. */
+/* Search: the field under its glass. */
 .ui-search {
 	display: flex;
 	flex: 0 1 auto;
@@ -106,19 +106,9 @@
 }
 
 @media (hover: hover) {
-	.ui-search:hover:not(:has(> input:disabled)) {
+	.ui-search:hover {
 		background: var(--press);
 	}
-}
-
-/* A search that cannot be used yet, such as while its list loads. */
-.ui-search:has(> input:disabled) {
-	cursor: default;
-}
-.ui-search > input:disabled,
-.ui-search > input:disabled::placeholder {
-	color: var(--faint);
-	opacity: 0.6;
 }
 
 .ui-search:has(:focus-visible) {
@@ -146,25 +136,6 @@
 .ui-search > input::-webkit-search-cancel-button,
 .ui-search > input:placeholder-shown ~ [data-search-clear] {
 	display: none;
-}
-
-.ui-search:focus-within > .ui-kbd {
-	display: none;
-}
-
-@media (hover: none), (pointer: coarse) {
-	.ui-menu-item > .ui-kbd,
-	.ui-search > .ui-kbd {
-		display: none;
-	}
-}
-
-.ui-kbd {
-	flex: none;
-	padding: 0 4px;
-	background: var(--press);
-	color: var(--muted);
-	font: 400 0.6875rem/1.25rem var(--mono);
 }
 
 /* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
@@ -315,7 +286,7 @@
 		block-start;
 }
 
-/* The command bar's No matches, and what a menu says over its items. */
+/* What a menu says over its items. */
 .ui-menu-note {
 	margin: 0;
 	padding: 8px;

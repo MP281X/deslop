@@ -10,8 +10,6 @@ import {Opened, Split} from '@deslop/components/web/split'
 import {
 	ClosedRide,
 	CodeTile,
-	HiddenRide,
-	HiddenRides,
 	Line,
 	Lines,
 	OpenRide,
@@ -25,7 +23,7 @@ import {
 import type {TripsScreen} from '#app.ts'
 
 import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, noLines} from './screen.ts'
-import type {LineRide, TripLine, nextRides} from './screen.ts'
+import type {LineRide, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute} from '#itinerary/contract.ts'
 
@@ -36,10 +34,6 @@ function hrefOf(ride: LineRide) {
 // Whose code it is, and where to sit.
 function captionOf(ride: LineRide) {
 	return Array.join([ride.number, ...Option.toArray(ride.place)], '\n')
-}
-
-function labelOf(line: TripLine, ride: LineRide) {
-	return Array.join([...Option.toArray(line.date), ride.label], ', ')
 }
 
 // What the open ride is boarded with, beside its line: its codes, or the button that opens a ticket with none.
@@ -87,19 +81,8 @@ export function pastButton(h: WebHost, screen: TripsScreen) {
 
 // Every day's line under the last, the open ride's codes beside it or, on a phone, under the thumb.
 export function linesPage(h: WebHost, screen: TripsScreen) {
-	const others = HiddenRides(h).children(
-		...Array.flatMap(screen.others, line =>
-			Array.map(line.rides, ride =>
-				screen.open(
-					HiddenRide(h, {href: hrefOf(ride), id: ride.id, label: labelOf(line, ride), terms: ride.terms}),
-					ROW_OPEN,
-					() => Option.some(ride.id)
-				)
-			)
-		)
-	)
 	if (Array.isReadonlyArrayEmpty(screen.lines)) {
-		return [leaving(screen, Empty(h, {...noLines(screen.past), symbol: TRIPS_SYMBOL})), others]
+		return leaving(screen, Empty(h, {...noLines(screen.past), symbol: TRIPS_SYMBOL}))
 	}
 	const opened = pipe(
 		screen.lines,
@@ -116,7 +99,12 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 						...Array.map(line.rides, (ride, leg) => {
 							const open = Option.contains(screen.opened, ride.id)
 							const last = leg === Number.decrement(line.rides.length)
-							const place = {id: ride.id, label: labelOf(line, ride), last, leg, terms: ride.terms}
+							const place = {
+								id: ride.id,
+								label: Array.join([...Option.toArray(line.date), ride.label], ', '),
+								last,
+								leg
+							}
 							const before = pipe(
 								line.rides,
 								Array.get(Number.decrement(leg)),
@@ -166,8 +154,7 @@ export function linesPage(h: WebHost, screen: TripsScreen) {
 						Option.liftPredicate(ThumbButton(h, {disabled: true, label: 'Code'}), () => ticket.reading)
 					])
 				})
-			),
-			others
+			)
 		]
 	})
 }

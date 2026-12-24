@@ -124,7 +124,7 @@ const SENTENCE_CASE_SYNTAX = {
 		':matches(Literal[value=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement:first-child[value.raw=/^(?:Access|Couldn[’\\u0027]t|Loading|No|Not|Nothing|Opening|Removing|Retrying|Saved|Saving|Send|Session|Shared|Unavailable) [A-Z][a-z]/u], TemplateElement[value.raw=/Couldn[’\\u0027]t [A-Z][a-z]/u], Literal[value=/Couldn[’\\u0027]t [A-Z][a-z]/u]):not(Property[key.value=/^\\d+$/u] > Literal)'
 }
 
-// The shell owns the account and the search: the web's top bar draws the account's picture menu and the one search field, the iPhone's section menu holds the account and its toolbar the search, and the palette never lists Sign in or Sign out. The shell's own problem screen draws Continue with GitHub and, for a refused session, Sign out.
+// The shell owns the account and the search: the web's top bar draws the account's picture menu and the one search field, the iPhone's section menu holds the account and its toolbar the search. The shell's own problem screen draws Continue with GitHub and, for a refused session, Sign out.
 const ACCOUNT_SYNTAX = {
 	message:
 		"Leave the account and the search to the shell: pass the screen's accountSignOut as the Shell's or sidebarPage's `account`, and the app's search input as the Shell's `search`.",

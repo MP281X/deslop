@@ -9,62 +9,15 @@ import {
 	Order,
 	Predicate,
 	Record,
-	Schema,
 	String,
-	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
-import {HtmlSubscription} from 'effect/ui/html'
+import {scrollerOf} from './layout.ts'
+import {LEAVE, PRESSES, swallow} from './menu.ts'
 
-import {observeByFrame, scrollerOf} from './layout.ts'
-import {addressKey, appHref} from './links.ts'
-import {DESTRUCTIVE, LEAVE, PRESSES, swallow} from './menu.ts'
-import {APPLE, keyLabel} from './platform.ts'
-
-import {APP_TITLES, WEB_APPS} from '#src/shared/apps.gen.ts'
-import {appMarks} from '#src/shared/marks.ts'
-
-// A page opened from another app's palette arrives with the palette open, so the next keys name its row.
-const ARRIVE = '#palette'
 const ROW = '[data-row-link]'
 const LIST = '[data-pane]'
-// The bar's field, which grows into the command bar.
-const FIELD = '[data-command] input'
-// How long a list may take to be whole again after a search, about a second.
-const RETURN_FRAMES = 60
-// What a person does that takes the page over from a scroll or a focus still on its way.
-const ACTS = ['keydown', 'pointerdown', 'touchmove', 'wheel'] as const
-// The most a query draws; more matches wait for a narrower one.
-const SHOWN = 50
-// The command bar's groups, in the order they stand: the list's rows, those further down it once a query names them, actions, then the other apps.
-export type Group = typeof Group.Type
-export const Group = Schema.Literals(['Matches', 'On this page', 'Actions', 'Apps'])
-
-// What the command bar offers: a row of the current list, an action on this page, or another app.
-export type Entry = {
-	// The link a row opens: two of one name stay two, and the chosen one stays chosen as the page redraws.
-	readonly control: Option.Option<Element>
-	readonly group: Group
-	// The keys that do the same without the bar, such as `?`.
-	readonly keys: readonly string[]
-	readonly kind: string
-	readonly label: string
-	readonly mark: Option.Option<Node>
-	readonly run: () => void
-	// What a query also finds it by, such as a ride's booking code.
-	readonly terms: string
-}
-
-// ⌘K, or Ctrl+K off Apple, where ⌘ is Ctrl.
-function paletteKeys(event: KeyboardEvent) {
-	return (
-		(APPLE ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) &&
-		!event.altKey &&
-		String.toLowerCase(event.key) === 'k'
-	)
-}
 
 function elements(scope: ParentNode, selector: string) {
 	return Array.fromIterable(scope.querySelectorAll<HTMLElement>(selector))
@@ -72,36 +25,6 @@ function elements(scope: ParentNode, selector: string) {
 
 function first(scope: ParentNode, selector: string) {
 	return Option.fromNullishOr(scope.querySelector<HTMLElement>(selector))
-}
-
-// What an element is called: its label, else its title, else its words with a space between its parts, so a page and its count read "cycling 2", not "cycling2".
-function nameOf(element: Element) {
-	return pipe(
-		[
-			element.getAttribute('aria-label'),
-			element.getAttribute('title'),
-			Array.join(
-				Array.unfold(document.createTreeWalker(element, NodeFilter.SHOW_TEXT), walker =>
-					Predicate.isNull(walker.nextNode())
-						? Option.none()
-						: Option.some([walker.currentNode.textContent ?? '', walker] as const)
-				),
-				' '
-			)
-		],
-		Array.map(text => String.trim(String.replaceAll(text ?? '', /\s+/gu, ' '))),
-		Array.findFirst(String.isNonEmpty),
-		Option.getOrElse(Function.constant(''))
-	)
-}
-
-// The symbol or picture an element already draws, for its entry; a picture fills its square there too.
-function markOf(element: Element) {
-	return Option.map(first(element, '[style*="--icon"], img[alt=""]'), mark => {
-		const copy = document.importNode(mark, true)
-		copy.toggleAttribute('data-picture', Predicate.isNotNull(mark.closest('[data-picture]')))
-		return copy
-	})
 }
 
 // A key in a text field or an IME composition belongs to the field.
@@ -140,64 +63,18 @@ function focusRow(row: HTMLElement) {
 	row.scrollIntoView({block: 'nearest'})
 }
 
-// The link of one kind drawn for an address, a row unless told.
-function linkAt(address: URL, kind = '[data-row-link]') {
+// An address as the page keeps it: its path and its search in any order.
+function addressKey(url: URL) {
+	return `${url.pathname}?${pipe([...url.searchParams], Array.map(String.String), Array.sort(Order.String), Array.join('&'))}`
+}
+
+// The link drawn for an address, a row unless told.
+function linkAt(address: URL, kind = ROW) {
 	return Array.findFirst(
 		elements(document, `a${kind}[href]`),
 		link =>
 			link.checkVisibility() && addressKey(new URL(link.getAttribute('href') ?? '', address)) === addressKey(address)
 	)
-}
-
-// Where the page was before a search took the keyboard: the element it was on, if any, with its address where that is a link, and how far down each thing that scrolls stood.
-type Origin = {
-	readonly address: Option.Option<URL>
-	readonly element: Option.Option<HTMLElement>
-	readonly scrolls: readonly {readonly scroller: Element; readonly top: number}[]
-}
-
-// Gives focus back to where a search took it from, once the list the search narrowed is whole again. Only what the person does meanwhile ends it: a column that comes back also looks for its focus, and would take the open row's.
-function returnTo(origin: Origin) {
-	const ended = MutableRef.make(false)
-	function end() {
-		MutableRef.set(ended, true)
-		for (const type of ACTS) removeEventListener(type, end, true)
-	}
-	for (const type of ACTS) addEventListener(type, end, {capture: true, passive: true})
-	function settle(frames: number) {
-		if (MutableRef.get(ended)) return
-		for (const place of origin.scrolls) place.scroller.scrollTo({top: place.top})
-		const whole = Array.every(origin.scrolls, place => Math.abs(place.scroller.scrollTop - place.top) < 1)
-		const found = Option.match(origin.element, {
-			// On none, it goes on from the first row in view.
-			onNone: () =>
-				Option.flatMap(first(document, LIST), list =>
-					Array.findFirst(rowsOf(list), row => {
-						const scroller = scrollerOf(row).getBoundingClientRect()
-						const box = row.getBoundingClientRect()
-						return box.top >= scroller.top && box.bottom <= scroller.bottom
-					})
-				),
-			// A narrowed list draws its links anew, and the filters over it.
-			onSome: element =>
-				element.isConnected && element.checkVisibility()
-					? Option.some(element)
-					: Option.flatMap(origin.address, address =>
-							linkAt(address, element.matches(ROW) ? undefined : `[class="${element.className}"]`)
-						)
-		})
-		if (frames > 0 && !(whole && Option.isSome(found))) {
-			requestAnimationFrame(() => settle(Number.decrement(frames)))
-			return
-		}
-		end()
-		Option.match(found, {
-			// It is gone, such as a row deleted meanwhile.
-			onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
-			onSome: element => element.focus({preventScroll: true})
-		})
-	}
-	settle(RETURN_FRAMES)
 }
 
 // The page moves a frame or more after Back; the row whose address it left is looked for once it has.
@@ -233,97 +110,76 @@ function stepRow(step: number) {
 	)
 }
 
-export type ShortcutOptions = {readonly keys: readonly string[]; readonly label: string}
-
-// The keyboard map, as the ? sheet lists it: the same keys in every app.
-export const SHORTCUTS: readonly ShortcutOptions[] = [
-	{keys: ['⌘', 'K'], label: 'Search or jump to'},
-	{keys: ['/'], label: 'Search or jump to'},
-	{keys: ['↑', '↓', 'J', 'K'], label: 'Move through the rows'},
-	{keys: ['↵'], label: 'Open the row'},
-	{keys: ['Esc'], label: 'Close, clear or go back'},
-	{keys: ['?'], label: 'Show these shortcuts'}
-]
-
-function kbd(key: string) {
-	const element = document.createElement('kbd')
-	element.className = 'ui-kbd'
-	element.textContent = keyLabel(key)
-	return element
-}
-
-// The entries a query keeps, by group. Rows that hold its every word stay in their list's order, and those the app's own search already chose stay as it chose them. The rest stand best first: the query at the start, at a word's start, inside the name, or its letters in order; then shorter names.
-export function matching(all: readonly Entry[], text: string, options: {readonly rowsFiltered: boolean}) {
-	const query = String.toLowerCase(String.trim(text))
-	if (String.isEmpty(query)) {
-		return pipe(
-			all,
-			Array.filter(entry => entry.group !== 'On this page'),
-			Array.take(SHOWN)
-		)
-	}
-	const words = String.split(query, /\s+/u)
-	const ranks = Record.fromEntries(Array.map(Group.literals, (group, at) => Tuple.make(group, at)))
-	return pipe(
-		all,
-		Array.map((entry, index) => {
-			const name = String.toLowerCase(`${entry.label} ${entry.terms}`)
-			const group = pipe(ranks, Record.get(entry.group), Option.getOrElse(Function.constant(0)))
-			if (entry.kind === 'Row') {
-				return Option.liftPredicate(
-					{entry, key: [group, 0, index] as const},
-					() =>
-						(options.rowsFiltered && entry.group === 'Matches') ||
-						Array.every(words, word => String.includes(name, word))
-				)
-			}
-			return Option.map(
-				Option.firstSomeOf([
-					Option.liftPredicate(0, () => String.startsWith(name, query)),
-					Option.liftPredicate(1, () => String.includes(name, ` ${query}`)),
-					Option.liftPredicate(2, () => String.includes(name, query)),
-					pipe(
-						String.split(query, ''),
-						Array.reduce(Option.some(0), (from, letter) =>
-							Option.flatMap(from, at => pipe(name, String.indexOf(letter, at), Option.map(Number.increment)))
-						),
-						Option.as(3)
-					)
-				]),
-				score => ({entry, key: [group, score, name.length] as const})
-			)
-		}),
-		Array.getSomes,
-		// Letters strewn through a long name are a last resort, never noise beside a name that holds the query.
-		found => {
-			const whole = Array.filter(found, match => match.key[1] < 3)
-			return Array.isReadonlyArrayEmpty(whole) ? found : whole
-		},
-		Array.sortWith(Struct.get('key'), Order.Tuple([Order.Number, Order.Number, Order.Number])),
-		Array.take(SHOWN),
-		Array.map(Struct.get('entry'))
-	)
-}
-
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
 	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-back]'))) return
 	settleBack(new URL(document.URL), 30)
 }
 
-function commandField() {
-	return Option.filter(first(document, FIELD), input => input instanceof HTMLInputElement)
+function firstRow() {
+	return Option.flatMap(first(document, LIST), homeRow)
 }
 
-// Whether the app narrows its own list by what the field holds, rather than leaving the field to jump.
-function searches(input: HTMLInputElement) {
-	return input.name === 'search'
+// The list's search, while its page is in sight.
+function field() {
+	return pipe(
+		first(document, '.ui-search > input'),
+		Option.filter(input => input instanceof HTMLInputElement),
+		Option.filter(input => input.checkVisibility())
+	)
 }
 
-// Empties the field, if it holds a query, and tells the app.
+function rowInView() {
+	return Option.flatMap(first(document, LIST), list =>
+		Array.findFirst(rowsOf(list), row => row.getBoundingClientRect().top >= scrollerOf(row).getBoundingClientRect().top)
+	)
+}
+
+// What the keyboard was on before the search took it, else the first row in view.
+const origin = MutableRef.make(Option.none<HTMLElement>())
+
+function onFocusIn(event: FocusEvent) {
+	// A search that already narrows the list keeps where it came from.
+	if (!Option.exists(field(), input => input === event.target && String.isEmpty(input.value))) return
+	MutableRef.set(
+		origin,
+		pipe(
+			Option.fromNullishOr(event.relatedTarget),
+			Option.filter(element => element instanceof HTMLElement),
+			Option.orElse(rowInView)
+		)
+	)
+}
+
+// Gives the keyboard back to where the search took it from. The whole list draws its links anew, some frames after the query goes; focus that moved on meanwhile stays there.
+function leaveSearch(frames: number) {
+	const found = Option.flatMap(MutableRef.get(origin), element =>
+		element.checkVisibility()
+			? Option.some(element)
+			: Option.flatMap(Option.fromNullishOr(element.getAttribute('href')), href =>
+					linkAt(new URL(href, document.URL), '')
+				)
+	)
+	if (Option.isNone(found) && frames > 0) {
+		requestAnimationFrame(() => {
+			if (document.activeElement === document.body) leaveSearch(Number.decrement(frames))
+		})
+		return
+	}
+	pipe(
+		found,
+		Option.orElse(rowInView),
+		Option.match({
+			onNone: () => Option.map(field(), input => input.blur()),
+			onSome: element => element.focus({preventScroll: true})
+		})
+	)
+}
+
+// Empties the search, if it holds a query, and tells the app.
 function clearQuery() {
 	return pipe(
-		commandField(),
+		field(),
 		Option.filter(input => String.isNonEmpty(input.value)),
 		Option.map(input => {
 			input.setRangeText('', 0, input.value.length)
@@ -332,614 +188,116 @@ function clearQuery() {
 	)
 }
 
-// The field's ✕ takes no focus, which would close the bar under the press.
-function onHold(event: MouseEvent) {
-	if (event.target instanceof Element && Predicate.isNotNull(event.target.closest('[data-search-clear]'))) {
-		event.preventDefault()
-	}
+function onClear(event: MouseEvent) {
+	if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('[data-search-clear]'))) return
+	// Its press takes no focus, so the field keeps it or stays without; the click clears.
+	if (event.type === 'mousedown') event.preventDefault()
+	else clearQuery()
 }
 
-// The bar's field grows into the command bar in place: one field over the entries it matches, arrows choose, Enter runs, Escape clears and closes. Typing also reaches the app's own search, so its list narrows behind.
-function install(root: HTMLElement, options: {readonly arrived: boolean}) {
-	// The panel under the field, its list and its hint line, and the scrim behind them.
-	const panel = document.createElement('div')
-	panel.className = 'ui-command-panel'
-	panel.hidden = true
-	const matchList = document.createElement('div')
-	matchList.className = 'ui-palette-list'
-	matchList.id = 'ui-palette-list'
-	matchList.setAttribute('role', 'listbox')
-	matchList.setAttribute('aria-label', 'Matches')
-	const foot = document.createElement('div')
-	foot.className = 'ui-command-foot'
-	foot.setAttribute('aria-hidden', 'true')
-	panel.append(matchList, foot)
-	const scrim = document.createElement('div')
-	scrim.className = 'ui-command-scrim'
-	scrim.hidden = true
-	const all = MutableRef.make(Array.empty<Entry>())
-	const shown = MutableRef.make(Array.empty<Entry>())
-	const active = MutableRef.make(0)
-	// The entry an arrow or the pointer chose, while it is listed.
-	const picked = MutableRef.make(Option.none<Entry>())
-	const release = MutableRef.make(Function.constVoid)
-	const watching = MutableRef.make(Option.none<MutationObserver>())
-	// Where focus was when it came to the field.
-	const origin = MutableRef.make(Option.none<Origin>())
-	// Whether the last thing pressed was Tab.
-	const tabbed = MutableRef.make(false)
-
-	// The ? sheet: every shortcut once, closed by Escape or a press outside.
-	const sheet = document.createElement('dialog')
-	sheet.className = 'ui-dialog ui-shortcuts'
-	sheet.setAttribute('aria-label', 'Keyboard shortcuts')
-	const sheetTitle = document.createElement('h2')
-	sheetTitle.className = 'ui-dialog-title'
-	sheetTitle.textContent = 'Keyboard shortcuts'
-	const sheetList = document.createElement('dl')
-	sheetList.append(
-		...Array.flatMap(SHORTCUTS, shortcut => {
-			const keys = document.createElement('dt')
-			keys.append(...Array.map(shortcut.keys, kbd))
-			const label = document.createElement('dd')
-			label.textContent = shortcut.label
-			return [keys, label]
-		})
-	)
-	sheet.append(sheetTitle, sheetList)
-
-	function choose(index: number) {
-		MutableRef.set(active, index)
-		const matches = elements(matchList, '[role="option"]')
-		Array.forEach(matches, (option, at) => {
-			option.setAttribute('aria-selected', at === index ? 'true' : 'false')
-		})
-		const chosen = Array.get(matches, index)
-		// The field names the chosen entry to assistive tech, and names none once nothing is chosen, so it never points at an entry that is gone.
-		Option.map(commandField(), input =>
-			Option.match(chosen, {
-				onNone: () => input.removeAttribute('aria-activedescendant'),
-				onSome: option => input.setAttribute('aria-activedescendant', option.id)
-			})
-		)
-		Option.map(chosen, option => {
-			option.scrollIntoView({block: 'nearest'})
-		})
-	}
-
-	function pick(index: number) {
-		choose(index)
-		MutableRef.set(picked, Array.get(MutableRef.get(shown), index))
-	}
-
-	function close() {
-		if (!document.documentElement.hasAttribute('data-command-open')) return
-		document.documentElement.removeAttribute('data-command-open')
-		// A closed bar has no entry to point at.
-		Option.map(commandField(), input => input.removeAttribute('aria-activedescendant'))
-		panel.hidden = true
-		scrim.hidden = true
-		Option.map(MutableRef.get(watching), observer => observer.disconnect())
-		MutableRef.set(watching, Option.none())
-		MutableRef.get(release)()
-		MutableRef.set(release, Function.constVoid)
-		Option.map(commandField(), input => {
-			input.removeAttribute('aria-activedescendant')
-			input.setAttribute('aria-expanded', 'false')
-		})
-	}
-
-	// Closes the bar with nothing chosen: the keyboard goes on from where it was, else from the list.
-	function leave() {
-		close()
-		Option.map(commandField(), input => input.blur())
-		Option.match(MutableRef.get(origin), {
-			onNone: () => pipe(first(document, LIST), Option.flatMap(homeRow), Option.map(focusRow)),
-			onSome: from => returnTo(from)
-		})
-	}
-
-	function showShortcuts() {
-		close()
-		if (!sheet.isConnected) document.body.append(sheet)
-		if (sheet.open) return
-		sheet.showModal()
-		// Its Escape is its own, never also the page's.
-		sheet.addEventListener('close', HtmlSubscription.holdModal(sheet), {once: true})
-	}
-
-	const builtIn: readonly Entry[] = [
-		{
-			control: Option.none(),
-			group: 'Actions',
-			keys: ['?'],
-			kind: 'Action',
-			label: 'Keyboard shortcuts',
-			mark: Option.none(),
-			run: showShortcuts,
-			terms: ''
-		}
-	]
-
-	function run(index: number) {
-		const entry = Array.get(MutableRef.get(shown), index)
-		// A jump leaves its query behind, so the next screen is not narrowed by it; a row found by the app's own search keeps the list it was found in.
-		if (!Option.exists(entry, found => found.group === 'Matches') || !Option.exists(commandField(), searches)) {
-			clearQuery()
-		}
-		close()
-		Option.map(commandField(), input => input.blur())
-		Option.map(entry, found => found.run())
-	}
-
-	function draw() {
-		const field = commandField()
-		const text = Option.match(field, {onNone: Function.constant(''), onSome: Struct.get('value')})
-		// An app that wires its own search narrows its rows itself, so the bar keeps them as the app chose them.
-		const matches = matching(MutableRef.get(all), text, {rowsFiltered: Option.exists(field, searches)})
-		// An entry chosen by hand stays chosen while the list under it changes. The bar's own choice is the first, whichever comes first by then, as an app's search answers a moment after the query.
-		const kept = Option.flatMap(MutableRef.get(picked), entry =>
-			pipe(
-				matches,
-				Array.findFirstIndex(match => Option.exists(entry.control, control => Option.contains(match.control, control))),
-				Option.orElse(() =>
-					Array.findFirstIndex(matches, match => match.kind === entry.kind && match.label === entry.label)
-				)
-			)
-		)
-		MutableRef.set(
-			picked,
-			Option.flatMap(kept, index => Array.get(matches, index))
-		)
-		MutableRef.set(shown, matches)
-		foot.textContent = `↑↓ move · ↵ open · ${String.isEmpty(text) ? 'esc close · ? shortcuts' : 'esc clear'}`
-		// The matches as options under their group's heading, each its mark, its label, and its keys or its kind; or No matches.
-		if (Array.isReadonlyArrayEmpty(matches)) {
-			const none = document.createElement('div')
-			none.className = 'ui-menu-note'
-			none.textContent = 'No matches'
-			matchList.replaceChildren(none)
-			choose(-1)
-			return
-		}
-		matchList.replaceChildren(
-			...Array.flatMap(matches, (entry, index) => {
-				const row = document.createElement('div')
-				row.className = 'ui-menu-item'
-				row.id = `ui-palette-${index}`
-				row.setAttribute('role', 'option')
-				const label = document.createElement('span')
-				label.textContent = entry.label
-				const end = document.createElement('small')
-				end.className = Array.isReadonlyArrayEmpty(entry.keys) ? 'ui-palette-kind' : 'ui-command-keys'
-				// A row sits under its group's heading, so it carries no kind word.
-				if (Array.isReadonlyArrayEmpty(entry.keys)) end.textContent = entry.kind === 'Row' ? '' : entry.kind
-				else end.append(...Array.map(entry.keys, kbd))
-				row.append(
-					// An entry without a symbol keeps its label on the same edge.
-					Option.getOrElse(entry.mark, () => {
-						const space = document.createElement('i')
-						space.className = 'ui-palette-blank'
-						return space
-					}),
-					label,
-					end
-				)
-				// Each group's first entry stands under its heading.
-				if (
-					pipe(
-						matches,
-						Array.get(Number.decrement(index)),
-						Option.exists(above => above.group === entry.group)
-					)
-				) {
-					return [row]
-				}
-				const heading = document.createElement('div')
-				heading.className = 'ui-command-heading'
-				heading.setAttribute('role', 'presentation')
-				heading.textContent = entry.group
-				return [heading, row]
-			})
-		)
-		Array.forEach(elements(matchList, '[role="option"]'), (row, index) => {
-			row.addEventListener('pointermove', () => {
-				if (MutableRef.get(active) !== index) pick(index)
-			})
-			// The field keeps focus through a press, so the bar does not close before the entry runs.
-			row.addEventListener('pointerdown', event => {
-				event.preventDefault()
-			})
-			row.addEventListener('click', () => {
-				run(index)
-			})
-		})
-		choose(Option.getOrElse(kept, Function.constant(0)))
-	}
-
-	// What the page draws now: the list's rows, the bar's actions and the other apps.
-	function collect() {
-		// Scrolled, a long list draws its first rows and those in view, and none between them: the ones after that gap.
-		const drawn = Array.map(elements(document, `${LIST} [aria-posinset]`), item => ({
-			item,
-			place: Option.getOrElse(Number.parse(item.getAttribute('aria-posinset') ?? ''), Function.constant(0))
-		}))
-		const apart = pipe(
-			Array.zip(drawn, Array.drop(drawn, 1)),
-			Array.dropWhile(pair => pair[1].place <= Number.increment(pair[0].place)),
-			Array.map(pair => pair[1].item)
-		)
-		const rows = Array.map(
-			elements(document, `.ui-shell:not([hidden]) > ${LIST} ${ROW}`),
-			link =>
-				({
-					control: Option.some<Element>(link),
-					// Next to the list's first rows, one after a gap would hide that some are missing, so it waits for a query.
-					group: Array.some(apart, far => far.contains(link)) ? 'On this page' : 'Matches',
-					keys: [],
-					kind: 'Row',
-					label: nameOf(link),
-					mark: Option.flatMap(Option.fromNullishOr(link.closest('[role="listitem"]')), markOf),
-					run: () => {
-						link.focus()
-						link.click()
-					},
-					terms: link.getAttribute('data-terms') ?? ''
-				}) satisfies Entry
-		)
-		const actions = pipe(
-			elements(document, '.ui-shell > .ui-bar > .ui-bar-end'),
-			// A page under a reader keeps its actions to itself, so none acts on what is out of sight.
-			Array.filter(bar => bar.checkVisibility()),
-			Array.flatMap(bar =>
-				elements(
-					bar,
-					`:is(button, a[href]):not(:disabled, [popovertarget], [popover] *, [data-back], [data-command] *, ${DESTRUCTIVE}), [data-menu] [data-menu-item]:not(:disabled, .ui-account *, ${DESTRUCTIVE})`
-				)
-			),
-			Array.map(
-				element =>
-					({
-						control: Option.none(),
-						group: 'Actions',
-						keys: [],
-						kind: 'Action',
-						// A menu's or filter's item reads with its group's name, such as Sort › Newest.
-						label: pipe(
-							element.closest('[data-menu], [role="group"][aria-label]'),
-							Option.fromNullishOr,
-							Option.map(nameOf),
-							Option.filter(name => String.isNonEmpty(name) && name !== 'More' && name !== 'Actions'),
-							Option.match({onNone: () => nameOf(element), onSome: name => `${name} › ${nameOf(element)}`})
-						),
-						mark: markOf(element),
-						run: () => element.click(),
-						terms: ''
-					}) satisfies Entry
-			)
-		)
-		// The other apps, each opening with its command bar.
-		const otherApps = pipe(
-			WEB_APPS,
-			Array.filter(app => appHref(app) !== `${location.origin}/`),
-			Array.map(
-				app =>
-					({
-						control: Option.none(),
-						group: 'Apps',
-						keys: [],
-						kind: 'App',
-						label: APP_TITLES[app],
-						// A new app has none until its artwork is drawn.
-						mark: pipe(
-							appMarks,
-							Record.get<string>(app),
-							Option.map(source => {
-								const image = document.createElement('img')
-								image.className = 'ui-mark'
-								image.alt = ''
-								image.width = 16
-								image.height = 16
-								image.src = source
-								image.setAttribute('data-pixel', '')
-								return image
-							})
-						),
-						run: () => location.assign(appHref(app, `/${ARRIVE}`)),
-						terms: ''
-					}) satisfies Entry
-			)
-		)
-		// Every entry once, in the order collected, each with a name. An action drawn twice is one entry; two rows of the same name stay two.
-		MutableRef.set(
-			all,
-			pipe(
-				Array.dedupeWith(
-					[...actions, ...builtIn, ...otherApps],
-					(one, other) => one.kind === other.kind && one.label === other.label
-				),
-				Array.prependAll(rows),
-				Array.filter(entry => String.isNonEmpty(entry.label))
-			)
-		)
-		draw()
-	}
-
-	function open() {
-		Option.map(commandField(), input => {
-			if (document.activeElement !== input) input.focus()
-			if (document.documentElement.hasAttribute('data-command-open')) return
-			if (!panel.isConnected) document.body.append(scrim, panel)
-			document.documentElement.setAttribute('data-command-open', '')
-			panel.hidden = false
-			scrim.hidden = false
-			input.setAttribute('role', 'combobox')
-			input.setAttribute('aria-controls', 'ui-palette-list')
-			input.setAttribute('aria-expanded', 'true')
-			// A fresh bar chooses its first entry, not the last query's.
-			MutableRef.set(picked, Option.none())
-			collect()
-			MutableRef.set(release, HtmlSubscription.holdModal(panel))
-			// What the page draws while the bar is open, such as rows a search just brought, joins the entries.
-			const observer = observeByFrame(collect)
-			observer.observe(root, {
-				attributeFilter: ['aria-current', 'aria-pressed', 'disabled'],
-				childList: true,
-				subtree: true
-			})
-			MutableRef.set(watching, Option.some(observer))
-		})
-	}
-
-	// ↓ and ↑ choose the next or previous entry, round the ends.
-	function stepChosen(event: KeyboardEvent, by: number) {
-		event.preventDefault()
-		const count = MutableRef.get(shown).length
-		if (count === 0) return
-		pick(Number.remainder(MutableRef.get(active) + by + count, count))
-	}
-
-	// What each key does in the open bar's field.
-	const fieldKeys: Readonly<Record<string, (event: KeyboardEvent, input: HTMLInputElement) => void>> = {
-		// As the line under an empty field says; closed again, the sheet leaves the search where it came from.
-		'?': (event, input) => {
-			if (String.isNonEmpty(input.value) || event.ctrlKey || event.metaKey) return
-			event.preventDefault()
-			const from = MutableRef.get(origin)
-			showShortcuts()
-			sheet.addEventListener(
-				'close',
-				() => {
-					MutableRef.set(origin, from)
-				},
-				{once: true}
-			)
-		},
-		ArrowDown: event => stepChosen(event, 1),
-		ArrowUp: event => stepChosen(event, -1),
-		Enter: event => {
-			event.preventDefault()
-			// With no match the query stays, to be mended.
-			if (Array.isReadonlyArrayNonEmpty(MutableRef.get(shown))) run(MutableRef.get(active))
-		},
-		// A field with text clears first, as a search field does by itself; an empty one closes the bar.
-		Escape: (event, input) => {
-			if (String.isNonEmpty(input.value)) return
-			event.preventDefault()
-			leave()
-		}
-	}
-
-	function onFieldKey(event: KeyboardEvent) {
-		if (
-			!(event.target instanceof HTMLInputElement) ||
-			!event.target.matches(FIELD) ||
-			event.isComposing ||
-			event.key === 'Process'
-		) {
-			return
-		}
-		if (!document.documentElement.hasAttribute('data-command-open')) {
-			if (event.key === 'ArrowDown' || event.key === 'Enter') open()
-			return
-		}
-		const input = event.target
+// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
+const KEYS: Readonly<Record<string, () => Option.Option<void>>> = {
+	'/': () => Option.map(field(), input => input.focus()),
+	ArrowDown: () => stepRow(1),
+	ArrowUp: () => stepRow(-1),
+	// Out of a reader or a page that found nothing first, else it clears the search, else it leaves what the page opened in place.
+	Escape: () =>
 		pipe(
-			fieldKeys,
-			Record.get(event.key),
-			Option.map(press => press(event, input))
+			first(document, ':is([data-reader], .ui-lone) [data-back]'),
+			Option.map(found => found.click()),
+			Option.orElse(() =>
+				Option.map(clearQuery(), () => {
+					// About half a second for the list to be whole again.
+					requestAnimationFrame(() => leaveSearch(30))
+				})
+			),
+			Option.orElse(() =>
+				Option.map(first(document, '[data-leaves]'), page => {
+					settleBack(new URL(document.URL), 30)
+					page.dispatchEvent(new CustomEvent(LEAVE))
+				})
+			)
+		),
+	j: () => stepRow(1),
+	k: () => stepRow(-1)
+}
+
+// What each key does in the search: ↓ goes to what it found, Enter opens the first of it, and Escape in an empty one goes back to where it came from; a browser clears one with text by itself.
+const FIELD_KEYS: typeof KEYS = {
+	ArrowDown: () => Option.map(firstRow(), focusRow),
+	Enter: () =>
+		Option.map(firstRow(), row => {
+			focusRow(row)
+			row.click()
+		}),
+	Escape: () =>
+		pipe(
+			field(),
+			Option.filter(input => String.isEmpty(input.value)),
+			Option.map(() => leaveSearch(0))
 		)
-	}
+}
 
-	function onFocusIn(event: FocusEvent) {
-		if (event.target instanceof Element && event.target.matches(FIELD)) {
-			if (!document.documentElement.hasAttribute('data-command-open')) {
-				const element = Option.filter(Option.fromNullishOr(event.relatedTarget), found => found instanceof HTMLElement)
-				MutableRef.set(
-					origin,
-					Option.some({
-						address: pipe(
-							element,
-							Option.filter(found => found.matches('a[href]')),
-							Option.map(link => new URL(link.getAttribute('href') ?? '', document.URL))
-						),
-						element,
-						// Folded, a list scrolls with its page.
-						scrolls: pipe(
-							elements(document, '[data-scroll]'),
-							Array.filter(scroller => scroller.checkVisibility()),
-							Array.flatMap(scroller => [scroller, scrollerOf(scroller)]),
-							Array.dedupe,
-							Array.map(scroller => ({scroller, top: scroller.scrollTop}))
-						)
-					})
-				)
-			}
-			// Tab only passes through: the bar opens over the page once something is typed, or by Enter or ↓.
-			if (!MutableRef.get(tabbed)) open()
-			return
-		}
-		// Focus that leaves the field and the panel closes the bar.
-		if (
-			document.documentElement.hasAttribute('data-command-open') &&
-			event.target instanceof Node &&
-			!panel.contains(event.target)
-		) {
-			close()
-		}
+// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
+function onAnyPress(event: PointerEvent) {
+	for (const type of PRESSES) removeEventListener(type, swallow, true)
+	const menus = elements(document, '[popover="auto"]:popover-open')
+	const target = event.target instanceof Element ? event.target : document.body
+	if (
+		event.button !== 0 ||
+		Array.isReadonlyArrayEmpty(menus) ||
+		Array.some(
+			menus,
+			menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
+		)
+	) {
+		return
 	}
+	for (const type of PRESSES) addEventListener(type, swallow, {capture: true, once: true})
+}
 
-	function onInput(event: Event) {
-		if (!(event.target instanceof HTMLInputElement) || !event.target.matches(FIELD)) return
-		if (!document.documentElement.hasAttribute('data-command-open')) {
-			// A query cleared leaves the bar closed.
-			if (String.isEmpty(event.target.value)) return
-			open()
-		}
-		// A new query chooses its best match.
-		MutableRef.set(shown, Array.empty())
-		draw()
-	}
-
-	function onPress(event: MouseEvent) {
-		if (!(event.target instanceof Element)) return
-		if (Predicate.isNotNull(event.target.closest('[data-shortcuts-open]'))) showShortcuts()
-		if (Predicate.isNotNull(event.target.closest('[data-search-clear]'))) clearQuery()
-	}
-
-	// What each key does outside text fields, held sheets and menus; none leaves the key to the page.
-	const keys: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void>>> = {
-		'/': event => {
-			if (event.repeat) return Option.none()
-			open()
-			return Option.some(undefined)
-		},
-		// A page without the field has no rows either, so nothing to list.
-		'?': () => Option.map(first(document, FIELD), showShortcuts),
-		ArrowDown: () => stepRow(1),
-		ArrowUp: () => stepRow(-1),
-		// Out of a reader or a page that found nothing first, else it clears the query a list is still narrowed by, else it leaves what the page opened in place.
-		Escape: event =>
-			typing(event) || event.defaultPrevented
-				? Option.none()
-				: pipe(
-						first(document, ':is([data-reader], .ui-lone) [data-back]'),
-						Option.map(found => found.click()),
-						Option.orElse(() =>
-							// The list is whole again, and the keyboard where it was before the search.
-							Option.map(clearQuery(), () => {
-								Option.map(MutableRef.get(origin), from => {
-									if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
-									returnTo(from)
-								})
-							})
-						),
-						Option.orElse(() =>
-							Option.map(first(document, '[data-leaves]'), page => {
-								settleBack(new URL(document.URL), 30)
-								page.dispatchEvent(new CustomEvent(LEAVE))
-							})
-						)
-					),
-		j: () => stepRow(1),
-		k: () => stepRow(-1)
-	}
-
-	function onAnyKey(event: KeyboardEvent) {
-		MutableRef.set(tabbed, event.key === 'Tab')
-	}
-
-	// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
-	function onAnyPress(event: PointerEvent) {
-		MutableRef.set(tabbed, false)
-		for (const type of PRESSES) removeEventListener(type, swallow, true)
-		const menus = elements(document, '[popover="auto"]:popover-open')
-		const target = event.target instanceof Element ? event.target : document.body
-		if (
-			event.button !== 0 ||
-			Array.isReadonlyArrayEmpty(menus) ||
-			Array.some(
-				menus,
-				menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
-			)
-		) {
-			return
-		}
-		for (const type of PRESSES) addEventListener(type, swallow, {capture: true, once: true})
-	}
-
-	// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
-	function onKeyDown(event: KeyboardEvent) {
-		if (event.isComposing || (event.defaultPrevented && event.key !== 'Escape')) return
-		// A chord types nothing, so it works from a field as well, before the browser takes Ctrl+K for its own search.
-		if (paletteKeys(event)) {
-			event.preventDefault()
-			open()
-			return
-		}
-		if (event.ctrlKey || event.metaKey || event.altKey) return
-		if (event.key !== 'Escape' && typing(event)) return
-		// A sheet, menu or popover holds the keys while it is open.
-		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		if (
-			pipe(
-				Record.get(keys, event.key),
-				Option.flatMap(press => press(event)),
-				Option.isSome
-			)
-		) {
-			event.preventDefault()
-		}
-	}
-
-	sheet.addEventListener('click', event => {
-		if (event.target === sheet) sheet.close()
-	})
-	scrim.addEventListener('click', leave)
-	addEventListener('keydown', onAnyKey, true)
-	addEventListener('pointerdown', onAnyPress, true)
-	document.addEventListener('focusin', onFocusIn)
-	document.addEventListener('input', onInput)
-	document.addEventListener('keydown', onFieldKey)
-	addEventListener('keydown', onKeyDown)
-	root.addEventListener('mousedown', onHold)
-	root.addEventListener('click', onPress)
-	root.addEventListener('click', onBack)
-	if (options.arrived) requestAnimationFrame(open)
-	return () => {
-		removeEventListener('keydown', onKeyDown)
-		removeEventListener('keydown', onAnyKey, true)
-		removeEventListener('pointerdown', onAnyPress, true)
-		for (const type of PRESSES) removeEventListener(type, swallow, true)
-		document.removeEventListener('focusin', onFocusIn)
-		document.removeEventListener('input', onInput)
-		document.removeEventListener('keydown', onFieldKey)
-		root.removeEventListener('mousedown', onHold)
-		root.removeEventListener('click', onPress)
-		root.removeEventListener('click', onBack)
-		close()
-		panel.remove()
-		scrim.remove()
-		sheet.remove()
+// App keys come first: a key a screen already took, such as its own Escape, is not taken again.
+function onKeyDown(event: KeyboardEvent) {
+	if (event.isComposing || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
+	// A sheet, menu or popover holds the keys while it is open.
+	if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
+	const inField = Option.exists(field(), input => input === event.target)
+	if (typing(event) && !inField) return
+	if (
+		pipe(
+			Record.get(inField ? FIELD_KEYS : KEYS, event.key),
+			Option.flatMap(press => press()),
+			Option.isSome
+		)
+	) {
+		event.preventDefault()
 	}
 }
 
 // One installation per page, however many views it mounts.
 const installed = MutableRef.make(false)
 
-// The command bar and the keys every app shares: rows walk with ↑↓ or j and k and open with Enter, Escape goes back, and ? lists them.
+// The keys every app shares: rows walk with ↑↓ or j and k and open with Enter, / searches where a page can, and Escape goes back.
 export function layerKeyboard(root: HTMLElement) {
-	const arrived = location.hash === ARRIVE
-	if (arrived) history.replaceState(history.state, '', `${location.pathname}${location.search}`)
 	return Layer.effectDiscard(
 		Effect.acquireRelease(
 			Effect.sync(() => {
-				if (MutableRef.get(installed)) return Function.constVoid
-				MutableRef.set(installed, true)
-				const uninstall = install(root, {arrived})
+				if (MutableRef.getAndSet(installed, true)) return Function.constVoid
+				addEventListener('pointerdown', onAnyPress, true)
+				addEventListener('keydown', onKeyDown)
+				root.addEventListener('focusin', onFocusIn)
+				root.addEventListener('mousedown', onClear)
+				root.addEventListener('click', onClear)
+				root.addEventListener('click', onBack)
 				return () => {
 					MutableRef.set(installed, false)
-					uninstall()
+					removeEventListener('pointerdown', onAnyPress, true)
+					for (const type of PRESSES) removeEventListener(type, swallow, true)
+					removeEventListener('keydown', onKeyDown)
+					root.removeEventListener('focusin', onFocusIn)
+					root.removeEventListener('mousedown', onClear)
+					root.removeEventListener('click', onClear)
+					root.removeEventListener('click', onBack)
 				}
 			}),
 			cleanup => Effect.sync(cleanup)

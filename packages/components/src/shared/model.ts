@@ -91,7 +91,6 @@ export const SymbolName = Schema.Literals([
 	'info.circle',
 	'iphone',
 	'key',
-	'keyboard',
 	'laptopcomputer',
 	'link',
 	'location',

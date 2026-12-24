@@ -5,7 +5,7 @@ import {Function, Option, Predicate, Struct} from 'effect'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button, Kbd, Search, SearchInput} from './controls.ts'
+import {Button, Search} from './controls.ts'
 import {Empty} from './feedback.ts'
 import {NavigateMenu} from './focus.ts'
 import {Icon} from './icon.ts'
@@ -22,12 +22,7 @@ import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 // What a failed refresh's warning opens.
 const NOTICE = 'ui-notice'
 
-// The bar's field before it is focused, in every app.
-export const SEARCH_OR_JUMP = 'Search or jump to…'
 const appIcons: Readonly<Record<string, string>> = appMarks
-
-// The shortcut that opens the command bar; `Kbd` writes it as this platform does.
-const COMMAND_KEYS = '⌘K'
 
 export type PaneOptions<M> = {
 	// A page of its own that this one leads to, such as what is over, before the search in the bar.
@@ -54,8 +49,8 @@ function present(options: {readonly on: boolean}) {
 	return options.on ? '' : undefined
 }
 
-// The account's door, the bar's last control: its picture, or a person until the server says who it is, opening its name, the shortcuts and Sign out last. Signed out, the sign-in stands in place of the whole shell.
-function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonly shortcuts: boolean}) {
+// The account's door, the bar's last control: its picture, or a person until the server says who it is, opening its name and Sign out. Signed out, the sign-in stands in place of the whole shell.
+function accountMenu<M>(h: Html.H<M>, account: AccountOptions) {
 	const profile = Option.flatMap(account.account, Struct.get('profile'))
 	const signsOut = Option.exists(account.account, Struct.get('signOut'))
 	const pendingFlag = account.pending ? '' : undefined
@@ -72,7 +67,7 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 						onNone: Function.constant('Account'),
 						onSome: found => `Account, ${accountLabel(found.name)}`
 					}),
-					// Nobody to name yet; `?` lists the shortcuts all the same.
+					// Nobody to name yet.
 					disabled: present({on: Option.isNone(account.account)}),
 					popovertarget: 'ui-account-menu',
 					title: 'Account',
@@ -100,12 +95,6 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 								)
 						)
 					),
-					options.shortcuts &&
-						h.button
-							.key('shortcuts')
-							.class('ui-menu-item')
-							.attrs({'data-menu-item': '', 'data-shortcuts-open': '', type: 'button'})
-							.children(Icon(h, 'keyboard'), h.span.children('Keyboard shortcuts'), Kbd(h, '?')),
 					signsOut &&
 						account
 							.press(
@@ -120,7 +109,7 @@ function accountMenu<M>(h: Html.H<M>, account: AccountOptions, options: {readonl
 		)
 }
 
-// The app's one bar, the same in every app: its mark and name and what narrows its page; at its end a failed refresh's notice, search, which waits for ⌘K, and the account's picture.
+// The app's one bar, the same in every app: its mark and name and what narrows its page; at its end a failed refresh's notice, search and the account's picture.
 function appBar<M>(
 	h: Html.H<M>,
 	options: {
@@ -131,8 +120,7 @@ function appBar<M>(
 		readonly name: string
 		readonly notice: Option.Option<string>
 		readonly retry: Press
-		// None leaves the field out; inside it, the app's own field, else one that only jumps.
-		readonly search: Option.Option<Option.Option<View.Input<M>>>
+		readonly search: View.Input<M>
 	}
 ) {
 	const mark = h.span
@@ -178,23 +166,8 @@ function appBar<M>(
 					)
 				),
 				options.aside,
-				Option.getOrUndefined(
-					Option.map(options.search, search =>
-						h.div
-							.key('command')
-							.class('ui-command')
-							.attr('data-command', '')
-							.children(
-								Search(
-									h,
-									Option.getOrElse(search, () => SearchInput(h, {label: SEARCH_OR_JUMP})),
-									{shortcut: COMMAND_KEYS}
-								)
-							)
-					)
-				),
-				// Without rows to search or move through, there are none to list.
-				accountMenu(h, options.account, {shortcuts: Option.isSome(options.search)})
+				Predicate.isNotUndefined(options.search) && Search(h, options.search),
+				accountMenu(h, options.account)
 			)
 		)
 }
@@ -255,10 +228,8 @@ export function Shell<M>(
 		readonly name: string
 		readonly notice?: string | undefined
 		readonly retry: Press
-		// The app's search field, from `SearchInput`, wired to its query: the bar draws it, and it grows into the command bar. Without one the bar's field only jumps.
+		// The app's search field, from `SearchInput`, wired to its query.
 		readonly search?: View.Input<M> | undefined
-		// A page with nothing to look for has no field at all.
-		readonly searchless?: boolean | undefined
 	}
 ) {
 	return h.main
@@ -277,7 +248,7 @@ export function Shell<M>(
 					Option.isNone(paneProblem(options.list.read))
 				),
 				retry: options.retry,
-				search: Option.liftPredicate(Option.fromUndefinedOr(options.search), () => options.searchless !== true)
+				search: options.search
 			}),
 			h.section
 				.key('list')

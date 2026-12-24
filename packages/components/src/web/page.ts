@@ -8,7 +8,7 @@ import {layerKeyboard} from './keyboard.ts'
 export type WebHost<M = never> = Html.H<M>
 export type WebVocabulary = View.Vocabulary<Html.Elements>
 
-// Shows the component `app` builds from the HTML elements in `root`, with the command bar and keys every app shares.
+// Shows the component `app` builds from the HTML elements in `root`, with the keys every app shares.
 export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
 	app: (
 		elements: WebVocabulary
@@ -31,7 +31,7 @@ export function drawPublicWeb<Name extends string, Model, Msg, Events, R, V exte
 	}))
 }
 
-// Shows a public page in `root`, without the palette, which would list the private apps to its visitors: with the state the server drew it with, takes over what stands there and keeps its scroll, selection and focus; otherwise replaces it.
+// Shows a public page in `root`, without the apps' keys: with the state the server drew it with, takes over what stands there and keeps its scroll, selection and focus; otherwise replaces it.
 export function showPublicWeb<Name extends string, Model, Msg, Events, R, V extends View.Elements>(
 	app: (
 		elements: WebVocabulary

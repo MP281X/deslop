@@ -59,7 +59,13 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			opening.left = node.scrollTop
 			if (opening.left < top && frames > 0) opening.frame = requestAnimationFrame(() => open(Number.decrement(frames)))
 		}
-		open(OPENING_FRAMES)
+		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
+		const shown = new ResizeObserver(() => {
+			if (!node.checkVisibility()) return
+			shown.disconnect()
+			open(OPENING_FRAMES)
+		})
+		shown.observe(node)
 		function scrolled() {
 			if (node instanceof HTMLElement && node.checkVisibility()) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
@@ -67,6 +73,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
 		return () => {
+			shown.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)
 		}
