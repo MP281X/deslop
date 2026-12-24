@@ -2,9 +2,9 @@ import {Context, Effect, FiberSet, Function, Layer} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
+import type {AtomRegistry} from 'effect/reactivity'
 
 import {OpenUrl, Shell, layerShell} from '#client/shell.ts'
-import {deviceSnapshots} from '#client/snapshot.ts'
 import {signInUrl} from '#shared/auth.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 import {enableOfflineShell, endPageSession, layerPageProtocol, pageSnapshots, readPageAccount} from '#web/client.ts'
@@ -17,7 +17,6 @@ export function layerWebShell(
 	name: string,
 	options: {readonly snapshots: readonly string[]; readonly telemetry?: false}
 ) {
-	const snapshot = pageSnapshots(name)
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const telemetry = yield* options.telemetry === false
@@ -37,19 +36,19 @@ export function layerWebShell(
 				leavesForSignIn: true,
 				read: readPageAccount,
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
-				snapshot
+				snapshot: pageSnapshots(name)
 			})
 
 			return Layer.effectDiscard(
 				Effect.gen(function* () {
 					const account = yield* Shell
 					yield* Effect.forkScoped(enableOfflineShell(options.snapshots))
-					const run = yield* FiberSet.makeRuntime()
-					// The browser kept this page whole, and who may see it can have changed since: emptied first, or it stays readable until the reload answers. The copy goes too, or the reload would open it while nobody can be asked.
+					const run = yield* FiberSet.makeRuntime<AtomRegistry.AtomRegistry>()
+					// The browser kept this page whole, and who may see it can have changed since: emptied first, or it stays readable until the reload answers. The copy goes too and no late save brings it back, or the reload would open it while nobody can be asked.
 					function returned(event: PageTransitionEvent) {
 						if (!event.persisted) return
 						document.body.replaceChildren()
-						run(Effect.andThen(deviceSnapshots(snapshot).clear, reload))
+						run(Atom.get(account.credentials).pipe(Effect.flatMap(account.readmit), Effect.andThen(reload)))
 					}
 					function visible() {
 						if (document.visibilityState === 'visible') account.recheck()
