@@ -193,5 +193,23 @@ export const migrations = {
 		yield* sql`ALTER TABLE notes RENAME COLUMN lastLessons TO lessons`
 		yield* sql`ALTER TABLE notes RENAME COLUMN lastDocument TO document`
 		yield* sql`CREATE TRIGGER notes_update AFTER UPDATE ON notes BEGIN ${changeOf(sql, 'new.id')} END`
+	}),
+	// A read keeps the last answer to each step it paid for beside its note instead of in a workflow engine's tables, and nothing names who asked or orders shares any more.
+	'0031_answers': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			CREATE TABLE note_answers (
+				noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+				step TEXT NOT NULL,
+				question TEXT NOT NULL,
+				answer TEXT NOT NULL,
+				PRIMARY KEY (noteId, step)
+			) STRICT
+		`
+		yield* sql`ALTER TABLE notes DROP COLUMN openUrlOrder`
+		yield* sql`ALTER TABLE notes DROP COLUMN requester`
+		for (const table of ['cluster_messages', 'cluster_replies', 'cluster_migrations']) {
+			yield* sql`DROP TABLE IF EXISTS ${sql(table)}`
+		}
 	})
 }

@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, MutableList, Option, References, Schema, Tracer} from 'effect'
+import {Array, Cause, Effect, Exit, Layer, MutableList, Option, Predicate, References, Schema, Tracer} from 'effect'
 
-import {detached, withOutcome} from './spans.ts'
+import {answered, detached, layerAnswers, withOutcome} from './spans.ts'
 
 class RefusedError extends Schema.TaggedError<RefusedError, {readonly brand: unique symbol}>()('RefusedError', {}) {}
 
@@ -106,3 +106,39 @@ it.effect('links an explicit trigger instead of the current span', () => {
 		Effect.provideService(Tracer.Tracer, recorder.tracer)
 	)
 })
+
+class GoneError extends Schema.TaggedError<GoneError, {readonly brand: unique symbol}>()('GoneError', {
+	message: Schema.String
+}) {}
+
+it.effect(
+	'ends every span an answer passes through without failing, saying why, and leaves a failure as it is',
+	Effect.fnUntraced(function* () {
+		const recorder = recording()
+		const context = yield* Layer.build(Layer.provide(layerAnswers, Layer.succeed(Tracer.Tracer, recorder.tracer)))
+		const read = yield* answered(GoneError.make({message: 'Gone.'})).pipe(
+			Effect.withSpan('Spec.fetch'),
+			Effect.withSpan('Spec.read'),
+			Effect.provideContext(context),
+			Effect.exit
+		)
+		yield* RefusedError.make().pipe(Effect.withSpan('Spec.refused'), Effect.provideContext(context), Effect.exit)
+		// Our own failure beside an answer still counts.
+		yield* Effect.failCause(
+			Cause.combine(Cause.fail(answered(GoneError.make({message: 'Gone.'}))), Cause.fail(RefusedError.make()))
+		).pipe(Effect.withSpan('Spec.both'), Effect.provideContext(context), Effect.exit)
+		assert.isTrue(Exit.isFailure(read))
+		assert.deepStrictEqual(
+			Array.map(MutableList.toArray(recorder.spans), span =>
+				Predicate.isTagged(span.status, 'Ended') ? [span.name, Exit.isSuccess(span.status.exit)] : []
+			),
+			[
+				['Spec.read', true],
+				['Spec.fetch', true],
+				['Spec.refused', false],
+				['Spec.both', false]
+			]
+		)
+		assert.strictEqual(named(recorder.spans, 'Spec.read').attributes.get('failure'), 'Gone.')
+	})
+)

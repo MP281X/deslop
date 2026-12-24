@@ -20,7 +20,6 @@ import {
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {TagRow} from './balance.ts'
 import {balanceTags} from './rebalance.ts'
@@ -73,11 +72,6 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 				ORDER BY notes.readAt
 			`
 		})
-		const payer = SqlSchema.findOneOption({
-			Request: Schema.Void,
-			Result: Schema.Struct({requester: UserId}),
-			execute: () => sql`SELECT requester FROM notes ORDER BY createdAt DESC LIMIT 1`
-		})
 		const markWritten = SqlSchema.void({
 			Request: Schema.Struct({name: TagName, writtenAt: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 			execute: request => sql`UPDATE tags SET writtenAt = ${request.writtenAt} WHERE name = ${request.name}`
@@ -111,7 +105,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 		)
 
 		// One page rewritten from the lessons read since it was last written.
-		const write = Effect.fnUntraced(function* (userId: UserId, tag: TagRow) {
+		const write = Effect.fnUntraced(function* (tag: TagRow) {
 			const material = yield* materialOf(tag)
 			const newest = Array.reduce(material.lessons, tag.writtenAt, (most, note) =>
 				Option.some(Option.match(most, {onNone: () => note.readAt, onSome: DateTime.max(note.readAt)}))
@@ -119,7 +113,7 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 			const rules = yield* Array.match(material.lessons, {
 				onEmpty: () => Effect.succeed(material.before),
 				onNonEmpty: found =>
-					organizer.page(userId, {
+					organizer.page({
 						lessons: Array.map(found, note => Struct.pick(note, ['id', 'lessons', 'title'])),
 						rules: material.before,
 						tag: TagRow.entry(tag)
@@ -142,16 +136,14 @@ export class Pages extends Context.Service<Pages>()('@deslop/stash/rules/server/
 
 		// The tags in balance, then every page with lessons it has not taken; the AI failing leaves them for the next pass.
 		const pass = Effect.gen(function* () {
-			const userId = Option.getOrUndefined(yield* asNotesError(payer()))?.requester
-			if (Predicate.isUndefined(userId)) return false
 			const changed = MutableRef.make(false)
-			for (const tag of yield* balanceTags(userId)) {
+			for (const tag of yield* balanceTags()) {
 				if (
 					Option.exists(tag.newest, newest =>
 						Option.match(tag.writtenAt, {onNone: Function.constTrue, onSome: DateTime.isLessThan(newest)})
 					)
 				) {
-					yield* write(userId, tag)
+					yield* write(tag)
 					MutableRef.set(changed, true)
 				}
 			}

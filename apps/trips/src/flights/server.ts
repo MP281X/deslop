@@ -237,11 +237,8 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 			asImportError
 		)
 
-		const prepareBooking = Effect.fnUntraced(function* <E, R>(
-			userId: UserId,
-			source: Effect.Effect<BookingSource, E, R>
-		) {
-			return yield* prepare(source, booking => extractor.read(userId, booking), places.airport).pipe(
+		const prepareBooking = Effect.fnUntraced(function* <E, R>(source: Effect.Effect<BookingSource, E, R>) {
+			return yield* prepare(source, extractor.read, places.airport).pipe(
 				Effect.provideService(SecureRandom.SecureRandom, random),
 				Effect.timeoutOrElse({
 					duration: '210 seconds',
@@ -317,7 +314,7 @@ export class Flights extends Context.Service<Flights>()('@deslop/trips/flights/s
 						Effect.gen(function* () {
 							const prior = yield* asImportError(findImport(id))
 							if (Option.isSome(prior)) return prior.value
-							return yield* keep(id, yield* prepareBooking(userId, source))
+							return yield* keep(id, yield* prepareBooking(source))
 						})
 					)
 				)

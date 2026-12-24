@@ -3,8 +3,6 @@ import {Array, DateTime, Effect, Number, Option, Predicate, Schema, Struct, pipe
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import type {UserId} from '@deslop/runtime/shared/auth'
-
 import {Balance, balanceOf, TagRow} from './balance.ts'
 import {FOLD_UNDER, tagSpelling} from './shared.ts'
 
@@ -21,7 +19,7 @@ class Member extends Schema.Class<Member, {readonly brand: unique symbol}>('stas
 }) {}
 const unchanged = Schema.toEquivalence(Schema.Array(Member))
 
-export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserId) {
+export const balanceTags = Effect.fn('Pages.rebalance')(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const organizer = yield* Organizer
 	const listTags = SqlSchema.findAll({
@@ -49,7 +47,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		notes: readonly Member[],
 		now: DateTime.Utc
 	) {
-		const answer = yield* organizer.split(userId, {
+		const answer = yield* organizer.split({
 			notes,
 			tag: TagRow.entry(tag),
 			tags: Array.map(found, row => TagRow.entry(row))
@@ -95,7 +93,7 @@ export const balanceTags = Effect.fn('Pages.rebalance')(function* (userId: UserI
 		others: Array.NonEmptyReadonlyArray<TagRow>,
 		notes: readonly Member[]
 	) {
-		const into = yield* organizer.fold(userId, {
+		const into = yield* organizer.fold({
 			others: Array.map(others, row => TagRow.entry(row)),
 			tag: TagRow.entry(tag),
 			titles: Array.map(notes, Struct.get('title'))

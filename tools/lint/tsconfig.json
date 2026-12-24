@@ -58,8 +58,6 @@
 					"effect/Stream#limitBytes",
 					"effect/ai",
 					"effect/cli",
-					"effect/cluster/ClusterWorkflowEngine",
-					"effect/cluster/SingleRunner",
 					"effect/crypto",
 					"effect/encoding",
 					"effect/http",
@@ -75,10 +73,7 @@
 					"effect/rpc",
 					"effect/schema",
 					"effect/socket/Socket",
-					"effect/sql",
-					"effect/workflow/Activity",
-					"effect/workflow/Workflow",
-					"effect/workflow/WorkflowEngine"
+					"effect/sql"
 				],
 				"barrelImportPackages": [
 					"@bacons/apple-targets",

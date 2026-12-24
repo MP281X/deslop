@@ -19,7 +19,6 @@ import type {HttpClient} from 'effect/http'
 
 import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
-import type {UserId} from '@deslop/runtime/shared/auth'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {ProviderOrganization, cited, normalizeOrganization} from './tags.ts'
@@ -129,30 +128,31 @@ function tagsInUse(tags: readonly TagEntry[]) {
 export class Organizer extends Context.Service<
 	Organizer,
 	{
-		readonly choose: (
-			userId: UserId,
-			input: {budget: number; links: readonly Linked[]; title: string}
-		) => Effect.Effect<{chosen: readonly Linked[]; spent: Spent}, NotesError>
-		readonly fold: (
-			userId: UserId,
-			input: {others: Array.NonEmptyReadonlyArray<TagEntry>; tag: TagEntry; titles: readonly string[]}
-		) => Effect.Effect<string, NotesError>
-		readonly organize: (
-			userId: UserId,
-			input: {document: string; pictures: readonly Picture[]; tags: readonly TagEntry[]}
-		) => Effect.Effect<{organization: Organization; spent: Spent}, NotesError>
-		readonly page: (
-			userId: UserId,
-			input: {
-				lessons: readonly {id: NoteId; lessons: readonly Lesson[]; title: string}[]
-				rules: readonly Rule[]
-				tag: TagEntry
-			}
-		) => Effect.Effect<readonly Rule[], NotesError>
-		readonly split: (
-			userId: UserId,
-			input: {notes: readonly {id: NoteId; summary: string; title: string}[]; tag: TagEntry; tags: readonly TagEntry[]}
-		) => Effect.Effect<Split, NotesError>
+		readonly choose: (input: {
+			budget: number
+			links: readonly Linked[]
+			title: string
+		}) => Effect.Effect<{chosen: readonly Linked[]; spent: Spent}, NotesError>
+		readonly fold: (input: {
+			others: Array.NonEmptyReadonlyArray<TagEntry>
+			tag: TagEntry
+			titles: readonly string[]
+		}) => Effect.Effect<string, NotesError>
+		readonly organize: (input: {
+			document: string
+			pictures: readonly Picture[]
+			tags: readonly TagEntry[]
+		}) => Effect.Effect<{organization: Organization; spent: Spent}, NotesError>
+		readonly page: (input: {
+			lessons: readonly {id: NoteId; lessons: readonly Lesson[]; title: string}[]
+			rules: readonly Rule[]
+			tag: TagEntry
+		}) => Effect.Effect<readonly Rule[], NotesError>
+		readonly split: (input: {
+			notes: readonly {id: NoteId; summary: string; title: string}[]
+			tag: TagEntry
+			tags: readonly TagEntry[]
+		}) => Effect.Effect<Split, NotesError>
 	}
 >()('@deslop/stash/tags/server/Organizer') {
 	static readonly layer = Layer.effect(
@@ -161,17 +161,14 @@ export class Organizer extends Context.Service<
 			const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
 
 			// One structured answer on the person's own key, and the tokens it spent.
-			const ask = Effect.fnUntraced(function* <A, I extends Record<string, unknown>>(
-				userId: UserId,
-				input: {
-					content: readonly Prompt.UserMessagePartEncoded[]
-					instructions: string
-					maxTokens: number
-					schema: Schema.Codec<A, I>
-				}
-			) {
+			const ask = Effect.fnUntraced(function* <A, I extends Record<string, unknown>>(input: {
+				content: readonly Prompt.UserMessagePartEncoded[]
+				instructions: string
+				maxTokens: number
+				schema: Schema.Codec<A, I>
+			}) {
 				return yield* withOutcome(
-					AiGateway.languageModel(userId, {maxTokens: input.maxTokens}).pipe(
+					AiGateway.languageModel({maxTokens: input.maxTokens}).pipe(
 						Effect.provideContext(modelContext),
 						Effect.flatMap(model =>
 							model.generateObject({
@@ -202,12 +199,12 @@ export class Organizer extends Context.Service<
 			})
 
 			return Organizer.of({
-				choose: Effect.fn('Organizer.choose')(function* (userId, input) {
+				choose: Effect.fn('Organizer.choose')(function* (input) {
 					yield* Effect.annotateCurrentSpan('kind', 'choose')
 					if (Array.isReadonlyArrayEmpty(input.links) || input.budget <= 0) {
 						return {chosen: [], spent: Spent.none}
 					}
-					const answer = yield* ask(userId, {
+					const answer = yield* ask({
 						content: [
 							{
 								text: `Budget: ${input.budget} links.\nPost: ${input.title}\n\nLinks:\n${pipe(
@@ -234,9 +231,9 @@ export class Organizer extends Context.Service<
 						spent: answer.spent
 					}
 				}),
-				fold: Effect.fn('Organizer.fold')(function* (userId, input) {
+				fold: Effect.fn('Organizer.fold')(function* (input) {
 					yield* Effect.annotateCurrentSpan('kind', 'fold')
-					const answer = yield* ask(userId, {
+					const answer = yield* ask({
 						content: [
 							{
 								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${Array.join(input.titles, '\n')}\n\nTags in use:\n${tagsInUse(input.others)}`,
@@ -252,9 +249,9 @@ export class Organizer extends Context.Service<
 					}
 					return answer.value.tag
 				}),
-				organize: Effect.fn('Organizer.organize')(function* (userId, input) {
+				organize: Effect.fn('Organizer.organize')(function* (input) {
 					yield* Effect.annotateCurrentSpan('kind', 'organize')
-					const answer = yield* ask(userId, {
+					const answer = yield* ask({
 						content: [
 							...Array.flatMap(input.pictures, picture => [
 								{text: `${picture.label}:`, type: 'text' as const},
@@ -279,7 +276,7 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 						spent: answer.spent
 					}
 				}),
-				page: Effect.fn('Organizer.page')(function* (userId, input) {
+				page: Effect.fn('Organizer.page')(function* (input) {
 					yield* Effect.annotateCurrentSpan('kind', 'page')
 					const page = yield* Effect.mapError(
 						Schema.encodeEffect(Lessons)({lessons: input.lessons, rules: input.rules}),
@@ -290,7 +287,7 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 								reason: Option.none()
 							})
 					)
-					const answer = yield* ask(userId, {
+					const answer = yield* ask({
 						content: [
 							{
 								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\n\nThe page as it stands, then the lessons saved since:\n${page}`,
@@ -311,9 +308,9 @@ Answer the whole page again: merge a lesson into the rule it repeats or refines 
 						])
 					)
 				}),
-				split: Effect.fn('Organizer.split')(function* (userId, input) {
+				split: Effect.fn('Organizer.split')(function* (input) {
 					yield* Effect.annotateCurrentSpan('kind', 'split')
-					return (yield* ask(userId, {
+					return (yield* ask({
 						content: [
 							{
 								text: `Tag: ${input.tag.name}: ${Option.getOrElse(input.tag.definition, Function.constant(''))}\nIts posts:\n${pipe(

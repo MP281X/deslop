@@ -1,5 +1,7 @@
 import {Effect, Option, String} from 'effect'
 
+import {answered} from '@deslop/runtime/shared/spans'
+
 import {publicUrl} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
 
@@ -25,13 +27,17 @@ function plain(url: URL) {
 	)
 }
 
-function privateLink(cause: Option.Option<NotesError>) {
-	return NotesError.make({
-		cause,
-		message:
-			'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
-		reason: Option.some('ReaderPrivate')
-	})
+// It is an answer unless the link failed to be read at all.
+export function privateLink(cause: Option.Option<NotesError>) {
+	return answered(
+		NotesError.make({
+			cause,
+			message:
+				'This link could not be read directly. Stash did not send it to the external article reader because it may be private.',
+			reason: Option.some('ReaderPrivate')
+		}),
+		cause
+	)
 }
 
 export const readPublicArticle = Effect.fn('Reader.readPublicArticle')(function* <A, E, R>(

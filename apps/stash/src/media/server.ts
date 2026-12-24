@@ -4,7 +4,6 @@ import {
 	Array,
 	ByteSize,
 	Context,
-	DateTime,
 	Duration,
 	Effect,
 	Equal,
@@ -17,7 +16,6 @@ import {
 	Path,
 	Random,
 	Redacted,
-	Ref,
 	Schema,
 	Semaphore,
 	String,
@@ -32,9 +30,9 @@ import {ToolPath} from '@deslop/runtime/server/process'
 import {dataDirectory} from '@deslop/runtime/server/store'
 
 import {mediaCommand} from './command.ts'
-import {MediaBudget, MediaError, MediaMetadata, Probe, Still} from './contract.ts'
-import {sourceProxy, timeStills, withinDeadline} from './deadline.ts'
+import {MediaError, MediaMetadata, Probe, Still} from './contract.ts'
 import {LOCAL_ONLY, isBlocked, withoutProxy, ytDlpRun} from './media-text.ts'
+import {sourceProxy} from './proxy.ts'
 
 import {publicUrl, sticky} from '#notes/content.ts'
 import {NotesError} from '#notes/contract.ts'
@@ -46,7 +44,6 @@ import type {IconFormat, Plate} from '#sources/icons.ts'
 // An icon's side in pixels, sharp at the 11 points a row draws it on any screen, and the largest one opened.
 const ICON_SIDE = 48
 const PLATES = {dark: '0x1c1c1e', light: '0xf2f2f2'} as const satisfies Record<Plate, string>
-const NOTE_DEADLINE = Duration.hours(1)
 
 // An icon fitted whole into this many pixels, centred on a clear square.
 function iconDrawing(side: number) {
@@ -64,14 +61,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		const scratch = path.join(directory, 'media')
 		yield* fs.remove(scratch, {force: true, recursive: true})
 		yield* fs.makeDirectory(scratch, {mode: 0o700, recursive: true})
-		const budgets = yield* Ref.make(0)
 
-		const run = mediaCommand(fs, path, locate)
-		// Each call works in its own folder inside the note's.
-		const workspace = Effect.fnUntraced(function* (budget: MediaBudget, prefix: string) {
-			yield* fs.makeDirectory(budget.directory, {mode: 0o700, recursive: true})
-			return yield* fs.makeTempDirectoryScoped({directory: budget.directory, prefix})
-		})
+		const run = mediaCommand(fs, path, locate, scratch)
+		// Each call works in its own folder.
+		const workspace = fs.makeTempDirectoryScoped({directory: scratch})
 		const ytDlpArgs = [
 			'--js-runtimes',
 			`node:${execPath}`,
@@ -104,7 +97,6 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 
 		// A residential exit can be offline or flagged by the site, so a blocked run retries twice, each time from another exit address.
 		const fetch = Effect.fnUntraced(function* (
-			budget: MediaBudget,
 			link: string,
 			args: string[],
 			limit: ByteSize.ByteSize = ByteSize.mebibytes(4)
@@ -115,7 +107,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					const session = `${yield* Random.nextIntBetween(10_000_000, 99_999_999)}`
 					const proxy = pipe(exit, Option.map(sticky(session)), Option.map(Redacted.value))
 					const command = ytDlpRun([...ytDlpArgs, ...args, target.url.href], proxy)
-					const result = yield* run(budget, 'yt-dlp', command.args, {output: limit, stdin: command.stdin})
+					const result = yield* run('yt-dlp', command.args, {output: limit, stdin: command.stdin})
 					return {
 						...result,
 						stderr: Option.match(proxy, {onNone: () => result.stderr, onSome: url => withoutProxy(result.stderr, url)})
@@ -144,9 +136,8 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			)
 		}
 
-		const probe = Effect.fnUntraced(function* (budget: MediaBudget, file: string) {
+		const probe = Effect.fnUntraced(function* (file: string) {
 			const result = yield* run(
-				budget,
 				'ffprobe',
 				['-v', 'error', ...LOCAL_ONLY, '-show_entries', 'format=duration:stream=index,codec_type', '-of', 'json', file],
 				{output: ByteSize.mebibytes(4), stdin: Option.none()}
@@ -160,19 +151,18 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 			return yield* Schema.decodeEffect(Schema.fromJsonString(Probe))(new TextDecoder().decode(result.stdout))
 		})
 
-		const lengthOf = Effect.fnUntraced(function* (budget: MediaBudget, file: string) {
-			return Option.flatMap((yield* probe(budget, file)).format, Struct.get('duration'))
+		const lengthOf = Effect.fnUntraced(function* (file: string) {
+			return Option.flatMap((yield* probe(file)).format, Struct.get('duration'))
 		})
 
-		const sample = Effect.fnUntraced(function* (budget: MediaBudget, video: string, work: string) {
-			const length = yield* Effect.fromOption(yield* lengthOf(budget, video), () =>
+		const sample = Effect.fnUntraced(function* (video: string, work: string) {
+			const length = yield* Effect.fromOption(yield* lengthOf(video), () =>
 				MediaError.make({message: 'The video duration is unknown; frames could not be sampled.', reason: Option.none()})
 			)
 			const seconds = Duration.toSeconds(length)
 			// A still every 15 seconds, 12 to 48 of them, so a short clip shows its captions and a long talk its slides.
 			const count = Number.clamp(Math.ceil(seconds / 15), {maximum: 48, minimum: 12})
 			const sampled = yield* run(
-				budget,
 				'ffmpeg',
 				[
 					'-v',
@@ -211,31 +201,15 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					{concurrency: 'unbounded'}
 				)
 			)
-		}, timeStills('Media.decodeStills'))
-
-		const allowance = Effect.withSpan(
-			Effect.gen(function* () {
-				const folder = path.join(scratch, `note-${yield* Ref.getAndUpdate(budgets, Number.increment)}`)
-				yield* Effect.addFinalizer(() =>
-					Effect.ignore(fs.remove(folder, {force: true, recursive: true}), {
-						log: 'Warn',
-						message: "A note's media folder stays until the next start"
-					})
-				)
-				return MediaBudget.make({deadline: DateTime.addDuration(yield* DateTime.now, NOTE_DEADLINE), directory: folder})
-			}),
-			'Media.budget'
-		)
+		}, Effect.withSpan('Media.decodeStills'))
 
 		// A wall asks for many at once, and each runs ffmpeg.
 		const drawing = yield* Semaphore.make(4)
 		const shrink = Effect.fnUntraced(
 			function* (picture: Image, drawn: {readonly graph: string; readonly output: readonly string[]}) {
-				const own = yield* allowance
-				const input = path.join(yield* workspace(own, 'deslop-picture-'), 'picture')
+				const input = path.join(yield* workspace, 'picture')
 				yield* fs.writeFile(input, picture.bytes)
 				const result = yield* run(
-					own,
 					'ffmpeg',
 					[
 						'-v',
@@ -273,13 +247,12 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 		)
 
 		return {
-			budget: allowance,
 			fetch,
 			frames: Effect.fn('Media.frames')(
-				function* (budget: MediaBudget, link: string) {
-					const work = yield* workspace(budget, 'deslop-media-')
-					// A slow stills download shouldn't hold tagging or leave a budget issue on the note.
-					yield* fetch(budget, link, [
+				function* (link: string) {
+					const work = yield* workspace
+					// A slow stills download shouldn't hold tagging for long.
+					yield* fetch(link, [
 						'-f',
 						// YouTube offers no plain mp4 to a server, so the stills come from a video-only stream; 480p keeps slide text readable.
 						'bv*[height<=480]/wv*/b',
@@ -305,11 +278,10 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 								reason: Option.none()
 							})
 						}),
-						timeStills('Media.downloadStills')
+						Effect.withSpan('Media.downloadStills')
 					)
 
 					return yield* sample(
-						budget,
 						path.join(
 							work,
 							yield* pipe(
@@ -328,19 +300,16 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					)
 				},
 				Effect.scoped,
-				withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect)
+				withProcesses
 			),
 			// A site's icon as one small PNG, drawn again from its pixels so nothing else its file holds is kept, on a square of its own where a page would swallow it.
 			icon: Effect.fn('Media.icon')(
 				function* (found: {readonly bytes: Uint8Array; readonly format: IconFormat}) {
-					const own = yield* allowance
-					const work = yield* workspace(own, 'deslop-icon-')
+					const work = yield* workspace
 					const input = path.join(work, 'icon')
 					yield* fs.writeFile(input, found.bytes)
 					const draw = Effect.fnUntraced(function* (graph: string, output: readonly string[]) {
 						const result = yield* run(
-							own,
 							'ffmpeg',
 							[
 								'-v',
@@ -388,10 +357,9 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 				withProcesses
 			),
 			inspect: Effect.fn('Media.inspect')(
-				function* (budget: MediaBudget, link: string, video: Option.Option<string>) {
+				function* (link: string, video: Option.Option<string>) {
 					const inspect = Effect.fnUntraced(function* (url: string) {
 						const dump = yield* fetch(
-							budget,
 							url,
 							[
 								'--dump-single-json',
@@ -439,8 +407,7 @@ export class Media extends Context.Service<Media>()('@deslop/stash/media/server/
 					)
 				},
 				Effect.scoped,
-				withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect)
+				withProcesses
 			),
 			// What the transcripts reuse: the tools the media work runs with.
 			lengthOf,

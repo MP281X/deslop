@@ -19,13 +19,11 @@ import {
 import type {HttpClient} from 'effect/http'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
-import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {MAX_TRANSCRIPTION_DURATION, NO_SPEECH, audioReader} from './audio.ts'
 
 import {CreatorCaptions, MediaError} from '#media/contract.ts'
-import type {MediaBudget, MediaMetadata} from '#media/contract.ts'
-import {withinDeadline} from '#media/deadline.ts'
+import type {MediaMetadata} from '#media/contract.ts'
 import {captionTracks, captionTranscript, clock, isBlocked, mediaMarkdown} from '#media/media-text.ts'
 import {Media} from '#media/server.ts'
 
@@ -78,13 +76,9 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			)
 		})
 
-		const fetchCaptions = Effect.fnUntraced(function* (
-			budget: MediaBudget,
-			link: string,
-			track: {authored: boolean; language: string}
-		) {
-			const work = yield* tools.workspace(budget, 'deslop-captions-')
-			const result = yield* tools.fetch(budget, link, [
+		const fetchCaptions = Effect.fnUntraced(function* (link: string, track: {authored: boolean; language: string}) {
+			const work = yield* tools.workspace
+			const result = yield* tools.fetch(link, [
 				'--skip-download',
 				'--no-simulate',
 				...(track.authored ? ['--write-subs', '--no-write-auto-subs'] : ['--write-auto-subs', '--no-write-subs']),
@@ -115,12 +109,7 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 			return {kind: 'wordless' as const}
 		})
 
-		const downloadAudio = Effect.fnUntraced(function* (
-			budget: MediaBudget,
-			link: string,
-			video: Option.Option<string>,
-			work: string
-		) {
+		const downloadAudio = Effect.fnUntraced(function* (link: string, video: Option.Option<string>, work: string) {
 			const args = [
 				'-f',
 				'bestaudio/best',
@@ -135,12 +124,12 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 				video,
 				Option.filter(url => url !== link),
 				Option.match({
-					onNone: () => tools.fetch(budget, link, args),
+					onNone: () => tools.fetch(link, args),
 					onSome: url =>
 						Effect.filterOrElse(
-							tools.fetch(budget, url, args),
+							tools.fetch(url, args),
 							result => result.exitCode === 0,
-							() => tools.fetch(budget, link, args)
+							() => tools.fetch(link, args)
 						)
 				})
 			)
@@ -167,11 +156,11 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		// Its listed caption tracks in turn: the first transcript, and whether a track was listed but could not be had.
-		const readCaptions = Effect.fnUntraced(function* (budget: MediaBudget, link: string, media: MediaMetadata) {
+		const readCaptions = Effect.fnUntraced(function* (link: string, media: MediaMetadata) {
 			const missed = yield* Ref.make(false)
 			for (const track of captionTracks(media)) {
 				// A broken authored track must not hide a working automatic or alternate-language track.
-				const captioned = yield* fetchCaptions(budget, link, track).pipe(Effect.scoped, Effect.result)
+				const captioned = yield* fetchCaptions(link, track).pipe(Effect.scoped, Effect.result)
 				if (Result.isFailure(captioned)) {
 					yield* Ref.set(missed, true)
 					yield* Effect.logWarning('Caption track failed; trying another track or audio', captioned.failure)
@@ -189,36 +178,29 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 		})
 
 		// What its audio says, or nothing when it is too long to listen to.
-		const hear = Effect.fnUntraced(function* (
-			budget: MediaBudget,
-			userId: UserId,
-			link: string,
-			media: MediaMetadata,
-			video: Option.Option<string>
-		) {
+		const hear = Effect.fnUntraced(function* (link: string, media: MediaMetadata, video: Option.Option<string>) {
 			if (Option.exists(media.duration, seconds => Duration.isGreaterThan(seconds, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long to transcribe')
 				return NO_SPEECH
 			}
 
-			const audio = yield* downloadAudio(budget, link, video, yield* tools.workspace(budget, 'deslop-media-'))
+			const audio = yield* downloadAudio(link, video, yield* tools.workspace)
 			const seconds = yield* Option.match(media.duration, {
-				onNone: () => tools.lengthOf(budget, audio),
+				onNone: () => tools.lengthOf(audio),
 				onSome: Effect.succeedSome
 			})
 			if (!Option.exists(seconds, length => Duration.isLessThanOrEqualTo(length, MAX_TRANSCRIPTION_DURATION))) {
 				yield* Effect.logInfo('No captions, and the audio is too long or of unknown length to transcribe')
 				return NO_SPEECH
 			}
-			return yield* listen(budget, userId, {file: audio, seconds})
+			return yield* listen({file: audio, seconds})
 		})
 
 		const transcribe = Effect.fnUntraced(function* <E, R>(
-			budget: MediaBudget,
 			found: {readonly media: MediaMetadata; readonly url: string},
 			hearing: Effect.Effect<Option.Option<string>, E, R>
 		) {
-			const captions = yield* readCaptions(budget, found.url, found.media)
+			const captions = yield* readCaptions(found.url, found.media)
 			if (Option.isSome(captions.text)) return captions.text
 			const heard = yield* hearing
 			// A listed caption track proves someone speaks, so hearing nothing after one could not be had, also because the audio is too long, is not silence.
@@ -233,16 +215,20 @@ export class Transcripts extends Context.Service<Transcripts>()('@deslop/stash/t
 
 		return {
 			read: Effect.fn('Transcripts.read')(
-				function* (budget: MediaBudget, userId: UserId, link: string, video: Option.Option<string>) {
-					const found = yield* tools.inspect(budget, link, video)
+				function* (link: string, video: Option.Option<string>) {
+					const found = yield* tools.inspect(link, video)
 					return {
 						info: mediaMarkdown(found.media, link),
-						transcript: yield* transcribe(budget, found, hear(budget, userId, found.url, found.media, video))
+						transcript: yield* transcribe(found, hear(found.url, found.media, video))
 					}
 				},
 				Effect.scoped,
 				tools.withProcesses,
-				(effect, budget) => withinDeadline(budget)(effect)
+				Effect.timeoutOrElse({
+					duration: '1 hour',
+					orElse: () =>
+						Effect.fail(MediaError.make({message: 'Hearing the video ran past its hour.', reason: Option.none()}))
+				})
 			)
 		}
 	})

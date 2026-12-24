@@ -19,14 +19,12 @@ import {Base64} from 'effect/encoding'
 import {HttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 
 import type {AiGateway} from '@deslop/runtime/server/ai'
-import type {UserId} from '@deslop/runtime/shared/auth'
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {filterSpeech, recoverSpeech} from './speech.ts'
 
 import {MediaError, Refusal, Transcript, TranscriptionResponse} from '#media/contract.ts'
-import type {MediaBudget} from '#media/contract.ts'
 import {captionTranscript, LOCAL_ONLY} from '#media/media-text.ts'
 import type {Media} from '#media/server.ts'
 
@@ -93,7 +91,7 @@ const transcriptionAnswer = Effect.fnUntraced(function* (response: HttpClientRes
 	})
 })
 
-// What a video says: its creator's captions, else the audio the AI listens to, within a note's media budget.
+// What a video says: its creator's captions, else the audio the AI listens to.
 export function audioReader(
 	fs: FileSystem.FileSystem,
 	path: Path.Path,
@@ -102,15 +100,10 @@ export function audioReader(
 	http: Context.Context<HttpClient.HttpClient>,
 	transcription: Semaphore.Semaphore
 ) {
-	return Effect.fnUntraced(function* (
-		budget: MediaBudget,
-		userId: UserId,
-		input: {file: string; seconds: Option.Option<Duration.Duration>}
-	) {
-		const media = yield* tools.probe(budget, input.file)
+	return Effect.fnUntraced(function* (input: {file: string; seconds: Option.Option<Duration.Duration>}) {
+		const media = yield* tools.probe(input.file)
 		for (const track of Array.filter(media.streams, stream => stream.codec_type === 'subtitle')) {
 			const converted = yield* tools.run(
-				budget,
 				'ffmpeg',
 				['-v', 'error', ...LOCAL_ONLY, '-i', input.file, '-map', `0:${track.index}`, '-f', 'webvtt', '-'],
 				{output: ByteSize.mebibytes(16), stdin: Option.none()}
@@ -132,19 +125,16 @@ export function audioReader(
 			Option.getOrUndefined
 		)
 		if (Predicate.isUndefined(limit)) return NO_SPEECH
-		const speech = yield* Effect.mapError(
-			Effect.all({authorize: gateway.authorize(userId), url: gateway.apiUrl}, {concurrency: 'unbounded'}),
-			cause =>
-				MediaError.make({
-					cause: Option.some(Redacted.make(cause)),
-					message: 'Transcription could not be authorized. Check the AI Gateway account.',
-					reason: Option.none()
-				})
+		const apiUrl = yield* Effect.mapError(gateway.apiUrl, cause =>
+			MediaError.make({
+				cause: Option.some(Redacted.make(cause)),
+				message: 'Transcription could not be authorized. Check the AI Gateway account.',
+				reason: Option.none()
+			})
 		)
-		const work = yield* tools.workspace(budget, 'deslop-speech-')
+		const work = yield* tools.workspace
 		// Two-minute s16 mono chunks stay below 4 MiB of FLAC and 5.34 MiB after base64, inside Gateway's 10 MiB body limit.
 		const extracted = yield* tools.run(
-			budget,
 			'ffmpeg',
 			[
 				'-v',
@@ -213,7 +203,7 @@ export function audioReader(
 					})
 				)
 				return yield* pipe(
-					HttpClientRequest.post(`${speech.url}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`),
+					HttpClientRequest.post(`${apiUrl}/google/v1beta/models/gemini-3.5-flash-lite:generateContent`),
 					HttpClientRequest.bodyJson({
 						contents: [
 							{
@@ -234,7 +224,7 @@ export function audioReader(
 						}
 					}),
 					Effect.flatMap(request => withOutcome(fetchDecoded(request, transcriptionAnswer, '1 minute'))),
-					Effect.updateService(HttpClient.HttpClient, speech.authorize),
+					Effect.updateService(HttpClient.HttpClient, gateway.authorize),
 					Effect.provideContext(http),
 					// OpenCode Zen is not a caller of ours: its request carries no trace context.
 					Effect.provideService(HttpClient.TracerPropagationEnabled, false),

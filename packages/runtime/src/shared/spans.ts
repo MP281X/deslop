@@ -1,5 +1,5 @@
-import {Cause, Effect, Exit, Function, Option, Predicate, References} from 'effect'
-import type {Context, Tracer} from 'effect'
+import {Array, Cause, Effect, Exit, Function, Layer, Option, Predicate, References, Tracer} from 'effect'
+import type {Context} from 'effect'
 
 // What work ended as: ok, the failure's own tag, interrupted, or defect for a crash.
 export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
@@ -48,3 +48,48 @@ export function detached<A, E, R>(
 			)
 	)
 }
+
+const answers = new WeakSet<object>()
+
+// Marks an error as an answer, such as a page that is gone, and no failure of the app that asked; one that stands for another is an answer only where that was.
+export function answered<E extends object>(error: E, cause: Option.Option<object> = Option.none()) {
+	if (Option.match(cause, {onNone: Function.constTrue, onSome: found => answers.has(found)})) answers.add(error)
+	return error
+}
+
+// A tracer over the one in use that makes its spans another way.
+export function layerSpans(
+	wrap: (make: (options: Parameters<Tracer.Tracer['span']>[0]) => Tracer.Span) => Tracer.Tracer['span']
+) {
+	return Layer.effect(
+		Tracer.Tracer,
+		Effect.map(Effect.tracer, inner =>
+			Tracer.make({context: inner.context, span: wrap(options => inner.span(options))})
+		)
+	)
+}
+
+// The spans an answer passes through say why and end without failing, so Scope counts only the app's own failures.
+export const layerAnswers = layerSpans(make => options => {
+	const span = make(options)
+	const end = span.end.bind(span)
+	span.end = (endTime, exit) => {
+		// A failure of the app's own beside an answer still counts.
+		const answer = Option.filter(
+			Exit.findErrorOption(exit),
+			() =>
+				Exit.isFailure(exit) &&
+				Array.every(
+					exit.cause.reasons,
+					reason =>
+						Cause.isInterruptReason(reason) ||
+						(Cause.isFailReason(reason) && Predicate.isObject(reason.error) && answers.has(reason.error))
+				)
+		)
+		Option.map(answer, error => {
+			span.attribute('failure', Predicate.hasProperty(error, 'message') ? error.message : 'answered')
+		})
+		end(endTime, Option.isSome(answer) ? Exit.void : exit)
+	}
+	return span
+})

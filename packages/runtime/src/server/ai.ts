@@ -10,7 +10,6 @@ import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
 import {AI_APP_HEADER, AiApp} from '#shared/ai.ts'
 import type {ClaudeModel} from '#shared/ai.ts'
-import type {UserId} from '#shared/auth.ts'
 
 export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {readonly brand: unique symbol}>()(
 	'AiUnavailableError',
@@ -44,21 +43,18 @@ export class AiGateway extends Context.Service<
 	AiGateway,
 	{
 		apiUrl: Effect.Effect<string, AiUnavailableError>
-		authorize: (
-			userId: UserId
-		) => Effect.Effect<(client: HttpClient.HttpClient) => HttpClient.HttpClient, AiUnavailableError>
+		authorize: (client: HttpClient.HttpClient) => HttpClient.HttpClient
 	}
 >()('@deslop/runtime/server/ai/AiGateway') {
-	static readonly languageModel = Effect.fn('AiGateway.languageModel')(function* (
-		userId: UserId,
-		options: {maxTokens: number; structuredOutputs?: boolean}
-	) {
-		yield* Effect.annotateCurrentSpan({maxTokens: options.maxTokens, userId})
+	static readonly languageModel = Effect.fn('AiGateway.languageModel')(function* (options: {
+		maxTokens: number
+		structuredOutputs?: boolean
+	}) {
+		yield* Effect.annotateCurrentSpan('maxTokens', options.maxTokens)
 		const gateway = yield* AiGateway
 		// Gateway sends Messages to Anthropic with the person's saved API key; callers never receive it.
 		const apiUrl = `${yield* gateway.apiUrl}/anthropic`
-		const transformClient = yield* gateway.authorize(userId)
-		const client = yield* AnthropicClient.make({apiUrl, transformClient})
+		const client = yield* AnthropicClient.make({apiUrl, transformClient: gateway.authorize})
 		return yield* Effect.provideService(
 			AnthropicLanguageModel.make({
 				config: {
@@ -84,16 +80,15 @@ export class AiGateway extends Context.Service<
 				}),
 				Effect.withSpan('AiGateway.apiUrl')
 			)
-			const authorize = Effect.fn('AiGateway.authorize')(function* (userId: UserId) {
-				yield* Effect.annotateCurrentSpan('userId', userId)
+			return AiGateway.of({
+				apiUrl,
 				// Gateway knows an app on its own machine by its address, and charges the owner's own key.
-				return (client: HttpClient.HttpClient) =>
+				authorize: client =>
 					Option.match(app, {
 						onNone: () => client,
 						onSome: label => HttpClient.mapRequest(client, HttpClientRequest.setHeader(AI_APP_HEADER, label))
 					})
 			})
-			return AiGateway.of({apiUrl, authorize})
 		})
 	)
 }

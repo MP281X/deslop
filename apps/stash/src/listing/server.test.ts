@@ -6,8 +6,6 @@ import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, Stream, Strin
 
 import {Reactivity} from 'effect/reactivity'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {Listing} from './server.ts'
 
 import {Capture, ListVersion, NoteId} from '#notes/contract.ts'
@@ -15,7 +13,6 @@ import type {NotesError, NotesEvent} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
-const USER = UserId.make('github:1')
 const FIRST = NoteId.make('11111111-1111-4111-8111-111111111111')
 const SECOND = NoteId.make('22222222-2222-4222-8222-222222222222')
 const THIRD = NoteId.make('33333333-3333-4333-8333-333333333333')
@@ -52,9 +49,9 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
+			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
 			const events = yield* until(listing.events(Option.none()), SECOND)
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
 			const [initial, ...rest] = yield* Fiber.join(events)
 			assert.deepStrictEqual([initial?.reset, Array.map(initial?.upserted ?? [], Struct.get('id'))], [true, [FIRST]])
 			assert.deepStrictEqual(
@@ -74,13 +71,13 @@ it.layer(fixture)(test =>
 			const opened = Effect.fnUntraced(function* (version: Option.Option<ListVersion>) {
 				return yield* Effect.flatMap(Stream.runHead(listing.events(version)), Effect.fromOption)
 			})
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
+			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
 			const held = yield* opened(Option.none())
 			const idle = yield* opened(Option.some(held.version))
 			assert.deepStrictEqual([idle.reset, idle.upserted, idle.removed], [false, [], []])
 			yield* notes.remove(FIRST)
-			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			const missed = yield* opened(Option.some(held.version))
 			assert.deepStrictEqual(
 				[missed.reset, Array.map(missed.upserted, Struct.get('id')), missed.removed],
@@ -99,9 +96,9 @@ it.layer(fixture)(test =>
 			const notes = yield* Notes
 			const listing = yield* Listing
 			const sql = yield* SqliteClient.SqliteClient
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
-			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
+			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			yield* sql`UPDATE notes SET status = 'unheard of', createdAt = 2 WHERE id = ${SECOND}`
 			yield* sql`UPDATE notes SET createdAt = 1 WHERE id = ${FIRST}`
 			const listed = yield* Effect.flatMap(Stream.runHead(listing.events(Option.none())), Effect.fromOption)
@@ -132,9 +129,9 @@ it.layer(fixture)(test =>
 			const notes = yield* Notes
 			const listing = yield* Listing
 			const sql = yield* SqliteClient.SqliteClient
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'Grid layouts'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'Colour pairs'}))
-			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
+			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			yield* sql`UPDATE notes SET status = 'failed' WHERE id <> ${THIRD}`
 			const stuck = Effect.fnUntraced(function* (query: string) {
 				const page = yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.some('failed')})
@@ -152,9 +149,9 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const listing = yield* Listing
-			yield* notes.capture(USER, Capture.make({id: FIRST, text: 'https://www.youtube.com/watch?v=abc'}))
-			yield* notes.capture(USER, Capture.make({id: SECOND, text: 'https://twitter.com/lena/status/1'}))
-			yield* notes.capture(USER, Capture.make({id: THIRD, text: 'Bento grids'}))
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://www.youtube.com/watch?v=abc'}))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'https://twitter.com/lena/status/1'}))
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Bento grids'}))
 			const found = Effect.fnUntraced(function* (query: string) {
 				return Array.map(
 					(yield* listing.list({cursor: Option.none(), limit: 10, query, status: Option.none()})).items,

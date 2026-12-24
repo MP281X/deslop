@@ -63,6 +63,7 @@ import {
 	RuntimeConfig,
 	SIGN_OUT_PATH
 } from '#shared/schema.ts'
+import {layerAnswers} from '#shared/spans.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 
@@ -147,9 +148,10 @@ export const layerTelemetry = Layer.unwrap(
 			metadata.version,
 			Option.none()
 		)
-		return Layer.provideMerge(
-			layerRounds,
-			(yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported
+		return pipe(
+			layerAnswers,
+			Layer.provideMerge(layerRounds),
+			Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
 		)
 	})
 )

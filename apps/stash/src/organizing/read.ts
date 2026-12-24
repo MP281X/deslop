@@ -8,6 +8,7 @@ import {
 	HashSet,
 	Layer,
 	Option,
+	Order,
 	Path,
 	Predicate,
 	Record,
@@ -22,14 +23,12 @@ import {
 import {Digest} from 'effect/crypto'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
-import type {UserId} from '@deslop/runtime/shared/auth'
-
 import {pictureReader} from './pictures.ts'
 
 import type {Still} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {commentOf, fitPictures, hasVideo, parseUrl, webUrl} from '#notes/content.ts'
-import {Extraction, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
+import {Extraction, NoteAnswer, NoteId, NotesError, Organization, Picture, TagName} from '#notes/contract.ts'
 import type {Note} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 import {canonical, captureTarget, sourceOf, UNCONFIRMED} from '#notes/shared.ts'
@@ -44,9 +43,10 @@ import {Transcripts} from '#transcripts/server.ts'
 // A note reads at most this many pages: its own and the ones it leads to.
 const READS = 30
 
-// A step a read pays for, named within the read. A note's read journals each one, so a read a restart cut short takes the answers it already paid for; a link read for an agent pays as it goes.
-export type Step = <A, I>(
+// A step a read pays for, and all it asks. A note's read keeps the step's last answer until the note is saved, so one a restart or a failure cut short takes it again instead of paying; a link read for an agent pays as it goes.
+type Step = <A, I>(
 	name: string,
+	asked: readonly string[],
 	success: Schema.Codec<A, I>,
 	effect: Effect.Effect<NoInfer<A>, NotesError>
 ) => Effect.Effect<A, NotesError>
@@ -76,10 +76,10 @@ type Following = {
 function* makeReader() {
 	const digest = yield* Digest.Digest
 	const linksInFlight = yield* Semaphore.make(2)
-	// External pages can change between restarts. Replay a paid answer only against the inputs it saw.
-	const activityName = Effect.fnUntraced(function* (name: string, parts: readonly string[]) {
+	// Pages can change between two reads, so an answer stands only for the very words it was asked with.
+	const questionOf = Effect.fnUntraced(function* (parts: readonly string[]) {
 		const encoded = yield* asNotesError(Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(parts))
-		return `${name}/${yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(encoded))}`
+		return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(encoded))
 	})
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
@@ -89,6 +89,17 @@ function* makeReader() {
 	const notes = yield* Notes
 	const organizer = yield* Organizer
 	const sql = yield* SqlClient.SqlClient
+	const findAnswer = SqlSchema.findOneOption({
+		Request: NoteAnswer.mapFields(Struct.pick(['noteId', 'question', 'step'])),
+		Result: NoteAnswer.mapFields(Struct.pick(['answer'])),
+		execute: asked =>
+			sql`SELECT answer FROM ${sql(NoteAnswer.table)}
+				WHERE noteId = ${asked.noteId} AND step = ${asked.step} AND question = ${asked.question}`
+	})
+	const keepAnswer = SqlSchema.void({
+		Request: NoteAnswer.insert,
+		execute: row => sql`INSERT OR REPLACE INTO ${sql(NoteAnswer.table)} ${sql.insert(row)}`
+	})
 	const filedUnder = SqlSchema.findAll({
 		Request: NoteId,
 		Result: Schema.Struct({tag: TagName}),
@@ -96,12 +107,10 @@ function* makeReader() {
 	})
 
 	// What a video says, with timestamps, and stills to see it by. A video Stash cannot hear fails the read, so a note read again keeps the transcript it had; missing stills leave the rest.
-	const watch = Effect.fnUntraced(function* (userId: UserId, url: string, video: string, step: Step) {
-		const name = yield* activityName('watch', [url, video])
-		const budget = yield* media.budget
+	const watch = Effect.fnUntraced(function* (url: string, video: string, step: Step) {
 		const [details, stills] = yield* Effect.all(
 			[
-				transcripts.read(budget, userId, url, Option.some(video)).pipe(
+				transcripts.read(url, Option.some(video)).pipe(
 					Effect.mapBoth({
 						onFailure: cause => {
 							if (Option.contains(cause.reason, 'Unconfirmed')) {
@@ -121,9 +130,9 @@ function* makeReader() {
 						onSuccess: found =>
 							Heard.make({info: found.info, transcript: Option.getOrElse(found.transcript, Function.constant(''))})
 					}),
-					effect => step(name, Heard, effect)
+					effect => step('watch', [url, video], Heard, effect)
 				),
-				media.frames(budget, video).pipe(
+				media.frames(video).pipe(
 					Effect.tapError(error => Effect.logWarning('No video stills', error)),
 					Effect.orElseSucceed(Array.empty<Still>)
 				)
@@ -135,7 +144,6 @@ function* makeReader() {
 
 	// One link through its extractor; a video is watched only for the note's own link, which is worth its time.
 	const readLink = Effect.fnUntraced(function* (
-		userId: UserId,
 		link: string,
 		captured: string,
 		options: {readonly watching: Option.Option<Step>}
@@ -155,10 +163,7 @@ function* makeReader() {
 								Option.liftPredicate(page.url, () => hasVideo(page.url) && sourceOf(page.url) !== 'X')
 							)
 					}),
-					Option.match({
-						onNone: () => Effect.succeedNone,
-						onSome: found => Effect.asSome(watch(userId, url, found, step))
-					})
+					Option.match({onNone: () => Effect.succeedNone, onSome: found => Effect.asSome(watch(url, found, step))})
 				)
 			}
 		})
@@ -185,7 +190,6 @@ function* makeReader() {
 
 	// One round of following: the organizer picks which of the links the last pages name are worth reading, within what is left of the note's reads.
 	const round = Effect.fnUntraced(function* (
-		userId: UserId,
 		title: string,
 		state: Following,
 		chosen: {readonly name: string; readonly step: Step}
@@ -196,20 +200,17 @@ function* makeReader() {
 			Array.take(150)
 		)
 		const asked = yield* chosen.step(
-			yield* activityName(chosen.name, [
-				title,
-				`${READS - state.reads}`,
-				...Array.flatMap(links, link => [link.url, link.text])
-			]),
+			chosen.name,
+			[title, `${READS - state.reads}`, ...Array.flatMap(links, link => [link.url, link.text])],
 			Chosen,
-			Effect.map(organizer.choose(userId, {budget: READS - state.reads, links, title}), found => Chosen.make(found))
+			Effect.map(organizer.choose({budget: READS - state.reads, links, title}), found => Chosen.make(found))
 		)
 		const read = Array.getSomes(
 			yield* Effect.forEach(
 				asked.chosen,
 				(link: Linked) =>
 					pipe(
-						readLink(userId, link.url, link.url, {watching: Option.none()}),
+						readLink(link.url, link.url, {watching: Option.none()}),
 						timeLimit('1 minute', 'The linked page took too long.', Option.none()),
 						Effect.tapError(error => Effect.logWarning('A linked page was not read', error)),
 						Effect.option
@@ -261,7 +262,6 @@ function* makeReader() {
 			return {author: Option.none<string>(), draft: appended({markdown: '', sources: []}, comment), spent: Spent.none}
 		}
 		const main = yield* readLink(
-			note.requester,
 			link,
 			Option.getOrElse(note.openUrl, () => captureTarget(note.text) ?? link),
 			{watching: Option.some(step)}
@@ -281,7 +281,6 @@ function* makeReader() {
 		)
 		// Two rounds: the links of the post, then the links of the pages it led to.
 		const first = yield* round(
-			note.requester,
 			main.extraction.title,
 			{
 				draft: start,
@@ -292,24 +291,41 @@ function* makeReader() {
 			},
 			{name: 'choose links', step}
 		)
-		const followed = yield* round(note.requester, main.extraction.title, first, {name: 'choose further links', step})
+		const followed = yield* round(main.extraction.title, first, {name: 'choose further links', step})
 		return {author: main.extraction.author, draft: followed.draft, spent: followed.spent}
 	})
 
 	return {
 		// A link read through the same extractors as a note, its pictures fetched, nothing saved.
-		readUrl: Effect.fn('Notes.readUrl')(function* (userId: UserId, link: string) {
+		readUrl: Effect.fn('Notes.readUrl')(function* (link: string) {
 			const url = yield* webUrl(link)
 			return yield* fetchPictures(
 				section(
 					{markdown: '', sources: []},
-					yield* readLink(userId, url.href, url.href, {watching: Option.some((_name, _success, effect) => effect)}),
+					yield* readLink(url.href, url.href, {watching: Option.some((_name, _asked, _success, effect) => effect)}),
 					{top: true}
 				)
 			)
 		}, Semaphore.withPermit(linksInFlight)),
-		// Reads a note whole and files it, each paid step and the save through `step`; nothing of the note changes until every part has succeeded.
-		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, step: Step, version: number) {
+		// Reads a note whole and files it, unless it changed since that version; nothing of the note changes until every part has succeeded.
+		readWhole: Effect.fn('Notes.readWhole')(function* (note: Note, version: number) {
+			const step: Step = Effect.fnUntraced(function* (name, asked, success, ask) {
+				const AnswerJson = Schema.fromJsonString(success)
+				const question = yield* questionOf(asked)
+				// One an older Stash kept in another form is asked for again.
+				const kept = yield* findAnswer({noteId: note.id, question, step: name}).pipe(
+					Effect.flatMap(Effect.fromOption),
+					Effect.flatMap(row => Schema.decodeEffect(AnswerJson)(row.answer)),
+					Effect.option
+				)
+				if (Option.isSome(kept)) return kept.value
+				const given = yield* ask
+				yield* Schema.encodeEffect(AnswerJson)(given).pipe(
+					Effect.flatMap(answer => keepAnswer({answer, noteId: note.id, question, step: name})),
+					Effect.ignore({log: 'Warn', message: 'A paid answer could not be kept'})
+				)
+				return given
+			})
 			const found = yield* documentOf(note, step)
 			const document = yield* fetchPictures(found.draft)
 			const tags = yield* Effect.mapError(notes.tagEntries(), cause =>
@@ -341,39 +357,33 @@ function* makeReader() {
 				concurrency: 1
 			})
 			const organized = yield* step(
-				yield* activityName('organize', [document.markdown, ...hashes]),
+				'organize',
+				// Its answer files by the tags in use, so one given before a tag was folded away or split is not taken again.
+				[document.markdown, ...hashes, ...pipe(tags, Array.map(Struct.get('name')), Array.sort(Order.String))],
 				Organized,
-				Effect.map(organizer.organize(note.requester, {document: document.markdown, pictures, tags}), answer =>
-					Organized.make(answer)
-				)
+				Effect.map(organizer.organize({document: document.markdown, pictures, tags}), answer => Organized.make(answer))
 			)
 			const spent = Spent.sum(found.spent, organized.spent)
-			yield* step(
-				'save',
-				Schema.Void,
-				Effect.gen(function* () {
-					yield* notes.read(note.id, {
-						author: found.author,
-						document: document.markdown,
-						// A note read again keeps the tags it was filed under; only a new save is filed by the organizer.
-						organization: pipe(
-							yield* asNotesError(filedUnder(note.id)),
-							Array.map(Struct.get('tag')),
-							Array.match({
-								onEmpty: () => organized.organization,
-								onNonEmpty: kept =>
-									Organization.make({
-										...Struct.omit(organized.organization, ['definitions', 'tags']),
-										definitions: [],
-										tags: kept
-									})
+			yield* notes.read(note.id, {
+				author: found.author,
+				document: document.markdown,
+				// A note read again keeps the tags it was filed under; only a new save is filed by the organizer.
+				organization: pipe(
+					yield* asNotesError(filedUnder(note.id)),
+					Array.map(Struct.get('tag')),
+					Array.match({
+						onEmpty: () => organized.organization,
+						onNonEmpty: kept =>
+							Organization.make({
+								...Struct.omit(organized.organization, ['definitions', 'tags']),
+								definitions: [],
+								tags: kept
 							})
-						),
-						pictures: document.pictures,
-						version
 					})
-				})
-			)
+				),
+				pictures: document.pictures,
+				version
+			})
 			yield* Effect.annotateCurrentSpan({
 				dollars: Spent.dollars(spent),
 				inputTokens: spent.input,

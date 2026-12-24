@@ -1,29 +1,15 @@
 import type {Stream} from 'effect'
-import {
-	Context,
-	DateTime,
-	Effect,
-	Fiber,
-	FileSystem,
-	Layer,
-	Option,
-	Path,
-	Predicate,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Context, Effect, Fiber, FileSystem, Layer, Option, Path, Predicate, String, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
 import {Migrator, SqlClient} from 'effect/sql'
 
 import {dataDirectory} from '@deslop/runtime/server/store'
-import type {UserId} from '@deslop/runtime/shared/auth'
 import {keyedLock} from '@deslop/runtime/shared/keyed-lock'
 
-import {captureLocation, newNote} from './changes.ts'
-import {Capture, Image, Note, NoteChange, NoteDestination, NotesError} from './contract.ts'
+import {newNote} from './changes.ts'
+import {Capture, Image, Note, NoteDestination, NotesError} from './contract.ts'
 import type {FileType, Source, TagName, NoteId} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {WHOLE, pictureFiles} from './pictures.ts'
@@ -95,10 +81,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			return writes.retire({id, mergedInto: Option.some(found.id)})
 		}
 
-		const receive = Effect.fnUntraced(function* (
-			userId: UserId,
-			input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
-		) {
+		const receive = Effect.fnUntraced(function* (input: {
+			body: Stream.Stream<Uint8Array, unknown>
+			id: NoteId
+			type: FileType
+		}) {
 			const partial = path.join(yield* asNotesError(fs.makeTempDirectoryScoped({directory, prefix: 'upload-'})), 'body')
 			yield* asNotesError(stageUpload(fs, partial, input.body))
 			// The same photo shared again is the same bytes; one encoded again is not recognised.
@@ -132,14 +119,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						yield* retireInto(input.id, found)
 						return {id: found.id, inserted: false}
 					}
-					const note = newNote(
-						userId,
-						{id: input.id, text: ''},
-						Option.none(),
-						Option.some(input.type),
-						Option.none(),
-						identity
-					)
+					const note = newNote({id: input.id, text: ''}, Option.none(), Option.some(input.type), identity)
 					yield* writes.insertNote(note)
 					yield* writes.pictures.replace(note, shown)
 					// Seen through once begun, so it never lands after its upload was called off.
@@ -164,14 +144,12 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 		}
 
 		return {
-			capture: Effect.fn('Notes.capture')(function* (userId: UserId, input: Capture) {
-				const receivedAt = yield* DateTime.now
+			capture: Effect.fn('Notes.capture')(function* (input: Capture) {
 				const text = String.trim(input.text)
 				if (String.isEmpty(text)) {
 					return yield* NotesError.make({message: 'Nothing to save.', reason: Option.some('Invalid')})
 				}
 				const capture = Capture.make({id: input.id, text})
-				const location = captureLocation(capture, receivedAt)
 				const url = Option.fromUndefinedOr(captureUrl(text))
 				// The note and the work of organizing it commit together, so a request that ends early still leaves it to a worker.
 				return yield* pipe(
@@ -181,30 +159,26 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 						const identity = captureKey(text)
 						const found = Option.getOrUndefined(yield* writes.findSaved({id: input.id, identity}))
 						if (Predicate.isUndefined(found)) {
-							yield* writes.insertNote(newNote(userId, capture, url, Option.none(), location, identity))
+							yield* writes.insertNote(newNote(capture, url, Option.none(), identity))
 							return {changed: true, id: input.id}
 						}
-						const changed = yield* writes.share(found, capture, userId, location)
+						const changed = yield* writes.share(found, capture)
 						if (found.id !== input.id) yield* retireInto(input.id, found)
 						return {changed, id: found.id}
 					}),
 					sql.withTransaction,
-					runs.exclusive,
 					asNotesError
 				)
 			}, withReactivity),
-			captureFile: Effect.fn('Notes.captureFile')(function* (
-				userId: UserId,
-				input: {body: Stream.Stream<Uint8Array, unknown>; id: NoteId; type: FileType}
-			) {
+			captureFile: Effect.fn('Notes.captureFile')(function* (input: Parameters<typeof receive>[0]) {
 				// A resend of a kept upload answers with its note and a deleted one as deleted, without reading the body again.
 				const prior = Option.getOrUndefined(yield* asNotesError(replay(input.id)))
 				if (Predicate.isNotUndefined(prior)) return {id: prior, inserted: false}
 				if (Option.isSome(yield* writes.findNote(input.id))) return {id: input.id, inserted: false}
-				return yield* Effect.scoped(receive(userId, input))
+				return yield* Effect.scoped(receive(input))
 			}, withReactivity),
-			current: writes.current,
 			directories,
+			fail: writes.fail,
 			findNote: writes.findNote,
 			get,
 			// The newest saved note matching optional source and tag filters; fails clearly when none match.
@@ -225,7 +199,6 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				}
 				return Note.make(Struct.pick(found.value, Struct.keys(Note.fields)))
 			}),
-			persist: writes.persist,
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				publication(
 					id,
@@ -262,16 +235,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							}
 							const first = yield* writes.pictures.picture({noteId: id, position: 0})
 							yield* writes.pictures.refreshPeers(id, Option.flatMap(first, Struct.get('fingerprint')))
-							yield* writes.storeChange(current.value, NoteChange.cases.remove.make({into: Option.none()}))
-							return {
-								folder: Option.map(first, Struct.get('folder')),
-								note: current.value,
-								run: yield* runs.cancel(id, {removed: true})
-							}
+							yield* writes.remove(id)
+							return {folder: Option.map(first, Struct.get('folder')), note: current.value, run: yield* runs.cancel(id)}
 						}),
 						sql.withTransaction,
-						asNotesError,
-						runs.exclusive
+						asNotesError
 					)
 					// The run writes the note's files, so they go once it ended; the note is gone by then, and a file left behind goes at the next start.
 					yield* Effect.forEach(Option.toArray(gone.run), Fiber.await, {concurrency: 1, discard: true}).pipe(
@@ -282,29 +250,10 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				withReactivity,
 				Effect.uninterruptible
 			),
-			// A note whose read failed is read again on behalf of whoever asked; any other is left as it is.
-			retry: Effect.fn('Notes.retry')(function* (
-				userId: UserId,
-				id: NoteId,
-				version: Option.Option<number> = Option.none()
-			) {
+			// A note whose read failed is read again; any other is left as it is.
+			retry: Effect.fn('Notes.retry')(function* (id: NoteId, version: Option.Option<number> = Option.none()) {
 				if (Option.isNone(version)) yield* get(id)
-				yield* Effect.forEach(
-					Option.toArray(
-						yield* runs.exclusive(
-							Effect.uninterruptible(
-								pipe(
-									writes.retry(id, userId, version),
-									sql.withTransaction,
-									asNotesError,
-									Effect.flatMap(changed => (changed ? runs.cancel(id) : Effect.succeedNone))
-								)
-							)
-						)
-					),
-					Fiber.await,
-					{concurrency: 1, discard: true}
-				)
+				yield* pipe(writes.retry(id, version), sql.withTransaction, asNotesError)
 			}, withReactivity),
 			revision: writes.revision,
 			tagEntries: writes.listTagEntries

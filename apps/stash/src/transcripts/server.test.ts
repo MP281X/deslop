@@ -1,17 +1,16 @@
 import {NodeServices} from '@effect/platform-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Effect, Exit, FileSystem, Function, Layer, Option, Path, Record, Schema} from 'effect'
+import {Array, Effect, Exit, FileSystem, Function, Layer, Option, Path, Record, Schema} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
 import {AiGateway} from '@deslop/runtime/server/ai'
-import {UserId} from '@deslop/runtime/shared/auth'
 
 import {Transcripts} from './server.ts'
 
-import {MediaBudget, MediaError, MediaMetadata, Probe} from '#media/contract.ts'
+import {MediaError, MediaMetadata, Probe} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 
 const LINK = 'https://example.com/video'
@@ -25,18 +24,17 @@ const silent = Effect.fnUntraced(function* (video: {
 }) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	const directory = yield* fs.makeTempDirectoryScoped()
 	const services = yield* Effect.context<ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path>()
 	const media = yield* Schema.decodeEffect(MediaMetadata)({
 		subtitles: Record.fromIterableWith(video.tracks, language => [language, [{}]]),
 		title: 'Example',
 		...Option.match(video.seconds, {onNone: () => ({}), onSome: duration => ({duration})})
 	})
-	const transcripts = yield* Effect.provide(Transcripts.make, [
+	const read = yield* Effect.provide(Transcripts.make, [
 		FetchHttpClient.layer,
-		Layer.mock(AiGateway, {}),
+		Layer.mock(AiGateway, {authorize: Function.identity}),
 		Layer.mock(Media, {
-			fetch: Effect.fnUntraced(function* (_budget, _link, args: readonly string[]) {
+			fetch: Effect.fnUntraced(function* (_link, args: readonly string[]) {
 				const captioning = Array.contains(args, '--skip-download')
 				const work = path.dirname(Option.getOrElse(Array.last(args), Function.constant('')))
 				if (!captioning) {
@@ -60,11 +58,12 @@ const silent = Effect.fnUntraced(function* (video: {
 						Schema.is(MediaError)(cause) ? cause : MediaError.make({message: 'Unexpected', reason: Option.none()})
 					)
 				),
-			workspace: () => fs.makeTempDirectoryScoped({directory})
+			workspace: fs.makeTempDirectoryScoped()
 		})
-	])
-	const budget = MediaBudget.make({deadline: DateTime.add(yield* DateTime.now, {hours: 1}), directory})
-	const read = yield* Effect.exit(transcripts.read(budget, UserId.make('github:1'), LINK, Option.none()))
+	]).pipe(
+		Effect.flatMap(transcripts => transcripts.read(LINK, Option.none())),
+		Effect.exit
+	)
 	return Exit.isSuccess(read) && Option.isNone(read.value.transcript)
 }, Effect.scoped)
 

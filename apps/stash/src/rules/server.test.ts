@@ -7,8 +7,6 @@ import {Array, Effect, FileSystem, Function, Layer, Number, Option, Ref, String,
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {Pages} from './server.ts'
 
 import {Capture, Lesson, NoteId, Organization, Rule, TagName} from '#notes/contract.ts'
@@ -16,7 +14,6 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
 
-const USER = UserId.make('github:1')
 const FIRST = NoteId.make('00000000-0000-4000-8000-000000000001')
 const SECOND = NoteId.make('00000000-0000-4000-8000-000000000002')
 const TAG = TagName.make('interface')
@@ -47,7 +44,7 @@ const fixture = Layer.provide(
 
 const read = Effect.fnUntraced(function* (id: NoteId) {
 	const notes = yield* Notes
-	yield* notes.capture(USER, Capture.make({id, text: `Post ${id}`}))
+	yield* notes.capture(Capture.make({id, text: `Post ${id}`}))
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'A post',

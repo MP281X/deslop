@@ -130,14 +130,14 @@ export const pictureFiles = Effect.fn('Notes.pictureFiles')(function* (
 		yield* pipe(
 			yield* fs.readDirectory(folder),
 			Array.filter(name => !keep(name)),
-			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before saved workflows resume against a partially swept store.
+			// oxlint-disable-next-line @deslop/lint/isolate-item-failure -- A failed cleanup must stop startup before reads resume against a partially swept store.
 			Effect.forEach(name => fs.remove(path.join(folder, name), {force: true, recursive: true}), {
 				concurrency: 4,
 				discard: true
 			})
 		)
 	})
-	// This runs before the workflow layer starts, including its automatic resumes.
+	// This runs before any note is read again.
 	if (owners.length === ownerRows.length && documents.length === documentRows.length) {
 		yield* sweep(directories.images, name => HashSet.has(photos, name))
 		yield* sweep(directories.pictures, name => HashSet.has(folders, name))

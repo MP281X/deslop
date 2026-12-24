@@ -21,11 +21,8 @@ import {
 
 import {Reactivity} from 'effect/reactivity'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
-import {layerReads} from './workflow.ts'
 
 import {Listing} from '#listing/server.ts'
 import {Media} from '#media/server.ts'
@@ -38,8 +35,6 @@ import {Organizer, Spent} from '#tags/server.ts'
 import {Transcripts} from '#transcripts/server.ts'
 
 const NOTE = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
-const USER = UserId.make('github:1')
-
 // The paid steps asked for across both server starts: two rounds of choosing links, then organizing.
 type Asked = {readonly choose: number; readonly organize: number}
 
@@ -52,7 +47,6 @@ const serve = Effect.fnUntraced(function* (
 	const scope = yield* Scope.make()
 	const context = yield* Layer.buildWithScope(
 		layerOrganizing.pipe(
-			Layer.provide(layerReads),
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(folder)),
 			Layer.provideMerge(
@@ -107,11 +101,15 @@ const serve = Effect.fnUntraced(function* (
 		),
 		scope
 	)
-	return {notes: Context.get(context, Notes), scope, settled: Context.get(context, Listing).events(Option.none())}
+	return {
+		notes: Context.get(context, Notes),
+		reader: Context.get(context, Reader),
+		scope,
+		settled: Context.get(context, Listing).events(Option.none())
+	}
 })
 
-// Live time, since stopping a server gives a running read the cluster's own grace before it is cut short.
-it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
+it.layer(NodeServices.layer)(test => {
 	test.effect(
 		'resumes a read a restart cut short without asking again for the steps it finished',
 		Effect.fnUntraced(function* () {
@@ -119,7 +117,7 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			const asked = yield* Ref.make<Asked>({choose: 0, organize: 0})
 			const fetching = yield* Deferred.make<void>()
 			const first = yield* serve(folder, asked, Option.some(fetching))
-			yield* first.notes.capture(USER, Capture.make({id: NOTE, text: 'https://example.com/article'}))
+			yield* first.notes.capture(Capture.make({id: NOTE, text: 'https://example.com/article'}))
 			yield* Deferred.await(fetching)
 			yield* Scope.close(first.scope, Exit.void)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 0})
@@ -137,8 +135,11 @@ it.layer(NodeServices.layer, {excludeTestServices: true})(test => {
 			assert.isTrue(Array.isReadonlyArrayNonEmpty(Option.toArray(note.document)))
 			const third = yield* serve(folder, asked, Option.none())
 			assert.deepStrictEqual((yield* third.notes.picture(NOTE, 0)).image.bytes, new Uint8Array([7]))
-			yield* Scope.close(third.scope, Exit.void)
 			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 2, organize: 1})
+			// The answers went with the save, so a new read asks for its own.
+			yield* third.reader.readWhole(note, yield* third.notes.revision(NOTE))
+			assert.deepStrictEqual(yield* Ref.get(asked), {choose: 4, organize: 2})
+			yield* Scope.close(third.scope, Exit.void)
 		})
 	)
 })
