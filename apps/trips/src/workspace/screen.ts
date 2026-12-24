@@ -188,12 +188,14 @@ function answeredAt(board: Model['board']) {
 	return pipe(board, Option.liftPredicate(AsyncResult.isSuccess), Option.map(Struct.get('timestamp')))
 }
 
+function newlyAnswered(before: Model, after: Model) {
+	return Option.exists(answeredAt(after.board), at => !Option.contains(answeredAt(before.board), at))
+}
+
 // A board read, and the ride held with it where rides came or went, the first live answer replaced a saved copy, or the person is back.
 function withBoard($: Step, changed: Partial<Model>) {
 	const next = $.evolve(changed)
-	const answered =
-		next.model.returned &&
-		Option.exists(answeredAt(next.model.board), at => !Option.contains(answeredAt($.model.board), at))
+	const answered = next.model.returned && newlyAnswered($.model, next.model)
 	const same = Option.exists(
 		Option.all({after: shownFlights(next.model), before: shownFlights($.model)}),
 		found =>
@@ -207,15 +209,6 @@ function withBoard($: Step, changed: Partial<Model>) {
 	return Option.isNone(shownFlights($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
 		: settled.viewTransition(['design-wall'])
-}
-
-// Goes home, where the next ride stands open, once the ride at the address is no longer on the board, which only a read that arrived can tell.
-function homeIfGone(step: Component.Step<Model, Message, never>) {
-	const board = step.model.board
-	return AsyncResult.isSuccess(board) &&
-		Option.exists(targetOf(step.model.route), id => !hasFlight(board.value.flights, id))
-		? step.run(Command.asNoop(Router.replace(TripsRoute, home)))
-		: step
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -259,7 +252,16 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
-	Board: ($, message) => homeIfGone(withBoard($, {board: message.result})),
+	// Goes home, where the next ride stands open, once a new answer lacks the ride at the address.
+	Board: ($, message) => {
+		const next = withBoard($, {board: message.result})
+		const board = message.result
+		return AsyncResult.isSuccess(board) &&
+			newlyAnswered($.model, next.model) &&
+			Option.exists(targetOf($.model.route), id => !hasFlight(board.value.flights, id))
+			? next.run(Command.asNoop(Router.replace(TripsRoute, home)))
+			: next
+	},
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg.
 	ClosedTicket: $ => showTicket($, Option.none()),
@@ -366,12 +368,11 @@ export const update = {
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			route: message.route
 		})
-		return homeIfGone(
-			(Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
+		return (
+			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 				? next
 				: next.evolve({held: heldRide(next.model, $.props)})
-			).viewTransition(['design-wall'])
-		)
+		).viewTransition(['design-wall'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),

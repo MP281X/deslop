@@ -109,9 +109,14 @@ export function cityOf(place: Place) {
 	return Option.getOrElse(place.city, () => place.name)
 }
 
+// Where a ride goes: the city, or the station when it stays in the one it left.
+export function destinationOf(flight: Flight) {
+	return cityOf(flight.from) === cityOf(flight.to) ? flight.to.name : cityOf(flight.to)
+}
+
 // A ride as its tile names it, where it goes and its day: `Milan, Sun 27 Dec`.
 export function placeAndDay(flight: Flight) {
-	return `${cityOf(flight.to)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')}`
+	return `${destinationOf(flight)}, ${inZone(DateTime.makeZonedUnsafe(departureOf(flight), {timeZone: flight.from.timeZone}), 'weekday')}`
 }
 
 // "Rome → London", or the stations' names when both ends are in one city: "Milano Rogoredo → Milano Centrale".

@@ -12,8 +12,8 @@ import {
 	arrivalOf,
 	arrived,
 	cancelledOf,
-	cityOf,
 	daysBetween,
+	destinationOf,
 	departureOf,
 	gateAt,
 	lastKnownGate,
@@ -220,7 +220,7 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 		still: stillBoarding(step),
 		symbol: MODE_GLYPHS[flight.mode],
 		to: flight.to.name,
-		toCity: cityOf(flight.to),
+		toCity: destinationOf(flight),
 		toMapUrl: mapsLink(flight.to),
 		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => flight.mode === 'bus')
 	}

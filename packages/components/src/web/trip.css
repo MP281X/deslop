@@ -148,7 +148,10 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	font: 600 24px/28px var(--font);
 }
 
-/* Where it goes, when and from where, quiet under the time left. */
+/* Where it goes, when and from where, quiet under the time left. Its room comes off the code's. */
+.ui-ride:has(> header > .ui-ride-line) {
+	--line-room: 28px;
+}
 .ui-ride-line {
 	grid-column: 1 / -1;
 	margin: 0;
@@ -202,7 +205,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	display: block;
 	box-sizing: border-box;
 	/* What the time, the seat and the space around them leave. */
-	width: min(100%, 440px, max(calc(var(--room) - 188px - min(28cqi, 160px)), 200px));
+	width: min(100%, 440px, max(calc(var(--room) - 160px - var(--line-room, 0px) - min(28cqi, 160px)), 200px));
 	padding: 12px;
 	border: 0;
 	border-radius: 24px;
@@ -216,7 +219,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 }
 .ui-codes[data-several] > .ui-code {
 	/* Two rows of them fit too. */
-	width: min(100%, 320px, max(calc((var(--room) - 196px - min(28cqi, 160px)) / 2), 160px));
+	width: min(100%, 320px, max(calc((var(--room) - 168px - var(--line-room, 0px) - min(28cqi, 160px)) / 2), 160px));
 	padding: 8px;
 	border-radius: 0;
 }

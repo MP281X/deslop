@@ -312,8 +312,12 @@
 	width: var(--control);
 	min-width: 0;
 	padding: 0;
-	background: none;
 	color: var(--fg);
+	cursor: pointer;
+
+	&:not(:hover) {
+		background: none;
+	}
 
 	> :is(input, .ui-icon-button, .ui-kbd) {
 		position: absolute;

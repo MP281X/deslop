@@ -1,9 +1,9 @@
 import {AnthropicClient, AnthropicLanguageModel} from '@effect/ai-anthropic'
 
 import type {Cause} from 'effect'
-import {Context, Effect, Layer, Option, Predicate, Schema, pipe} from 'effect'
+import {Context, Effect, Layer, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
-import {AiError} from 'effect/ai'
+import type {AiError} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
 
 import {Origins} from '#server/origins.ts'
@@ -19,21 +19,26 @@ export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {
 	}
 ) {}
 
-// A refusal, Gateway's own unless it names a type, as every provider's does.
+// A refused request's answer, Gateway's own unless it names a type, as every provider's does.
 export type Refusal = typeof Refusal.Type
 export const Refusal = Schema.fromJsonString(
 	Schema.Struct({error: Schema.Struct({message: Schema.String, type: Schema.OptionFromOptionalKey(Schema.String)})})
 )
 
-// Our own words for why the AI did not answer: Gateway's instruction, even where a provider client keeps it in an unknown error's body. What a provider says is never shown.
+// Our own words for why the AI did not answer, Gateway's instruction first. What a provider says is never shown.
 export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
 	if (Predicate.isTagged(cause, 'AiUnavailableError')) return Option.some(cause.message)
-	if (Predicate.isTagged(cause, 'TimeoutError') || !Schema.is(AiError.UnknownError)(cause.reason)) return Option.none()
+	if (Predicate.isTagged(cause, 'TimeoutError')) return Option.none()
 	return pipe(
-		Option.fromUndefinedOr(cause.reason.http?.body),
-		Option.flatMap(Schema.decodeOption(Refusal)),
-		Option.filter(body => Option.isNone(body.error.type)),
-		Option.map(body => body.error.message)
+		Schema.decodeUnknownOption(Schema.Struct({http: Schema.Struct({body: Refusal})}))(cause.reason),
+		Option.map(refusal => refusal.http.body.error),
+		Option.filter(error => Option.isNone(error.type)),
+		Option.map(Struct.get('message')),
+		Option.orElse(() =>
+			Option.liftPredicate('Check your Anthropic key in Gateway.', () =>
+				Predicate.isTagged(cause.reason, 'AuthenticationError')
+			)
+		)
 	)
 }
 

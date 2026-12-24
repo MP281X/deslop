@@ -237,7 +237,7 @@ function counted(span: string, words: string) {
 function leading(
 	leg: Leg,
 	card: LegCard,
-	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean}
+	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean; readonly today: boolean}
 ) {
 	const none = Option.none<string>()
 	if (options.past) {
@@ -260,7 +260,12 @@ function leading(
 	}
 	const left = DateTime.distance(options.now, leg.departsAt)
 	if (Duration.isGreaterThan(left, COUNTED)) {
-		return {figure: leg.departs, line: none, tone: card.departs.tone, words: `To ${options.name}`}
+		return {
+			figure: leg.departs,
+			line: Option.liftPredicate(`From ${leg.from}`, () => options.today),
+			tone: card.departs.tone,
+			words: `To ${options.name}`
+		}
 	}
 	return {
 		...counted(spanOf(left), 'to leave'),
@@ -301,6 +306,7 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 			)
 			const date = `${DateTime.getPart(departs, 'day')}`
 			const name = placeAndDay(flight)
+			const today = daysBetween(now, flight.from.timeZone, ride.leg.departsAt, flight.from.timeZone) === 0
 			return {
 				// Heads its menu on the iPhone, for a counter or a call.
 				booking: labelled('Booking', flight.reservation.confirmation),
@@ -312,7 +318,7 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 				id: ride.leg.id,
 				label: Array.join([weekday, card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
 				open: Option.match(card.failed, {
-					onNone: () => leading(ride.leg, card, {name, now, past}),
+					onNone: () => leading(ride.leg, card, {name, now, past, today}),
 					onSome: figure => ({
 						figure,
 						line: Option.some(`To ${ride.leg.toCity} from ${ride.leg.from}`),
