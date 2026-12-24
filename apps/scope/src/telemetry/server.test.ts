@@ -449,7 +449,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'gives a new incident of a route its own id, so neither the last cooldown nor its Mute holds it back',
+		'gives a new incident of a route its own id, so the last cooldown does not hold it back',
 		Effect.fnUntraced(function* () {
 			yield* TestClock.setTime(12 * 60_000)
 			yield* failuresAt('Read', [0, 30_000, 60_000])

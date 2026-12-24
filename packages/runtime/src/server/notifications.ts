@@ -428,19 +428,17 @@ export function layerNotifications<E, R>(options: {
 						check
 					)
 				}
-				return [
-					...(yield* registrationRoutes({
-						registered: () => Effect.void,
-						told: Effect.gen(function* () {
-							const now = yield* DateTime.now
-							return pipe(
-								yield* options.read(),
-								Array.filter(Struct.get('lasting')),
-								Array.map(notice => Receipt.told(notice, now))
-							)
-						})
-					}))
-				]
+				return yield* registrationRoutes({
+					registered: () => Effect.void,
+					told: Effect.gen(function* () {
+						const now = yield* DateTime.now
+						return pipe(
+							yield* options.read(),
+							Array.filter(Struct.get('lasting')),
+							Array.map(notice => Receipt.told(notice, now))
+						)
+					})
+				})
 			})
 		),
 		[Layer.provideMerge(NotificationDevices.layer, Layer.provide(Apns.layer, layerApnsClient)), Digest.layerWebCrypto]
