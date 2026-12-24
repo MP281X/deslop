@@ -306,33 +306,24 @@
 	gap: 12px;
 }
 
-/* Search stands nowhere in the bar until ⌘K or Ctrl+K asks for it, or while it holds a query: until then the field is only for the keyboard and the screen reader. */
-@media (hover: hover) {
-	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+/* Search is its glass alone in the bar until a press, ⌘K or Ctrl+K opens it, or while it holds a query. */
+.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	justify-content: center;
+	width: var(--control);
+	min-width: 0;
+	padding: 0;
+	background: none;
+	color: var(--fg);
+
+	> :is(input, .ui-icon-button, .ui-kbd) {
 		position: absolute;
 		width: 1px;
-		min-width: 0;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-		white-space: nowrap;
+		opacity: 0;
 	}
 }
-
-/* A finger has no key to ask with, so its glass stands in the bar and a tap opens it. */
 @media (hover: none) {
 	.ui-bar .ui-command > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-		justify-content: center;
 		width: var(--touch);
-		padding: 0;
-		background: none;
-		color: var(--fg);
-
-		> :is(input, .ui-icon-button, .ui-kbd) {
-			position: absolute;
-			width: 1px;
-			opacity: 0;
-		}
 	}
 }
 

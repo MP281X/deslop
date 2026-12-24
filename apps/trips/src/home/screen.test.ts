@@ -210,7 +210,11 @@ function closed(flights: readonly Flight[], now: DateTime.Utc) {
 }
 
 function open(flights: readonly Flight[], now: DateTime.Utc) {
-	return Array.map(tiles(flights, now), ride => [ride.open.figure, ride.open.words])
+	return Array.map(tiles(flights, now), ride => [
+		ride.open.figure,
+		ride.open.words,
+		Option.getOrElse(ride.open.line, Function.constant(''))
+	])
 }
 
 it('gives every ride a tile in the order it is travelled: its day and place, or the time to change onto it', () => {
@@ -228,17 +232,21 @@ it('gives every ride a tile in the order it is travelled: its day and place, or 
 	assert.deepStrictEqual(closed([missed, second()], now)[1], ['23', 'At risk', 'error'])
 })
 
-it('leads an open ride with the minutes left, then with its clock once it is far off, travelled or cancelled', () => {
+it('leads an open ride with the minutes left over where it goes, then with its clock once it is far off, travelled or cancelled', () => {
 	const now = at('22:05')
 	assert.deepStrictEqual(open([GONE, first(), LATER], now), [
-		['09:00', 'Milano, Fri 20 Nov'],
-		['17', 'min to leave'],
-		['17:05', 'Udine, Wed 25 Nov']
+		['09:00', 'Went to Milano, Fri 20 Nov', ''],
+		['17', 'min to leave', 'To Verona, 22:22 from Milano Centrale'],
+		['17:05', 'To Udine, Wed 25 Nov', '']
 	])
-	assert.deepStrictEqual(open([first()], at('19:05')), [['3\u00a0h\u00a017', 'to leave']])
-	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive']])
-	assert.deepStrictEqual(open([ON_BOARD], at('10:00')), [['17', 'min to arrive']])
-	assert.deepStrictEqual(open([first({state: 'cancelled'})], now), [['Cancelled', '22:22, Mon 23 Nov']])
+	assert.deepStrictEqual(open([first()], at('19:05')), [
+		['3\u00a0h\u00a017', 'to leave', 'To Verona, 22:22 from Milano Centrale']
+	])
+	assert.deepStrictEqual(open([ON_BOARD], NOW), [['3\u00a0h\u00a017', 'to arrive', 'To Milano, 10:17']])
+	assert.deepStrictEqual(open([ON_BOARD], at('10:00')), [['17', 'min to arrive', 'To Milano, 10:17']])
+	assert.deepStrictEqual(open([first({state: 'cancelled'})], now), [
+		['Cancelled', '22:22, Mon 23 Nov', 'To Verona from Milano Centrale']
+	])
 })
 
 it('says the platform in orange once it changed, and when it was last seen once nobody can vouch for it', () => {

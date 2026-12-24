@@ -21,12 +21,11 @@ import {
 
 import {DocumentId, FlightId, Board} from '#flights/contract.ts'
 import {QueuedShare, SettledShares, ShareId, shownBoard} from '#flights/screen.ts'
-import {titleOf} from '#flights/shared.ts'
+import {placeAndDay} from '#flights/shared.ts'
 import {
 	LocalBoard,
 	TripsRoute,
 	dayRoute,
-	flightDisappeared,
 	hasFlight,
 	home,
 	navigateTo,
@@ -44,7 +43,7 @@ export const AccountRead = AsyncResult.Schema({error: AuthError, success: Accoun
 export type BoardRead = typeof BoardRead.Type
 export const BoardRead = AsyncResult.Schema({error: FlightsReadFailure, success: Board})
 
-// A delete that failed, such as “Couldn’t delete FR 206”, and why.
+// A delete that failed, such as “Couldn’t delete Rome, Sun 3 Jan”, and why.
 export class Failure extends Schema.Class<Failure, {readonly brand: unique symbol}>('trips/Failure')({
 	text: Schema.String,
 	title: Schema.String
@@ -210,6 +209,15 @@ function withBoard($: Step, changed: Partial<Model>) {
 		: settled.viewTransition(['design-wall'])
 }
 
+// Goes home, where the next ride stands open, once the ride at the address is no longer on the board, which only a read that arrived can tell.
+function homeIfGone(step: Component.Step<Model, Message, never>) {
+	const board = step.model.board
+	return AsyncResult.isSuccess(board) &&
+		Option.exists(targetOf(step.model.route), id => !hasFlight(board.value.flights, id))
+		? step.run(Command.asNoop(Router.replace(TripsRoute, home)))
+		: step
+}
+
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
 function showTicket($: Step, document: Model['document']) {
 	const next = $.evolve({document})
@@ -251,18 +259,7 @@ export const update = {
 		})
 	},
 	Back: $ => $.run(Command.asNoop(Router.replace(TripsRoute, home))),
-	// Goes home, where the next ride stands open, once the open one is no longer on the board, which only a read that arrived can tell.
-	Board: ($, message) => {
-		const next = withBoard($, {board: message.result})
-		if (!AsyncResult.isSuccess(message.result)) return next
-		const before = shownFlights($.model)
-		const after = message.result.value.flights
-		return pipe(
-			Option.all({before, id: targetOf($.model.route)}),
-			Option.filter(lost => flightDisappeared(after, before, Option.some(lost.id))),
-			Option.match({onNone: () => next, onSome: () => next.run(Command.asNoop(Router.replace(TripsRoute, home)))})
-		)
-	},
+	Board: ($, message) => homeIfGone(withBoard($, {board: message.result})),
 	ClosedFailure: $ => $.evolve({failure: Option.none()}),
 	// Back from the document to its leg.
 	ClosedTicket: $ => showTicket($, Option.none()),
@@ -271,7 +268,7 @@ export const update = {
 		return Option.match(askedOf($.model), {
 			onNone: () => answered,
 			onSome: flight => {
-				const name = titleOf(flight)
+				const name = placeAndDay(flight)
 				return answered.run(
 					Command.match(Delete.make({id: flight.id}), {
 						onFailure: error => Message.Deleted({error: Option.some(Cause.fail(error)), name}),
@@ -369,11 +366,12 @@ export const update = {
 				!Equal.equals(targetOf($.model.route), targetOf(message.route))) && {document: Option.none()}),
 			route: message.route
 		})
-		return (
-			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
+		return homeIfGone(
+			(Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 				? next
 				: next.evolve({held: heldRide(next.model, $.props)})
-		).viewTransition(['design-wall'])
+			).viewTransition(['design-wall'])
+		)
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),

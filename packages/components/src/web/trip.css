@@ -121,11 +121,18 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	outline: none;
 }
 
-.ui-ride > header,
+.ui-ride > header {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	gap: 8px 16px;
+}
 .ui-ride > footer {
 	display: flex;
 	justify-content: space-between;
 	gap: 16px;
+}
+.ui-ride > footer .ui-icon-button {
+	color: inherit;
 }
 .ui-ride > header > .ui-ride-figure {
 	justify-items: start;
@@ -139,6 +146,15 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	min-height: 0;
 	color: inherit;
 	font: 600 24px/28px var(--font);
+}
+
+/* Where it goes, when and from where, quiet under the time left. */
+.ui-ride-line {
+	grid-column: 1 / -1;
+	margin: 0;
+	color: var(--muted);
+	font: 600 16px/20px var(--font);
+	overflow-wrap: anywhere;
 }
 
 .ui-ride-post {
@@ -174,13 +190,6 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	text-align: end;
 }
 
-/* What it offers beyond what it shows: for a finger always there, for a pointer as it comes near, and by a right click. */
-@media (hover: hover) {
-	.ui-ride:not(:hover, :focus-within, :has(:popover-open)) > footer > .ui-toolbar {
-		opacity: 0;
-	}
-}
-
 /* Its codes, on white whatever the page is: one as large as the tile allows, several side by side. */
 .ui-codes {
 	display: grid;
@@ -193,7 +202,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 	display: block;
 	box-sizing: border-box;
 	/* What the time, the seat and the space around them leave. */
-	width: min(100%, 440px, max(calc(var(--room) - 160px - min(28cqi, 160px)), 200px));
+	width: min(100%, 440px, max(calc(var(--room) - 188px - min(28cqi, 160px)), 200px));
 	padding: 12px;
 	border: 0;
 	border-radius: 24px;
@@ -207,7 +216,7 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 }
 .ui-codes[data-several] > .ui-code {
 	/* Two rows of them fit too. */
-	width: min(100%, 320px, max(calc((var(--room) - 168px - min(28cqi, 160px)) / 2), 160px));
+	width: min(100%, 320px, max(calc((var(--room) - 196px - min(28cqi, 160px)) / 2), 160px));
 	padding: 8px;
 	border-radius: 0;
 }
@@ -268,6 +277,9 @@ a.ui-ride[data-past] :is(.ui-icon, strong, span) {
 		position: absolute;
 		top: calc((100cqh - var(--high)) / 2 + 8px);
 		left: calc((100cqi - var(--width)) / 2 + 8px);
+		/* The last one is as tall as the rest here. */
+		--room: inherit;
+
 		width: calc(var(--open) - 16px);
 		height: var(--room);
 		min-height: 0;

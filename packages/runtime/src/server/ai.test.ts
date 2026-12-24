@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {AiError} from 'effect/ai'
 
@@ -14,12 +14,17 @@ function providerFailure(body: string) {
 	})
 }
 
-it('shows the Gateway’s instruction, or the typed provider or configuration issue', () => {
+it('shows the Gateway’s own instruction and never what a provider says', () => {
 	assert.deepStrictEqual(
 		aiFailure(providerFailure('{"error":{"message":"Save an API key in Gateway."}}')),
 		Option.some('Save an API key in Gateway.')
 	)
-	assert.deepStrictEqual(aiFailure(providerFailure('{"error":{}}')), Option.some('Provider refused the request.'))
+	assert.deepStrictEqual(
+		Array.map(['{"error":{}}', '{"error":{"message":"Your credit is low.","type":"billing_error"}}'], body =>
+			aiFailure(providerFailure(body))
+		),
+		[Option.none(), Option.none()]
+	)
 	assert.deepStrictEqual(
 		aiFailure(AiUnavailableError.make({message: 'AI processing is unavailable.'})),
 		Option.some('AI processing is unavailable.')

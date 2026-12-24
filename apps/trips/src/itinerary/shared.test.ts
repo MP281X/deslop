@@ -6,8 +6,6 @@ import {TestClock} from 'effect/testing'
 
 import {inZone} from '@deslop/components/format'
 
-import {flightDisappeared} from './contract.ts'
-
 import {comingOf, pastOf} from '#connections/shared.ts'
 import {FlightId, Flight, FlightTracking, Place, Reservation} from '#flights/contract.ts'
 import {legsOf} from '#flights/mcp.ts'
@@ -61,13 +59,6 @@ const DAY = [FIRST, SECOND]
 function dayOf(all: readonly Flight[], id: FlightId) {
 	return Option.map(itinerary(all, at('08:00'), {target: Option.some(id)}).selected, Struct.get('id'))
 }
-
-it('leaves the selected flight alone unless it was on the board and then disappeared', () => {
-	assert.isTrue(flightDisappeared([SECOND], Option.some(DAY), Option.some(FIRST.id)))
-	assert.isFalse(flightDisappeared([SECOND], Option.some(DAY), Option.some(SECOND.id)))
-	assert.isFalse(flightDisappeared([SECOND], Option.some([]), Option.some(FIRST.id)))
-	assert.isFalse(flightDisappeared([SECOND], Option.none(), Option.some(FIRST.id)))
-})
 
 it('opens every Live Activity link on the same travel day', () => {
 	assert.deepStrictEqual([dayOf(DAY, FIRST.id), dayOf(DAY, SECOND.id)], [Option.some(FIRST.id), Option.some(FIRST.id)])

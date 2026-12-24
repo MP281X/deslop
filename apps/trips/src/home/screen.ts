@@ -5,7 +5,7 @@ import {State} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app'
 
-import {PLACE_WORDS, cityOf, daysBetween, labelled} from '#flights/shared.ts'
+import {PLACE_WORDS, cityOf, daysBetween, labelled, placeAndDay} from '#flights/shared.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Change, Leg} from '#itinerary/shared.ts'
 import {CHECK_DEPARTURE, legIndexOf} from '#journey/shared.ts'
@@ -14,9 +14,8 @@ const ERROR: State = 'error'
 const WARNING: State = 'warning'
 const ANY_SEAT = 'Any seat'
 
-// What Trips says with no train yet, for a link to a trip that left, and in a ticket's place when it needs the server, on the web and the iPhone.
+// What Trips says with no train yet and in a ticket's place when it needs the server, on the web and the iPhone.
 export const TRIPS_WORDS = {
-	missing: 'That trip is no longer in Trips.',
 	noTrips: {cause: 'Share a booking email, PDF or Wallet pass to Trips.', title: noneOf('trips')},
 	reconnect: 'Reconnect to load this ticket.'
 } as const
@@ -234,23 +233,40 @@ function counted(span: string, words: string) {
 	}
 }
 
-// What an open ride that runs leads with: the time left to leave, or to arrive once under way; a departure further off, or one travelled, by its clock, where it goes and its day.
+// What an open ride that runs leads with: the time left to leave, or to arrive once under way, over a quiet line of where it goes, when and from where; a departure further off, or one travelled, by its clock, where it goes and its day.
 function leading(
 	leg: Leg,
 	card: LegCard,
-	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly weekday: string}
+	options: {readonly name: string; readonly now: DateTime.Utc; readonly past: boolean}
 ) {
-	const place = {figure: leg.departs, words: `${leg.toCity}, ${options.weekday}`}
-	if (options.past) return {...place, tone: Option.none<State>()}
-	if (leg.still) return {figure: leg.departs, tone: Option.some(WARNING), words: String.toLowerCase(CHECK_DEPARTURE)}
+	const none = Option.none<string>()
+	if (options.past) {
+		return {figure: leg.departs, line: none, tone: Option.none<State>(), words: `Went to ${options.name}`}
+	}
+	if (leg.still) {
+		return {
+			figure: leg.departs,
+			line: Option.some(`To ${leg.toCity} from ${leg.from}`),
+			tone: Option.some(WARNING),
+			words: String.toLowerCase(CHECK_DEPARTURE)
+		}
+	}
 	if (DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)) {
-		return {...counted(spanOf(DateTime.distance(options.now, leg.arrivesAt)), 'to arrive'), tone: card.arrives.tone}
+		return {
+			...counted(spanOf(DateTime.distance(options.now, leg.arrivesAt)), 'to arrive'),
+			line: Option.some(`To ${leg.toCity}, ${leg.arrives}`),
+			tone: card.arrives.tone
+		}
 	}
 	const left = DateTime.distance(options.now, leg.departsAt)
 	if (Duration.isGreaterThan(left, COUNTED)) {
-		return {...place, tone: card.departs.tone}
+		return {figure: leg.departs, line: none, tone: card.departs.tone, words: `To ${options.name}`}
 	}
-	return {...counted(spanOf(left), 'to leave'), tone: card.departs.tone}
+	return {
+		...counted(spanOf(left), 'to leave'),
+		line: Option.some(`To ${leg.toCity}, ${leg.departs} from ${leg.from}`),
+		tone: card.departs.tone
+	}
 }
 
 // What a closed ride that runs says: its day and where it goes, or, after a change, the time there is to make it.
@@ -284,6 +300,7 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 				Option.flatMap(Struct.get('onward'))
 			)
 			const date = `${DateTime.getPart(departs, 'day')}`
+			const name = placeAndDay(flight)
 			return {
 				// Heads its menu on the iPhone, for a counter or a call.
 				booking: labelled('Booking', flight.reservation.confirmation),
@@ -295,8 +312,13 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 				id: ride.leg.id,
 				label: Array.join([weekday, card.label, ...Option.toArray(Option.map(change, Struct.get('text')))], ', '),
 				open: Option.match(card.failed, {
-					onNone: () => leading(ride.leg, card, {now, past, weekday}),
-					onSome: figure => ({figure, tone: Option.some(ERROR), words: `${ride.leg.departs}, ${weekday}`})
+					onNone: () => leading(ride.leg, card, {name, now, past}),
+					onSome: figure => ({
+						figure,
+						line: Option.some(`To ${ride.leg.toCity} from ${ride.leg.from}`),
+						tone: Option.some(ERROR),
+						words: `${ride.leg.departs}, ${weekday}`
+					})
 				}),
 				past,
 				post: Option.map(card.post, post => ({

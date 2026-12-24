@@ -159,17 +159,22 @@ export class WriteError extends Schema.TaggedError<WriteError, {readonly brand: 
 	outcome: Schema.Literals(['unchanged', 'uncertain'])
 }) {}
 
+// A write never sent, since the server is out of reach.
+export function unsent(cause: unknown) {
+	return WriteError.make({
+		cause,
+		message: 'The server could not be reached, so nothing was changed.',
+		outcome: 'unchanged'
+	})
+}
+
 export function writeOutcome<A, E, R>(write: Effect.Effect<A, E, R>) {
 	return Effect.catchIf(
 		write,
 		(error): error is Extract<E, RpcClientError.RpcClientError> => Schema.is(RpcClientError.RpcClientError)(error),
 		error =>
 			Schema.is(Socket.SocketOpenError)(error.reason)
-				? WriteError.make({
-						cause: error,
-						message: 'The server could not be reached, so nothing was changed.',
-						outcome: 'unchanged'
-					})
+				? unsent(error)
 				: WriteError.make({
 						cause: error,
 						message: 'The server did not answer, so the change may or may not have been made.',

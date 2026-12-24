@@ -34,6 +34,8 @@ export const Tile = Schema.Struct({
 			booking: Told,
 			coach: Told,
 			codes: Schema.Array(Schema.String),
+			// Where it goes, when and from where, under the time left.
+			line: Told,
 			// Opens the ticket itself, where no code of its own can be shown.
 			opens: Schema.OptionFromOptionalKey(Schema.Struct({id: LegActionId, label: Schema.String})),
 			post: Schema.OptionFromOptionalKey(

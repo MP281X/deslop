@@ -19,24 +19,22 @@ export class AiUnavailableError extends Schema.TaggedError<AiUnavailableError, {
 	}
 ) {}
 
+// A refusal, Gateway's own unless it names a type, as every provider's does.
 export type Refusal = typeof Refusal.Type
-export const Refusal = Schema.fromJsonString(Schema.Struct({error: Schema.Struct({message: Schema.String})}))
+export const Refusal = Schema.fromJsonString(
+	Schema.Struct({error: Schema.Struct({message: Schema.String, type: Schema.OptionFromOptionalKey(Schema.String)})})
+)
 
-// Gateway's instruction reaches the person even when a provider client keeps it in an unknown error's body.
+// Our own words for why the AI did not answer: Gateway's instruction, even where a provider client keeps it in an unknown error's body. What a provider says is never shown.
 export function aiFailure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutError) {
 	if (Predicate.isTagged(cause, 'AiUnavailableError')) return Option.some(cause.message)
-	if (Predicate.isTagged(cause, 'TimeoutError')) return Option.none()
-	if (Schema.is(AiError.NetworkError)(cause.reason)) {
-		return Option.some(cause.reason.description ?? cause.reason.message)
-	}
-	if (Schema.is(AiError.UnknownError)(cause.reason) && Predicate.isNotUndefined(cause.reason.http?.body)) {
-		return pipe(
-			Schema.decodeOption(Refusal)(cause.reason.http.body),
-			Option.map(body => body.error.message),
-			Option.orElseSome(() => cause.reason.message)
-		)
-	}
-	return Option.some(cause.reason.message)
+	if (Predicate.isTagged(cause, 'TimeoutError') || !Schema.is(AiError.UnknownError)(cause.reason)) return Option.none()
+	return pipe(
+		Option.fromUndefinedOr(cause.reason.http?.body),
+		Option.flatMap(Schema.decodeOption(Refusal)),
+		Option.filter(body => Option.isNone(body.error.type)),
+		Option.map(body => body.error.message)
+	)
 }
 
 export class AiGateway extends Context.Service<

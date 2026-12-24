@@ -24,6 +24,17 @@
 	white-space: nowrap;
 }
 
+/* Narrow, an entry goes on over more lines, so nothing it says is cut. */
+@media (width < 640px) {
+	.ui-palette-list > .ui-menu-item {
+		padding-block: 8px;
+	}
+	.ui-palette-list > .ui-menu-item > span:not(.ui-icon) {
+		overflow-wrap: anywhere;
+		white-space: normal;
+	}
+}
+
 /* An entry without a symbol keeps its label on the same edge. */
 .ui-palette-blank {
 	flex: none;
