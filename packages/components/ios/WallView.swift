@@ -543,6 +543,8 @@ private struct OpenedTile: View {
       ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { outgrown($0) } }.scrollIndicators(.hidden)
     }
     .accessibilityAction(.escape) { close?() }
+    // The question ends with what it is about, so its answer never removes what took its place.
+    .onChange(of: [tile.id, tile.removal?.id]) { asking = false }
     // From here, or it would take the sheet down with it.
     .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
       Button("OK") {}
