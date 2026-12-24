@@ -41,7 +41,7 @@ See [self](#no-such-heading), [comment](agents/proof.md#bash-comment) and [linke
 	{
 		found: [
 			...Array.map([6, 7, 8, 9], line => `AGENTS.md:${line}: unreadable code`),
-			'AGENTS.md: a code fence stays open.',
+			'AGENTS.md: a code fence or the frontmatter stays open.',
 			...Array.map([1, 2, 3, 4, 5], line => `AGENTS.md:${line}: unreadable link`),
 			'AGENTS.md:8: broken relative link "missing.md"'
 		],
@@ -59,9 +59,13 @@ A \`\`double \` one\`\` [link](agents/proof.md) \` too.
 \`\`\``
 	},
 	{
-		found: ['AGENTS.md:11: broken relative link "missing.md"'],
-		name: 'leaves other schemes, absolute paths and code alone, and reads on after a fence',
-		text: `External [pr](https://github.com/MP281X/deslop/pull/1034), [mail](mailto:dev@example.com) and [proto](//example.com/a).
+		found: ['AGENTS.md:15: broken relative link "missing.md"'],
+		name: 'leaves other schemes, absolute paths and code alone, and reads on after frontmatter and a fence',
+		text: `---
+description: |
+  \`\`\`
+---
+External [pr](https://github.com/MP281X/deslop/pull/1034), [mail](mailto:dev@example.com) and [proto](//example.com/a).
 Absolute [clip](/abs/clip.mp4) and inline code \`![](/abs/clip.mp4)\` beside \`[bad](missing.md)\`.
 
   \`\`\`\`md

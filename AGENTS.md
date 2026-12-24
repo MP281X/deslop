@@ -2,7 +2,7 @@
 
 One developer, one user: break routes, RPCs, keys and stored shapes rather than keeping aliases.
 
-- **Conventions.** Apply a pattern to all apps and generators and enforce it in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and its fix. Prefer Effect modules over local wrappers.
+- **Conventions.** Apply a pattern to all apps and the generator and enforce it in the [linter](tools/lint/AGENTS.md). `vp run check` names each fault and its fix. Prefer Effect modules over local wrappers.
 - **Less code.** None for impossible cases. Handle errors and loading once per independent part of a screen, unless splitting makes the screen better. A rare case is handled in the shared part or left out.
 - **Data.** Change service tables only through a new numbered migration in that service, library tables through the library's own. Narrowing a stored schema, JSON included, needs one too. Run it on a production copy (`sqlite3 -readonly` `.backup`), compare row counts and decode every affected row. Non-SQL data is disposable.
 - **Spans.** A span is one wait, named `Module.action`; its attributes say on what (app, port, host, command), how many, and whether it was kept or fetched, never anything private.

@@ -99,8 +99,8 @@ jobs:
                 exit 1
               }
               git diff --name-only --no-renames -z "$main" "$tree" > "$RUNNER_TEMP/changes"
-              # Markdown and agent settings, except what the generators copy and what lies in an app's source. Stack tips always get every part.
-              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/[^/]+/template/|apps/[^/]+/src/).*\.md$' "$RUNNER_TEMP/changes"; then
+              # Markdown and agent settings, except what the generator copies and what lies in an app's source. Stack tips always get every part.
+              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/app/template/|apps/[^/]+/src/).*\.md$' "$RUNNER_TEMP/changes"; then
                 parts='["Docs"]'
               elif grep -zqE '^(tools|packages)/|^(\.github/workflows/deploy\.yaml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
                 parts='["Check","Build","Test","Generate"]'

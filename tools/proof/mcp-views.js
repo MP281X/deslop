@@ -301,6 +301,8 @@ async function capture(browser, file, width, height) {
 async function main() {
 	const [out, ...only] = process.argv.slice(2)
 	if (!out) throw new Error('Usage: node mcp-views.js <out-dir> [app ...]')
+	const unknown = only.filter(app => !VIEWS.some(view => view.app === app))
+	if (unknown.length > 0) throw new Error(`No views in: ${unknown.join(', ')}`)
 	mkdirSync(out, {recursive: true})
 	const views = VIEWS.filter(view => only.length === 0 || only.includes(view.app))
 	const apps = [...new Set(views.map(view => view.app))]

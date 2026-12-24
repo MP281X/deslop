@@ -18,12 +18,15 @@ import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 
 const AGENT_TEXT_PATHS = [':(glob)agents/**/*.md', 'AGENTS.md', ':(glob)**/AGENTS.md'] as const
 
-// The lines outside code fences, a fenced one blank so the numbers hold, and the fence left open, if any.
+// The lines outside the frontmatter and code fences, the others blank so the numbers hold, and what is left open, if anything.
 function proseOf(text: string) {
 	const [open, lines] = pipe(
 		text,
 		String.split('\n'),
-		Array.mapAccum('', (fence, line) => {
+		Array.mapAccum(Option.isSome(String.match(text, /^[^\S\n]*---\s*?\n/u)) ? '---' : '', (fence, line, index) => {
+			if (fence === '---') {
+				return Tuple.make(index > 0 && Option.isSome(String.match(line, /^\s*(?:---|\.{3})\s*$/u)) ? '' : fence, '')
+			}
 			const mark = pipe(
 				String.match(line, /^\s*(?<mark>`{3,}(?=[^`]*$)|~{3,})/u),
 				Option.flatMapNullishOr(found => found.groups?.['mark']),
@@ -62,18 +65,22 @@ const linkFindings = Effect.fnUntraced(function* (file: string, text: string) {
 		Effect.forEach(
 			Effect.fnUntraced(function* (link) {
 				if (Predicate.isUndefined(link.to)) {
-					return Option.some(`${link.at}: unreadable link — write it as [word](path#heading).`)
+					return Option.some(
+						`${link.at}: unreadable link — write it as [word](path#heading) or [word](https://…), without a title, spaces or ( ) in the path.`
+					)
 				}
 				const target = String.isEmpty(link.to) ? file : path.join(path.dirname(file), link.to)
 				if (String.startsWith(target, '..') || !(yield* fs.exists(target))) {
 					return Option.some(`${link.at}: broken relative link "${link.to}" — the repository has no "${target}".`)
 				}
-				if (Predicate.isUndefined(link.anchor) || !String.endsWith(target, '.md')) return Option.none()
-				// A heading of plain words or code has the anchor GitHub gives it; one with a link, a tag, an entity, `#` or `_` has none here.
+				if (Predicate.isUndefined(link.anchor) || Option.isNone(String.match(target, /\.m(?:d|arkdown)$/iu))) {
+					return Option.none()
+				}
+				// A heading of plain words or code has the anchor GitHub gives it; one with a link, a tag, an entity, `#`, `_` or `*` has none here.
 				if (
 					pipe(
 						proseOf(yield* fs.readFileString(target)).lines,
-						Array.map(String.match(/^#{1,6} (?<heading>[^#[<&_]+)$/u)),
+						Array.map(String.match(/^#{1,6} (?<heading>[^#[<&_*]+)$/u)),
 						Array.getSomes,
 						Array.map(found =>
 							pipe(
@@ -89,7 +96,7 @@ const linkFindings = Effect.fnUntraced(function* (file: string, text: string) {
 					return Option.none()
 				}
 				return Option.some(
-					`${link.at}: broken heading anchor "${link.to}#${link.anchor}" — ${target} has no plain heading for it.`
+					`${link.at}: broken heading anchor "${link.to}#${link.anchor}" — no heading in ${target} gives it; one with [, <, &, #, _ or *, or the second of two alike, can’t be linked.`
 				)
 			}),
 			{concurrency: 1}
@@ -99,10 +106,12 @@ const linkFindings = Effect.fnUntraced(function* (file: string, text: string) {
 	return [
 		...Array.flatMap(prose, (line, index) =>
 			String.includes(line, '`')
-				? [`${file}:${Number.increment(index)}: unreadable code — put it in single backticks on one line.`]
+				? [
+						`${file}:${Number.increment(index)}: unreadable code — put it in single backticks on one line, or in a fenced block when it holds a backtick.`
+					]
 				: []
 		),
-		...(String.isEmpty(source.open) ? [] : [`${file}: a code fence stays open.`]),
+		...(String.isEmpty(source.open) ? [] : [`${file}: a code fence or the frontmatter stays open.`]),
 		...links
 	]
 })

@@ -2,7 +2,7 @@ import {Array, Console, Effect, FileSystem, Path, pipe} from 'effect'
 
 import {CliError} from 'effect/cli'
 
-export type Rewrite = (content: string, entry: string) => Effect.Effect<string, CliError.CliError>
+type Rewrite = (content: string, entry: string) => Effect.Effect<string, CliError.CliError>
 
 const copyEntry = Effect.fnUntraced(function* (input: {
 	directory: string
