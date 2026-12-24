@@ -1,32 +1,16 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {
-	Array,
-	Clock,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	Match,
-	Option,
-	Predicate,
-	Schedule,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Clock, DateTime, Effect, Option, Predicate, Queue, Schema, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import type {SqlClient} from 'effect/sql'
-import {SqlError, SqlModel, SqlSchema} from 'effect/sql'
-
-import type {UserId} from '@deslop/runtime/shared/auth'
+import type {SqlClient, SqlError} from 'effect/sql'
+import {SqlModel, SqlSchema} from 'effect/sql'
 
 import type {newNote} from './changes.ts'
-import {RetryPlan, changeNote, retryPlan} from './changes.ts'
+import {wordsWith} from './changes.ts'
 import {
 	NamedTag,
 	Note,
-	NoteChange,
+	NoteAnswer,
 	NoteId,
 	NoteTag,
 	NotesError,
@@ -35,7 +19,7 @@ import {
 	Tag,
 	TagEntry
 } from './contract.ts'
-import type {Capture, CaptureLocation, Organization} from './contract.ts'
+import type {Capture, Failure, Organization} from './contract.ts'
 import {indexNotes} from './migrations.ts'
 import type {Folder, Staged} from './pictures.ts'
 import {pictureRows} from './pictures.ts'
@@ -66,29 +50,7 @@ export function asStorageNotesError(
 
 export const asNotesError = Effect.mapError(asStorageNotesError)
 
-// SQLite waits its busy timeout for the write lock before it reports the database locked, so a retryable SQL error, wrapped or not, is a database still busy; any other storage failure is not helped by waiting.
-function busy(error: NotesError | SqlError.SqlError | Schema.SchemaError) {
-	const cause = Predicate.isTagged(error, 'NotesError')
-		? Option.getOrElse(error.cause, Function.constant(error))
-		: error
-	return SqlError.isSqlError(cause) && cause.isRetryable
-}
-
-const patiently = Schedule.max([
-	Schedule.modifyDelay(Schedule.exponential('1 second'), step =>
-		Effect.succeed(Duration.min(step.duration, Duration.seconds(30)))
-	),
-	Schedule.during('1 hour')
-])
-
-// What a provider answered, or the end of a run, is tried again with a growing pause for an hour: dropping it would ask the provider, and charge, again, and a database still busy after an hour is stuck, not slow. A stop or a removal interrupts the wait.
-function untilStored<A, E extends NotesError | SqlError.SqlError | Schema.SchemaError, R>(
-	write: Effect.Effect<A, E, R>
-) {
-	return Effect.retry(write, {schedule: patiently, while: busy})
-}
-
-// The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the state that lets a run and a request take turns.
+// The notes' rows and files, and what keeps them in step: the writes of a capture, an upload, a removal and each step of organizing, and the queue of notes to read.
 export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClient.SqlClient, runs: Runs['Service']) {
 	function reindex(id: NoteId) {
 		return indexNotes(sql, sql`id = ${id}`)
@@ -185,95 +147,37 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 	function findNote(id: NoteId) {
 		return notes.findById(id).pipe(Effect.catchNoSuchElement, asNotesError)
 	}
-	// Only text and tag writes touch the full-text index. The retry clock belongs to this note and survives restarts.
-	const updateNote = Effect.fnUntraced(function* (before: Note, note: typeof Note.update.Type, update: NoteChange) {
-		if (NoteChange.isAnyOf(['read', 'share'])(update)) {
-			yield* notes.update(note)
-			if (Predicate.isTagged(update, 'read')) {
-				yield* sql`UPDATE notes SET retries = 0, retryAt = NULL WHERE id = ${before.id} AND retries != 0`
-			}
-			if (Predicate.isTagged(update, 'read') || note.text !== before.text) yield* reindex(before.id)
-			return
-		}
-		if (Predicate.isTagged(update, 'retry')) {
-			yield* sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, requester = ${update.requester},
-				retries = 0, retryAt = NULL WHERE id = ${before.id}`
-			return
-		}
-		const issue = yield* asNotesError(Effect.fromOption(note.issue))
-		const failure = yield* asNotesError(Effect.fromOption(note.failure))
-		const now = yield* Clock.currentTimeMillis
-		const retryAt = RetryPlan.match(retryPlan(failure, before.retries), {
-			Exhausted: () => sql`NULL`,
-			Permanent: () => sql`NULL`,
-			Scheduled: scheduled => sql`${now + Duration.toMillis(scheduled.delay)}`
-		})
-		yield* sql`UPDATE notes SET status = 'failed', issue = ${issue}, failure = ${failure}, retryAt = ${retryAt}
-			WHERE id = ${before.id}`
+	// Read from the start again: the scheduler's try is counted, any other counts anew.
+	function restart(id: NoteId, options: {readonly counted: boolean}) {
+		return sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, retryAt = NULL,
+			retries = CASE WHEN ${options.counted ? 1 : 0} THEN retries + 1 ELSE 0 END WHERE id = ${id}`
+	}
+	const updateRead = SqlSchema.void({
+		Request: Note.update.mapFields(Struct.pick(['author', 'document', 'id', 'lessons', 'readAt', 'summary', 'title'])),
+		execute: row => sql`UPDATE notes SET ${sql.update(row, ['id'])}, status = 'ready', issue = NULL, failure = NULL,
+			retries = 0, retryAt = NULL WHERE id = ${row.id}`
 	})
 
-	// Store a transition against the note the caller reread inside its write transaction, so an intervening change survives and a note removed meanwhile stays removed.
-	function storeChange(note: Note, update: NoteChange) {
-		return pipe(
-			Match.value(changeNote(note, update)),
-			Match.tag('Unchanged', () => Effect.succeed(false)),
-			// The id stays retired, so a late resend of its capture cannot bring the note back.
-			Match.tag('Removed', () =>
-				notes.delete(note.id).pipe(
-					Effect.andThen(
-						retire({
-							id: note.id,
-							mergedInto: pipe(
-								Match.value(update),
-								Match.tag('remove', removal => removal.into),
-								Match.orElse(() => Option.none<NoteId>())
-							)
-						})
-					),
-					Reactivity.mutation(CHANGED),
-					Effect.as(true)
-				)
-			),
-			Match.tag('Changed', changed =>
-				pipe(
-					updateNote(note, Struct.pick(changed.note, Struct.keys(Note.update.fields)), update),
-					Reactivity.mutation(CHANGED),
-					Effect.as(true)
-				)
-			),
-			Match.exhaustive
-		)
-	}
-
-	function changeIn(id: NoteId, update: NoteChange) {
-		return Effect.flatMap(
-			findNote(id),
-			Option.match({onNone: () => Effect.void, onSome: note => Effect.asVoid(storeChange(note, update))})
-		)
-	}
-
-	// Called in the transaction that leaves the note organizing: once it commits, the person has asked again, the claim looks at once and the run links back to this request.
+	// Called in the transaction that leaves the note organizing: once it commits, its read starts, in place of one still running, and links back to this request.
 	function organizeLater(id: NoteId) {
-		return Effect.flatMap(Effect.option(Effect.currentSpan), request => sql.afterCommit(runs.requested(id, request)))
+		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
+			sql.afterCommit(Effect.asVoid(Queue.offer(runs.requests, {id, onlyIfMissing: false, request})))
+		)
 	}
 
 	// An unchanged share must never restart work. Explicit Retry can still reopen a failed read.
-	const share = Effect.fnUntraced(function* (
-		saved: Note,
-		capture: Capture,
-		requester: UserId,
-		location: Option.Option<CaptureLocation>
-	) {
+	const share = Effect.fnUntraced(function* (saved: Note, capture: Capture) {
 		if (saved.id === capture.id) return false
-		const changed = yield* storeChange(saved, NoteChange.cases.share.make({capture, location}))
-		if (changed && (saved.status === 'failed' || runs.isUnrecorded(saved.id) || saved.status === 'organizing')) {
-			yield* changeIn(saved.id, NoteChange.cases.retry.make({requester}))
-			yield* sql.afterCommit(Effect.asVoid(runs.cancel(saved.id)))
+		const words = wordsWith(saved.text, capture.text)
+		if (Option.isNone(words)) return false
+		yield* sql`UPDATE notes SET text = ${words.value} WHERE id = ${saved.id}`
+		yield* reindex(saved.id)
+		if (saved.status !== 'ready') {
+			yield* restart(saved.id, {counted: false})
 			yield* organizeLater(saved.id)
-			return true
 		}
-		return changed
-	})
+		return true
+	}, Reactivity.mutation(CHANGED))
 
 	// The note read whole: its document, pictures, tags and their definitions land together, after which its old pictures, whose folder this answers, go.
 	const writeRead = Effect.fnUntraced(function* (
@@ -287,10 +191,7 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 		}
 	) {
 		const note = Option.getOrUndefined(yield* findNote(id))
-		// A read a stop ended between its last answer and its save leaves the stopped note as it is.
-		if (Predicate.isUndefined(note) || note.status === 'failed' || !(yield* current(id, input.version))) {
-			return Option.none<Folder>()
-		}
+		if (Predicate.isUndefined(note) || !(yield* current(id, input.version))) return Option.none<Folder>()
 		const readAt = yield* asNotesError(nextReadAt)
 		const found = reconcileOrganization(input.organization, Array.map(yield* listTagEntries(), Struct.get('name')))
 		yield* deleteNoteTags(id)
@@ -303,26 +204,39 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 				)
 		})
 		const previous = yield* pictures.replace(note, input.pictures)
-		yield* storeChange(
-			note,
-			NoteChange.cases.read.make({
-				author: input.author,
-				document: input.document,
-				lessons: input.organization.lessons,
-				readAt,
-				summary: input.organization.summary,
-				title: input.organization.title
-			})
-		)
+		yield* updateRead({
+			author: Option.orElse(input.author, () => note.author),
+			document: Option.some(input.document),
+			id,
+			lessons: Option.some(input.organization.lessons),
+			readAt: Option.some(readAt),
+			summary: input.organization.summary,
+			title: input.organization.title
+		})
+		yield* reindex(id)
+		// Saved, the note needs none of the answers it was made from.
+		yield* sql`DELETE FROM ${sql(NoteAnswer.table)} WHERE noteId = ${id}`
 		return previous
-	})
+	}, Reactivity.mutation(CHANGED))
 
 	return {
-		current,
+		// The end of a run that failed, unless the note changed since it started. It is asked again after ten minutes, then twenty and forty, and never where asking cannot help.
+		fail: Effect.fnUntraced(
+			function* (id: NoteId, end: {failure: Failure; issue: string}, version: number) {
+				const now = yield* Clock.currentTimeMillis
+				yield* sql`
+				UPDATE notes SET status = 'failed', issue = ${end.issue}, failure = ${end.failure}, retryAt =
+					CASE WHEN ${end.failure} != 'Permanent' AND retries < 3 THEN ${now} + (600000 << retries) END
+				WHERE id = ${id} AND ${version} = (SELECT version FROM note_changes WHERE id = ${id})
+			`
+			},
+			Reactivity.mutation(CHANGED),
+			asNotesError
+		),
 		findLatest,
 		findNote,
 		findSaved,
-		// A new note is searchable and waits for a claim from the transaction that saves it.
+		// A new note is searchable and waits to be read from the transaction that saves it.
 		insertNote: Effect.fnUntraced(function* (note: ReturnType<typeof newNote>) {
 			return yield* Note.insert.makeEffect(note).pipe(
 				Effect.flatMap(notes.insert),
@@ -332,43 +246,22 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 			)
 		}),
 		listTagEntries,
-		// A change that stores a provider's answer or settles the run; each try takes the permit on its own, so the pause before the next does not hold it.
-		persist: Effect.fnUntraced(function* (id: NoteId, update: NoteChange, version: number) {
-			return yield* Effect.when(changeIn(id, update), current(id, version)).pipe(
-				Effect.asVoid,
-				sql.withTransaction,
-				// A share must see an unrecorded run as soon as its final write fails for good.
-				Effect.tapError(error => {
-					if (!NoteChange.isAnyOf(['stop'])(update) || busy(error)) return Effect.void
-					return runs.unrecord(id)
-				}),
-				runs.exclusive,
-				untilStored,
-				asNotesError
-			)
-		}),
 		pictures,
 		// The note read whole lands together or not at all, and watchers hear of it once it commits; a note removed meanwhile stays removed.
 		read: (id: NoteId, input: Parameters<typeof writeRead>[1]) =>
-			pipe(writeRead(id, input), sql.withTransaction, runs.exclusive, untilStored, asNotesError),
+			pipe(writeRead(id, input), sql.withTransaction, asNotesError),
+		// The id stays retired, so a late resend of its capture cannot bring the note back.
+		remove: (id: NoteId) =>
+			notes.delete(id).pipe(Effect.andThen(retire({id, mergedInto: Option.none()})), Reactivity.mutation(CHANGED)),
 		retire,
 		retired,
-		retry: Effect.fnUntraced(function* (id: NoteId, requester: UserId, version: Option.Option<number>) {
-			const note = Option.getOrUndefined(yield* findNote(id))
-			if (note?.status !== 'failed') return false
-			if (Option.isNone(version)) {
-				yield* storeChange(note, NoteChange.cases.retry.make({requester}))
-			} else {
-				if (!(yield* current(id, version.value))) return false
-				yield* Reactivity.mutation(
-					sql`UPDATE notes SET status = 'organizing', issue = NULL, failure = NULL, retries = retries + 1, retryAt = NULL
-						WHERE id = ${id}`,
-					CHANGED
-				)
-			}
+		// With a version it is the scheduler's own try, which counts and gives way to any change since.
+		retry: Effect.fnUntraced(function* (id: NoteId, version: Option.Option<number>) {
+			if (Option.isSome(version) && !(yield* current(id, version.value))) return
+			if (Option.getOrUndefined(yield* findNote(id))?.status !== 'failed') return
+			yield* restart(id, {counted: Option.isSome(version)})
 			yield* organizeLater(id)
-			return true
-		}),
+		}, Reactivity.mutation(CHANGED)),
 		revision: Effect.fnUntraced(function* (id: NoteId) {
 			return yield* revision(id).pipe(
 				Effect.flatMap(Effect.fromOption),
@@ -376,7 +269,6 @@ export const noteWrites = Effect.fn('Writes.noteWrites')(function* (sql: SqlClie
 				asNotesError
 			)
 		}),
-		share,
-		storeChange
+		share
 	}
 })

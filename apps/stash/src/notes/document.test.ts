@@ -2,18 +2,14 @@ import {assert, it} from '@effect/vitest'
 
 import {DateTime, Option} from 'effect'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
 import {documentOf} from './document.ts'
 
 const READ = {
 	...newNote(
-		UserId.make('github:1'),
 		{id: NoteId.make('00000000-0000-4000-8000-000000000001'), text: 'https://example.com/post'},
 		Option.some('https://example.com/post'),
-		Option.none(),
 		Option.none(),
 		'link:example.com/post'
 	),

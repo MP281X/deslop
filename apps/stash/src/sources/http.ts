@@ -9,6 +9,7 @@ import {
 	Function,
 	Number,
 	Option,
+	Predicate,
 	Random,
 	Redacted,
 	Schema,
@@ -23,7 +24,7 @@ import type {Dns} from 'effect/net'
 import {NetAddress} from 'effect/net'
 
 import {fetchDecoded} from '@deslop/runtime/shared/fetch'
-import {withOutcome} from '@deslop/runtime/shared/spans'
+import {answered, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {sourceSpanAttributes} from './telemetry.ts'
 
@@ -41,8 +42,10 @@ export function timeLimit(duration: Duration.Input, message: string, reason: Not
 	return Effect.timeoutOrElse({duration, orElse: () => Effect.fail(NotesError.make({message, reason}))})
 }
 
-const pictureTooLarge = NotesError.make({message: 'The picture is too large.', reason: Option.none()})
-const sourceTooLarge = NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')})
+const pictureTooLarge = answered(NotesError.make({message: 'The picture is too large.', reason: Option.none()}))
+const sourceTooLarge = answered(
+	NotesError.make({message: 'The source is too large to read.', reason: Option.some('TooLarge')})
+)
 
 export function bytesWithin(limit: number, tooLarge: NotesError = pictureTooLarge) {
 	return (response: HttpClientResponse.HttpClientResponse) =>
@@ -154,38 +157,53 @@ export function attempt<A, E>(
 	)
 }
 
+// A status is the link's own answer, except that the proxy asks for its key, or that a service Stash reads links through is busy or down.
+export function refusal(
+	message: string,
+	reason: NotesError['reason'],
+	from: {readonly service: boolean; readonly status: number}
+) {
+	const error = NotesError.make({message, reason})
+	if (from.status === 407 || (from.service && (from.status === 429 || from.status >= 500))) return error
+	return answered(error)
+}
+
 export const follow = Effect.fn('Http.follow')(function* <A, E>(
 	url: URL,
 	read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
 	hops: number,
-	visit: (url: URL) => Effect.Effect<void> = () => Effect.void
+	options: {readonly service?: boolean; readonly visit?: (url: URL) => Effect.Effect<void>} = {}
 ): Effect.fn.Return<{body: A; type: string; url: URL}, NotesError, Dns.Dns> {
-	yield* visit(url)
+	if (Predicate.isNotUndefined(options.visit)) yield* options.visit(url)
+	const service = options.service === true
 	const proxied = Option.isSome(yield* Exit)
 	const answer = yield* attempt(yield* publicUrl(url), read).pipe(
 		Effect.filterOrFail(
 			// A residential exit can be offline or flagged; each new try gets another exit address.
 			found => !proxied || !Array.contains([403, 429, 500, 502, 503], found.status),
-			() => NotesError.make({message: UNREACHABLE, reason: Option.some('Unreachable')})
+			found => refusal(UNREACHABLE, Option.some('Unreachable'), {service, status: found.status})
 		),
 		timeLimit('15 seconds', UNREACHABLE, Option.some('Unreachable')),
 		Effect.retry({times: proxied ? 2 : 0, while: error => Option.contains(error.reason, 'Unreachable')})
 	)
 	if (answer.status >= 300 && answer.status < 400 && Option.isSome(answer.location)) {
 		if (hops === 5) {
-			return yield* NotesError.make({message: 'The link redirects too often.', reason: Option.none()})
+			return yield* answered(NotesError.make({message: 'The link redirects too often.', reason: Option.none()}))
 		}
-		return yield* follow(yield* webUrl(answer.location.value, {base: url}), read, Number.increment(hops), visit)
+		return yield* follow(yield* webUrl(answer.location.value, {base: url}), read, Number.increment(hops), options)
 	}
 	if (Option.isNone(answer.body)) {
-		return yield* NotesError.make({message: `The link answered with status ${answer.status}.`, reason: Option.none()})
+		return yield* refusal(`The link answered with status ${answer.status}.`, Option.none(), {
+			service,
+			status: answer.status
+		})
 	}
 	return yield* Effect.succeed({body: answer.body.value, type: answer.type, url})
 })
 
 export const decode = Effect.fn('Http.decode')(function* <S extends Schema.Constraint>(schema: S, url: URL) {
 	return yield* Effect.mapError(
-		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0)).body),
+		Schema.decodeEffect(Schema.fromJsonString(schema))((yield* follow(url, api, 0, {service: true})).body),
 		cause =>
 			NotesError.make({
 				cause: Option.some(cause),

@@ -3,7 +3,7 @@ import {Result, Array, Function, Schema, Struct, pipe, Option} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
 
-import {RpcMember, User, UserId} from '@deslop/runtime/shared/auth'
+import {RpcMember} from '@deslop/runtime/shared/auth'
 import {LocalCause} from '@deslop/runtime/shared/cause'
 
 export class NotesError extends Schema.TaggedError<NotesError, {readonly brand: unique symbol}>()('NotesError', {
@@ -49,12 +49,6 @@ export function failureOf(error: NotesError): Failure {
 
 export type NoteId = typeof NoteId.Type
 export const NoteId = pipe(Schema.String, Schema.check(Schema.isUUID()), Schema.brand('NoteId'))
-
-export type CaptureOrder = typeof CaptureOrder.Type
-export const CaptureOrder = Schema.Tuple([Schema.DateTimeUtcFromMillis, NoteId])
-export class CaptureLocation extends Schema.Class<CaptureLocation, {readonly brand: unique symbol}>(
-	'stash/CaptureLocation'
-)({order: CaptureOrder, url: Schema.String}) {}
 
 export type TagName = typeof TagName.Type
 export const TagName = pipe(Schema.NonEmptyString.check(Schema.isMaxLength(40)), Schema.brand('TagName'))
@@ -105,12 +99,8 @@ export class Note extends Model.Class<Note>('Note')({
 	// The rules the note teaches, which its tags' pages are distilled from.
 	lessons: Lesson.pipe(Schema.Array, Schema.fromJsonString, Model.FieldOption),
 	openUrl: Model.FieldOption(Schema.String),
-	// Receipt time in milliseconds and the id that brought this URL, even if its note joined another.
-	openUrlOrder: CaptureOrder.pipe(Schema.fromJsonString, Model.Sensitive, Model.FieldOption),
 	// When the document was last read whole; the pages take every note read since they were last written.
 	readAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
-	// Whose AI keys organize the note, so a restart resumes it on their behalf; it never leaves the server.
-	requester: Model.Sensitive(User.fields.id),
 	retries: Model.Field({select: Schema.Natural}),
 	retryAt: Model.Field({select: Schema.OptionFromNullOr(Schema.DateTimeUtcFromMillis)}),
 	// The site its link is from, whose icon the list shows.
@@ -125,15 +115,13 @@ export class Note extends Model.Class<Note>('Note')({
 	static readonly table = 'notes'
 }
 
-// What the list shows per note: the note without its long texts and requester, and its tags in the order the AI gave them.
+// What the list shows per note: the note without its long texts, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	...Struct.omit(Model.fields(Note), [
 		'document',
 		'identity',
 		'lessons',
-		'openUrlOrder',
 		'readAt',
-		'requester',
 		'retries',
 		'retryAt',
 		'site',
@@ -206,6 +194,16 @@ export class NoteChangeVersion extends Model.Class<NoteChangeVersion>('NoteChang
 	static readonly table = 'note_changes'
 }
 
+// What a step of a note's read was answered, kept until the note is saved so that asking again costs nothing.
+export class NoteAnswer extends Model.Class<NoteAnswer>('NoteAnswer')({
+	answer: Schema.String,
+	noteId: NoteId,
+	question: Schema.String,
+	step: Schema.String
+}) {
+	static readonly table = 'note_answers'
+}
+
 // A site's icon, or none where it could not be had.
 export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
 	checkedAt: Schema.DateTimeUtcFromMillis,
@@ -236,13 +234,6 @@ export class Image extends Schema.Class<Image, {readonly brand: unique symbol}>(
 }) {}
 
 export class Picture extends Image.extend<Picture>('stash/Picture')({label: Schema.String}) {}
-
-export type NoteChangeResult = typeof NoteChangeResult.Type
-export const NoteChangeResult = Schema.TaggedUnion({
-	Changed: {note: Schema.Struct(Note.fields)},
-	Removed: {},
-	Unchanged: {}
-})
 
 // A tag and what belongs under it, so the AI reuses tags by meaning; the definition is the first one the tag was given.
 export class Tag extends Model.Class<Tag>('Tag')({
@@ -305,25 +296,6 @@ export class Organization extends Schema.Class<Organization, {readonly brand: un
 	tags: Schema.Array(TagName).check(Schema.isMinLength(1), Schema.isMaxLength(3)),
 	title: Schema.NonEmptyString.check(Schema.isMaxLength(90))
 }) {}
-
-export type NoteChange = typeof NoteChange.Type
-export const NoteChange = Schema.TaggedUnion({
-	fail: {failure: Failure, issue: Schema.String},
-	// The note read whole.
-	read: {
-		author: Schema.Option(Schema.String),
-		document: Schema.String,
-		lessons: Schema.Array(Lesson),
-		readAt: Schema.DateTimeUtc,
-		summary: Schema.String,
-		title: Schema.String
-	},
-	remove: {into: Schema.Option(NoteId)},
-	// Organizing again on behalf of whoever asked, whose keys pay for it.
-	retry: {requester: UserId},
-	share: {capture: Capture, location: Schema.OptionFromOptional(CaptureLocation)},
-	stop: {}
-})
 
 // One rule of a tag's page, and the notes it was distilled from.
 export class Rule extends Schema.Class<Rule, {readonly brand: unique symbol}>('stash/Rule')({

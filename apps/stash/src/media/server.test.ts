@@ -74,11 +74,10 @@ const fixture = Effect.fnUntraced(function* (
 			})
 		})
 	])
-	const budget = yield* media.budget
 	return {
-		frames: media.frames(budget, LINK),
+		frames: media.frames(LINK),
 		inputs: Ref.get(inputs),
-		inspect: Random.withSeed(media.inspect(budget, LINK, Option.none()), 'sessions')
+		inspect: Random.withSeed(media.inspect(LINK, Option.none()), 'sessions')
 	}
 })
 

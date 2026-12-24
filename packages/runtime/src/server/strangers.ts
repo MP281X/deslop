@@ -1,8 +1,9 @@
-import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema, String, Tracer, pipe} from 'effect'
+import {Array, Cause, Context, Effect, Exit, Function, Layer, Predicate, Schema, String, pipe} from 'effect'
 
 import {Headers, HttpServerError, UrlParams} from 'effect/http'
 
 import {CLIENT_HEADER} from '#shared/auth.ts'
+import {layerSpans} from '#shared/spans.ts'
 
 // What Effect's server and MCP spans say of the caller, and the link they came by, which may carry a click id.
 const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.query', 'user_agent.original']
@@ -39,41 +40,33 @@ export const layerWithoutCallers = Layer.mergeAll(
 		])
 	),
 	Layer.succeed(UrlParams.CurrentRedactedNames, [/^/u]),
-	Layer.effect(
-		Tracer.Tracer,
-		Effect.map(Effect.tracer, inner =>
-			Tracer.make({
-				context: inner.context,
-				span: options => {
-					const span = inner.span(options)
-					// What the app itself asks of another service names no visitor.
-					if (options.kind !== 'server') return span
-					const record = span.attribute.bind(span)
-					span.attribute = (key, value) => {
-						if (Array.contains(CALLER, key)) return
-						// Only a path the app serves by name; any other is what the visitor typed or followed.
-						if (
-							key === 'url.path' &&
-							!Array.contains(['/', ...pipe(options.name, String.split(' '), Array.drop(1))], value)
-						) {
-							return
-						}
-						record(key, value)
-					}
-					const end = span.end.bind(span)
-					span.end = (endTime, exit) => {
-						end(
-							endTime,
-							Exit.isSuccess(exit)
-								? exit
-								: Exit.failCause(
-										Cause.fromReasons(Array.map(exit.cause.reasons, reason => hideAddress(reason, options.name)))
-									)
+	layerSpans(make => options => {
+		const span = make(options)
+		// What the app itself asks of another service names no visitor.
+		if (options.kind !== 'server') return span
+		const record = span.attribute.bind(span)
+		span.attribute = (key, value) => {
+			if (Array.contains(CALLER, key)) return
+			// Only a path the app serves by name; any other is what the visitor typed or followed.
+			if (
+				key === 'url.path' &&
+				!Array.contains(['/', ...pipe(options.name, String.split(' '), Array.drop(1))], value)
+			) {
+				return
+			}
+			record(key, value)
+		}
+		const end = span.end.bind(span)
+		span.end = (endTime, exit) => {
+			end(
+				endTime,
+				Exit.isSuccess(exit)
+					? exit
+					: Exit.failCause(
+							Cause.fromReasons(Array.map(exit.cause.reasons, reason => hideAddress(reason, options.name)))
 						)
-					}
-					return span
-				}
-			})
-		)
-	)
+			)
+		}
+		return span
+	})
 )

@@ -19,7 +19,6 @@ import type {HttpClient} from 'effect/http'
 
 import type {AiUnavailableError} from '@deslop/runtime/server/ai'
 import {AiGateway, aiFailure} from '@deslop/runtime/server/ai'
-import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {FlightExtraction, FlightsError, TicketSource} from './contract.ts'
 import type {ImportError} from './contract.ts'
@@ -48,7 +47,6 @@ export class Extractor extends Context.Service<
 	Extractor,
 	{
 		readonly read: (
-			userId: UserId,
 			booking: typeof BookingSource.cases.read.Type
 		) => Effect.Effect<FlightExtraction, FlightsError | ImportError>
 	}
@@ -59,11 +57,11 @@ export class Extractor extends Context.Service<
 			const modelContext = yield* Effect.context<AiGateway | HttpClient.HttpClient>()
 			return Extractor.of({
 				read: Effect.fn('Extractor.read')(
-					function* (userId, booking) {
+					function* (booking) {
 						const model = yield* Effect.provideContext(
 							// The three ticket types together produce a large grammar. Request one tool result
 							// and validate it here, without asking the provider to compile the grammar.
-							AiGateway.languageModel(userId, {maxTokens: 16_000, structuredOutputs: false}),
+							AiGateway.languageModel({maxTokens: 16_000, structuredOutputs: false}),
 							modelContext
 						)
 						// The earliest date anywhere, twelve hours behind UTC, so a ticket printed without a year is never pushed a year on for a place where its day has not begun.

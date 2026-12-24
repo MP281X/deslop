@@ -3,6 +3,7 @@ import {Array, Effect, Number, Option, Redacted, Result, String, pipe} from 'eff
 import {Dns, NetAddress} from 'effect/net'
 
 import {isPublicIp} from '@deslop/runtime/shared/net'
+import {answered} from '@deslop/runtime/shared/spans'
 
 import {NotesError} from './contract.ts'
 import type {Picture} from './contract.ts'
@@ -29,7 +30,7 @@ export const webUrl = Effect.fn('Content.webUrl')((link: string, options: {base?
 		parseUrl(link, options),
 		Effect.fromOption,
 		Effect.mapError(() =>
-			NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
+			answered(NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')}))
 		)
 	)
 )
@@ -93,13 +94,17 @@ export type PublicUrl = {readonly address: NetAddress.IpAddress; readonly url: U
 // A source is read only from a public link; the media tools fetch only links that pass it too.
 export const publicUrl = Effect.fn('Content.publicUrl')(function* (url: URL) {
 	if (!isWebHost(url)) {
-		return yield* NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
+		return yield* answered(
+			NotesError.make({message: 'Only public web links can be read.', reason: Option.some('Invalid')})
+		)
 	}
 	const addresses = yield* Effect.mapError((yield* Dns.Dns).lookup(url.hostname, {family: 'IPv4'}), cause =>
 		NotesError.make({cause: Option.some(cause), message: 'The link host could not be found.', reason: Option.none()})
 	)
 	if (!Array.every(addresses, isPublicIp)) {
-		return yield* NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
+		return yield* answered(
+			NotesError.make({message: 'The link points to a private network.', reason: Option.some('Invalid')})
+		)
 	}
 	return {[Checked]: true, address: Array.headNonEmpty(addresses), url} satisfies PublicUrl
 })

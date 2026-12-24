@@ -5,8 +5,8 @@ import {DurationFromSeconds} from '@deslop/runtime/shared/time'
 export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: unique symbol}>()('MediaError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	message: Schema.String,
-	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too. Budget: the note's own allowance ran out, whether a tool's deadline or output cap, its folder or its hour.
-	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Budget', 'Unconfirmed']))
+	// Refused: Gateway refused the person's request, such as for a missing key, so every later request would be refused too.
+	reason: Schema.OptionFromOptional(Schema.Literals(['Refused', 'Unconfirmed']))
 }) {}
 
 // Gateway's refusal, whose message tells the person what to do.
@@ -39,12 +39,6 @@ export class MediaMetadata extends Schema.Class<MediaMetadata, {readonly brand: 
 	title: Schema.String,
 	upload_date: Schema.OptionFromOptionalNullOr(Schema.String),
 	uploader: Schema.OptionFromOptionalNullOr(Schema.String)
-}) {}
-
-// What one note's media work may spend: every call stops at the deadline, and its tools write only into the folder, whose size is bounded while they run.
-export class MediaBudget extends Schema.Class<MediaBudget, {readonly brand: unique symbol}>('stash/MediaBudget')({
-	deadline: Schema.DateTimeUtc,
-	directory: Schema.String
 }) {}
 
 export class Still extends Schema.Class<Still, {readonly brand: unique symbol}>('stash/Still')({

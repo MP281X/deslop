@@ -1,11 +1,10 @@
-import {Array, Clock, Duration, Effect, Layer, Option, Schema, String, pipe} from 'effect'
+import {Array, Clock, Duration, Effect, Layer, Option, Schema, String} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {Notice, NoticeId, layerNotifications} from '@deslop/runtime/server/notifications'
 import {tilePath} from '@deslop/runtime/shared/wall'
 
-import {RetryPlan, retryPlan} from '#notes/changes.ts'
 import {Failure, Note, NoteId, Source} from '#notes/contract.ts'
 import {Notes} from '#notes/server.ts'
 
@@ -25,7 +24,7 @@ const SOURCE_WORDS = {Note: 'a note', TikTok: 'TikTok', Website: 'the web', X: '
 export const exhaustedNotes = Effect.gen(function* () {
 	const sql = yield* SqlClient.SqlClient
 	const since = (yield* Clock.currentTimeMillis) - Duration.toMillis(Duration.days(1))
-	return pipe(
+	return Array.map(
 		yield* SqlSchema.findAll({
 			Request: Schema.Void,
 			Result: Schema.Struct({
@@ -36,10 +35,9 @@ export const exhaustedNotes = Effect.gen(function* () {
 				title: Schema.String
 			}),
 			execute: () =>
-				sql`SELECT id, failure, retries, source, title FROM notes WHERE status = 'failed' AND retryAt IS NULL AND createdAt >= ${since}`
+				sql`SELECT id, failure, retries, source, title FROM notes WHERE status = 'failed' AND failure != 'Permanent' AND retryAt IS NULL AND createdAt >= ${since}`
 		})(),
-		Array.filter(note => RetryPlan.isAnyOf(['Exhausted'])(retryPlan(note.failure, note.retries))),
-		Array.map(note =>
+		note =>
 			Notice.make({
 				actions: Option.some('retry'),
 				body: `Shared from ${SOURCE_WORDS[note.source]} · ${FAILURE_WORDS[note.failure]} after ${note.retries} tries.`,
@@ -51,7 +49,6 @@ export const exhaustedNotes = Effect.gen(function* () {
 					? 'Couldn’t save a share'
 					: `Couldn’t save “${String.slice(note.title, 0, 80)}”`
 			})
-		)
 	)
 })
 
@@ -62,7 +59,7 @@ export const failedNotifications = Layer.unwrap(
 			act: Effect.fnUntraced(function* (request) {
 				if (request.action !== 'retry') return
 				const id = yield* Schema.decodeEffect(NoteId)(yield* Effect.fromOption(request.notice.subject))
-				yield* notes.retry((yield* notes.get(id)).requester, id)
+				yield* notes.retry(id)
 			}),
 			app: 'stash',
 			cooldown: '15 minutes',

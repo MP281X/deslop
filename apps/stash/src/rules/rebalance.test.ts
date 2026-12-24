@@ -7,8 +7,6 @@ import {Array, Deferred, Effect, Fiber, FileSystem, Layer, Option, String, Struc
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {balanceTags} from './rebalance.ts'
 
 import {Listing} from '#listing/server.ts'
@@ -17,7 +15,6 @@ import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 import {Organizer} from '#tags/server.ts'
 
-const USER = UserId.make('github:1')
 const fixture = Layer.provide(
 	Layer.unwrap(
 		Effect.gen(function* () {
@@ -34,7 +31,7 @@ const fixture = Layer.provide(
 const file = Effect.fnUntraced(function* (number: number, tag: string) {
 	const notes = yield* Notes
 	const id = NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${number}`, 12, '0')}`)
-	yield* notes.capture(USER, Capture.make({id, text: `Article ${number}`}))
+	yield* notes.capture(Capture.make({id, text: `Article ${number}`}))
 	yield* notes.read(id, {
 		author: Option.none(),
 		document: 'Article',
@@ -62,7 +59,7 @@ it.layer(fixture)(test =>
 			const organizer = yield* Layer.build(
 				Layer.mock(Organizer, {
 					fold: () => Effect.succeed('laptops'),
-					split: (_user, input) =>
+					split: input =>
 						Effect.succeed({
 							tags: [
 								{
@@ -79,12 +76,12 @@ it.layer(fixture)(test =>
 						})
 				})
 			)
-			yield* Effect.provideContext(balanceTags(USER), organizer)
+			yield* Effect.provideContext(balanceTags(), organizer)
 			assert.strictEqual(yield* count('laptops'), 30)
 			assert.strictEqual(yield* count('#desktops'), 31)
 			yield* file(62, 'notebooks')
 			yield* TestClock.adjust('15 days')
-			yield* Effect.provideContext(balanceTags(USER), organizer)
+			yield* Effect.provideContext(balanceTags(), organizer)
 			assert.strictEqual(yield* count('notebooks'), 0)
 			assert.strictEqual(yield* count('laptops'), 31)
 		})
@@ -100,7 +97,7 @@ it.layer(fixture)(test =>
 			yield* TestClock.adjust('15 days')
 			const answer = yield* Deferred.make<string>()
 			const started = yield* Deferred.make<void>()
-			const pending = yield* balanceTags(USER).pipe(
+			const pending = yield* balanceTags().pipe(
 				Effect.provideContext(
 					yield* Layer.build(
 						Layer.mock(Organizer, {

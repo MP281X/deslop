@@ -6,7 +6,9 @@ import {
 	Array,
 	Context,
 	DateTime,
+	Deferred,
 	Effect,
+	FiberMap,
 	FileSystem,
 	Function,
 	Layer,
@@ -23,15 +25,12 @@ import {
 import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
-import {UserId} from '@deslop/runtime/shared/auth'
-
 import {exhaustedNotes} from './notifications.ts'
 import {Reader} from './read.ts'
 import {layerOrganizing} from './server.ts'
-import {layerReads} from './workflow.ts'
 
 import {Listing} from '#listing/server.ts'
-import {MediaBudget, MediaError} from '#media/contract.ts'
+import {MediaError} from '#media/contract.ts'
 import {Media} from '#media/server.ts'
 import {Capture, Extraction, Image, NoteId, NotesError, Organization, TagName} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
@@ -46,7 +45,6 @@ const POST = 'https://example.com/article'
 const VIDEO = 'https://www.youtube.com/watch?v=USeyDcWyVCc'
 const DOCS = 'https://example.com/docs'
 const FIRST = NoteId.make('6f1c9a52-8d0e-4c3b-9a51-2f6d7e8b9c01')
-const USER = UserId.make('github:1')
 const GONE = NotesError.make({message: 'The post is gone.', reason: Option.some('Unreachable')})
 const REFUSAL = MediaError.make({
 	message: 'Save your OpenCode service account key in Gateway',
@@ -64,16 +62,17 @@ const start = Effect.fnUntraced(function* (
 	failure: NotesError = GONE,
 	options: {
 		readonly body?: string
-		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[1]) => readonly Linked[]
+		readonly choose?: (input: Parameters<Organizer['Service']['choose']>[0]) => readonly Linked[]
 		readonly transcriptFailure?: MediaError
 	} = {}
 ) {
 	const reads = yield* Ref.make(Array.empty<string>())
 	const budgets = yield* Ref.make(Array.empty<number>())
+	// What happens to the notes while the next one is organized.
+	const meanwhile = yield* Ref.make<Effect.Effect<unknown>>(Effect.void)
 	const offered = yield* Ref.make(Array.empty<readonly Linked[]>())
 	const context = yield* Layer.build(
 		layerOrganizing.pipe(
-			Layer.provide(layerReads),
 			Layer.provideMerge(Layer.mergeAll(Listing.layer, Reader.layer, Pages.layer)),
 			Layer.provideMerge(Notes.layer(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped())),
 			Layer.provideMerge(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer)),
@@ -94,7 +93,7 @@ const start = Effect.fnUntraced(function* (
 					image: () => Effect.succeed(Image.make({bytes: new Uint8Array([7]), type: 'image/png'}))
 				}),
 				Layer.mock(Organizer, {
-					choose: Effect.fnUntraced(function* (...[_user, input]: Parameters<Organizer['Service']['choose']>) {
+					choose: Effect.fnUntraced(function* (...[input]: Parameters<Organizer['Service']['choose']>) {
 						yield* Ref.update(budgets, Array.append(input.budget))
 						yield* Ref.update(offered, Array.append(input.links))
 						return {
@@ -104,24 +103,21 @@ const start = Effect.fnUntraced(function* (
 							spent: Spent.none
 						}
 					}),
-					organize: () =>
-						Effect.map(Ref.get(tag), name => ({
+					organize: Effect.fnUntraced(function* () {
+						yield* Effect.flatten(Ref.getAndSet(meanwhile, Effect.void))
+						return {
 							organization: Organization.make({
 								definitions: [],
 								lessons: [],
 								summary: 'Summary',
-								tags: [TagName.make(name)],
+								tags: [TagName.make(yield* Ref.get(tag))],
 								title: 'An article'
 							}),
 							spent: Spent.none
-						}))
+						}
+					})
 				}),
-				Layer.mock(Media, {
-					budget: Effect.map(DateTime.now, now =>
-						MediaBudget.make({deadline: DateTime.add(now, {hours: 1}), directory: '/tmp/stash-test'})
-					),
-					frames: () => Effect.succeed([])
-				}),
+				Layer.mock(Media, {frames: () => Effect.succeed([])}),
 				Layer.mock(Transcripts, {
 					read: () =>
 						Predicate.isNotUndefined(options.transcriptFailure)
@@ -136,10 +132,12 @@ const start = Effect.fnUntraced(function* (
 	return {
 		budgets,
 		exhausted: Effect.provideContext(exhaustedNotes, context),
+		meanwhile,
 		notes,
 		offered,
 		reader: Context.get(context, Reader),
 		reads,
+		running: Context.get(context, Runs).running,
 		// Each automatic retry leaves the same status. Wait for the commit of that attempt.
 		settled: Effect.fnUntraced(function* (retries = 0) {
 			return yield* listing.events(Option.none()).pipe(
@@ -148,7 +146,8 @@ const start = Effect.fnUntraced(function* (
 				Stream.runHead,
 				Effect.flatMap(Effect.fromOption)
 			)
-		})
+		}),
+		sql: Context.get(context, SqliteClient.SqliteClient)
 	}
 })
 
@@ -157,7 +156,7 @@ it.layer(NodeServices.layer)(test => {
 		'reads a saved link whole with its pictures in place and the links the organizer chose, and files it',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const note = yield* server.settled()
 			const document = Option.getOrElse(note.document, Function.constant(''))
 			assert.strictEqual(note.status, 'ready')
@@ -174,10 +173,10 @@ it.layer(NodeServices.layer)(test => {
 		'fails a note whose post cannot be read with the reader’s words, and Retry reads it again',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const failed = yield* server.settled()
 			assert.deepStrictEqual([failed.status, failed.issue], ['failed', Option.some(GONE.message)])
-			yield* server.notes.retry(USER, FIRST)
+			yield* server.notes.retry(FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
 		})
 	)
@@ -186,7 +185,7 @@ it.layer(NodeServices.layer)(test => {
 		'asks a failed note again by itself ten minutes after it failed',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			assert.strictEqual((yield* server.settled()).status, 'failed')
 			yield* TestClock.adjust('11 minutes')
 			assert.strictEqual((yield* server.settled(1)).status, 'ready')
@@ -197,7 +196,7 @@ it.layer(NodeServices.layer)(test => {
 		'waits for all three failed retries and forgets a recovered save',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			for (const step of [
 				{attempt: 0, minutes: 10},
 				{attempt: 1, minutes: 20},
@@ -222,9 +221,31 @@ it.layer(NodeServices.layer)(test => {
 				Array.map(yield* server.exhausted, notice => [notice.id, notice.subject, notice.path]),
 				[[`save:${FIRST}`, Option.some(FIRST), Option.some(`/?tile=${FIRST}`)]]
 			)
-			yield* server.notes.retry(USER, FIRST)
+			yield* server.notes.retry(FIRST)
 			assert.strictEqual((yield* server.settled()).status, 'ready')
 			assert.deepStrictEqual(yield* server.exhausted, [])
+		})
+	)
+
+	test.effect(
+		'reads a note again when its tags moved while it was read',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'))
+			const moved = yield* Deferred.make<void>()
+			// Folding or splitting a tag moves the version of the notes it holds.
+			yield* Ref.set(
+				server.meanwhile,
+				server.sql`UPDATE note_changes SET version = version + 1`.pipe(
+					Effect.ignore({log: 'Warn', message: 'The version did not move'}),
+					Effect.andThen(Deferred.succeed(moved, undefined))
+				)
+			)
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
+			yield* Deferred.await(moved)
+			yield* FiberMap.awaitEmpty(server.running)
+			yield* TestClock.adjust('1 minute')
+			assert.strictEqual((yield* server.settled()).status, 'ready')
+			assert.deepStrictEqual(yield* Ref.get(server.reads), [POST, DOCS, POST, DOCS])
 		})
 	)
 
@@ -233,7 +254,7 @@ it.layer(NodeServices.layer)(test => {
 		Effect.fnUntraced(function* () {
 			const removed = NotesError.make({message: 'The post was removed.', reason: Option.some('Removed')})
 			const server = yield* start(yield* Ref.make(1), yield* Ref.make('interface'), removed)
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const failed = yield* server.settled()
 			assert.deepStrictEqual(
 				[failed.status, failed.failure, failed.retryAt],
@@ -251,17 +272,15 @@ it.layer(NodeServices.layer)(test => {
 			const failing = yield* Ref.make(0)
 			const tag = yield* Ref.make('interface')
 			const server = yield* start(failing, tag)
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const first = yield* server.settled()
 			yield* Ref.set(tag, 'growth')
-			yield* server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
+			yield* server.reader.readWhole(first, yield* server.notes.revision(FIRST))
 			assert.deepStrictEqual((yield* server.notes.picture(FIRST, 0)).image.bytes, new Uint8Array([7]))
 			assert.deepStrictEqual(Array.map(yield* server.notes.tagEntries(), Struct.get('name')), ['interface'])
 			yield* Ref.set(failing, 1)
 			assert.strictEqual(
-				(yield* Effect.flip(
-					server.reader.readWhole(first, (_name, _success, effect) => effect, yield* server.notes.revision(FIRST))
-				)).message,
+				(yield* Effect.flip(server.reader.readWhole(first, yield* server.notes.revision(FIRST)))).message,
 				GONE.message
 			)
 			const kept = yield* server.notes.get(FIRST)
@@ -279,7 +298,7 @@ it.layer(NodeServices.layer)(test => {
 						? []
 						: [Linked.make({text: 'Bad', url: 'https://[invalid'}), ...input.links]
 			})
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: POST}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			const note = yield* server.settled()
 			const document = Option.getOrElse(note.document, Function.constant(''))
 			assert.strictEqual(note.status, 'ready')
@@ -302,7 +321,7 @@ it.layer(NodeServices.layer)(test => {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
 				transcriptFailure: MediaError.make({message: 'Lost response', reason: Option.some('Unconfirmed')})
 			})
-			yield* server.notes.capture(USER, Capture.make({id: FIRST, text: VIDEO}))
+			yield* server.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
 			const failed = yield* server.settled()
 			assert.deepStrictEqual([failed.failure, failed.retryAt], [Option.some('Permanent'), Option.none()])
 		})
@@ -312,7 +331,7 @@ it.layer(NodeServices.layer)(test => {
 		'preserves Gateway Refused transcription instructions as Unavailable, and keeps other media errors generic',
 		Effect.fnUntraced(function* () {
 			const refused = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {transcriptFailure: REFUSAL})
-			yield* refused.notes.capture(USER, Capture.make({id: FIRST, text: VIDEO}))
+			yield* refused.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
 			const unavailable = yield* refused.settled()
 			assert.deepStrictEqual(
 				[unavailable.status, unavailable.failure, unavailable.issue, Option.isSome(unavailable.retryAt)],
@@ -322,7 +341,7 @@ it.layer(NodeServices.layer)(test => {
 			const broken = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
 				transcriptFailure: MediaError.make({message: 'yt-dlp crashed', reason: Option.none()})
 			})
-			yield* broken.notes.capture(USER, Capture.make({id: FIRST, text: VIDEO}))
+			yield* broken.notes.capture(Capture.make({id: FIRST, text: VIDEO}))
 			const transient = yield* broken.settled()
 			assert.deepStrictEqual(
 				[transient.status, transient.failure, transient.issue],
