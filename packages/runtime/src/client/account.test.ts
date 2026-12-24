@@ -632,43 +632,49 @@ it.effect(
 )
 
 it.effect(
-	'a refusal that waits for a save to finish is not lost to a newer check that gets no answer',
+	'an answer that waits for a save to finish still counts, and a newer check has the last word',
 	Effect.fnUntraced(function* () {
-		const fixture = snapshotFixture()
-		const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
-		const app = yield* mount(
-			Layer.succeed(Host, {
-				acceptSignIn: Effect.succeedNone,
-				endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
-				hasSession: Option.none(),
-				leavesForSignIn: false,
-				read: Effect.flatten(Queue.take(answers)),
-				recordFirstValue: Function.constant(Effect.void),
-				snapshot: Option.some(fixture.host)
-			})
-		)
-		yield* Queue.offer(answers, Effect.succeed(github))
-		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
-		const generation = app.registry.get(app.lifecycle.credentials)
-		yield* app.lifecycle.snapshot(Schema.String).save(generation, 'private')
+		const refusal = Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+		const someone = Effect.succeed(Account.make(Struct.assign(github, {id: UserId.make('github:2')})))
+		for (const answer of [
+			{first: refusal, last: Option.none(), second: Effect.never},
+			{first: refusal, last: Option.some(github), second: Effect.succeed(github)},
+			{first: someone, last: Option.none(), second: refusal}
+		]) {
+			const fixture = snapshotFixture()
+			const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+			const app = yield* mount(
+				Layer.succeed(Host, {
+					acceptSignIn: Effect.succeedNone,
+					endSession: Effect.succeed(SignOutOutcome.make({local: 'ended', remote: 'unconfirmed'})),
+					hasSession: Option.none(),
+					leavesForSignIn: false,
+					read: Effect.flatten(Queue.take(answers)),
+					recordFirstValue: Function.constant(Effect.void),
+					snapshot: Option.some(fixture.host)
+				})
+			)
+			yield* Queue.offer(answers, Effect.succeed(github))
+			yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+			const generation = app.registry.get(app.lifecycle.credentials)
+			yield* app.lifecycle.snapshot(Schema.String).save(generation, 'private')
 
-		const release = yield* Deferred.make<void>()
-		const writing = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(release)), {
-			startImmediately: true
-		})
-		app.lifecycle.check()
-		yield* Queue.offer(
-			answers,
-			Effect.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
-		)
-		yield* TestClock.adjust('1 second')
-		app.lifecycle.check()
-		yield* TestClock.adjust('1 second')
-		yield* Deferred.succeed(release, undefined)
-		yield* Fiber.join(writing)
-		yield* TestClock.adjust('1 second')
-		assert.notStrictEqual(app.registry.get(app.lifecycle.credentials), generation)
-		assert.isTrue(Option.isNone(MutableHashMap.get(fixture.entries, 'copy')))
+			const release = yield* Deferred.make<void>()
+			const writing = yield* Effect.forkChild(app.lifecycle.commit(generation, Deferred.await(release)), {
+				startImmediately: true
+			})
+			app.lifecycle.check()
+			yield* Queue.offer(answers, answer.first)
+			yield* TestClock.adjust('1 second')
+			app.lifecycle.check()
+			yield* Queue.offer(answers, answer.second)
+			yield* TestClock.adjust('1 second')
+			yield* Deferred.succeed(release, undefined)
+			yield* Fiber.join(writing)
+			yield* TestClock.adjust('1 second')
+			assert.isTrue(Option.isNone(MutableHashMap.get(fixture.entries, 'copy')))
+			assert.deepStrictEqual(AsyncResult.value(app.registry.get(app.lifecycle.account)), answer.last)
+		}
 	})
 )
 

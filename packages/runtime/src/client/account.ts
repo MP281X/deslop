@@ -1,4 +1,4 @@
-import {Struct, Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, pipe} from 'effect'
+import {Struct, Cause, Clock, Effect, MutableRef, Option, Predicate, Result, Schedule, Semaphore, pipe} from 'effect'
 
 import {HttpClientRequest} from 'effect/http'
 import type {Headers, HttpClientResponse} from 'effect/http'
@@ -150,9 +150,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 
 	const signInRequestedAtom = Atom.make(false)
 
-	// Only the wait for an answer can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
+	// Only its waits can be cut short, by a newer check: an answer that arrived is always settled, or a refusal would be lost with it.
 	const checkAccount = Effect.fnUntraced(function* (expected: number) {
-		if (yield* Effect.isFailure(restoreSignOut(expected))) {
+		if (yield* Effect.isFailure(Effect.interruptible(restoreSignOut(expected)))) {
 			if (!state.isCurrent(expected)) return false
 			registry.set(
 				state.currentAtom,
@@ -192,23 +192,21 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		return Option.isSome(state.snapshots) || registry.get(state.verifyingAtom)
 	}, Effect.uninterruptible)
 
+	// One at a time: a newer check asks only once an answer that arrived before it is settled, so the newest answer is always the last word.
+	const turns = Semaphore.makeUnsafe(1)
 	const checkAtom = Atom.keepAlive(
 		Atom.make(
-			Effect.suspend(() => {
-				if (registry.get(state.changingAtom)) return Effect.void
-				const expected = registry.get(state.credentialsAtom)
-				MutableRef.set(state.checking, Option.some(expected))
-				return checkAccount(expected).pipe(
-					Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
-					Effect.ensuring(
-						Effect.sync(() => {
-							if (Option.contains(MutableRef.get(state.checking), expected)) {
-								MutableRef.set(state.checking, Option.none())
-							}
-						})
+			turns.withPermit(
+				Effect.suspend(() => {
+					if (registry.get(state.changingAtom)) return Effect.void
+					const expected = registry.get(state.credentialsAtom)
+					MutableRef.set(state.checking, Option.some(expected))
+					return checkAccount(expected).pipe(
+						Effect.repeat($ => Schedule.while($(Schedule.spaced('2 seconds')), step => step.input)),
+						Effect.ensuring(Effect.sync(() => MutableRef.set(state.checking, Option.none())))
 					)
-				)
-			})
+				})
+			)
 		)
 	)
 
