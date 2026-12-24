@@ -45,7 +45,7 @@ runApp({
 			layerRpc({group: WallRpcs, handlers}),
 			layerMcp({
 				instructions:
-					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does. For every route use list_operations; if you have a trace id, show_trace directly. search_traces finds individual requests and search_logs finds uncorrelated causes.',
+					'check_apps says which apps are fine, odd or broken, as Scope’s own screen does. For every route use list_operations; if you have a trace id, show_trace directly. measure_latency counts one step and how it ended, such as the sign-in checks of Identity.resolve. search_traces finds individual requests and search_logs finds uncorrelated causes.',
 				registrations: McpServer.toolkit(toolkit).pipe(
 					Layer.provide(
 						Layer.mergeAll(healthToolHandlers, searchToolHandlers, ingestionToolHandlers, traceAppHandlers)
