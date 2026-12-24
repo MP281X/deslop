@@ -9,7 +9,7 @@ export const CHAPTERS_FAILED = 'Couldn’t load chapters' // reported
 export const label = 'Loading activity…' // reported
 // file: apps/opm/src/library/screen.ts
 export const loading = (title: string) => `Loading ${title}` // reported
-// file: apps/trips/src/tickets/view.ts
+// file: apps/trips/src/previews/screen.ts
 export const OPENING_TICKET = 'Opening ticket…' // reported
 // file: apps/deploy/src/home/iphone.ts
 export const label = 'Loading' // reported
