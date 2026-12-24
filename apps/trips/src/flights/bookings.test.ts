@@ -262,6 +262,15 @@ it('replaces no other leg of the booking on a pass for one leg', () => {
 		leg(booked('RTN'), '450', 'LHR', 'EDI', 24)
 	]
 	assert.deepStrictEqual(upsert(journey, Array.take(journey, 1)), journey)
+	// Nor the other flight of its route, when the pass prints no e-ticket.
+	const pair = [
+		ticket(booked('PAIR', {ticket: Option.some('1251111111111')}), '701'),
+		ticket(booked('PAIR', {ticket: Option.some('1252222222222')}), '704')
+	]
+	assert.deepStrictEqual(Array.map(upsert(pair, [ticket(pass('PAIR', NOWHERE), '704')]), Struct.get('number')), [
+		'701',
+		'704'
+	])
 	// A confirmation of the whole new journey replaces the flights it lacks.
 	assert.deepStrictEqual(
 		Array.map(
