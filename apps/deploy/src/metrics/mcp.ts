@@ -1,4 +1,18 @@
-import {Array, Duration, Effect, Function, Number, Option, Order, Record, Schema, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Duration,
+	Effect,
+	Function,
+	Number,
+	Option,
+	Order,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Tool} from 'effect/ai'
 
@@ -8,11 +22,11 @@ import {AppResourceUsage, HistoryQuery, MachineNow, ResourceSort} from './contra
 import type {AppSample, HistoryRead, Sample} from './contract.ts'
 import {Metrics} from './server.ts'
 import {bandName, chartWindow, mean, meansOf, roundedPercent} from './shared.ts'
+import {resourcesAnswer} from './web.ts'
 
 import {MachineHealth} from '#health/server.ts'
-import {apart, appsView} from '#health/web.ts'
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppId, Snapshot} from '#inventory/contract.ts'
+import type {AppId, ItemId, Snapshot} from '#inventory/contract.ts'
 import {ownerNames, workloadName} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
 import {Machine} from '#machine/server.ts'
@@ -239,23 +253,26 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					(history, snapshot) => focusedResourceHistory({history, snapshot}, input),
 					{concurrent: true}
 				),
-			// The page's own tiles of the apps the model was given, over the window it read.
+			// The page's own tiles of what the model was given, over the window it read.
 			read_resource_history_view: Effect.fnUntraced(function* (input) {
 				const [snapshot, stands] = yield* Effect.all([machine.snapshot, health.newestOver(input.result.minutes)], {
 					concurrency: 'unbounded'
 				})
-				const names = Array.map(input.result.apps, Struct.get('name'))
-				const ids = pipe(
+				// A helper's own tile stands after the one that holds it.
+				function tileOf(id: ItemId) {
+					return pipe(
+						stands,
+						Array.findLast(stand => Array.contains(stand.items, id)),
+						Option.map(Struct.get('tile'))
+					)
+				}
+				const apps = pipe(
 					snapshot.items,
-					Array.filter(
-						item => (item.kind === 'service' || item.kind === 'container') && Array.contains(names, workloadName(item))
-					),
-					Array.map(Struct.get('id')),
-					Array.appendAll(Option.isNone(input.result.app) ? [MACHINE] : [])
+					Array.filter(item => item.kind === 'service' || item.kind === 'container'),
+					Record.fromIterableWith(item => Tuple.make(workloadName(item), tileOf(item.id))),
+					Record.getSomes
 				)
-				const found = Array.filter(stands, stand => Array.isArrayNonEmpty(Array.intersection(stand.items, ids)))
-				const tiles = apart(Array.map(found, Struct.get('tile')))
-				return yield* renderMcp(h => appsView(h, tiles, {alone: false}))
+				return yield* renderMcp(h => resourcesAnswer(h, input.result, {apps, machine: tileOf(MACHINE)}))
 			})
 		})
 	})
