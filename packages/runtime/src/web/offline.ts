@@ -3,21 +3,6 @@ import {Schema} from 'effect'
 export type AssetList = typeof AssetList.Type
 export const AssetList = Schema.fromJsonString(Schema.Array(Schema.String))
 
-// The service worker runs this as plain JavaScript, without the Effect runtime.
-export function nextActivation(
-	current: string,
-	releases: readonly {readonly name: string; readonly sequence: number}[]
-) {
-	// With no other release, the previous one is the current one, which is kept anyway.
-	const newest = {previous: {name: current, sequence: 0}, sequence: 0}
-	for (const release of releases) {
-		if (release.sequence > newest.sequence) newest.sequence = release.sequence
-		if (release.name !== current && release.sequence > newest.previous.sequence) newest.previous = release
-	}
-	// oxlint-disable-next-line @deslop/lint/library-operation -- The offline worker embeds this function without Effect imports.
-	return {previous: newest.previous.name, sequence: newest.sequence + 1}
-}
-
 // The generated worker precaches only build artifacts, without credentials, and never stores a navigation response.
 export function offlineWorker(version: string, assets: readonly string[]) {
 	// oxlint-disable-next-line effecttsgo/schema-sync -- The synchronous Vite hook only passes emitted asset paths, all strings.
@@ -25,18 +10,26 @@ export function offlineWorker(version: string, assets: readonly string[]) {
 	return `
 const prefix = 'deslop-static-'
 const version = prefix + '${version}'
-const activationMarker = '/.deslop-activation'
 const assets = new Set(${paths})
 const routes = new URL(self.location.href).searchParams.getAll('route')
-const nextActivation = (${nextActivation.toString()})
 const otherReleases = () => caches.keys().then(
 	keys => keys.filter(key => key.startsWith(prefix) && key !== version)
 )
 const cached = (release, path) => caches.match(path, {cacheName: release})
+async function install() {
+	const responses = await Promise.all(Array.from(assets, async path => {
+		const response = await fetch(new Request(path, {cache: path.startsWith('/assets/') ? 'force-cache' : 'reload', credentials: 'omit', redirect: 'error'}))
+		if (!response.ok) throw new TypeError(path + ' answered ' + response.status)
+		return [path, response]
+	}))
+	// CacheStorage lists caches in the order they were made, so a release that comes back is stored again as the newest.
+	await caches.delete(version)
+	const cache = await caches.open(version)
+	await Promise.all(responses.map(([path, response]) => cache.put(path, response)))
+	await self.skipWaiting()
+}
 self.addEventListener('install', event => {
-	event.waitUntil(caches.open(version).then(cache => cache.addAll(
-		Array.from(assets, path => new Request(path, {cache: path.startsWith('/assets/') ? 'force-cache' : 'reload', credentials: 'omit', redirect: 'error'}))
-	)).then(() => self.skipWaiting()))
+	event.waitUntil(install())
 })
 // A cache miss is the Cache API's own undefined; older releases are read only if the active one misses.
 async function keptAsset(path) {
@@ -48,17 +41,9 @@ async function keptAsset(path) {
 	}
 	return undefined
 }
+// The release before this one stays, for the pages it still has open.
 async function activate() {
-	const names = [...await otherReleases(), version]
-	const activations = await Promise.all(names.map(async name => {
-		const marker = await cached(name, activationMarker)
-		const sequence = Number(await marker?.text())
-		return {name, sequence: Number.isSafeInteger(sequence) && sequence > 0 ? sequence : 0}
-	}))
-	const next = nextActivation(version, activations)
-	// Record activation, not installation: an existing cache can become active again on rollback.
-	await (await caches.open(version)).put(activationMarker, new Response(String(next.sequence)))
-	await Promise.all(names.filter(name => name !== version && name !== next.previous).map(name => caches.delete(name)))
+	await Promise.all((await otherReleases()).slice(0, -1).map(name => caches.delete(name)))
 	await self.clients.claim()
 }
 self.addEventListener('activate', event => {

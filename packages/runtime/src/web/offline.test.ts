@@ -1,46 +1,70 @@
+// oxlint-disable-next-line @deslop/lint/test-boundaries -- the worker is generated JavaScript: running it is the only way to test the code that ships
+import {runInNewContext} from 'node:vm'
+
 import {assert, it} from '@effect/vitest'
 
-import {Array, Struct} from 'effect'
+import {Effect} from 'effect'
 
-import {nextActivation} from './offline.ts'
+import {offlineWorker} from './offline.ts'
 
-function keptDuring(deployments: readonly string[]) {
-	const [, kept] = Array.mapAccum(deployments, Array.empty<{name: string; sequence: number}>(), (releases, current) => {
-		// CacheStorage keeps creation order even when an existing cache becomes active again.
-		const installed = Array.some(releases, release => release.name === current)
-			? releases
-			: // oxlint-disable-next-line @deslop/lint/no-accumulating-copy -- Only the current and previous cache survive each activation, so the fixture copies at most two entries.
-				Array.append(releases, {name: current, sequence: 0})
-		const next = nextActivation(current, installed)
-		const retained = Array.flatMap(installed, release => {
-			if (release.name === current) return [{name: current, sequence: next.sequence}]
-			if (release.name === next.previous) return [release]
-			return []
+// The part of a browser the worker needs, in plain JavaScript like the worker: caches are listed in the order they were made. Each letter of `deploys` is a release installed and activated in turn, a small one without a network; the answer is what is kept after each.
+const BROWSER = `(async () => {
+	const stored = new Map()
+	const caches = {
+		delete: async name => stored.delete(name),
+		keys: async () => [...stored.keys()],
+		open: async name => {
+			if (!stored.has(name)) stored.set(name, new Map())
+			return {put: async (path, response) => { stored.get(name).set(path, response) }}
+		}
+	}
+	const kept = []
+	for (const deploy of deploys) {
+		const listeners = {}
+		const self = {
+			addEventListener: (type, listener) => { listeners[type] = listener },
+			clients: {claim: async () => {}},
+			location: {href: 'https://app.test/worker.js'},
+			skipWaiting: async () => {}
+		}
+		const run = type => new Promise((resolve, reject) => listeners[type]({waitUntil: done => done.then(resolve, reject)}))
+		new Function('self', 'caches', 'fetch', 'Request', workerFor(deploy.toUpperCase()))(
+			self, caches, async () => ({ok: deploy === deploy.toUpperCase()}), class {}
+		)
+		await run('install').then(() => run('activate'), () => {})
+		kept.push([...stored].map(([name, files]) => name.slice(-1) + files.size).join(' '))
+	}
+	return JSON.stringify(kept)
+})().catch(String).then(answer)`
+
+function keptAfter(deploys: string) {
+	return Effect.callback<string>(resume => {
+		runInNewContext(BROWSER, {
+			URL,
+			answer: (kept: string) => {
+				resume(Effect.succeed(kept))
+			},
+			deploys,
+			workerFor: (version: string) => offlineWorker(version, ['/index.html', '/assets/a.js'])
 		})
-		return [retained, Array.map(retained, Struct.get('name'))]
 	})
-	return kept
 }
 
-it('keeps the previous active release across successive deploys', () => {
-	assert.deepStrictEqual(keptDuring(['A', 'B', 'C']), [['A'], ['A', 'B'], ['B', 'C']])
-})
+it.effect(
+	'keeps the release before the active one, the one that came back after a rollback included',
+	Effect.fnUntraced(function* () {
+		assert.strictEqual(yield* keptAfter('ABC'), '["A2","A2 B2","B2 C2"]')
+		assert.strictEqual(yield* keptAfter('ABAC'), '["A2","A2 B2","B2 A2","A2 C2"]')
+		assert.strictEqual(
+			yield* keptAfter('ABABACACAD'),
+			'["A2","A2 B2","B2 A2","A2 B2","B2 A2","A2 C2","C2 A2","A2 C2","C2 A2","A2 D2"]'
+		)
+	})
+)
 
-it('remembers that a rolled-back release activated most recently', () => {
-	assert.deepStrictEqual(keptDuring(['A', 'B', 'A', 'C']), [['A'], ['A', 'B'], ['A', 'B'], ['A', 'C']])
-})
-
-it('keeps activation order across repeated rollbacks', () => {
-	assert.deepStrictEqual(keptDuring(['A', 'B', 'A', 'B', 'A', 'C', 'A', 'C', 'A', 'D']), [
-		['A'],
-		['A', 'B'],
-		['A', 'B'],
-		['A', 'B'],
-		['A', 'B'],
-		['A', 'C'],
-		['A', 'C'],
-		['A', 'C'],
-		['A', 'C'],
-		['A', 'D']
-	])
-})
+it.effect(
+	'leaves every kept release alone when the next one cannot be fetched',
+	Effect.fnUntraced(function* () {
+		assert.strictEqual(yield* keptAfter('ABcaC'), '["A2","A2 B2","A2 B2","A2 B2","B2 C2"]')
+	})
+)

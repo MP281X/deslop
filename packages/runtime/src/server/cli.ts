@@ -286,18 +286,13 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 								Option.fromUndefinedOr(flags['DOMAIN'])
 							)
 							// The unit runs whatever `current` links to: this package now, the updater's releases later.
-							const entry = path.join(
-								yield* linkRelease(name, 'current', yield* fs.realPath(packageRoot)),
-								'dist',
-								'server.js'
-							)
+							const entry = path.join(yield* linkRelease(name, yield* fs.realPath(packageRoot)), 'dist', 'server.js')
 							const args = Array.flatten(
 								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
 							)
 							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
 							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
-							// The first release that answers is the one the first update falls back to.
-							yield* confirmRelease(name, urls)
+							yield* confirmRelease(name, urls, metadata.version)
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),

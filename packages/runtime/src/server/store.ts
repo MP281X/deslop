@@ -4,7 +4,7 @@ import {Config, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
@@ -36,16 +36,6 @@ export const dataDirectory = Effect.gen(function* () {
 	yield* (yield* FileSystem.FileSystem).chmod(directory, 0o700)
 	return directory
 })
-
-// Every app's database once held its own sign-ins; Gateway's cookie replaced them.
-const retiredSessions = Layer.effectDiscard(
-	Migrator.make({})({
-		loader: Migrator.fromRecord({
-			'0002_drop_sessions': Effect.flatMap(SqlClient.SqlClient, sql => sql`DROP TABLE IF EXISTS sessions`)
-		}),
-		table: 'sessions_migrations'
-	})
-)
 
 // WAL commits need no sync of their own to survive a crash of the app; freed pages return to the disk and the planner's statistics stay current every hour.
 const tuned = Layer.effectDiscard(
@@ -103,10 +93,7 @@ export function layerDataStore(directory: string) {
 					}
 				}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
 			}
-			return Layer.provideMerge(
-				retiredSessions,
-				Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
-			)
+			return Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
 		})
 	)
 }
