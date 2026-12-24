@@ -51,7 +51,7 @@ import {DeployError} from '#machine/contract.ts'
 import {Proxies} from '#proxies/server.ts'
 
 // How long what passes by itself, such as an app that restarts or is busy, may hold an exposure before it is trouble. Of 282 such silences in three busy days the longest took 42 seconds.
-const LASTING = Duration.toMillis('1 minute')
+const LASTING = Duration.toNanosUnsafe('1 minute')
 
 const asStorageDeployError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause: Option.some(cause), message: 'The owned exposures could not be read or written.'})
@@ -111,7 +111,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		// The sites Caddy last loaded in this process; none until the first pass loads them, so Caddy restarts onto this release's binary, and none again after a failed load, since what Caddy then holds is unknown.
 		const loaded = yield* Ref.make(Option.none<readonly Exposure[]>())
 		// Since when each exposure is not as saved.
-		const since = yield* Ref.make<Record<ExposureName, number>>({})
+		const since = yield* Ref.make<Record<ExposureName, bigint>>({})
 		// Why each exposure is not as saved, from the last pass; what may pass by itself is told once it lasted.
 		const problems = yield* Ref.make<Record<ExposureName, string>>({})
 		const passFailure = yield* Ref.make(Option.none<string>())
@@ -185,17 +185,18 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				held: Record.size(found) - Record.size(refused),
 				refused: Record.size(refused)
 			})
-			const now = yield* Clock.currentTimeMillis
+			const now = yield* Clock.monotonicTimeNanos
 			const earlier = yield* Ref.get(since)
-			yield* Ref.set(
-				since,
-				Record.map(found, (_, name) => earlier[name] ?? now)
+			const held = Record.map(found, (_, name) =>
+				pipe(earlier, Record.get(name), Option.getOrElse(Function.constant(now)))
 			)
-			const lasting = Record.filter(found, (_, name) => now - (earlier[name] ?? now) >= LASTING)
+			yield* Ref.set(since, held)
+			const lasting = Record.filter(held, start => now - start >= LASTING)
 			if (!Record.isEmptyRecord(lasting)) {
 				// Fails on every pass for as long as it lasts, so Scope shows it red and alerts.
 				yield* pipe(
-					Record.collect(lasting, (name, reason) => `${name}: ${reason}`),
+					Record.intersection(found, lasting, Function.identity),
+					Record.collect((name, reason) => `${name}: ${reason}`),
 					Array.join('. '),
 					message => DeployError.make({message}),
 					Effect.withSpan('Exposures.lasting'),

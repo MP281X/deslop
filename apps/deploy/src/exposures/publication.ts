@@ -44,10 +44,14 @@ export const reconcileCaddy = Effect.fn('Publication.reconcileCaddy')(function* 
 ) {
 	const previous = yield* Ref.get(loaded)
 	// A site whose port cannot be read stays as Caddy has it, so it neither goes down nor holds back the others.
+	const unreadable = Array.filter(rows, entry => entry.seen === 'Unavailable')
 	const prior = HashSet.fromIterable(
 		Array.map(
 			yield* Option.match(previous, {
-				onNone: () => proxies.served(Array.map(rows, Struct.get('row'))),
+				onNone: () =>
+					Array.isReadonlyArrayEmpty(unreadable)
+						? Effect.succeed(Array.empty<Exposure>())
+						: proxies.served(Array.map(unreadable, Struct.get('row'))),
 				onSome: Effect.succeed
 			}),
 			Struct.get('name')

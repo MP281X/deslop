@@ -102,7 +102,7 @@ const worker = Effect.fnUntraced(function* () {
 		} satisfies PortSources
 	})
 	const caddyUp = MutableRef.make(true)
-	const file = MutableRef.make<readonly Exposure[]>([])
+	const serving = MutableRef.make<readonly Exposure[]>([])
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -114,7 +114,6 @@ const worker = Effect.fnUntraced(function* () {
 		asked,
 		caddyUp,
 		container,
-		file,
 		gate,
 		lastApply,
 		layer: Layer.mergeAll(
@@ -125,7 +124,7 @@ const worker = Effect.fnUntraced(function* () {
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
 					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
-					MutableRef.set(file, rows)
+					MutableRef.set(serving, rows)
 				}),
 				runtime: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(probed, port)
@@ -136,7 +135,7 @@ const worker = Effect.fnUntraced(function* () {
 				}),
 				served: rows =>
 					Effect.succeed(
-						Array.filter(rows, row => Array.some(MutableRef.get(file), site => site.hostname === row.hostname))
+						Array.filter(rows, row => Array.some(MutableRef.get(serving), site => site.hostname === row.hostname))
 					),
 				validate: () => MutableRef.get(afterCheck)
 			}),
@@ -147,6 +146,7 @@ const worker = Effect.fnUntraced(function* () {
 		ownershipUnavailable,
 		probed,
 		runtime,
+		serving,
 		unreadableRuntime
 	}
 })
@@ -248,9 +248,23 @@ it.layer(NodeServices.layer)(test => {
 				['web', 'configured; check backend', 'quiet']
 			])
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
-			MutableRef.set(host.file, [])
+			MutableRef.set(host.serving, [])
 			yield* restart
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
+		}, Effect.scoped)
+	)
+
+	test.effect(
+		'a site Caddy never loaded is not published once its port cannot be read',
+		Effect.fnUntraced(function* () {
+			const host = yield* worker()
+			const exposures = yield* start(yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped(), host.layer)
+			MutableRef.set(host.caddyUp, false)
+			assert.instanceOf(yield* Effect.flip(exposures.expose(WEB)), DeployError)
+			MutableRef.set(host.caddyUp, true)
+			MutableRef.set(host.ownershipUnavailable, true)
+			yield* TestClock.adjust('5 seconds')
+			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web'], []])
 		}, Effect.scoped)
 	)
 
@@ -443,7 +457,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'an exposure whose port nobody listens on is withdrawn at once, fails a step once that lasts a minute, and returns with its owner',
+		'an exposure whose port nobody listens on is withdrawn at once, fails every pass once that lasts a minute, and returns with its owner',
 		Effect.fnUntraced(function* () {
 			const failed = MutableRef.make<readonly string[]>([])
 			const tracer = Tracer.make({
@@ -471,6 +485,9 @@ it.layer(NodeServices.layer)(test => {
 			assert.deepStrictEqual(MutableRef.get(failed), [])
 			yield* lastingMinute
 			assert.deepStrictEqual(MutableRef.get(failed), ['Exposures.lasting'])
+			yield* TestClock.adjust('30 seconds')
+			yield* TestClock.adjust('30 seconds')
+			assert.deepStrictEqual(MutableRef.get(failed), ['Exposures.lasting', 'Exposures.lasting', 'Exposures.lasting'])
 			const items = yield* exposures.items
 			assert.deepStrictEqual(states(items), [['web', 'configured; check backend', 'warning']])
 			assert.include(
