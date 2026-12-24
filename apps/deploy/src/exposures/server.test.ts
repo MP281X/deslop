@@ -124,6 +124,8 @@ const machine = Effect.fnUntraced(function* () {
 					FileSystem.makeNoop({
 						exists: file => Effect.succeed(MutableHashMap.has(files, file)),
 						makeDirectory: () => Effect.void,
+						readFileString: file =>
+							Effect.succeed(pipe(files, MutableHashMap.get(file), Option.getOrElse(Function.constant('')))),
 						rename: (from, to) =>
 							Effect.sync(() => {
 								MutableHashMap.set(files, to, Option.getOrThrow(MutableHashMap.get(files, from)))
@@ -206,17 +208,22 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'another program on the port closes that app alone until its service is back, whether or not the ports can be read meanwhile',
+		'another program on the port closes that app alone until its service is back, also for a Deploy that starts and cannot read the ports',
 		Effect.fnUntraced(function* () {
 			const host = yield* machine()
-			const exposures = yield* host.start
-			yield* settled(exposures.expose(STASH))
-			yield* settled(exposures.expose(OPM))
-			MutableRef.set(host.sockets, [held(STASH, 66), held(OPM, 42)])
-			yield* TestClock.adjust('31 seconds')
-			assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
-			assert.deepStrictEqual(yield* shown(exposures), ['opm quiet', 'stash warns'])
+			yield* Effect.scoped(
+				Effect.gen(function* () {
+					const exposures = yield* host.start
+					yield* settled(exposures.expose(STASH))
+					yield* settled(exposures.expose(OPM))
+					MutableRef.set(host.sockets, [held(STASH, 66), held(OPM, 42)])
+					yield* TestClock.adjust('31 seconds')
+					assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
+					assert.deepStrictEqual(yield* shown(exposures), ['opm quiet', 'stash warns'])
+				})
+			)
 			MutableRef.set(host.readable, false)
+			yield* host.start
 			yield* TestClock.adjust('31 seconds')
 			assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
 			MutableRef.set(host.readable, true)

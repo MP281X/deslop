@@ -4,6 +4,7 @@ import {
 	Context,
 	Duration,
 	Effect,
+	Fiber,
 	FileSystem,
 	Function,
 	HashSet,
@@ -141,8 +142,16 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const loaded = yield* Ref.make(Option.none<string>())
 		// The apps in it, which a removal leaves here until Caddy has let go of them.
 		const served = yield* Ref.make<readonly Exposure[]>([])
-		// Those whose port something else holds, which no load publishes.
-		const closed = yield* Ref.make(HashSet.empty<ExposureName>())
+		// The sites whose port something else holds, which no load publishes. Until the first look those are the saved apps Caddy's file leaves out, so a start of Deploy that cannot read the ports opens nothing.
+		const file = Option.getOrElse(yield* Effect.option(fs.readFileString(configFile)), Function.constant(''))
+		const closed = yield* Ref.make(
+			pipe(
+				Option.getOrElse(yield* Effect.option(saved), () => Array.empty<Exposure>()),
+				Array.filter(row => !String.includes(file, `\n${row.hostname} {`)),
+				Array.map(siteOf),
+				HashSet.fromIterable
+			)
+		)
 		const refused = yield* Ref.make(Option.none<string>())
 		const lock = yield* Semaphore.make(1)
 
@@ -178,7 +187,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		// Caddy serves exactly the saved apps whose port is their own; answers whether it had to load. Every round makes it so, so a load that failed, a removal's too, is tried again.
 		const apply = Effect.gen(function* () {
 			const others = yield* Ref.get(closed)
-			const rows = Array.filter(yield* saved, row => !HashSet.has(others, row.name))
+			const rows = Array.filter(yield* saved, row => !HashSet.has(others, siteOf(row)))
 			// A stop waits at most ten seconds for open connections such as WebSockets, never forever.
 			const text = `{\n\tadmin ${CADDY_ADMIN}\n\tgrace_period 10s\n\tpersist_config off\n\tstorage file_system {\n\t\troot ${storage}\n\t}\n}\n\n${pipe(
 				rows,
@@ -204,6 +213,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			Effect.mapError(cause => DeployError.make({cause: Option.some(cause), message: REFUSED})),
 			Effect.tapError(() => pipe(refused, Ref.set(Option.some(REFUSED)), Effect.andThen(changed)))
 		)
+
+		// A saved change reaches Caddy even when whoever asked for it has gone.
+		const settled = pipe(apply, Effect.forkIn(yield* Effect.scope), Effect.flatMap(Fiber.join))
 
 		// Only a redirect-free answer attests to the local port.
 		const runtimeAt = Effect.fnUntraced(
@@ -261,7 +273,14 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			const rows = yield* saved
 			const judged = yield* Effect.result(judge(rows))
 			if (Result.isSuccess(judged)) {
-				yield* Ref.set(closed, HashSet.fromIterable(Record.keys(Record.filter(judged.success, found => !found.passes))))
+				const open = Record.filter(judged.success, Struct.get('passes'))
+				yield* pipe(
+					rows,
+					Array.filter(row => Record.has(judged.success, row.name) && !Record.has(open, row.name)),
+					Array.map(siteOf),
+					HashSet.fromIterable,
+					sites => Ref.set(closed, sites)
+				)
 			}
 			// Unread, a port says nothing new: what was open stays open and what was closed stays closed.
 			const found = Result.getOrElse(judged, cause => unread(rows, cause.message))
@@ -279,22 +298,26 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 				Record.map(Struct.get('reason'))
 			)
 			const news = !Record.makeEquivalence(String.Equivalence)(yield* Ref.getAndSet(problems, told), told)
-			if (news) yield* changed
-			const moved = yield* applied
+			if (news) {
+				yield* changed
+				if (!Record.isEmptyRecord(told)) yield* Effect.logWarning('Owned exposures are not as saved', told)
+			}
 			if (!Record.isEmptyRecord(lasting)) {
 				// Fails on every round for as long as it lasts, so Scope shows it red and alerts.
-				return yield* pipe(
+				yield* pipe(
 					Record.intersection(told, lasting, Function.identity),
 					Record.collect((name, reason) => `${name}: ${reason}`),
 					Array.join('. '),
-					message => DeployError.make({message})
+					message => DeployError.make({message}),
+					Effect.withSpan('Exposures.lasting'),
+					Effect.ignore({log: 'Debug', message: 'An exposure is still not as saved'})
 				)
 			}
-			return news || moved
+			return (yield* applied) || news
 		})
 		yield* everySoOften(
 			'Exposures.reconcile',
-			{every: '30 seconds', failed: 'Owned exposures are not yet as saved; Deploy tries again'},
+			{every: '30 seconds', failed: 'Caddy is not in line with the owned exposures; Deploy tries again'},
 			reconcile
 		)
 
@@ -307,9 +330,9 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 					return yield* DeployError.make({message: 'Remove the existing owned exposure before changing it'})
 				}
 				yield* sql`INSERT INTO ${sql(Exposure.table)} ${sql.insert(yield* Schema.encodeEffect(Exposure.insert)(row))}`
-				yield* Ref.update(closed, HashSet.remove(input.name))
+				yield* Ref.update(closed, HashSet.remove(siteOf(row)))
 				yield* changed
-				yield* Effect.mapError(apply, cause =>
+				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),
 						message: `The exposure is saved and Deploy keeps applying it: ${REFUSED}`
@@ -320,11 +343,12 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			hide: Effect.fn('Exposures.hide')(function* (name: ExposureName) {
 				yield* Effect.annotateCurrentSpan({exposure: name})
 				const removed = yield* sql`DELETE FROM ${sql(Exposure.table)} WHERE name = ${name} RETURNING name`
-				if (Array.isReadonlyArrayEmpty(removed)) {
+				// One that Caddy has not let go of yet is asked for again.
+				if (Array.isReadonlyArrayEmpty(removed) && !Array.some(yield* Ref.get(served), row => row.name === name)) {
 					return yield* DeployError.make({message: 'Deploy does not own this exposure'})
 				}
 				yield* changed
-				yield* Effect.mapError(apply, cause =>
+				yield* Effect.mapError(settled, cause =>
 					DeployError.make({
 						cause: Option.some(cause),
 						message: `The removal is saved and Deploy finishes it on its own: ${REFUSED}`
