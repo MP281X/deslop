@@ -143,8 +143,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 		sealedAtom,
 		signingOutAtom,
 		// The device copy of a view, which only the account that saved it may reopen.
-		snapshot: <A>(schema: Schema.Codec<A, unknown>, options: {readonly compact?: (value: A) => A} = {}) => {
-			const codec = Option.map(snapshots, cache => cache.snapshot(schema, options))
+		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
+			const codec = Option.map(snapshots, cache => cache.snapshot(schema))
 
 			return {
 				load: Effect.gen(function* () {
