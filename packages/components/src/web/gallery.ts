@@ -21,6 +21,7 @@ import {Cell, Meta, RowTarget, Table, TableGroup, TableRow, Text} from './table.
 import {Tiles} from './tiles.ts'
 import {CodeRow, CodeTile, Line, LineChange, LineLead, LineRide, LineRow, LineStop, LineTrip, Ticket} from './trip.ts'
 import type {RideOptions} from './trip.ts'
+import {WallView} from './wall.ts'
 
 import {deleteItem} from '#src/shared/components.ts'
 import {percentFigure} from '#src/shared/format.ts'
@@ -29,6 +30,7 @@ import type {Press, ToolbarOptions} from '#src/shared/model.ts'
 import {LOADING, READY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 import {APP_TINTS} from '#src/shared/tokens.ts'
+import {HOURS, Hour, Tile, TileId, Wall} from '#src/shared/wall.ts'
 
 const COLUMNS = {
 	cpu: {label: 'CPU', optional: true, width: 'minmax(64px, 160px)'},
@@ -74,6 +76,24 @@ const RIDE: RideOptions = {
 	seat: Option.some('61, 62'),
 	symbol: 'tram.fill'
 }
+
+// One tile failing, as a wall leads with it.
+const WALL = Wall.make({
+	tiles: Array.map(['stash', 'gateway', 'opm', 'trips', 'scope', 'deploy'], app => {
+		const isBroken = app === 'stash'
+		return Tile.make({
+			facts: [{label: 'Route', value: 'GET /pictures'}],
+			figure: '42',
+			health: isBroken ? 'broken' : 'fine',
+			hours: Array.makeBy(HOURS, at =>
+				Hour.make(isBroken && at > 20 ? {health: 'broken', much: 2.5} : {health: 'fine', much: 1 + Math.sin(at / 2)})
+			),
+			id: TileId.make(app),
+			name: app,
+			words: isBroken ? 'pictures lost' : 'runs today'
+		})
+	})
+})
 
 function galleryAccount(still: Press) {
 	return {
@@ -544,6 +564,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					plot('answer'),
 					answers
 				),
+			h.div.class('ui-mcp').children(WallView(h, {opened: Option.none(), wall: WALL})),
 			Shell(h, {
 				account: {...galleryAccount(still), account: Option.none()},
 				app: 'deploy',

@@ -82,10 +82,6 @@ function hourOf(at: number, frame: RangeFrame) {
 	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
 }
 
-function tenths(value: number) {
-	return `${Number.round(value, 1)}`
-}
-
 // One app from its runs of the day and the failures still going.
 function appOf(
 	app: AppChoice,
@@ -151,6 +147,7 @@ function appOf(
 		Array.filter(read.uses, use => use.at > read.frame.last - 3),
 		read.frame
 	)
+	const runs = runsOf(read.uses)
 	// What half the runs stayed within.
 	const typical = pipe(
 		read.uses,
@@ -159,17 +156,17 @@ function appOf(
 			runs: sofar.runs + use.runs,
 			typicalMs: use.typicalMs
 		})),
-		Array.findFirst(sofar => sofar.runs > 0 && sofar.runs * 2 >= runsOf(read.uses)),
-		Option.map(found => Number.max(0.1, Duration.toSeconds(found.typicalMs)))
+		Array.findFirst(sofar => sofar.runs > 0 && sofar.runs * 2 >= runs),
+		Option.map(Struct.get('typicalMs'))
 	)
 	const tile = Option.match(pace.slowed, {
 		onNone: () =>
 			Tile.make({
 				...shared,
-				facts: [{label: 'Runs today', value: countFormat.format(runsOf(read.uses))}],
-				figure: tenths(Option.getOrElse(typical, Function.constant(0))),
+				facts: Option.toArray(Option.map(typical, took => ({label: 'Usually takes', value: durationOf(took)}))),
+				figure: countFormat.format(runs),
 				health: 'fine',
-				words: 'seconds'
+				words: `${nounOf(runs, 'run', 'runs')} today`
 			}),
 		onSome: route =>
 			Tile.make({
@@ -181,7 +178,7 @@ function appOf(
 						Option.map(usualOf(read.frame.usual, route.key), usual => ({label: 'Usually', value: durationOf(usual)}))
 					)
 				],
-				figure: `${tenths(pace.much)}×`,
+				figure: `${Number.round(pace.much, 1)}×`,
 				health: 'odd',
 				words: 'slower'
 			})

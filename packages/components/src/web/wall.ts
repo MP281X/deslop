@@ -71,6 +71,7 @@ function figure<M>(h: Html.H<M>, tile: Tile) {
 		)
 }
 
+// The app's own colour for its day; on red, everything is white.
 function inks(tile: Tile) {
 	return pipe(
 		Record.get<string, {readonly dark: string; readonly light: string}>(TILE_COLORS, tile.id),
@@ -111,7 +112,7 @@ function openedTile<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPres
 		.key(`opened:${tile.id}`)
 		.class('ui-wall-opened')
 		.attrs({'aria-label': tile.name, 'data-health': tile.health, 'data-opened': tile.id, tabindex: '-1'})
-		.style({...inks(tile), viewTransitionName: `tile-${tile.id}`})
+		.style({...inks(tile), '--motion': `tile-${tile.id}`})
 	return (Option.isSome(presses) ? panel.onMount(HoldOpened({})) : panel).children(
 		h.header.children(
 			icon(h, tile),
@@ -195,7 +196,7 @@ export function WallView<M>(
 						'data-tile': tile.id,
 						role: Predicate.isUndefined(options.presses) ? 'img' : undefined
 					})
-					.style({...inks(tile), viewTransitionName: isOpen ? undefined : `tile-${tile.id}`})
+					.style({...inks(tile), '--motion': `tile-${tile.id}`})
 					.children(icon(h, tile), tile.health !== 'fine' && figure(h, tile), day(h, tile))
 			})
 		)

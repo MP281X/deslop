@@ -12,7 +12,7 @@
 	height: 100%;
 	max-height: 880px;
 	margin: 0 auto;
-	padding: 0 8px 8px;
+	padding: 8px;
 }
 
 /* The page under a wall is the ground its tiles stand on. */
@@ -40,6 +40,8 @@
 	color: var(--ink);
 	container: tile / size;
 	font: inherit;
+	view-transition-class: wall;
+	view-transition-name: var(--motion);
 }
 
 button.ui-wall-tile {
@@ -59,7 +61,7 @@ button.ui-wall-tile:active {
 
 /* Broken: the tile itself is red and everything on it white. */
 .ui-wall-tile[data-health='broken'] {
-	--tile: var(--wall-on-broken);
+	--day: var(--wall-on-broken);
 
 	background: var(--wall-broken);
 	color: var(--wall-on-broken);
@@ -117,7 +119,7 @@ button.ui-wall-tile:active {
 	width: var(--dot);
 	height: calc(var(--dot) + (100% - var(--dot)) * var(--reach));
 	border-radius: calc(var(--dot) / 2);
-	background: var(--tile, var(--ink));
+	background: var(--day, var(--tile, var(--ink)));
 	opacity: calc(0.6 + 0.4 * min(1, var(--reach) * 3));
 }
 .ui-wall-day > i[data-none] {
@@ -167,6 +169,8 @@ button.ui-wall-tile:active {
 	border-end-start-radius: 0;
 	border-end-end-radius: 0;
 	container: tile / inline-size;
+	view-transition-class: none;
+	view-transition-name: wall-sheet;
 }
 .ui-wall-opened:focus-visible {
 	outline: none;
@@ -176,6 +180,7 @@ button.ui-wall-tile:active {
 	inset: 0;
 	z-index: 1;
 	background: var(--scrim);
+	view-transition-name: wall-scrim;
 }
 
 .ui-wall-opened > header {
@@ -292,6 +297,8 @@ button.ui-wall-tile:active {
 		max-height: none;
 		padding: 24px;
 		border-radius: 24px;
+		view-transition-class: wall-opened;
+		view-transition-name: var(--motion);
 	}
 	/* Beside an opened tile the rest are all one size, and it stands in for itself. */
 	.ui-wall[data-open] > .ui-wall-tile {
@@ -312,19 +319,46 @@ button.ui-wall-tile:active {
 	}
 }
 
-/* Tiles glide to their places as one opens or breaks, and the opened tile grows out of its own. */
+/* An opened tile grows out of its own above the rest, which fade to their new places, so no two ever cross; the sheet slides. */
 :active-view-transition-type(design-wall) {
 	&::view-transition-group(*) {
 		animation-duration: 420ms;
 		animation-timing-function: linear(0, 0.35 12%, 0.75 28%, 0.97 45%, 1.02 60%, 1);
 	}
+	&::view-transition-group(.wall) {
+		animation: none;
+	}
+	&::view-transition-group(.wall-opened) {
+		z-index: 1;
+	}
+	&::view-transition-old(.wall),
+	&::view-transition-old(.wall-opened) {
+		display: none;
+	}
+	&::view-transition-new(.wall-opened) {
+		height: 100%;
+		border-radius: 24px;
+		object-fit: none;
+		object-position: 0 0;
+		animation: none;
+	}
+	&::view-transition-new(.wall),
 	&::view-transition-group(root),
 	&::view-transition-old(root),
 	&::view-transition-new(root) {
 		animation-duration: 160ms;
 	}
-	&::view-transition-old(*),
-	&::view-transition-new(*) {
-		height: 100%;
+	@media (prefers-reduced-motion: no-preference) {
+		&::view-transition-new(wall-sheet):only-child {
+			animation: 320ms ease-out ui-wall-sheet;
+		}
+		&::view-transition-old(wall-sheet):only-child {
+			animation: 200ms ease-in reverse both ui-wall-sheet;
+		}
+	}
+}
+@keyframes ui-wall-sheet {
+	from {
+		translate: 0 100%;
 	}
 }
