@@ -1,9 +1,10 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {DateTime, Option, Struct} from 'effect'
 
-import {attributesFlat} from './results.ts'
+import {attributesFlat, logRow} from './results.ts'
 
+import {Log, LogId, ServiceName} from '#telemetry/contract.ts'
 import {diagnosticText} from '#telemetry/shared.ts'
 
 it('keeps safe span metadata without passing along HTTP credentials or query values', () => {
@@ -29,4 +30,28 @@ it('keeps safe span metadata without passing along HTTP credentials or query val
 		diagnosticText('No seat for user.name=alice client.address=192.0.2.1, ask alice@example.com about effect@4.0.0'),
 		'No seat for [private] [private], ask [private] about effect@4.0.0'
 	)
+})
+
+it('cuts a long log line and its long attributes, never in the middle of a character', () => {
+	const row = logRow(
+		Log.make({
+			attributes: {count: 12_345, note: 'abcd'},
+			id: LogId.make(1),
+			message: 'ab😀',
+			receivedAt: DateTime.makeUnsafe(0),
+			run: Option.none(),
+			runtime: 'server',
+			service: ServiceName.make('trips'),
+			severity: 9,
+			spanId: Option.none(),
+			time: DateTime.makeUnsafe(0),
+			traceId: Option.none(),
+			version: Option.none()
+		}),
+		3
+	)
+	assert.deepStrictEqual(Struct.pick(row, ['attrs', 'message']), {
+		attrs: Option.some({count: 12_345, note: 'abc…'}),
+		message: 'ab…'
+	})
 })

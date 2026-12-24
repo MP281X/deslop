@@ -59,8 +59,8 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 }
 
 const route = RouteIncident.make({
-	chainId: Option.none(),
-	chainStart: Option.some(DateTime.makeUnsafe(57.5 * SLOT)),
+	chainId: 0,
+	chainStart: DateTime.makeUnsafe(57.5 * SLOT),
 	error: Option.some('SQLITE_FULL: database or disk is full'),
 	failingSpan: Option.some('INSERT notes'),
 	hourFailures: 7,
@@ -69,9 +69,6 @@ const route = RouteIncident.make({
 	open: true,
 	runtime: 'server',
 	service: ServiceName.make('@deslop/stash-server'),
-	slow: false,
-	slowRuns: 0,
-	slowWindowRuns: 0,
 	trace: Option.some(TraceId.make('00000000000000000000000000000001')),
 	version: Option.none()
 })

@@ -1,5 +1,4 @@
 import {Array, Effect, Option, Schema, SchemaTransformation, String, Struct, pipe} from 'effect'
-import type {DateTime} from 'effect'
 
 import {Model} from 'effect/schema'
 
@@ -209,9 +208,6 @@ export class Log extends Schema.Class<Log, {readonly brand: unique symbol}>('sco
 	traceId: Schema.OptionFromNullOr(TraceId)
 }) {}
 
-export type OperationState = typeof OperationState.Type
-export const OperationState = Schema.Literals(['failing', 'partial', 'recovered', 'slow', 'healthy'])
-
 export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique symbol}>('scope/TraceSpan')({
 	...Struct.omit(SpanMetadata.fields, ['parentSpanId']),
 	depth: Schema.Natural,
@@ -234,23 +230,9 @@ export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique s
 	start: DateTimeUtcFromFiniteMillis
 }) {}
 
-// Where the next page of logs starts: after this record in time, then id, order.
-export class LogCursor extends Schema.Class<LogCursor, {readonly brand: unique symbol}>('scope/LogCursor')(
-	Struct.pick(Log.fields, ['id', 'time'])
-) {
-	// The cursor after the last log of a page.
-	static readonly after = (log: {readonly id: LogId; readonly time: DateTime.Utc}) =>
-		LogCursor.make({id: log.id, time: log.time})
-}
-
 export class DiagnosticLog extends Schema.Class<DiagnosticLog, {readonly brand: unique symbol}>('scope/DiagnosticLog')(
 	Struct.pick(Log.fields, ['id', 'message', 'severity', 'spanId', 'time', 'traceId'])
 ) {}
-
-export class LogPage extends Schema.Class<LogPage, {readonly brand: unique symbol}>('scope/LogPage')({
-	logs: Schema.Array(DiagnosticLog),
-	next: Schema.OptionFromOptionalKey(LogCursor)
-}) {}
 
 export function appName(service: ServiceName) {
 	return AppName.make(pipe(service, String.replace(/^@deslop\//u, ''), String.replace(/-(?:server|client|ios)$/u, '')))
@@ -315,7 +297,6 @@ export class CountedOperation extends Schema.Class<CountedOperation, {readonly b
 	p50Ms: DurationFromFiniteMillis,
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
-	state: OperationState,
 	// What all its runs took together.
 	totalMs: DurationFromFiniteMillis,
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)

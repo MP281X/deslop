@@ -6,10 +6,7 @@ import {DateTimeUtcFromFiniteMillis, DurationFromFiniteMillis} from '@deslop/run
 
 import {
 	Log,
-	LogCursor,
-	LogId,
 	LogLevel,
-	OperationState,
 	Release,
 	Side,
 	Span,
@@ -41,7 +38,7 @@ export const ATTRIBUTE_VALUE = Schema.Union([Schema.String, Schema.Finite, Schem
 export const ToolAttributes = Schema.Record(Schema.String, ATTRIBUTE_VALUE)
 
 export class CompactLog extends Schema.Class<CompactLog, {readonly brand: unique symbol}>('scope/CompactLog')({
-	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 log timestamp.'}),
+	at: Schema.DateTimeUtcFromString,
 	level: LogLevel,
 	message: Schema.String,
 	span: Schema.OptionFromOptionalKey(SpanLocator)
@@ -58,23 +55,23 @@ export const Since = pipe(
 	Schema.annotateEncoded({description: `Time window: ${Array.join(Range.literals, ', ')}; default '1h'.`})
 )
 
-// The last row's place in list_operations' order: the most time first, then app, name and side.
-export class RouteCursor extends Schema.Class<RouteCursor, {readonly brand: unique symbol}>('scope/RouteCursor')({
-	app: AppName,
-	name: Schema.String,
-	side: Schema.String,
-	totalMs: DurationFromFiniteMillis
-}) {}
+// Where a page of a search starts, and where the next one does when there is more.
+const Offset = pipe(
+	Schema.Natural,
+	Schema.withDecodingDefaultTypeKey(Effect.succeed(0)),
+	Schema.annotateEncoded({description: 'Where to continue: the nextOffset of the last answer, with the same filters.'})
+)
+const NextOffset = Schema.OptionFromOptionalKey(Schema.Natural)
 
 export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly brand: unique symbol}>(
 	'scope/ListRoutesParams'
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
-	cursor: Schema.OptionFromOptionalKey(RouteCursor),
 	limit: pipe(
 		Schema.Int.check(Schema.isBetween({maximum: 100, minimum: 1})),
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(30))
 	),
+	offset: Offset,
 	release: pipe(
 		Release,
 		Schema.OptionFromOptionalKey,
@@ -93,22 +90,13 @@ export class ListRoutesParams extends Schema.Class<ListRoutesParams, {readonly b
 	)
 }) {}
 
-// Where the next page of search_traces starts: after this trace in the page's order.
-export class TraceCursor extends Schema.Class<TraceCursor, {readonly brand: unique symbol}>('scope/TraceCursor')(
-	Struct.pick(Trace.fields, ['duration', 'id', 'start'])
-) {
-	// The cursor after the last trace of a page.
-	static readonly after = (trace: FoundTrace) =>
-		TraceCursor.make({duration: trace.duration, id: trace.id, start: trace.start})
-}
-
 // One page of search_traces as the database answers it.
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const TraceQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
-	cursor: Schema.OptionFromNullOr(TraceCursor),
 	errors: Schema.Boolean,
 	limit: Schema.Int,
+	offset: Schema.Int,
 	route: Schema.OptionFromNullOr(Span.fields.name),
 	slowest: Schema.Boolean,
 	span: Schema.OptionFromNullOr(Span.fields.name),
@@ -119,7 +107,6 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 	'scope/FindTracesParams'
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
-	cursor: Schema.OptionFromOptionalKey(TraceCursor),
 	errors: pipe(
 		Schema.Boolean,
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(false)),
@@ -131,6 +118,7 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(10)),
 		Schema.annotateEncoded({description: 'Rows to return, 1 to 50; default 10.'})
 	),
+	offset: Offset,
 	route: pipe(
 		Schema.String,
 		Schema.OptionFromOptionalKey,
@@ -158,9 +146,9 @@ export class FindTracesParams extends Schema.Class<FindTracesParams, {readonly b
 // oxlint-disable-next-line @deslop/lint/schema-class -- SQL parameters built from tool input; encoding validates them once, a class would check them twice.
 export const LogQuery = Schema.Struct({
 	...Struct.pick(LatencyQuery.fields, ['cutoff', 'services']),
-	cursor: Schema.OptionFromNullOr(LogCursor),
 	limit: Schema.Int,
 	minimum: Schema.OptionFromNullOr(Log.fields.severity),
+	offset: Schema.Int,
 	text: Schema.OptionFromNullOr(Schema.String),
 	traceId: Schema.OptionFromNullOr(TraceId)
 })
@@ -169,7 +157,6 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 	'scope/SearchLogsParams'
 )({
 	app: Schema.OptionFromOptionalKey(AppFilter),
-	cursor: Schema.OptionFromOptionalKey(LogCursor),
 	level: pipe(
 		LogLevel,
 		Schema.OptionFromOptionalKey,
@@ -181,11 +168,19 @@ export class SearchLogsParams extends Schema.Class<SearchLogsParams, {readonly b
 		Schema.withDecodingDefaultTypeKey(Effect.succeed(20)),
 		Schema.annotateEncoded({description: 'Rows to return, 1 to 100; default 20.'})
 	),
+	offset: Offset,
 	since: Since,
 	text: pipe(
 		Schema.String,
 		Schema.OptionFromOptionalKey,
 		Schema.annotateEncoded({description: 'Case-insensitive text in the message or its attributes.'})
+	),
+	textLimit: pipe(
+		Schema.Int.check(Schema.isBetween({maximum: 8000, minimum: 1})),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(2000)),
+		Schema.annotateEncoded({
+			description: 'Characters to read of each message and attribute, up to 8000; default 2000. A longer one ends in ….'
+		})
 	),
 	trace: pipe(
 		TraceId,
@@ -210,7 +205,14 @@ export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique sym
 		Schema.Int.annotate({description: 'Runs whose trace holds any failed span, not only a failed root.'})
 	),
 	failure: Schema.OptionFromOptionalKey(
-		Schema.Struct({error: Schema.OptionFromOptionalKey(Schema.String), span: Schema.String, trace: TraceId})
+		Schema.Struct({
+			at: Schema.annotateEncoded<typeof Schema.DateTimeUtcFromString>({
+				description: 'When the newest failing run started.'
+			})(Schema.DateTimeUtcFromString),
+			error: Schema.OptionFromOptionalKey(Schema.String),
+			span: Schema.String,
+			trace: TraceId
+		})
 	),
 	name: Schema.String,
 	p50Ms: DurationFromFiniteMillis,
@@ -218,38 +220,39 @@ export class RouteRow extends Schema.Class<RouteRow, {readonly brand: unique sym
 	runs: Schema.Int,
 	side: Schema.OptionFromOptionalKey(Side),
 	slowest: TraceId,
-	state: OperationState.annotate({
-		description: 'Reliable health state in the window: failing, partial, recovered, slow, or healthy.'
-	}),
-	totalMs: DurationFromFiniteMillis.annotate({description: 'What all its runs took together, in ms.'}),
-	usualMs: Schema.OptionFromOptionalKey(
-		DurationFromFiniteMillis.annotate({
+	totalMs: Schema.annotateEncoded<typeof DurationFromFiniteMillis>({
+		description: 'What all its runs took together, in ms.'
+	})(DurationFromFiniteMillis),
+	usualMs: pipe(
+		DurationFromFiniteMillis,
+		Schema.annotateEncoded({
 			description:
 				'75th percentile duration in ms of the last 100 passing runs in the preceding seven days, omitted below five runs.'
-		})
+		}),
+		Schema.OptionFromOptionalKey
 	)
 }) {}
 
 export class RoutesAnswer extends Schema.Class<RoutesAnswer, {readonly brand: unique symbol}>('scope/RoutesAnswer')({
-	nextCursor: Schema.OptionFromOptionalKey(RouteCursor),
+	nextOffset: NextOffset,
 	routes: Schema.Array(RouteRow)
 }) {}
 
 export class TraceRow extends Schema.Class<TraceRow, {readonly brand: unique symbol}>('scope/TraceRow')({
 	app: AppName,
-	at: Schema.DateTimeUtcFromString.annotate({description: 'ISO-8601 trace start timestamp.'}),
+	at: Schema.DateTimeUtcFromString,
 	failure: Schema.OptionFromOptionalKey(
 		Schema.String.annotate({description: 'Failing span name and error message, not a span id.'})
 	),
 	id: TraceId,
-	ms: DurationFromFiniteMillis.annotate({description: 'Trace duration in milliseconds.'}),
+	ms: DurationFromFiniteMillis,
 	route: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),
 	spans: Schema.Int
 }) {}
 
 export class TracesAnswer extends Schema.Class<TracesAnswer, {readonly brand: unique symbol}>('scope/TracesAnswer')({
-	nextCursor: Schema.OptionFromOptionalKey(TraceCursor),
+	nextOffset: NextOffset,
 	traces: Schema.Array(TraceRow)
 }) {}
 
@@ -257,7 +260,6 @@ export class LogRow extends Schema.Class<LogRow, {readonly brand: unique symbol}
 	app: AppName,
 	at: Schema.DateTimeUtcFromString,
 	attrs: Schema.OptionFromOptionalKey(ToolAttributes),
-	id: LogId,
 	level: LogLevel,
 	message: Schema.String,
 	side: Schema.OptionFromOptionalKey(Side),
@@ -267,7 +269,7 @@ export class LogRow extends Schema.Class<LogRow, {readonly brand: unique symbol}
 
 export class LogsAnswer extends Schema.Class<LogsAnswer, {readonly brand: unique symbol}>('scope/LogsAnswer')({
 	logs: Schema.Array(LogRow),
-	nextCursor: Schema.OptionFromOptionalKey(LogCursor)
+	nextOffset: NextOffset
 }) {}
 
 export class LatencyAnswer extends Schema.Class<LatencyAnswer, {readonly brand: unique symbol}>('scope/LatencyAnswer')({

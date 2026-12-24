@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Function, Option, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Function, Option, String, Struct} from 'effect'
 
 import {AppName} from '@deslop/runtime/shared/activity'
 
@@ -54,8 +54,8 @@ it('adds an operation up across slots as if it were read at once', () => {
 	const [apart] = countedOf([[columnsOf('stash', 'read', early)], [columnsOf('stash', 'read', late)]])
 	assert.deepStrictEqual(apart, together)
 	assert.deepStrictEqual(
-		Option.map(Option.fromUndefinedOr(apart), found => [found.operation.state, found.slowest.id]),
-		Option.some(['partial', 1])
+		Option.map(Option.fromUndefinedOr(apart), found => [found.operation.failures, found.slowest.id]),
+		Option.some([2, 1])
 	)
 })
 
@@ -68,7 +68,10 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 		Array.map(found, row => [row.slowest, row.failure]),
 		[
 			[detail(3).id, Option.none()],
-			[detail(1).id, Option.some({error: Option.some('Timeout'), span: 'SELECT', trace: detail(2).id})]
+			[
+				detail(1).id,
+				Option.some({at: DateTime.makeUnsafe(20), error: Option.some('Timeout'), span: 'SELECT', trace: detail(2).id})
+			]
 		]
 	)
 })

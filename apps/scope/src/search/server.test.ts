@@ -2,13 +2,11 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Effect, Layer, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Layer, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
-import {AppName} from '@deslop/runtime/shared/activity'
-
-import {ListRoutesParams, MeasureLatencyParams, RouteCursor} from './contract.ts'
+import {ListRoutesParams, MeasureLatencyParams} from './contract.ts'
 import {Search} from './server.ts'
 
 import {TracesRequest} from '#ingestion/contract.ts'
@@ -120,16 +118,9 @@ it.layer(layer)(test =>
 			}
 			const list = Effect.fnUntraced(function* (args: typeof ListRoutesParams.Encoded) {
 				const answer = yield* search.listRoutes(yield* Schema.decodeEffect(ListRoutesParams)(args))
-				return {next: answer.nextCursor, routes: Array.map(answer.routes, Struct.pick(['app', 'name']))}
+				return {next: answer.nextOffset, routes: Array.map(answer.routes, Struct.pick(['app', 'name']))}
 			})
-			const cursor = RouteCursor.make({
-				app: AppName.make('gateway'),
-				name: 'task',
-				side: 'server',
-				totalMs: Duration.millis(40)
-			})
-			const after = yield* Schema.encodeEffect(RouteCursor)(cursor)
-			const none = Option.none<RouteCursor>()
+			const none = Option.none<number>()
 			assert.deepStrictEqual(yield* list({}), {
 				next: none,
 				routes: [
@@ -140,14 +131,14 @@ it.layer(layer)(test =>
 				]
 			})
 			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1}), {
-				next: Option.some(cursor),
+				next: Option.some(1),
 				routes: [{app: 'gateway', name: 'task'}]
 			})
-			assert.deepStrictEqual(yield* list({app: 'gateway', cursor: after, limit: 1}), {
+			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1, offset: 1}), {
 				next: none,
 				routes: [{app: 'gateway', name: 'work'}]
 			})
-			assert.deepStrictEqual(yield* list({cursor: after, limit: 1, route: 'task'}), {
+			assert.deepStrictEqual(yield* list({limit: 1, offset: 1, route: 'task'}), {
 				next: none,
 				routes: [{app: 'trips', name: 'task'}]
 			})
@@ -179,11 +170,11 @@ it.layer(layer)(test =>
 					Schema.decodeEffect(ListRoutesParams)({release}),
 					Effect.flatMap(search.listRoutes),
 					Effect.map(Struct.get('routes')),
-					Effect.map(Array.map(Struct.pick(['runs', 'state'])))
+					Effect.map(Array.map(Struct.pick(['failedTraces', 'runs'])))
 				)
 			}
-			assert.deepStrictEqual(yield* runsOf('current'), [{runs: 1, state: 'failing'}])
-			assert.deepStrictEqual(yield* runsOf('previous'), [{runs: 2, state: 'healthy'}])
+			assert.deepStrictEqual(yield* runsOf('current'), [{failedTraces: Option.some(1), runs: 1}])
+			assert.deepStrictEqual(yield* runsOf('previous'), [{failedTraces: Option.none(), runs: 2}])
 		})
 	)
 )
