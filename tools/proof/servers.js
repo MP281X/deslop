@@ -1,18 +1,37 @@
-// Built servers on scratch data, as every proof starts them: they keep their data in the checkout's `.deslop` and listen on scratch ports.
-import {spawn} from 'node:child_process'
+// Built servers as every proof starts them: from a copy outside the checkout, which keeps its data beside it, on scratch ports.
 import {once} from 'node:events'
+import {cpSync, existsSync} from 'node:fs'
 import {join, resolve} from 'node:path'
 import {setTimeout as sleep} from 'node:timers/promises'
 
 import {freePort} from './ports.js'
+import {scratchFolder, start} from './scratch.js'
 
-const root = resolve(import.meta.dirname, '../..')
+export const BUILDS = resolve(import.meta.dirname, '../../apps')
 
-// One app's built server, once it answers.
-export async function startServer(app) {
+// Refuses an app that isn't built before anything is copied.
+export function copyBuilds(apps, builds, into) {
+	const missing = apps.filter(app => !existsSync(join(builds, app, 'dist/server.js')))
+	if (missing.length > 0) throw new Error(`Build ${missing.join(', ')} first: no dist/server.js in ${builds}`)
+	for (const app of apps) {
+		for (const part of ['dist', 'bin', 'package.json']) {
+			const source = join(builds, app, part)
+			if (existsSync(source)) cpSync(source, join(into, app, part), {recursive: true})
+		}
+	}
+}
+
+// Where an app copied into `home` keeps its data.
+export function storeOf(home, app) {
+	return join(home, '.deslop', app, 'data.sqlite')
+}
+
+// The server of an app copied into `home`, once it answers.
+export async function serve(home, app, env = {}) {
 	const port = await freePort()
-	const child = spawn(process.execPath, [join(root, 'apps', app, 'dist', 'server.js'), '--port', String(port)], {
-		cwd: root,
+	const child = start(process.execPath, [join(home, app, 'dist/server.js'), '--port', String(port)], {
+		cwd: home,
+		env: {...process.env, HOME: home, ...env},
 		stdio: ['ignore', 'ignore', 'pipe']
 	})
 	const url = `http://127.0.0.1:${port}`
@@ -47,6 +66,13 @@ export async function startServer(app) {
 		await sleep(250)
 	}
 	return {app, port, stop, url}
+}
+
+// One app's built server on a store of its own.
+export async function startServer(app) {
+	const home = scratchFolder(app)
+	copyBuilds([app], BUILDS, home)
+	return {...(await serve(home, app)), store: storeOf(home, app)}
 }
 
 // An MCP session with it: `rpc('tools/call', {arguments, name})` answers what the server sent.

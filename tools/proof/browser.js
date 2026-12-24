@@ -1,8 +1,9 @@
 // One page of a fresh headless browser, over the DevTools protocol. The browser is $CHROME, else Playwright's newest cached headless shell, else Chrome or Chromium.
-import {spawn} from 'node:child_process'
 import {existsSync, readdirSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
+
+import {scratchFolder, start} from './scratch.js'
 
 function browserPath() {
 	if (process.env.CHROME) return process.env.CHROME
@@ -22,13 +23,13 @@ function browserPath() {
 }
 
 // `page` sends a command to the page, and `listeners` hear every event.
-export async function openBrowser(profile, flags) {
-	const child = spawn(
+export async function openBrowser(flags) {
+	const child = start(
 		browserPath(),
 		[
 			'--headless',
 			'--remote-debugging-port=0',
-			`--user-data-dir=${profile}`,
+			`--user-data-dir=${scratchFolder('browser')}`,
 			'--no-first-run',
 			'--no-default-browser-check',
 			...flags,
@@ -43,6 +44,7 @@ export async function openBrowser(profile, flags) {
 			const found = /DevTools listening on (ws:\/\/\S+)/u.exec(log)
 			if (found) resolve(found[1])
 		})
+		child.once('error', reject)
 		child.once('exit', code => reject(new Error(`The browser exited ${code}:\n${log}`)))
 	})
 	const socket = new WebSocket(url)
@@ -75,7 +77,7 @@ export async function openBrowser(profile, flags) {
 	await page('Page.enable')
 	await page('Runtime.enable')
 	return {
-		// Resolves once the browser and its helpers are gone, so its profile can be deleted.
+		// Resolves once the browser and its helpers are gone, so nothing of it weighs on the next run.
 		close() {
 			return new Promise(resolve => {
 				child.once('exit', resolve)

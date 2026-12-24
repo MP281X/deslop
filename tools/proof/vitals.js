@@ -3,33 +3,23 @@
 //        node tools/proof/vitals.js --keep dir
 //        node tools/proof/vitals.js --serve app
 // `--serve` starts the app's journey servers on its scratch data and keeps them up until interrupted, for walking it in a browser.
-// `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
-// Build first (`vp run build`, or `deslop-server` in each app). Every run starts the app's dist/server.js from a copy outside the checkout with its own HOME, seeds it, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries.
-import {spawn} from 'node:child_process'
-import {cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+// `--keep` copies this checkout's builds, <app>/{dist,bin,package.json}, into dir, where they aren't yet; `--before dir` compares those with the checkout's (or `--builds dir`) run by run, alternating.
+// Build first (`vp run build`, or `deslop-server` in each app). Every run starts from its own copy of the seeded app, drives a fresh headless Chromium with trusted input and reads the page's own PerformanceObserver entries. A journey that fails is in the results, and the command fails.
+import {cpSync, existsSync, mkdirSync, rmSync, writeFileSync} from 'node:fs'
+import {dirname, join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
 import {setTimeout as sleep} from 'node:timers/promises'
 
 import {openBrowser} from './browser.js'
-import {freePort} from './ports.js'
+import {scratchFolder} from './scratch.js'
+import {BUILDS, copyBuilds, serve, storeOf} from './servers.js'
 import {journeys} from './vitals-journeys.js'
-
-const root = join(import.meta.dirname, '../..')
 
 // The conditions every run shares: a mid-range phone's CPU, a remote server's round trip and a fast mobile link.
 const CONDITIONS = {cpu: 4, downKbps: 9000, latencyMs: 150, socketMs: 150, upKbps: 3000}
 
 function argsOf(argv) {
-	const options = {
-		apps: [],
-		builds: join(root, 'apps'),
-		out: undefined,
-		runs: 5,
-		shots: undefined,
-		viewport: [1512, 982]
-	}
+	const options = {apps: [], builds: BUILDS, out: undefined, runs: 5, shots: undefined, viewport: [1512, 982]}
 	for (let index = 0; index < argv.length; index++) {
 		const arg = argv[index]
 		if (arg === '--runs') options.runs = Number(argv[++index])
@@ -149,94 +139,54 @@ function percentile(values, p) {
 	return sorted[Math.min(sorted.length - 1, Math.ceil((p / 100) * sorted.length) - 1)]
 }
 
-// A copy of each built app under one HOME, so its data never touches the checkout's.
-function stage(apps, builds) {
-	const home = mkdtempSync(join(tmpdir(), 'vitals-'))
-	for (const app of apps) {
-		const source = join(builds, app)
-		if (!existsSync(join(source, 'dist/server.js'))) throw new Error(`Build ${app} first: no dist/server.js`)
-		for (const part of ['dist', 'bin', 'package.json']) {
-			if (existsSync(join(source, part))) cpSync(join(source, part), join(home, app, part), {recursive: true})
-		}
-	}
-	return home
-}
-
 // A journey's stand-ins for host commands, such as Deploy's systemctl: Node scripts on the server's PATH ahead of the host's own.
-function toolsDir(home, server) {
+function toolsEnv(home, server) {
 	if (!server.tools) return undefined
 	const dir = join(home, `${server.app}-tools`)
 	mkdirSync(dir, {recursive: true})
 	for (const [name, script] of Object.entries(server.tools(Date.now()))) {
 		writeFileSync(join(dir, name), `#!${process.execPath}\n${script}\n`, {mode: 0o755})
 	}
-	return dir
+	return {PATH: `${dir}:${process.env.PATH}`}
 }
 
-async function serve(home, server, ports) {
-	const {app} = server
-	const tools = toolsDir(home, server)
-	const child = spawn(process.execPath, [join(home, app, 'dist/server.js'), '--port', String(ports[app])], {
-		cwd: home,
-		env: {...process.env, HOME: home, NODE_ENV: 'development', ...(tools && {PATH: `${tools}:${process.env.PATH}`})},
-		stdio: ['ignore', 'pipe', 'pipe']
-	})
-	let log = ''
-	await new Promise((resolve, reject) => {
-		function read(chunk) {
-			log += chunk
-			if (log.includes('Listening on')) resolve()
-		}
-		child.stdout.on('data', read)
-		child.stderr.on('data', read)
-		child.on('exit', code => reject(new Error(`${app} exited ${code}:\n${log}`)))
-	})
-	return async () => {
-		if (child.exitCode !== null) return
-		child.kill('SIGTERM')
-		await Promise.race([new Promise(resolve => child.on('exit', resolve)), sleep(5000)])
-		child.kill('SIGKILL')
+// A journey's servers, all up and fed; the last is the one the page opens.
+async function serveAll(home, journey) {
+	const running = []
+	for (const server of journey.servers) {
+		running.push(await serve(home, server.app, toolsEnv(home, server)))
+		await server.ingest?.(running.at(-1).url)
 	}
+	return running
 }
 
-async function portsOf(journey) {
-	const ports = {}
-	for (const server of journey.servers) ports[server.app] = await freePort()
-	return ports
-}
-
-// Seeds each database once its migrations have run, while its app is stopped.
+// A copy of each built app under one HOME, its database seeded once its migrations have run and it has stopped.
 async function seeded(journey, builds) {
-	const home = stage(
+	const home = scratchFolder('seed')
+	copyBuilds(
 		journey.servers.map(server => server.app),
-		builds
+		builds,
+		home
 	)
-	const ports = await portsOf(journey)
 	for (const server of journey.servers) {
 		if (!server.seed) continue
-		const stop = await serve(home, server, ports)
-		await stop()
-		const directory = join(home, '.deslop', server.app)
-		const database = new DatabaseSync(join(directory, 'data.sqlite'))
-		server.seed(database, Date.now(), directory)
+		await (await serve(home, server.app, toolsEnv(home, server))).stop()
+		const store = storeOf(home, server.app)
+		const database = new DatabaseSync(store)
+		server.seed(database, Date.now(), dirname(store))
 		database.close()
 	}
 	return home
 }
 
 async function runOnce(app, journey, seed, options, run) {
-	const home = mkdtempSync(join(tmpdir(), `vitals-${app}-run-`))
+	const home = scratchFolder('run')
 	cpSync(seed, home, {recursive: true})
-	const ports = await portsOf(journey)
-	const stops = []
-	const profile = mkdtempSync(join(tmpdir(), 'vitals-chrome-'))
 	let browser
+	let servers = []
 	try {
-		for (const server of journey.servers) {
-			stops.push(await serve(home, server, ports))
-			await server.ingest?.(`http://127.0.0.1:${ports[server.app]}`)
-		}
-		browser = await openBrowser(profile, [
+		servers = await serveAll(home, journey)
+		browser = await openBrowser([
 			'--disable-background-timer-throttling',
 			'--disable-renderer-backgrounding',
 			'--font-render-hinting=none'
@@ -258,9 +208,8 @@ async function runOnce(app, journey, seed, options, run) {
 			uploadThroughput: (CONDITIONS.upKbps * 1024) / 8
 		})
 		await send('Page.addScriptToEvaluateOnNewDocument', {source: collector(CONDITIONS.socketMs, journey.steps[0].wait)})
-		const shown = journey.servers.at(-1).app
 		const driver = pageDriver(send, options.shots && join(options.shots, `${app}-${run}`))
-		await send('Page.navigate', {url: `http://127.0.0.1:${ports[shown]}/`})
+		await send('Page.navigate', {url: servers.at(-1).url})
 		const folded = width < 700
 		let loaded
 		for (const step of journey.steps.filter(found => found.folded === undefined || found.folded === folded)) {
@@ -286,8 +235,7 @@ async function runOnce(app, journey, seed, options, run) {
 		}
 	} finally {
 		await browser?.close()
-		for (const stop of stops.toReversed()) await stop()
-		rmSync(profile, {force: true, recursive: true})
+		for (const server of servers) await server.stop()
 		rmSync(home, {force: true, recursive: true})
 	}
 }
@@ -448,13 +396,10 @@ async function measure(app, journey, sides) {
 
 const options = argsOf(process.argv.slice(2))
 if (options.keep) {
-	// Keeps this checkout's builds for a later comparison, as `--before` reads them.
-	for (const app of Object.keys(journeys)) {
-		for (const part of ['dist', 'bin', 'package.json']) {
-			const source = join(root, 'apps', app, part)
-			if (existsSync(source)) cpSync(source, join(options.keep, app, part), {recursive: true})
-		}
-	}
+	// Keeps this checkout's builds for a later comparison, as `--before` reads them. Never over a kept one, which would leave files of both.
+	const kept = options.apps.filter(app => existsSync(join(options.keep, app)))
+	if (kept.length > 0) throw new Error(`${options.keep} already holds ${kept.join(', ')}`)
+	copyBuilds(options.apps, options.builds, options.keep)
 	console.log(options.keep)
 	process.exit(0)
 }
@@ -462,17 +407,9 @@ if (options.serve) {
 	const journey = journeys[options.serve]
 	if (!journey) throw new Error(`No journey for ${options.serve}`)
 	const home = await seeded(journey, options.builds)
-	const ports = await portsOf(journey)
-	const stops = []
-	for (const server of journey.servers) {
-		stops.push(await serve(home, server, ports))
-		await server.ingest?.(`http://127.0.0.1:${ports[server.app]}`)
-	}
-	console.log(`http://127.0.0.1:${ports[journey.servers.at(-1).app]}/`)
-	await new Promise(resolve => process.once('SIGINT', resolve).once('SIGTERM', resolve))
-	for (const stop of stops) await stop()
-	rmSync(home, {force: true, recursive: true})
-	process.exit(0)
+	const servers = await serveAll(home, journey)
+	console.log(servers.at(-1).url)
+	await new Promise(() => {})
 }
 const sides = options.before ? {before: options.before, after: options.builds} : {after: options.builds}
 const results = {}
@@ -489,3 +426,5 @@ for (const app of options.apps) {
 }
 const summary = {conditions: {...CONDITIONS, viewport: options.viewport}, results}
 if (options.out) writeFileSync(options.out, `${JSON.stringify(summary, null, '\t')}\n`)
+// A server whose journey never began still runs.
+process.exit(Object.values(results).some(found => found.error) ? 1 : 0)
