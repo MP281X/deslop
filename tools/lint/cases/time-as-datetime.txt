@@ -1,0 +1,31 @@
+// file: sample.ts
+import {Clock, Effect, Schema} from 'effect'
+
+export type Note = typeof Note.Type
+export const Note = Schema.Struct({createdAt: Schema.Int}) // reported
+export const stale = Effect.gen(function* () {
+	const now = yield* Clock.currentTimeMillis // reported
+	yield* Effect.sleep(5000) // reported
+	return now + Date.parse('2026-01-01') // reported
+})
+// file: time.ts
+import {Clock, Effect, Schedule, Schema, Stream} from 'effect'
+
+export const read = Clock.currentTimeMillis // reported
+export const unsafe = Effect.map(Clock.Clock, clock => clock.currentTimeMillisUnsafe()) // reported
+export const parsed = Date.parse('2026-01-01T00:00:00Z') // reported
+export const utc = Date.UTC(2026, 0, 1) // reported
+export const slept = Effect.sleep(5000) // reported
+export const scaled = Effect.sleep(5 * 1000) // reported
+const WAIT = 500
+export const delayed = Effect.delay(Effect.void, WAIT) // reported
+export const backoff = Schedule.exponential(10, 2) // reported
+export const throttled = Stream.throttle(Stream.make(1), {cost: () => 1, duration: 50, units: 1}) // reported
+export const Row = Schema.Struct({createdAt: Schema.Int, count: Schema.Int}) // reported
+export const Read = Schema.Struct({readAt: Schema.NullOr(Schema.Int)}) // reported
+export const Since = Schema.Struct({since: Schema.Finite}) // reported
+// file: time.test.ts
+import {it} from '@effect/vitest'
+import {TestClock} from 'effect/testing'
+
+it.effect('advances by milliseconds', () => TestClock.adjust(1000)) // reported

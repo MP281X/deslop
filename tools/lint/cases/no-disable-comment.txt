@@ -1,0 +1,27 @@
+// file: sample.ts
+// fallow-ignore-next-line unused-export -- used from outside // reported
+export function isAdmin(id: number) { return id === 1 }
+// file: prose.ts
+// oxlint-disablement of the old reader is described in the README.
+export function heading(value: string) { return value }
+// eslint-disabled sections are listed in the README.
+export function title(value: string) { return value }
+// oxlint-disable-next-line eslint/eqeqeq -- the reader compares a loosely typed value
+export const loose = heading("a") == "a"
+// oxlint-disable-next-line eslint/eqeqeq // reported
+export const unexplained = heading("b") == "b"
+// oxlint-disable-next-line eslint/eqeqeq, eslint/no-implicit-coercion -- two rules // reported
+export const paired = heading("c") == "c" && !!title("c")
+export const trailing = heading("d") == "d" // oxlint-disable-line eslint/eqeqeq -- the same line // reported
+/* oxlint-disable-next-line eslint/eqeqeq -- a block comment */ // reported
+export const blocked = heading("e") == "e"
+// fallow-ignore-next-line unused-export -- the reason // reported
+export const unused = 1
+// @ts-expect-error the reason
+export const wrong: number = "a"
+// @effect-diagnostics-next-line floatingEffect:off -- The worker owns its fiber. // reported
+// oxlint-disable eslint/no-implicit-coercion -- the whole file // reported
+export const coerced = !!title("g")
+// file: sample.ts
+// oxlint-disablement of the old reader is described in the README.
+export function isAdmin(id: number) { return id === 1 }

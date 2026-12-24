@@ -1,0 +1,21 @@
+// file: apps/gateway/src/reads.ts
+import {Command} from 'effect/ui'
+import {Schema} from 'effect'
+
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {} // reported
+// file: apps/gateway/src/people/screen.ts
+import {Command} from 'effect/ui'
+import {Schema} from 'effect'
+
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {} // reported
+// file: apps/gateway/src/reads.ts
+import {Command} from 'effect/ui'
+import {Schema} from 'effect'
+
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: Schema.String}) {} // reported
+// file: apps/gateway/src/reads.ts
+import {Command} from 'effect/ui'
+import {Schema} from 'effect'
+
+class AuthError extends Schema.TaggedError<AuthError, {readonly brand: unique symbol}>()('AuthError', {message: Schema.String}) {}
+export class Admit extends Command.Service<Admit>()('Gateway/Admit', {args: {}, error: AuthError}) {}

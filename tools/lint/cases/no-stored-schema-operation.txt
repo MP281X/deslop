@@ -1,0 +1,25 @@
+// file: sample.ts
+import {Schema} from 'effect'
+
+const decodeTitle = Schema.decodeUnknownEffect(Schema.String) // reported
+// file: invalid.ts
+import {Array, Schema} from 'effect'
+
+const decode =Schema.decodeUnknownSync(Schema.String) // reported
+const operations = {decode: Schema.decodeUnknownSync(Schema.String)} // reported
+export const frozen = Object.freeze({decode: Schema.decodeUnknownSync(Schema.String)}) // reported
+class Codecs { decode = Schema.decodeUnknownSync(Schema.String) } // reported
+const decoders = [Schema.decodeUnknownSync(Schema.String)] // reported
+const IsString = Schema.is(Schema.String) // reported
+const AssertString = Schema.asserts(Schema.String) // reported
+let assigned = decode
+assigned = Schema.decodeUnknownSync(Schema.String) // reported
+const MissingType = Schema.Struct({value: Schema.String})
+type Tree = typeof Tree.Type
+const Tree: Schema.Codec<Tree> = Schema.Struct({children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))})
+export type Public = typeof Public.Type
+const Public = Schema.Struct({name: Schema.String})
+type Private = typeof Private.Type
+export const Private = Schema.Struct({name: Schema.String})
+type InlineType = typeof InlineType.Type
+const InlineType = Schema.Struct({name: Schema.String})

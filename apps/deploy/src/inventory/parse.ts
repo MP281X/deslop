@@ -217,14 +217,15 @@ export function probeSocket(listener: Option.Option.Value<ReturnType<typeof sock
 
 // The service a cgroup path names, and whether a user manager runs it, so a user and a system unit of one name stay apart.
 export function socketUnit(cgroup: string) {
-	return Option.map(
-		Iterable.findLast(String.matchAll(cgroup, /\/(?<unit>[^/]+\.service)(?=\/|\n|$)/gu), Function.constTrue),
-		match => ({
+	return pipe(
+		String.matchAll(cgroup, /\/(?<unit>[^/]+\.service)(?=\/|\n|$)/gu),
+		Iterable.findLast(Function.constTrue),
+		Option.map(match => ({
 			scope: Option.isSome(String.match(cgroup, /\/user@[0-9]+\.service\/.*\.service(?:\/|\n|$)/u))
 				? ('user' as const)
 				: ('system' as const),
 			unit: UnitId.make(match.groups?.['unit'] ?? '')
-		})
+		}))
 	)
 }
 

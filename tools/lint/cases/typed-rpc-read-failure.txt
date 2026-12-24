@@ -1,0 +1,31 @@
+// file: apps/deploy/src/inventory/screen.ts
+import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+
+export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.String}) // reported
+// file: apps/deploy/src/inventory/screen.ts
+import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+
+export type InventoryRead = typeof InventoryRead.Type
+export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})}) // reported
+// file: apps/gateway/src/ai-proxy/screen.ts
+import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+
+export type InventoryRead = typeof InventoryRead.Type
+export const InventoryRead = AsyncResult.Schema({error: Schema.Unknown, success: Schema.Struct({name: Schema.String})}) // reported
+// file: apps/deploy/src/inventory/screen.ts
+import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+
+class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
+export type InventoryRead = typeof InventoryRead.Type
+export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.String})
+// file: apps/deploy/src/inventory/screen.ts
+import {Schema} from 'effect'
+import {AsyncResult} from 'effect/reactivity'
+
+class DeployError extends Schema.TaggedError<DeployError, {readonly brand: unique symbol}>()('DeployError', {message: Schema.String}) {}
+export type InventoryRead = typeof InventoryRead.Type
+export const InventoryRead = AsyncResult.Schema({error: DeployError, success: Schema.Struct({name: Schema.String})})

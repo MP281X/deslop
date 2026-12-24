@@ -1,0 +1,27 @@
+// file: sample.ts
+import {Schema} from 'effect'
+
+export function readSettings(input: string) { return Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown))(input) } // reported
+// file: boundary-aliases.ts
+import {Array, Effect, Schema, pipe} from 'effect'
+import {HttpClientResponse, HttpIncomingMessage, HttpServerRequest} from 'effect/http'
+
+declare const work: Effect.Effect<number[], Error>
+declare const source: string
+declare const response: HttpClientResponse.HttpClientResponse
+class BoundaryError extends Schema.TaggedError<BoundaryError, {readonly brand: unique symbol}>()("BoundaryError", {cause: Schema.Unknown}) {}
+function empty() { return [] }
+const nothing = () => Effect.void
+export const badEmpty = Effect.orElseSucceed(work, Array.empty<number>)
+export const badNamedEmpty = Effect.orElseSucceed(work, empty)
+export const badConstEmpty = Effect.catch(work, nothing)
+const Json = Schema.fromJsonString(Schema.Unknown)
+const alias = Json
+export const badJson = Schema.decodeUnknownSync(alias)(source) // reported
+export const badResponse = HttpClientResponse.schemaBodyJson(Schema.Unknown) // reported
+export const badIncoming = HttpIncomingMessage.schemaBodyJson(Schema.Unknown) // reported
+export const badRequest = HttpServerRequest.schemaBodyJson(Schema.Unknown) // reported
+export const badStaged = Schema.decodeUnknownSync(Schema.String)(Schema.decodeUnknownSync(Json)(source)) // reported
+export const badSyncPiped = pipe(Schema.decodeUnknownSync(Json)(source),Schema.decodeUnknownSync(Schema.String)) // reported
+export const badEffectStaged = pipe(HttpClientResponse.schemaBodyJson(Schema.Unknown)(response), Effect.flatMap(Schema.decodeUnknownEffect(Schema.String))) // reported
+export function shadowed(HttpClientResponse: {schemaBodyJson: (schema: unknown) => unknown}) { return HttpClientResponse.schemaBodyJson(Schema.Unknown) } // reported

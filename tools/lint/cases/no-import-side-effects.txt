@@ -1,0 +1,59 @@
+// file: packages/runtime/src/iphone/shell.ts
+// oxlint-disable-next-line import/no-unassigned-import -- Register the handler before the first request.
+import './setup.ts' // reported
+// file: packages/components/src/native/design.ts
+import './base.css' // reported
+// file: tools/create/package/template/src/shared/schema.ts
+import './base.css' // reported
+// file: tools/create/app/template/src/items/web.ts
+import './theme.css' // reported
+// file: apps/notes/src/notes/screen.ts
+declare function addPageTelemetry(): void
+addPageTelemetry() // reported
+// file: packages/runtime/src/web/client.ts
+export const channel = new BroadcastChannel('notes') // reported
+// file: packages/runtime/src/web/client.ts
+export const socket = new window.WebSocket('wss://example.org') // reported
+// file: apps/notes/src/notes/server.ts
+declare function start(): void
+if (typeof document !== 'undefined') start() // reported
+export function launch() { start() }
+// file: packages/runtime/src/web/main.ts
+declare const state: {active: boolean}
+state.active = true // reported
+export const timer = setInterval(() => { state.active = false }, 1000) // reported
+export class Channels {
+	readonly local = new BroadcastChannel('local')
+	static readonly shared = new BroadcastChannel('shared') // reported
+}
+export const channel = new self.BroadcastChannel('sync') // reported
+export const frame = self.requestAnimationFrame(() => {}) // reported
+declare const window: {WebSocket: new () => object}
+export const local = new window.WebSocket()
+declare function fetch(): string
+export const label = fetch()
+// file: tools/create/app/template/src/items/web.ts
+declare function start(): void
+start() // reported
+// file: tools/create/package/template/src/shared/schema.ts
+declare function start(): void
+start() // reported
+// file: tools/create/src/dispatch.ts
+declare function start(): void
+start() // reported
+// file: apps/notes/src/web/main.ts
+declare function mount(): void
+mount()
+// file: packages/runtime/src/web/client.ts
+import {Effect} from 'effect'
+
+export const connect = Effect.sync(() => new window.WebSocket('wss://example.org'))
+// file: packages/notes/src/shared/started.ts
+declare const service: {connect: () => void; start?: () => void}
+service.connect() // reported
+service.start?.() // reported
+void service.connect() // reported
+void service.start?.() // reported
+export function later() { void service.connect() }
+// file: apps/stash/src/notes/view.ts
+import './setup.ts'

@@ -1,0 +1,147 @@
+// file: steps.ts
+import {Effect, Option, pipe} from 'effect'
+
+declare const task: Effect.Effect<number>
+export const empty = pipe(task)
+export const chained = pipe(pipe(task, Effect.as(1)), Effect.as(2)) // reported 2
+export const nested = Effect.as(Effect.as(Effect.as(task, 1), 2), 3) // reported
+export function load(id: string) { return Effect.gen(function* () { yield* Effect.logDebug(id); return id }) }
+export function apply(reader: {base: number; project: (n: number) => number}) { return pipe(2, reader.project) } // reported
+export function forward(reader: {project: (n: number) => number}, next: () => number) { return pipe(next(), value => reader.project(value)) } // reported
+export function calculate(change: () => number) {
+	let project = (n: number) => n + 1
+	project = n => n * 10
+	return pipe(change(), project) // reported
+}
+export const unwrapped = pipe(Option.some(1), Option.getOrThrow) // reported
+// file: bindings.ts
+function compile(Schema: {decode: (value: string) => string}) {
+  return `${Schema.decode("ok")}!`
+}
+function pipe(value: string, suffix: string) { return value + suffix }
+const handlers = {size: (value: string) => pipe(value, "!")} // reported
+export const nested = pipe(pipe(pipe(pipe("value", "!"), "!"), "!"), "!") // reported 4
+// file: sample.ts
+import {Schema} from 'effect'
+
+export class Flight extends Schema.Class<Flight, {readonly brand: unique symbol}>('Flight')({code: Schema.String}) {
+ static readonly provider = Flight.pipe(Schema.encodeKeys({code: 'flight_code'}))
+}
+// file: sample.ts
+import {Array, Struct} from 'effect'
+
+export function pinnedTitles(notes: readonly {pinned: boolean; title: string}[]) { return Array.map(Array.filter(notes, Struct.get('pinned')), Struct.get('title')) } // reported
+// file: sample.ts
+import {Array, pipe} from 'effect'
+
+export function firstTwo(values: readonly number[]) { return [pipe(values, Array.take(2))] } // reported
+export function lastTwo(values: readonly number[]) { return [Array.takeRight(2)(values)] } // reported
+export function middle(values: readonly number[]) { return [Array.take(Array.drop(Array.take(values, 5), 1), 2)] } // reported
+// file: sample.ts
+import {Effect, Schema} from 'effect'
+
+export type Count = typeof Count.Type
+export const Count = Schema.withDecodingDefaultTypeKey<typeof Schema.Int>(Effect.succeed(30))(Schema.Int) // reported
+export type PositiveCount = typeof PositiveCount.Type
+export const PositiveCount = Schema.check<typeof Schema.Finite>(Schema.isGreaterThan(0))(Schema.Finite) // reported
+// file: sample.ts
+import {Effect} from 'effect'
+
+export const logged = Effect.flatMap(Effect.succeed('ready'), (state: string) => Effect.gen(function* () { yield* Effect.logDebug(state); return state })) // reported
+// file: sample.ts
+import {Array, pipe} from 'effect'
+
+export function immediately(values: readonly number[]) { return [((entries: readonly number[]) => Array.take(entries, 2))(values)] } // reported
+export function parenthesized(values: readonly number[]) { return [(Array.take(2))(values)] } // reported
+export function forwarded(values: readonly number[]) { return [pipe(values, entries => Array.take(entries, 2))] } // reported
+export function closures(values: readonly number[]) { return pipe(values, entries => Array.drop(entries, 1), entries => Array.take(entries, 2)) } // reported
+export function nestedSteps(values: readonly number[]) { return pipe(values, entries => pipe(entries, Array.drop(1), Array.take(2)), Array.reverse) } // reported
+// file: sample.ts
+import {Schema, pipe} from 'effect'
+
+export type Count = typeof Count.Type
+export const Count = pipe(Schema.Finite, Schema.check(Schema.isGreaterThan(0))) // reported
+export type Title = typeof Title.Type
+export const Title = Schema.annotate({description: 'Title'})(Schema.String) // reported
+// file: sample.ts
+import {pipe} from 'effect'
+
+declare function count(values: readonly number[]): number
+export function summary(values: readonly number[]) { return {count: pipe(values, count)} } // reported
+// file: sample.ts
+import {pipe, Array} from 'effect'
+
+export function bounds(values: readonly number[]) { return {first: pipe(values, Array.head), last: pipe(values, Array.last)} } // reported 2
+// file: imported.ts
+import {Array, String} from 'effect'
+
+declare const words: string[]
+export const titles = Array.map(words, word => `${String.toUpperCase(String.slice(0, 1)(word))}${String.slice(1)(word)}`) // reported 2
+// file: arrows.ts
+import {Array, pipe} from 'effect'
+
+declare const values: number[]
+declare const consume: (values: number[]) => number[]
+export const doubled = ((value: number) => value + value)(2) // reported
+export const parenthesized = (((value: number) => value + value))(2) // reported
+export const forwarded = pipe(values, value => consume(value), Array.length) // reported
+export const captured = pipe(values, value => consume(value, () => value = []), Array.length)
+// file: calls.ts
+import {Array, Context, Option, pipe, String} from 'effect'
+
+declare const values: number[]
+declare const read: () => number
+declare const readValues: () => number[]
+declare const count: number
+declare const transform: (values: number[], count: number) => number[]
+export const one = pipe(values, Array.take(2)) // reported
+export const nested = Array.join(Array.map(values, value => `${value}`), ",") // reported
+export const applied = Array.take(2)(values) // reported
+export const ordered = Array.take(Array.drop(values, read()), read()) // reported
+export function replace(input: {replacement: string}, subject: () => string) { return String.replace("x", input.replacement)(subject()) } // reported
+export const search = String.includes("b", 1)("abc") // reported
+export const slice = String.slice(1, 2)("abc") // reported
+export const curriedOnly = String.normalize("NFC")("text")
+export const unsafe = Array.take(read())(readValues()) // reported
+export class Service extends Context.Service<Service, {}>()("Service") {}
+export const forwarding = pipe(Option.some(1), value => Option.filter(value, value => value > 0), value => Option.map(value, value => value + 1)) // reported
+export const singleForward = pipe(values, value => Array.take(value, 2)) // reported
+export const appliedArrow = (value => Array.take(value, 2))(values) // reported
+export const ordinaryForward = pipe(values, value => transform(value, 2)) // reported
+export const ordinaryApplied = (value => transform(value, 2))(values) // reported
+// file: calls.ts
+import {Array, Effect, Layer, Schema, Stream, String, pipe} from 'effect'
+
+declare const values: number[]
+declare const offset: number
+declare const span: Parameters<typeof Effect.withParentSpan>[1]
+class Missing extends Schema.TaggedError<Missing, {readonly brand: unique symbol}>()("Missing", {}) {}
+export function page(offset: number, limit: number) { return Array.take(Array.drop(values, offset), limit + 2) } // reported
+export const lazy = Effect.andThen(Effect.as(Effect.void, 1), Effect.sync(() => 2)) // reported
+export const sleeping = Effect.andThen(Effect.as(Effect.void, 1), Effect.sleep("1 second")) // reported
+export const promised = Effect.andThen(Effect.as(Effect.void, 1), Effect.promise(async () => 2)) // reported
+export const strings = Array.map(Array.filter(["a"], String.includes("a")), String.slice(0, 1)) // reported
+export const caught = pipe(Effect.fail(Missing.make({})), Effect.catchTag("Missing", error => Effect.succeed(error._tag)), Effect.as(1))
+export const appliedCatch = Effect.catchTag("Missing", error => Effect.succeed(error._tag))(Effect.fail(Missing.make({}))) // reported
+export const traversed = pipe(values, Effect.forEach(value => Effect.succeed(value), {concurrency: "unbounded"}), Effect.as(1))
+export const appliedTraversal = Effect.forEach(value => Effect.succeed(value), {concurrency: "unbounded"})(values) // reported
+export const appliedZip = Effect.zip(Effect.succeed(2), {concurrent: true})(Effect.succeed(1)) // reported
+export const spanned = Effect.withSpan("Task.read", {attributes: {offset}})(Effect.succeed(1)) // reported
+export const parented = Effect.withParentSpan(span)(Effect.succeed(1)) // reported
+export const scoped = Effect.withSpanScoped("Task.read")(Effect.succeed(1)) // reported
+export const stream = Stream.withSpan("Task.read")(Stream.empty) // reported
+export const layer = Layer.withSpan("Task.read")(Layer.empty) // reported
+export const appliedSchema = Schema.withDecodingDefaultTypeKey<typeof Schema.Int>(Effect.succeed(30))(Schema.Int) // reported
+// file: callbacks.ts
+import {Effect} from 'effect'
+
+declare function run<A>(make: (id: string) => Effect.Effect<A>): Effect.Effect<A>
+export const thunk = Effect.suspend(() => Effect.gen(function* () { return 1 })) // reported
+export const typed = run((id: string) => Effect.gen(function* () { return id })) // reported
+export const block = run(function (id: string) { return Effect.gen(function* () { return id }) }) // reported
+export const contextual = run(id => Effect.gen(function* () { return id }))
+// file: command.ts
+import {pipe} from 'effect'
+import {Command} from 'effect/cli'
+
+export const root = pipe(Command.make('deslop'), Command.withSharedFlags(flags)) // reported

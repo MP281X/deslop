@@ -14,7 +14,7 @@ export function nextActivation(
 		if (release.sequence > newest.sequence) newest.sequence = release.sequence
 		if (release.name !== current && release.sequence > newest.previous.sequence) newest.previous = release
 	}
-	// oxlint-disable-next-line @deslop/lint/effect-operators -- The offline worker embeds this function without Effect imports.
+	// oxlint-disable-next-line @deslop/lint/library-operation -- The offline worker embeds this function without Effect imports.
 	return {previous: newest.previous.name, sequence: newest.sequence + 1}
 }
 

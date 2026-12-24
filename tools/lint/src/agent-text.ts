@@ -50,18 +50,19 @@ function stripBlocks(text: string) {
 		Array.mapAccum(Option.none<Fence>(), (fence, line) =>
 			Option.match(fence, {
 				onNone: () => {
-					const opening = Option.orElse(fenceMatch(line, /^\s*(?<fence>`{3,})[^`]*$/u), () =>
-						fenceMatch(line, /^\s*(?<fence>~{3,})/u)
-					)
-					return Option.isSome(opening) ? Tuple.make(opening, '') : Tuple.make(Option.none<Fence>(), line)
+					const opening = fenceMatch(line, /^\s*(?<fence>`{3,}(?=[^`]*$)|~{3,})/u)
+					return Tuple.make(opening, Option.isSome(opening) ? '' : line)
 				},
-				onSome: open => {
-					const closed = Option.exists(
-						fenceMatch(line, /^\s*(?<fence>`{3,}|~{3,})\s*$/u),
-						found => found.char === open.char && found.length >= open.length
+				onSome: open =>
+					Tuple.make(
+						Option.exists(
+							fenceMatch(line, /^\s*(?<fence>`{3,}|~{3,})\s*$/u),
+							found => found.char === open.char && found.length >= open.length
+						)
+							? Option.none<Fence>()
+							: fence,
+						''
 					)
-					return Tuple.make(closed ? Option.none<Fence>() : fence, '')
-				}
 			})
 		)
 	)[1]
@@ -153,14 +154,15 @@ function extractInlineLink(prose: string, at: number) {
 			Array.fromIterable,
 			Array.filter(found => !isEscaped(segment, found.index ?? 0)),
 			Array.reverse,
-			Array.reduce({depth: 0, found: Option.none<number>()}, (state, bracket) => {
-				if (Option.isSome(state.found)) return state
-				if (bracket[0] === ']') return {...state, depth: Number.increment(state.depth)}
-				return state.depth === 0
-					? {depth: 0, found: Option.some(paragraphStart + (bracket.index ?? 0))}
-					: {...state, depth: Number.decrement(state.depth)}
-			})
-		).found
+			// The first bracket open once every one closed after it is paired.
+			Array.mapAccum(0, (depth, bracket) => {
+				const next = depth + (bracket[0] === ']' ? 1 : -1)
+				return Tuple.make(next, next < 0 ? Option.some(paragraphStart + (bracket.index ?? 0)) : Option.none<number>())
+			}),
+			Tuple.get(1),
+			Array.getSomes,
+			Array.head
+		)
 	)
 	if (
 		Predicate.isUndefined(open) ||

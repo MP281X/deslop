@@ -1,0 +1,39 @@
+// file: packages/components/src/web/label.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function body(h: WebHost) { return h.span.style({fontSize: '15px'}) } // reported
+// file: packages/components/src/web/label.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function control(h: WebHost) { return h.span.style({borderRadius: '6px'}) } // reported
+// file: apps/gateway/src/ai-proxy/mcp-app.ts
+export const view = {style: `#out summary::before{content:'▸';color:var(--ink3)}`} // reported
+// file: packages/runtime/src/server/mcp-app.ts
+const MCP_STYLE = `#out .row{padding:10px}` // reported
+export {MCP_STYLE}
+// file: apps/scope/src/list/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function label(h: WebHost) { return h.span.style({fontSize: '19px'}) } // reported
+// file: apps/scope/src/list/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function label(h: WebHost) { return h.span.style({fontWeight: '560'}) } // reported
+// file: apps/scope/src/list/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function card(h: WebHost) { return h.div.style({borderRadius: '7px'}) } // reported
+// file: apps/scope/src/list/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function title(h: WebHost) { return h.h1.style({font: '650 24px/1.2 var(--font-sans)'}) } // reported
+// file: packages/components/src/web/label.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function label(h: WebHost) { return h.span.style({font: '500 12px/16px var(--font)', gap: '8px', padding: '0 24px'}) }
+export function inset(h: WebHost) { return h.span.style({borderRadius: '0', paddingBlockStart: 'calc((48px - 28px) / 2)'}) }
+export function readout(h: WebHost) { return h.span.style({font: '500 24px/28px var(--font)', paddingInline: '32px'}) }
+// file: apps/stash/src/home/iphone.ts
+export const frame = {fontSize: '17px', padding: '15px'}
+// file: apps/gateway/src/ai-proxy/marker.ts
+export const view = {style: `#out summary::before{content:'▸' / '';padding:8px}`}

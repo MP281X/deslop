@@ -1,0 +1,16 @@
+// file: apps/stash/src/home/web.ts
+declare function Empty(h: string, options: {readonly symbol: string; readonly title: string}): string
+export const noMatch = Empty('h', {symbol: 'magnifyingglass', title: 'No notes for “q”'}) // reported
+// file: apps/trips/src/tickets/iphone.ts
+declare function unavailable<M>(ui: string, options: {readonly symbol?: string; readonly title: string}): M
+declare const offline: boolean
+export const ticket = unavailable<never>('ui', {symbol: offline ? 'wifi.slash' : 'ticket', title: 'Unavailable offline'}) // reported
+// file: apps/deploy/src/home/screen.ts
+export const sorted = {symbol: 'chevron.up'} // reported
+// file: apps/stash/src/home/web.ts
+declare function Empty(h: string, options: {readonly symbol: string; readonly title: string}): string
+declare function noneFor(plural: string, query: string): string
+declare const STATE_SYMBOLS: {readonly search: string}
+declare const SECTIONS: readonly [{readonly symbol: string}]
+export const noMatch = Empty('h', {symbol: STATE_SYMBOLS.search, title: noneFor('notes', 'q')})
+export const none = Empty('h', {symbol: SECTIONS[0].symbol, title: noneFor('notes', '')})

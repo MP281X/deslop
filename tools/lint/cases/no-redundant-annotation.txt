@@ -1,0 +1,32 @@
+// file: state-invalid.ts
+import {MutableRef, Ref, SubscriptionRef} from 'effect'
+
+export const text = MutableRef.make<string>('') // reported
+export const count = Ref.make<number>(0) // reported
+export const enabled = SubscriptionRef.make<boolean>(false) // reported
+export const mismatched = MutableRef.make<number>('')
+export function shadowed(MutableRef: {make: <T>(value: T) => T}, Ref: {make: <T>(value: T) => T}, SubscriptionRef: {make: <T>(value: T) => T}) {
+  return [MutableRef.make<string>(""), Ref.make<number>(0), SubscriptionRef.make<boolean>(false)] // reported 3
+}
+// file: sample.ts
+const PREFIX = 'note'
+export function prefixOf(count: number): string { if (count > 1) return 'notes'; return PREFIX }
+// file: sample.ts
+const PREFIX = 'note'
+function prefixOf(count: number): string { if (count > 1) return `${PREFIX}s`; return PREFIX } // reported
+// file: sample.ts
+function doubleOf(value: number): number { return value * 2 } // reported
+// file: sample.ts
+export const ids: string[] = [] // reported
+// file: sample.ts
+function doubleOf(value: number): number { return value * 2 } // reported
+// file: sample.ts
+export const ids: string[] = [] // reported
+// file: sample.ts
+export function noteIds(notes: readonly {id: string}[]) {
+const ids: string[] = [] // reported
+for (const note of notes) ids.push(note.id)
+return ids
+}
+// file: invalid.ts
+function greet(name: string): string { return `hi ${name}` } // reported

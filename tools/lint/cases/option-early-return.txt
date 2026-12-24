@@ -1,0 +1,51 @@
+// file: reads.ts
+import {Array, Effect, Option} from 'effect'
+
+declare const answer: {readonly body: Option.Option<string>}
+declare function load(id: string): Effect.Effect<Option.Option<number>>
+export const named = Effect.fn('Reads.named')(function* (name: Option.Option<string>) {
+	return yield* Option.match(name, {onNone: () => Effect.succeed('none'), onSome: value => Effect.succeed({value})}) // reported
+})
+export const logged = Effect.fn('Reads.logged')(function* (name: Option.Option<string>) {
+	yield* Option.match(name, {onNone: () => Effect.void, onSome: Effect.logInfo}) // reported
+	return 1
+})
+export const kept = Effect.fn('Reads.kept')(function* (name: Option.Option<string>) {
+	const length = yield* Option.match(name, {onNone: () => Effect.succeed(0), onSome: value => Effect.succeed(value.length)})
+	yield* Option.match(name, {onNone: () => Effect.logInfo("none"), onSome: Effect.logInfo})
+	return length
+})
+export const nested = Effect.fn('Reads.nested')(function* (name: Option.Option<string>) {
+	return yield* Option.match(name, {onNone: () => Effect.succeed(0), onSome: Effect.fnUntraced(function* (value) { return value.length })}) // reported
+})
+export const shadowed = Effect.fn('Reads.shadowed')(function* (id: string) {
+	return yield* Option.match(yield* load(id), {onNone: () => Effect.succeed(0), onSome: id => Effect.succeed(id + 1)}) // reported
+})
+export const captured = Effect.fn('Reads.captured')(function* () {
+	return Option.match(answer.body, {onNone: () => [], onSome: text => Array.map([1], () => text)}) // reported
+})
+export function plain(name: Option.Option<string>) {
+	return Option.match(name, {onNone: () => 0, onSome: value => value.length})
+}
+// file: sample.ts
+import {Function, Option, String} from 'effect'
+
+export function label(name: Option.Option<string>) { return Option.match(name, {onNone: Function.constant('Untitled'), onSome: String.capitalize}) }
+// file: sample.ts
+import {Effect, Option} from 'effect'
+
+export const title = Effect.fn('Notes.title')(function* (name: Option.Option<string>) {
+	return yield* Option.match(name, {onNone: () => Effect.succeed('Untitled'), onSome: value => Effect.succeed(value)}) // reported
+})
+// file: reads.ts
+import {Effect, Option} from 'effect'
+
+declare const answer: {readonly body: Option.Option<string>}
+declare function load(id: string): Effect.Effect<Option.Option<number>>
+declare function missing(): number
+export const body = Effect.fn('Reads.body')(function* () {
+	return Option.match(answer.body, {onNone: () => missing(), onSome: text => text.length}) // reported
+})
+export const counted = Effect.fn('Reads.counted')(function* (id: string) {
+	return yield* Option.match(yield* load(id), {onNone: () => Effect.succeed(0), onSome: count => Effect.succeed(count + 1)}) // reported
+})

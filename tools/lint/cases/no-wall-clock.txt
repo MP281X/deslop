@@ -1,0 +1,36 @@
+// file: sample.test.ts
+import {assert, it} from '@effect/vitest'
+
+it('reads a time after the epoch', () => { assert.isAbove(performance.now(), 0) }) // reported
+// file: clock.test.ts
+import {it} from '@effect/vitest'
+import {Clock, DateTime} from 'effect'
+import {TestClock} from 'effect/testing'
+
+it('reads the time the compiler reports', () => Date.now())
+it('builds today', () => Date()) // reported
+it('measures', () => performance.now()) // reported
+it('reads hrtime', () => process.hrtime.bigint()) // reported
+it.effect('measures the live clock', () => TestClock.withLive(Clock.currentTimeMillis)) // reported
+it.effect('reads the live date', () => TestClock.withLive(DateTime.now)) // reported
+it.effect('pipes a read into the live clock', () => Clock.currentTimeMillis.pipe(TestClock.withLive)) // reported
+it.live('reads the clock live', () => Clock.currentTimeMillis) // reported
+it('reads the date anywhere', () => DateTime.nowUnsafe()) // reported
+it.effect('reads the test clock', () => Clock.currentTimeMillis)
+it('builds a fixed date', () => new Date(0))
+it.effect('fixes the instant', () => TestClock.setTime(1_781_870_000_000))
+// file: clock.ts
+import {Clock, DateTime, Effect, Stream} from 'effect'
+
+export const generator = Effect.gen(function* () { return DateTime.nowUnsafe() }) // reported
+export const unnamed = Effect.fn(function* () { return DateTime.nowUnsafe() }) // reported
+export const mapped = Effect.map(Clock.currentTimeMillis, () => new Date())
+export const curried = Effect.map(() => DateTime.nowUnsafe()) // reported
+export const stream = Stream.map(Stream.tick('1 minute'), () => DateTime.toEpochMillis(DateTime.nowUnsafe())) // reported
+export const options = Effect.try({try: () => DateTime.nowUnsafe(), catch: String}) // reported
+export const clock = Effect.gen(function* () { return yield* Clock.currentTimeMillis })
+export const injected = Stream.mapEffect(Stream.tick('1 minute'), () => Clock.currentTimeMillis)
+export const render = () => DateTime.nowUnsafe()
+export const handler = Effect.gen(function* () { return () => DateTime.nowUnsafe() })
+export const ordinaryMap = [1].map(() => DateTime.nowUnsafe())
+export function custom(DateTime: {nowUnsafe: () => number}) { return Effect.sync(() => DateTime.nowUnsafe()) } // reported

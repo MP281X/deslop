@@ -104,7 +104,7 @@ const WORDING_SYNTAX = [
 	{
 		message: 'Write a count with its noun through countOf, countPart or nounOf from @deslop/components/format.',
 		selector:
-			'ConditionalExpression[test.operator="==="][test.right.value=1] > :matches(Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u])'
+			'ConditionalExpression[test.operator="==="][test.right.value=1] > Literal.consequent[value=/^ ?(?:1 )?[a-z]+$/u], ConditionalExpression[test.operator="==="][test.right.value=1] > TemplateLiteral.alternate > TemplateElement:last-child[value.raw=/^ [a-z]+$/u]'
 	},
 	{
 		message:
