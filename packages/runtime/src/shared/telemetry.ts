@@ -11,7 +11,6 @@ import {
 	Option,
 	Predicate,
 	Schema,
-	Scope,
 	Struct,
 	Tracer,
 	pipe
@@ -36,21 +35,17 @@ export type FirstValue = {
 	readonly start: bigint
 }
 
-// Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
-export function callLinks(call: FirstValue['call']) {
-	return pipe(
-		call,
-		Option.filter(Struct.get('sampled')),
-		Option.map(span => ({attributes: {}, span})),
-		Option.toArray
-	)
-}
-
 function emitFirstValue(tracer: Tracer.Tracer, value: FirstValue) {
 	const span = tracer.span({
 		annotations: Context.empty(),
 		kind: 'client',
-		links: callLinks(value.call),
+		// Joins a read to the call it waited for. That call can stay open long after, so the read is no part of its time.
+		links: pipe(
+			value.call,
+			Option.filter(Struct.get('sampled')),
+			Option.map(call => ({attributes: {}, span: call})),
+			Option.toArray
+		),
 		name: value.name,
 		parent: Option.none(),
 		root: true,
@@ -122,7 +117,7 @@ const flushOnLeave = Effect.fnUntraced(function* (
 	)
 })
 
-// What a page or an iPhone app tells Scope: spans, logs, metrics and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
+// What a page or an iPhone app tells Scope: spans, logs and first reads. All of it works at once; it is sent once `/api/runtime` says where to, and the first 64 first reads wait for that.
 export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* (options: {
 	readonly config: string
 	readonly exporter: Effect.Effect<
@@ -135,7 +130,6 @@ export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* 
 	readonly runtime: Exclude<Runtime, 'server'>
 	readonly service: string
 }) {
-	const scope = yield* Effect.scope
 	const started = yield* Clock.currentTimeNanos
 	const localTracer = yield* Effect.tracer
 	const localLoggers = yield* Logger.CurrentLoggers
@@ -153,7 +147,7 @@ export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* 
 				if (Predicate.isUndefined(url)) return
 				const exported = yield* loaded.exporter
 					.layerOtlp(options.service, url, options.runtime, loaded.config.version, Option.some(started))
-					.pipe(Layer.provide(options.layerFetch), Layer.buildWithScope(scope))
+					.pipe(Layer.provide(options.layerFetch), Layer.build)
 				const tracer = Context.getOrUndefined(exported, Tracer.Tracer)
 				if (Predicate.isUndefined(tracer)) return
 				MutableRef.set(remote, Option.some(tracer))
@@ -171,7 +165,7 @@ export const clientTelemetry = Effect.fn('Telemetry.clientTelemetry')(function* 
 				const drain = Option.getOrUndefined(loaded.exporter.otlpDrain(exported))
 				const subscribe = Option.getOrUndefined(options.onLeave)
 				if (Predicate.isUndefined(drain) || Predicate.isUndefined(subscribe)) return
-				yield* Effect.provideService(flushOnLeave(subscribe, drain), Scope.Scope, scope)
+				yield* flushOnLeave(subscribe, drain)
 			})
 		),
 		Effect.ignore({log: 'Warn', message: 'Telemetry is off: the runtime config or the exporter did not load'}),

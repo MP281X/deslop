@@ -65,7 +65,7 @@ function testHost(read: Effect.Effect<Account, AuthError>) {
 				hasSession: Option.none(),
 				leavesForSignIn: false,
 				read,
-				recordFirstValue: Option.none(),
+				recordFirstValue: Function.constant(Effect.void),
 				snapshot: Option.none()
 			},
 			'automatic'

@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Schema, Stream} from 'effect'
+import {Context, Effect, Layer, Option, Schema, Stream} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
 import {AsyncResult, Atom} from 'effect/reactivity'
@@ -23,6 +23,7 @@ import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession, secureSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
+import {FirstValueSink} from '#shared/telemetry.ts'
 
 class OpenUrlError extends Schema.TaggedError<OpenUrlError, {readonly brand: unique symbol}>()('OpenUrlError', {
 	cause: Schema.OptionFromOptional(Schema.Defect()),
@@ -86,100 +87,99 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
 	return Layer.unwrap(
-		Effect.map(
-			iphoneSession(
+		Effect.gen(function* () {
+			const session = yield* iphoneSession(
 				origins,
 				options.store ??
 					secureSession({deleteItemAsync, getItemAsync, setItemAsync}, AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY),
 				openAuthSessionAsync,
 				WebSocket
-			),
-			session => {
-				const shell = layerShell(
-					layerSocketProtocol(session.layerIPhoneSocket),
-					{
-						acceptSignIn: session.acceptSignIn,
-						endSession: session.signOut(fetch),
+			)
+			const telemetry = yield* Layer.build(layerIPhoneTelemetry(options.name, origins.appOrigin))
+			const shell = layerShell(
+				layerSocketProtocol(session.layerIPhoneSocket),
+				{
+					acceptSignIn: session.acceptSignIn,
+					endSession: session.signOut(fetch),
+					hasSession: Option.some(session.hasSession),
+					leavesForSignIn: false,
+					read: session.readIPhoneAccount(fetch),
+					recordFirstValue: Context.get(telemetry, FirstValueSink),
+					snapshot: Option.some({
+						app: options.name,
+						clearFiles: options.files?.clear ?? Effect.void,
 						hasSession: Option.some(session.hasSession),
-						leavesForSignIn: false,
-						read: session.readIPhoneAccount(fetch),
-						recordFirstValue: Option.none(),
-						snapshot: Option.some({
-							app: options.name,
-							clearFiles: options.files?.clear ?? Effect.void,
-							hasSession: Option.some(session.hasSession),
-							origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
-							storage
-						})
-					},
-					'manual'
-				)
+						origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
+						storage
+					})
+				},
+				'manual'
+			)
 
-				return Layer.mergeAll(
-					Layer.effectDiscard(prepare),
-					Layer.effectDiscard(
-						Effect.gen(function* () {
-							const account = yield* Shell
-							yield* activation.pipe(
-								Stream.drop(1),
-								Stream.runForEach(() => Effect.sync(account.recheck)),
+			return Layer.mergeAll(
+				Layer.effectDiscard(prepare),
+				Layer.effectDiscard(
+					Effect.gen(function* () {
+						const account = yield* Shell
+						yield* activation.pipe(
+							Stream.drop(1),
+							Stream.runForEach(() => Effect.sync(account.recheck)),
+							Effect.forkScoped
+						)
+						yield* Effect.acquireRelease(
+							Effect.sync(() => device.addListener('reconnected', account.retry)),
+							subscription => Effect.sync(subscription.remove.bind(subscription))
+						)
+						const activities = Option.fromUndefinedOr(options.liveActivities)
+						if (options.notifications === true || Option.isSome(activities)) {
+							yield* Atom.toStream(
+								Atom.readable(get =>
+									!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
+										? Option.some(get(account.credentials))
+										: Option.none()
+								)
+							).pipe(
+								Stream.changes,
+								Stream.switchMap(value =>
+									Option.isSome(value)
+										? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
+										: Stream.empty
+								),
+								Stream.runDrain,
 								Effect.forkScoped
 							)
-							yield* Effect.acquireRelease(
-								Effect.sync(() => device.addListener('reconnected', account.retry)),
-								subscription => Effect.sync(subscription.remove.bind(subscription))
-							)
-							const activities = Option.fromUndefinedOr(options.liveActivities)
-							if (options.notifications === true || Option.isSome(activities)) {
-								yield* Atom.toStream(
-									Atom.readable(get =>
-										!get(account.blocked) && AsyncResult.isSuccess(get(account.account))
-											? Option.some(get(account.credentials))
-											: Option.none()
+						}
+					})
+				).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
+				OpenUrl.toLayer(request =>
+					Effect.ignore(
+						Effect.tryPromise({
+							catch: cause => OpenUrlError.make({cause: Option.some(cause), message: 'Could not open the URL'}),
+							try: () => Linking.openURL(request.url)
+						}),
+						{log: 'Warn', message: 'Could not open the URL'}
+					)
+				),
+				Layer.succeedContext(telemetry),
+				iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
+					// A tapped notification opens the screen it names.
+					...(options.notifications === true
+						? {
+								subscribe: go =>
+									requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
+										go(event.path)
 									)
-								).pipe(
-									Stream.changes,
-									Stream.switchMap(value =>
-										Option.isSome(value)
-											? Stream.fromEffect(registerNotifications(origins.appOrigin, session.sessionHeaders, activities))
-											: Stream.empty
-									),
-									Stream.runDrain,
-									Effect.forkScoped
-								)
 							}
-						})
-					).pipe(Layer.provideMerge(shell), Layer.provide(FetchHttpClient.layer)),
-					OpenUrl.toLayer(request =>
-						Effect.ignore(
-							Effect.tryPromise({
-								catch: cause => OpenUrlError.make({cause: Option.some(cause), message: 'Could not open the URL'}),
-								try: () => Linking.openURL(request.url)
-							}),
-							{log: 'Warn', message: 'Could not open the URL'}
-						)
-					),
-					layerIPhoneTelemetry(options.name, origins.appOrigin),
-					iphoneRouter(options.route, origins.appOrigin, options.linkScheme ?? origins.scheme, {
-						// A tapped notification opens the screen it names.
-						...(options.notifications === true
-							? {
-									subscribe: go =>
-										requireNativeModule<NotificationEvents>('DeslopNotificationDevice').addListener('open', event =>
-											go(event.path)
-										)
-								}
-							: {}),
-						...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
-						...Option.match(Option.fromUndefinedOr(options.replace), {
-							onNone: () => ({}),
-							onSome: replace => ({
-								replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
-							})
+						: {}),
+					...Option.match(Option.fromUndefinedOr(options.link), {onNone: () => ({}), onSome: link => ({link})}),
+					...Option.match(Option.fromUndefinedOr(options.replace), {
+						onNone: () => ({}),
+						onSome: replace => ({
+							replace: (location: Router.Location) => Option.exists(options.route.parse(location.url), replace)
 						})
 					})
-				)
-			}
-		)
+				})
+			)
+		})
 	)
 }

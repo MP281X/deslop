@@ -3,17 +3,20 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
 	Fiber,
 	Function,
 	Layer,
+	MutableRef,
 	Number,
 	Option,
 	Ref,
 	Scope,
-	String
+	String,
+	Tracer
 } from 'effect'
 
 import {Headers, HttpClient, HttpClientResponse, HttpServerResponse, UrlParams} from 'effect/http'
@@ -21,7 +24,7 @@ import type {HttpClientError, HttpClientRequest} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
 import {layerOtlp} from './otlp.ts'
-import {clientTelemetry, layerTelemetryRedaction} from './telemetry.ts'
+import {FirstValueSink, clientTelemetry, layerTelemetryRedaction} from './telemetry.ts'
 
 it.effect(
 	'redacts credential headers from telemetry',
@@ -35,15 +38,21 @@ it.effect(
 )
 
 // A page or app whose runtime config takes `config` to arrive; `drain` is what leaving it sends.
-function telemetry(config: Effect.Effect<void>, requests: Ref.Ref<number>, drain = Option.none<Effect.Effect<void>>()) {
+function telemetry(
+	config: Effect.Effect<void>,
+	requests: Ref.Ref<number>,
+	drain = Option.none<Effect.Effect<void>>(),
+	onLeave: (flush: () => void) => () => void = () => Function.constUndefined,
+	exporter = layerOtlp
+) {
 	return Layer.build(
 		Layer.provide(
 			Layer.unwrap(
 				clientTelemetry({
 					config: '/api/runtime',
-					exporter: Effect.succeed({layerOtlp, otlpDrain: () => drain}),
+					exporter: Effect.succeed({layerOtlp: exporter, otlpDrain: () => drain}),
 					layerFetch: Layer.empty,
-					onLeave: Option.some(() => Function.constUndefined),
+					onLeave: Option.some(onLeave),
 					runtime: 'web',
 					service: 'tests'
 				})
@@ -141,5 +150,52 @@ it.effect(
 		const leaving = yield* Effect.forkChild(Scope.close(stalled, Exit.void))
 		yield* TestClock.adjust('2 seconds')
 		yield* Fiber.join(leaving)
+	})
+)
+
+it.effect(
+	'sends the first 64 reads that finished before the config, each once, and drains when the page or app is left',
+	Effect.fnUntraced(function* () {
+		const requests = yield* Ref.make(0)
+		const drained = yield* Ref.make(0)
+		const leave = MutableRef.make(Function.constVoid)
+		const sent = MutableRef.make<readonly string[]>([])
+		const config = yield* Deferred.make<void>()
+		const sink = Context.get(
+			yield* telemetry(
+				Deferred.await(config),
+				requests,
+				Option.some(Ref.update(drained, Number.increment)),
+				flush => {
+					MutableRef.set(leave, flush)
+					return Function.constUndefined
+				},
+				() =>
+					Layer.succeed(
+						Tracer.Tracer,
+						Tracer.make({
+							span: options => {
+								MutableRef.update(sent, Array.append(options.name))
+								return new Tracer.NativeSpan(options)
+							}
+						})
+					)
+			),
+			FirstValueSink
+		)
+		function tell(name: string) {
+			return sink({call: Option.none(), end: 1n, method: Option.none(), name, start: 0n})
+		}
+		const early = Array.makeBy(65, index => `read ${index}`)
+		yield* Effect.forEach(early, tell, {concurrency: 1})
+		assert.deepStrictEqual(MutableRef.get(sent), [])
+		yield* Deferred.succeed(config, undefined)
+		yield* TestClock.adjust(Duration.zero)
+		yield* tell('late')
+		assert.deepStrictEqual(MutableRef.get(sent), [...Array.take(early, 64), 'late'])
+
+		MutableRef.get(leave)()
+		yield* TestClock.adjust(Duration.zero)
+		assert.strictEqual(yield* Ref.get(drained), 1)
 	})
 )
