@@ -107,18 +107,26 @@ export const MoveTiles = Mount.make('DeslopMoveTiles', {}, (wall: HTMLElement) =
 				const still = matchMedia('(prefers-reduced-motion: reduce)')
 				const before = MutableRef.make(placesOf(wall))
 				const changed = MutableRef.make(false)
+				const clicked = MutableRef.make(Option.none<MouseEvent>())
 				// Back changes the page before it says so, so where everything stands is kept, and read anew where it moves without a change.
 				function look() {
 					MutableRef.set(before, placesOf(wall))
 				}
-				// The second press of a double one is not meant for what the first put under it.
+				// The second press of a double one is not meant for what the first put under it. Safari on the iPhone counts every tap as a first one, so when and where tell.
 				function press(event: MouseEvent) {
-					if (event.detail > 1 && MutableRef.get(changed)) {
+					const again = Option.exists(
+						MutableRef.get(clicked),
+						last =>
+							event.timeStamp - last.timeStamp < 500 &&
+							Math.hypot(event.clientX - last.clientX, event.clientY - last.clientY) < 24
+					)
+					if (event.detail > 0 && again && MutableRef.get(changed)) {
 						event.preventDefault()
 						event.stopPropagation()
 						return
 					}
 					MutableRef.set(changed, false)
+					if (event.type === 'click') MutableRef.set(clicked, Option.some(event))
 					look()
 				}
 				const changes = new MutationObserver(() => {
