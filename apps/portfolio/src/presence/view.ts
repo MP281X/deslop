@@ -208,7 +208,7 @@ export function ProfilePage(elements: WebVocabulary, host: PresenceHost) {
 				...presenceSubscriptions(host),
 				Subscription.make(
 					'commits',
-					Stream.map(commitTrailChanges, commits => PresenceMessage.CommitsChanged({commits}))
+					Stream.map(commitTrailChanges(host.commits), commits => PresenceMessage.CommitsChanged({commits}))
 				)
 			],
 			update: {

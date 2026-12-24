@@ -1,14 +1,8 @@
-import {DateTime, Effect, Option, Schema, Stream} from 'effect'
+import {DateTime, Effect, Schema, Stream} from 'effect'
 import type {Record} from 'effect'
 
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
-
-import {keepValueThroughOutages} from '@deslop/runtime/client/live-stream'
-
-import type {CommitApp} from './contract.ts'
 import {commitTrails} from './shared.ts'
-
-import {RpcClient} from '#presence/screen.ts'
+import type {CommitApp, Commits} from './shared.ts'
 
 export const COMMITS_TITLE = 'Recent commits'
 
@@ -28,23 +22,10 @@ export const COMMIT_PLACES = {
 	{readonly cells: number; readonly from: number; readonly side: CommitSide; readonly top: number}
 >
 
-const commitsAtom = Atom.keepAlive(
-	RpcClient.runtime.atom(get =>
-		Stream.unwrap(Effect.map(RpcClient, call => keepValueThroughOutages(get, call('commits.watch', undefined))))
+// The trails to draw; their ages stay true while the page stays open.
+export function commitTrailChanges(commits: typeof Commits.Type) {
+	return Stream.tick('1 minute').pipe(
+		Stream.mapEffect(() => Effect.map(DateTime.now, now => commitTrails(commits, now))),
+		Stream.changes
 	)
-)
-
-// The trails to draw, none until the server has read GitHub; their ages stay true while the page stays open.
-export const commitTrailChanges = Stream.unwrap(
-	Effect.map(AtomRegistry.AtomRegistry, registry =>
-		AtomRegistry.toStream(registry, commitsAtom).pipe(
-			// A dropped connection keeps the commits it last read.
-			Stream.map(read => Option.getOrElse(AsyncResult.value(read), () => [])),
-			Stream.zipLatestWith(
-				Stream.mapEffect(Stream.tick('1 minute'), () => DateTime.now),
-				commitTrails
-			),
-			Stream.changes
-		)
-	)
-)
+}

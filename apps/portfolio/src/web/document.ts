@@ -1,7 +1,9 @@
-import {Array, Effect, Option, Predicate, Record, String, pipe} from 'effect'
+import {Array, Effect, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
+import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import type {Plugin} from 'vite-plus'
 
+import {Commit, CommitApp, Commits} from '#commits/shared.ts'
 import {CvScreen, escaped} from '#cv/screen.ts'
 import {ProfileScreen} from '#profile/shared.ts'
 
@@ -34,34 +36,6 @@ const CV_HEAD = headOf({
 	title: CvScreen.title
 })
 
-// The page takes the shared tokens, fonts and symbols under its own sheets, never the house shell's controls.
-const DOCUMENT = `<!doctype html>
-<html lang="en">
-	<head>
-		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-		<meta name="apple-mobile-web-app-capable" content="yes" />
-		<meta charset="UTF-8" />
-		<meta name="color-scheme" content="light dark" />
-		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-		<meta name="theme-color" content="#0d0c0c" media="(prefers-color-scheme: dark)" />
-		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-		<link rel="icon" href="/src/icon.svg" />
-		<link rel="stylesheet" href="@deslop/components/web/tokens.css" />
-		<link rel="stylesheet" href="@deslop/components/web/fonts.css" />
-		<link rel="stylesheet" href="@deslop/components/web/icon.css" />
-		<link rel="stylesheet" href="/src/profile/view.css" />
-		<link rel="stylesheet" href="/src/cv/view.css" />
-		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-		<link rel="manifest" href="/manifest.webmanifest" />
-		${PROFILE_HEAD}
-	</head>
-	<body>
-		<div id="root" class="portfolio-shell"></div>
-		<script type="module" src="/src/web/main.ts"></script>
-	</body>
-</html>
-`
-
 const plugins = [
 	{
 		// Vite builds one HTML entry: the CV route gets a copy whose head names the CV.
@@ -90,4 +64,51 @@ const plugins = [
 	}
 ] satisfies Plugin[]
 
-export const document = {html: Effect.succeed(DOCUMENT), plugins}
+export const document = {
+	// A release builds from the whole history, so each app's newest commit is the one GitHub shows.
+	html: Effect.gen(function* () {
+		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
+		const commits = yield* Effect.forEach(
+			CommitApp.literals,
+			app =>
+				Effect.flatMap(
+					spawner.string(
+						ChildProcess.make('git', ['log', '-1', '--format=%cI', '--', `../${String.toLowerCase(app)}`], {
+							forceKillAfter: '5 seconds'
+						})
+					),
+					at => Schema.decodeEffect(Commit)({app, at: String.trim(at)})
+				),
+			{concurrency: CommitApp.literals.length}
+		)
+		// The page takes the shared tokens, fonts and symbols under its own sheets, never the house shell's controls.
+		return `<!doctype html>
+<html lang="en">
+	<head>
+		<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+		<meta name="apple-mobile-web-app-capable" content="yes" />
+		<meta charset="UTF-8" />
+		<meta name="color-scheme" content="light dark" />
+		<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+		<meta name="theme-color" content="#0d0c0c" media="(prefers-color-scheme: dark)" />
+		<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+		<link rel="icon" href="/src/icon.svg" />
+		<link rel="stylesheet" href="@deslop/components/web/tokens.css" />
+		<link rel="stylesheet" href="@deslop/components/web/fonts.css" />
+		<link rel="stylesheet" href="@deslop/components/web/icon.css" />
+		<link rel="stylesheet" href="/src/profile/view.css" />
+		<link rel="stylesheet" href="/src/cv/view.css" />
+		<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+		<link rel="manifest" href="/manifest.webmanifest" />
+		${PROFILE_HEAD}
+	</head>
+	<body>
+		<div id="root" class="portfolio-shell"></div>
+		<script type="application/json" id="portfolio-commits">${yield* Schema.encodeEffect(Commits)(commits)}</script>
+		<script type="module" src="/src/web/main.ts"></script>
+	</body>
+</html>
+`
+	}),
+	plugins
+}

@@ -223,9 +223,12 @@ jobs:
       shares: ${{ steps.native.outputs.shares || '[]' }}
       minutes: ${{ steps.native.outputs.minutes || '35' }}
     steps:
+      # The whole history, without old files' contents: Portfolio's build reads when each app last changed.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.plan.outputs.commit }}
+          fetch-depth: 0
+          filter: blob:none
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
