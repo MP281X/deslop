@@ -341,7 +341,7 @@ export function settle(
 	} satisfies Model
 }
 
-// Asks again for every picture that failed and a note still shows, also those a scroll left behind, so on a bad connection all of them are kept in the end.
+// Asks again for every picture of the notes that failed, also those a scroll left behind, so on a bad connection all of them are kept in the end. Any other that failed is forgotten, so an article that still shows it draws it again.
 export function retryPictures($: Component.Step<Model, Message, never>) {
 	const lost = pipe(
 		Option.getOrElse(AsyncResult.value($.model.notes), Array.empty<NoteItem>),
@@ -349,7 +349,10 @@ export function retryPictures($: Component.Step<Model, Message, never>) {
 		Array.dedupe,
 		Array.filter(key => $.model.thumbnails[key] === 'failed')
 	)
-	return Array.isReadonlyArrayEmpty(lost) ? $ : $.run(Command.asNoop(LoadPictures.make({keys: lost})))
+	const next = $.evolve({
+		thumbnails: Record.filter($.model.thumbnails, (result, key) => result !== 'failed' || Array.contains(lost, key))
+	})
+	return Array.isReadonlyArrayEmpty(lost) ? next : next.run(Command.asNoop(LoadPictures.make({keys: lost})))
 }
 
 export function loadPictures($: Component.Step<Model, Message, never>, keys: readonly string[]) {

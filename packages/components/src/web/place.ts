@@ -443,8 +443,14 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 		}
 		function scrolled(event: Event) {
 			// What a change of shape itself scrolls says nothing, nor does the way back to a row, nor an opened item's own scroll.
-			if (!(event.target instanceof HTMLElement) || place.shape !== shapeOf() || holding()) return
-			if (reached.get(event.target) === event.target.scrollTop) return
+			if (
+				!(event.target instanceof HTMLElement) ||
+				place.shape !== shapeOf() ||
+				holding() ||
+				reached.get(event.target) === event.target.scrollTop
+			) {
+				return
+			}
 			if (place.one && event.target === shell) {
 				place.list = shell.scrollTop > listStart()
 				if (place.list) place.inList = shell.scrollTop - listStart()
@@ -456,9 +462,9 @@ export const KeepPage = Mount.makeStream('SplitKeepPage', {args: {}}, (node: unk
 			} else if (!place.one && !shell.hasAttribute('data-open') && event.target.matches(`[data-pane="detail"] > *`)) {
 				reached.delete(event.target)
 				place.list = false
+				// Reading the page is where they are now, not the row focus was left on; a page drawn anew stands at its start and says nothing.
+				if (event.target.scrollTop > 0) MutableRef.set(focused, Option.none())
 				place.inPage = event.target.scrollTop
-				// Reading the page is where they are now, not the row focus was left on.
-				MutableRef.set(focused, Option.none())
 				return
 			} else {
 				return

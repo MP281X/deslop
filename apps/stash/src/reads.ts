@@ -338,7 +338,8 @@ export class Pictures extends Context.Service<Pictures>()('@deslop/stash/reads/P
 			capacity: 128,
 			lookup: (key: string) =>
 				Option.match(device.thumbnail, {
-					onNone: () => Effect.succeedNone,
+					// A browser keeps none and draws each from its own address, so one that failed is drawn again.
+					onNone: () => Effect.succeedSome(key),
 					onSome: thumbnail =>
 						thumbnail(key).pipe(
 							Effect.tapError(error => {

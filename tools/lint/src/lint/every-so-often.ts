@@ -52,8 +52,10 @@ export const everySoOften = defineRule({
 				if (!Option.exists(memberName(node), name => Array.contains(['forkDetach', 'forkIn', 'forkScoped'], name))) {
 					return
 				}
+				// The step is the fork itself, or a call of it with its scope or options.
 				const forked = pipe(
 					pipelineOf(context, node),
+					Option.orElse(() => pipelineOf(context, node.parent)),
 					Option.map(Struct.get('node')),
 					Option.getOrElse(() => node.parent)
 				)
