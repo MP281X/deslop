@@ -8,7 +8,6 @@ import {
 	Function,
 	HashMap,
 	HashSet,
-	Metric,
 	Number,
 	Option,
 	Predicate,
@@ -34,9 +33,6 @@ import {appUnitName, jobUnit, ownedUnits, packagedUnits, readRows, unitFailures,
 import type {Read} from './parse.ts'
 
 import {DeployError} from '#machine/contract.ts'
-
-// Units reported failed, by systemd scope.
-const failedUnits = Metric.gauge('deploy.units.failed', {description: 'Failed systemd units now'})
 
 // A command that hangs is killed within its source's ten seconds; optional metadata names a shorter wait so a stall drops only itself.
 export function commandRunner(spawner: ChildProcessSpawner.ChildProcessSpawner['Service']) {
@@ -135,7 +131,6 @@ export const units = Effect.fn('Sources.units')(function* (command: Command, sco
 		Array.filter(row => row.active === 'failed' || row.sub === 'auto-restart'),
 		Array.map(Struct.get('unit'))
 	)
-	yield* Metric.update(Metric.withAttributes(failedUnits, {scope}), Array.length(failed))
 	const names = pipe(
 		listed.units.rows,
 		Array.map(Struct.get('unit')),

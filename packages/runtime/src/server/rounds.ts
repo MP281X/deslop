@@ -17,8 +17,7 @@ import {
 	pipe
 } from 'effect'
 
-import {outcomeOf} from '#shared/metrics.ts'
-import {detached, withOutcome} from '#shared/spans.ts'
+import {detached, outcomeOf, withOutcome} from '#shared/spans.ts'
 
 // A round this long is recorded for that alone.
 const SLOW = Duration.seconds(1)
@@ -29,7 +28,7 @@ const Leads = Context.Reference<boolean>('@deslop/runtime/server/rounds/Leads', 
 // A round this long is kept without waiting for its end, so neither memory nor the exporter's queue holds more.
 const HELD = 1000
 
-// Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs and its SQL's durations count all the same, so this goes under what measures them.
+// Nobody asked for a round, and most find nothing to do: recorded like a request, they were half of what Scope kept. Its trace is held back until it ends, then exported whole when it changed something, failed or warned anywhere inside or was slow, else let go. What it logs is sent all the same.
 export const layerRounds = Layer.effect(
 	Tracer.Tracer,
 	Effect.map(Effect.tracer, inner => {

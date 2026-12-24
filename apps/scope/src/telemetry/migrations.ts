@@ -215,5 +215,15 @@ export const migrations = {
 			) STRICT
 		`
 		yield* sql`CREATE INDEX metric_points_by_time ON metric_points (time)`
+	}),
+	// Counters go: traces hold the same facts. So do the senders nothing else names.
+	'0019_drop_counters': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TABLE metric_points`
+		yield* sql`DROP TABLE metrics`
+		yield* sql`DELETE FROM resources
+			WHERE NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
 	})
 }

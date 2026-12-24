@@ -7,7 +7,6 @@ import {APP_NAMES} from '@deslop/components/apps'
 import {IDENTIFY_PATH} from '@deslop/runtime/shared/auth'
 import {MCP_PATH, RUNTIME_PATH} from '@deslop/runtime/shared/schema'
 
-import {metricStorage} from './metric-storage.ts'
 import {serviceRuns} from './service-runs.ts'
 
 import {
@@ -49,9 +48,6 @@ const HANDSHAKES = [`GET ${RUNTIME_PATH}`, `POST ${IDENTIFY_PATH}`]
 export type TraceChange = typeof TraceChange.Type
 // oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
 export const TraceChange = Schema.Struct({trace: Schema.Int})
-export type Endpoint = typeof Endpoint.Type
-// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
-export const Endpoint = Schema.Struct({...TraceChange.fields, endpoint: TraceId})
 
 export type IdList = typeof IdList.Type
 export const IdList = Schema.fromJsonString(Schema.Array(Schema.Int))
@@ -70,35 +66,11 @@ function decodeSpans(rows: unknown) {
 	)(rows)
 }
 
-function decodeEndpoints(rows: unknown) {
-	return Schema.decodeUnknownEffect(Schema.Array(Endpoint))(rows)
-}
-
 function encodeIds(rows: readonly number[]) {
 	return Schema.encodeEffect(IdList)(rows)
 }
 
 export function ingestionStore(sql: SqlClient.SqlClient) {
-	const namesOf = SqlSchema.findAll({
-		Request: Schema.fromJsonString(Schema.Array(Schema.Int)),
-		Result: Schema.Struct({id: TraceId}),
-		execute: ids => sql`
-			SELECT lower(hex(traceId)) AS id FROM traces
-			WHERE traceId IS NOT NULL AND id IN (SELECT value FROM json_each(${ids}))
-		`
-	})
-	const changesOf = Effect.fnUntraced(function* (rows: readonly TraceChange[], links: readonly Endpoint[] = []) {
-		const internal = pipe([...rows, ...links], Array.map(Struct.get('trace')), Array.dedupe)
-		if (Array.isReadonlyArrayEmpty(internal)) return {changed: false, ids: []}
-		return {
-			changed: true,
-			ids: Array.dedupe([
-				...Array.map(yield* namesOf(internal), Struct.get('id')),
-				...Array.map(links, Struct.get('endpoint'))
-			])
-		}
-	})
-
 	// The distinct senders a batch names at this JSON path, added when new; UNIQUE keeps NULLs apart, so the index compares markers for an absent run or version. Only our apps' senders are stored: another program exporting to the receiver is dropped here, before anything joins it.
 	function saveResources(batch: string, path: string) {
 		const service = sql`value ->> 'service'`
@@ -122,7 +94,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		END`
 	}
 	// Batch upsert the export, then refresh only its traces through indexed boundary, root and failure lookups.
-	const saveExport = SqlSchema.findOne({
+	const saveExport = SqlSchema.void({
 		Request: Schema.fromJsonString(
 			Schema.Struct({
 				identified: Schema.Boolean,
@@ -131,7 +103,6 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				spans: Schema.Array(Span)
 			})
 		),
-		Result: Schema.Struct({changed: Schema.Boolean, ids: Schema.Array(TraceId)}),
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.spans')
 			yield* sql`
@@ -237,8 +208,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					`
 			}
 			// Replace only the differences between the accepted span's old and incoming links.
-			const removed = yield* decodeEndpoints(
-				yield* sql`
+			yield* sql`
 					DELETE FROM ${sql(StoredSpanLink.table)} WHERE (trace, span) IN (
 						SELECT traces.id, spans.span FROM json_each(${batch}, '$.spans') AS arriving
 						JOIN traces ON traces.traceId = unhex(arriving.value ->> 'traceId')
@@ -252,11 +222,8 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						AND unhex(arriving.value ->> 'linkedTraceId') = span_links.linkedTrace
 						AND unhex(arriving.value ->> 'linkedSpanId') = span_links.linkedSpan
 					)
-					RETURNING trace, lower(hex(linkedTrace)) AS endpoint
 				`
-			)
-			const added = yield* decodeEndpoints(
-				yield* sql`
+			yield* sql`
 					INSERT INTO span_links (trace, span, linkedTrace, linkedSpan)
 					SELECT
 						traces.id, unhex(arriving.value ->> 'spanId'), unhex(arriving.value ->> 'linkedTraceId'),
@@ -266,15 +233,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					JOIN spans ON spans.trace = traces.id AND spans.span = unhex(arriving.value ->> 'spanId')
 					WHERE (${batch} ->> 'identified' OR NOT spans.identified)
 					ON CONFLICT DO NOTHING
-					RETURNING trace, lower(hex(linkedTrace)) AS endpoint
 				`
-			)
-			return [yield* changesOf(changed, [...removed, ...added])]
 		})
 	})
-	const saveLogs = SqlSchema.findOne({
+	const saveLogs = SqlSchema.void({
 		Request: Schema.fromJsonString(Schema.Struct({identified: Schema.Boolean, logs: Schema.Array(Log)})),
-		Result: Schema.Struct({changed: Schema.Boolean, ids: Schema.Array(TraceId)}),
 		execute: Effect.fnUntraced(function* (batch) {
 			yield* saveResources(batch, '$.logs')
 			// An identified export takes over the digests an anonymous one stored first, and makes their traces as new as itself.
@@ -285,13 +248,10 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
 					)
 				`
-			const removed = yield* decodeChanges(
-				yield* sql`
+			yield* sql`
 					DELETE FROM ${sql(StoredLog.table)} WHERE ${batch} ->> 'identified' AND NOT identified
 					AND id IN (SELECT value ->> 'id' FROM json_each(${batch}, '$.logs'))
-					RETURNING trace
 				`
-			)
 			// A log starts the trace it names when no span of it has arrived; the logs that name none share one trace for their export, made only when one of them is new.
 			yield* sql`
 					INSERT INTO traces (traceId, resource, name, start, duration, spans, rooted, waits, receivedAt, end)
@@ -304,8 +264,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					ON CONFLICT (traceId) DO NOTHING
 				`
 			// A retried export carries the same records, whose digests are already stored. The export's own trace is the newest without an id.
-			const added = yield* decodeChanges(
-				yield* sql`
+			yield* sql`
 					INSERT INTO logs (id, trace, span, resource, time, severity, message, attributes, identified)
 					SELECT
 						arriving.value ->> 'id',
@@ -319,10 +278,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					FROM json_each(${batch}, '$.logs') AS arriving JOIN resources ON ${sender}
 					WHERE true
 					ON CONFLICT DO NOTHING
-					RETURNING trace
 				`
-			)
-			return [yield* changesOf([...removed, ...added])]
 		})
 	})
 	// The oldest of these traces that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace, while it holds more, stays until another comes: a new one takes the id after the last, which must not be one whose spans are still going.
@@ -346,18 +302,13 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				})
 			)}`
 	})
-	// A sender stays while a trace, span, log or metric names it.
-	const deleteOrphanResources = Effect.fnUntraced(function* (ids: readonly number[]) {
-		yield* sql`DELETE FROM resources
-			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(ids)}))
-			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
-			AND NOT EXISTS (SELECT 1 FROM metrics WHERE resource = resources.id)`
-	})
 	// A sender or statement stays while a row left names it.
 	const deleteOrphans = Effect.fnUntraced(function* (rows: Effect.Success<ReturnType<typeof decodeSpans>>) {
-		yield* deleteOrphanResources(Array.dedupe(Array.map(rows, Struct.get('resource'))))
+		yield* sql`DELETE FROM resources
+			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.dedupe(Array.map(rows, Struct.get('resource'))))}))
+			AND NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
+			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
 		yield* sql`DELETE FROM statements
 			WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.dedupe(Array.getSomes(Array.map(rows, Struct.get('statement')))))}))
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE statement = statements.id)`
@@ -374,21 +325,10 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		yield* deleteOrphans(gone)
 		return true
 	})
-	// Deletes these traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them.
+	// Deletes these traces with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
 	const removeTraces = Effect.fnUntraced(function* (rows: readonly TraceChange[]) {
-		if (Array.isReadonlyArrayEmpty(rows)) return {changed: false, ids: []}
+		if (Array.isReadonlyArrayEmpty(rows)) return false
 		const victims = sql`(SELECT value FROM json_each(${yield* encodeIds(Array.map(rows, Struct.get('trace')))}))`
-		const keys = yield* changesOf(
-			rows,
-			yield* decodeEndpoints(
-				yield* sql`
-			SELECT trace, lower(hex(linkedTrace)) AS endpoint FROM span_links WHERE trace IN ${victims}
-			UNION
-			SELECT span_links.trace, lower(hex(target.traceId)) AS endpoint FROM traces AS target
-			JOIN span_links ON span_links.linkedTrace = target.traceId WHERE target.id IN ${victims}
-		`
-			)
-		)
 		const named = yield* decodeSpans(
 			yield* sql`
 			SELECT resource, NULL AS statement FROM traces WHERE id IN ${victims}
@@ -401,7 +341,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		yield* sql`DELETE FROM ${sql(StoredTrace.table)} WHERE id IN ${victims}`
 		yield* dropSpans()
 		yield* deleteOrphans(named)
-		return keys
+		return true
 	})
 	const deleteTraces = Effect.fnUntraced(function* (cutoff: Option.Option<Trace['receivedAt']>) {
 		return yield* removeTraces(yield* findVictims(cutoff))
@@ -454,7 +394,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			LEFT JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
 			ORDER BY traces.receivedAt, traces.id`
 	})
-	// Drops the routine ones among the next traces to judge and marks the others kept; none once all that arrived before `cutoff` are judged.
+	// Drops the routine ones among the next traces to judge and marks the others kept; whether any was left to judge that arrived before `cutoff`.
 	const dropRoutine = Effect.fnUntraced(function* (cutoff: Trace['receivedAt']) {
 		const rows = yield* findUnjudged(cutoff)
 		const [routine, kept] = Array.partition(rows, Filter.fromPredicate(Struct.get('routine')))
@@ -462,27 +402,17 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			yield* sql`UPDATE traces SET judged = 1
 				WHERE id IN (SELECT value FROM json_each(${yield* encodeIds(Array.map(kept, Struct.get('trace')))}))`
 		}
-		return {...(yield* removeTraces(routine)), judged: rows.length}
+		yield* removeTraces(routine)
+		return Array.isReadonlyArrayNonEmpty(rows)
 	})
 	const retainedSize = SqlSchema.findOne({
 		Request: Schema.Void,
-		Result: Schema.Struct({bytes: Schema.Finite, metrics: Schema.BooleanFromBit, traces: Schema.BooleanFromBit}),
+		Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),
 		execute: () => sql`SELECT
 			(SELECT page_size FROM pragma_page_size) *
 			((SELECT page_count FROM pragma_page_count) - (SELECT freelist_count FROM pragma_freelist_count)) AS bytes,
-			EXISTS (SELECT 1 FROM metric_points) AS metrics,
 			(SELECT count(*) FROM (SELECT 1 FROM traces LIMIT 2)) > 1 AS traces`
 	})
-	// Pick the newest real sender per app and side; only its run and release contribute to that row.
 
-	return {
-		deleteTraces,
-		dropRoutine,
-		dropSpans,
-		listRuns: serviceRuns(sql),
-		retainedSize,
-		saveExport,
-		saveLogs,
-		...metricStorage(sql, saveResources, deleteOrphanResources)
-	}
+	return {deleteTraces, dropRoutine, dropSpans, listRuns: serviceRuns(sql), retainedSize, saveExport, saveLogs}
 }

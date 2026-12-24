@@ -11,7 +11,6 @@ import {
 	HashSet,
 	Layer,
 	Match,
-	Metric,
 	Option,
 	Predicate,
 	Redacted,
@@ -75,30 +74,10 @@ const ANSWER_DEADLINE = Duration.minutes(10)
 export type BodyOutcome = typeof BodyOutcome.Type
 export const BodyOutcome = Schema.Literals(['complete', 'cancelled', 'failed', 'not_streamed'])
 
-// Inference requests a provider answered, by provider and the status it sent; a gateway-made 502 or 504 is a transport failure, counted apart.
-const AI_REQUESTS = Metric.counter('gateway.ai.requests', {
-	description: 'Provider inference requests by provider and status'
-})
-
-// Inference requests that got no provider answer, by provider and why: unreachable, or silent past the deadline. Their 502 and 504 are the gateway's, so they stay out of the provider-status counter.
-export const AI_TRANSPORT_FAILURES = Metric.counter('gateway.ai.transport_failures', {
-	description: 'Provider inference requests without a provider answer, by provider and reason'
-})
-
-export type TransportFailure = typeof TransportFailure.Type
-export const TransportFailure = Schema.Literals(['timeout', 'unreachable'])
-
-// The provider's answer once it starts, or the gateway's own refusal, counted, when it never does.
-export function providerAnswer<A, R>(
-	provider: AiProvider,
-	exchange: Effect.Effect<A, HttpClientError.HttpClientError, R>
-) {
-	function unanswered(reason: TransportFailure, message: string, status: number) {
-		return AI_TRANSPORT_FAILURES.pipe(
-			Metric.withAttributes({provider, reason}),
-			Metric.update(1),
-			Effect.andThen(AiRefusalError.make({message, status}))
-		)
+// The provider's answer once it starts, or the gateway's own refusal when it never does, whose span says why: its 502 and 504 are Gateway's, not the provider's.
+export function providerAnswer<A, R>(exchange: Effect.Effect<A, HttpClientError.HttpClientError, R>) {
+	function unanswered(reason: 'timeout' | 'unreachable', message: string, status: number) {
+		return Effect.andThen(Effect.annotateCurrentSpan('unanswered', reason), AiRefusalError.make({message, status}))
 	}
 	return exchange.pipe(
 		Effect.timeout(ANSWER_DEADLINE),
@@ -272,7 +251,7 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 										onNone: () => Effect.succeed(outgoing),
 										onSome: body => HttpClientRequest.schemaBodyJson(JsonBody)(body)(outgoing)
 									}),
-								Effect.flatMap(outgoing => providerAnswer(provider, client.execute(outgoing))),
+								Effect.flatMap(outgoing => providerAnswer(client.execute(outgoing))),
 								Effect.tap(received => Effect.annotateCurrentSpan({status: received.status}))
 							)
 						),
@@ -296,7 +275,6 @@ export class AiProxy extends Context.Service<AiProxy>()('@deslop/gateway/ai-prox
 						),
 						Effect.uninterruptible
 					)
-					yield* Metric.update(Metric.withAttributes(AI_REQUESTS, {provider, status: `${answer.response.status}`}), 1)
 					// Key bookkeeping cannot turn an upstream action that committed into a failed forwarding request.
 					const verdict = Option.getOrUndefined(keyVerdict(sent.method, answer.response.status))
 					if (Predicate.isNotUndefined(verdict)) {

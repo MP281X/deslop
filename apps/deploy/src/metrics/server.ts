@@ -12,7 +12,6 @@ import {
 	HashMap,
 	HashSet,
 	Layer,
-	Metric,
 	Option,
 	Order,
 	Predicate,
@@ -50,9 +49,6 @@ import type {AppId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 import {listedApps} from '#inventory/shared.ts'
 import {DeployError} from '#machine/contract.ts'
-
-// Metric flushes by how they ended.
-const flushes = Metric.counter('deploy.metric.flushes', {description: 'Metric flushes by outcome'})
 
 const asHistoryError = Effect.mapError((cause: SqlError.SqlError | Schema.SchemaError) =>
 	DeployError.make({cause: Option.some(cause), message: 'The resource history could not be read or written.'})
@@ -155,10 +151,6 @@ export class Metrics extends Context.Service<Metrics>()('@deslop/deploy/metrics/
 								...held,
 								...Array.filter(rows, row => (Exit.isSuccess(saved) ? sameBucket(row, time) : !expired(row, time)))
 							])
-							yield* Metric.update(
-								Metric.withAttributes(flushes, {outcome: Exit.isSuccess(saved) ? 'ok' : 'failed'}),
-								1
-							)
 							return yield* saved
 						})
 					),

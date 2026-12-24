@@ -1,4 +1,4 @@
-import {Context, Effect, Layer, Metric, Option, Predicate, Record, Redacted, String, pipe} from 'effect'
+import {Context, Effect, Layer, Option, Predicate, Record, Redacted, String, pipe} from 'effect'
 
 import type {Headers} from 'effect/http'
 
@@ -6,7 +6,6 @@ import {identifyRequestOf} from '@deslop/runtime/server/auth'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, AuthReason, DEVELOPER} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose, IdentifyRequest} from '@deslop/runtime/shared/auth'
-import {counted} from '@deslop/runtime/shared/metrics'
 import {Account} from '@deslop/runtime/shared/schema'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
@@ -42,7 +41,6 @@ export class Identity extends Context.Service<
 			const tailnet = yield* Tailnet
 			const local = Option.isNone((yield* Origins).domain)
 			const owner = yield* ownerId
-			const checks = Metric.counter('auth.checks', {description: 'Caller checks by method and result'})
 
 			// The name of whoever asks from this machine or from another device of its owner. Without Tailscale this machine is still itself, so the apps on it keep calling; no other device can be told apart then.
 			const device = Effect.fnUntraced(function* (address: string) {
@@ -86,13 +84,11 @@ export class Identity extends Context.Service<
 				yield* Effect.annotateCurrentSpan({method: 'tailnet', result: 'allowed'})
 				return Account.make({id: owner, name, signOut: false})
 			}, asAuthError('Cannot identify the caller'))
-			// Every check is counted by how it named its caller and how it ended.
-			function checked(request: IdentifyRequest) {
-				return withOutcome(counted(checks, outcome => ({method: methodOf(request), outcome}), identify(request)))
-			}
+			// Gateway's own callers and those an app asks about are one kind of check, which says how it named its caller and how it ended.
+			const check = Effect.fn('Identity.check')((request: IdentifyRequest) => withOutcome(identify(request)))
 			return Identity.of({
-				caller: Effect.fn('Identity.caller')((headers, purpose) => checked(identifyRequestOf(headers, purpose))),
-				resolve: Effect.fn('Identity.resolve')((_machine, request) => checked(request))
+				caller: (headers, purpose) => check(identifyRequestOf(headers, purpose)),
+				resolve: (_machine, request) => check(request)
 			})
 		})
 	)

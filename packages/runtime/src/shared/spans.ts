@@ -1,9 +1,17 @@
-import {Effect, Option, Predicate, References} from 'effect'
+import {Cause, Effect, Exit, Function, Option, Predicate, References} from 'effect'
 import type {Context, Tracer} from 'effect'
 
-import {outcomeOf} from './metrics.ts'
+// What work ended as: ok, the failure's own tag, interrupted, or defect for a crash.
+export function outcomeOf(exit: Exit.Exit<unknown, unknown>) {
+	if (Exit.isSuccess(exit)) return 'ok'
+	if (Cause.hasInterruptsOnly(exit.cause)) return 'interrupted'
+	return Option.match(Cause.findErrorOption(exit.cause), {
+		onNone: Function.constant('defect'),
+		onSome: error => (Predicate.hasProperty(error, '_tag') && Predicate.isString(error._tag) ? error._tag : 'failed')
+	})
+}
 
-// Marks the current span with how its work ended, as the metrics count it: `ok`, the failure's tag, `failed`, `defect` or `interrupted`; apply it inside the span, never outside.
+// Marks the current span with how its work ended, which Scope counts it by; apply it inside the span, never outside.
 export function withOutcome<A, E, R>(effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> {
 	return Effect.onExit(effect, exit => Effect.annotateCurrentSpan('outcome', outcomeOf(exit)))
 }
@@ -16,7 +24,7 @@ export function detached<A, E, R>(
 		// Said to the tracer about this span alone.
 		readonly annotations?: Context.Context<never> | undefined
 		readonly attributes?: Record<string, unknown> | undefined
-		// An unsampled trace still times its SQL into the metrics, but is never exported.
+		// An unsampled trace is never exported.
 		readonly sampled?: boolean | undefined
 		readonly trigger?: Tracer.AnySpan | undefined
 	} = {}

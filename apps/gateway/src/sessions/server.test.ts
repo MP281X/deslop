@@ -10,7 +10,6 @@ import {
 	Effect,
 	FileSystem,
 	Layer,
-	Metric,
 	Option,
 	Predicate,
 	Queue,

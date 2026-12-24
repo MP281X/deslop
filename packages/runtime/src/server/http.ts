@@ -45,13 +45,13 @@ import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
-import {AppRouter, OTLP_PATHS, httpMetrics, isStaticOrUpgrade} from '#server/router.ts'
+import {AppRouter, isStaticOrUpgrade} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {fetchDecoded} from '#shared/fetch.ts'
 import {layerOtlp} from '#shared/otlp.ts'
-import {RpcMetrics, RpcStream, layerRpcMetrics, layerRpcStream} from '#shared/rpc.ts'
+import {RpcStream, layerRpcStream} from '#shared/rpc.ts'
 import type {Unsafe} from '#shared/rpc.ts'
 import {
 	ACCOUNT_PATH,
@@ -63,7 +63,6 @@ import {
 	RuntimeConfig,
 	SIGN_OUT_PATH
 } from '#shared/schema.ts'
-import {layerSqlDuration} from '#shared/telemetry.ts'
 
 const LOOPBACK = /^(?:localhost|\d{1,3}(?:\.\d{1,3}){3}|\[[\da-f:.]+\])$/iu
 
@@ -112,7 +111,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 			Predicate.isNotUndefined(origin) &&
 			!Option.contains(Option.liftThrowable(() => new URL(origin).host)(), host) &&
 			request.headers['sec-fetch-site'] !== 'same-origin' &&
-			!Array.contains(OTLP_PATHS, Array.headNonEmpty(String.split(request.url, '?')))
+			!Array.contains(['/v1/traces', '/v1/logs'], Array.headNonEmpty(String.split(request.url, '?')))
 		) {
 			return HttpServerResponse.empty({status: 403})
 		}
@@ -120,7 +119,7 @@ const crossSiteGuard = HttpMiddleware.make(app =>
 	})
 )
 
-export const serverMiddleware = HttpMiddleware.make(app => app.pipe(crossSiteGuard, httpMetrics, clientAddress))
+export const serverMiddleware = HttpMiddleware.make(app => app.pipe(crossSiteGuard, clientAddress))
 
 // Binary RPC frames for every client; public endpoints such as client registration read their body before any sign-in, and streamed uploads keep their own limit.
 export const layerServerProtocol = Layer.mergeAll(
@@ -135,7 +134,7 @@ export const layerServerProtocol = Layer.mergeAll(
 	)
 )
 
-// With a domain, traces, logs and metrics go to Scope under the package name its web and iOS clients also use.
+// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use.
 export const layerTelemetry = Layer.unwrap(
 	Effect.gen(function* () {
 		const metadata = yield* packageMetadata
@@ -149,8 +148,8 @@ export const layerTelemetry = Layer.unwrap(
 			Option.none()
 		)
 		return Layer.provideMerge(
-			layerSqlDuration,
-			Layer.provideMerge(layerRounds, (yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
+			layerRounds,
+			(yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported
 		)
 	})
 )
@@ -362,11 +361,11 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 	return Layer.provide(
 		RpcServer.layer(
 			// Marked for every server before its handler or auth check runs, so a subscription is never read as a failed call.
-			options.group.middleware(RpcStream).middleware(RpcMetrics),
+			options.group.middleware(RpcStream),
 			{disableTracing: options.disableTracing}
 		),
 		layerRpcProtocol
-	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream), Layer.provide(layerRpcMetrics))
+	).pipe(Layer.provide(options.handlers), Layer.provide(layerRpcStream))
 }
 
 // Codex speaks MCP's stateless 2026-07-28 revision; Claude still opens a session, which it ends with DELETE. Every tool is a member's: callers are named as on every route, by tailnet or Gateway's cookie.

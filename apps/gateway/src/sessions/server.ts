@@ -1,4 +1,4 @@
-import {Array, Context, DateTime, Duration, Effect, Layer, Metric, Option, PubSub, Schema, Stream, Struct} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Option, PubSub, Schema, Stream, Struct} from 'effect'
 
 import {Digest, SecureRandom} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -97,24 +97,6 @@ export class Sessions extends Context.Service<
 					Request: CookieSession.insert,
 					execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 				})
-				// Live sessions now: sampled after every committed session change and each minute, when expiry moves the cutoff; independent of the sweep.
-				const activeSessions = Metric.gauge('auth.sessions.active', {description: 'Live sessions now'})
-				yield* everySoOften(
-					'Sessions.count',
-					{
-						every: REFRESH,
-						failed: 'Live sessions could not be counted',
-						when: reactivity.stream(['sessions'], Effect.void)
-					},
-					Effect.gen(function* () {
-						const now = yield* DateTime.now
-						const rows = yield* Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({total: Schema.Int})))(
-							yield* sql`SELECT count(*) AS total FROM ${table} WHERE userId = ${owner} AND lastSeenAt > ${cutoff(now)}`
-						)
-						yield* Metric.update(activeSessions, rows[0]?.total ?? 0)
-						return false
-					})
-				)
 				// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
 				yield* everySoOften(
 					'Sessions.sweep',

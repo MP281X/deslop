@@ -5,21 +5,21 @@ import {ActivityOverview, Count, OperationCount} from '@deslop/runtime/shared/ac
 
 import {OperationKey, RetainedService, appName} from './contract.ts'
 import type {TraceId} from './contract.ts'
-import type {CountedRuns, Settled, SlotUse} from './runs.ts'
+import type {CountedRuns, Settled, SlotUse, Use} from './runs.ts'
 import {failureMessage, publicText} from './shared.ts'
 
 // Deploy shows this many operations, those with the most failures first.
 const BUSIEST = 30
 
-// What operations usually take, by their ids; none for one without enough earlier runs to tell.
-export type Usual = Readonly<Record<string, Option.Option<Duration.Duration>>>
+// What operations usually take, by their ids; nothing for one without enough earlier runs to tell.
+export type Usual = Readonly<Record<string, Duration.Duration>>
 
-// One range as every read of it shares it: what each operation did over the whole of it and in each of its slots.
+// One range as every read of it shares it: what each operation did over the whole of it, over its last hour and, for drawing alone, in each of its slots.
 export type RangeFrame = {
 	readonly counted: readonly CountedRuns[]
-	// The numbers of the first and the last slot drawn, and one slot's length in milliseconds.
+	// The number of the first slot drawn, and one slot's length in milliseconds.
 	readonly first: number
-	readonly last: number
+	readonly hour: readonly Use[]
 	readonly settled: Settled
 	readonly slot: number
 	readonly uses: readonly SlotUse[]
@@ -27,7 +27,7 @@ export type RangeFrame = {
 }
 
 export function usualOf(usual: Usual, key: OperationKey) {
-	return Option.flatten(Record.get(usual, OperationKey.id(key)))
+	return Record.get(usual, OperationKey.id(key))
 }
 
 // Where a run broke and why; none for a run that passed.

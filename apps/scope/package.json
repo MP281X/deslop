@@ -27,7 +27,6 @@
 		"#health/*": "./src/health/*",
 		"#ingestion/*": "./src/ingestion/*",
 		"#list/*": "./src/list/*",
-		"#metrics/*": "./src/metrics/*",
 		"#search/*": "./src/search/*",
 		"#telemetry/*": "./src/telemetry/*",
 		"#traces/*": "./src/traces/*"

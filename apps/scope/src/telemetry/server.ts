@@ -1,15 +1,15 @@
 import {
 	Array,
+	Cache,
 	Context,
 	DateTime,
 	Duration,
 	Effect,
+	Exit,
 	HashSet,
 	Layer,
-	MutableRef,
 	Number,
 	Option,
-	RcMap,
 	Record,
 	Schema,
 	Stream,
@@ -17,11 +17,10 @@ import {
 	pipe
 } from 'effect'
 
-import type {SqlError, Statement} from 'effect/sql'
+import type {Statement} from 'effect/sql'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
 
 import {ActivityOverview, AppName} from '@deslop/runtime/shared/activity'
-import {liveRead} from '@deslop/runtime/shared/live-read'
 import type {TimeFrame} from '@deslop/runtime/shared/time'
 import {DurationFromFiniteMillis, TIME_FRAME_DURATIONS} from '@deslop/runtime/shared/time'
 
@@ -39,23 +38,17 @@ import {
 } from './contract.ts'
 import type {CountedOperation, Release} from './contract.ts'
 import {diagnosticReads, toTelemetryError} from './diagnostics.ts'
-import {paceOf, rangeChanges, sharedTail} from './live.ts'
 import {migrations} from './migrations.ts'
 import {finite} from './numbers.ts'
 import {activityOf, foundOperations, usualOf} from './range.ts'
 import type {RangeFrame, Usual} from './range.ts'
-import {RunColumns, countedRuns, runSlot, talliesOf} from './runs.ts'
+import {RunColumns, countedRuns, talliesOf, usesOf} from './runs.ts'
 import {effectiveRuntime} from './senders.ts'
 import {BASELINE_DAYS, BASELINE_MIN_SAMPLES} from './shared.ts'
-import {slotJournal} from './slots.ts'
-import type {SlotBounds} from './slots.ts'
 
 export const asTelemetryError = Effect.mapError(toTelemetryError)
 
-// How long what an operation usually takes stands, at most: runs that leave a range become part of it.
-const USUAL_KEPT = Duration.minutes(5)
-
-// The tables and the live reads the screen and the tools build on.
+// The tables and the reads the screen and the tools build on.
 export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telemetry/server/Telemetry', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
@@ -205,106 +198,81 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				GROUP BY root.service
 			`
 		})
-		const loadSlot = Effect.fnUntraced(function* (bounds: SlotBounds) {
-			const runs = yield* listSlotRuns({
-				...Struct.pick(bounds, ['from', 'until']),
-				apps: yield* sendersOfOurs,
-				senders: Option.none()
-			})
-			return runSlot(bounds.at, bounds.until, runs)
-		})
-		// What each operation usually took before the range, by its id: asked once, and again as the range moves on.
+		// What each operation usually took before the range, by its id.
 		const readUsual = Effect.fnUntraced(function* (
-			known: Usual,
-			keys: readonly OperationKey[],
-			range: {readonly cutoff: DateTime.Utc; readonly settledBefore: DateTime.Utc}
+			picked: readonly OperationKey[],
+			range: {readonly apps: typeof Senders.Type; readonly cutoff: DateTime.Utc; readonly settledBefore: DateTime.Utc}
 		) {
-			const picked = Array.filter(keys, key => !Record.has(known, OperationKey.id(key)))
-			if (Array.isReadonlyArrayEmpty(picked)) return known
-			const apps = yield* sendersOfOurs
 			const baselineStart = DateTime.subtractDuration(range.cutoff, Duration.days(BASELINE_DAYS))
 			// A few at a time: a query holds the server up until it ends.
 			const baselines = yield* pipe(
 				picked,
 				Array.chunksOf(32),
 				Effect.forEach(
-					some => Effect.andThen(Effect.yieldNow, listUsualBaselines({...range, apps, baselineStart, picked: some})),
+					some => Effect.andThen(Effect.yieldNow, listUsualBaselines({...range, baselineStart, picked: some})),
 					{concurrency: 1}
 				)
 			)
-			return {
-				...known,
-				...Record.fromIterableWith(picked, key => [OperationKey.id(key), Option.none()]),
-				...Record.fromIterableWith(Array.flatten(baselines), row => [OperationKey.id(row), Option.some(row.usualMs)])
-			} satisfies Usual
+			return Record.fromIterableWith(Array.flatten(baselines), row => [
+				OperationKey.id(row),
+				row.usualMs
+			]) satisfies Usual
 		})
-		const readRange = Effect.fnUntraced(function* (held: {
-			readonly length: Duration.Duration
-			readonly readSlots: (
-				first: number,
-				last: number
-			) => Effect.Effect<readonly ReturnType<typeof runSlot>[], SqlError.SqlError | Schema.SchemaError>
-			readonly usual: MutableRef.MutableRef<{readonly at: number; readonly known: Usual}>
-		}) {
-			const slot = Duration.toMillis(held.length) / SLOTS
+		// A range as every release lived it, or these senders alone.
+		const readRange = Effect.fnUntraced(function* (range: TimeFrame, senders: Option.Option<readonly number[]>) {
+			const slot = Duration.toMillis(TIME_FRAME_DURATIONS[range]) / SLOTS
 			const now = yield* DateTime.now
-			const cutoff = DateTime.subtractDuration(now, held.length)
+			const cutoff = DateTime.subtractDuration(now, TIME_FRAME_DURATIONS[range])
 			const settledBefore = DateTime.subtractDuration(now, Duration.minutes(1))
 			const settled = {cutoff: DateTime.toEpochMillis(cutoff), settledBefore: DateTime.toEpochMillis(settledBefore)}
 			const last = Math.floor(DateTime.toEpochMillis(now) / slot)
 			const first = last - Number.decrement(SLOTS)
-			// The range starts inside this slot, whose earlier runs are counted out.
-			const oldest = Math.floor(settled.cutoff / slot)
-			const slots = yield* held.readSlots(oldest, last)
+			const apps = yield* sendersOfOurs
+			// The range starts inside the slot before the first drawn, whose earlier runs are counted out. A query holds the server up until it ends, so others get their turn after each.
+			const slots = yield* Effect.forEach(
+				Array.range(Math.floor(settled.cutoff / slot), last),
+				at =>
+					listSlotRuns({
+						apps,
+						from: DateTime.makeUnsafe(at * slot),
+						senders,
+						// A run a fast clock dated ahead belongs to the last slot.
+						until: Option.liftPredicate(DateTime.makeUnsafe(Number.increment(at) * slot), () => at < last)
+					}).pipe(
+						Effect.map(runs => ({at, runs})),
+						Effect.tap(() => Effect.yieldNow)
+					),
+				{concurrency: 1}
+			)
 			const tallies = talliesOf(Array.map(slots, Struct.get('runs')), settled)
-			const before = MutableRef.get(held.usual)
-			const asked = Math.floor(DateTime.toEpochMillis(now) / Number.min(slot, Duration.toMillis(USUAL_KEPT)))
-			const usual = yield* readUsual(before.at === asked ? before.known : {}, Array.map(tallies, Struct.get('key')), {
-				cutoff,
-				settledBefore
-			})
-			MutableRef.set(held.usual, {at: asked, known: usual})
+			const usual = yield* readUsual(Array.map(tallies, Struct.get('key')), {apps, cutoff, settledBefore})
+			const hour = {...settled, cutoff: DateTime.toEpochMillis(DateTime.subtractDuration(now, Duration.hours(1)))}
 			return {
 				counted: Array.map(tallies, found => countedRuns(found.key, found.tally, usualOf(usual, found.key))),
 				first,
-				last,
+				hour: pipe(
+					slots,
+					Array.filter(found => Number.increment(found.at) * slot > hour.cutoff),
+					Array.map(Struct.get('runs')),
+					recent => usesOf(recent, hour)
+				),
 				settled,
 				slot,
-				// The sixty slots drawn leave the one the range starts in out.
-				uses: Array.flatMap(slots, found => (found.at < first ? [] : found.uses(settled))),
+				uses: pipe(
+					slots,
+					Array.drop(1),
+					Array.flatMap(found => Array.map(usesOf([found.runs], settled), use => ({...use, at: found.at})))
+				),
 				usual
 			} satisfies RangeFrame
 		})
-		const openSlots = yield* slotJournal(sql, 'traces')
-		// A range just left stays read for a while: going back to it, or a tool asking next, starts from what it held.
-		const ranges = yield* RcMap.make({
-			idleTimeToLive: '1 minute',
-			lookup: (range: TimeFrame) => {
-				const length = TIME_FRAME_DURATIONS[range]
-				return Effect.map(openSlots(Duration.toMillis(length) / SLOTS, loadSlot), readSlots =>
-					readRange({length, readSlots, usual: MutableRef.make({at: -1, known: {}})})
-				)
-			}
-		})
-
-		// A range as one release alone lived it, read when asked for.
-		const readRelease = Effect.fnUntraced(function* (range: TimeFrame, release: Release) {
-			const length = TIME_FRAME_DURATIONS[range]
-			const senders = yield* listReleaseSenders(release === 'current' ? 1 : 2)
-			return yield* readRange({
-				length,
-				readSlots: Effect.fnUntraced(function* (first) {
-					const from = DateTime.makeUnsafe((first * Duration.toMillis(length)) / SLOTS)
-					const runs = yield* listSlotRuns({
-						apps: yield* sendersOfOurs,
-						from,
-						senders: Option.some(Array.map(senders, Struct.get('id'))),
-						until: Option.none()
-					})
-					return [runSlot(first, Option.none(), runs)]
-				}),
-				usual: MutableRef.make({at: -1, known: {}})
-			})
+		// A range read a moment ago answers whoever asks next: a second for an hour, twenty for the longer ones. One that could not be read is read again.
+		const ranges = yield* Cache.makeWith((range: TimeFrame) => readRange(range, Option.none()), {
+			capacity: 6,
+			timeToLive: (exit, range) =>
+				Exit.isSuccess(exit)
+					? Duration.min(Duration.divideUnsafe(TIME_FRAME_DURATIONS[range], 3600), Duration.seconds(20))
+					: 0
 		})
 		// The operations a tool picks from a range's counts, each with its slowest run and its newest failure in full.
 		const readOperations = Effect.fn('Telemetry.readOperations')(function* (
@@ -315,8 +283,11 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 			}
 		) {
 			const frame = yield* Option.match(asked.release, {
-				onNone: () => Effect.flatten(RcMap.get(ranges, asked.since)),
-				onSome: release => readRelease(asked.since, release)
+				onNone: () => Cache.get(ranges, asked.since),
+				onSome: Effect.fnUntraced(function* (release) {
+					const senders = yield* listReleaseSenders(release === 'current' ? 1 : 2)
+					return yield* readRange(asked.since, Option.some(Array.map(senders, Struct.get('id'))))
+				})
 			})
 			const page = pick(Array.map(frame.counted, Struct.get('operation')))
 			const picked = HashSet.fromIterable(page.items)
@@ -330,34 +301,22 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 				),
 				last: page.last
 			}
-		}, Effect.scoped)
-		// Each range read once for all that is drawn from it, as its changes come and its slots pass, no sooner than its pace; the latest replays to a late watcher.
-		const frames = yield* RcMap.make({
-			lookup: (range: TimeFrame) =>
-				Effect.flatMap(RcMap.get(ranges, range), read =>
-					rangeChanges(sql, range).pipe(
-						liveRead(read, paceOf(range)),
-						Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
-					)
-				)
-		})
-		const activities = yield* RcMap.make({
-			lookup: (range: TimeFrame) =>
-				Effect.flatMap(RcMap.get(frames, range), stream =>
-					stream.pipe(
-						Stream.map(activityOf),
-						sharedTail({range, same: Schema.toEquivalence(ActivityOverview), span: 'Telemetry.watchActivity'})
-					)
-				)
 		})
 		const diagnostics = diagnosticReads(sql)
 		return {
 			...diagnostics,
-			// The last day as it moves on, which every app's health is read from.
-			day: Stream.unwrap(RcMap.get(frames, '24h')),
+			// The last day, which every app's health is read from.
+			day: Cache.get(ranges, '24h'),
 			fragments: {...diagnostics.fragments, percentiles, traceFrom},
 			readOperations,
-			watchActivity: (range: TimeFrame) => Stream.unwrap(RcMap.get(activities, range))
+			watchActivity: (range: TimeFrame) =>
+				Stream.tick('24 seconds').pipe(
+					Stream.mapEffect(() => Cache.get(ranges, range)),
+					Stream.map(activityOf),
+					Stream.changesWith(Schema.toEquivalence(ActivityOverview)),
+					Stream.mapError(toTelemetryError),
+					Stream.withSpan('Telemetry.watchActivity', {attributes: {range, 'rpc.stream': true}})
+				)
 		}
 	})
 }) {

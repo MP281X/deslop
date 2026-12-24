@@ -1,16 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	MutableHashMap,
-	MutableRef,
-	Number,
-	Option,
-	Order,
-	Schema,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, Duration, MutableHashMap, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
@@ -101,53 +89,6 @@ function tallyOf(slots: readonly RunColumns[], settled: Settled) {
 	}))
 }
 
-// One operation's settled runs in one slot.
-export type SlotUse = {
-	readonly at: number
-	readonly durationMs: Duration.Duration
-	readonly failures: number
-	readonly key: OperationKey
-	readonly newestFailure: Option.Option<Run>
-	readonly runs: number
-	readonly slowest: Run
-	// What half its runs stayed within.
-	readonly typicalMs: Duration.Duration
-}
-
-// One slot as a range keeps it. A slot whose runs have all settled adds up once.
-export function runSlot(at: number, until: Option.Option<DateTime.Utc>, runs: readonly RunColumns[]) {
-	const added = MutableRef.make(Option.none<readonly SlotUse[]>())
-	return {
-		at,
-		runs,
-		uses: (settled: Settled) =>
-			Option.getOrElse(MutableRef.get(added), () => {
-				const uses = pipe(
-					runs,
-					Array.map(columns => Option.map(tallyOf([columns], settled), tally => ({...tally, columns}))),
-					Array.getSomes,
-					Array.map(
-						tally =>
-							({
-								at,
-								durationMs: Duration.millis(rankOf(tally.durations, 95)),
-								failures: tally.failures,
-								key: OperationKey.of(tally.columns),
-								newestFailure: tally.newestFailure,
-								runs: tally.count,
-								slowest: tally.slowest,
-								typicalMs: Duration.millis(rankOf(tally.durations, 50))
-							}) satisfies SlotUse
-					)
-				)
-				if (Option.exists(until, end => DateTime.toEpochMillis(end) <= settled.settledBefore)) {
-					MutableRef.set(added, Option.some(uses))
-				}
-				return uses
-			})
-	}
-}
-
 // Every operation of a range that settled a run, in the order they first ran.
 export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Settled) {
 	const byOperation = MutableHashMap.empty<string, Array.NonEmptyReadonlyArray<RunColumns>>()
@@ -167,6 +108,33 @@ export function talliesOf(slots: readonly (readonly RunColumns[])[], settled: Se
 			Order.mapInput(Order.Number, counted => counted.tally.oldest.start),
 			Order.mapInput(Order.Number, counted => counted.tally.oldest.id)
 		)
+	)
+}
+
+// One operation's settled runs over some time.
+export type Use = {
+	readonly durationMs: Duration.Duration
+	readonly failures: number
+	readonly key: OperationKey
+	readonly runs: number
+	// What half its runs stayed within.
+	readonly typicalMs: Duration.Duration
+}
+
+export type SlotUse = Use & {readonly at: number}
+
+// What each operation did over these slots.
+export function usesOf(slots: readonly (readonly RunColumns[])[], settled: Settled) {
+	return Array.map(
+		talliesOf(slots, settled),
+		found =>
+			({
+				durationMs: Duration.millis(rankOf(found.tally.durations, 95)),
+				failures: found.tally.failures,
+				key: found.key,
+				runs: found.tally.count,
+				typicalMs: Duration.millis(rankOf(found.tally.durations, 50))
+			}) satisfies Use
 	)
 }
 

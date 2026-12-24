@@ -8,14 +8,7 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {AppName, TelemetryError} from '@deslop/runtime/shared/activity'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 
-import {
-	IngestionAnswer,
-	IngestionService,
-	LogsRequest,
-	MetricsRequest,
-	RejectedExport,
-	TracesRequest
-} from './contract.ts'
+import {IngestionAnswer, IngestionService, LogsRequest, RejectedExport, TracesRequest} from './contract.ts'
 import type {MalformedExportError, Origin, RejectedRecords} from './contract.ts'
 import type {IngestRoute} from './otlp-http.ts'
 import {reply} from './otlp-http.ts'
@@ -74,7 +67,6 @@ export const ingestionHttp = layerHttp(
 		return [
 			route.public('POST', '/v1/traces', cors(ingest('/v1/traces', TracesRequest, ingestion.ingestTraces))),
 			route.public('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs))),
-			route.public('POST', '/v1/metrics', cors(ingest('/v1/metrics', MetricsRequest, ingestion.ingestMetrics))),
 			route.public('OPTIONS', '/v1/*', cors(Effect.succeed(HttpServerResponse.empty())))
 		]
 	})
