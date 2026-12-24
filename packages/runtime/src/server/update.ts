@@ -149,7 +149,7 @@ const pruneReleases = Effect.fnUntraced(function* (releases: string, keep: reado
 	)
 })
 
-// The unit runs a copy of the package it is installed from, since npm may replace or remove the original at any time. What runs now stays until the link has moved, and the release is on trial, so an install killed at any step leaves one to start and the next update goes on from there.
+// The unit runs a copy of the package it is installed from, since npm may replace or remove the original at any time. What runs now stays until the link has moved, and the release is on trial until then, so an install killed at any step leaves one to start.
 export const installRelease = Effect.fn('Update.installRelease')(function* (
 	name: string,
 	version: AppVersion,
@@ -159,17 +159,22 @@ export const installRelease = Effect.fn('Update.installRelease')(function* (
 	const path = yield* Path.Path
 	const root = yield* serviceDirectory(name)
 	const current = path.join(root, 'current')
-	const placed = yield* Effect.option(fs.realPath(yield* releaseAt(name, version)))
-	// Only the release that runs is known to be whole; any other folder may be half cleared.
-	if (Option.isSome(placed) && Option.contains(yield* Effect.option(fs.realPath(current)), placed.value)) return current
 	const releases = path.join(root, 'releases')
-	yield* fs.makeDirectory(releases, {recursive: true})
-	const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
-	yield* fs.copy(yield* fs.realPath(packageRoot), path.join(staging, 'node_modules', '@deslop', name))
-	yield* replaceLink(yield* trialLink(name), version)
-	yield* fs.remove(path.join(releases, version), {force: true, recursive: true})
-	yield* fs.rename(staging, path.join(releases, version))
+	const trial = yield* trialLink(name)
+	const placed = yield* Effect.option(fs.realPath(yield* releaseAt(name, version)))
+	const running = yield* Effect.option(fs.realPath(current))
+	// Only the release that runs is known to be whole; any other folder may be half cleared.
+	if (Option.isNone(placed) || !Option.contains(running, placed.value)) {
+		yield* fs.makeDirectory(releases, {recursive: true})
+		const staging = yield* fs.makeTempDirectory({directory: releases, prefix: '.staging-'})
+		yield* fs.copy(yield* fs.realPath(packageRoot), path.join(staging, 'node_modules', '@deslop', name))
+		yield* replaceLink(trial, version)
+		yield* fs.remove(path.join(releases, version), {force: true, recursive: true})
+		yield* fs.rename(staging, path.join(releases, version))
+	}
 	yield* linkRelease(name, version)
+	// Before the others are cleared: the timer must not go back to one that is half gone.
+	yield* fs.remove(trial, {force: true})
 	yield* pruneReleases(releases, [version])
 	return current
 })
