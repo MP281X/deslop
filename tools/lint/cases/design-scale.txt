@@ -1,7 +1,7 @@
 // file: packages/components/src/web/label.ts
 import type {WebHost} from '@deslop/components/web/page'
 
-export function body(h: WebHost) { return h.span.style({fontSize: '15px'}) } // reported
+export function body(h: WebHost) { return h.span.style({fontSize: '0.9375rem'}) } // reported
 // file: packages/components/src/web/label.ts
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -14,7 +14,7 @@ export {MCP_STYLE}
 // file: apps/scope/src/list/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
-export function label(h: WebHost) { return h.span.style({fontSize: '19px'}) } // reported
+export function label(h: WebHost) { return h.span.style({fontSize: '1.1875rem'}) } // reported
 // file: apps/scope/src/list/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
@@ -26,14 +26,18 @@ export function card(h: WebHost) { return h.div.style({borderRadius: '7px'}) } /
 // file: apps/scope/src/list/web.ts
 import type {WebHost} from '@deslop/components/web/page'
 
-export function title(h: WebHost) { return h.h1.style({font: '650 24px/1.2 var(--font-sans)'}) } // reported
+export function title(h: WebHost) { return h.h1.style({font: '650 1.5rem/1.2 var(--font-sans)'}) } // reported
 // file: packages/components/src/web/label.ts
 import type {WebHost} from '@deslop/components/web/page'
 
-export function label(h: WebHost) { return h.span.style({font: '500 12px/16px var(--font)', gap: '8px', padding: '0 24px'}) }
+export function label(h: WebHost) { return h.span.style({font: '500 0.75rem/1rem var(--font)', gap: '8px', padding: '0 24px'}) }
 export function inset(h: WebHost) { return h.span.style({borderRadius: '0', paddingBlockStart: 'calc((48px - 28px) / 2)'}) }
-export function readout(h: WebHost) { return h.span.style({font: '500 24px/28px var(--font)', paddingInline: '32px'}) }
+export function readout(h: WebHost) { return h.span.style({font: '500 1.5rem/1.75rem var(--font)', paddingInline: '32px'}) }
 // file: apps/stash/src/home/iphone.ts
 export const frame = {fontSize: '17px', padding: '15px'}
 // file: apps/gateway/src/ai-proxy/marker.ts
 export const view = {style: `#out summary::before{content:'▸' / '';padding:8px}`}
+// file: apps/scope/src/list/web.ts
+import type {WebHost} from '@deslop/components/web/page'
+
+export function label(h: WebHost) { return h.span.style({fontSize: '12px'}) } // reported

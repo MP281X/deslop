@@ -208,7 +208,7 @@ function withBoard($: Step, changed: Partial<Model>) {
 	// The first rides simply stand there, and so do the same ones.
 	return Option.isNone(shownFlights($.model)) || (same && Equal.equals(settled.model.held, $.model.held))
 		? settled
-		: settled.viewTransition(['design-wall'])
+		: settled.viewTransition(['design-rides'])
 }
 
 // Opens or closes a ticket. The Live Activity's link is used up by it, so its next tap counts again.
@@ -346,7 +346,7 @@ export const update = {
 			onNone: () => asked,
 			onSome: left => {
 				const settled = asked.evolve({held: heldRide(asked.model, $.props), left: Option.none(), returned: true})
-				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-wall'])
+				const back = Equal.equals(settled.model.held, $.model.held) ? settled : settled.viewTransition(['design-rides'])
 				// The Live Activity's link may be what brought them back.
 				return Option.isNone(ticketLinkOf($.model.route)) &&
 					pipe(left, DateTime.addDuration(GLANCED), DateTime.isLessThan(now))
@@ -372,7 +372,7 @@ export const update = {
 			Equal.equals(ticketLinkOf($.model.route), ticketLinkOf(message.route))
 				? next
 				: next.evolve({held: heldRide(next.model, $.props)})
-		).viewTransition(['design-wall'])
+		).viewTransition(['design-rides'])
 	},
 	SavedDocuments: ($, message) => $.evolve({savedDocuments: message.ids}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),

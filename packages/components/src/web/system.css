@@ -20,8 +20,6 @@
 html[data-design='house'] {
 	background: var(--panel);
 	color: var(--fg);
-	font: 400 13px/20px var(--font);
-	font-variant-numeric: tabular-nums;
 	-webkit-font-smoothing: antialiased;
 }
 
@@ -31,8 +29,11 @@ html[data-design='house'] body {
 	overscroll-behavior: none;
 }
 
+/* The page's text, not the root's, whose size is the browser's own and what every rem counts from. */
 html[data-design='house'] body {
 	margin: 0;
+	font: 400 0.8125rem/1.25rem var(--font);
+	font-variant-numeric: tabular-nums;
 }
 
 html[data-design='house'] #root {

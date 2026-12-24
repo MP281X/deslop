@@ -45,7 +45,7 @@
 .ui-palette-kind {
 	flex: none;
 	color: var(--faint);
-	font: 400 11px/16px var(--font);
+	font: 400 0.6875rem/1rem var(--font);
 }
 
 /* A row's own mark, copied from where the row draws it, at the search glass's size, so every label starts where the typed text does. */

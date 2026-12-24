@@ -12,7 +12,7 @@
 	border: 0;
 	background: var(--press);
 	color: var(--fg);
-	font: 500 12px/16px var(--font);
+	font: 500 0.75rem/1rem var(--font);
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
@@ -115,7 +115,7 @@
 	border: 0;
 	background: none;
 	color: var(--muted);
-	font: 500 12px/16px var(--font);
+	font: 500 0.75rem/1rem var(--font);
 	text-decoration: none;
 	white-space: nowrap;
 	cursor: pointer;
@@ -181,7 +181,7 @@
 	appearance: none;
 	background: none;
 	color: var(--fg);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 }
 
 .ui-search > input::placeholder {
@@ -210,7 +210,7 @@
 	padding: 0 4px;
 	background: var(--press);
 	color: var(--muted);
-	font: 400 11px/20px var(--mono);
+	font: 400 0.6875rem/1.25rem var(--mono);
 }
 
 /* A form's field: its label over the input, and why the value was refused under it. */
@@ -227,7 +227,7 @@
 .ui-field > :is(label, legend) {
 	padding: 0;
 	color: var(--muted);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 }
 
 .ui-input {
@@ -239,7 +239,7 @@
 	border: 0;
 	background: var(--fill);
 	color: var(--fg);
-	font: 400 13px/20px var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 
 .ui-input:focus-visible {
@@ -256,7 +256,7 @@
 .ui-field > [role='alert'] {
 	margin: 0;
 	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 }
 
 /* A status: the state's hue on a 13 % tint of it, after a small square mark, so the colour never stands alone. */
@@ -272,7 +272,7 @@
 	padding: 0 8px;
 	background: color-mix(in srgb, var(--tone) 13%, transparent);
 	color: light-dark(color-mix(in srgb, var(--tone), var(--ink) 35%), var(--tone));
-	font: 500 12px/16px var(--font);
+	font: 500 0.75rem/1rem var(--font);
 	white-space: nowrap;
 }
 
@@ -313,7 +313,7 @@
 	justify-content: flex-end;
 	gap: 8px;
 	color: var(--muted);
-	font: 400 12px/16px var(--mono);
+	font: 400 0.75rem/1rem var(--mono);
 }
 
 /* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
@@ -361,7 +361,7 @@
 
 .ui-mark[data-person] {
 	position: relative;
-	font: 500 11px/16px var(--font);
+	font: 500 0.6875rem/1rem var(--font);
 }
 
 /* A person's picture covers their initial; one still loading or that failed leaves the initial showing. Once it has loaded, the initial and the square's fill step aside, so a transparent picture never shows a letter through it. */
@@ -426,7 +426,7 @@
 	overscroll-behavior-y: contain;
 	background: var(--raised);
 	color: var(--fg);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 	position-area: block-end span-inline-start;
 	position-try-fallbacks:
 		flip-block,
@@ -567,7 +567,7 @@
 	/* A field a finger types into reads at 16 px, so Safari never zooms the page to it. */
 	.ui-search > input,
 	.ui-input {
-		font-size: 16px;
-		line-height: 24px;
+		font-size: 1rem;
+		line-height: 1.5rem;
 	}
 }

@@ -1,6 +1,6 @@
 import {Function, Option} from 'effect'
 
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {failureAlert} from '@deslop/components/components'
 import {overlay} from '@deslop/components/native'
 import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemQuestion} from '@deslop/components/native/confirmation'
@@ -20,8 +20,7 @@ export function nativeWorkspace(host: PhoneHost, screen: TripsScreen) {
 		return Option.match(shellProblem(host, ui, screen), {
 			onNone: () => {
 				const failed = Option.match(screen.failure, {
-					onNone: () =>
-						Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload, title: ACTION_FAILED})),
+					onNone: () => Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload})),
 					onSome: failure =>
 						Option.some(failureAlert({cause: failure.text, dismiss: screen.dismiss, title: failure.title}))
 				})

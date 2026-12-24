@@ -307,10 +307,11 @@ function pageDriver(send, shots) {
 	}
 	function finder(target) {
 		return `(() => {
-			// A view transition draws snapshots over the page, so a press waits until it ends, as a person's would.
+			// A view transition draws snapshots over the page, and what moves is not yet where it was seen, so a press waits until they end, as a person's would.
 			if (document.documentElement.matches(':active-view-transition')) return null
 			const element = window.__vitals.locate(${JSON.stringify(target)})
-			if (!element) return null
+			const isMoving = run => run.effect.target.contains(element) && run.effect.getComputedTiming().endTime !== Infinity
+			if (!element || document.getAnimations().some(isMoving)) return null
 			element.scrollIntoView({block: 'nearest', inline: 'nearest'})
 			const box = element.getBoundingClientRect()
 			return {x: box.left + box.width / 2, y: box.top + box.height / 2}

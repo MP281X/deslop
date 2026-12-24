@@ -33,14 +33,14 @@
 .ui-empty > h2,
 .ui-empty > [role='status'] {
 	margin: 0;
-	font: 500 13px/20px var(--font);
+	font: 500 0.8125rem/1.25rem var(--font);
 }
 
 .ui-empty > p {
 	max-width: 320px;
 	margin: 0;
 	color: var(--faint);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 	overflow-wrap: anywhere;
 }
 
@@ -85,21 +85,21 @@
 
 .ui-sign-in > h2 {
 	margin: 0 0 4px;
-	font: 600 24px/32px var(--font);
+	font: 600 1.5rem/2rem var(--font);
 }
 
 .ui-sign-in > p {
 	margin: 0;
 	color: var(--muted);
-	font: 400 13px/20px var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 	overflow-wrap: anywhere;
 }
 
 .ui-sign-in > p[data-tone='error'] {
 	margin-block-start: 12px;
 	color: light-dark(color-mix(in srgb, var(--error), var(--ink) 35%), var(--error));
-	font-size: 12px;
-	line-height: 16px;
+	font-size: 0.75rem;
+	line-height: 1rem;
 }
 
 .ui-sign-in > .ui-button[data-variant='primary'] {
@@ -107,7 +107,7 @@
 	width: 100%;
 	height: var(--touch);
 	margin-block-start: 32px;
-	font-size: 13px;
+	font-size: 0.8125rem;
 }
 
 .ui-sign-in > .ui-button[data-variant='ghost'] {
@@ -124,7 +124,7 @@
 	padding: 4px 4px 4px 12px;
 	background: var(--fill);
 	color: var(--muted);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 }
 
 .ui-notice > p {
@@ -225,7 +225,7 @@
 	border: 1px solid var(--line);
 	background: var(--raised);
 	color: var(--fg);
-	font: 400 13px/20px var(--font);
+	font: 400 0.8125rem/1.25rem var(--font);
 }
 
 .ui-dialog[open] {
@@ -238,7 +238,7 @@
 
 .ui-dialog > h2 {
 	margin: 0;
-	font: 600 13px/20px var(--font);
+	font: 600 0.8125rem/1.25rem var(--font);
 }
 
 .ui-dialog p {
@@ -257,7 +257,7 @@
 	padding: 8px;
 	overflow-y: auto;
 	background: var(--fill);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
@@ -296,7 +296,7 @@
 	border: 1px solid var(--line);
 	background: var(--raised);
 	color: var(--fg);
-	font: 400 12px/16px var(--font);
+	font: 400 0.75rem/1rem var(--font);
 	transform: translateX(-50%);
 }
 
@@ -324,7 +324,7 @@
 	inset: 12px;
 	background: var(--raised);
 	color: var(--fg);
-	font: 500 13px/20px var(--font);
+	font: 500 0.8125rem/1.25rem var(--font);
 	text-align: center;
 	pointer-events: none;
 }

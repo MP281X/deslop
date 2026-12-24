@@ -70,8 +70,8 @@ export type AccountSignOut = {
 	readonly problem: Option.Option<string>
 }
 
-// Why an action failed, in one line, and the way to ask again when asking can help.
-export type FailureOptions = {cause: string; retry?: Press | undefined}
+// Why an action failed, in one line unless its title says it, and the way to ask again when asking can help.
+export type FailureOptions = {cause?: string | undefined; retry?: Press | undefined}
 
 // What is asked before something goes for good, as the iPhone's system alert and the web's dialog: the question, the word that does it, and the presses that do it or leave it.
 export type QuestionOptions = QuestionPresses & {

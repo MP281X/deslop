@@ -1,6 +1,6 @@
 import {Option, String, pipe} from 'effect'
 
-import {ACTION_FAILED, failureAlert} from '@deslop/components/components'
+import {failureAlert} from '@deslop/components/components'
 import {shellProblem} from '@deslop/components/shell'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Question} from '@deslop/components/web/feedback'
@@ -18,8 +18,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 	const ui = webComponents<never>()
 	return Option.getOrElse(shellProblem(h, ui, screen), () => {
 		const failed = Option.match(screen.failure, {
-			onNone: () =>
-				Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload, title: ACTION_FAILED})),
+			onNone: () => Option.map(screen.error, cause => failureAlert({cause, dismiss: screen.reload})),
 			onSome: failure => Option.some(failureAlert({cause: failure.text, dismiss: screen.dismiss, title: failure.title}))
 		})
 		return Screen(h).children(
