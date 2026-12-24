@@ -31,6 +31,11 @@ export const BookingSource = Schema.TaggedUnion({
 	typed: {extraction: RideExtraction, pass: absent(Schema.Uint8Array)}
 })
 
+// What a ticket without any ride is told.
+export const noRide = RidesError.make({
+	message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
+})
+
 function refuse(segment: number, detail: string) {
 	return RidesError.make({message: `Segment ${segment}: ${detail} No segments were saved.`})
 }
@@ -176,22 +181,11 @@ export const prepare = Effect.fn('Import.prepare')(function* <E, R>(
 ) {
 	const booking = yield* input
 	const attachment = attachmentOf(booking)
-	const none = RidesError.make({
-		message: 'No dated flight, train or FlixBus found. Share the ticket PDF or the whole confirmation.'
-	})
-	const extraction = yield* BookingSource.match(booking, {
-		read: ticket =>
-			// A link alone holds no ticket and may sign its holder in, so the AI never sees it.
-			TicketSource.isAnyOf(['text'])(ticket.source) &&
-			Option.isSome(String.match(String.trim(ticket.source.text), /^https?:\/\/\S+$/iu))
-				? Effect.fail(none)
-				: read(ticket),
-		typed: typed => Effect.succeed(typed.extraction)
-	})
+	const extraction = yield* BookingSource.match(booking, {read, typed: typed => Effect.succeed(typed.extraction)})
 	const items = extraction.flights
 	const ground = [...extraction.trains, ...extraction.buses]
 	if (Array.isReadonlyArrayEmpty(items) && Array.isReadonlyArrayEmpty(ground)) {
-		return yield* none
+		return yield* noRide
 	}
 	// A parsed boarding-pass archive is a pass for its sole segment without the model inferring evidence.
 	const wallet = BookingSource.isAnyOf(['read'])(booking) && booking.walletPass && items.length === 1
