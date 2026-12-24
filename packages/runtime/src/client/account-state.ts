@@ -93,6 +93,8 @@ export function accountState(host: AccountHost, registry: AtomRegistry.AtomRegis
 
 	const refusedSession = host.hasSession.pipe(
 		Option.getOrElse(() => Effect.succeed(false)),
+		// A refusal waits for this, so a device store that never answers cannot hold it back.
+		Effect.timeout('2 seconds'),
 		Effect.option,
 		Effect.map(Option.getOrElse(Function.constFalse))
 	)

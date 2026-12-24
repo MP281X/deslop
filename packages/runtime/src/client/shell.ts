@@ -25,6 +25,7 @@ import {refreshFailed} from '#client/atom.ts'
 import {
 	isDeniedCause,
 	isDropped,
+	isOutdated,
 	isReadmittedCause,
 	keepValueThroughOutages,
 	needsSignInCause
@@ -147,7 +148,11 @@ function makeShell(
 					return pipe(
 						client.useSync(call => keepValueThroughOutages(get, open(call, get, generation))),
 						Stream.unwrap,
-						Stream.tapCause(cause => (isReadmittedCause(cause) ? lifecycle.readmit(generation) : Effect.void))
+						Stream.tapCause(cause => {
+							if (isReadmittedCause(cause)) return lifecycle.readmit(generation)
+							// An answer this app cannot read may be a refusal; the account over HTTP always can be read. A check already on its way may have asked before the refusal, so this one starts anew.
+							return isOutdated(cause) ? Effect.sync(lifecycle.check) : Effect.void
+						})
 					)
 				})
 			)
