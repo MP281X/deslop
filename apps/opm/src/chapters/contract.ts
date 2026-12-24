@@ -212,17 +212,12 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	postedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	// Publication date of the source used for the last repair.
 	revisedAt: Model.FieldOption(DateTimeUtcFromFiniteMillis),
-	// A repair prefers another reader before rechecking this one.
+	// Where its pages were read.
 	source: Schema.String,
 	title: Schema.String
 }) {
 	static readonly table = 'chapters'
 }
-
-// What discovery compares a source against: which chapters are saved and where each was read.
-export class ChapterState extends Schema.Class<ChapterState, {readonly brand: unique symbol}>('opm/ChapterState')(
-	Chapter.select.mapFields(Struct.pick(['number', 'series', 'source']))
-) {}
 
 // A cubari series answer: imgur pages are objects, every other source's pages are links.
 export class CubariSeries extends Schema.Class<CubariSeries, {readonly brand: unique symbol}>('opm/CubariSeries')({

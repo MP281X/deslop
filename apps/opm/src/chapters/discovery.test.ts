@@ -1,13 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
 import {
-	Number,
 	Array,
 	Cause,
 	DateTime,
 	Effect,
 	Fiber,
-	HashSet,
 	MutableRef,
 	Option,
 	Predicate,
@@ -20,11 +18,11 @@ import {
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {TestClock} from 'effect/testing'
 
-import {ChapterState, ChapterIdentity, ChapterNumber, CubariSeries, Post, keyOf} from './contract.ts'
+import {ChapterIdentity, ChapterNumber, CubariSeries, keyOf} from './contract.ts'
 import type {Series} from './contract.ts'
 import {makeDiscovery} from './discovery.ts'
 
-import {missingRanges, revisionCandidates, pagesFromReader} from '#chapters/sources.ts'
+import {pagesFromReader} from '#chapters/sources.ts'
 
 const MANGA = 'https://mangaberri.com/title/one-punch-man'
 const WEBCOMIC = 'https://opmwc.anwinsharon.com/'
@@ -38,60 +36,9 @@ const ARCHIVE_BODY = Schema.encodeSync(IndexBody)({
 	chapters: {'160': {groups: {English: ['https://example.com/archive.png']}, title: 'Chapter 160: Archive'}}
 })
 
-function releasePost(number: number, at: string, link: string) {
-	return Post.make({link, number: ChapterNumber.make(number), postedAt: DateTime.makeUnsafe(at), series: 'manga'})
-}
-
 function chapter(series: Series, number: number) {
-	return ChapterState.make({
-		number: ChapterNumber.make(number),
-		series,
-		source: `https://cubari.moe/read/gist/JYHJU/${number}/1/`
-	})
+	return ChapterIdentity.make({number: ChapterNumber.make(number), series})
 }
-
-it('reports each run of missing whole numbers once, however far apart its neighbours', () => {
-	assert.deepStrictEqual(
-		missingRanges(
-			Array.map([230, 233, 233.5, 234, 1e12], number => chapter('manga', number)),
-			'manga'
-		),
-		[
-			{from: 231, to: 232},
-			{from: 235, to: Number.decrement(1e12)}
-		]
-	)
-	assert.deepStrictEqual(missingRanges([chapter('manga', 243.5)], 'manga'), [])
-})
-
-it('tries the first post of a new chapter and the newest post of a repaired one first, and leaves other saved chapters', () => {
-	assert.deepStrictEqual(
-		Array.map(
-			revisionCandidates(
-				[
-					releasePost(244, '2026-11-18T09:00:00Z', 'https://cubari.moe/read/imgchest/first/'),
-					releasePost(244, '2026-11-18T10:00:00Z', 'https://cubari.moe/read/imgchest/repost/'),
-					releasePost(243, '2026-11-18T09:01:00Z', 'https://cubari.moe/read/imgchest/older/'),
-					releasePost(243, '2026-11-18T09:02:00Z', 'https://cubari.moe/read/imgchest/newer/'),
-					releasePost(242, '2026-11-18T09:03:00Z', 'https://cubari.moe/read/imgchest/repost-242/')
-				],
-				[chapter('manga', 243), chapter('manga', 242)],
-				HashSet.make(keyOf({number: ChapterNumber.make(243), series: 'manga'}))
-			),
-			group => [group[0], Array.map(group[1], Struct.get('link'))]
-		),
-		[
-			[
-				keyOf({number: ChapterNumber.make(244), series: 'manga'}),
-				['https://cubari.moe/read/imgchest/first/', 'https://cubari.moe/read/imgchest/repost/']
-			],
-			[
-				keyOf({number: ChapterNumber.make(243), series: 'manga'}),
-				['https://cubari.moe/read/imgchest/newer/', 'https://cubari.moe/read/imgchest/older/']
-			]
-		]
-	)
-})
 
 function release(number: number, date = 'Nov 20, 2026', link = PAGES) {
 	return `<a data-chapter-group="chapters" href="${link}"><strong>Chapter ${number}</strong><span>80 views · ${date}</span></a>`
@@ -118,65 +65,31 @@ function providers(replies: Readonly<Record<string, (signal: AbortSignal) => Res
 	return {
 		callsTo: (url: string) => Array.countBy(MutableRef.get(calls), called => called === url),
 		round: Effect.fnUntraced(function* (
-			current: readonly ChapterState[] = [],
+			current: readonly ChapterIdentity[] = [],
 			reported: readonly (readonly [ChapterIdentity, string])[] = []
 		) {
 			const discovery = yield* Effect.provideService(makeDiscovery, HttpClient.HttpClient, client)
 			for (const report of reported) yield* discovery.report(report[0], report[1])
-			return yield* discovery.round(Effect.succeed(current))
+			return yield* discovery.round(current)
 		})
 	}
 }
 
 it.effect(
-	'reports a dead page so the next round reads the newest other source',
-	Effect.fnUntraced(function* () {
-		const older = 'https://mangaberri.com/read/one-punch-man/50001'
-		const gone = 'https://files.catbox.moe/gone.png'
-		const fixture = providers({
-			[MANGA]: () => response(`${release(213, 'Nov 20, 2026', older)}${release(213, 'Nov 21, 2026')}`),
-			[MANGA_INDEX]: () => response('{"chapters": {}}'),
-			[PAGES]: () => response('<img src="https://example.com/live.png" data-page-image>'),
-			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
-			[gone]: () => response('', 404),
-			[older]: () => response('<img src="https://example.com/older.png" data-page-image>')
-		})
-		const reported = ChapterIdentity.make({number: ChapterNumber.make(213), series: 'manga'})
-		const round = yield* fixture.round([chapter('manga', 213)], [[reported, gone]])
-		assert.deepStrictEqual(
-			Array.map(round.revisions, found => ({key: keyOf(found), pages: found.pages, source: found.source})),
-			[
-				{
-					key: ChapterIdentity.make({number: ChapterNumber.make(213), series: 'manga'}),
-					pages: ['https://example.com/live.png'],
-					source: PAGES
-				}
-			]
-		)
-		assert.strictEqual(fixture.callsTo(older), 0)
-	})
-)
-
-it.effect(
 	'keeps the saved pages when a reported cover still loads',
 	Effect.fnUntraced(function* () {
-		const older = 'https://mangaberri.com/read/one-punch-man/23290'
-		const saved = 'https://mangaberri.com/read/one-punch-man/23292'
 		const cover = 'https://mangaberri.com/media/source/page/606948'
 		const fixture = providers({
-			[MANGA]: () => response(`${release(243, 'Nov 20, 2026', older)}${release(243, 'Nov 21, 2026', saved)}`),
+			[MANGA]: () => response(release(243)),
 			[MANGA_INDEX]: () => response('{"chapters": {}}'),
 			[WEBCOMIC_INDEX]: () => response('{"chapters": {}}'),
 			[cover]: () => response('still here')
 		})
-		const current = [ChapterState.make(Struct.assign(chapter('manga', 243), {source: saved}))]
-		const round = yield* fixture.round(current, [
-			[ChapterIdentity.make({number: ChapterNumber.make(243), series: 'manga'}), cover]
-		])
+		const saved = chapter('manga', 243)
+		const round = yield* fixture.round([saved], [[saved, cover]])
 		assert.deepStrictEqual(round.revisions, [])
 		assert.strictEqual(fixture.callsTo(cover), 1)
-		assert.strictEqual(fixture.callsTo(older), 0)
-		assert.strictEqual(fixture.callsTo(saved), 0)
+		assert.strictEqual(fixture.callsTo(PAGES), 0)
 	})
 )
 
@@ -241,12 +154,15 @@ it.effect(
 						'https://mangaberri.com/media/source/page/1600326'
 					],
 					postedAt: Option.some(DateTime.makeUnsafe('2026-11-20T00:00:00Z'))
+				},
+				{
+					announced: false,
+					number: ChapterNumber.make(243),
+					pages: ['https://example.com/index.png'],
+					postedAt: Option.none()
 				}
 			]
 		)
-		assert.deepStrictEqual(Array.map(round.backfilled, keyOf), [
-			ChapterIdentity.make({number: ChapterNumber.make(243), series: 'manga'})
-		])
 		assert.strictEqual(fixture.callsTo('https://mangaberri.com/read/one-punch-man/50004'), 0)
 		assert.strictEqual(fixture.callsTo('https://mangaberri.com/read/other-title/123'), 0)
 	})
@@ -293,32 +209,6 @@ it.effect(
 )
 
 it.effect(
-	'uses index entries above the known minimum, notifying only above the known maximum',
-	Effect.fnUntraced(function* () {
-		const indexed = {groups: {English: ['https://example.com/index.png']}}
-		const fixture = providers({
-			[WEBCOMIC_INDEX]: () =>
-				response(
-					encodeIndex({
-						chapters: {'155': indexed, '156': indexed, '157': indexed, '158': indexed, '159': indexed, '160': indexed}
-					})
-				)
-		})
-		assert.deepStrictEqual(
-			Array.map(
-				(yield* fixture.round([chapter('webcomic', 156), chapter('webcomic', 158), chapter('manga', 243)])).backfilled,
-				found => [keyOf(found), Option.isSome(found.announcedAt)]
-			),
-			[
-				[ChapterIdentity.make({number: ChapterNumber.make(157), series: 'webcomic'}), false],
-				[ChapterIdentity.make({number: ChapterNumber.make(159), series: 'webcomic'}), true],
-				[ChapterIdentity.make({number: ChapterNumber.make(160), series: 'webcomic'}), true]
-			]
-		)
-	})
-)
-
-it.effect(
 	'keeps one index entry per chapter with the first admissible English pages',
 	Effect.fnUntraced(function* () {
 		const english = {English: ['https://example.com/en.png']}
@@ -347,7 +237,7 @@ it.effect(
 				)
 		})
 		assert.deepStrictEqual(
-			Array.map((yield* fixture.round()).backfilled, found => [keyOf(found), found.pages]),
+			Array.map((yield* fixture.round()).fresh, found => [keyOf(found), found.pages]),
 			[
 				[ChapterIdentity.make({number: ChapterNumber.make(244), series: 'manga'}), ['https://example.com/en.png']],
 				[ChapterIdentity.make({number: ChapterNumber.make(243.5), series: 'manga'}), ['https://example.com/en.png']]
@@ -357,7 +247,7 @@ it.effect(
 )
 
 it.effect(
-	'keeps healthy releases through an outage and reads shared pages only once',
+	'keeps healthy releases through an outage',
 	Effect.fnUntraced(function* () {
 		const fixture = providers({
 			[MANGA]: () => response(release(244) + release(245)),
@@ -372,13 +262,14 @@ it.effect(
 			Array.map(round.fresh, found => ({number: found.number, pages: found.pages})),
 			[
 				{number: ChapterNumber.make(244), pages: ['https://example.com/reader.png']},
-				{number: ChapterNumber.make(245), pages: ['https://example.com/reader.png']}
+				{number: ChapterNumber.make(245), pages: ['https://example.com/reader.png']},
+				{number: ChapterNumber.make(160), pages: ['https://example.com/archive.png']}
 			]
 		)
-		assert.deepStrictEqual(Array.map(round.backfilled, Struct.get('title')), ['Archive'])
+		assert.deepStrictEqual(Array.map(round.fresh, Struct.get('title')), ['', '', 'Archive'])
 		assert.strictEqual(fixture.callsTo(WEBCOMIC), 1)
 		assert.strictEqual(fixture.callsTo(MANGA_INDEX), 1)
-		assert.strictEqual(fixture.callsTo(PAGES), 1)
+		assert.strictEqual(fixture.callsTo(PAGES), 2)
 	})
 )
 
@@ -412,9 +303,8 @@ it.effect(
 		const round = yield* Fiber.join(running)
 
 		assert.isFalse(round.readerOutage)
-		assert.deepStrictEqual(round.fresh, [])
-		assert.strictEqual(round.backfilled.length, 1)
-		assert.strictEqual(fixture.callsTo(PAGES), 3)
+		assert.deepStrictEqual(Array.map(round.fresh, Struct.get('title')), ['Archive'])
+		assert.strictEqual(fixture.callsTo(PAGES), 6)
 		assert.isTrue(Array.every(MutableRef.get(bodies), Struct.get('aborted')))
 		assert.deepStrictEqual(
 			Array.filterMap(round.unreadable, item => {
@@ -448,28 +338,34 @@ it('keeps scan order across markup changes and split reader payloads and rejects
 })
 
 it.effect(
-	'repairs from the index if the original reader still lists a missing interior page',
+	'repairs from the reader, or from the index if the reader still lists the missing page',
 	Effect.fnUntraced(function* () {
 		const gone = 'https://example.com/gone.png'
 		const healthy = 'https://example.com/ok.png'
 		const replacement = 'https://example.com/new.png'
-		const current = ChapterState.make(Struct.assign(chapter('manga', 213), {source: PAGES}))
+		const live = 'https://mangaberri.com/read/one-punch-man/50001'
+		const saved = [chapter('manga', 213), chapter('manga', 214), chapter('manga', 215)] as const
 		const fixture = providers({
-			[MANGA]: () => response(release(213)),
+			[MANGA]: () => response(release(213) + release(214, 'Nov 21, 2026', live) + release(215)),
 			[MANGA_INDEX]: () => response(encodeIndex({chapters: {'213': {groups: {English: [healthy, replacement]}}}})),
+			[live]: () => response(`<img data-page-image src="${replacement}">`),
 			[PAGES]: () => response(`<img data-page-image src="${healthy}"><img data-page-image src="${gone}">`),
 			[gone]: () => response('', 410),
 			[healthy]: () => response('ok')
 		})
-		const found = yield* fixture.round(
-			[current],
+		const found = yield* fixture.round(saved, [
+			[saved[0], gone],
+			[saved[0], healthy],
+			[saved[1], gone]
+		])
+		assert.strictEqual(fixture.callsTo(PAGES), 1)
+		assert.deepStrictEqual(
+			Array.map(found.revisions, revision => [keyOf(revision), revision.pages]),
 			[
-				[keyOf(current), gone],
-				[keyOf(current), healthy]
+				[saved[1], [replacement]],
+				[saved[0], [healthy, replacement]]
 			]
 		)
-		assert.strictEqual(fixture.callsTo(PAGES), 1)
-		assert.deepStrictEqual(Array.map(found.revisions, Struct.get('pages')), [[healthy, replacement]])
-		assert.isEmpty(found.backfilled)
+		assert.isEmpty(found.fresh)
 	})
 )
