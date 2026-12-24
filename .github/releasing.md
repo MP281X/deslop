@@ -62,7 +62,7 @@ Public TestFlight and App Store release are separate outward actions.
 
 ## Simulator builds
 
-Run `.github/simulator.sh <app>` from the worktree first; it reuses the Mac's cached base (or downloads a matching one), swaps in the worktree's JS and assets (including uncommitted edits) on `SIMULATOR_MAC` and prints the `.app` path to install with device tools. Pushes never build Simulator bases. If a base is missing, dispatch one from a pushed branch with the native changes, then rerun the script once it finishes (bases expire after 15 days):
+For screens, run `.github/simulator.sh <app>` from the worktree; it reuses the Mac's cached base (or downloads a matching one), swaps in the worktree's JS and assets (including uncommitted edits) on `SIMULATOR_MAC` and prints the `.app` path to install with device tools. Pushes never build Simulator bases. If a base is missing, dispatch one from a pushed branch with the native changes, then rerun the script once it finishes (bases expire after 15 days):
 
 ```bash
 gh workflow run simulator.yaml --ref "$(git branch --show-current)" -f apps=stash,trips
@@ -76,9 +76,9 @@ The default scratch copy uses `xyz.mp281x.scratch.*` ids without entitlements:
 
 A share needs the app and its extension in one app group, which no scratch copy above has. Build it whole on the Mac:
 
-1. `export EXPO_PUBLIC_APP_URL=<url>`, a scratch server's. Without `--domain` it lets everyone in, so Gateway is never asked.
-2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` replace `group.xyz.mp281x.<app>` with `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `CODE_SIGN_IDENTITY=-`.
-3. In the built app, extension first, turn `xyz.mp281x.` into `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
+1. `export EXPO_PUBLIC_APP_URL=http://127.0.0.1:<port>`: a scratch server without `--domain`, which lets everyone in and never asks Gateway, brought to the Mac with `ssh -R`. Stash takes plain HTTP from that address only.
+2. Follow [iPhone builds](../packages/runtime/README.md#iphone-builds), but right after `prepare` turn the `com.apple.security.application-groups` entry, and nothing else, into `group.xyz.mp281x.scratch.<app>` in `ios/<App>/<App>.entitlements` and `ios/.targets/<App>Share/generated.entitlements`, and build with `CODE_SIGN_IDENTITY=-`.
+3. In the built app, extensions first, turn `xyz.mp281x.` into `xyz.mp281x.scratch.` in each `CFBundleIdentifier` and re-sign with `codesign -f -s -`.
 4. Install it. Share only once `xcrun simctl get_app_container <device> xyz.mp281x.scratch.<app> groups` names the scratch group and `DeslopServer` in the app's `Info.plist` is your server.
 
 ## Native tools
