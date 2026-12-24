@@ -283,10 +283,11 @@ export function gateAt(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// Landed counts as arrived on the phone, the island and the server alike. One nobody saw land arrives when it is let go, unless it leaves later still; until then a report that has it flying wins over an estimate that passed.
+// Landed counts as arrived on the phone, the island and the server alike. One still to leave has not, however long ago it was due. One nobody saw land arrives when it is let go; until then a report that has it flying wins over an estimate that passed.
 export function arrived(ride: Ride, now: DateTime.Utc) {
 	if (Option.exists(ride.live, live => live.state === 'arrived' || live.state === 'landed')) return true
-	if (trackingEnded(ride, now) && DateTime.isGreaterThanOrEqualTo(now, departureOf(ride))) return true
+	if (DateTime.isLessThan(now, departureOf(ride))) return false
+	if (trackingEnded(ride, now)) return true
 	if (knownAirborne(ride)) return false
 	return Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
 }
