@@ -41,7 +41,7 @@ import {failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
-import {Range} from '#src/shared/range.ts'
+import {WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {Hour, Tile, TileMark, TilePress, TileRemoval, Wall, tileColor} from '#src/shared/wall.ts'
 import type {Health, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
@@ -62,8 +62,6 @@ export type WallPresses = {
 const icons: Record.ReadonlyRecord<string, string> = appMarks
 
 const TONES = {broken: 'error', fine: undefined, odd: 'warning'} as const satisfies Record<Health, unknown>
-
-const RANGES = Array.filter(Range.literals, range => range !== '10m')
 
 // An app's own icon by its name in the catalog, as a mark.
 export function appIcon(app: string) {
@@ -260,20 +258,6 @@ function chart<M>(
 		)
 }
 
-function dayChart<M>(
-	h: Html.H<M>,
-	hours: readonly Hour[],
-	options: {readonly label: string; readonly trailing?: string | undefined}
-) {
-	return chart(h, {
-		...options,
-		from: '24 h ago',
-		marks: Array.flatMap(hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
-		steps: daySteps(hours),
-		to: 'Now'
-	})
-}
-
 // An end of the range asked for: its time, after its day once the ends fall on two.
 function endIn(timeline: Timeline, at: DateTime.Utc) {
 	const time = inZone(at, 'minute')
@@ -297,10 +281,13 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, presses: Option.Option<WallPre
 			)
 		),
 		Array.isReadonlyArrayNonEmpty(tile.hours) &&
-			dayChart(h, tile.hours, {label: Option.getOrElse(tile.counted, Function.constant('Last 24 hours'))}),
-		...Array.map(tile.measures, measure =>
-			dayChart(h, measure.hours, {label: String.capitalize(measure.words), trailing: measure.figure})
-		),
+			chart(h, {
+				from: '24 h ago',
+				label: Option.getOrElse(tile.counted, Function.constant('Last 24 hours')),
+				marks: Array.flatMap(tile.hours, (hour, at) => Option.toArray(Option.map(hour.label, label => ({at, label})))),
+				steps: daySteps(tile.hours),
+				to: 'Now'
+			}),
 		Array.isReadonlyArrayNonEmpty(tile.facts) && Facts(h, 'facts', tile.facts),
 		...Option.toArray(Option.map(presses, found => openedActs(h, tile, found)))
 	]
@@ -554,7 +541,7 @@ export function WallPage(
 					filters: Option.getOrUndefined(
 						Option.map(screen.range, range =>
 							TagRail(h, 'Range').children(
-								...Array.map(RANGES, id =>
+								...Array.map(WallRange.literals, id =>
 									range
 										.choose(
 											TagLink(h, {current: range.shown === id, href: `/?range=${id}`, label: id}),

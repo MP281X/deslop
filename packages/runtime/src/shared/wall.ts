@@ -3,7 +3,7 @@ import {Array, Option, Schema, Stream, Struct} from 'effect'
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Route} from 'effect/ui'
 
-import {Range} from '@deslop/components/range'
+import {WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, Wall} from '@deslop/components/wall'
 import type {Tile} from '@deslop/components/wall'
 
@@ -22,7 +22,7 @@ export const WallRpcs = RpcGroup.make(
 	// The wall as it changes, over a range where its page has one to choose.
 	Rpc.make('wall.watch', {
 		error: WallError,
-		payload: {range: Schema.OptionFromOptionalKey(Range)},
+		payload: {range: Schema.OptionFromOptionalKey(WallRange)},
 		stream: true,
 		success: Wall
 	}),
@@ -50,7 +50,7 @@ export function watchTiles<E, R>(stands: Stream.Stream<readonly {readonly tile: 
 const search = {
 	// Why the sign-in that came back here failed.
 	error: Schema.OptionFromOptionalKey(Schema.String),
-	range: Schema.OptionFromOptionalKey(Range),
+	range: Schema.OptionFromOptionalKey(WallRange),
 	tile: Schema.OptionFromOptionalKey(TileId)
 }
 

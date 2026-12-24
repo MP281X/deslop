@@ -21,7 +21,7 @@ import {Command, Component, Router, Subscription, UiSchema} from 'effect/ui'
 
 import {chooseRow} from '@deslop/components/model'
 import {trackHistory} from '@deslop/components/navigation'
-import {Range} from '@deslop/components/range'
+import {WallRange} from '@deslop/components/range'
 import {TileActionId, TileId, TilePress, TileRemoval, Wall} from '@deslop/components/wall'
 
 import {shellApp} from '#client/app-shell.ts'
@@ -53,13 +53,13 @@ export const WallRead = AsyncResult.Schema({
 })
 
 // Whether a page chooses how far back it looks.
-type WallOptions = {readonly ranges: boolean}
+export type WallOptions = {readonly ranges: boolean}
 
 // The range an address asks for, the last hour where it names none; none at all in an app without them.
 function rangeOf(route: WallRoute, options: WallOptions) {
 	return pipe(
 		route.search.range,
-		Option.orElse(() => Option.some<Range>('1h')),
+		Option.orElse(() => Option.some<WallRange>('1h')),
 		Option.filter(() => options.ranges)
 	)
 }
@@ -73,16 +73,17 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 
 	const registry = yield* AtomRegistry.AtomRegistry
 	const router = yield* Router.Router
-	function asked(location: Router.Location) {
-		return Option.flatMap(WallRoute.parse(location.url), route => rangeOf(route, options))
-	}
-	const rangeAtom = Atom.keepAlive(Atom.make(asked(router.location())))
-	yield* router.changes.pipe(
-		Stream.runForEach(location => Effect.sync(() => registry.set(rangeAtom, asked(location)))),
-		Effect.forkScoped
+	const rangeAtom = Atom.keepAlive(
+		Atom.make(
+			pipe(
+				WallRoute.parse(router.location().url),
+				Option.flatMap(route => rangeOf(route, options)),
+				Option.getOrUndefined
+			)
+		)
 	)
 	// Over another range what is shown stays until its first answer.
-	const live = shell.stream(Client, (call, get) => call('wall.watch', {range: get(rangeAtom)}))
+	const live = shell.stream(Client, (call, get) => call('wall.watch', {range: Option.fromUndefinedOr(get(rangeAtom))}))
 	const saved = yield* deviceView(shell, Wall, WallRoute, read => Option.map(read(live), wall => Wall.kept(wall)))
 	return {
 		account: shell.account,
@@ -90,6 +91,10 @@ const makeReads = Effect.fnUntraced(function* (options: WallOptions) {
 			shell.ask(Client, call =>
 				call('wall.act', {...Struct.pick(input.press, ['action', 'pasted']), tile: input.tile})
 			),
+		look: (range: WallRange) =>
+			Effect.sync(() => {
+				registry.set(rangeAtom, range)
+			}),
 		wall: saved.read(live, Option.some)
 	}
 })
@@ -104,9 +109,14 @@ class Act extends Command.Service<Act>()('Wall/Act', {args: PRESS, error: ActErr
 	static readonly layer = this.toLayer(Effect.map(WallReads, reads => request => reads.act(request)))
 }
 
+// Asks for the wall over another range.
+class Look extends Command.Service<Look>()('Wall/Look', {args: {range: WallRange}}) {
+	static readonly layer = this.toLayer(Effect.map(WallReads, reads => request => reads.look(request.range)))
+}
+
 // What a host mounts the screen on.
 export function layerWall(options: WallOptions) {
-	return Layer.provideMerge(Act.layer, WallReads.layer(options))
+	return Layer.provideMerge(Layer.mergeAll(Act.layer, Look.layer), WallReads.layer(options))
 }
 
 export function isTileOpen(route: WallRoute) {
@@ -118,10 +128,10 @@ export function chooseTile<M>(choice: {readonly close: M; readonly open: (tile: 
 	return chooseRow<M>({back: choice.close, open: tile => Option.some(choice.open(TileId.make(tile)))})
 }
 
-// A page behind this one: its place in the history, its range, and the tile it had open, none for the wall.
+// A page behind this one: its place in the history, and the tile it had open, none for the wall.
 class PageBehind extends Schema.Class<PageBehind, {readonly brand: unique symbol}>(
 	'@deslop/runtime/client/wall/PageBehind'
-)({index: Schema.Int, range: Schema.Option(Range), tile: Schema.Option(TileId)}) {}
+)({index: Schema.Int, tile: Schema.Option(TileId)}) {}
 
 // Straight to it: Safari takes two steps back in a row for one.
 function goTo(page: PageBehind) {
@@ -131,6 +141,11 @@ function goTo(page: PageBehind) {
 // The wall itself, in place of what the address names.
 function toWall(route: WallRoute) {
 	return goBack({hasListBehind: false, route}, WallRoute.Home({search: {tile: Option.none()}}), {tile: Option.none()})
+}
+
+// Writes the range shown into the address, in place of the one there.
+function showRange(route: WallRoute, range: Option.Option<WallRange>) {
+	return Command.asNoop(Router.PatchSearch.make({history: 'replace', patch: {range}, route, scroll: false}))
 }
 
 type Message = typeof Message.Type
@@ -143,7 +158,7 @@ export const Message = UiSchema.TaggedEnum({
 	Close: {},
 	DismissFailure: {},
 	Open: {tile: TileId},
-	Range: {range: Range},
+	Range: {range: WallRange},
 	Remove: PRESS,
 	Route: {route: WallRoute},
 	Wall: {result: WallRead}
@@ -189,6 +204,8 @@ export function wallApp(name: string, options: WallOptions) {
 				behind: Schema.Array(PageBehind),
 				// Why the last press did nothing, until it is closed.
 				failure: Schema.Option(Schema.String),
+				// How far back it looks, whichever page of it is shown; none in an app without ranges.
+				range: Schema.Option(WallRange),
 				route: WallRoute,
 				wall: WallRead
 			}),
@@ -200,12 +217,13 @@ export function wallApp(name: string, options: WallOptions) {
 				asking: Option.none(),
 				behind: [],
 				failure: Option.none(),
+				range: rangeOf($.props.route, options),
 				route: $.props.route,
 				wall: AsyncResult.initial()
 			}),
 			parts: (p, model) => {
 				const wall = AsyncResult.value(model.wall)
-				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<Range>) =>
+				const chooseRange = p.part((el, event: string, rangeIn: (payload: unknown) => Option.Option<WallRange>) =>
 					el.on(event, payload => Option.getOrUndefined(Option.map(rangeIn(payload), range => Message.Range({range}))))
 				)
 				return {
@@ -233,7 +251,7 @@ export function wallApp(name: string, options: WallOptions) {
 						dismiss: p.part((el, event: string) => el.on(event, Message.Ask({tile: Option.none()}))),
 						title: asked.removal.question
 					})),
-					range: Option.map(rangeOf(model.route, options), shown => ({choose: chooseRange, shown})),
+					range: Option.map(model.range, shown => ({choose: chooseRange, shown})),
 					read: paneRead([model.wall], {app: name, noun: name}),
 					reads: [model.account, model.wall],
 					remove: p.part((el, event: string, actionOf: (payload: unknown) => Option.Option<string>) =>
@@ -277,10 +295,7 @@ export function wallApp(name: string, options: WallOptions) {
 										Array.map((url, at) =>
 											PageBehind.make({
 												index: history.base + at,
-												...Option.match(WallRoute.parse(url), {
-													onNone: () => ({range: Option.none(), tile: Option.none()}),
-													onSome: route => Struct.pick(route.search, ['range', 'tile'])
-												})
+												tile: Option.flatMap(WallRoute.parse(url), route => route.search.tile)
 											})
 										)
 									)
@@ -314,8 +329,7 @@ export function wallApp(name: string, options: WallOptions) {
 					$.evolve({behind: []}).run(
 						pipe(
 							$.model.behind,
-							// Over the range shown now: leaving a tile never changes it.
-							Array.findLast(page => Option.isNone(page.tile) && Equal.equals(page.range, $.model.route.search.range)),
+							Array.findLast(page => Option.isNone(page.tile)),
 							Option.match({onNone: () => toWall($.model.route), onSome: goTo})
 						)
 					),
@@ -324,9 +338,7 @@ export function wallApp(name: string, options: WallOptions) {
 				Open: ($, message) =>
 					pipe(
 						Array.last($.model.behind),
-						Option.filter(
-							page => Option.contains(page.tile, message.tile) && Equal.equals(page.range, $.model.route.search.range)
-						),
+						Option.filter(page => Option.contains(page.tile, message.tile)),
 						Option.match({
 							onNone: () =>
 								$.run(
@@ -347,16 +359,9 @@ export function wallApp(name: string, options: WallOptions) {
 						})
 					),
 				Range: ($, message) =>
-					$.run(
-						Command.asNoop(
-							Router.PatchSearch.make({
-								history: 'replace',
-								patch: {range: Option.some(message.range)},
-								route: $.model.route,
-								scroll: false
-							})
-						)
-					),
+					$.evolve({range: Option.some(message.range)})
+						.run(showRange($.model.route, Option.some(message.range)))
+						.run(Look.make(message)),
 				// What is gone leaves nothing to look at.
 				Remove: ($, message) =>
 					$.evolve({asking: Option.none(), failure: Option.none()}).run(
@@ -366,12 +371,17 @@ export function wallApp(name: string, options: WallOptions) {
 						})
 					),
 				// Why a press did nothing goes with the tile it was in; a link that led nowhere is said on the wall it led back to.
-				Route: ($, message) =>
-					$.evolve({
+				Route: ($, message) => {
+					const step = $.evolve({
 						asking: Option.none(),
 						failure: Option.filter($.model.failure, text => text === NOWHERE),
 						route: message.route
-					}),
+					})
+					// Back to a page from before the range was chosen, it stays the one shown.
+					return Equal.equals(rangeOf(message.route, options), $.model.range)
+						? step
+						: step.run(showRange(message.route, $.model.range))
+				},
 				// The wall is drawn anew only when what needs a look changes; figures change in place.
 				Wall: ($, message) => {
 					const step = $.evolve({

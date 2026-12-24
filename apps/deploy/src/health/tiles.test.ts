@@ -4,7 +4,7 @@ import {Array, DateTime, Duration, HashMap, Option, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
-import {standsOf} from './tiles.ts'
+import {pastOf, standsOf} from './tiles.ts'
 import type {Reads} from './tiles.ts'
 
 import {AppId, InventoryItem, ItemId, Snapshot, UnitId} from '#inventory/contract.ts'
@@ -205,20 +205,31 @@ it('puts what the machine runs out of before the rest, with why', () => {
 	assert.deepStrictEqual(Array.map(machine?.measures ?? [], Struct.get('words')), ['processor', 'memory'])
 })
 
+function fourHours(time: DateTime.Utc, slots: HistoryRead['slots']) {
+	return Option.some(
+		pastOf(
+			HistoryRead.make({
+				disks: [],
+				error: Option.none(),
+				latestCpu: Option.none(),
+				load: [],
+				slots,
+				stale: false,
+				time
+			}),
+			Duration.hours(4)
+		)
+	)
+}
+
 it('draws a range as shares of its peak, with a gap where nobody looked, its release and the steps since it went down', () => {
 	const trips = service('deslop-trips')
-	const past = Option.some({
-		history: HistoryRead.make({
-			disks: [],
-			error: Option.none(),
-			latestCpu: Option.none(),
-			load: [],
-			slots: [Option.some(hour(3, 10, 4)), Option.none(), Option.some(hour(1, 10, 1)), Option.some(hour(0, 10, 0))],
-			stale: false,
-			time: NOW
-		}),
-		range: Duration.hours(4)
-	})
+	const past = fourHours(NOW, [
+		Option.some(hour(3, 10, 4)),
+		Option.none(),
+		Option.some(hour(1, 10, 1)),
+		Option.some(hour(0, 10, 0))
+	])
 	const [machine, app] = screen([trips], {
 		past,
 		releases: {trips: {at: DateTime.subtract(NOW, {minutes: 150}), version: '0.1.7'}},
@@ -249,4 +260,23 @@ it('draws a range as shares of its peak, with a gap where nobody looked, its rel
 		Option.map(machine?.timeline ?? Option.none(), found => found.charts[1]?.steps),
 		Option.some([Option.some(60), Option.none(), Option.some(60), Option.some(60)])
 	)
+})
+
+it('keeps what happened at the edges of a range on its first and last step, and leaves out what came before', () => {
+	const trips = service('deslop-trips')
+	const read = DateTime.add(NOW, {minutes: 30})
+	function marksOf(at: DateTime.Utc) {
+		const [, app] = screen([trips], {
+			past: fourHours(read, [Option.none(), Option.none(), Option.none(), Option.none()]),
+			releases: {trips: {at, version: '0.1.7'}},
+			troubles: HashMap.make([trips.id, {reason: 'Exited with code 1', restarts: Option.none(), since: at}])
+		})
+		return Option.map(app?.timeline ?? Option.none(), found => [
+			Array.map(found.marks, Struct.get('at')),
+			found.troubled
+		])
+	}
+	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 239})), Option.some([[0], Option.some(0)]))
+	assert.deepStrictEqual(marksOf(DateTime.add(read, {seconds: 1})), Option.some([[3], Option.some(3)]))
+	assert.deepStrictEqual(marksOf(DateTime.subtract(read, {minutes: 241})), Option.some([[], Option.some(0)]))
 })

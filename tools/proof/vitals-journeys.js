@@ -297,7 +297,7 @@ else
 	}
 }
 
-// The last day of the scratch machine's use, a reading a quarter of an hour, with a few busy hours as on a real one.
+// The scratch machine's use as far back as Deploy looks, with a few busy hours as on a real one.
 function seedDeploy(db, now) {
 	const machine = db.prepare(
 		`INSERT INTO samples (step, since, time, cpu, memoryTotal, memoryUsed, storageUsed, appsCoverage, cpuCoverage, memoryCoverage, storageCoverage)

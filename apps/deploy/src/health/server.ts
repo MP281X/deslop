@@ -20,11 +20,11 @@ import {
 
 import {windowOf} from '@deslop/components/format'
 import {RANGE_DURATIONS} from '@deslop/components/range'
-import type {Range} from '@deslop/components/range'
+import type {WallRange} from '@deslop/components/range'
 import {watchTiles} from '@deslop/runtime/shared/wall'
 
 import {readReleases} from './releases.ts'
-import {standsOf} from './tiles.ts'
+import {pastOf, standsOf} from './tiles.ts'
 import type {Reads, Stand} from './tiles.ts'
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since, Trouble} from './trouble.ts'
@@ -170,7 +170,7 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			newest: Effect.map(Stream.runHead(stands), Option.getOrElse(Array.empty<Stand>)),
 			pressure,
 			// Over the range a page asks for, read anew as often as the day.
-			watch: (asked: Option.Option<Range>) =>
+			watch: (asked: Option.Option<WallRange>) =>
 				watchTiles(
 					Option.match(asked, {
 						onNone: () => stands,
@@ -178,8 +178,10 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 							const range = RANGE_DURATIONS[name]
 							return Stream.zipLatestWith(
 								reads,
-								Stream.mapEffect(Stream.tick('1 minute'), () => metrics.read(HistoryQuery.make({minutes: range}))),
-								(found, history) => standsOf({...found, past: Option.some({history, range})})
+								Stream.mapEffect(Stream.tick('1 minute'), () =>
+									Effect.map(metrics.read(HistoryQuery.make({minutes: range})), history => pastOf(history, range))
+								),
+								(found, past) => standsOf({...found, past: Option.some(past)})
 							)
 						}
 					}),

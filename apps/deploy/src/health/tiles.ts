@@ -53,7 +53,7 @@ const PROCESSOR = Option.some('Processor')
 // The release an app runs, and when it was installed.
 export type Release = {readonly at: DateTime.Utc; readonly version: string}
 
-export type Past = {readonly history: HistoryRead; readonly range: Duration.Duration}
+export type Past = ReturnType<typeof pastOf>
 
 export type Reads = {
 	// Why each broken app stopped, as its own last words say it.
@@ -94,6 +94,11 @@ function readingOf(samples: readonly Sample[]) {
 		storage: Option.flatMap(Array.last(samples), Struct.get('storageUsed')),
 		total: Option.map(Array.last(samples), Struct.get('memoryTotal'))
 	}
+}
+
+// A range a page asks for, its steps worked out once for every tile.
+export function pastOf(history: HistoryRead, range: Duration.Duration) {
+	return {range, readings: Array.map(history.slots, found => readingOf(Option.toArray(found))), time: history.time}
 }
 
 // The day as its 24 hours.
@@ -165,27 +170,28 @@ function pastParts(
 		readonly up?: Option.Option<DateTime.Utc>
 	}
 ) {
-	const time = past.history.time
-	const count = past.history.slots.length
-	const slot = Duration.divideUnsafe(past.range, count)
+	const from = DateTime.subtractDuration(past.time, past.range)
+	const last = Number.decrement(past.readings.length)
+	const slot = Duration.divideUnsafe(past.range, past.readings.length)
+	// The first step reaches back to where the range begins, and what is newer than the last read stands on the last.
 	function stepAt(at: DateTime.Utc) {
-		return Number.decrement(count) - slotAt(slot, time) + slotAt(slot, at)
+		return Number.clamp(last - slotAt(slot, past.time) + slotAt(slot, at), {maximum: last, minimum: 0})
 	}
 	return {
 		hours: [],
 		measures: [],
 		timeline: Option.some(
 			Timeline.make({
-				charts: options.charts(Array.map(past.history.slots, found => readingOf(Option.toArray(found)))),
-				from: DateTime.subtractDuration(time, past.range),
+				charts: options.charts(past.readings),
+				from,
 				marks: pipe(
 					options.release ?? Option.none(),
+					Option.filter(release => DateTime.isGreaterThanOrEqualTo(release.at, from)),
 					Option.map(release => ({at: stepAt(release.at), label: 'Release'})),
-					Option.filter(mark => mark.at >= 0),
 					Option.toArray
 				),
-				to: time,
-				troubled: Option.map(options.since ?? Option.none(), at => Number.max(0, stepAt(at))),
+				to: past.time,
+				troubled: Option.map(options.since ?? Option.none(), stepAt),
 				up: options.up ?? Option.none()
 			})
 		)
@@ -335,7 +341,6 @@ function machineTile(day: ReturnType<typeof dayReadings>, reads: Reads) {
 	return Tile.make({
 		brief: Option.map(Array.head(drawn), Struct.get('figure')),
 		cause: Option.flatMap(Array.head(strange), Struct.get('cause')),
-		counted: Option.map(Array.head(drawn), measure => String.capitalize(measure.words)),
 		facts: [],
 		figure: lead?.figure ?? '–',
 		health: Array.isArrayEmpty(strange) ? 'fine' : 'odd',

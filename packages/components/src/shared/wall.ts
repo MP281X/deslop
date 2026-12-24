@@ -7,7 +7,7 @@ import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
 import type {PaneRead} from './panes.ts'
-import type {Range} from './range.ts'
+import type {WallRange} from './range.ts'
 import type {Scheme} from './tokens.ts'
 
 // What an ordinary tile takes of a wall.
@@ -222,8 +222,8 @@ export type WallScreenOptions = {
 	readonly question: Option.Option<QuestionOptions>
 	// The range the page is asked for and how another is chosen, where its app has them.
 	readonly range: Option.Option<{
-		readonly choose: View.Part<string, [event: string, rangeOf: (payload: unknown) => Option.Option<Range>]>
-		readonly shown: Range
+		readonly choose: View.Part<string, [event: string, rangeOf: (payload: unknown) => Option.Option<WallRange>]>
+		readonly shown: WallRange
 	}>
 	readonly read: PaneRead
 	// What a native wall ends once its own question is answered.
