@@ -120,7 +120,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(
 				Array.map(
 					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'gateway'}))).traces,
-					trace => [trace.operation, trace.spans, Duration.toMillis(trace.ms), trace.failure]
+					trace => [trace.route, trace.spans, Duration.toMillis(trace.ms), trace.failure]
 				),
 				[['root', 2, 100, Option.some('child')]]
 			)
@@ -130,7 +130,7 @@ it.layer(layer)(test =>
 			assert.deepStrictEqual(
 				Array.map(
 					(yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({app: 'gateway'}))).traces,
-					trace => [trace.operation, trace.spans, Duration.toMillis(trace.ms), trace.failure]
+					trace => [trace.route, trace.spans, Duration.toMillis(trace.ms), trace.failure]
 				),
 				[['root', 2, 170, Option.some('root')]]
 			)
@@ -223,6 +223,61 @@ it.layer(slowDigestLayer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
+		'hangs the call a read waited for under the read, and ends the screen with its own work',
+		Effect.fnUntraced(function* () {
+			const ingestion = yield* Ingestion
+			const search = yield* Search
+			const telemetry = yield* Telemetry
+			// Nothing starts after it arrives.
+			yield* TestClock.adjust('30 minutes')
+			const screen = TraceId.make('fffffffffffffffffffffffffffffff5')
+			const call = TraceId.make('fffffffffffffffffffffffffffffff6')
+			const root = {
+				endTimeUnixNano: '400000000',
+				name: 'Screen',
+				spanId: '1111111111111111',
+				startTimeUnixNano: '0',
+				traceId: screen
+			}
+			const read = {
+				...root,
+				links: [{spanId: '3333333333333333', traceId: call}],
+				name: 'Read',
+				parentSpanId: '1111111111111111',
+				spanId: '2222222222222222'
+			}
+			const stream = {
+				attributes: [{key: 'rpc.stream', value: {boolValue: true}}],
+				endTimeUnixNano: '1200000000000',
+				name: 'notes.watch',
+				spanId: '3333333333333333',
+				startTimeUnixNano: '50000000',
+				traceId: call
+			}
+			// The same kind of stream inside the trace itself.
+			const inside = {...stream, parentSpanId: '1111111111111111', spanId: '4444444444444444', traceId: screen}
+			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside]), 'identified')
+			for (const id of [screen, call]) {
+				const tree = yield* readTree(telemetry, id)
+				assert.deepStrictEqual(
+					Array.map(tree.spans, span => [span.name, span.depth]),
+					[
+						['Screen', 0],
+						['Read', 1],
+						['notes.watch', 2],
+						['notes.watch', 1]
+					]
+				)
+			}
+			assert.strictEqual(Duration.toMillis((yield* readTree(telemetry, screen)).durationMs), 400)
+			const found = yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({route: 'Screen'}))
+			assert.deepStrictEqual(Array.map(found.traces, Struct.get('ms')), [Duration.millis(400)])
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
 		'names a trace by its real root and measures the root, not a skewed child',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
@@ -255,7 +310,7 @@ it.layer(layer)(test =>
 			)
 			assert.deepStrictEqual(
 				Array.map((yield* search.findTraces(yield* Schema.decodeEffect(FindTracesParams)({}))).traces, trace => [
-					trace.operation,
+					trace.route,
 					Duration.toMillis(trace.ms)
 				]),
 				[['root', 100]]

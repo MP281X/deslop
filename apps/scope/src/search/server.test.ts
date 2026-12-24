@@ -2,11 +2,13 @@ import {NodeCrypto} from '@effect/platform-node'
 import {SqliteClient} from '@effect/sql-sqlite-node'
 import {assert, it} from '@effect/vitest'
 
-import {Array, Effect, Function, Layer, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Duration, Effect, Layer, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 
-import {ListOperationsParams, MeasureLatencyParams, OperationCursor, OperationsAnswer} from './contract.ts'
+import {AppName} from '@deslop/runtime/shared/activity'
+
+import {ListRoutesParams, MeasureLatencyParams, RouteCursor} from './contract.ts'
 import {Search} from './server.ts'
 
 import {TracesRequest} from '#ingestion/contract.ts'
@@ -78,10 +80,9 @@ it.layer(layer)(test =>
 				Schema.decodeEffect(MeasureLatencyParams)({name: 'notes.watch'}),
 				search.measureLatency
 			)
-			const listStreams = Schema.decodeEffect(ListOperationsParams)({streams: true}).pipe(
-				Effect.flatMap(search.listOperations),
-				Effect.map(answer => Array.flatMap(answer.apps, Struct.get('operations'))),
-				Effect.map(Array.map(Struct.get('name')))
+			const listStreams = Schema.decodeEffect(ListRoutesParams)({streams: true}).pipe(
+				Effect.flatMap(search.listRoutes),
+				Effect.map(answer => Array.map(answer.routes, Struct.get('name')))
 			)
 			assert.strictEqual((yield* measure).count, 0)
 			assert.deepStrictEqual(yield* listStreams, ['notes.watch'])
@@ -96,7 +97,7 @@ it.layer(layer)(test =>
 
 it.layer(layer)(test =>
 	test.effect(
-		'keeps the overview rows and cursor order when selecting apps or operations',
+		'lists routes by the time their runs took together, page by page and by app or name',
 		Effect.fnUntraced(function* () {
 			const ingestion = yield* Ingestion
 			const search = yield* Search
@@ -117,61 +118,40 @@ it.layer(layer)(test =>
 			]) {
 				yield* ingestion.ingestTraces(yield* serverExport(sender.service, sender.spans), 'identified')
 			}
-			function list(args: typeof ListOperationsParams.Encoded) {
-				return Effect.flatMap(Schema.decodeEffect(ListOperationsParams)(args), search.listOperations)
-			}
-			const all = yield* list({})
-			const gateway = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'gateway'))
-			const trips = Option.getOrThrow(Array.findFirst(all.apps, app => app.app === 'trips'))
-			const task = Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'task'))
-			const tripsTask = Option.getOrThrow(Array.findFirst(trips.operations, operation => operation.name === 'task'))
-			const gatewayTask = {...gateway, operations: [task]} satisfies typeof gateway
-			const cursor = OperationCursor.make({
-				app: gateway.app,
-				failed: true,
-				name: 'task',
-				side: Option.getOrElse(task.side, Function.constant(''))
+			const list = Effect.fnUntraced(function* (args: typeof ListRoutesParams.Encoded) {
+				const answer = yield* search.listRoutes(yield* Schema.decodeEffect(ListRoutesParams)(args))
+				return {next: answer.nextCursor, routes: Array.map(answer.routes, Struct.pick(['app', 'name']))}
 			})
-			assert.strictEqual(task.runs, 2)
-
-			assert.deepStrictEqual(
-				yield* list({app: 'gateway', limit: 1}),
-				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.some(cursor)})
-			)
-			assert.deepStrictEqual(
-				yield* list({app: 'gateway', cursor, limit: 1}),
-				OperationsAnswer.make({
-					apps: [
-						{
-							...gateway,
-							operations: [
-								Option.getOrThrow(Array.findFirst(gateway.operations, operation => operation.name === 'work'))
-							]
-						}
-					],
-					nextCursor: Option.none()
-				})
-			)
-			assert.deepStrictEqual(
-				yield* list({operation: 'task'}),
-				OperationsAnswer.make({apps: [gatewayTask, {...trips, operations: [tripsTask]}], nextCursor: Option.none()})
-			)
-			assert.deepStrictEqual(
-				yield* list({limit: 1, operation: 'task'}),
-				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.some(cursor)})
-			)
-			assert.deepStrictEqual(
-				yield* list({cursor, limit: 1, operation: 'task'}),
-				OperationsAnswer.make({apps: [{...trips, operations: [tripsTask]}], nextCursor: Option.none()})
-			)
-			assert.deepStrictEqual(
-				yield* list({app: 'gateway', limit: 1, operation: 'task'}),
-				OperationsAnswer.make({apps: [gatewayTask], nextCursor: Option.none()})
-			)
-			assert.deepStrictEqual(
-				yield* list({app: 'missing', operation: 'task'}),
-				OperationsAnswer.make({apps: [], nextCursor: Option.none()})
-			)
+			const cursor = RouteCursor.make({
+				app: AppName.make('gateway'),
+				name: 'task',
+				side: 'server',
+				totalMs: Duration.millis(40)
+			})
+			const after = yield* Schema.encodeEffect(RouteCursor)(cursor)
+			const none = Option.none<RouteCursor>()
+			assert.deepStrictEqual(yield* list({}), {
+				next: none,
+				routes: [
+					{app: 'trips', name: 'other'},
+					{app: 'gateway', name: 'task'},
+					{app: 'trips', name: 'task'},
+					{app: 'gateway', name: 'work'}
+				]
+			})
+			assert.deepStrictEqual(yield* list({app: 'gateway', limit: 1}), {
+				next: Option.some(cursor),
+				routes: [{app: 'gateway', name: 'task'}]
+			})
+			assert.deepStrictEqual(yield* list({app: 'gateway', cursor: after, limit: 1}), {
+				next: none,
+				routes: [{app: 'gateway', name: 'work'}]
+			})
+			assert.deepStrictEqual(yield* list({cursor: after, limit: 1, route: 'task'}), {
+				next: none,
+				routes: [{app: 'trips', name: 'task'}]
+			})
+			assert.deepStrictEqual(yield* list({app: 'missing', route: 'task'}), {next: none, routes: []})
 		})
 	)
 )
@@ -196,9 +176,9 @@ it.layer(layer)(test =>
 			}
 			function runsOf(release: Release) {
 				return pipe(
-					Schema.decodeEffect(ListOperationsParams)({release}),
-					Effect.flatMap(search.listOperations),
-					Effect.map(answer => Array.flatMap(answer.apps, Struct.get('operations'))),
+					Schema.decodeEffect(ListRoutesParams)({release}),
+					Effect.flatMap(search.listRoutes),
+					Effect.map(Struct.get('routes')),
 					Effect.map(Array.map(Struct.pick(['runs', 'state'])))
 				)
 			}

@@ -1,9 +1,7 @@
-import {Array, Duration, Function, Number, Option, Order, Predicate, Record, String, Tuple, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, Order, Predicate, Record, String, Struct, Tuple, pipe} from 'effect'
 
-import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
-
-import {CompactLog, OperationCursor, OperationRow, OperationsAnswer, TraceRow} from './contract.ts'
-import type {FoundTrace, ListOperationsParams} from './contract.ts'
+import {CompactLog, RouteCursor, RouteRow, RoutesAnswer, TraceRow} from './contract.ts'
+import type {FoundTrace, ListRoutesParams} from './contract.ts'
 
 import {SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {Attributes, CountedOperation, DiagnosticLog, TraceId} from '#telemetry/contract.ts'
@@ -62,7 +60,7 @@ export function traceRow(row: FoundTrace) {
 		}),
 		id: row.id,
 		ms: row.duration.pipe(Duration.toMillis, Number.round(1), Duration.millis),
-		operation: diagnosticText(row.name),
+		route: diagnosticText(row.name),
 		side,
 		spans: row.spans
 	})
@@ -83,23 +81,21 @@ export function pageOf<A>(rows: readonly A[], limit: number) {
 	return {items, last: Option.filter(Array.last(items), () => rows.length > limit)}
 }
 
-const operationOrder = pipe(
-	Order.mapInput(Order.flip(Order.Boolean), (key: OperationCursor) => key.failed),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.app)),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.name)),
-	Order.combine(Order.mapInput(Order.String, (key: OperationCursor) => key.side))
+const routeOrder = pipe(
+	Order.mapInput(Order.flip(Duration.Order), (key: RouteCursor) => key.totalMs),
+	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.app)),
+	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.name)),
+	Order.combine(Order.mapInput(Order.String, (key: RouteCursor) => key.side))
 )
 
-function operationPlace(app: AppName, operation: {failures: number; name: string; runtime: Runtime}) {
-	return OperationCursor.make({
-		app,
-		failed: operation.failures > 0,
-		name: operation.name,
-		side: Option.getOrElse(sideOf(app, operation.runtime), Function.constant(''))
+function placeOf(route: CountedOperation) {
+	return RouteCursor.make({
+		...Struct.pick(route, ['app', 'name', 'totalMs']),
+		side: Option.getOrElse(sideOf(route.app, route.runtime), Function.constant(''))
 	})
 }
 
-export function pickOperations(input: ListOperationsParams) {
+export function pickRoutes(input: ListRoutesParams) {
 	return (groups: readonly CountedOperation[]) =>
 		pageOf(
 			pipe(
@@ -107,60 +103,54 @@ export function pickOperations(input: ListOperationsParams) {
 				Array.filter(
 					group =>
 						Option.getOrElse(input.app, () => group.app) === group.app &&
-						Option.getOrElse(input.operation, () => group.name) === group.name &&
-						!Option.exists(input.cursor, cursor => operationOrder(operationPlace(group.app, group), cursor) <= 0)
+						Option.getOrElse(input.route, () => group.name) === group.name &&
+						!Option.exists(input.cursor, cursor => routeOrder(placeOf(group), cursor) <= 0)
 				),
-				Array.sortWith(group => operationPlace(group.app, group), operationOrder)
+				Array.sortWith(placeOf, routeOrder)
 			),
 			input.limit
 		)
 }
 
 // A duration as the tools answer it, to a tenth of a millisecond.
-function tenth(duration: Duration.Duration) {
+export function tenth(duration: Duration.Duration) {
 	return duration.pipe(Duration.toMillis, Number.round(1), Duration.millis)
 }
 
-// A page of operations as the tool answers it, each app's in the page's order.
-export function operationPage(page: {
+// A page of routes as the tool answers it, in the page's order.
+export function routePage(page: {
 	readonly apps: readonly {
-		readonly name: AppName
 		readonly operations: readonly {
-			readonly failure: OperationRow['failure']
+			readonly failure: RouteRow['failure']
 			readonly operation: CountedOperation
 			readonly slowest: TraceId
 		}[]
 	}[]
 	readonly last: Option.Option<CountedOperation>
 }) {
-	return OperationsAnswer.make({
-		apps: Array.flatMap(page.apps, entry => {
-			if (Array.isReadonlyArrayEmpty(entry.operations)) return []
-			const rows = Array.sortWith(entry.operations, row => operationPlace(entry.name, row.operation), operationOrder)
-			return [
-				{
-					app: entry.name,
-					operations: Array.map(rows, row =>
-						OperationRow.make({
-							failedTraces: Option.liftPredicate(row.operation.failures, count => count > 0),
-							failure: Option.map(row.failure, failure => ({
-								...failure,
-								error: Option.map(failure.error, diagnosticText)
-							})),
-							name: row.operation.name,
-							p50Ms: tenth(row.operation.p50Ms),
-							p95Ms: tenth(row.operation.p95Ms),
-							runs: row.operation.count,
-							side: sideOf(entry.name, row.operation.runtime),
-							slowest: row.slowest,
-							state: row.operation.state,
-							usualMs: Option.map(row.operation.usualMs, tenth)
-						})
-					)
-				}
-			]
-		}),
-		nextCursor: Option.map(page.last, row => operationPlace(row.app, row))
+	return RoutesAnswer.make({
+		nextCursor: Option.map(page.last, placeOf),
+		routes: pipe(
+			page.apps,
+			Array.flatMap(Struct.get('operations')),
+			Array.sortWith(row => placeOf(row.operation), routeOrder),
+			Array.map(row =>
+				RouteRow.make({
+					app: row.operation.app,
+					failedTraces: Option.liftPredicate(row.operation.failures, count => count > 0),
+					failure: Option.map(row.failure, failure => ({...failure, error: Option.map(failure.error, diagnosticText)})),
+					name: row.operation.name,
+					p50Ms: tenth(row.operation.p50Ms),
+					p95Ms: tenth(row.operation.p95Ms),
+					runs: row.operation.count,
+					side: sideOf(row.operation.app, row.operation.runtime),
+					slowest: row.slowest,
+					state: row.operation.state,
+					totalMs: tenth(row.operation.totalMs),
+					usualMs: Option.map(row.operation.usualMs, tenth)
+				})
+			)
+		)
 	})
 }
 

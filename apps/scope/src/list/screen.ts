@@ -1,4 +1,4 @@
-import {Array, Function, Option, String, Struct} from 'effect'
+import {Array, Function, Option, String} from 'effect'
 import type {Duration, Record} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
@@ -6,7 +6,7 @@ import {countFormat, countOf, durationOf, noneFor, noneWithin} from '@deslop/com
 import type {Tone} from '@deslop/components/tokens'
 import type {AppName, Runtime} from '@deslop/runtime/shared/activity'
 
-import type {OperationsAnswer} from '#search/contract.ts'
+import type {RoutesAnswer} from '#search/contract.ts'
 import {OperationKey} from '#telemetry/contract.ts'
 import type {OperationState} from '#telemetry/contract.ts'
 import {causeOf} from '#telemetry/shared.ts'
@@ -37,10 +37,11 @@ type RouteFigures = {
 	readonly p95: Duration.Duration
 	readonly runs: number
 	readonly state: OperationState
+	readonly total: Duration.Duration
 	readonly usual: Option.Option<Duration.Duration>
 }
 
-// A route's face, one anatomy its name, its state word when it needs a look, apart so a surface can set it in the state's ink, then its app and the figures that say why, and its p95.
+// A route's face, one anatomy its name, its state word when it needs a look, apart so a surface can set it in the state's ink, then its app and the figures that say why, and what all its runs took together.
 function routeFace(route: RouteFigures) {
 	const title = appTitle(route.app)
 	const runs = countOf(route.runs, 'run', 'runs')
@@ -51,19 +52,24 @@ function routeFace(route: RouteFigures) {
 				title,
 				...Option.toArray(route.cause)
 			]
-		: [title, ...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)), runs]
+		: [
+				title,
+				`p95 ${durationOf(route.p95)}`,
+				...Option.toArray(Option.map(route.usual, usual => `usually ${durationOf(usual)}`)),
+				runs
+			]
 	const line = Array.join(
 		[...(route.state === 'healthy' || route.state === 'failing' ? [] : [STATE_INFO[route.state].label]), ...facts],
 		' · '
 	)
-	const figure = durationOf(route.p95)
+	const figure = durationOf(route.total)
 	return {
 		app: route.app,
 		appTitle: title,
 		cause: route.cause,
 		failing,
 		figure,
-		label: `${route.name}, ${line}, p95 ${figure}`,
+		label: `${route.name}, ${line}, ${figure} in all`,
 		line,
 		name: route.name,
 		tone: STATE_INFO[route.state].tone
@@ -78,24 +84,23 @@ function sidedName(name: string, runtime: Runtime, twins: number) {
 }
 
 // list_operations' answer as rows, in the order the model read them.
-export function operationFacesOf(answer: {readonly apps: OperationsAnswer['apps']}) {
-	return Array.flatMap(answer.apps, app => {
-		const names = Array.groupBy(app.operations, Struct.get('name'))
-		return Array.map(app.operations, operation => {
-			const runtime = Option.getOrElse(operation.side, Function.constant('unknown' as const))
-			return {
-				...routeFace({
-					app: app.app,
-					cause: Option.map(operation.failure, causeOf),
-					failures: Option.getOrElse(operation.failedTraces, Function.constant(0)),
-					name: sidedName(operation.name, runtime, names[operation.name]?.length ?? 0),
-					p95: operation.p95Ms,
-					runs: operation.runs,
-					state: operation.state,
-					usual: operation.usualMs
-				}),
-				id: `route:${OperationKey.id(OperationKey.make({app: app.app, name: operation.name, runtime}))}`
-			}
-		})
+export function routeFacesOf(routes: RoutesAnswer['routes']) {
+	const twins = Array.groupBy(routes, route => `${route.app}:${route.name}`)
+	return Array.map(routes, route => {
+		const runtime = Option.getOrElse(route.side, Function.constant('unknown' as const))
+		return {
+			...routeFace({
+				app: route.app,
+				cause: Option.map(route.failure, causeOf),
+				failures: Option.getOrElse(route.failedTraces, Function.constant(0)),
+				name: sidedName(route.name, runtime, twins[`${route.app}:${route.name}`]?.length ?? 0),
+				p95: route.p95Ms,
+				runs: route.runs,
+				state: route.state,
+				total: route.totalMs,
+				usual: route.usualMs
+			}),
+			id: `route:${OperationKey.id(OperationKey.make({app: route.app, name: route.name, runtime}))}`
+		}
 	})
 }

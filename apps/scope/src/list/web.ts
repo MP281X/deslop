@@ -1,4 +1,4 @@
-import {Array, Filter, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate} from 'effect'
 import type {DateTime, Record} from 'effect'
 
 import {inZone, middle} from '@deslop/components/format'
@@ -8,10 +8,10 @@ import {quantity} from '@deslop/components/web/status'
 import {Cell, Ends, Meta, Table, TableRow, Text} from '@deslop/components/web/table'
 import type {ColumnOptions} from '@deslop/components/web/table'
 
-import {LIST_WORDS, operationFacesOf} from './screen.ts'
+import {LIST_WORDS, routeFacesOf} from './screen.ts'
 import type {RouteFace} from './screen.ts'
 
-import type {OperationsAnswer} from '#search/contract.ts'
+import type {RoutesAnswer} from '#search/contract.ts'
 import type {LogLevel} from '#telemetry/contract.ts'
 import {logSummary} from '#telemetry/shared.ts'
 import type {runRow} from '#traces/screen.ts'
@@ -21,7 +21,7 @@ const SCOPE = 'waveform.path.ecg'
 
 // A route's row: a name with its line, and the figure it answers with.
 const ROW = {
-	figure: {end: true, label: 'p95', width: '72px'},
+	figure: {end: true, label: 'Total', width: '72px'},
 	name: {label: 'Name', width: 'minmax(0, 1fr)'}
 } satisfies Record<string, ColumnOptions>
 
@@ -50,20 +50,15 @@ export function noRuns(h: WebHost, range: string) {
 	return Empty(h, {symbol: SCOPE, title: LIST_WORDS.noRuns(range)})
 }
 
-// The list_operations view keeps failures first across apps.
-export function operationsView(h: WebHost, answer: {readonly apps: OperationsAnswer['apps']}, since: string) {
-	const routes = operationFacesOf(answer)
-	const [failing, rest] = Array.partition(
-		routes,
-		Filter.fromPredicate(row => row.failing)
-	)
-	if (Array.isReadonlyArrayEmpty(routes)) return noRuns(h, since)
+// The list_operations view, in the order the model read: the most time first.
+export function routesView(h: WebHost, answer: RoutesAnswer['routes'], since: string) {
+	if (Array.isReadonlyArrayEmpty(answer)) return noRuns(h, since)
 	return Table(h, {
 		columns: COLUMNS,
 		headless: true,
 		key: 'routes',
 		label: 'Routes',
-		rows: Array.map([...failing, ...rest], row => routeRow(h, row))
+		rows: Array.map(routeFacesOf(answer), row => routeRow(h, row))
 	})
 }
 

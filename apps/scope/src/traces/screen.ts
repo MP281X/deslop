@@ -32,6 +32,7 @@ import type {TraceRow} from '#search/contract.ts'
 import {OperationTrace, SpanLocator, appName, sideOf} from '#telemetry/contract.ts'
 import type {Side, TraceSpan, TraceTree} from '#telemetry/contract.ts'
 import {brokenSpans, causeOf, failureMessage} from '#telemetry/shared.ts'
+import {lengthOf, workOf} from '#telemetry/tree.ts'
 
 // How many steps of a run are shown before the rest are only counted.
 const STEPS_SHOWN = 8
@@ -135,12 +136,14 @@ export function timelineOf(
 	return Array.map(spans, span => {
 		const state = stateOf(span)
 		const value = durationOf(span.durationMs)
+		const left = end > 0 ? Number.min(Duration.toMillis(span.offsetMs) / end, 1) : 0
 		return {
 			depth: Number.min(span.depth, 5),
-			fraction: end > 0 ? Duration.toMillis(span.durationMs) / end : 0,
+			// A subscription goes on past the end of the run.
+			fraction: end > 0 ? Number.min(Duration.toMillis(span.durationMs) / end, 1 - left) : 0,
 			id: SpanLocator.key(span),
 			label: spanLabel(span, state, value, sideOf(span.service, span.runtime)),
-			left: end > 0 ? Duration.toMillis(span.offsetMs) / end : 0,
+			left,
 			span,
 			state,
 			value
@@ -159,10 +162,14 @@ export function outcomeOf(trace: TraceTree) {
 	}
 	const root = Option.orElse(ownAt(trace.root), () => Array.head(own))
 	const from = Option.match(root, {onNone: () => Duration.zero, onSome: Struct.get('offsetMs')})
-	const duration = pipe(
-		own,
-		Array.reduce(Duration.zero, (end, span) => Duration.max(end, Duration.sum(span.offsetMs, span.durationMs))),
-		Duration.subtract(from)
+	const ended = Option.match(root, {
+		onNone: () => Duration.zero,
+		onSome: span => Duration.sum(span.offsetMs, span.durationMs)
+	})
+	// What was under way when the run itself ended, as its row counts it.
+	const duration = lengthOf(
+		Array.filter(workOf(own), span => Duration.isLessThanOrEqualTo(span.offsetMs, ended)),
+		from
 	)
 	const failed = ownAt(trace.failure)
 	return {
@@ -211,7 +218,14 @@ export function stepsOf(
 					)
 				)
 			),
-			...Array.sortWith(rows, row => row.span.durationMs, Order.flip(Duration.Order))
+			...Array.sort(
+				rows,
+				pipe(
+					Order.Boolean,
+					Order.mapInput((row: TimelineRow) => row.span.streamed),
+					Order.combine(Order.mapInput(Order.flip(Duration.Order), (row: TimelineRow) => row.span.durationMs))
+				)
+			)
 		],
 		Array.map(Struct.get('id')),
 		Array.dedupe,

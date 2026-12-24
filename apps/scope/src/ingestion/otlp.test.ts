@@ -69,6 +69,36 @@ it('keeps no credential or person in a name or in the words of a structured log 
 	)
 })
 
+it('passes a subscription whose connection dropped, with the words it ended on, and fails any other', () => {
+	const stream = {key: 'rpc.stream', value: {boolValue: true}}
+	const dropped = {
+		events: [
+			{
+				attributes: [{key: 'exception.message', value: {stringValue: 'SocketCloseError: 1006'}}],
+				name: 'exception',
+				timeUnixNano: '0'
+			}
+		],
+		status: {code: 2, message: 'SocketCloseError: 1006'}
+	}
+	const rows = spansOf(
+		exported('stash-ios', [
+			span({...dropped, attributes: [stream]}),
+			span({...dropped, spanId: '2222222222222222'}),
+			span({attributes: [stream], spanId: '3333333333333333', status: {code: 2, message: 'Broken'}})
+		]),
+		RECEIVED
+	)
+	assert.deepStrictEqual(
+		Array.map(rows.spans, row => [row.status, Option.isSome(row.error)]),
+		[
+			['ok', true],
+			['failed', true],
+			['failed', true]
+		]
+	)
+})
+
 it('calls a failed span denied when every exception is an AuthError or the response is a 401', () => {
 	const failed = {status: {code: 2}}
 	const rows = spansOf(

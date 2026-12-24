@@ -13,7 +13,9 @@ export function layerOtlp(
 	url: string,
 	runtime: Runtime,
 	version: string,
-	started: Option.Option<bigint>
+	started: Option.Option<bigint>,
+	// Scope sends itself traces only: a log line for each export it receives would be one more export.
+	options: {readonly tracesOnly?: boolean} = {}
 ) {
 	return Layer.unwrap(
 		Effect.gen(function* () {
@@ -24,11 +26,11 @@ export function layerOtlp(
 				// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
 				serviceVersion: Option.getOrUndefined(Option.liftPredicate(version, current => current !== '0.1.0'))
 			}
+			const spans = OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href})
 			return Layer.provide(
-				Layer.merge(
-					OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}),
-					OtlpTracer.layer({resource, url: new URL('/v1/traces', url).href})
-				),
+				options.tracesOnly === true
+					? spans
+					: Layer.merge(OtlpLogger.layer({resource, url: new URL('/v1/logs', url).href}), spans),
 				OtlpSerialization.layerJson
 			)
 		})

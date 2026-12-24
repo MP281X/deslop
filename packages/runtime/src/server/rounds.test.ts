@@ -20,10 +20,10 @@ import {TestClock} from 'effect/testing'
 import {everySoOften, layerRounds, round} from './rounds.ts'
 
 // The sampled spans an exporter under the rounds would send, in the order they ended.
-function exported() {
+function exported(app: Parameters<typeof layerRounds>[0]) {
 	const names = MutableList.make<string>()
 	const layer = Layer.provide(
-		layerRounds,
+		layerRounds(app),
 		Layer.succeed(
 			Tracer.Tracer,
 			Tracer.make({
@@ -53,7 +53,7 @@ function exported() {
 const step = Effect.withSpan(Effect.void, 'Spec.step')
 
 it.effect('keeps the whole trace of a round that changed something, failed, warned or was slow, and no other', () => {
-	const spans = exported()
+	const spans = exported({everything: false})
 	return spans.watched(
 		Effect.gen(function* () {
 			yield* round('Spec.quiet', {changed: Function.constFalse}, step)
@@ -92,7 +92,7 @@ it.effect('keeps the whole trace of a round that changed something, failed, warn
 })
 
 it.effect('tells an app it calls to record nothing, and stops holding a round that grows long', () => {
-	const spans = exported()
+	const spans = exported({everything: false})
 	return spans.watched(
 		Effect.gen(function* () {
 			yield* round(
@@ -111,8 +111,28 @@ it.effect('tells an app it calls to record nothing, and stops holding a round th
 	)
 })
 
+it.effect('keeps only the slow and failed work of an app that holds everything, and no stream for being long', () => {
+	const spans = exported({everything: true})
+	return spans.watched(
+		Effect.gen(function* () {
+			yield* Effect.withSpan(step, 'Spec.request')
+			yield* step.pipe(Effect.andThen(Effect.fail('no')), Effect.withSpan('Spec.failed'), Effect.exit)
+			const waits = Effect.sleep('2 seconds')
+			yield* Effect.all(
+				[
+					step.pipe(Effect.andThen(waits), Effect.withSpan('Spec.slow')),
+					Effect.withSpan(waits, 'Spec.stream', {attributes: {'rpc.stream': true}}),
+					TestClock.adjust('2 seconds')
+				],
+				{concurrency: 'unbounded'}
+			)
+			assert.deepStrictEqual(spans.names(), ['Spec.step', 'Spec.failed', 'Spec.step', 'Spec.slow'])
+		})
+	)
+})
+
 it.effect('lets what outlives a quiet round go with it', () => {
-	const spans = exported()
+	const spans = exported({everything: false})
 	return spans.watched(
 		Effect.gen(function* () {
 			const release = yield* Deferred.make<void>()

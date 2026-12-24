@@ -63,7 +63,8 @@ export const ingestionHttp = layerHttp(
 				yield* ingestion.reject(RejectedExport.make({credential: credential(), route: path, status: response.status}))
 			}
 			return response
-		})
+			// What it stores is never recorded in turn.
+		}, Effect.withTracerEnabled(false))
 		return [
 			route.public('POST', '/v1/traces', cors(ingest('/v1/traces', TracesRequest, ingestion.ingestTraces))),
 			route.public('POST', '/v1/logs', cors(ingest('/v1/logs', LogsRequest, ingestion.ingestLogs))),

@@ -157,7 +157,13 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 							Array.map(event => attributesOf(Option.getOrElse(event.attributes, Array.empty)))
 						)
 				})
-				const failed = Option.exists(span.status, status => Option.contains(status.code, 2))
+				// A subscription whose connection dropped ended, as every one does; its error still says how.
+				const dropped =
+					attributes['rpc.stream'] === true &&
+					Array.some(exceptions, exception =>
+						Option.exists(textOf(exception, 'exception.message'), String.startsWith('Socket'))
+					)
+				const failed = !dropped && Option.exists(span.status, status => Option.contains(status.code, 2))
 				// A span is denied when every exception event is an AuthError, or its HTTP response is 401 or 403.
 				const failure =
 					attributes['http.response.status_code'] === 401 ||
@@ -200,7 +206,7 @@ export function spansOf(payload: TracesRequest, receivedAt: DateTime.Utc) {
 							span.status,
 							Option.flatMap(Struct.get('message')),
 							Option.filter(Predicate.isString),
-							Option.filter(message => failed && String.isNonEmpty(message))
+							Option.filter(message => (failed || dropped) && String.isNonEmpty(message))
 						),
 						exception: pipe(
 							Array.head(exceptions),

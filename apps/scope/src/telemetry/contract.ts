@@ -231,7 +231,9 @@ export class TraceSpan extends Schema.Class<TraceSpan, {readonly brand: unique s
 	// A propagated failure stays one even when the child that failed is outside this read.
 	failedChildOmitted: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	offsetMs: DurationFromFiniteMillis,
-	parent: Schema.OptionFromOptionalKey(SpanLocator)
+	parent: Schema.OptionFromOptionalKey(SpanLocator),
+	// A subscription, or what ran in one: it goes on after the work that started it is done.
+	streamed: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false)))
 }) {}
 
 export class TraceTree extends Schema.Class<TraceTree, {readonly brand: unique symbol}>('scope/TraceTree')({
@@ -328,6 +330,8 @@ export class CountedOperation extends Schema.Class<CountedOperation, {readonly b
 	p95Ms: DurationFromFiniteMillis,
 	runtime: Runtime,
 	state: OperationState,
+	// What all its runs took together.
+	totalMs: DurationFromFiniteMillis,
 	usualMs: Schema.OptionFromOptionalKey(DurationFromFiniteMillis)
 }) {}
 

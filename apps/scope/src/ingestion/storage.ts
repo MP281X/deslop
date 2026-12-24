@@ -163,14 +163,20 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 			)
 			if (Array.isReadonlyArrayNonEmpty(changed)) {
 				const ids = yield* encodeIds(pipe(changed, Array.map(Struct.get('trace')), Array.dedupe))
+				// A waiting trace's root counts as a stream; until it is judged again below, each span is its own kind.
+				yield* sql`
+						UPDATE spans SET kind = ${kindOf(sql`attributes`, sql`name`)}
+						WHERE (trace, span) IN (SELECT id, root FROM traces WHERE waits AND id IN (SELECT value FROM json_each(${ids})))
+						AND kind != ${kindOf(sql`attributes`, sql`name`)}
+					`
 				// Indexed boundary and candidate lookups touch only changed traces, never decode their stored spans. A span sent without a parent outranks one whose parent hasn't arrived, so a late real root still names the trace.
 				yield* sql`
 						UPDATE traces SET
-							end = (SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
-								ORDER BY start + coalesce(duration, 0) DESC LIMIT 1),
-							root = coalesce((SELECT candidate.span FROM spans AS candidate WHERE candidate.trace = traces.id
+							root = coalesce((SELECT span FROM spans INDEXED BY spans_by_trace_parent_status
+								WHERE trace = traces.id AND parent IS NULL ORDER BY start, id LIMIT 1),
+								(SELECT candidate.span FROM spans AS candidate WHERE candidate.trace = traces.id
 								AND NOT EXISTS (SELECT 1 FROM spans AS parent WHERE parent.trace = traces.id AND parent.span = candidate.parent)
-								ORDER BY candidate.parent IS NOT NULL, candidate.start, candidate.id LIMIT 1),
+								ORDER BY candidate.start, candidate.id LIMIT 1),
 								(SELECT span FROM spans WHERE trace = traces.id ORDER BY start, id LIMIT 1)),
 							broken = (SELECT candidate.span FROM spans AS candidate WHERE candidate.trace = traces.id AND candidate.status = 1
 								AND NOT EXISTS (SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = candidate.span AND child.status = 1)
@@ -178,9 +184,9 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 							rooted = EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND parent IS NULL)
 						WHERE traces.id IN (SELECT value FROM json_each(${ids}))
 					`
-				// The operation starts when its root did and lasts until its latest span ends, so a child on a clock behind the root's widens only the drawn envelope.
+				// The operation starts when its root did.
 				yield* sql`
-						UPDATE traces SET start = root.start, duration = max(traces.end - root.start, 0),
+						UPDATE traces SET start = root.start,
 							resource = root.resource, name = root.name,
 							waits = coalesce(root.attributes ->> '$."rpc.stream"' = 1, 0)
 								OR coalesce(substr(root.name, 1, 14) = 'Machine.invoke' AND root.attributes ->> '$."machine.invoke.kind"' = 'Timer', 0)
@@ -191,15 +197,22 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 						FROM spans AS root WHERE root.trace = traces.id AND root.span = traces.root
 						AND traces.id IN (SELECT value FROM json_each(${ids}))
 					`
-				// A waiting trace's root counts as a stream; once it no longer waits, or another span becomes its root, each span is its own kind again.
+				// It lasts until the work under way when its root ended is done: a stream it started, and what else came later, goes on without it. One that waits lasts until its latest span ends.
 				yield* sql`
-						UPDATE spans SET kind = derived.kind FROM (
-							SELECT spans.id, CASE WHEN traces.waits AND spans.span = traces.root AND ${kindOf(sql`spans.attributes`, sql`spans.name`)} = 0
-								THEN 1 ELSE ${kindOf(sql`spans.attributes`, sql`spans.name`)} END AS kind
-							FROM spans JOIN traces ON traces.id = spans.trace
+						UPDATE traces SET end = done.at, duration = max(done.at - traces.start, 0) FROM (
+							SELECT traces.id, CASE WHEN traces.waits THEN
+								(SELECT start + coalesce(duration, 0) FROM spans WHERE trace = traces.id
+									ORDER BY start + coalesce(duration, 0) DESC LIMIT 1)
+								ELSE (SELECT max(start + coalesce(duration, 0)) FROM spans WHERE trace = traces.id
+									AND start <= root.start + coalesce(root.duration, 0) AND (kind <> 1 OR id = root.id))
+								END AS at
+							FROM traces JOIN spans AS root ON root.trace = traces.id AND root.span = traces.root
 							WHERE traces.id IN (SELECT value FROM json_each(${ids}))
-						) AS derived
-						WHERE spans.id = derived.id AND spans.kind != derived.kind
+						) AS done WHERE traces.id = done.id
+					`
+				yield* sql`
+						UPDATE spans SET kind = 1 WHERE kind = 0
+						AND (trace, span) IN (SELECT id, root FROM traces WHERE waits AND id IN (SELECT value FROM json_each(${ids})))
 					`
 			}
 			// Replace only the differences between the accepted span's old and incoming links.

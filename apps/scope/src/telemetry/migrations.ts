@@ -228,5 +228,11 @@ export const migrations = {
 			WHERE NOT EXISTS (SELECT 1 FROM traces WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
 			AND NOT EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)`
+	}),
+	// A span's trace is read with its name, so a search for a common one never fetches each span.
+	'0020_name_leads_to_trace': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP INDEX spans_by_name`
+		yield* sql`CREATE INDEX spans_by_name ON spans (name, start, trace) WHERE kind = 0`
 	})
 }

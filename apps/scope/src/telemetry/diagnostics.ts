@@ -45,7 +45,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			resources.service, resources.runtime, resources.run, substr(resources.version, 1, 512) AS version,
 			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
 			spans.start, CASE WHEN ${finite(sql, sql`spans.duration`)} THEN spans.duration END AS duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
-			substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
+			spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
 		`
 	const spanFrom = sql`
 			FROM chosen CROSS JOIN spans ON spans.id = chosen.id
@@ -73,6 +73,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		Result: Schema.Struct({
 			...SpanMetadata.fields,
 			failedChildOmitted: Schema.BooleanFromBit,
+			stream: Schema.BooleanFromBit,
 			total: Schema.Natural,
 			visible: Schema.BooleanFromBit
 		}),
@@ -82,7 +83,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			), essential(id) AS (
 				SELECT s.id FROM members m CROSS JOIN spans s ON s.trace = m.id AND s.span IN (m.root, m.broken, unhex(${query.spanId}))
 				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start, id LIMIT 1) FROM members m
-				UNION SELECT (SELECT id FROM spans WHERE trace = m.id ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
+				UNION SELECT (SELECT id FROM spans WHERE trace = m.id AND kind <> 1 ORDER BY start + coalesce(duration, 0) DESC LIMIT 1) FROM members m
 				UNION SELECT s.id FROM json_each(${query.pins}) p CROSS JOIN members m ON m.traceId = unhex(p.value ->> 'traceId')
 					CROSS JOIN spans s ON s.trace = m.id AND s.span = unhex(p.value ->> 'spanId')
 				-- The longest steps of the whole run, as many as are shown of a long one.
@@ -157,18 +158,23 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			traceId: TraceId
 		}).pipe(Schema.decodeTo(SpanLink)),
 		execute: ids => sql`
-				-- The walk uses one link per trace, its root's link first, then the earliest source.
-				SELECT traceId, spanId, linkedTraceId, linkedSpanId FROM (
-					SELECT lower(hex(traces.traceId)) AS traceId, traces.root AS spanId,
-						links.linkedTrace AS linkedTraceId, links.linkedSpan AS linkedSpanId,
-						row_number() OVER (PARTITION BY traces.id ORDER BY links.span = traces.root DESC,
-							source.start, source.id, links.linkedTrace, links.linkedSpan) AS rank
+				WITH joined AS (
+					SELECT traces.traceId AS trace, links.span, target.traceId AS linkedTrace, links.linkedSpan,
+						source.start, dest.start > source.start AS awaited,
+						links.span = traces.root AS rooted, links.linkedSpan = target.root AS linkedRooted
 					FROM traces CROSS JOIN span_links links ON links.trace = traces.id
 					CROSS JOIN spans source ON source.trace = traces.id AND source.span = links.span
 					CROSS JOIN traces target ON target.traceId = links.linkedTrace
 					CROSS JOIN spans dest ON dest.trace = target.id AND dest.span = links.linkedSpan
 					WHERE traces.traceId IN ${traceIds(ids)} AND target.traceId IN ${traceIds(ids)}
-				) WHERE rank = 1
+				), hung AS (
+					-- A run hangs under the span that started it, and a call that began later under the read that waited for it.
+					SELECT trace, span, linkedTrace, linkedSpan, start FROM joined WHERE rooted AND NOT awaited
+					UNION ALL SELECT linkedTrace, linkedSpan, trace, span, start FROM joined WHERE linkedRooted AND awaited
+				)
+				-- One link per run, from its earliest source: SQLite takes a row's other columns from where min() found it.
+				SELECT lower(hex(trace)) AS traceId, span AS spanId, linkedTrace AS linkedTraceId, linkedSpan AS linkedSpanId,
+					min(start) FROM hung GROUP BY trace
 			`
 	})
 	// The trace and every trace a span link joins to it, either way, up to 64 traces, so one open trace never reads a whole chain of runs.

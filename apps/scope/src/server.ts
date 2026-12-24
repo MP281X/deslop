@@ -35,9 +35,9 @@ const handlers = WallRpcs.toLayer(
 	})
 )
 
-// The receiver never exports its own spans or query traffic back into itself.
 runApp({
 	icon,
+	receiver: true,
 	routes: Layer.provide(
 		Layer.mergeAll(
 			scopeNotifications,
@@ -55,6 +55,5 @@ runApp({
 			})
 		),
 		layerServices
-	),
-	telemetry: false
+	)
 })

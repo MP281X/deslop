@@ -45,7 +45,7 @@ import {McpStream, layerStructuredTools} from '#server/mcp.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {layerRounds} from '#server/rounds.ts'
-import {AppRouter, isStaticOrUpgrade} from '#server/router.ts'
+import {AppRouter, isUnrecorded} from '#server/router.ts'
 import {Strangers, layerWithoutCallers} from '#server/strangers.ts'
 import {FRAME_HEADERS, SESSION_COOKIE, failureOptions, isSignOutConfirmed, upgradeOnlyHeaders} from '#shared/auth.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
@@ -128,33 +128,33 @@ export const layerServerProtocol = Layer.mergeAll(
 	Layer.succeed(HttpIncomingMessage.MaxBodySize, ByteSize.mebibytes(10)),
 	Layer.effect(
 		HttpMiddleware.TracerDisabledWhen,
-		Effect.map(
-			HttpMiddleware.TracerDisabledWhen,
-			previous => request => previous(request) || isStaticOrUpgrade(request)
-		)
+		Effect.map(HttpMiddleware.TracerDisabledWhen, previous => request => previous(request) || isUnrecorded(request))
 	)
 )
 
-// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use.
-export const layerTelemetry = Layer.unwrap(
-	Effect.gen(function* () {
-		const metadata = yield* packageMetadata
-		const domain = (yield* Origins).domain
-		if (Option.isNone(domain)) return Layer.empty
-		const exported = layerOtlp(
-			`${metadata.name}-server`,
-			domain.value.traces.origin,
-			'server',
-			metadata.version,
-			Option.none()
-		)
-		return pipe(
-			layerAnswers,
-			Layer.provideMerge(layerRounds),
-			Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
-		)
-	})
-)
+// With a domain, traces and logs go to Scope under the package name its web and iOS clients also use. Scope itself sends only its own slow and failed work.
+export function layerTelemetry(options: {readonly receiver: boolean}) {
+	return Layer.unwrap(
+		Effect.gen(function* () {
+			const metadata = yield* packageMetadata
+			const domain = (yield* Origins).domain
+			if (Option.isNone(domain)) return Layer.empty
+			const exported = layerOtlp(
+				`${metadata.name}-server`,
+				domain.value.traces.origin,
+				'server',
+				metadata.version,
+				Option.none(),
+				{tracesOnly: options.receiver}
+			)
+			return pipe(
+				layerAnswers,
+				Layer.provideMerge(layerRounds({everything: options.receiver})),
+				Layer.provideMerge((yield* Strangers) ? Layer.provideMerge(layerWithoutCallers, exported) : exported)
+			)
+		})
+	)
+}
 
 // A sign-out from this app's page, relayed to Gateway, whose cookie every app on its domain reads.
 const signOutAtGateway = Effect.fnUntraced(function* (gateway: string, app: string) {

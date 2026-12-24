@@ -5,12 +5,15 @@ import type {HttpServerRequest} from 'effect/http'
 
 import {MANIFEST_PATH, RPC_PATH} from '#shared/schema.ts'
 
-export function isStaticOrUpgrade(request: HttpServerRequest.HttpServerRequest) {
+const OTLP_PATHS = ['/v1/traces', '/v1/logs']
+
+// Requests that say nothing of the app: its files, a socket opening, whose calls are recorded one by one, and what Scope receives, or it would record itself recording.
+export function isUnrecorded(request: HttpServerRequest.HttpServerRequest) {
 	const path = Array.headNonEmpty(String.split(request.url, '?'))
 	return (
 		(path === RPC_PATH && String.toLowerCase(request.headers['upgrade'] ?? '') === 'websocket') ||
 		String.startsWith(path, '/assets/') ||
-		Array.contains(['/icon', '/favicon.ico', '/apple-touch-icon.png', MANIFEST_PATH], path)
+		Array.contains(['/icon', '/favicon.ico', '/apple-touch-icon.png', MANIFEST_PATH, ...OTLP_PATHS], path)
 	)
 }
 

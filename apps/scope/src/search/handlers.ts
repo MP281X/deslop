@@ -8,18 +8,18 @@ import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {
 	FindTracesParams,
 	LatencyAnswer,
-	ListOperationsParams,
+	ListRoutesParams,
 	LogRow,
 	LogsAnswer,
 	MeasureLatencyParams,
-	OperationsAnswer,
+	RoutesAnswer,
 	SearchLogsParams,
 	TracesAnswer
 } from './contract.ts'
 import {attributeWindow, sliceWhole, withinBudget} from './results.ts'
 import {Search} from './server.ts'
 
-import {logsView, operationsView} from '#list/web.ts'
+import {logsView, routesView} from '#list/web.ts'
 import {LogCursor} from '#telemetry/contract.ts'
 import {LOGS, ROUTES, TRACES, tracesView} from '#traces/mcp-app.ts'
 import {foundRuns} from '#traces/screen.ts'
@@ -37,7 +37,7 @@ class SearchLogsInput extends SearchLogsParams.extend<SearchLogsInput>('scope/Se
 
 const searchTraces = Tool.make('search_traces', {
 	description:
-		'Find requests or actions by app, operation, span or word-prefix text, newest or slowest first. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
+		'Find requests or actions by app, route, span or word-prefix text, newest or slowest first. Continue with nextCursor and the same filters, or show_trace(id) for a selected trace.',
 	failure: TelemetryError,
 	parameters: FindTracesParams,
 	// The window searched as well, which the view's line for no runs names.
@@ -49,11 +49,11 @@ const searchTraces = Tool.make('search_traces', {
 
 const listOperations = Tool.make('list_operations', {
 	description:
-		'Inspect root operations failure-first with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the operation handled, and denied sign-ins are not failures. Use a failure or slowest trace id with show_trace, or continue the live list with nextCursor.',
+		'Routes by the time all their runs took together (totalMs), the most first, with runs, latency, state (failing, partial, recovered, slow, healthy) and 7-day usualMs baseline when reliable; failedTraces counts runs with any failed span, even one the route handled, and denied sign-ins are not failures. Scope itself keeps only its slow or failed runs, so its own counts are those. Use a failure or slowest trace id with show_trace, or continue the live list with nextCursor.',
 	failure: TelemetryError,
-	parameters: ListOperationsParams,
+	parameters: ListRoutesParams,
 	// The window read as well, which the view's line for no runs names.
-	success: Schema.Struct({...OperationsAnswer.fields, since: ListOperationsParams.fields.since})
+	success: Schema.Struct({...RoutesAnswer.fields, since: ListRoutesParams.fields.since})
 })
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
@@ -149,12 +149,12 @@ export const searchToolHandlers = searchTools.toLayer(
 		const search = yield* Search
 		return searchTools.of({
 			list_operations: input =>
-				Effect.map(search.listOperations(input), answer => ({
-					apps: answer.apps,
+				Effect.map(search.listRoutes(input), answer => ({
 					nextCursor: answer.nextCursor,
+					routes: answer.routes,
 					since: input.since
 				})),
-			list_operations_view: input => renderMcp(h => operationsView(h, input.result, input.result.since)),
+			list_operations_view: input => renderMcp(h => routesView(h, input.result.routes, input.result.since)),
 			measure_latency: search.measureLatency,
 			search_logs: input => searchLogPage(search, input),
 			search_logs_view: input =>
