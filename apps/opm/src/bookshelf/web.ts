@@ -30,7 +30,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				hidden: Predicate.isNotUndefined(screen.reader),
 				list: {
 					// Covers stand where they will land, the one being read first and large.
-					bones: {rows: 120, tiles: {leads: true, shape: COVER_SHAPE}},
+					bones: {rows: 180, tiles: {leads: true, shape: COVER_SHAPE}},
 					content: () => chapterList(h, screen),
 					// A search spans both series whatever the bar has chosen.
 					filters:
