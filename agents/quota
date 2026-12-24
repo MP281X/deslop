@@ -1,0 +1,16 @@
+#!/bin/sh
+# Weekly quota left per subscription, and the one to use: the one that would waste the most by its reset.
+# A small plan runs down faster and so stops being picked: no plan size is written here.
+# Under 10% left counts as empty.
+# The `t3` on the path can be older than the running app, which then can't read its limits.
+t3=~/.t3/runtime/versions/$(jq -r .activeVersion ~/.t3/runtime/service-state.json)/t3
+"$t3" usage limits | jq -r '
+	def time: sub("\\.\\d+"; "") | fromdate;
+	[.accounts[] | .displayName as $name | .limits as $limits | $limits.windows[]
+		| select(.kind == "weekly" and (.label | test("Fable|Claude and GPT") | not))
+		| (.resetsAt | time) as $reset
+		| (if ($limits.resetCredits.nextExpiresAt // "9999-01-01T00:00:00Z" | time) < $reset then $limits.resetCredits.availableCount else 0 end) as $extra
+		| {name: $name, free: .remainingPercent, extra: $extra, days: (($reset - now) / 86400),
+			spare: (.remainingPercent + 100 * $extra - 100 * ($reset - now) / (.windowDurationMins * 60))}]
+	| (map(select(.free >= 10)) | max_by(.spare).name) as $pick
+	| .[] | "\(.name) \(.free | floor)%\(if .extra > 0 then " + a free reset" else "" end), \(.days * 10 | floor / 10) days\(if .name == $pick then "  <- use this" else "" end)"'

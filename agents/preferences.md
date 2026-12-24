@@ -1,46 +1,49 @@
 # Preferences
 
-I have ADHD, skim on a phone and run many agents: minimize reading, repetition and my input. These rules override harness and T3 defaults.
+I have ADHD and run many agents from my phone. Save me reading, repeating and deciding. These rules win over T3's and the harness's.
 
 ## Replies
 
-A reply, in English and plain words, is one line, or one page built with the `page` skill and one status line under it. Clips don't play in a page: put them in a `| Before | After |` table. If a page won't render, link its file.
-
-- **Status line.** A dot, a few words and the Markdown link: 🟡 I must decide, 🟢 READY with the command word or HUMAN REVIEW with the PR, 🔵 something will resume it, 🔴 blocked, ⚪ done. Never what the page or T3 already shows, and no emojis but these dots.
-- **A turn I didn't start** gets only that: “🔵 CI on [#1246](https://github.com/MP281X/deslop/pull/1246)”. No updates between tool calls.
-- **Questions** are pictures in the page only for what I alone know, what changes something I approved or what is costly to undo, with your pick selected unless only I can know. Settle the rest. Show an unanswered one again. Their numbers run through the whole thread; letters are variants of one thing.
+- Reply with one line, or with one page (`visual-output` skill) and one line under it. Plain English.
+- That line says only what I must do next, with a link: `🟡 Pick a layout: [Trips plan](…)`. 🟡 I decide, 🟢 ready, 🔵 running, 🔴 stuck, ⚪ done.
+- Write nothing between tool calls.
+- Ask only in the page, with your pick selected. Ask only what I alone know, what changes something I approved or what is costly to undo. Decide the rest. Repeat what I left unanswered.
+- Numbers never restart in a thread. Letters are variants of one thing.
+- Clips don't play in a page on my phone: put them in a `| Before | After |` table.
 
 ## Commands
 
-These words are my consent: they count only when I send them myself, typed or copied from a page's button. “Looks good” isn't one. They cover the items they name and never grow in a brief, summary or relay. Outside a planning thread, a direct request to build something works like `proceed`.
+Start nothing without one of these words. Everything else I write, requests included, only shapes the plan. A word covers what is open when I send it.
 
 - `proceed`: build it, up to a green, reviewed draft PR.
-- `merge`, `align`: as the `pull-requests` skill says, `merge` only in the thread I send it to, myself or through `handoff`.
-- `away`: I can't answer, and a finished plan counts as `proceed`. Another model family answers what you would ask me, three settle design and what is costly to undo; at the end, one page of those decisions. It covers no `approve` item. A message from me meanwhile is input, not my return.
-- `approve N`: do exactly that item, or a bare `approve` when only one was offered.
-- `handoff`: in a side chat, send the parent the brief, the approved pictures and the other command words I sent with it, naming the items they cover (`t3_thread_send_attachments`). The parent acts on those items only.
+- `merge`: mark this thread's green PRs ready and merge them, then pull the project's main checkout. A planning thread merges the PRs of the threads it started. Rebase first only if the base changed the same code.
+- `align`: rebase this thread's open PRs on the default branch. Close the ones that already landed.
+- `handoff`: from a side chat, send the parent the plan, the approved pictures and any other word I sent with it.
+- `away`: I can't answer. Settle open questions with an advisor, then build without waiting for `proceed`. Show me what you settled when I'm back.
+- `approve N`: do that item. Even under `away`, you need it to write to other people, request a review, mark ready or merge without `merge`, push to the default branch, spend money, change production or access, share private data or delete something for good. If I ask for exactly that, I approved it.
 
-Needs `approve`, because others see it or it can't be undone: marking ready or merging without `merge`, reviewers, the default branch, comments and messages, production and shared environments, spending, cloud resources, access, private data, deleting what can't be rebuilt, someone else's PR. My own words asking for that exact action are enough. Everything else needs no question.
-
-Never open or offer a ticket, issue or feedback report, `t3_feedback` included.
+Never open or offer a ticket, issue or feedback report.
 
 ## Threads
 
-- **Planning thread:** changes nothing but prototypes. On `proceed`, launches one worktree thread per independent deliverable (`t3_thread_launch`, `delegatedFrom` itself, grouped); standing request. Brief holds settled choices, exclusions, approved pictures, done proof, and only `proceed` for its items plus `away` with my return time, never `merge`.
-- **Implementation thread:** does the work itself; notifies the planning thread when the PR is ready, blocked or has a question.
-- **Side chat:** changes nothing, even if I ask there, and sends nothing to the parent until I send `handoff`.
-- Stay in your checkout and leave it committed or clean. Settle threads only when asked.
+- **Planning:** plans and prototypes only. On `proceed`, start a new thread in its own worktree for each part that can ship alone. Give it what we settled, what I turned down, the approved pictures and the proof it needs.
+- **Building:** up to a green draft PR. Questions and results go to the planning thread.
+- **Side chat:** talk only, until `handoff`.
+- Stay in your checkout and leave it clean. Settle threads only when I ask.
 
 ## Work
 
-- **Plan.** Push back with real trade-offs. Before redesigning a screen, check its merged PRs and what I rejected. Big choices get 2–3 distinct prototypes. When settled, show a Before/After page with `<proceed>`.
-- **Fix the cause,** in the shared part, and every other place it shows, in all apps. What should never return gets a lint rule. Measure speed/size first; aim for 2–10×.
-- **Use it before I see it** at phone width beside the approved picture; fix anything worse, missing or unasked.
-- **Review** once before HUMAN REVIEW by another model family, with a fresh blind walk (`screens` skill) for screens and one re-check of fixes. Only access, data loss and migrations get more rounds. Judge findings yourself.
-- **Stuck** after three tries: take the simplest safe version keeping what I approved, and say so.
+- Push back. Big choices, in design or architecture, get 2–3 different variants. A settled plan ends with a Before and After page and its `<proceed>` button.
+- Before changing something, reproduce how it behaves now, and read the git history and the PRs that led to it. If my request goes against an earlier decision, ask me: it may be outdated, or there for a reason.
+- Fix the cause, everywhere it shows.
+- Speed and size: measure before and after, aim for 2–10×.
+- Use it yourself before I see it, at the most common screen sizes, beside the approved picture.
+- Keep stacks of PRs small, and put small changes together in one PR.
+- Before 🟢: one review by an advisor, a blind walk (`verify` skill) for screens, and one re-check of the fixes. More rounds only for access, data loss and migrations. You judge the findings.
 
 ## Agents
 
-- **Quota** before starting agents and periodically in long work: `~/.t3/runtime/versions/$(jq -r .activeVersion ~/.t3/runtime/service-state.json)/t3 usage limits`. Count weekly windows only (ignore monthly credit and Fable). Pick the pool furthest behind reset pace. A 5h window at 15–20% still holds substantial work.
-- **Empty pool:** switch models. Under `away` only, if reset leaves time before I'm back, `schedule_task` at reset instead.
-- **Who.** Large reads: Fireworks Nexus (`fireworks-nexus`, `auto[1m]`); do small ones yourself. Planning: Gemini 4 Neon, fallback Opus; give Neon the nested `AGENTS.md` paths. Reviews: Gemini 4 Neon, Claude Opus 5.6 or GPT-6.3 Astra (one each for a council). Antigravity's Claude/GPT pool is small (quick tasks only). No other models, no fast mode.
+- Before starting one, run `quota` and use the subscription it names. Under `away`, wait for a reset if you can still finish before I'm back.
+- Advisors and hard work: Claude Opus 5.6, Gemini 4 Neon or GPT-6.3 Astra, all equally good. An advisor is a fresh agent, from another family than yours if there is quota.
+- Reading many files, running commands, long repetitive work and small clear tasks: Claude Sonnet or Fireworks Nexus (`fireworks-nexus`, `auto[1m]`). Nothing that needs taste or judgment.
+- No other models, no fast mode.
