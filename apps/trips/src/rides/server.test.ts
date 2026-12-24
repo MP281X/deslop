@@ -44,12 +44,11 @@ import {
 	ImportError,
 	Place,
 	PlaceCode,
-	TicketSource,
-	bareUrlMessage
+	TicketSource
 } from './contract.ts'
 import type {Board, ExtractedFlights} from './contract.ts'
 import {Extractor, extractionFailure} from './extractor.ts'
-import {BookingSource, importOutage, retryable} from './import.ts'
+import {BookingSource} from './import.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides, Places} from './server.ts'
 
@@ -125,7 +124,7 @@ const ridesLayer = Rides.layer.pipe(
 			read: () =>
 				Effect.map(
 					Effect.suspend(() => MutableRef.get(next)),
-					flights => RideExtraction.make({buses: [], codeOnly: false, flights, trains: []})
+					flights => RideExtraction.make({buses: [], flights, trains: []})
 				)
 		})
 	),
@@ -133,7 +132,7 @@ const ridesLayer = Rides.layer.pipe(
 		Layer.mock(Places, {
 			airport: Effect.fnUntraced(function* (code: string) {
 				if (code === 'SLOW') return yield* Effect.never
-				if (code === 'DOWN') return yield* importOutage('The airport list could not be read.', 'offline')
+				if (code === 'DOWN') return yield* ImportError.make({message: 'The airport list could not be read.'})
 				if (code === 'NONE') return yield* RidesError.make({message: 'Unknown code'})
 				return Place.make({
 					bay: Option.none(),
@@ -184,11 +183,6 @@ function share(document: ExtractedFlights) {
 	)
 }
 
-function timeError(error: RidesError | ImportError) {
-	if (!Schema.is(ImportError)(error)) return assert.fail('The import did not fail with an ImportError')
-	return error
-}
-
 it.layer(ridesLayer)(test =>
 	test.effect(
 		'both the extractor and the airport lookup fit inside the preparation budget',
@@ -201,7 +195,7 @@ it.layer(ridesLayer)(test =>
 			yield* TestClock.adjust('209 seconds')
 			assert.isUndefined(pending.pollUnsafe())
 			yield* TestClock.adjust('1 second')
-			assert.strictEqual(timeError(yield* Fiber.join(pending)).reason, 'preparation-timeout')
+			assert.isTrue(Schema.is(ImportError)(yield* Fiber.join(pending)))
 			assert.deepStrictEqual(yield* rides.list, [])
 
 			const read = yield* Deferred.make<void>()
@@ -217,7 +211,7 @@ it.layer(ridesLayer)(test =>
 			yield* Deferred.await(read)
 			assert.isUndefined(shared.pollUnsafe())
 			yield* TestClock.adjust('1 second')
-			assert.strictEqual(timeError(yield* Fiber.join(shared)).reason, 'preparation-timeout')
+			assert.isTrue(Schema.is(ImportError)(yield* Fiber.join(shared)))
 			assert.deepStrictEqual(yield* rides.list, [])
 		})
 	)
@@ -225,31 +219,7 @@ it.layer(ridesLayer)(test =>
 
 it.layer(ridesLayer)(test =>
 	test.effect(
-		'a bare link never calls the reader, while one inside booking text imports',
-		Effect.fnUntraced(function* () {
-			const reads = MutableRef.make(0)
-			MutableRef.set(
-				next,
-				Effect.sync(() => {
-					MutableRef.increment(reads)
-					return [ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')]
-				})
-			)
-			assert.strictEqual(
-				timeError(yield* Effect.flip(submit('  https://example.test/ticket  '))).message,
-				bareUrlMessage
-			)
-			assert.strictEqual(MutableRef.get(reads), 0)
-			yield* submit('Reservation ref BOARD — https://example.test/ticket')
-			assert.lengthOf(yield* Effect.flatMap(Rides, Struct.get('list')), 1)
-			assert.strictEqual(MutableRef.get(reads), 1)
-		})
-	)
-)
-
-it.layer(ridesLayer)(test =>
-	test.effect(
-		'any impossible segment prevents a commit, and issues name the original segment and field',
+		'any impossible segment prevents a commit, and the refusal names it',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
 			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
@@ -261,10 +231,7 @@ it.layer(ridesLayer)(test =>
 					ExtractedFlight.make(Struct.assign(valid, {departure: '2026-02-30T15:40', flightNumber: '556'}))
 				])
 			)
-			assert.deepStrictEqual(
-				Array.map([...String.matchAll(timeError(bad).message, /Segment \d/gu)], match => match[0]),
-				['Segment 2', 'Segment 3', 'Segment 4']
-			)
+			assert.isTrue(Schema.is(RidesError)(bad) && String.startsWith(bad.message, 'Segment 2'))
 			assert.deepStrictEqual(yield* rides.list, [])
 			yield* share([ExtractedFlight.make(Struct.assign(valid, {boarding: Option.some(valid.departure)}))])
 			assert.lengthOf(yield* rides.list, 1)
@@ -281,7 +248,7 @@ it.layer(ridesLayer)(test =>
 
 it.layer(ridesLayer)(test =>
 	test.effect(
-		'a ticket shared again changes nothing, and only a cancellation of another booking is unmatched',
+		'a ticket shared again changes nothing, and a cancellation of another booking is refused',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
 			const booking = pass('ONE', '3A')
@@ -305,12 +272,12 @@ it.layer(ridesLayer)(test =>
 					status: 'cancelled' as const
 				})
 			)
-			const wrong = yield* share([
-				ExtractedFlight.make(Struct.assign(cancellation, {confirmation: Option.some('OTHER')}))
-			])
-			assert.strictEqual(wrong.unmatchedCancellations, 1)
+			const wrong = yield* Effect.flip(
+				share([ExtractedFlight.make(Struct.assign(cancellation, {confirmation: Option.some('OTHER')}))])
+			)
+			assert.isTrue(Schema.is(RidesError)(wrong))
 			assert.deepStrictEqual(yield* rides.list, [tracked])
-			assert.strictEqual((yield* share([cancellation])).unmatchedCancellations, 0)
+			yield* share([cancellation])
 			assert.deepStrictEqual(
 				Array.map(yield* rides.list, leg => [leg.id, leg.reservation.status, leg.live]),
 				[[replacement.id, 'cancelled', Option.some(gate)]]
@@ -646,7 +613,6 @@ it.layer(ridesLayer)(test => {
 						to: {city: 'Roma', name: 'Tiburtina', timeZone: 'Europe/Rome'}
 					}
 				],
-				codeOnly: false,
 				flights: [],
 				trains: []
 			})
@@ -663,7 +629,7 @@ it.layer(ridesLayer)(test => {
 
 it.layer(ridesLayer)(test =>
 	test.effect(
-		'a share sent twice at once and once more is read once and always gets its first answer',
+		'a share sent twice at once and once more is read once',
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
 			const booking = pass('ONE', '3A')
@@ -697,8 +663,8 @@ it.layer(ridesLayer)(test =>
 			)
 			const both = yield* Effect.forkChild(Effect.all([send, send], {concurrency: 'unbounded'}))
 			yield* TestClock.adjust('1 second')
-			const answers = [...(yield* Fiber.join(both)), yield* send]
-			assert.deepStrictEqual(Array.map(answers, Struct.get('unmatchedCancellations')), [1, 1, 1])
+			yield* Fiber.join(both)
+			yield* send
 			assert.strictEqual(MutableRef.get(opened), 1)
 			assert.lengthOf(yield* rides.list, 1)
 		})
@@ -711,18 +677,10 @@ it.layer(ridesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const rides = yield* Rides
 			const valid = ride('553', 'FCO', 'LHR', '2026-11-23T15:40', 'BOARD')
-			const down = timeError(
-				yield* Effect.flip(
-					share([valid, ExtractedFlight.make(Struct.assign(valid, {flightNumber: '554', to: 'DOWN'}))])
-				)
-			)
-			assert.deepStrictEqual([down.reason, retryable(down)], ['outage', true])
-			const unknown = timeError(yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'NONE'}))])))
-			assert.deepStrictEqual([unknown.reason, retryable(unknown)], ['invalid-segments', false])
+			const down = yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'DOWN'}))]))
+			const unknown = yield* Effect.flip(share([ExtractedFlight.make(Struct.assign(valid, {to: 'NONE'}))]))
+			assert.deepStrictEqual([Schema.is(ImportError)(down), Schema.is(RidesError)(unknown)], [true, true])
 			assert.deepStrictEqual(yield* rides.list, [])
-
-			MutableRef.set(next, Effect.fail(importOutage('The AI is busy.', 'rate limited')))
-			assert.isTrue(retryable(timeError(yield* Effect.flip(submit('ticket')))))
 		})
 	)
 )
@@ -752,7 +710,7 @@ it('reads an AI refusal of the ticket as final and every other AI failure as wor
 		new Cause.TimeoutError()
 	]) {
 		const failure = extractionFailure(cause)
-		assert.isTrue(Schema.is(ImportError)(failure) && retryable(failure))
+		assert.isTrue(Schema.is(ImportError)(failure))
 	}
 })
 
@@ -763,7 +721,6 @@ it.layer(ridesLayer)(test =>
 			const rides = yield* Rides
 			const extraction = yield* Schema.decodeEffect(RideExtraction)({
 				buses: [],
-				codeOnly: false,
 				flights: [],
 				trains: [
 					{

@@ -109,14 +109,12 @@ actor PendingShares {
         queued.append(["_tag": "Interrupted", "id": id])
         continue
       }
-      if answer.accepted, answer.unmatched == 0 {
+      if answer.accepted {
         Self.remove(body)
         accepted += 1
         continue
       }
-      var share: [String: Any] = ["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status]
-      if let unmatched = answer.unmatched { share["unmatched"] = unmatched }
-      queued.append(share)
+      queued.append(["_tag": "Answered", "id": id, "message": answer.message, "status": answer.status])
     }
     return ["accepted": accepted, "queued": queued]
   }

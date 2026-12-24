@@ -1,18 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	Function,
-	Match,
-	Option,
-	Record,
-	Schema,
-	Stream,
-	String,
-	Struct,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Option, Record, Schema, Stream, String, Struct, pipe} from 'effect'
 
 import {Zip} from 'effect/encoding'
 
@@ -27,6 +13,9 @@ import {
 	TripNumber
 } from './contract.ts'
 import {BookingSource} from './import.ts'
+
+// What any pass Trips cannot use says: the traveller shares the ticket another way.
+const UNREADABLE = 'Trips could not read this Wallet pass.'
 
 const MAX_PASS_BYTES = 240_000
 
@@ -87,7 +76,7 @@ class FlightSemantics extends Schema.Class<FlightSemantics, {readonly brand: uni
 }) {}
 
 const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
-	const read = yield* Stream.make(bytes).pipe(
+	return yield* Stream.make(bytes).pipe(
 		Stream.pipeThroughChannel(Zip.decode()),
 		Stream.filter(entry => entry.header.path === 'pass.json'),
 		// A body is read before the next entry is pulled, and counted, since a deflated entry may carry no size.
@@ -95,7 +84,7 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 			entry.body.pipe(
 				Stream.mapAccumEffect(Function.constant(0), (total, chunk) =>
 					(entry.header.size ?? 0) > MAX_PASS_BYTES || total + chunk.length > MAX_PASS_BYTES
-						? Effect.fail(RidesError.make({message: 'The Wallet pass is too large.'}))
+						? Effect.fail(RidesError.make({message: UNREADABLE}))
 						: Effect.succeed([total + chunk.length, [chunk]] as const)
 				),
 				Stream.decodeText,
@@ -103,28 +92,10 @@ const readPass = Effect.fnUntraced(function* (bytes: Uint8Array) {
 			)
 		),
 		Stream.runHead,
-		Effect.catchTag('ZipError', cause =>
-			RidesError.make({
-				cause: Option.some(cause),
-				message: pipe(
-					Match.value(cause.kind),
-					Match.when(
-						'Unsupported',
-						Function.constant('The Wallet pass is encrypted or uses an unsupported compression.')
-					),
-					Match.orElse(Function.constant('The Wallet pass is not a valid ZIP archive.'))
-				)
-			})
-		)
-	)
-	if (Option.isNone(read)) {
-		return yield* RidesError.make({message: 'The Wallet pass has no pass.json.'})
-	}
-	return yield* pipe(
-		read.value,
-		Schema.decodeEffect(Schema.fromJsonString(Pass)),
+		Effect.flatMap(Effect.fromOption),
+		Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Pass))),
 		Effect.mapError(cause =>
-			RidesError.make({cause: Option.some(cause), message: 'The Wallet pass JSON could not be read.'})
+			Schema.is(RidesError)(cause) ? cause : RidesError.make({cause: Option.some(cause), message: UNREADABLE})
 		)
 	)
 })
@@ -202,7 +173,7 @@ export const passBooking = Effect.fn('Rides.passBooking')(function* (bytes: Uint
 	})
 	if (Option.isSome(typed)) {
 		return BookingSource.cases.typed.make({
-			extraction: RideExtraction.make({buses: [], codeOnly: false, flights: [typed.value], trains: []}),
+			extraction: RideExtraction.make({buses: [], flights: [typed.value], trains: []}),
 			pass: Option.some(bytes)
 		})
 	}
@@ -221,7 +192,7 @@ export const passBooking = Effect.fn('Rides.passBooking')(function* (bytes: Uint
 				'\n'
 			)
 		}),
-		cause => RidesError.make({cause: Option.some(cause), message: 'The Wallet pass prints no booking.'})
+		cause => RidesError.make({cause: Option.some(cause), message: UNREADABLE})
 	)
 	return BookingSource.cases.read.make({pass: Option.some(bytes), source, walletPass: Option.isSome(pass.boardingPass)})
 })
