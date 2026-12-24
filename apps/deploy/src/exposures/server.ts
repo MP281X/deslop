@@ -26,7 +26,7 @@ import {
 	pipe
 } from 'effect'
 
-import {FetchHttpClient, HttpClient, HttpClientError, HttpClientRequest} from 'effect/http'
+import {FetchHttpClient, HttpClient, HttpClientRequest} from 'effect/http'
 import type {HttpClientResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 import {Migrator, SqlClient, SqlSchema} from 'effect/sql'
@@ -55,6 +55,12 @@ import {DeployError} from '#machine/contract.ts'
 const CADDY_ADMIN = '127.0.0.1:20219'
 
 const REFUSED = 'Caddy did not load the owned public exposures'
+
+// How fetch says that nothing took the connection. It says no more of a reset or of an answer it cannot read, which came from something there.
+// oxlint-disable-next-line @deslop/lint/schema-class -- a shape of fetch's own error, never made here
+const Untaken = Schema.Struct({
+	reason: Schema.Struct({cause: Schema.Struct({cause: Schema.Struct({code: Schema.Literal('ECONNREFUSED')})})})
+})
 
 // How long what passes by itself, such as an app that restarts or is busy, may last before it is trouble. Of 282 such silences in three busy days the longest took 42 seconds.
 const LASTING = Duration.toNanosUnsafe('1 minute')
@@ -182,11 +188,11 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		)
 
 		const load = Effect.fnUntraced(function* (text: string) {
-			const binary = yield* tool('caddy')
 			const config = ['--adapter', 'caddyfile', '--config', configFile]
 			// Caddy starts from its file, so that changes before anything can fail: a removed app stays gone whatever Caddy does.
 			yield* fs.writeFileString(`${configFile}.next`, text, {mode: 0o600})
 			yield* fs.rename(`${configFile}.next`, configFile)
+			const binary = yield* tool('caddy')
 			// A reload keeps Caddy's process, and every release of Deploy unpacks Caddy again. Only a build known to differ restarts it: `cmp` exits 1 for that and 2 when it could not compare, as with no process, which the start below covers.
 			const pid = yield* executeProcess('systemctl', ['--user', 'show', '--property=MainPID', '--value', CADDY_UNIT])
 			const outdated = yield* Effect.match(
@@ -261,13 +267,7 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 							'2 seconds'
 						),
 						{
-							// Only a connection nobody took is silence; any other failure came from something there.
-							onFailure: cause => ({
-								connects: !(
-									HttpClientError.isHttpClientError(cause) && cause.reason instanceof HttpClientError.TransportError
-								),
-								runtime: Option.none<RuntimeConfig>()
-							}),
+							onFailure: cause => ({connects: !Schema.is(Untaken)(cause), runtime: Option.none<RuntimeConfig>()}),
 							onSuccess: runtime => ({connects: true, runtime: Option.some(runtime)})
 						}
 					),
@@ -296,12 +296,13 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 			)
 		})
 
-		// Why each app is not served as saved. An app that restarts between two of these reads looks like another on its port, so only a second look closes a site.
+		// Why each app is not served as saved. An app that restarts between two of these reads looks like another on its port, and so does one that is just starting a command, so only a second look, two seconds on, closes a site.
 		const judge = Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 			const first = yield* troubles(rows)
 			const passing = Record.filter(first, Struct.get('passes'))
 			const doubtful = Array.filter(rows, row => Record.has(first, row.name) && !Record.has(passing, row.name))
-			return {...passing, ...(yield* troubles(doubtful))}
+			if (!Array.isReadonlyArrayNonEmpty(doubtful)) return passing
+			return {...passing, ...(yield* Effect.delay(troubles(doubtful), '2 seconds'))}
 		})
 
 		// Since when each app is not served as saved, and why, once that is worth telling.

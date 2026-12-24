@@ -5,7 +5,7 @@ import {Array, Effect, Function, Option, Result, Schema, String, pipe} from 'eff
 import {AppVersion, RuntimeConfig} from '@deslop/runtime/shared/schema'
 
 import {ExposeInput, Exposure} from './contract.ts'
-import {admit, publicHost, seenOf, siteOf, trouble} from './policy.ts'
+import {admit, publicHost, seenOf, siteOf, sitesIn, trouble} from './policy.ts'
 
 import {ExposureName} from '#inventory/contract.ts'
 import {socketLine, unitProperties} from '#inventory/parse.ts'
@@ -152,4 +152,9 @@ it.effect(
 it('serves a public app at its own name on its domain, and an app without one nowhere', () => {
 	assert.deepStrictEqual(publicHost(runtime('stash')), Option.some('stash.example.com'))
 	assert.deepStrictEqual(publicHost(runtime('stash', Option.none())), Option.none())
+})
+
+it('reads the sites back from what Caddy’s admin port answers', () => {
+	const config = `{"srv0":{"listen":["127.0.0.1:443"],"routes":[{"handle":[{"handler":"subroute","routes":[{"handle":[{"encodings":{"gzip":{},"zstd":{}},"handler":"encode","prefer":["zstd","gzip"]},{"handler":"reverse_proxy","health_checks":{"active":{"expect_body":"\\"name\\":\\"stash\\"","expect_status":200,"headers":{"traceparent":["00-00000000000000000000000000000001-0000000000000001-00"]},"interval":5000000000,"timeout":45000000000,"uri":"/api/runtime"}},"load_balancing":{"try_duration":10000000000},"upstreams":[{"dial":"127.0.0.1:5108"}]}]}]}],"match":[{"host":["stash.example.com"]}],"terminal":true}]}}`
+	assert.deepStrictEqual(sitesIn(config), [STASH])
 })

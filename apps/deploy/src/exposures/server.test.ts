@@ -88,7 +88,9 @@ const machine = Effect.fnUntraced(function* () {
 							Effect.fromOption,
 							Effect.mapBoth({
 								onFailure: () =>
-									new HttpClientError.HttpClientError({reason: new HttpClientError.TransportError({request})}),
+									new HttpClientError.HttpClientError({
+										reason: new HttpClientError.TransportError({cause: {cause: {code: 'ECONNREFUSED'}}, request})
+									}),
 								onSuccess: body =>
 									HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.text(body)))
 							})
@@ -225,7 +227,7 @@ it.layer(NodeServices.layer)(test => {
 			assert.strictEqual(MutableRef.get(host.caddy).loads, loads)
 			// An older load that lands late leaves Caddy with something else than the last one gave it.
 			MutableRef.update(host.caddy, Struct.assign({config: '[]'}))
-			yield* TestClock.adjust('31 seconds')
+			yield* TestClock.adjust('35 seconds')
 			assert.deepStrictEqual([host.serves(STASH), MutableRef.get(host.caddy).loads], [true, Number.increment(loads)])
 		}, Effect.scoped)
 	)
@@ -240,18 +242,18 @@ it.layer(NodeServices.layer)(test => {
 					yield* settled(exposures.expose(STASH))
 					yield* settled(exposures.expose(OPM))
 					MutableRef.set(host.sockets, [held(STASH, 66), held(OPM, 42)])
-					yield* TestClock.adjust('31 seconds')
+					yield* TestClock.adjust('35 seconds')
 					assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
 					assert.deepStrictEqual(yield* shown(exposures), ['opm quiet', 'stash warns'])
 				})
 			)
 			MutableRef.set(host.readable, false)
 			yield* host.start
-			yield* TestClock.adjust('31 seconds')
+			yield* TestClock.adjust('35 seconds')
 			assert.deepStrictEqual([host.serves(STASH), host.serves(OPM)], [false, true])
 			MutableRef.set(host.readable, true)
 			MutableRef.set(host.sockets, [held(STASH, 41), held(OPM, 42)])
-			yield* TestClock.adjust('31 seconds')
+			yield* TestClock.adjust('35 seconds')
 			assert.isTrue(host.serves(STASH))
 		}, Effect.scoped)
 	)
