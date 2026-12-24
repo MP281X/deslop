@@ -1,10 +1,10 @@
 import {SqliteClient} from '@effect/sql-sqlite-node'
 
-import {Config, Effect, FileSystem, Layer, Option, Path, Schedule, Schema} from 'effect'
+import {Config, Effect, FileSystem, Layer, Option, Path} from 'effect'
 import type {PlatformError} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
-import {SqlClient, SqlSchema} from 'effect/sql'
+import {SqlClient} from 'effect/sql'
 
 import {appName, packageRoot} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
@@ -37,28 +37,17 @@ export const dataDirectory = Effect.gen(function* () {
 	return directory
 })
 
-// WAL commits need no sync of their own to survive a crash of the app; freed pages return to the disk and the planner's statistics stay current every hour.
+// WAL commits need no sync of their own to survive a crash of the app. The file keeps its freed pages and fills them again, so what is deleted, such as a key or a ticket, is overwritten there at the next checkpoint, but not in a search index: `FAST` leaves most of it readable. The planner's statistics stay current every hour.
 const tuned = Layer.effectDiscard(
 	Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`PRAGMA synchronous = NORMAL`
-		const freePages = SqlSchema.findOneOption({
-			Request: Schema.Void,
-			Result: Schema.Struct({freelist_count: Schema.Int}),
-			execute: () => sql`PRAGMA freelist_count`
-		})()
-		// node:sqlite blocks the event loop per statement: in a database of 4 GB, 1024 pages took about 0.1 s and up to 0.9 s, 128 pages take about 15 ms.
-		const maintain = sql`PRAGMA incremental_vacuum(128)`.pipe(
-			Effect.andThen(freePages),
-			Effect.repeat({schedule: Schedule.spaced('50 millis'), while: Option.exists(row => row.freelist_count > 0)}),
-			Effect.andThen(sql`PRAGMA optimize`),
-			Effect.as(false)
-		)
+		yield* sql`PRAGMA secure_delete = ON`
 		// Never while the app starts.
 		yield* everySoOften(
 			'Store.maintain',
-			{every: '1 hour', failed: 'The database could not be compacted'},
-			maintain
+			{every: '1 hour', failed: 'The database’s statistics could not be renewed'},
+			Effect.as(sql`PRAGMA optimize`, false)
 		).pipe(Effect.delay('1 hour'), Effect.forkScoped)
 	})
 )
@@ -72,27 +61,6 @@ export function layerDataStore(directory: string) {
 			// SQLite creates its file but not the folder around it, and gives its -wal and -shm files the database's own mode: it holds keys and personal data, so only the user reads it.
 			yield* fs.makeDirectory(directory, {mode: 0o700, recursive: true})
 			yield* fs.writeFile(filename, new Uint8Array(), {flag: 'a', mode: 0o600})
-			// Incremental vacuum is fixed when SQLite writes the first page, and the WAL switch writes it, so a new database takes both on a connection that has not enabled WAL.
-			if ((yield* fs.stat(filename)).size === 0n) {
-				yield* Effect.gen(function* () {
-					const sql = yield* SqliteClient.make({disableWAL: true, filename})
-					yield* sql`PRAGMA auto_vacuum = INCREMENTAL`
-					yield* sql`PRAGMA journal_mode = WAL`
-
-					if (
-						!Option.exists(
-							yield* SqlSchema.findOneOption({
-								Request: Schema.Void,
-								Result: Schema.Struct({auto_vacuum: Schema.Int}),
-								execute: () => sql`PRAGMA auto_vacuum`
-							})(),
-							row => row.auto_vacuum === 2
-						)
-					) {
-						return yield* Effect.die(`${filename} was created without incremental vacuum`)
-					}
-				}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
-			}
 			return Layer.provideMerge(tuned, Layer.provideMerge(SqliteClient.layer({filename}), Reactivity.layer))
 		})
 	)

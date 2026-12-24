@@ -183,7 +183,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 		const startOn = Effect.fnUntraced(function* (
 			target: Starter,
 			showing: Showing,
-			body: Parameters<Apns['Service']['startActivity']>[3],
+			body: Parameters<Apns['Service']['startActivity']>[2],
 			riding: Riding
 		) {
 			const channel = ChannelId.make(yield* apns.createChannel(target.bundle))
@@ -205,12 +205,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 						return
 					}
 					const started = {aps: {...body.aps, 'content-state': yield* contentState(channel, showing.props)}}
-					const proof = yield* apns.startActivity(
-						{bundle: target.bundle, token: target.device.token},
-						showing.leg,
-						channel,
-						started
-					)
+					const proof = yield* apns.startActivity({bundle: target.bundle, token: target.device.token}, channel, started)
 					yield* starts.settle(proof, target)
 					if (!ApnsAnswer.isAnyOf(['Accepted'])(proof)) return
 					const row = {
@@ -255,7 +250,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 			if (Option.isSome(yield* asPushReadError(channels.findUnstarted(target.bundle)))) {
 				return yield* PushError.make({message: 'Apple has not confirmed deleting the channel of an earlier start.'})
 			}
-			const body: Parameters<Apns['Service']['startActivity']>[3] = {
+			const body: Parameters<Apns['Service']['startActivity']>[2] = {
 				aps: {
 					alert: alertText(
 						Option.match(riding, {onNone: () => startAlert(showing.ride, showing.now), onSome: Struct.get('notice')})
@@ -273,10 +268,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					timestamp: DateTime.toEpochSeconds(showing.now)
 				}
 			}
-			yield* Option.match(
-				yield* apns.startHeld({bundle: target.bundle, token: target.device.token}, showing.leg, body),
-				{onNone: () => startOn(target, showing, body, riding), onSome: answer => starts.settle(answer, target)}
-			)
+			yield* startOn(target, showing, body, riding)
 		})
 
 		// Keep Apple's last accepted projection. An update and the alerts it carried share one commit.

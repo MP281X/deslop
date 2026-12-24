@@ -1,13 +1,8 @@
 import {userInfo} from 'node:os'
 import {argv} from 'node:process'
 
-import {SqliteClient} from '@effect/sql-sqlite-node'
-
-import {Array, Context, Effect, FileSystem, Function, Number, Option, Path, Schema, String} from 'effect'
+import {Array, Context, Effect, FileSystem, Function, Number, Option, Path, String} from 'effect'
 import type {PlatformError} from 'effect'
-
-import {Reactivity} from 'effect/reactivity'
-import {SqlSchema} from 'effect/sql'
 
 import {AppError} from '#server/process.ts'
 
@@ -47,31 +42,6 @@ function refused(message: string) {
 	})
 }
 
-// Deploy's saved addresses: in any other server's data they are a copy, and loading them would take over the live ones.
-const copiedExposures = Effect.fnUntraced(
-	function* (filename: string) {
-		const sql = yield* SqliteClient.make({filename, readonly: true})
-		if (
-			Option.isNone(
-				yield* SqlSchema.findOneOption({
-					Request: Schema.Void,
-					Result: Schema.Struct({name: Schema.String}),
-					execute: () => sql`SELECT name FROM sqlite_schema WHERE type = 'table' AND name = 'exposures'`
-				})()
-			)
-		) {
-			return 0
-		}
-		return (yield* SqlSchema.findOne({
-			Request: Schema.Void,
-			Result: Schema.Struct({count: Schema.Int}),
-			execute: () => sql`SELECT count(*) AS count FROM exposures`
-		})()).count
-	},
-	Effect.scoped,
-	Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make)
-)
-
 // Where a place really is once every link on the way is followed, whether or not it exists yet.
 const resolved = Effect.fnUntraced(function* (
 	place: string
@@ -85,7 +55,7 @@ const resolved = Effect.fnUntraced(function* (
 	return path.join(yield* resolved(path.dirname(place)), path.basename(place))
 })
 
-// What a test server may never share with the installed apps: their ports, their data and the addresses they publish. It only reads, so a refused start leaves everything as it was.
+// What a test server may never share with the installed apps: their ports and their data. It only reads, so a refused start leaves everything as it was.
 export const refuseLive = Effect.fn('Scratch.refuseLive')(function* (
 	port: number,
 	directory: string,
@@ -109,13 +79,6 @@ export const refuseLive = Effect.fn('Scratch.refuseLive')(function* (
 	) {
 		return yield* refused(
 			`its data in ${directory} is shared with the installed apps. Set HOME to a scratch folder and copy what it needs`
-		)
-	}
-	if (!stored) return
-	const count = yield* copiedExposures(filename)
-	if (count > 0) {
-		return yield* refused(
-			`${filename} holds ${count} live addresses copied from the installed Deploy. Run DELETE FROM exposures on the copy first`
 		)
 	}
 })

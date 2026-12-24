@@ -4,7 +4,7 @@ import {Effect, Layer, Option, Redacted, Schema, Stream} from 'effect'
 
 import {McpServer} from 'effect/ai'
 import {Digest} from 'effect/crypto'
-import {FetchHttpClient, HttpServerResponse} from 'effect/http'
+import {FetchHttpClient} from 'effect/http'
 import type {Headers} from 'effect/http'
 
 import {Auth, identifyRequestOf} from '@deslop/runtime/server/auth'
@@ -71,10 +71,6 @@ runApp({
 		return Auth.makeContext(identify, identify, changes)
 	}).pipe(Layer.effectContext, Layer.provide(layerIdentity)),
 	icon,
-	// Nothing here can be pressed through a framing site.
-	middleware: Effect.succeed(app =>
-		Effect.map(app, HttpServerResponse.setHeader('content-security-policy', "frame-ancestors 'none'"))
-	),
 	routes: Layer.provide(
 		Layer.mergeAll(
 			gatewayNotifications,

@@ -1,10 +1,7 @@
-import {Effect, Function, Layer, Option, String} from 'effect'
-import type {Types} from 'effect'
+import {Effect, Function, Layer} from 'effect'
 
 import {McpServer, Toolkit} from 'effect/ai'
-import {Headers, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {Auth, optionalUser} from '@deslop/runtime/server/auth'
 import {runApp} from '@deslop/runtime/server/cli'
 import {layerRpc} from '@deslop/runtime/server/http'
 import {layerMcp} from '@deslop/runtime/server/mcp'
@@ -26,40 +23,6 @@ import {Metrics} from '#metrics/server.ts'
 import {deployNotifications} from '#push/notifications.ts'
 
 const toolkit = Toolkit.merge(inventoryTools, metricsTools, exposuresTools)
-
-function isPage(response: HttpServerResponse.HttpServerResponse) {
-	return String.startsWith(response.headers['content-type'] ?? '', 'text/html')
-}
-
-// Wraps every answer, so a signed-in page is never cached or framed.
-const signedInFraming = Effect.gen(function* () {
-	const auth = yield* Auth
-	return Effect.fnUntraced(function* (app: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>) {
-		const response = yield* app
-		const revalidating = response.status === 304 && response.headers['cache-control'] === 'no-cache'
-		if (!isPage(response) && !revalidating) return response
-		const request = yield* HttpServerRequest.HttpServerRequest
-		if (
-			Option.isNone(yield* Effect.catchTag(optionalUser(auth, request.headers), 'AuthError', () => Effect.succeedNone))
-		) {
-			return response
-		}
-
-		// Don't reuse a cached anonymous document when the same URL is now signed in.
-		const fresh = yield* revalidating
-			? Effect.provideService(
-					app,
-					HttpServerRequest.HttpServerRequest,
-					request.modify({headers: Headers.removeMany(request.headers, ['if-none-match', 'if-modified-since'])})
-				)
-			: Effect.succeed(response)
-		if (!isPage(fresh)) return response
-		return HttpServerResponse.setHeaders(fresh, {
-			'cache-control': 'no-store',
-			'content-security-policy': "frame-ancestors 'none'"
-		})
-	})
-})
 
 const layerServices = Layer.unwrap(
 	Effect.gen(function* () {
@@ -86,7 +49,6 @@ const handlers = WallRpcs.toLayer(
 
 runApp({
 	icon,
-	middleware: signedInFraming,
 	routes: Layer.provide(
 		Layer.mergeAll(
 			deployNotifications,

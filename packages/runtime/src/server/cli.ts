@@ -22,10 +22,8 @@ import {
 	String,
 	pipe
 } from 'effect'
-import type {Types} from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import type {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {HttpRouter} from 'effect/http'
 
 import {Auth} from '#server/auth.ts'
@@ -54,18 +52,9 @@ import {
 } from '#server/services.ts'
 import {checkoutRoot, dataDirectory, dataPath, layerDataStore, layerMemoryStore} from '#server/store.ts'
 import {Strangers} from '#server/strangers.ts'
-import {
-	confirmRelease,
-	installRelease,
-	runtimeUrls,
-	updateRelease,
-	updaterNpm,
-	withLifecycleLock
-} from '#server/update.ts'
+import {confirmRelease, installRelease, updateRelease, updaterNpm, withLifecycleLock} from '#server/update.ts'
 import type {RpcMember, RpcPublic} from '#shared/auth.ts'
 import {Port} from '#shared/schema.ts'
-
-const DEFAULT_HOST = '127.0.0.1'
 
 export type Setting = {
 	readonly description: string
@@ -84,8 +73,7 @@ const SETTINGS = {
 		description: 'Parent domain for Deslop apps, read only from this flag; without it every caller is the developer',
 		flag: 'domain',
 		schema: Schema.String.check(Schema.isPattern(/^(?:[a-z\d](?:[a-z\d-]*[a-z\d])?\.)+[a-z](?:[a-z\d-]*[a-z\d])?$/iu))
-	},
-	HOST: {description: `Listen address; defaults to ${DEFAULT_HOST}`, flag: 'host', schema: Schema.NonEmptyString}
+	}
 } satisfies Record<string, Setting>
 
 // A stopped Tailscale still tells its last name, so only a running one names this machine.
@@ -111,7 +99,7 @@ const tailnetOrigins = Effect.fnUntraced(function* (port: string) {
 	return Origins.of({app, domain: Option.none()})
 })
 
-// Serves on this machine's tailnet name. While Tailscale cannot name it, the app listens on loopback alone, whatever HOST says, so nobody but this machine reaches it; once named, it starts over under that name, because its layers read their address once.
+// Serves on this machine's tailnet name. While Tailscale cannot name it, the app listens on loopback alone, so nobody but this machine reaches it; once named, it starts over under that name, because its layers read their address once.
 export const serveOnTailnet = Effect.fn('Cli.serveOnTailnet')(function* <E, R>(
 	port: string,
 	serve: (origins: Origins['Service']) => Effect.Effect<never, E, R>
@@ -119,17 +107,11 @@ export const serveOnTailnet = Effect.fn('Cli.serveOnTailnet')(function* <E, R>(
 	const named = yield* Effect.option(tailnetOrigins(port))
 	if (Option.isSome(named)) return yield* serve(named.value)
 	yield* Effect.logWarning('Tailscale did not name this machine: serving on this machine only until it does')
-	const here = ConfigProvider.orElse(
-		ConfigProvider.fromUnknown({HOST: DEFAULT_HOST}),
-		yield* ConfigProvider.ConfigProvider
-	)
-	const later = yield* serve(Origins.of({app: new URL(`http://${DEFAULT_HOST}:${port}`), domain: Option.none()})).pipe(
-		Effect.provideService(ConfigProvider.ConfigProvider, here),
-		Effect.raceFirst(
-			Effect.option(tailnetOrigins(port)).pipe(
-				Effect.repeat({schedule: Schedule.spaced('10 seconds'), until: Option.isSome}),
-				Effect.flatMap(Effect.fromOption)
-			)
+	const later = yield* Effect.raceFirst(
+		serve(Origins.of({app: new URL(`http://127.0.0.1:${port}`), domain: Option.none()})),
+		Effect.option(tailnetOrigins(port)).pipe(
+			Effect.repeat({schedule: Schedule.spaced('10 seconds'), until: Option.isSome}),
+			Effect.flatMap(Effect.fromOption)
 		)
 	)
 	yield* Effect.logInfo(`Tailscale is back: serving as ${later.app.host}`)
@@ -172,14 +154,6 @@ export type AppOptions<A, E> = {
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
-	// Wraps every answer, the runtime's own and unmatched paths included; it can read the caller but serves nothing itself.
-	readonly middleware?: Effect.Effect<
-		(
-			app: Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled>
-		) => Effect.Effect<HttpServerResponse.HttpServerResponse, Types.unhandled, HttpServerRequest.HttpServerRequest>,
-		never,
-		Auth
-	>
 	// Scope receives every app's telemetry, so of its own it sends only what was slow or failed.
 	readonly receiver?: true
 	// What the app serves beside its icon and its web page.
@@ -195,16 +169,7 @@ function server<A, E>(app: AppOptions<A, E>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
 	// Keep `HttpMiddleware.SpanNameGenerator` in the built context so `HttpRouter.serve`'s outer tracer names every HTTP span by its route template.
 	const routes = Layer.provideMerge(
-		Layer.mergeAll(
-			app.routes ?? Layer.empty,
-			layerRoutes,
-			layerIcon(app.icon),
-			layerWeb,
-			Option.match(Option.fromUndefinedOr(app.middleware), {
-				onNone: () => Layer.empty,
-				onSome: middleware => HttpRouter.middleware(middleware, {global: true})
-			})
-		),
+		Layer.mergeAll(app.routes ?? Layer.empty, layerRoutes, layerIcon(app.icon), layerWeb),
 		layerAppRouter
 	)
 	const auth: NonNullable<AppOptions<A, E | Config.ConfigError>['auth']> = app.auth ?? Auth.layer
@@ -273,11 +238,8 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						Effect.provideService(Installed, installed),
 						Effect.provideService(
 							ConfigProvider.ConfigProvider,
-							// The flags first, then the environment, for the settings that are settings: the listen address and each app's own.
-							ConfigProvider.orElse(
-								ConfigProvider.fromUnknown({HOST: DEFAULT_HOST, ...flags, PORT: port}),
-								ConfigProvider.fromEnv()
-							)
+							// The flags first, then the environment, for each app's own settings.
+							ConfigProvider.orElse(ConfigProvider.fromUnknown({...flags, PORT: port}), ConfigProvider.fromEnv())
 						)
 					)
 				})
@@ -299,18 +261,13 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 							}
 							// The timer this installs can only ever succeed with an npm beside this Node and an address to check.
 							yield* updaterNpm
-							const urls = yield* runtimeUrls(
-								flags['HOST'] ?? DEFAULT_HOST,
-								flags['PORT'] ?? `${metadata.config.port}`,
-								Option.fromUndefinedOr(flags['DOMAIN'])
-							)
 							const entry = path.join(yield* installRelease(name, metadata.version, packageRoot), 'dist', 'server.js')
 							const args = Array.flatten(
 								Record.collect(flags, (key, value) => [`--${settings[key]?.flag ?? key}`, value])
 							)
 							yield* output(yield* installService(name, [execPath, ...execArgv, entry, ...args]))
 							yield* installUpdateService(name, [execPath, ...execArgv, entry, ...args, 'service', 'update'])
-							yield* confirmRelease(name, urls, metadata.version)
+							yield* confirmRelease(name, flags['PORT'] ?? `${metadata.config.port}`, metadata.version)
 						}, withLifecycleLock(name))
 					),
 					Command.make('status', {}, () => Effect.flatMap(serviceStatus(name), output)),
@@ -320,12 +277,7 @@ export function runApp<A, E>(app: AppOptions<A, E>) {
 						{},
 						Effect.fnUntraced(function* () {
 							const flags = yield* given
-							const urls = yield* runtimeUrls(
-								flags['HOST'] ?? DEFAULT_HOST,
-								flags['PORT'] ?? `${metadata.config.port}`,
-								Option.fromUndefinedOr(flags['DOMAIN'])
-							)
-							return yield* updateRelease(name, urls).pipe(
+							return yield* updateRelease(name, flags['PORT'] ?? `${metadata.config.port}`).pipe(
 								Effect.tap(refreshService(name)),
 								withLifecycleLock(name),
 								Effect.flatMap(output)

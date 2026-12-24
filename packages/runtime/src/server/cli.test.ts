@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Config, ConfigProvider, Data, Effect, Fiber, Function, Option, Ref, Sink, Stream} from 'effect'
+import {Array, Data, Effect, Fiber, Function, Option, Ref, Sink, Stream} from 'effect'
 
 import {ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
@@ -36,19 +36,13 @@ it.effect(
 		const events = yield* Ref.make(Array.empty<string>())
 		const running = yield* serveOnTailnet('25102', origins => {
 			assert.isTrue(Option.isNone(origins.domain))
-			return Effect.flatMap(Config.String('HOST'), host =>
-				Ref.update(events, Array.append(`${origins.app.host} on ${host}`))
-			).pipe(
+			return Ref.update(events, Array.append(origins.app.host)).pipe(
 				Effect.andThen(Effect.never),
 				Effect.onInterrupt(() => Ref.update(events, Array.append('stopped')))
 			)
-		}).pipe(
-			Effect.provideService(ConfigProvider.ConfigProvider, ConfigProvider.fromUnknown({HOST: '0.0.0.0'})),
-			Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-			Effect.forkChild
-		)
+		}).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner), Effect.forkChild)
 		yield* TestClock.adjust('1 minute')
-		assert.deepStrictEqual(yield* Ref.get(events), ['127.0.0.1:25102 on 127.0.0.1'])
+		assert.deepStrictEqual(yield* Ref.get(events), ['127.0.0.1:25102'])
 		// Stopped, it still knows its last name; a name that is no host name is no address.
 		yield* Ref.set(printed, Option.some('{"BackendState":"Stopped","Self":{"DNSName":"old.example.ts.net."}}'))
 		yield* TestClock.adjust('10 seconds')
@@ -60,11 +54,7 @@ it.effect(
 		yield* Ref.set(printed, Option.some('{"BackendState":"Running","Self":{"DNSName":"worker.example.ts.net."}}'))
 		yield* TestClock.adjust('10 seconds')
 		// The first server has let go of its port before the second takes it.
-		assert.deepStrictEqual(yield* Ref.get(events), [
-			'127.0.0.1:25102 on 127.0.0.1',
-			'stopped',
-			'worker.example.ts.net:25102 on 0.0.0.0'
-		])
+		assert.deepStrictEqual(yield* Ref.get(events), ['127.0.0.1:25102', 'stopped', 'worker.example.ts.net:25102'])
 		yield* Fiber.interrupt(running)
 	})
 )
