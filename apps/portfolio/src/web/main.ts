@@ -21,6 +21,7 @@ import type {Renderer} from 'effect/ui'
 import {showPublicWeb} from '@deslop/components/web/page'
 import {addPageTelemetry, enableOfflineShell} from '@deslop/runtime/web/client'
 
+import {Commits} from '#commits/shared.ts'
 import {roomPosition} from '#presence/shared.ts'
 import {PortfolioRoute} from '#profile/shared.ts'
 
@@ -141,6 +142,13 @@ const served = pipe(
 	MutableRef.make<Option.Option<Renderer.State>>
 )
 
+// The apps' newest commits, which the build wrote into the document.
+const commits = pipe(
+	Option.fromNullishOr(document.querySelector('#portfolio-commits')),
+	Option.flatMap(script => Schema.decodeOption(Commits)(script.textContent)),
+	Option.getOrElse(() => [])
+)
+
 // Telemetry joins once, with the first profile: the printable CV opened on its own stays without it.
 const telemetryAdded = MutableRef.make(false)
 
@@ -165,7 +173,7 @@ function pageIn(root: HTMLElement, route: PortfolioRoute, state: Option.Option<R
 		profile => {
 			if (!MutableRef.getAndSet(telemetryAdded, true)) addPageTelemetry('@deslop/portfolio')
 			return showPublicWeb(
-				elements => profile.ProfilePage(elements, {motion, pointer: pointerPositions, viewport: readViewport}),
+				elements => profile.ProfilePage(elements, {commits, motion, pointer: pointerPositions, viewport: readViewport}),
 				root,
 				state
 			)

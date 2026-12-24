@@ -3,7 +3,9 @@
 import {NodeRuntime, NodeServices} from '@effect/platform-node'
 
 import {Array, Effect, FileSystem, Hash, Option, Path, Record, Schema, String, pipe} from 'effect'
+import type {PlatformError} from 'effect'
 
+import type {ChildProcessSpawner} from 'effect/process'
 import {build} from 'vite-plus'
 import type {Plugin} from 'vite-plus'
 import {build as pack} from 'vite-plus/pack'
@@ -75,7 +77,14 @@ const splitLibraries: Plugin = {
 }
 
 // A page with a design of its own exports it as `document`: the whole HTML, and what else its build adds.
-type OwnDocument = {readonly html: Effect.Effect<string>; readonly plugins: Plugin[]}
+type OwnDocument = {
+	readonly html: Effect.Effect<
+		string,
+		PlatformError.PlatformError | Schema.SchemaError,
+		ChildProcessSpawner.ChildProcessSpawner
+	>
+	readonly plugins: Plugin[]
+}
 
 class BuildError extends Schema.TaggedError<BuildError, {readonly brand: unique symbol}>()('BuildError', {
 	cause: Schema.Defect(),

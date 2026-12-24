@@ -2,11 +2,21 @@ import {Array, DateTime, Order, Schema, pipe} from 'effect'
 
 import {ageOf} from '@deslop/components/format'
 
-import type {Commit} from './contract.ts'
-import {CommitApp} from './contract.ts'
-
 // How strongly each trail is inked, the newest commit first.
 const STRENGTHS: readonly number[] = [0.75, 0.55, 0.4, 0.35, 0.3]
+
+// The apps whose work the page shows, by their public names.
+export type CommitApp = typeof CommitApp.Type
+export const CommitApp = Schema.Literals(['Deploy', 'OPM', 'Scope', 'Stash', 'Trips'])
+
+// When an app last changed, and nothing else of the commit: its message, author and hash stay on GitHub.
+export class Commit extends Schema.Class<Commit, {readonly brand: unique symbol}>('portfolio/Commit')({
+	app: CommitApp,
+	at: Schema.DateTimeUtcFromString
+}) {}
+
+// The newest commit of each app, as the build writes them into the page.
+export const Commits = Schema.fromJsonString(Schema.Array(Commit))
 
 // One app's trail: its name and age, and its ink.
 export class CommitTrail extends Schema.Class<CommitTrail, {readonly brand: unique symbol}>('portfolio/CommitTrail')({
@@ -16,7 +26,7 @@ export class CommitTrail extends Schema.Class<CommitTrail, {readonly brand: uniq
 }) {}
 
 // Every app keeps its place on the grid, whatever changed last; only its ink and its age move.
-export function commitTrails(commits: readonly Commit[], now: DateTime.Utc) {
+export function commitTrails(commits: typeof Commits.Type, now: DateTime.Utc) {
 	return pipe(
 		commits,
 		Array.sort(Order.flip(Order.mapInput(DateTime.Order, (commit: Commit) => commit.at))),

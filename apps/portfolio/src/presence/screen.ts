@@ -29,8 +29,8 @@ import type {Page, Scene} from './contract.ts'
 import {PREFERRED, Color, JoinVisitor, MoveVisitor, PresenceError, PresenceRpcs, Visitor} from './contract.ts'
 import {Drawing, Viewport, appendTrails, frame} from './shared.ts'
 
-import {CommitRpcs} from '#commits/contract.ts'
 import {CommitTrail} from '#commits/shared.ts'
+import type {Commits} from '#commits/shared.ts'
 
 // Each join owns its sender. Only a meaningful move from the last acknowledged position can start it again.
 export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
@@ -73,9 +73,9 @@ export const cursorPublisher = Effect.fn('Presence.cursorPublisher')(function* (
 	}
 })
 
-// The page's one socket: the room, and the apps' newest commits.
-export class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
-	group: PresenceRpcs.merge(CommitRpcs).middleware(RpcStream),
+// The page's one socket.
+class RpcClient extends AtomRpc.Service<RpcClient>()('@deslop/portfolio/presence/screen/RpcClient', {
+	group: PresenceRpcs.middleware(RpcStream),
 	protocol: layerGuestPageProtocol
 }) {}
 
@@ -169,8 +169,9 @@ export const PresenceMessage = UiSchema.TaggedEnum({
 	SceneChanged: {scene: Schema.Option(Drawing)}
 })
 
-// The page's readings, which become the presence's own values here.
+// The page's readings and the apps' newest commits, which become the presence's own values here.
 export type PresenceHost = {
+	readonly commits: typeof Commits.Type
 	readonly motion: Stream.Stream<boolean>
 	readonly pointer: Stream.Stream<Option.Option<typeof MoveVisitor.Encoded>>
 	readonly viewport: () => typeof Viewport.Encoded
