@@ -21,6 +21,7 @@ import {
 import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcSerialization} from 'effect/rpc'
+import {TestClock} from 'effect/testing'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the address shown is an input of this logic, and nothing is drawn
 import {Router} from 'effect/ui'
 
@@ -280,6 +281,26 @@ it.effect(
 		yield* Ref.set(app.figure, 'another figure')
 		yield* app.show('four')
 		assert.include(yield* Queue.take(writes), '"another figure"')
+	})
+)
+
+it.effect(
+	'the first answer after a launch dates the copy anew, even one equal to it',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const writes = yield* Queue.unbounded<string>()
+		const storage = {
+			...fixture,
+			write: Effect.fnUntraced(function* (entry: SnapshotEntry, text: string) {
+				yield* fixture.write(entry, text)
+				if (entry === 'copy') yield* Queue.offer(writes, text)
+			})
+		}
+		yield* (yield* phone(storage)).show('one')
+		assert.include(yield* Queue.take(writes), '"a figure"')
+		yield* TestClock.adjust('1 day')
+		yield* (yield* phone(storage)).show('one')
+		assert.include(yield* Queue.take(writes), '"savedAt":86400000')
 	})
 )
 

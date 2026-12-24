@@ -4,94 +4,40 @@ import {Array, Cause, DateTime, Option, Result, Schema, String} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {savedRead} from '@deslop/runtime/client/snapshot'
 import {AuthError, AuthReason} from '@deslop/runtime/shared/auth'
 
 import {Board, RidesError} from './contract.ts'
-import {NativeShare, NativeShares, ShareId, notCurrent, settledShares, shownBoard} from './screen.ts'
+import {NativeShare, NativeShares, ShareId, settledShares, shownBoard} from './screen.ts'
 
-import {LocalBoard} from '#itinerary/contract.ts'
-
-const SAVED = 'Showing saved trips.'
 const LAST_UPDATE = DateTime.makeUnsafe('2026-11-23T09:00:00Z')
 
-it('keeps the live board through an outage and calls it stale, never a saved one', () => {
+it('shows the board saved or live, says which is not current, and stands through an outage but never a refusal', () => {
 	const board = Board.make({documents: [], rides: []})
-
-	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
+	const cause = Cause.fail(RidesError.make({message: 'The trips storage failed.'}))
+	const model = {account: AsyncResult.success({}), reachable: true}
 	const live = shownBoard({...model, board: AsyncResult.success(board)})
-	assert.deepStrictEqual([live.local, live.stale], [false, false])
-	const disconnected = shownBoard({
+	assert.deepStrictEqual([live.local, live.stale, live.notice], [false, false, Option.none()])
+	const away = shownBoard({...model, board: AsyncResult.success(board), reachable: false})
+	assert.deepStrictEqual([away.local, away.stale], [false, true])
+	const failed = shownBoard({
 		...model,
-		board: AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}),
-		reachable: false
-	})
-	assert.deepStrictEqual([disconnected.snapshot, notCurrent(disconnected)], [Option.some(board), SAVED])
-	const connected = shownBoard({...model, board: AsyncResult.success(board), reachable: true})
-	assert.deepStrictEqual([connected.snapshot, notCurrent(connected)], [Option.some(board), undefined])
-	const outage = shownBoard({
-		...model,
-		board: AsyncResult.failure(Cause.fail('Unavailable'), {
-			previousSuccess: Option.some(AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}))
-		})
-	})
-	const overdue = 'No updates since 08:15'
-	assert.strictEqual(notCurrent(outage, Option.some(overdue)), overdue)
-	assert.strictEqual(notCurrent(connected, Option.some(overdue)), overdue)
-	assert.deepStrictEqual([outage.local, outage.stale, Option.isSome(outage.snapshot)], [false, true, true])
-})
-
-it('distinguishes a server read failure from a disconnected device', () => {
-	const message = 'The trips storage failed.'
-	const cause = Cause.fail(RidesError.make({message}))
-	const board = Board.make({documents: [], rides: []})
-	const model = {account: AsyncResult.success({}), copy: Option.none(), reachable: true, waited: true}
-	const initial = shownBoard({...model, board: AsyncResult.failure(cause)})
-	assert.strictEqual(initial.failureReason, message)
-	const retained = shownBoard({
-		...model,
-		board: AsyncResult.failure(cause, {
-			previousSuccess: Option.some(AsyncResult.success(board, {timestamp: DateTime.toEpochMillis(LAST_UPDATE)}))
-		})
-	})
-	assert.strictEqual(notCurrent(retained), message)
-	assert.deepStrictEqual(retained.snapshot, Option.some(board))
-})
-
-it('shows the saved board at once, quietly at first, and never over a refusal or a live board', () => {
-	const saved = LocalBoard.make({board: Board.make({documents: [], rides: []}), savedAt: LAST_UPDATE, signOut: false})
-	const live = Board.make({documents: [], rides: []})
-	const launch = {
-		account: AsyncResult.initial(),
-		board: AsyncResult.initial(),
-		copy: Option.some(saved),
-		reachable: true
-	}
-	// A pending sign-in shows the saved board, with no notice until the first moments pass or the server is out of reach.
-	const pending = shownBoard({...launch, waited: false})
-	assert.deepStrictEqual([pending.local, pending.settling, notCurrent(pending)], [true, true, undefined])
-	assert.strictEqual(notCurrent(shownBoard({...launch, waited: true})), SAVED)
-	assert.strictEqual(notCurrent(shownBoard({...launch, reachable: false, waited: false})), SAVED)
-	// An outage of the sign-in still shows it, and says so.
-	const outage = shownBoard({...launch, account: AsyncResult.failure(Cause.fail('Unavailable')), waited: false})
-	assert.deepStrictEqual(
-		[outage.local, notCurrent(outage), Option.isNone(outage.problem)],
-		[true, 'Check the Trips service.', true]
-	)
-	// A refusal hides it and is the problem shown.
-	const refused = shownBoard({
-		...launch,
-		account: AsyncResult.failure(
-			Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
-		),
-		waited: true
+		board: AsyncResult.failure(cause, {previousSuccess: Option.some(AsyncResult.success(board))})
 	})
 	assert.deepStrictEqual(
-		[refused.local, Option.isSome(refused.problem), Option.isNone(refused.snapshot)],
-		[false, true, true]
+		[failed.local, failed.stale, failed.notice],
+		[false, true, Option.some('The trips storage failed.')]
 	)
-	// The live board wins over the saved one.
-	const current = shownBoard({...launch, board: AsyncResult.success(live), waited: false})
-	assert.deepStrictEqual([current.local, current.snapshot], [false, Option.some(live)])
+	const unavailable = AsyncResult.failure(Cause.fail('Unavailable'))
+	const saved = shownBoard({...model, account: unavailable, board: savedRead(board, LAST_UPDATE, {waiting: true})})
+	assert.deepStrictEqual(
+		[saved.local, saved.stale, saved.notice, saved.snapshot],
+		[true, false, Option.none(), Option.some(board)]
+	)
+	const refused = AsyncResult.failure(
+		Cause.fail(AuthError.make({message: 'Refused', reason: AuthReason.cases.Refused.make({})}))
+	)
+	assert.isTrue(Option.isNone(shownBoard({...model, account: refused, board: AsyncResult.success(board)}).snapshot))
 })
 
 function shareId(n: number) {

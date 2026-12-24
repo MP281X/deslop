@@ -1,4 +1,4 @@
-import {Option, String, pipe} from 'effect'
+import {Option, pipe} from 'effect'
 
 import {failureAlert} from '@deslop/components/components'
 import {shellProblem} from '@deslop/components/shell'
@@ -32,9 +32,7 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 					waiting: () => RidesBones(h)
 				},
 				name: 'Trips',
-				notice: Option.getOrUndefined(
-					Option.orElse(screen.notice, () => Option.liftPredicate(screen.headLine, String.isNonEmpty))
-				),
+				notice: Option.getOrUndefined(screen.notice),
 				retry: screen.reload
 			}),
 			openedTicket(h, screen),

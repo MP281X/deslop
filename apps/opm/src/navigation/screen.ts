@@ -6,7 +6,6 @@ import type {Mount, View, Component} from 'effect/ui'
 
 import {chooseRow, chooseToolbar, lostPicture, searchEdit} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
-import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {observe} from '@deslop/runtime/client/atom'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
@@ -19,7 +18,7 @@ import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {OpmReads, watchManifest} from '#reads.ts'
 
 import {ChapterKey, ChapterIdentity, keyOf} from '#chapters/contract.ts'
-import {ReaderSize, chaptersFields, chaptersMessages, liveness, nextTargetOf, openedOf} from '#chapters/screen.ts'
+import {ReaderSize, chaptersFields, chaptersMessages, nextTargetOf, openedOf} from '#chapters/screen.ts'
 import {nativeArtFields, PageLocation, downloadPage, nativeFile, pageAspect, pageRetries} from '#downloads/screen.ts'
 import {OpmRoute, SectionId, shelfOf, targetOf} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
@@ -202,7 +201,6 @@ export function chapterParts(p: Parts, model: Model) {
 		PaneRead.isAnyOf(['Failed', 'Outdated'])
 	)
 	const failed = Option.isSome(failure)
-	const freshness = freshnessOf(liveness(model.catalogue))
 	const chapters = chaptersScreen(model, p.props.now, {viewer: Option.isSome(model.offline) || Option.isSome(viewer)})
 	const notice = Option.getOrUndefined(paneNotice([model.catalogue, model.manifest, model.progress], 'OPM'))
 	return {
@@ -282,8 +280,6 @@ export function chapterParts(p: Parts, model: Model) {
 		// The section's list: the chapter to pick up, then what is new, then the rest; or what a search found.
 		shelf: shelfOf(chapters.shelves, chapters.section, model.query),
 		signedIn: signedIn({account: AsyncResult.value(model.account), saved: Option.contains(model.offline, true)}),
-		// Said only while the chapters are not current: why, or when they last were.
-		staleLine: notice ?? (Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? undefined : headLine(freshness, [])),
 		turned: p.part((el, event: string) =>
 			el.on(event, payload =>
 				pipe(Schema.decodeUnknownOption(PagerSelection)(payload), Option.map(Message.Turned), Option.getOrUndefined)

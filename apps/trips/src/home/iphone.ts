@@ -1,4 +1,4 @@
-import {Array, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Option, Schema, String, Struct} from 'effect'
 
 import {packageView} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
@@ -111,11 +111,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			signingOut: screen.accountSignOut.pending,
 			signsOut: Option.exists(screen.accountSignOut.account, Struct.get('signOut'))
 		},
-		notice: pipe(
-			screen.notice,
-			Option.filter(String.isNonEmpty),
-			Option.orElse(() => Option.liftPredicate(screen.headLine, String.isNonEmpty))
-		),
+		notice: screen.notice,
 		problem: PaneRead.match(screen.listRead, {
 			Failed: () => paneProblem(screen.listRead),
 			Loading: () => Option.none(),

@@ -1,4 +1,4 @@
-import {Array, Effect, Function, HashMap, HashSet, Option, Record, Schema, Stream, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, HashSet, Option, Record, Schema, Stream, String, Struct, Tuple, pipe} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
@@ -7,14 +7,14 @@ import type {Component, View} from 'effect/ui'
 import {deleteQuestion} from '@deslop/components/components'
 import type {ToolbarOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
-import {Freshness, freshnessOf, headLine} from '@deslop/components/verdict'
 import {shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {observe} from '@deslop/runtime/client/atom'
 import {paneRead} from '@deslop/runtime/client/pane'
 import {observeRead} from '@deslop/runtime/client/shell'
 import {signedIn} from '@deslop/runtime/client/sign-out'
 
-import {TripsReads, activated, keepBoard, left, registering, reopenBoard, savedDocuments} from './board/screen.ts'
+import {TripsReads, activated, left, registering, savedDocuments} from './board/screen.ts'
 import {legActions} from './pass/screen.ts'
 import type {LegAction} from './pass/screen.ts'
 import {boardingCodes} from './tickets/shared.ts'
@@ -29,12 +29,9 @@ import {TripsRoute, targetOf, ticketLinkOf} from '#itinerary/contract.ts'
 import {dayDocuments, itinerary, nextRide} from '#itinerary/screen.ts'
 import type {Itinerary, TripDocument} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
-import {ShareId, notCurrent, shownBoard} from '#rides/screen.ts'
+import {ShareId, shownBoard} from '#rides/screen.ts'
 import {nextGateExpiry, placeAndDay} from '#rides/shared.ts'
 import {gateCutover} from '#tracking/screen.ts'
-
-// How long a saved board stands in quietly while the server still answers, so a normal launch never flashes a saved notice.
-const SETTLE = '2 seconds'
 
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
@@ -62,8 +59,6 @@ const Screen = definition.make({
 		account: AsyncResult.initial(),
 		asking: Option.none(),
 		board: AsyncResult.initial(),
-		copy: Option.none(),
-		copyReady: false,
 		document: Option.none(),
 		error: Option.none(),
 		failure: Option.none(),
@@ -74,8 +69,8 @@ const Screen = definition.make({
 		returned: false,
 		route: $.props.route,
 		savedDocuments: [],
+		savedSignOut: false,
 		shares: [],
-		waited: false,
 		woke: Option.none(),
 		writes: Writes.none
 	}),
@@ -90,7 +85,7 @@ const Screen = definition.make({
 		)
 		const id = targetOf(model.route)
 		const notFound = TripsRoute.isAnyOf(['NotFound'])(model.route)
-		const loaded = Option.isNone(read.problem) && Option.isSome(rides) && !notFound
+		const loaded = Option.isSome(rides) && !notFound
 		const board = pipe(
 			rides,
 			Option.filter(() => loaded),
@@ -158,12 +153,6 @@ const Screen = definition.make({
 			Array.map(Struct.get('id')),
 			Array.dedupe
 		)
-		const loading = Option.isNone(read.problem) && Option.isNone(rides) && !notFound
-		const freshness = freshnessOf({
-			live: loaded && !read.local && !read.stale,
-			updated: read.updatedAt,
-			waiting: loading
-		})
 		return {
 			// Hears one of a leg's actions by its id, from its menu, its swipe or its context menu.
 			act: p.part((el, event: string, idOf: Parameters<ToolbarOptions['choose']>[2]) =>
@@ -197,15 +186,15 @@ const Screen = definition.make({
 			dismiss: p.part((el, event: string) => el.on(event, Message.ClosedFailure())),
 			error: model.error,
 			failure: model.failure,
-			// The line under the title only when the board is not current: when it last answered, or offline. Live, the title stands alone.
-			headLine: Freshness.isAnyOf(['Live', 'Waiting'])(freshness) ? '' : headLine(freshness, []),
-			// Waiting for the board, or the board failed with nothing saved to show.
-			listRead:
-				loading || Option.isSome(read.problem)
-					? paneRead([model.account, model.board], {app: 'Trips', noun: 'trips'})
-					: READY,
+			// Waiting for the board, or it failed with nothing saved to show.
+			listRead: notFound ? READY : paneRead([model.board], {app: 'Trips', noun: 'trips'}),
 			local: read.local,
-			notice: Option.fromUndefinedOr(notCurrent(read, Option.flatMap(board, Struct.get('notice')))),
+			// How old the times are says more than that the server is away, so it comes first.
+			notice: pipe(
+				Array.getSomes([Option.flatMap(board, Struct.get('notice')), read.notice]),
+				Array.join('. '),
+				Option.liftPredicate(String.isNonEmpty)
+			),
 			// Opens a ride where it stands, by its id.
 			open: p.part((el, event: string, chosenOf: (payload: unknown) => Option.Option<RideId>) =>
 				el.on(event, payload =>
@@ -247,7 +236,9 @@ const Screen = definition.make({
 				answered: Array.filter(model.shares, share => share.state !== 'sending'),
 				sending: Array.countBy(model.shares, share => share.state === 'sending')
 			},
-			signedIn: loaded ? signedIn({account: AsyncResult.value(model.account), saved: read.signOut}) : Option.none(),
+			signedIn: loaded
+				? signedIn({account: AsyncResult.value(model.account), saved: model.savedSignOut})
+				: Option.none(),
 			// The ticket opened over the rides.
 			ticket,
 			writes: model.writes
@@ -259,8 +250,6 @@ const Screen = definition.make({
 		// The board on show, saved or live, so a gate it shows stops being advertised on time.
 		const expires = Option.flatMap(shownBoard($.model).snapshot, board => nextGateExpiry(board.rides, now))
 		return [
-			reopenBoard(copy => Message.Reopened({copy})),
-			keepBoard({ready: $.model.copyReady}),
 			Router.subscription(TripsRoute, $.model.route, route => Message.Route({route})),
 			Subscription.make(
 				'account',
@@ -269,15 +258,16 @@ const Screen = definition.make({
 					result => Message.Account({result})
 				)
 			),
-			Option.getOrUndefined(
-				Option.map(account, id =>
-					Subscription.make('board', id, () =>
-						observeRead(
-							TripsReads.useSync(reads => reads.boardAtoms(id)),
-							result => Message.Board({result})
-						)
-					)
+			Subscription.make(
+				'board',
+				observeRead(
+					TripsReads.useSync(reads => reads.board),
+					result => Message.Board({result})
 				)
+			),
+			Subscription.make(
+				'savedSignOut',
+				Stream.unwrap(TripsReads.useSync(reads => observe(reads.savedSignOut, value => Message.SavedSignOut({value}))))
 			),
 			Subscription.make(
 				'reachable',
@@ -292,9 +282,6 @@ const Screen = definition.make({
 				'saved-documents',
 				Stream.map(savedDocuments, ids => Message.SavedDocuments({ids}))
 			),
-			$.model.waited
-				? undefined
-				: Subscription.make('waited', Stream.fromEffect(Effect.as(Effect.sleep(SETTLE), Message.Waited()))),
 			gateCutover(expires, at => Message.GateExpired({now: at})),
 			Subscription.make(
 				'foreground',

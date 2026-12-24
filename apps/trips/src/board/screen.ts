@@ -5,11 +5,9 @@ import {
 	Context,
 	DateTime,
 	Effect,
-	Equal,
 	Equivalence,
 	Function,
 	Layer,
-	MutableRef,
 	Option,
 	Stream,
 	Struct,
@@ -17,18 +15,18 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Subscription} from 'effect/ui'
 
-import {isDeniedCause, isDropped} from '@deslop/runtime/client/live-stream'
+import {isDropped} from '@deslop/runtime/client/live-stream'
 import {unsent} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
+import {deviceView} from '@deslop/runtime/client/snapshot'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import type {Account} from '@deslop/runtime/shared/schema'
 
 import {RpcContracts} from '#contracts.ts'
 
 import type {RunningActivities} from '#activities/contract.ts'
-import {LocalBoard, SavedTrips, keptTickets, savedTrips} from '#itinerary/contract.ts'
+import {SavedTrips, TripsRoute, keptTickets, savedTrips} from '#itinerary/contract.ts'
 import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
 import {Board} from '#rides/contract.ts'
@@ -54,8 +52,6 @@ export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
-		// Drops all locally kept ticket copies, such as when a session is refused or signed out.
-		readonly clearDocuments: Effect.Effect<void>
 		// Download current tickets and keep previously downloaded tickets until they leave the board.
 		readonly keepDocuments: <E>(
 			ids: readonly DocumentId[],
@@ -100,62 +96,10 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 		}) {}
 
 		const ownerAtom = Atom.map(shell.account, result => Option.map(AsyncResult.value(result), Struct.get('id')))
-		const snapshot = shell.snapshot(SavedTrips)
-		// The saved board on hand, from disk at launch and from each live board saved since, and the sign-in whose board was refused.
-		const copyAtom = Atom.keepAlive(Atom.make(Option.none<LocalBoard>()))
-		const refusedAtom = Atom.keepAlive(Atom.make(-1))
-		const boardAtoms = Atom.family((account: Account['id']) =>
-			shell.stream(Client, (call, get, generation) => {
-				if (!Option.contains(get(ownerAtom), account) || get(shell.blocked)) return Stream.never
-				return Stream.tapCause(
-					call('rides.watch', undefined),
-					// A refused board withdraws the saved one and any cached tickets for this sign-in.
-					Function.flow(
-						Option.liftPredicate(isDeniedCause),
-						Option.match({
-							onNone: () => Effect.void,
-							onSome: () => {
-								get.set(refusedAtom, generation)
-								return Effect.andThen(shell.refuseSnapshot(generation), device.clearDocuments)
-							}
-						})
-					)
-				)
-			})
-		)
-		// The saved board belongs to the launch sign-in alone: a refusal, new credentials or a block withdraw it at once.
-		const localAtom = Atom.readable(get => {
-			const generation = get(shell.credentials)
-			if (generation !== 0 || !get(shell.canReopen) || get(refusedAtom) === generation) return Option.none<LocalBoard>()
-			return get(copyAtom)
-		})
-		// Disk is read once; a board saved since is newer, so the launch copy never replaces it.
-		const reopen = Stream.concat(
-			Stream.fromEffectDrain(
-				yield* Effect.cached(
-					Effect.gen(function* () {
-						const registry = yield* AtomRegistry.AtomRegistry
-						const generation = registry.get(shell.credentials)
-						const copy = yield* snapshot.load
-						if (Option.isNone(copy) || registry.get(shell.credentials) !== generation) return
-						if (Option.isSome(registry.get(copyAtom))) return
-						registry.set(
-							copyAtom,
-							Option.some(
-								LocalBoard.make({
-									board: Board.make(copy.value.value),
-									savedAt: copy.value.savedAt,
-									signOut: copy.value.signOut
-								})
-							)
-						)
-					})
-				)
-			),
-			Stream.changesWith(
-				Atom.toStream(localAtom),
-				(before, after) => Option.getOrUndefined(before) === Option.getOrUndefined(after)
-			)
+		const live = shell.stream(Client, call => call('rides.watch', undefined))
+		// The whole board, tickets included, so a pass opens with no connection.
+		const saved = yield* deviceView(shell, SavedTrips, TripsRoute, read =>
+			Option.map(read(live), board => savedTrips(board, DateTime.nowUnsafe()))
 		)
 
 		const sessionAtom = Atom.readable(get => {
@@ -175,26 +119,17 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 				Stream.drop(1),
 				Stream.as(undefined)
 			),
-			Atom.toStream(ownerAtom).pipe(
-				Stream.changes,
-				Stream.switchMap(account =>
-					Stream.fromIterable(Option.toArray(account)).pipe(
-						Stream.flatMap(id => Atom.toStream(boardAtoms(id))),
-						Stream.scan(
-							() => ({dropped: false, recovered: false}),
-							(previous, board) => {
-								if (AsyncResult.isSuccess(board)) {
-									return {dropped: false, recovered: previous.dropped}
-								}
-								const dropped =
-									AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
-								return {dropped: previous.dropped || dropped, recovered: false}
-							}
-						),
-						Stream.filter(state => state.recovered),
-						Stream.as(undefined)
-					)
-				)
+			Atom.toStream(live).pipe(
+				Stream.scan(
+					() => ({dropped: false, recovered: false}),
+					(previous, board) => {
+						if (AsyncResult.isSuccess(board)) return {dropped: false, recovered: previous.dropped}
+						const dropped = AsyncResult.isFailure(board) && Option.exists(Cause.findErrorOption(board.cause), isDropped)
+						return {dropped: previous.dropped || dropped, recovered: false}
+					}
+				),
+				Stream.filter(state => state.recovered),
+				Stream.as(undefined)
 			)
 		)
 		const restore = Option.match(device.restoreActivities, {
@@ -220,115 +155,56 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/boa
 			return yield* shell.ask(Client, call => resume(call('rides.document', {id})))
 		})
 
+		// The coming tickets stay on the device; an interrupted download is tried again when the app returns or reconnects.
+		const downloads = Atom.toStream(signedInAtom).pipe(
+			Stream.changes,
+			Stream.switchMap(session => (Option.isSome(session) ? Atom.toStream(live) : Stream.empty)),
+			Stream.map(AsyncResult.value),
+			Stream.mapEffect(
+				Option.match({
+					onNone: () => Effect.succeedNone,
+					onSome: board =>
+						Effect.map(keptTickets(board), ids =>
+							Option.some({ids, retained: Array.map(board.documents, Struct.get('id'))})
+						)
+				})
+			),
+			Stream.changesWith(Option.makeEquivalence(sameTickets)),
+			Stream.switchMap(
+				Option.match({
+					onNone: () => Stream.empty,
+					onSome: tickets =>
+						pipe(
+							Stream.merge(device.activation, recovered),
+							Stream.prepend([undefined]),
+							Stream.mapEffect(Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained)))
+						)
+				})
+			),
+			Stream.drain
+		)
+
 		return {
 			account: shell.account,
-			boardAtoms,
+			board: saved.read(live, copy => Option.some(Board.make(copy))),
 			document,
 			owner: ownerAtom,
 			reachable: shell.reachable,
-			refresh(registry: AtomRegistry.AtomRegistry) {
-				Option.map(registry.get(ownerAtom), account => registry.refresh(boardAtoms(account)))
-			},
-			register: Stream.merge(
-				restore,
-				pipe(
-					Atom.toStream(shell.credentials),
-					Stream.changes,
-					Stream.drop(1),
-					Stream.mapEffect(Function.constant(device.clearDocuments)),
-					Stream.drain
-				)
-			),
-			// A credential change retires both streams, even for the same owner and revision.
-			remember: Atom.toStream(sessionAtom).pipe(
-				Stream.changes,
-				Stream.switchMap(
-					Option.match({
-						onNone: () => Stream.empty,
-						onSome: session => {
-							// An outage keeps the last board; a refusal leaves none.
-							const reads = Atom.toStream(boardAtoms(session.account.id))
-							const held = Stream.map(reads, AsyncResult.value)
-							// The board on disk; none after a refusal or a write that failed, so the next one received is written.
-							const written = MutableRef.make(Option.none<Board>())
-							// Retry interrupted ticket downloads when the app returns or reconnects, until the board is refused.
-							return reads.pipe(
-								Stream.mapEffect(
-									Effect.fnUntraced(function* (read) {
-										const shown = AsyncResult.value(read)
-										if (Equal.equals(shown, MutableRef.get(written))) return
-										MutableRef.set(written, Option.none())
-										if (Option.isNone(shown) || !AsyncResult.isSuccess(read)) return
-										const registry = yield* AtomRegistry.AtomRegistry
-										const savedAt = yield* DateTime.now
-										const saved = savedTrips(shown.value, savedAt)
-
-										if (session.generation === 0 && Option.contains(registry.get(signedInAtom), session.generation)) {
-											registry.set(
-												copyAtom,
-												Option.some(
-													LocalBoard.make({board: Board.make(saved), savedAt, signOut: session.account.signOut})
-												)
-											)
-										}
-										if (yield* snapshot.save(session.generation, saved)) MutableRef.set(written, shown)
-									})
-								),
-								Stream.merge(
-									held.pipe(
-										Stream.mapEffect(
-											Option.match({
-												onNone: () => Effect.succeedNone,
-												onSome: board =>
-													Effect.map(keptTickets(board), ids =>
-														Option.some({ids, retained: Array.map(board.documents, Struct.get('id'))})
-													)
-											})
-										),
-										Stream.changesWith(Option.makeEquivalence(sameTickets)),
-										Stream.switchMap(
-											Option.match({
-												onNone: () => Stream.empty,
-												onSome: tickets =>
-													pipe(
-														Stream.merge(device.activation, recovered),
-														Stream.prepend([undefined]),
-														Stream.mapEffect(
-															Function.constant(device.keepDocuments(tickets.ids, document, tickets.retained))
-														)
-													)
-											})
-										)
-									)
-								),
-								Stream.drain
-							)
-						}
-					})
-				)
-			),
+			refresh: (registry: AtomRegistry.AtomRegistry) => registry.refresh(live),
+			register: Stream.merge(restore, downloads),
 			remove: Effect.fn('TripsReads.remove')((id: RideId) =>
 				// Offline it is refused at once, never held to run later unseen.
 				sessions.get(shell.reachable) ? shell.write(Client, call => call('rides.remove', {id})) : unsent('offline')
 			),
 			rendered,
-			reopen
+			savedSignOut: saved.signOut
 		}
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
 
-export function reopenBoard<M>(show: (copy: Option.Option<LocalBoard>) => M) {
-	return Subscription.make('reopen', Stream.map(Stream.unwrap(TripsReads.useSync(reads => reads.reopen)), show))
-}
-
 export const savedDocuments = Stream.unwrap(Effect.map(Handset, Struct.get('savedDocuments')))
-
-export function keepBoard(options: {ready: boolean}) {
-	if (!options.ready) return undefined
-	return Subscription.make('remember', Stream.unwrap(TripsReads.useSync(reads => reads.remember)))
-}
 
 export const registering = Stream.unwrap(TripsReads.useSync(reads => Stream.drain(reads.register)))
 

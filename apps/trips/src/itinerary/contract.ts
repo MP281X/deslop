@@ -2,8 +2,6 @@ import {Array, DateTime, Duration, Effect, HashSet, Option, Order, Schema, Struc
 
 import {Command, Route, Router} from 'effect/ui'
 
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
-
 import {Board, RideId} from '#rides/contract.ts'
 import type {RideList} from '#rides/contract.ts'
 
@@ -49,12 +47,6 @@ export function navigateTo(from: TripsRoute, to: TripsRoute) {
 export function hasRide(rides: RideList, id: RideId) {
 	return Array.some(rides, ride => ride.id === id)
 }
-
-export class LocalBoard extends Schema.Class<LocalBoard, {readonly brand: unique symbol}>('trips/LocalBoard')({
-	board: Board,
-	savedAt: DateTimeUtcFromFiniteMillis,
-	signOut: Schema.Boolean
-}) {}
 
 // The whole board, tickets included, so a pass opens with no connection.
 export class SavedTrips extends Board.extend<SavedTrips>('trips/SavedTrips')({

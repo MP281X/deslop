@@ -55,7 +55,7 @@ export function OpmPage(h: WebHost, screen: OpmScreen) {
 				listKey: screen.section,
 				name: 'OPM',
 				// Said only while the chapters are not current: why, or since when.
-				notice: screen.staleLine,
+				notice: screen.notice,
 				retry: screen.retry,
 				search: screen
 					.searchInput(SearchInput(h, {label: SEARCH_CHAPTERS, placeholder: SEARCH_OR_JUMP}), 'input')

@@ -23,7 +23,6 @@
 		"./sections": "./src/shared/sections.ts",
 		"./shell": "./src/shared/shell.ts",
 		"./tokens": "./src/shared/tokens.ts",
-		"./verdict": "./src/shared/verdict.ts",
 		"./wall": "./src/shared/wall.ts",
 		"./web": "./src/web/icon.ts",
 		"./web/answer": "./src/web/answer.ts",
