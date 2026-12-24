@@ -268,6 +268,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					past: false,
 					post: Option.some({label: 'platform', seen: false, tone: Option.some('warning'), value: '9'}),
 					seat: Option.some('42A'),
+					terms: 'Olten',
 					tone: Option.none(),
 					words: 'min to leave'
 				}),
@@ -278,6 +279,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					label: 'Olten to Bern, 4 min to change',
 					past: false,
 					symbol: 'tram.fill',
+					terms: 'Bern',
 					tone: Option.some('warning'),
 					words: 'min to change'
 				}),
@@ -288,6 +290,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press, choose: T
 					label: '30 December, Lugano',
 					past: false,
 					symbol: 'airplane',
+					terms: 'Lugano',
 					tone: Option.none(),
 					words: 'Lugano'
 				})

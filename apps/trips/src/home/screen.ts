@@ -342,7 +342,12 @@ export function ridesOf(board: Itinerary, now: DateTime.Utc) {
 					Option.map(seat => (Option.isSome(ride.leg.coach) ? seat : `Seat ${seat}`)),
 					Option.orElse(() => Option.liftPredicate(ANY_SEAT, () => card.anySeat))
 				),
-				symbol: ride.leg.symbol
+				symbol: ride.leg.symbol,
+				// What a search also finds it by.
+				terms: Array.join(
+					[cityOf(flight.from), cityOf(flight.to), ...Option.toArray(flight.reservation.confirmation)],
+					' '
+				)
 			}
 		})
 	)

@@ -59,6 +59,8 @@ export type Entry = {
 	readonly label: string
 	readonly mark: Option.Option<Node>
 	readonly run: () => void
+	// What a query also finds it by, such as a ride's booking code or the app a route is of.
+	readonly terms: string
 }
 
 export type JumpOptions = typeof JumpOptions.Type
@@ -329,8 +331,8 @@ function kbd(key: string) {
 	return element
 }
 
-// The entries a query keeps, best first by group, then: its start, a word's start, inside the name, or its letters in order; then shorter names. Ties keep the collected order, as an empty query does. Rows the app's own search already chose stay as it chose them.
-function matching(all: readonly Entry[], text: string, options: {readonly rowsFiltered: boolean}) {
+// The entries a query keeps, by group. Rows that hold its every word stay in their list's order, and those the app's own search already chose stay as it chose them. The rest stand best first: the query at the start, at a word's start, inside the name, or its letters in order; then shorter names.
+export function matching(all: readonly Entry[], text: string, options: {readonly rowsFiltered: boolean}) {
 	const query = String.toLowerCase(String.trim(text))
 	if (String.isEmpty(query)) {
 		return pipe(
@@ -339,15 +341,20 @@ function matching(all: readonly Entry[], text: string, options: {readonly rowsFi
 			Array.take(SHOWN)
 		)
 	}
+	const words = String.split(query, /\s+/u)
 	const ranks = Record.fromEntries(Array.map(Group.literals, (group, at) => Tuple.make(group, at)))
 	return pipe(
 		all,
 		Array.map((entry, index) => {
-			// What stands on another page is also found by its app.
-			const name = String.toLowerCase(entry.group === 'Routes' ? `${entry.label} ${entry.kind}` : entry.label)
+			const name = String.toLowerCase(`${entry.label} ${entry.terms}`)
 			const group = pipe(ranks, Record.get(entry.group), Option.getOrElse(Function.constant(0)))
-			if (options.rowsFiltered && entry.group === 'Matches') {
-				return Option.some({entry, key: [group, 0, index] as const})
+			if (entry.kind === 'Row') {
+				return Option.liftPredicate(
+					{entry, key: [group, 0, index] as const},
+					() =>
+						(options.rowsFiltered && entry.group === 'Matches') ||
+						Array.every(words, word => String.includes(name, word))
+				)
 			}
 			return Option.map(
 				Option.firstSomeOf([
@@ -572,7 +579,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 			kind: 'Action',
 			label: 'Keyboard shortcuts',
 			mark: Option.none(),
-			run: showShortcuts
+			run: showShortcuts,
+			terms: ''
 		}
 	]
 
@@ -722,7 +730,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 							settleRow(new URL(link.href), ARRIVAL_FRAMES)
 						}
 						link.click()
-					}
+					},
+					terms: link.getAttribute('data-terms') ?? ''
 				} satisfies Entry
 			})
 		)
@@ -752,7 +761,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 							Option.match({onNone: () => nameOf(element), onSome: name => `${name} › ${nameOf(element)}`})
 						),
 						mark: markOf(element),
-						run: () => element.click()
+						run: () => element.click(),
+						terms: ''
 					}) satisfies Entry
 			)
 		)
@@ -776,7 +786,8 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 						kind: 'Action',
 						label: nameOf(element),
 						mark: markOf(element),
-						run: () => element.click()
+						run: () => element.click(),
+						terms: ''
 					}) satisfies Entry
 			)
 		)
@@ -793,36 +804,37 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 						kind: 'App',
 						label: APP_TITLES[app],
 						mark: appImage(app),
-						run: () => location.assign(appHref(app, `/${ARRIVE}`))
+						run: () => location.assign(appHref(app, `/${ARRIVE}`)),
+						terms: ''
 					}) satisfies Entry
 			)
 		)
 		// What other pages hold, each named with its app; one this page draws too is named here alone.
-		const routes = Array.map(
-			elsewhere,
-			found =>
-				({
-					control: Option.none(),
-					group: 'Routes',
-					keys: [],
-					kind: pipe(
-						APP_TITLES,
-						Record.get<string>(found.jump.app),
-						Option.getOrElse(() => found.jump.app)
-					),
-					label: found.jump.label,
-					mark: appImage(found.jump.app),
-					run: () => {
-						// The page's router follows a link pressed anywhere in it.
-						const link = document.createElement('a')
-						link.href = found.jump.href
-						document.body.append(link)
-						settleRow(new URL(link.href), ARRIVAL_FRAMES)
-						link.click()
-						link.remove()
-					}
-				}) satisfies Entry
-		)
+		const routes = Array.map(elsewhere, found => {
+			const app = pipe(
+				APP_TITLES,
+				Record.get<string>(found.jump.app),
+				Option.getOrElse(() => found.jump.app)
+			)
+			return {
+				control: Option.none(),
+				group: 'Routes',
+				keys: [],
+				kind: app,
+				label: found.jump.label,
+				mark: appImage(found.jump.app),
+				run: () => {
+					// The page's router follows a link pressed anywhere in it.
+					const link = document.createElement('a')
+					link.href = found.jump.href
+					document.body.append(link)
+					settleRow(new URL(link.href), ARRIVAL_FRAMES)
+					link.click()
+					link.remove()
+				},
+				terms: app
+			} satisfies Entry
+		})
 		// Every entry once, in the order collected, each with a name. An action both columns draw is one entry; two rows of the same name, such as two notes of one title, and their own writes stay two.
 		MutableRef.set(
 			all,
@@ -877,6 +889,10 @@ function install(root: HTMLElement, options: {readonly arrived: boolean}) {
 
 	// What each key does in the open bar's field.
 	const fieldKeys: Readonly<Record<string, (event: KeyboardEvent, input: HTMLInputElement) => void>> = {
+		'?': event => {
+			event.preventDefault()
+			showShortcuts()
+		},
 		ArrowDown: event => stepChosen(event, 1),
 		ArrowUp: event => stepChosen(event, -1),
 		// Enter runs the chosen entry; with none chosen, as when every match writes, it waits for an arrow.
