@@ -62,6 +62,8 @@ function listening(unit: string, port = 5173) {
 	}
 }
 
+const inBoth = Array.intersectionWith<Exposure>((a, b) => a.hostname === b.hostname)
+
 // The worker's fresh bindings and listeners, and Caddy.
 const worker = Effect.fnUntraced(function* () {
 	const owner = MutableRef.make(Option.some('web.service'))
@@ -102,10 +104,9 @@ const worker = Effect.fnUntraced(function* () {
 		} satisfies PortSources
 	})
 	const caddyUp = MutableRef.make(true)
-	// Caddy's file, replaced before each load, and what Caddy serves, replaced by a load that succeeds.
+	// Caddy's file: it loses a withdrawn site before a load and gains a new one after it.
 	const file = MutableRef.make<readonly Exposure[]>([])
-	const serving = MutableRef.make<readonly Exposure[]>([])
-	const adminUp = MutableRef.make(true)
+	const fileReadable = MutableRef.make(true)
 	const lastApply = MutableRef.make(Option.none<Tracer.Span>())
 	const gate = MutableRef.make(Option.none<Deferred.Deferred<void>>())
 	const afterCheck = MutableRef.make(Effect.void)
@@ -113,11 +114,12 @@ const worker = Effect.fnUntraced(function* () {
 	const probed = yield* Queue.unbounded<number>()
 
 	return {
-		adminUp,
 		afterCheck,
 		asked,
 		caddyUp,
 		container,
+		file,
+		fileReadable,
 		gate,
 		lastApply,
 		layer: Layer.mergeAll(
@@ -125,11 +127,11 @@ const worker = Effect.fnUntraced(function* () {
 				apply: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
 					MutableRef.set(lastApply, yield* Effect.option(Effect.currentSpan))
 					yield* Queue.offer(asked, Array.map(rows, Struct.get('name')))
-					MutableRef.set(file, rows)
+					MutableRef.update(file, sites => inBoth(sites, rows))
 					const held = MutableRef.get(gate)
 					if (Option.isSome(held)) yield* Deferred.await(held.value)
 					if (!MutableRef.get(caddyUp)) return yield* DeployError.make({message: 'Caddy is down'})
-					MutableRef.set(serving, rows)
+					MutableRef.set(file, rows)
 				}),
 				runtime: Effect.fnUntraced(function* (port: number) {
 					yield* Queue.offer(probed, port)
@@ -139,9 +141,8 @@ const worker = Effect.fnUntraced(function* () {
 					return Record.get(MutableRef.get(runtime), `${port}`)
 				}),
 				served: Effect.fnUntraced(function* (rows: readonly Exposure[]) {
-					if (!MutableRef.get(adminUp)) return yield* DeployError.make({message: 'Caddy is silent'})
-					const held = Array.intersectionWith<Exposure>((a, b) => a.hostname === b.hostname)
-					return held(held(rows, MutableRef.get(serving)), MutableRef.get(file))
+					if (!MutableRef.get(fileReadable)) return yield* DeployError.make({message: 'Caddy’s file is unreadable'})
+					return inBoth(rows, MutableRef.get(file))
 				}),
 				validate: () => MutableRef.get(afterCheck)
 			}),
@@ -152,7 +153,6 @@ const worker = Effect.fnUntraced(function* () {
 		ownershipUnavailable,
 		probed,
 		runtime,
-		serving,
 		unreadableRuntime
 	}
 })
@@ -254,7 +254,7 @@ it.layer(NodeServices.layer)(test => {
 				['web', 'configured; check backend', 'quiet']
 			])
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['web']])
-			MutableRef.set(host.serving, [])
+			MutableRef.set(host.file, [])
 			yield* restart
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [[]])
 		}, Effect.scoped)
@@ -291,7 +291,7 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'an owner that changed is told even while Caddy does not say what it serves',
+		'an owner that changed is told even while Caddy’s file cannot be read',
 		Effect.fnUntraced(function* () {
 			const folder = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
 			const host = yield* worker()
@@ -305,7 +305,7 @@ it.layer(NodeServices.layer)(test => {
 			yield* Queue.takeAll(host.asked)
 			MutableRef.set(host.owner, Option.some('other.service'))
 			MutableRef.set(host.unreadableRuntime, Option.some(5174))
-			MutableRef.set(host.adminUp, false)
+			MutableRef.set(host.fileReadable, false)
 			const exposures = yield* start(folder, host.layer)
 			assert.strictEqual(yield* Queue.size(host.asked), 0)
 			const reason = pipe(
@@ -315,8 +315,8 @@ it.layer(NodeServices.layer)(test => {
 				Option.getOrThrow
 			).reason
 			assert.include(reason, 'user:other.service')
-			assert.include(reason, 'Caddy is silent')
-			MutableRef.set(host.adminUp, true)
+			assert.include(reason, 'Caddy’s file is unreadable')
+			MutableRef.set(host.fileReadable, true)
 			yield* TestClock.adjust('5 seconds')
 			assert.deepStrictEqual(yield* Queue.takeAll(host.asked), [['second']])
 		}, Effect.scoped)

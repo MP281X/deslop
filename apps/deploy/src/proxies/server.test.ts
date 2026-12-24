@@ -2,16 +2,23 @@ import {assert, it} from '@effect/vitest'
 
 import {
 	Array,
+	ConfigProvider,
 	Context,
+	Data,
 	Effect,
 	Exit,
+	Fiber,
 	FileSystem,
 	Function,
 	Layer,
+	MutableHashMap,
 	MutableList,
+	MutableRef,
 	Option,
 	Path,
 	Predicate,
+	Sink,
+	Stream,
 	Struct,
 	Tracer,
 	Tuple
@@ -19,6 +26,7 @@ import {
 
 import {FetchHttpClient, HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
+import {TestClock} from 'effect/testing'
 
 import {ToolPath} from '@deslop/runtime/server/process'
 import {layerAnswers} from '@deslop/runtime/shared/spans'
@@ -28,51 +36,33 @@ import {Proxies} from './server.ts'
 import {Exposure} from '#exposures/contract.ts'
 import {ExposureName} from '#inventory/contract.ts'
 
-// What Caddy 2 answers for one site, `encode` step included.
-const LOADED = {
-	admin: {listen: '127.0.0.1:20219'},
-	apps: {
-		http: {
-			servers: {
-				srv0: {
-					listen: [':443'],
-					routes: [
-						{
-							handle: [
-								{
-									handler: 'subroute',
-									routes: [
-										{
-											handle: [
-												{encodings: {gzip: {}, zstd: {}}, handler: 'encode', prefer: ['zstd', 'gzip']},
-												{handler: 'reverse_proxy', upstreams: [{dial: '127.0.0.1:5173'}]}
-											]
-										}
-									]
-								}
-							],
-							match: [{host: ['web.example.com']}],
-							terminal: true
-						}
-					]
-				}
-			}
-		}
-	}
-}
+const Status = Data.taggedEnum<ChildProcessSpawner.ExitStatus>()
 
-// The proxies over a machine whose HTTP requests `answer` answers and whose Caddyfile is `file`, with no program and no tool to run.
-function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.HttpServerResponse>, file = '') {
-	return Effect.map(
-		Proxies.layer('/fixture').pipe(
+const probe = Effect.fnUntraced(function* (status: number, body: string, type: string) {
+	return yield* Context.get(
+		yield* Proxies.layer('/fixture').pipe(
 			Layer.provide(
 				Layer.mergeAll(
 					Layer.succeed(
 						HttpClient.HttpClient,
 						HttpClient.make(request =>
-							Effect.map(answer(request.url), response =>
-								HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(response))
-							)
+							Effect.gen(function* () {
+								assert.strictEqual(request.url, 'http://127.0.0.1:5173/api/runtime')
+								assert.strictEqual(
+									Option.getOrThrow(yield* Effect.serviceOption(FetchHttpClient.RequestInit)).redirect,
+									'manual'
+								)
+								return HttpClientResponse.fromWeb(
+									request,
+									HttpServerResponse.toWeb(
+										HttpServerResponse.text(body, {
+											contentType: type,
+											headers: {location: 'https://other.invalid'},
+											status
+										})
+									)
+								)
+							})
 						)
 					),
 					Layer.mock(ChildProcessSpawner.ChildProcessSpawner, {
@@ -80,11 +70,7 @@ function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.Htt
 					}),
 					Layer.succeed(
 						FileSystem.FileSystem,
-						FileSystem.makeNoop({
-							makeDirectory: () => Effect.void,
-							readDirectory: () => Effect.succeed([]),
-							readFileString: () => Effect.succeed(file)
-						})
+						FileSystem.makeNoop({makeDirectory: () => Effect.void, readDirectory: () => Effect.succeed([])})
 					),
 					Layer.succeed(ToolPath, () => Effect.die('No tool expected')),
 					Path.layer
@@ -92,18 +78,8 @@ function answering(answer: (url: string) => Effect.Effect<HttpServerResponse.Htt
 			),
 			Layer.build
 		),
-		Context.get(Proxies)
-	)
-}
-
-const probe = Effect.fnUntraced(function* (status: number, body: string, type: string) {
-	return yield* (yield* answering(
-		Effect.fnUntraced(function* (url) {
-			assert.strictEqual(url, 'http://127.0.0.1:5173/api/runtime')
-			assert.strictEqual(Option.getOrThrow(yield* Effect.serviceOption(FetchHttpClient.RequestInit)).redirect, 'manual')
-			return HttpServerResponse.text(body, {contentType: type, headers: {location: 'https://other.invalid'}, status})
-		})
-	)).runtime(5173)
+		Proxies
+	).runtime(5173)
 }, Effect.scoped)
 
 it.effect(
@@ -142,25 +118,81 @@ it.effect(
 )
 
 it.effect(
-	'a site counts as served only at the address and port that both Caddy and its file name',
+	'Caddy’s file loses a withdrawn site and gains no new one when a reload fails',
 	Effect.fnUntraced(function* () {
-		const row = Exposure.make({
+		const files = MutableHashMap.empty<string, string>()
+		const reloads = MutableRef.make(true)
+		const web = Exposure.make({
 			hostname: 'web.example.com',
 			name: ExposureName.make('web'),
 			owner: 'user:web.service',
 			port: 5173,
 			state: 'active'
 		})
-		const rows = [
-			row,
-			Exposure.make(Struct.assign(row, {port: 5174})),
-			Exposure.make(Struct.assign(row, {hostname: 'example.com'}))
-		]
-		const file = '{\n}\n\nweb.example.com {\n\tencode\n\treverse_proxy 127.0.0.1:5173\n}\n'
-		const loaded = Effect.succeed(HttpServerResponse.jsonUnsafe(LOADED))
-		assert.deepStrictEqual(yield* (yield* answering(() => loaded, file)).served(rows), [row])
-		assert.deepStrictEqual(yield* (yield* answering(() => loaded)).served(rows), [])
-		const empty = Effect.succeed(HttpServerResponse.jsonUnsafe({admin: LOADED.admin}))
-		assert.deepStrictEqual(yield* (yield* answering(() => empty, file)).served(rows), [])
+		const other = Exposure.make(Struct.assign(web, {hostname: 'other.example.com', name: ExposureName.make('other')}))
+		const proxies = Context.get(
+			yield* Proxies.layer('/fixture').pipe(
+				Layer.provide(
+					Layer.mergeAll(
+						FetchHttpClient.layer,
+						Layer.succeed(
+							ChildProcessSpawner.ChildProcessSpawner,
+							ChildProcessSpawner.make(command => {
+								const reloading =
+									Predicate.isTagged(command, 'StandardCommand') && Array.contains(command.args, 'reload')
+								const code = ChildProcessSpawner.ExitCode(reloading && !MutableRef.get(reloads) ? 1 : 0)
+								return Effect.succeed(
+									ChildProcessSpawner.makeHandle({
+										all: Stream.empty,
+										exitCode: Effect.succeed(code),
+										exitStatus: Effect.succeed(Status.Exited({code})),
+										getInputFd: Function.constant(Sink.drain),
+										getOutputFd: Function.constant(Stream.empty),
+										isRunning: Effect.succeed(false),
+										kill: () => Effect.void,
+										pid: ChildProcessSpawner.ProcessId(1),
+										stderr: Stream.empty,
+										stdin: Sink.drain,
+										stdout: Stream.empty,
+										unref: Effect.succeed(Effect.void)
+									})
+								)
+							})
+						),
+						Layer.succeed(
+							FileSystem.FileSystem,
+							FileSystem.makeNoop({
+								chmod: () => Effect.void,
+								exists: file => Effect.succeed(MutableHashMap.has(files, file)),
+								makeDirectory: () => Effect.void,
+								makeTempFileScoped: () => Effect.succeed('/fixture/Caddyfile.staged'),
+								readDirectory: () => Effect.succeed([]),
+								readFileString: file => Effect.sync(() => Option.getOrThrow(MutableHashMap.get(files, file))),
+								rename: (from, to) =>
+									Effect.sync(() => {
+										MutableHashMap.set(files, to, Option.getOrThrow(MutableHashMap.get(files, from)))
+									}),
+								writeFileString: (file, text) => Effect.sync(() => MutableHashMap.set(files, file, text))
+							})
+						),
+						Layer.succeed(ToolPath, () => Effect.succeed('/fixture/caddy-binary')),
+						ConfigProvider.layer(ConfigProvider.fromUnknown({HOME: '/home/fixture'})),
+						Path.layer
+					)
+				),
+				Layer.build
+			),
+			Proxies
+		)
+		yield* proxies.apply([web])
+		assert.deepStrictEqual(yield* proxies.served([web, other, Exposure.make(Struct.assign(web, {port: 5174}))]), [web])
+		MutableRef.set(reloads, false)
+		const failing = yield* Effect.forkChild(Effect.exit(proxies.apply([other])))
+		yield* TestClock.adjust('3 seconds')
+		assert.isTrue(Exit.isFailure(yield* Fiber.join(failing)))
+		assert.deepStrictEqual(yield* proxies.served([web, other]), [])
+		MutableRef.set(reloads, true)
+		yield* proxies.apply([other])
+		assert.deepStrictEqual(yield* proxies.served([web, other]), [other])
 	}, Effect.scoped)
 )
