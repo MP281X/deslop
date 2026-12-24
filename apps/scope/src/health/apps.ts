@@ -9,6 +9,7 @@ import {AppChoice} from './contract.ts'
 
 import {appName} from '#telemetry/contract.ts'
 import type {ReleaseVersion, TraceId} from '#telemetry/contract.ts'
+import {CHAIN_LOOKBACK, RULES} from '#telemetry/notifications.ts'
 import type {RouteIncident} from '#telemetry/notifications.ts'
 import {usualOf} from '#telemetry/range.ts'
 import type {RangeFrame} from '#telemetry/range.ts'
@@ -76,6 +77,11 @@ function hourOf(at: number, frame: RangeFrame) {
 	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
 }
 
+// How long a failure has gone on, as far back as its first is looked for.
+function lastingOf(span: Duration.Duration) {
+	return Duration.isGreaterThan(span, CHAIN_LOOKBACK) ? 'Over a day' : spanOf(span)
+}
+
 // One app from its runs of the day and the failures still going.
 function appOf(
 	app: AppChoice,
@@ -96,9 +102,10 @@ function appOf(
 	const broke = Option.map(since, start => hourOf(DateTime.toEpochMillis(start) / read.frame.slot, read.frame))
 	const shared = {
 		hours: Array.makeBy(HOURS, at => {
-			const pace = paceOf(byHour[`${at}`] ?? [], read.frame)
-			// The hours of a failure reach high, however quick it is to fail.
-			if (Option.exists(broke, from => at >= from)) {
+			const uses = byHour[`${at}`] ?? []
+			const pace = paceOf(uses, read.frame)
+			// The hours of a failure reach high, however quick it is to fail, also once it is over.
+			if (Option.exists(broke, from => at >= from) || Array.some(uses, use => use.failures >= RULES.failures)) {
 				return Hour.make({health: 'broken', much: Number.max(2.2, pace.much)})
 			}
 			return Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
@@ -122,7 +129,7 @@ function appOf(
 					{label: 'Route', value: worst.name},
 					...Option.toArray(Option.map(worst.version, value => ({label: 'Release', value}))),
 					...Option.toArray(
-						Option.map(since, start => ({label: 'For', value: spanOf(DateTime.distance(start, read.now))}))
+						Option.map(since, start => ({label: 'For', value: lastingOf(DateTime.distance(start, read.now))}))
 					)
 				],
 				figure: countFormat.format(failures),

@@ -23,7 +23,8 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 					return appsOf(frame, routes, yield* DateTime.now)
 				})
 			),
-			Stream.share({capacity: 1, idleTimeToLive: '1 minute', replay: 1, strategy: 'sliding'})
+			// Held only while someone watches: kept any longer, a read that failed would replay to whoever asks again.
+			Stream.share({capacity: 1, replay: 1, strategy: 'sliding'})
 		)
 		return {
 			newest: asTelemetryError(Effect.map(Stream.runHead(apps), Option.getOrElse(Array.empty<AppHealth>))),

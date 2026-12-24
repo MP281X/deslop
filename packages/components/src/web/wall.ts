@@ -80,10 +80,18 @@ function inks(tile: Tile) {
 	)
 }
 
-// Focus follows the tile as it opens and returns to it as it closes; Escape closes it.
+// While a tile is open as a sheet, the page under its scrim takes no focus.
+function coverPage() {
+	const opened = document.querySelector('[data-opened]')
+	const covered = Predicate.isNotNull(opened) && getComputedStyle(opened).position === 'fixed'
+	for (const under of document.querySelectorAll('main > header, [data-tile]')) under.toggleAttribute('inert', covered)
+}
+
+// Focus follows the tile as it opens and returns to it as it closes, once it is drawn again, unless another opened; Escape closes it, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 	function close(event: KeyboardEvent) {
 		if (event.key !== 'Escape' || event.defaultPrevented) return
+		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
 		event.preventDefault()
 		node.querySelector<HTMLElement>('[data-close]')?.click()
 	}
@@ -91,16 +99,19 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 		Effect.acquireUseRelease(
 			Effect.sync(() => {
 				node.focus({preventScroll: true})
+				coverPage()
 				document.addEventListener('keydown', close)
+				addEventListener('resize', coverPage)
 			}),
 			() => Effect.never,
-			() =>
-				Effect.sync(() => {
-					document.removeEventListener('keydown', close)
-					node.parentElement
-						?.querySelector<HTMLElement>(`[data-tile="${node.dataset['opened']}"]`)
-						?.focus({preventScroll: true})
-				})
+			Effect.fnUntraced(function* () {
+				document.removeEventListener('keydown', close)
+				removeEventListener('resize', coverPage)
+				yield* Effect.yieldNow
+				coverPage()
+				if (Predicate.isNotNull(document.querySelector('[data-opened]'))) return
+				document.querySelector<HTMLElement>(`[data-tile="${node.dataset['opened']}"]`)?.focus({preventScroll: true})
+			})
 		),
 		Component.noop
 	)

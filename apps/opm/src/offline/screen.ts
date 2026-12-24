@@ -146,6 +146,7 @@ export const chapterSnapshot = Effect.gen(function* () {
 						onNone: () => result,
 						onSome: value =>
 							savedRead(value, cached.savedAt, {
+								live: result,
 								waiting:
 									AsyncResult.isInitial(get(slowAtom)) &&
 									get(shell.reachable) &&

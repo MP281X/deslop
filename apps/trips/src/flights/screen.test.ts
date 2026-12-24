@@ -11,7 +11,7 @@ import {NativeShare, NativeShares, ShareId, notCurrent, settledShares, shownBoar
 
 import {LocalBoard} from '#itinerary/contract.ts'
 
-const SAVED = 'Showing saved trips while reconnecting.'
+const SAVED = 'Showing saved trips.'
 const LAST_UPDATE = DateTime.makeUnsafe('2026-11-23T09:00:00Z')
 
 it('keeps the live board through an outage and calls it stale, never a saved one', () => {
@@ -73,7 +73,10 @@ it('shows the saved board at once, quietly at first, and never over a refusal or
 	assert.strictEqual(notCurrent(shownBoard({...launch, reachable: false, waited: false})), SAVED)
 	// An outage of the sign-in still shows it, and says so.
 	const outage = shownBoard({...launch, account: AsyncResult.failure(Cause.fail('Unavailable')), waited: false})
-	assert.deepStrictEqual([outage.local, notCurrent(outage), Option.isNone(outage.problem)], [true, SAVED, true])
+	assert.deepStrictEqual(
+		[outage.local, notCurrent(outage), Option.isNone(outage.problem)],
+		[true, 'Check the Trips service.', true]
+	)
 	// A refusal hides it and is the problem shown.
 	const refused = shownBoard({
 		...launch,

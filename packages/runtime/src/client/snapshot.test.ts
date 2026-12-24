@@ -4,7 +4,7 @@ import {Number, Struct, Deferred, Effect, Fiber, MutableHashMap, Option, Schema,
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {deviceSnapshots, savedRead, isSavedRead, savedNotice, SnapshotError} from './snapshot.ts'
+import {deviceSnapshots, savedRead, isSavedRead, SnapshotError} from './snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from './snapshot.ts'
 
 import {AuthError, AuthReason, UserId} from '#shared/auth.ts'
@@ -150,14 +150,12 @@ it.effect(
 )
 
 it.effect(
-	'a saved read stays read-only and its notice waits for the refresh',
+	'a saved read stays read-only',
 	Effect.fnUntraced(function* () {
 		const now = yield* DateTime.now
 		const read = savedRead('B12', now, {waiting: true})
 		assert.isTrue(isSavedRead(read))
 		assert.isFalse(AsyncResult.isSuccess(read))
 		assert.deepStrictEqual(AsyncResult.value(read), Option.some('B12'))
-		assert.isTrue(Option.isNone(savedNotice(read)))
-		assert.deepStrictEqual(savedNotice(savedRead('B12', now, {waiting: false})), Option.some('Saved view'))
 	})
 )

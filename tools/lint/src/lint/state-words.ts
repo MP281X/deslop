@@ -25,7 +25,7 @@ const WORDS = [
 	{
 		message:
 			'Take why a read is not there from `paneRead` or `paneNotice` in `@deslop/runtime/client/pane`: only they know a dropped connection from a failure that will not heal.',
-		start: /^(?:Reconnecting\b|Connection lost\b|Waiting for (?:a connection|\S+ to reconnect))/u
+		start: /^(?:Reconnecting\b|Connection lost\b|Waiting for (?:a connection|\S+ to reconnect))|\bwhile reconnecting\b/u
 	},
 	{
 		message:
@@ -137,6 +137,7 @@ export function isLoading(tag: string) {
 				],
 				rejected: [
 					{'apps/trips/src/app.ts': "export const cause = 'Waiting for Trips to reconnect…'"},
+					{'apps/trips/src/flights/screen.ts': "export const saved = 'Showing saved trips while reconnecting.'"},
 					{'apps/scope/src/reads.ts': 'export const cause = (noun: string) => `Reconnecting to ${noun}…`'},
 					{'apps/opm/src/library/screen.ts': "export const CHAPTERS_FAILED = 'Couldn’t load chapters'"},
 					{'apps/gateway/src/home/screen.ts': "export const label = 'Loading activity…'"},

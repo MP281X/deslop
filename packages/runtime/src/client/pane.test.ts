@@ -47,10 +47,17 @@ it('waits until every read has answered, and says a failure before that', () => 
 	assert.isTrue(PaneRead.is('Ready')(paneRead([AsyncResult.success(1)], part)))
 })
 
-it('keeps showing a saved copy, and says it is one only once the live read stopped waiting', () => {
+it('keeps showing a saved copy, and says when it is from and why only once the live read stopped waiting', () => {
 	const at = DateTime.makeUnsafe('2026-12-24T09:00:00Z')
 	const waiting = savedRead(1, at, {waiting: true})
 	assert.isTrue(PaneRead.is('Ready')(paneRead([waiting], {app: 'Scope', noun: 'apps'})))
 	assert.deepStrictEqual(paneNotice([waiting], 'Scope'), Option.none())
-	assert.isTrue(Option.isSome(paneNotice([savedRead(1, at, {waiting: false})], 'Scope')))
+	function says(live: AsyncResult.AsyncResult<number, StoreError>) {
+		return Option.getOrThrow(paneNotice([savedRead(1, at, {live, waiting: false})], 'Scope'))
+	}
+	assert.match(says(AsyncResult.initial()), /^Saved 24 Dec, \d\d:00$/u)
+	assert.match(
+		says(AsyncResult.fail(StoreError.make({message: 'Disk is full'}))),
+		/^Saved 24 Dec, \d\d:00\. Disk is full$/u
+	)
 })

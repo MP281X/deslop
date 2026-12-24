@@ -1,12 +1,12 @@
-import {Array, Cause, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, Cause, DateTime, Number, Option, Predicate, String, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {updateToRead} from '@deslop/components/format'
+import {inZone, updateToRead} from '@deslop/components/format'
 import {LOADING, PaneRead, READY} from '@deslop/components/panes'
 
 import {blockingFailure, isDropped, isOutdated} from '#client/live-stream.ts'
-import {isSavedRead, savedNotice} from '#client/snapshot.ts'
+import {isSavedRead, liveCause} from '#client/snapshot.ts'
 
 // How long a failure's own words may run: one short line, the rest cut.
 const CAUSE_LENGTH = 80
@@ -14,7 +14,7 @@ const CAUSE_LENGTH = 80
 export type Read = AsyncResult.AsyncResult<unknown, unknown>
 
 // Why a read failed: the app cannot be reached, else the first line of the failure's own words, else the app's service to check. No app words it.
-function readCause(cause: Cause.Cause<unknown>, app: string) {
+export function readCause(cause: Cause.Cause<unknown>, app: string) {
 	if (isOutdated(cause)) return updateToRead(app)
 	const error = Cause.squash(cause)
 	if (isDropped(error)) return `${app} can’t be reached.`
@@ -53,6 +53,21 @@ export function paneRead(reads: readonly Read[], part: {readonly app: string; re
 export function paneNotice(reads: readonly Read[], app: string) {
 	return Array.findFirst(reads, read => {
 		if (!AsyncResult.isFailure(read) || Option.isSome(blockingFailure(read))) return Option.none<string>()
-		return isSavedRead(read) ? savedNotice(read) : Option.some(readCause(read.cause, app))
+		if (!isSavedRead(read)) return Option.some(readCause(read.cause, app))
+		if (read.waiting) return Option.none<string>()
+		return Option.map(read.previousSuccess, copy => {
+			const at = DateTime.makeUnsafe(copy.timestamp)
+			return pipe(
+				[`Saved ${inZone(at, 'day')}, ${inZone(at, 'minute')}`],
+				Array.appendAll(
+					pipe(
+						liveCause(read),
+						Option.map(cause => readCause(cause, app)),
+						Option.toArray
+					)
+				),
+				Array.join('. ')
+			)
+		})
 	})
 }

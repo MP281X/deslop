@@ -273,7 +273,7 @@ button.ui-wall-tile:active {
 .ui-mcp > .ui-wall {
 	--wall-tile: var(--wall-card);
 
-	grid-auto-rows: 120px;
+	grid-auto-rows: minmax(120px, auto);
 	height: auto;
 	padding: 0;
 
@@ -282,6 +282,9 @@ button.ui-wall-tile:active {
 		grid-column: 1 / -1;
 		min-height: 0;
 		border-radius: 24px;
+	}
+	> .ui-wall-tile[data-shown] {
+		display: none;
 	}
 }
 

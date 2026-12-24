@@ -37,7 +37,7 @@ export class RouteIncident extends Schema.Class<RouteIncident, {readonly brand: 
 }) {}
 
 // How far back a chain of failures is followed to its first, so a long incident keeps the id it opened with. One longer still has lost its first failure to the read, and goes on under one id that no longer moves: it tells once more, and not every minute.
-const CHAIN_LOOKBACK = Duration.days(1)
+export const CHAIN_LOOKBACK = Duration.days(1)
 
 // Only completed, identified operations, to the last whole minute: slowness and the newest failure over the last hour and ten minutes, chains of failures over the last day.
 export const routeIncidents = Effect.gen(function* () {

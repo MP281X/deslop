@@ -175,15 +175,23 @@ export function isSavedRead(read: AsyncResult.AsyncResult<unknown, unknown>) {
 	)
 }
 
-export function savedRead<A>(value: A, savedAt: DateTime.Utc, options: {readonly waiting: boolean}) {
+export function savedRead<A, E = never>(
+	value: A,
+	savedAt: DateTime.Utc,
+	options: {readonly live?: AsyncResult.AsyncResult<unknown, E>; readonly waiting: boolean}
+) {
 	// A copy can contain sections refreshed at different times. Only the data itself can date an individual section.
 	return AsyncResult.failureWithPrevious(
-		Cause.fail(
-			AuthError.make({
-				cause: Option.some(SAVED_VIEW),
-				message: SAVED_VIEW,
-				reason: AuthReason.cases.Unavailable.make({})
-			})
+		// Why the live read is not there follows the mark of a copy.
+		Cause.combine(
+			Cause.fail(
+				AuthError.make({
+					cause: Option.some(SAVED_VIEW),
+					message: SAVED_VIEW,
+					reason: AuthReason.cases.Unavailable.make({})
+				})
+			),
+			Predicate.isNotUndefined(options.live) && AsyncResult.isFailure(options.live) ? options.live.cause : Cause.empty
 		),
 		{
 			previous: Option.some(AsyncResult.success(value, {timestamp: DateTime.toEpochMillis(savedAt)})),
@@ -192,9 +200,13 @@ export function savedRead<A>(value: A, savedAt: DateTime.Utc, options: {readonly
 	)
 }
 
-export function savedNotice(read: AsyncResult.AsyncResult<unknown, unknown>) {
-	if (!AsyncResult.isFailure(read) || read.waiting || !isSavedRead(read)) return Option.none<string>()
-	return pipe(Cause.findErrorOption(read.cause), Option.filter(Schema.is(AuthError)), Option.map(Struct.get('message')))
+// Why the live read is not there, for a copy shown in its place; none while no answer has come.
+export function liveCause(read: AsyncResult.Failure<unknown, unknown>) {
+	return pipe(
+		Array.drop(read.cause.reasons, 1),
+		Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
+		Option.map(reasons => Cause.fromReasons(reasons))
+	)
 }
 
 // One typed, presentation-only copy per app, shown while refreshing. The RPC atoms are authoritative and only their successful values earn a write.
@@ -342,7 +354,7 @@ export const deviceView = Effect.fn('Snapshot.deviceView')(function* <A, R exten
 						onSome: value => {
 							const waiting =
 								get(shell.reachable) && AsyncResult.isInitial(result) && AsyncResult.isInitial(get(slowAtom))
-							return savedRead(value, found.savedAt, {waiting})
+							return savedRead(value, found.savedAt, {live: result, waiting})
 						}
 					})
 				},
