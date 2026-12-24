@@ -31,7 +31,7 @@ public final class StashNativeModule: Module {
   }
 }
 
-// Stash's pictures need the session, which the shared picture view never sends, so they are fetched here once and kept as Stash sent them in the caches, where iOS may clear them. An address names its content, so a kept one never changes.
+// Stash's pictures need the session, which the shared picture view never sends, so they are fetched here once and kept as Stash sent them in the caches, where iOS may clear them. An address names its content, so a kept one never changes; what stands in until Stash has made the small one is not kept.
 enum Thumbnails {
   // The viewer's longer side: a full screen at 3x, zoomed in.
   private static let viewer = 2880
@@ -50,7 +50,8 @@ enum Thumbnails {
     var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
     request.url?.append(queryItems: parts.queryItems ?? [])
     let (data, response) = try await StashServer.foreground.data(for: request)
-    guard (response as? HTTPURLResponse)?.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
+    guard let answer = response as? HTTPURLResponse, answer.statusCode == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
+    guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
     try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
     try data.write(to: file, options: .atomic)
     return data

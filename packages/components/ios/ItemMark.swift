@@ -85,7 +85,8 @@ struct MarkPicture<Rest: View>: View {
   @Environment(\.itemLost) private var lost
   @Environment(\.itemId) private var id
   @State private var loaded: (source: String, image: UIImage)?
-  @State private var missing = false
+  // The address that would not load.
+  @State private var missing: String?
   @State private var size: CGSize = .zero
   @Environment(\.displayScale) private var scale
 
@@ -110,7 +111,7 @@ struct MarkPicture<Rest: View>: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         } else {
-          rest(missing)
+          rest(missing == source)
         }
       }
       .clipped()
@@ -122,10 +123,7 @@ struct MarkPicture<Rest: View>: View {
           loaded = (source, ready.image)
           return
         }
-        missing = false
-        for tries in 0... {
-          if tries > 0 { try? await Task.sleep(for: .seconds(tries < 3 ? [2, 10][tries - 1] : 30)) }
-          if Task.isCancelled { return }
+        while !Task.isCancelled {
           if let decoded = try? await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch) {
             if !Task.isCancelled { loaded = (source, decoded.image) }
             return
@@ -133,7 +131,8 @@ struct MarkPicture<Rest: View>: View {
           if Task.isCancelled || known != nil { return }
           // The app says where else it is; one the page fetches itself is asked for again for as long as it is on screen.
           guard fetch != nil else { return lost?.tell(id, source) ?? () }
-          missing = true
+          missing = source
+          try? await Task.sleep(for: .seconds(10))
         }
       }
   }
