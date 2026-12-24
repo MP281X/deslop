@@ -149,7 +149,7 @@ export const noImportSideEffects = rule([
 		message: SIDE_EFFECT,
 		// A discarded call has no purpose except its effect.
 		selector:
-			'ExpressionStatement > :matches(CallExpression, ChainExpression > CallExpression, UnaryExpression[operator="void"] > CallExpression, TSNonNullExpression > CallExpression)',
+			'ExpressionStatement > CallExpression, ExpressionStatement > :matches(ChainExpression, TSNonNullExpression, UnaryExpression[operator="void"]) > CallExpression, ExpressionStatement > UnaryExpression[operator="void"] > ChainExpression > CallExpression',
 		when: runsOnImport
 	},
 	{

@@ -464,6 +464,6 @@ export const schemaTypePair = visitRule(context => ({
 			})
 			if (Predicate.isNotUndefined(message)) context.report({message, node: variable})
 		},
-	[`VariableDeclarator > :matches(TSSatisfiesExpression ${SCHEMA_TYPE}, Identifier > TSTypeAnnotation ${SCHEMA_TYPE})`]:
+	[`VariableDeclarator > TSSatisfiesExpression ${SCHEMA_TYPE}, VariableDeclarator > Identifier > TSTypeAnnotation ${SCHEMA_TYPE}`]:
 		(node: ESTree.Node) => context.report({message: 'Infer this schema instead of restating Schema.Schema.', node})
 }))

@@ -57,3 +57,10 @@ type NonEmpty = typeof NonEmpty.Type
 const NonEmpty = Schema.String.check(Schema.isMinLength(1)) // reported
 type Tree = typeof Tree.Type
 const Tree: Schema.Codec<Tree> = Schema.Struct({children: Schema.Array(Schema.suspend((): Schema.Codec<Tree> => Tree))}) // reported
+// file: annotated.ts
+import {Schema} from 'effect'
+
+export type Row = typeof Row.Type
+export const Row = Schema.String satisfies Schema.Schema<string> // reported
+export type Cell = typeof Cell.Type
+export const Cell: Schema.Schema<string> = Schema.String // reported

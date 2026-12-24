@@ -73,3 +73,6 @@ export function local() {
 }
 // file: invalid.ts
 function kind(value: number) { switch (value) { case 1: return "one"; default: return "many" } } // reported
+// file: apps/notes/src/notes/screen.ts
+export const line = (count: number) => (count === 1 ? 'one note' : `${count} notes`) // reported
+export const short = (count: number) => (count === 1 ? 'note' : 'notes') // reported
