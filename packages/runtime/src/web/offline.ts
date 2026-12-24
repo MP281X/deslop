@@ -27,7 +27,13 @@ async function install() {
 	// CacheStorage lists caches in the order they were made, so a release that comes back is stored again as the newest.
 	await caches.delete(version)
 	const cache = await caches.open(version)
-	await Promise.all(responses.map(([path, response]) => cache.put(path, response)))
+	try {
+		await Promise.all(responses.map(([path, response]) => cache.put(path, response)))
+	} catch (error) {
+		// A cache that is full would count as the release before the next one.
+		await caches.delete(version)
+		throw error
+	}
 	await self.skipWaiting()
 }
 self.addEventListener('install', event => {

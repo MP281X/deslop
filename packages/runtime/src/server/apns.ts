@@ -27,6 +27,8 @@ import {Base64} from 'effect/encoding'
 import {HttpClient, HttpClientError, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import {Jwk, Jws} from 'effect/jose'
 
+import {Origins} from '#server/origins.ts'
+import {Installed} from '#server/scratch.ts'
 import {ApnsAnswer, ApnsError, apnsAnswer, deviceHeaders, tooLargeAnswer} from '#shared/apns.ts'
 import type {ApnsPriority, ApnsPushType, ApnsToken} from '#shared/apns.ts'
 import {keyedLock} from '#shared/keyed-lock.ts'
@@ -133,9 +135,13 @@ export class Apns extends Context.Service<Apns>()('@deslop/runtime/server/apns',
 		// oxlint-disable-next-line @deslop/lint/no-restricted-syntax -- readReply keeps APNs' status when only the reason stalls, inside its own 20-second deadline
 		const client = HttpClient.withScope(yield* HttpClient.HttpClient)
 		const withSignature = Effect.provideService(Signature.Signature, yield* Signature.Signature)
-		const signer = Option.all({keyId, privateKey, teamId})
+		// Only the installed app under its domain reaches phones: any other server holds test data or a copy of the live one.
+		const live = (yield* Installed) && Option.isSome((yield* Origins).domain)
+		const signer = Option.filter(Option.all({keyId, privateKey, teamId}), Function.constant(live))
 		if (Option.isNone(signer)) {
-			yield* Effect.logWarning('No APNS_KEY, APNS_KEY_ID or APNS_TEAM_ID: pushes are off')
+			yield* Effect.logWarning(
+				'Pushes are off: this is not the installed app, or it has no APNS_KEY, APNS_KEY_ID or APNS_TEAM_ID'
+			)
 		}
 		const signingKey = yield* Effect.cached(
 			Effect.gen(function* () {

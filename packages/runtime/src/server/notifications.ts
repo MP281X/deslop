@@ -35,7 +35,6 @@ import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
 import {appName} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
-import {Installed} from '#server/scratch.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
 import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
@@ -358,11 +357,6 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 	static readonly layer = Layer.provide(Layer.effect(this, this.make), [notificationMigrations, layerApnsClient])
 }
 
-// Whether this server may reach phones: the installed app, under its domain and with the push key.
-const mayDeliver = Effect.gen(function* () {
-	return (yield* Apns).enabled && Option.isSome((yield* Origins).domain) && (yield* Installed)
-})
-
 // Where every phone registers, for alerts or to have Live Activities started. `told` is the news a phone new here counts as told already.
 export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(function* <E, E2, R2>(options: {
 	readonly registered: (device: Registered) => Effect.Effect<void, E>
@@ -370,7 +364,7 @@ export const registrationRoutes = Effect.fn('Notifications.registrationRoutes')(
 }) {
 	const devices = yield* NotificationDevices
 	const digest = yield* Digest.Digest
-	const enabled = yield* mayDeliver
+	const enabled = (yield* Apns).enabled
 	return [
 		route.member(
 			'GET',
@@ -435,7 +429,7 @@ export function layerNotifications<E, R, E2 = never, R2 = never>(options: {
 			Effect.gen(function* () {
 				const store = yield* NotificationDevices
 				const app = yield* appName
-				const enabled = yield* mayDeliver
+				const enabled = (yield* Apns).enabled
 				// Until when each incident is muted, as disposable as the hour that lasts.
 				const mutes = MutableHashMap.empty<NoticeId, number>()
 				// A pressed button checks again at once, so its effect reaches the phone without waiting for the next tick.

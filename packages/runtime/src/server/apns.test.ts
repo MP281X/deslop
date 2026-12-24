@@ -24,10 +24,23 @@ import {Jwk, Jws} from 'effect/jose'
 import {TestClock} from 'effect/testing'
 
 import {Apns} from './apns.ts'
+import {Origins} from './origins.ts'
+import {Installed} from './scratch.ts'
 
-import {ApnsToken} from '#shared/apns.ts'
+import {ApnsError, ApnsToken} from '#shared/apns.ts'
 
 const TARGET = {bundle: 'xyz.example.app.dev', token: Redacted.make(ApnsToken.make(String.repeat('0', 64)))}
+const layerLive = Layer.succeed(
+	Origins,
+	Origins.of({
+		app: new URL('https://app.example.test'),
+		domain: Option.some({
+			gateway: new URL('https://gateway.example.test'),
+			traces: new URL('https://scope.example.test')
+		})
+	})
+)
+const layerInstalled = Layer.succeed(Installed, true)
 const signing = Layer.provide(Signature.layerWebCrypto, SecureRandom.layerWebCrypto)
 
 type Reply = {readonly reason: Option.Option<string>; readonly status: number}
@@ -64,12 +77,33 @@ const scripted = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 	)
 	return {
 		apns: Context.get(
-			yield* Layer.build(Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config])),
+			yield* Layer.build(
+				Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config, layerLive, layerInstalled])
+			),
 			Apns
 		),
 		outgoing
 	}
 })
+
+it.effect(
+	'a copy of the live app that holds the push key reaches no phone',
+	Effect.fnUntraced(function* () {
+		const apns = Context.get(
+			yield* Layer.build(
+				Layer.provide(Apns.layer, [
+					Layer.succeed(HttpClient.HttpClient, HttpClient.make(Effect.die)),
+					ConfigProvider.layer(ConfigProvider.fromUnknown({APNS_KEY: 'key', APNS_KEY_ID: 'KEY', APNS_TEAM_ID: 'TEAM'})),
+					layerLive,
+					signing
+				])
+			),
+			Apns
+		)
+		assert.isFalse(apns.enabled)
+		assert.instanceOf(yield* Effect.flip(apns.deleteChannel(TARGET.bundle, 'channel')), ApnsError)
+	})
+)
 
 it.effect(
 	'uses one twenty-second deadline for headers and a stalled APNs error body',
@@ -116,7 +150,9 @@ it.layer(signing)(test =>
 			const alert = String.repeat('é', 2038)
 			yield* TestClock.adjust(Duration.millis(1234))
 			const apns = Context.get(
-				yield* Layer.build(Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config])),
+				yield* Layer.build(
+					Layer.provide(Apns.layer, [Layer.succeed(HttpClient.HttpClient, stub), config, layerLive, layerInstalled])
+				),
 				Apns
 			)
 			assert.strictEqual(

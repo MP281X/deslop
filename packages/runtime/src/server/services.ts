@@ -23,6 +23,13 @@ function unitText(name: string, home: string, execStart: string) {
 	return `[Unit]\nDescription=Deslop ${name}\nAfter=network-online.target\n\n[Service]\nType=simple\nSlice=${SLICE}\nEnvironment=NODE_ENV=production\nEnvironment=${systemdArgument(`PATH=${home}/.vite-plus/bin:/usr/local/bin:/usr/bin:/bin`)}\nEnvironmentFile=-${String.replaceAll(`${home}/.deslop/${name}.env`, '%', '%%')}\n${execStart}\nRestart=always\nRestartSec=3\nUMask=0077\n\n[Install]\nWantedBy=default.target\n`
 }
 
+// Replaced whole, so a write cut short leaves the unit that was there, with the command only it knows.
+const writeUnit = Effect.fnUntraced(function* (file: string, text: string) {
+	const fs = yield* FileSystem.FileSystem
+	yield* fs.writeFileString(`${file}.next`, text, {mode: 0o600})
+	yield* fs.rename(`${file}.next`, file)
+})
+
 // `restart: false` leaves a running process alone, for one that reloads its own configuration.
 export const installService = Effect.fn('Services.installService')(function* (
 	name: string,
@@ -40,10 +47,9 @@ export const installService = Effect.fn('Services.installService')(function* (
 		'[Unit]\nDescription=Deslop apps\n\n[Slice]\nCPUWeight=1000\nMemoryLow=1G\n',
 		{mode: 0o600}
 	)
-	yield* fs.writeFileString(
+	yield* writeUnit(
 		path.join(directory, unit),
-		unitText(name, home, `ExecStart=${pipe(command, Array.map(systemdArgument), Array.join(' '))}`),
-		{mode: 0o600}
+		unitText(name, home, `ExecStart=${pipe(command, Array.map(systemdArgument), Array.join(' '))}`)
 	)
 	yield* systemctl('daemon-reload')
 	yield* systemctl('enable', unit)
@@ -63,7 +69,7 @@ export const refreshService = Effect.fn('Services.refreshService')(function* (na
 	)
 	const unit = unitText(name, yield* Config.String('HOME'), execStart)
 	if (unit === written) return
-	yield* fs.writeFileString(file, unit, {mode: 0o600})
+	yield* writeUnit(file, unit)
 	yield* systemctl('daemon-reload')
 })
 
