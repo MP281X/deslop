@@ -203,7 +203,11 @@ const Screen = Component.define({
 		Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 			Subscription.make(
 				'resend',
-				Stream.map(Stream.tick('1 minute'), () => Message.Wake())
+				pipe(
+					Stream.tick('1 minute'),
+					Stream.drop(1),
+					Stream.map(() => Message.Wake())
+				)
 			)
 	],
 	update: {

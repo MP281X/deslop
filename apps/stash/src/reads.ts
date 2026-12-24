@@ -236,10 +236,8 @@ export class Settle extends Command.Service<Settle>()('Stash/Settle', {
 			Function.constant(
 				// A failed hand-over leaves every save queued for the next look.
 				device.settleShares.pipe(
-					Effect.asSome,
-					Effect.catchTag('NotesError', error =>
-						Effect.as(Effect.logWarning('Queued shares could not be settled', error), Option.none())
-					)
+					Effect.tapError(error => Effect.logWarning('Queued shares could not be settled', error)),
+					Effect.option
 				)
 			)
 		)
