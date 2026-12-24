@@ -99,8 +99,8 @@ jobs:
                 exit 1
               }
               git diff --name-only --no-renames -z "$main" "$tree" > "$RUNNER_TEMP/changes"
-              # Markdown and agent files, except what the generators copy. Stack tips always get every part.
-              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/|^(?!tools/create/[^/]+/template/).*\.md$' "$RUNNER_TEMP/changes"; then
+              # Markdown and agent settings, except what the generators copy. Stack tips always get every part.
+              if [[ -z "$tip" ]] && ! grep -zqvP '^agents/.*\.(json|toml)$|^(?!tools/create/[^/]+/template/).*\.md$' "$RUNNER_TEMP/changes"; then
                 parts='["Docs"]'
               elif grep -zqE '^(tools|packages)/|^(\.github/workflows/deploy\.yaml|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vite\.config\.ts|tsconfig\.json)$' "$RUNNER_TEMP/changes"; then
                 parts='["Check","Build","Test","Generate"]'
@@ -171,10 +171,8 @@ jobs:
               (cd packages/smoke-package && vp pack src/shared/schema.ts)
               node tools/proof/parts.js smoke-app:web,iphone,mcp smoke-web:web smoke-iphone:iphone smoke-mcp:mcp
               ;;
-            Docs)
-              vp run check
-              vp test tools/lint/src/agent-text.test.ts
-              ;;
+            # All that reads Markdown and agent settings.
+            Docs) vp fmt --check && vp exec deslop-lint files && vp exec deslop-lint agent-text ;;
             # A stack's lower layer; its tip gets every part.
             Layer) vp check ;;
             *) exit 1 ;;
