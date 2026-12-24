@@ -195,6 +195,7 @@ struct RowListView: ExpoSwiftUI.View {
   @Environment(\.pageReturns) private var returns
   @Environment(\.sharedPlace) private var shared
   @Environment(\.horizontalSizeClass) private var width
+  @Environment(\.dynamicTypeSize) private var text
   @Environment(\.defaultMinListRowHeight) private var rowHeight
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -239,16 +240,21 @@ struct RowListView: ExpoSwiftUI.View {
     lead = feed.lead.isEmpty ? nil : try? JSONDecoder().decode(RowLead.self, from: Data(feed.lead.utf8))
     // A row or a few that come or go move; another list altogether stands there at once.
     let few = !blocks.isEmpty && abs(count(blocks) - count(next)) <= 12 && blocks.map(\.id) == next.map(\.id)
+    let held = position.held()
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) { blocks = next }
-    if let place, place != feed.place { position.start(animated: false) }
+    let moved = place != nil && place != feed.place
+    if moved { position.start(animated: false) }
     place = feed.place
     noteRows()
+    if !moved { position.keep(held) }
     position.shared = shared
     if !blocks.isEmpty { position.meet() }
   }
 
-  // Every shape the page takes, also the one iOS turns it to for a picture while the app is away: any of them measures the rows anew.
+  // Every shape the page takes, also the ones iOS gives it for its own pictures while the app is away, such as without the strip beside it: any of them, as another text size, measures the rows anew.
   private struct Pose: Equatable {
+    let room: CGFloat?
+    let text: DynamicTypeSize
     let wide: Bool
     let width: UserInterfaceSizeClass?
     let window: String?
@@ -309,7 +315,7 @@ struct RowListView: ExpoSwiftUI.View {
     .modifier(Refreshes(enabled: props.refreshes) { props.onRefresh([:]) })
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
-    .onChange(of: Pose(wide: wide, width: width, window: pose?.window)) {
+    .onChange(of: Pose(room: pose?.room, text: text, wide: wide, width: width, window: pose?.window)) {
       position.save()
       noteRows()
       position.follow()
@@ -726,18 +732,19 @@ private struct TilesEdge: View {
 
 // One line of a grid as one row of the list, so a grid of thousands draws only the lines on screen. The first may hold the leading tile beside three lines of single ones.
 private struct TileLine: Identifiable, Equatable {
+  // Its place, not its first tile: one tile more or another number of columns moves every tile after it, and the list would throw all its lines away.
+  let id: Int
   let columns: Int
   let leads: Bool
   let tiles: [RowRef]
-  var id: String { tiles.first?.id ?? "" }
 
   static func lines(_ rows: [RowRef], columns: Int, leads: Bool) -> [TileLine] {
     let columns = max(columns, 1)
     let first = leads && columns > 2 && rows.count > 1 ? min(1 + (columns - 2) * TileLayout.leadLines, rows.count) : 0
-    let rest = stride(from: first, to: rows.count, by: columns).map {
-      TileLine(columns: columns, leads: false, tiles: Array(rows[$0..<min($0 + columns, rows.count)]))
+    let top = first == 0 ? [] : [TileLine(id: 0, columns: columns, leads: true, tiles: Array(rows[0..<first]))]
+    return top + stride(from: first, to: rows.count, by: columns).enumerated().map { at, from in
+      TileLine(id: top.count + at, columns: columns, leads: false, tiles: Array(rows[from..<min(from + columns, rows.count)]))
     }
-    return first == 0 ? rest : [TileLine(columns: columns, leads: true, tiles: Array(rows[0..<first]))] + rest
   }
 }
 
@@ -756,7 +763,7 @@ private struct TileLineView: View, Equatable {
   var body: some View {
     TileLayout(columns: line.columns, leads: line.leads, shape: shape, gap: Self.gap) {
       ForEach(line.tiles) { tile in
-        TileView(row: tile, leads: line.leads && tile.id == line.id, inks: inks, send: send).environment(\.itemId, tile.id)
+        TileView(row: tile, leads: line.leads && tile.id == line.tiles.first?.id, inks: inks, send: send).environment(\.itemId, tile.id)
       }
     }
   }
@@ -922,7 +929,12 @@ private struct PictureFace: View {
   private var picture: some View {
     if let mark = content.mark {
       Group {
-        if mark.kind == .picture, mark.source != nil { MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { words } } else { words }
+        if mark.kind != .picture || mark.source == nil && mark.wants == nil {
+          words
+        } else {
+          // Plain while its picture is on its way, so only one without a picture says its title.
+          MarkPicture(mark: mark, fill: true, strength: faded ? 0.3 : 1) { Color.clear }
+        }
       }
       .modifier(Wanted(mark: mark))
     } else {
@@ -939,7 +951,8 @@ private struct PictureFace: View {
           Image(systemName: symbol).font(.title3)
         }
       }
-      Text(content.title).font(.footnote.weight(.medium)).lineLimit(3)
+      // Any larger and a tile holds only the start of one word.
+      Text(content.title).font(.footnote.weight(.medium)).dynamicTypeSize(...DynamicTypeSize.accessibility1).lineLimit(3)
     }
     .foregroundStyle(faded ? .secondary : .primary)
     .multilineTextAlignment(.center)

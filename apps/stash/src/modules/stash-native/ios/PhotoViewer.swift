@@ -20,6 +20,7 @@ struct PhotoViewer: View {
   @State private var turning = false
   @State private var zoomed = false
   @State private var asking = false
+  @State private var sideways = false
 
   init(save: OpenedSave, accent: Color, zoom: Namespace.ID, act: @escaping (String) -> Void, close: @escaping () -> Void) {
     self.save = save
@@ -37,7 +38,7 @@ struct PhotoViewer: View {
 
   var body: some View {
     ZStack {
-      Color.black.ignoresSafeArea()
+      Color.black.ignoresSafeArea().onGeometryChange(for: Bool.self) { $0.size.width > $0.size.height } action: { sideways = $0 }
       if pictures.isEmpty { face } else { strip.ignoresSafeArea() }
       VStack(spacing: 0) {
         bar
@@ -62,6 +63,8 @@ struct PhotoViewer: View {
       Button("Cancel", role: .cancel) {}
       Button("Delete", role: .destructive) { act("delete") }
     }
+    // The question too stands on the dark picture, where the page's own tint is unreadable by day.
+    .tint(accent)
   }
 
   // What it is, where it has no picture.
@@ -158,7 +161,8 @@ struct PhotoViewer: View {
   }
 
   private func round(_ symbol: String) -> some View {
-    Image(systemName: symbol).font(.body.weight(.semibold)).frame(width: 34, height: 34)
+    // Any larger and it leaves its circle.
+    Image(systemName: symbol).font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).frame(width: 34, height: 34)
   }
 
   private var foot: some View {
@@ -193,11 +197,13 @@ struct PhotoViewer: View {
             .accessibilityLabel("Delete")
         }
       }
-      .tint(accent)
     }
-    .frame(maxWidth: 420)
+    .frame(maxWidth: sideways ? 320 : 420)
     .padding(.horizontal, 16)
     .padding(.bottom, 12)
+    // Sideways the picture leaves room at its sides, so the buttons keep within it, on its own middle.
+    .frame(maxWidth: .infinity)
+    .ignoresSafeArea(.container, edges: sideways ? .horizontal : [])
   }
 
   // The one thing to do first, as wide as the foot leaves it.
