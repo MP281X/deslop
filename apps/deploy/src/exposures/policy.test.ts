@@ -14,11 +14,12 @@ const STASH = Exposure.make({hostname: 'stash.example.com', name: ExposureName.m
 
 // One line of `ss` for a listener on Stash's port, with the processes behind it.
 function line(address: string, ...pids: readonly number[]) {
-	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${pipe(
+	const holders = pipe(
 		pids,
 		Array.map(pid => `("node",pid=${pid},fd=21)`),
 		Array.join(',')
-	)}`
+	)
+	return `tcp LISTEN 0 511 ${address}:5108 0.0.0.0:* ${String.isEmpty(holders) ? '' : `users:(${holders})`}`
 }
 
 function runtime(name: string, domain = Option.some('example.com')) {

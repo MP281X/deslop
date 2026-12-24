@@ -219,6 +219,12 @@ it('reads what 127.0.0.1 reaches and the processes behind it, a forged name hidi
 		]
 	)
 	assert.isTrue(Option.isNone(loopbackSockets(`${lines[0]}\ntcp LISTEN`)))
+	// A process named with a line break, which would leave the first line with one holder.
+	assert.isTrue(
+		Option.isNone(
+			loopbackSockets('tcp LISTEN 0 5 *:1 *:* users:(("x",pid=111,fd=5),("\ntcp L 0 0 *:2 ",pid=112,fd=5))')
+		)
+	)
 })
 
 it('names the service a process runs in, the user’s apart from the machine’s of one name', () => {

@@ -173,7 +173,7 @@ export function unitFailures(text: string) {
 	)
 }
 
-// A line of `ss`, with every process behind the socket: one may be inherited or reused, so all of them must agree before it is ownership evidence. A process may name itself like another's number, which only adds that one.
+// A line of `ss`, with every process behind the socket: one may be inherited or reused, so all of them must agree before it is ownership evidence. A process may name itself like another's number, which only adds that one, or with a line break, which leaves a line unread.
 export class Listener extends Schema.Class<Listener, {readonly brand: unique symbol}>('deploy/Listener')({
 	address: Schema.String,
 	port: Schema.FiniteFromString,
@@ -189,7 +189,9 @@ export function loopbackSockets(text: string) {
 		Array.map(line =>
 			pipe(
 				line,
-				String.match(/^(?<protocol>\S+)\s+\S+\s+\d+\s+\d+\s+(?<address>\S+:(?<port>\d+))\s/u),
+				String.match(
+					/^(?<protocol>\S+)\s+\S+\s+\d+\s+\d+\s+(?<address>\S+:(?<port>\d+))\s+\S+\s*(?:users:\(\(.+,fd=\d+\)\)\s*)?$/u
+				),
 				Option.flatMap(match =>
 					Schema.decodeUnknownOption(Listener)({
 						...match.groups,
