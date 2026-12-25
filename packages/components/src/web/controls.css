@@ -136,29 +136,28 @@
 	display: none;
 }
 
-/* An item's mark: a logo, a glyph or a person, square except for a person's picture. */
+/* An item's mark in the middle of its 32 px column: an app's icon, a logo or a symbol. */
 .ui-mark {
 	display: inline-grid;
 	flex: none;
 	place-items: center;
 	box-sizing: border-box;
-	width: 20px;
-	height: 20px;
-	background: var(--fill);
+	width: 32px;
+	height: 32px;
 	color: var(--muted);
 	overflow: hidden;
 }
 
 .ui-mark > img {
-	width: 14px;
-	height: 14px;
+	width: 24px;
+	height: 24px;
 	object-fit: contain;
 }
 
-/* An app's own pixel icon fills the square. */
-.ui-mark > img[data-pixel] {
-	width: 20px;
-	height: 20px;
+/* An app's own icon, drawn on 32 pixels: each stays whole. */
+img[data-pixel] {
+	width: 32px;
+	height: 32px;
 	image-rendering: pixelated;
 }
 
@@ -172,6 +171,7 @@
 .ui-mark[data-large] {
 	width: 36px;
 	height: 36px;
+	background: var(--fill);
 }
 
 .ui-mark[data-large]:not([data-picture]) > img {
@@ -179,8 +179,12 @@
 	height: 20px;
 }
 
+/* Beside a control's words, square until their picture is in. */
 .ui-mark[data-person] {
 	position: relative;
+	width: 20px;
+	height: 20px;
+	background: var(--fill);
 	font: 500 0.6875rem/1 var(--font);
 }
 
@@ -196,10 +200,6 @@
 
 .ui-mark[data-person]:has(> img[data-loaded]) > .ui-initial {
 	visibility: hidden;
-}
-
-.ui-mark[data-plain] {
-	background: none;
 }
 
 /* A picture fills exactly the box it is given, cropped to it. */
