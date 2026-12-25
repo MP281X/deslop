@@ -5,6 +5,7 @@ import type {Headers} from 'effect/http'
 import {requireNativeModule} from 'expo'
 import {fetch} from 'expo/fetch'
 import {AppState} from 'react-native'
+import type {AppStateStatus} from 'react-native'
 
 import {registerTokens, untilAnswered} from '#client/push.ts'
 import {ApnsError} from '#shared/apns.ts'
@@ -22,17 +23,20 @@ function stopListening(listener: {remove: () => void}) {
 	return Effect.sync(() => listener.remove())
 }
 
-export const activation = Stream.callback<void>(queue =>
-	Effect.acquireRelease(
-		Effect.sync(() => {
-			Queue.offerUnsafe(queue, undefined)
-			return AppState.addEventListener('change', state => {
-				if (state === 'active') Queue.offerUnsafe(queue, undefined)
-			})
-		}),
-		stopListening
+export function turned(to: AppStateStatus) {
+	return Stream.callback<void>(queue =>
+		Effect.acquireRelease(
+			Effect.sync(() =>
+				AppState.addEventListener('change', state => {
+					if (state === to) Queue.offerUnsafe(queue, undefined)
+				})
+			),
+			stopListening
+		)
 	)
-)
+}
+
+export const activation = Stream.concat(Stream.succeed(undefined), turned('active'))
 
 // The tokens an app registers in place of alert ones: those that start the Live Activities of `bundle`.
 export type ActivityTokens = {readonly bundle: string; readonly tokens: Stream.Stream<{readonly value: unknown}>}
@@ -66,12 +70,12 @@ const firstFrame = Effect.callback<void>(resume => {
 })
 
 // A fresh account or foreground activation reads the current Keychain headers again, and a changed account cancels it.
-export const registerNotifications = Effect.fn('Notifications.registerNotifications')(function* <E>(
+export function registerNotifications<E>(
 	origin: string,
 	sessionHeaders: Effect.Effect<Headers.Headers, E>,
 	activities: Option.Option<ActivityTokens>
 ) {
-	if (!String.startsWith(origin, 'https://')) return
+	if (!String.startsWith(origin, 'https://')) return Stream.empty
 	const url = `${origin}${NOTIFICATIONS_PATH}`
 	const tokens = Option.match(activities, {onNone: () => alertTokens(), onSome: Struct.get('tokens')})
 	const register = Effect.fnUntraced(function* (headers: Headers.Headers, token: ApnsToken) {
@@ -93,12 +97,11 @@ export const registerNotifications = Effect.fn('Notifications.registerNotificati
 		if (!(yield* untilAnswered(asAuthError('Notifications could not be asked about')(asked)))) return Stream.empty
 		return registerTokens(tokens, token => register(headers, token))
 	})
-	yield* activation.pipe(
+	return activation.pipe(
 		Stream.switchMap(() =>
 			Stream.unwrap(Effect.match(connect, {onFailure: () => Stream.empty, onSuccess: Function.identity}))
 		),
-		Stream.runDrain,
-		Effect.provideService(FetchHttpClient.Fetch, fetch),
-		Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
+		Stream.provideService(FetchHttpClient.Fetch, fetch),
+		Stream.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 	)
-})
+}

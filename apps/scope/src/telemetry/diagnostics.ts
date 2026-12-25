@@ -1,5 +1,5 @@
 import type {Cause} from 'effect'
-import {Number, Array, Effect, Option, Order, Predicate, Record, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {SqlClient, SqlError} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -7,23 +7,16 @@ import {SqlSchema} from 'effect/sql'
 import {TelemetryError} from '@deslop/runtime/shared/activity'
 import {answered} from '@deslop/runtime/shared/spans'
 
-import {
-	DiagnosticLog,
-	Log,
-	MISSING,
-	SpanId,
-	SpanLink,
-	SpanLocator,
-	SpanMetadata,
-	StoredAttributes,
-	StoredSpanLink,
-	TraceId,
-	TraceIds
-} from './contract.ts'
+import {DiagnosticLog, Log, Span, SpanId, SpanLink, SpanLocator, SpanMetadata, TraceId, TraceIds} from './contract.ts'
 import {traceTree} from './tree.ts'
 
 // The whole connected component shares one budget, including its roots, failures and the selected span.
 export const TIMELINE_SPANS = 512
+
+// A span's whole messages, and its attributes with the statement it ran.
+export type SpanSaid = typeof SpanSaid.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- A SQL row read once in place.
+const SpanSaid = Schema.Struct(Struct.pick(Span.fields, ['attributes', 'error', 'exception', 'name']))
 
 // What a read's failure says to whoever asked: its own words where it has them, else that the store failed.
 export type ReadFailure = SqlError.SqlError | Schema.SchemaError | Cause.NoSuchElementError | TelemetryError
@@ -35,27 +28,10 @@ export function toTelemetryError(cause: ReadFailure) {
 
 export function diagnosticReads(sql: SqlClient.SqlClient) {
 	// Ids are blobs in SQL and hex outside; `nullif` turns `hex(NULL)`'s '' back into an absence.
-	// A single export can be a megabyte. Bound the text too so even 512 wide spans fit a binary frame.
-	// Inspection reads complete failures with the selected spans’ attributes.
-	const spanColumns = sql`
-			lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
-			nullif(lower(hex(spans.parent)), '') AS parentSpanId,
-			resources.service, resources.runtime,
-			CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
-			spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
-			spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception
-		`
-	const spanFrom = sql`
-			FROM chosen CROSS JOIN spans ON spans.id = chosen.id
-			CROSS JOIN traces ON traces.id = spans.trace
-			CROSS JOIN resources ON resources.id = spans.resource
-		`
 	const logFacts = sql`
 			logs.id, nullif(lower(hex(traces.traceId)), '') AS traceId, nullif(lower(hex(logs.span)), '') AS spanId,
 			logs.time, logs.severity, logs.message
 		`
-	const logColumns = sql`${logFacts}, logs.attributes, traces.receivedAt, resources.service, resources.runtime, resources.version`
-	const logFrom = sql`FROM logs JOIN traces ON traces.id = logs.trace JOIN resources ON resources.id = logs.resource`
 	function traceIds(ids: string) {
 		return sql`(SELECT unhex(value) FROM json_each(${ids}))`
 	}
@@ -71,6 +47,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 		Result: Schema.Struct({
 			...SpanMetadata.fields,
 			failedChildOmitted: Schema.BooleanFromBit,
+			isRoot: Schema.BooleanFromBit,
 			stream: Schema.BooleanFromBit,
 			total: Schema.Natural,
 			visible: Schema.BooleanFromBit
@@ -121,12 +98,21 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 					JOIN spans child ON child.id = chosen.id
 					JOIN spans parent ON parent.trace = child.trace AND parent.span = child.parent
 			)
-			SELECT ${spanColumns}, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
+			-- One name or message can be a megabyte: what is shown of a failure is read whole beside its attributes.
+			SELECT lower(hex(traces.traceId)) AS traceId, lower(hex(spans.span)) AS spanId,
+				nullif(lower(hex(spans.parent)), '') AS parentSpanId, resources.service, resources.runtime,
+				CASE WHEN length(spans.name) > 2048 THEN substr(spans.name, 1, 2047) || '…' ELSE spans.name END AS name,
+				spans.start, spans.duration, CASE spans.status WHEN 1 THEN 'failed' WHEN 2 THEN 'denied' ELSE 'ok' END AS status,
+				spans.kind = 1 AS stream, substr(spans.error, 1, 1024) AS error, substr(spans.exception, 1, 1024) AS exception,
+				spans.span IS traces.root AS isRoot, spans.id IN visible AS visible, (SELECT total FROM bounds) AS total,
 				spans.status = 1 AND EXISTS (
 					SELECT 1 FROM spans child WHERE child.trace = spans.trace AND child.parent = spans.span
 						AND child.status = 1 AND child.id NOT IN visible
 				) AS failedChildOmitted
-			${spanFrom} ORDER BY spans.start, spans.id
+			FROM chosen CROSS JOIN spans ON spans.id = chosen.id
+			CROSS JOIN traces ON traces.id = spans.trace
+			CROSS JOIN resources ON resources.id = spans.resource
+			ORDER BY spans.start, spans.id
 		`
 	})
 	const earliestLog = SqlSchema.findOne({
@@ -137,24 +123,7 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 	})
 	const listLinks = SqlSchema.findAll({
 		Request: TraceIds,
-		Result: Schema.Struct({
-			linkedSpanId: pipe(
-				StoredSpanLink.fields.linkedSpan,
-				Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
-				Schema.decodeTo(SpanId)
-			),
-			linkedTraceId: pipe(
-				StoredSpanLink.fields.linkedTrace,
-				Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
-				Schema.decodeTo(TraceId)
-			),
-			spanId: pipe(
-				StoredSpanLink.fields.span,
-				Schema.decodeTo(Schema.flip(Schema.Uint8ArrayFromHex)),
-				Schema.decodeTo(SpanId)
-			),
-			traceId: TraceId
-		}).pipe(Schema.decodeTo(SpanLink)),
+		Result: SpanLink,
 		execute: ids => sql`
 				WITH joined AS (
 					SELECT traces.traceId AS trace, links.span, target.traceId AS linkedTrace, links.linkedSpan,
@@ -171,8 +140,8 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 					UNION ALL SELECT linkedTrace, linkedSpan, trace, span, start FROM joined WHERE awaited AND NOT started
 				)
 				-- One link per run, from its earliest source: SQLite takes a row's other columns from where min() found it.
-				SELECT lower(hex(trace)) AS traceId, span AS spanId, linkedTrace AS linkedTraceId, linkedSpan AS linkedSpanId,
-					min(start) FROM hung GROUP BY trace
+				SELECT lower(hex(trace)) AS traceId, lower(hex(span)) AS spanId, lower(hex(linkedTrace)) AS linkedTraceId,
+					lower(hex(linkedSpan)) AS linkedSpanId, min(start) FROM hung GROUP BY trace
 			`
 	})
 	// The trace and every trace a span link joins to it, either way, up to 64 traces, so one open trace never reads a whole chain of runs.
@@ -194,17 +163,12 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			`
 	})
 
-	const spanAttributes = SqlSchema.findOneOption({
+	const readAttributes = SqlSchema.findOne({
 		Request: SpanLocator,
-		Result: Schema.Struct({
-			attributes: StoredAttributes,
-			error: SpanMetadata.fields.error,
-			exception: SpanMetadata.fields.exception,
-			name: Schema.String,
-			statement: Schema.OptionFromNullOr(Schema.String)
-		}),
+		Result: SpanSaid,
 		execute: locator => sql`
-				SELECT spans.attributes, spans.error, spans.exception, spans.name, statements.text AS statement
+				SELECT iif(statements.id IS NULL, spans.attributes, json_set(spans.attributes, '$."db.query.text"', statements.text)) AS attributes,
+					spans.error, spans.exception, spans.name
 				FROM traces JOIN spans ON spans.trace = traces.id
 				LEFT JOIN statements ON spans.statement = statements.id
 				WHERE traces.traceId = unhex(${locator.traceId}) AND spans.span = unhex(${locator.spanId})
@@ -223,43 +187,27 @@ export function diagnosticReads(sql: SqlClient.SqlClient) {
 			`
 	})
 
-	const linkedIds = Effect.fnUntraced(function* (traceId: TraceId) {
-		return pipe(yield* listLinkedTraces(traceId), Array.map(Struct.get('id')), Array.sort(Order.String))
-	})
-	const timelineOf = Effect.fnUntraced(function* (id: TraceId, ids: readonly TraceId[], spanId: Option.Option<SpanId>) {
-		if (Array.isReadonlyArrayEmpty(ids)) return Option.none()
-		const links = yield* listLinks(ids)
-		const spans = yield* listSpanMetadata({ids, pins: Array.map(links, SpanLink.target), spanId})
-		if (Array.isReadonlyArrayNonEmpty(spans)) {
-			return Option.some(traceTree(id, spans, spans[0].start, links, spans[0].total))
-		}
-		return Option.map((yield* earliestLog(ids)).at, start => traceTree(id, [], start, []))
-	})
-	const attributesOf = Effect.fnUntraced(function* (ids: readonly TraceId[], span: SpanLocator) {
-		if (!Array.contains(ids, span.traceId)) return Option.none()
-		return Option.map(yield* spanAttributes(span), row => ({
-			attributes: Option.match(row.statement, {
-				onNone: () => Record.remove(row.attributes, 'db.query.text'),
-				onSome: text => Record.set(row.attributes, 'db.query.text', text)
-			}),
-			error: row.error,
-			exception: row.exception,
-			name: row.name
-		}))
-	})
 	return {
-		fragments: {logColumns, logFrom},
-		readAttributes: attributesOf,
+		logFacts,
+		readAttributes,
 		readLogs: (span: SpanLocator, limit: number) =>
 			Effect.map(readLogRows({limit, spanId: span.spanId, traceId: span.traceId}), rows => ({
 				logs: Array.take(rows, limit),
 				more: rows.length > limit
 			})),
 		readTimeline: Effect.fnUntraced(function* (id: TraceId, spanId: Option.Option<SpanId> = Option.none()) {
-			const ids = yield* linkedIds(id)
-			const tree = yield* timelineOf(id, ids, spanId)
-			if (Option.isNone(tree)) return yield* answered(TelemetryError.make({message: MISSING}))
-			return {ids, tree: tree.value}
+			const ids = Array.map(yield* listLinkedTraces(id), Struct.get('id'))
+			const links = yield* listLinks(ids)
+			const spans = yield* listSpanMetadata({ids, pins: Array.map(links, SpanLink.target), spanId})
+			if (Array.isReadonlyArrayNonEmpty(spans)) return traceTree(id, spans, spans[0].start, links, spans[0].total)
+			const start = yield* earliestLog(ids)
+			if (Option.isSome(start.at)) return traceTree(id, [], start.at.value, [])
+			return yield* answered(
+				TelemetryError.make({
+					message:
+						'No kept telemetry has this trace id: check the id, or reproduce it: a trace is kept for thirty days.'
+				})
+			)
 		})
 	}
 }

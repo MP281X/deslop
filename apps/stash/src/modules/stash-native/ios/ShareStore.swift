@@ -79,12 +79,13 @@ struct ShareStore: Sendable {
   let uploads: ShareUploads
   private let server: StashServer
 
-  init(app: Bundle) throws {
-    uploads = try ShareUploads(app: app, folder: "uploads") { body, data, response, _ in
+  init?(app: Bundle) throws {
+    guard let uploads = ShareUploads(app: app, folder: "uploads", answered: { body, data, response, _ in
       let answer = ShareAnswer(data: data, response: response)
       try? answer.record(for: body)
       answer.tell(of: body)
-    }
+    }) else { return nil }
+    self.uploads = uploads
     server = try StashServer(app: app)
   }
 
@@ -113,14 +114,19 @@ struct ShareAnswer: Codable {
     body.appendingPathExtension("outcome")
   }
 
+  // Why it is refused for good, in the alert and on its tile alike: a page that a proxy put in the answer's place is no reason.
+  var refusal: String {
+    let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
+    return reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason
+  }
+
   // Tells of a save that did not land. One that landed says nothing.
   func tell(of body: URL) {
     let id = ShareUploads.id(body)
     if accepted { return ShareFailure.settled(id) }
-    let reason = message.trimmingCharacters(in: .whitespacesAndNewlines)
     ShareFailure.tell(
       id, title: final ? "Not saved" : "Not saved yet",
-      cause: final ? (reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason) : "Stash could not be reached. It is sent again when you open Stash.",
+      cause: final ? refusal : "Stash could not be reached. It is sent again when you open Stash.",
       waits: { FileManager.default.fileExists(atPath: body.path) })
   }
 

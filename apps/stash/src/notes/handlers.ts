@@ -1,12 +1,12 @@
-import {Array, Effect, Function, Match, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Match, Option, Schema, String, Struct, pipe} from 'effect'
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 
-import {Capture, FileType, NoteId, NotesRpcs, unsupportedUpload} from './contract.ts'
 import type {NotesError} from './contract.ts'
+import {Capture, FileType, NoteId, NotesRpcs} from './contract.ts'
 import {SiteIcons} from './icons.ts'
 import {Notes} from './server.ts'
 
@@ -69,13 +69,10 @@ export const notesHttp = layerHttp(
 		const file = Effect.catchTag(
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
-				const type = yield* Effect.catchTag(
-					Schema.decodeUnknownEffect(FileType)(
-						pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
-					),
-					'SchemaError',
-					Function.constant(Effect.fail(unsupportedUpload))
-				)
+				const type = pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
+				if (!Schema.is(FileType)(type)) {
+					return HttpServerResponse.text('Share a link, text or a JPEG photo.', {status: 422})
+				}
 				const saved = yield* notes.captureFile({body: request.stream, id: (yield* noteIdParam).id, type})
 				return HttpServerResponse.empty({status: saved.inserted ? 201 : 204})
 			}),

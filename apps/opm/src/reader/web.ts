@@ -31,7 +31,7 @@ import {chapterTitle} from '#chapters/contract.ts'
 import {pageAspect, pageImage} from '#downloads/screen.ts'
 import {loadingChapter, sectionPath} from '#library/screen.ts'
 import {imaged, readerSized, Message} from '#navigation/screen.ts'
-import {spreadFrame, LOADING_PAGE, PAGE_WORDS} from '#reader/screen.ts'
+import {LOADING_PAGE, PAGE_WORDS, spreadColumns} from '#reader/screen.ts'
 import {scanPath, scanBounds} from '#reader/shared.ts'
 
 type ImageEvent = typeof ImageEvent.Type
@@ -314,16 +314,14 @@ const Pager = Mount.makeStream(
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			}),
+			// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
 			Stream.merge(
 				watch<never>(() => {
-					node.addEventListener(
-						'scroll',
-						() => {
-							MutableRef.set(moves.stood, standing(node))
-						},
-						{passive: true}
-					)
-					// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
+					// Noted as it scrolls, so a chapter that joins finds where the strip stood before it.
+					const pages = node
+					function scrolled() {
+						MutableRef.set(moves.stood, standing(pages))
+					}
 					const grown = new MutationObserver(() => {
 						const stood = Option.getOrUndefined(MutableRef.get(moves.stood))
 						if (Predicate.isUndefined(stood) || !stood.slot.isConnected) return
@@ -334,8 +332,12 @@ const Pager = Mount.makeStream(
 						node.scrollTo({behavior: 'instant', left: node.scrollLeft + left})
 						Option.map(MutableRef.get(moves.requested), slideTo)
 					})
+					node.addEventListener('scroll', scrolled, {passive: true})
 					grown.observe(node, {childList: true})
-					return () => grown.disconnect()
+					return () => {
+						node.removeEventListener('scroll', scrolled)
+						grown.disconnect()
+					}
 				})
 			)
 		)
@@ -387,14 +389,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 								// A slot whose pages are not mounted yet, as after a run of quick turns, waits visibly.
 								Array.isReadonlyArrayEmpty(turn.pages) && Spinner(h, LOADING_PAGE).key('wait'),
 								Array.isReadonlyArrayNonEmpty(turn.pages) &&
-									Paper(
-										h,
-										Option.map(Option.fromUndefinedOr(spreadFrame(turn.pages, screen.readerSize)), found => {
-											const width = found.left.width + found.right.width
-											const available = `min(calc(100% - var(--reader-seam)), ${width}px)`
-											return `calc(${available} * ${found.left.width / width}) calc(${available} * ${found.right.width / width})`
-										})
-									)
+									Paper(h, spreadColumns(turn.pages, screen.readerSize))
 										.key('paper')
 										.children(
 											Array.map(turn.pages, page =>

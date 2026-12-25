@@ -16,7 +16,7 @@ export function roomPosition(points: readonly {readonly clientX: number; readonl
 
 // Pixel placement of a cursor inside the viewport: keeps the cursor on screen across resizes and hides labels over the 768px reading column.
 export function cursorLayout(cursor: {readonly name: string; readonly x: number; readonly y: number}, viewport: Size) {
-	const x = Number.clamp(cursor.x * viewport.width, {maximum: Number.max(0, viewport.width), minimum: 0})
+	const x = cursor.x * viewport.width
 	// An 8px glyph plus 28px for the icon and padding.
 	const labelWidth = cursor.name.length * 8 + 28
 	// The label sits right of the cursor, or left of it near the screen's edge, and hides where it would cover the 768px column.
@@ -29,7 +29,7 @@ export function cursorLayout(cursor: {readonly name: string; readonly x: number;
 		over,
 		upward: cursor.y * viewport.height > viewport.height - 20,
 		x,
-		y: Number.clamp(cursor.y * viewport.height, {maximum: Number.max(0, viewport.height), minimum: 0})
+		y: cursor.y * viewport.height
 	}
 }
 
@@ -90,19 +90,7 @@ export class Drawing extends Schema.Class<Drawing, {readonly brand: unique symbo
 	trails: Schema.Array(Pass),
 	viewport: Viewport,
 	visitors: Visitors
-}) {
-	// Nothing to redraw: no trail on either side, and every cursor where it was.
-	static isStill(this: void, previous: Drawing, next: Drawing) {
-		return (
-			Array.isReadonlyArrayEmpty(previous.trails) &&
-			Array.isReadonlyArrayEmpty(next.trails) &&
-			previous.viewport.width === next.viewport.width &&
-			previous.viewport.height === next.viewport.height &&
-			previous.visitors.length === next.visitors.length &&
-			Array.every(previous.visitors, (visitor, index) => visitor === next.visitors[index])
-		)
-	}
-}
+}) {}
 
 export function frame(
 	room: Option.Option<Scene>,

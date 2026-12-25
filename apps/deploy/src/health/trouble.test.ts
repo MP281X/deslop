@@ -5,10 +5,9 @@ import {Array, DateTime, Duration, HashMap, Option, String, Struct, pipe} from '
 import {causeOf, troublesOf} from './trouble.ts'
 import type {Since} from './trouble.ts'
 
-import {InventoryItem, ItemId, UnitId} from '#inventory/contract.ts'
+import {InventoryItem, ItemId} from '#inventory/contract.ts'
+import type {AppStarts} from '#inventory/contract.ts'
 import {STOPPED_CLEAN} from '#inventory/shared.ts'
-import {AppStop} from '#metrics/contract.ts'
-import type {AppStarts} from '#metrics/contract.ts'
 
 const NOW = DateTime.makeUnsafe('2026-12-22T12:00:00Z')
 
@@ -18,17 +17,19 @@ function ago(minutes: number) {
 
 function service(name: string, state: string, started = ago(0.1)) {
 	return InventoryItem.make({
-		health: state === 'activating · auto-restart' ? 'error' : 'quiet',
+		// Deploy runs the proxy without owning it as an app.
+		app: pipe(
+			name,
+			String.replace('deslop-', ''),
+			Option.liftPredicate(() => name !== 'deslop-deploy-caddy')
+		),
+		failed: state === 'activating · auto-restart',
 		id: ItemId.make(`user:${name}.service`),
 		kind: 'service',
-		name: UnitId.make(`${name}.service`),
-		// Deploy runs the proxy without owning it as an app.
-		owned: Option.liftPredicate(true, () => name !== 'deslop-deploy-caddy'),
+		name: `${name}.service`,
 		running: state === 'running' || String.startsWith(state, 'activating'),
-		scope: Option.some('user'),
 		started: Option.some(started),
-		state,
-		url: Option.none()
+		state
 	})
 }
 
@@ -38,9 +39,12 @@ function runs(reason: string, ...ended: readonly (readonly [ago: number, ran: nu
 		{
 			app: 'trips',
 			at: Array.map(Array.reverse(ended), run => ago(run[0] - 0.05)),
-			stops: Array.map(ended, run =>
-				AppStop.make({at: ago(run[0]), memory: Option.none(), ran: Option.some(Duration.minutes(run[1])), reason})
-			)
+			stops: Array.map(ended, run => ({
+				at: ago(run[0]),
+				memory: Option.none(),
+				ran: Option.some(Duration.minutes(run[1])),
+				reason
+			}))
 		}
 	] satisfies AppStarts
 }

@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Duration, Effect, Fiber, Function, Number, Option, Ref, pipe} from 'effect'
+import {Array, Duration, Effect, Fiber, Function, Number, Ref, pipe} from 'effect'
 
 import {TestClock} from 'effect/testing'
 
@@ -24,7 +24,7 @@ it.effect(
 			const pending = yield* Effect.forkChild(sources.docker)
 			yield* TestClock.adjust(Duration.seconds(2))
 			const found = yield* Fiber.join(pending)
-			return [found.items.length, Option.isSome(found.source.error)]
+			return [found.items.length, Array.isReadonlyArrayNonEmpty(found.errors)]
 		})
 		assert.deepStrictEqual(yield* scan(0), [0, true])
 		// The second scan joins the read already under way.
@@ -55,6 +55,6 @@ it.effect(
 		const pending = yield* Effect.forkChild(sources.docker)
 		yield* TestClock.adjust(Duration.seconds(2))
 		const found = yield* Fiber.join(pending)
-		assert.deepStrictEqual(found.source.error, Option.some('Still reading'))
+		assert.deepStrictEqual(found.errors, ['Docker: Still reading'])
 	}, Effect.scoped)
 )

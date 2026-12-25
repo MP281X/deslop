@@ -28,11 +28,22 @@ const endPageSession = Effect.provideService(
 	{credentials: 'same-origin', redirect: 'error'}
 )
 
+// A page wakes when it is looked at again or its network returns; one in a hidden tab waits its turn until then.
+export function pageWakes(wake: () => void) {
+	function look() {
+		if (document.visibilityState === 'visible') wake()
+	}
+	addEventListener('online', look)
+	document.addEventListener('visibilitychange', look)
+	return () => {
+		removeEventListener('online', look)
+		document.removeEventListener('visibilitychange', look)
+	}
+}
+
 function layerProtocolAfter(ready: Effect.Effect<void>) {
-	return Socket.layerWebSocket(Effect.map(ready, () => `${location.origin}${RPC_PATH}`)).pipe(
-		Layer.provide(Socket.layerWebSocketConstructorGlobal),
-		layerSocketProtocol
-	)
+	const socket = Socket.layerWebSocket(Effect.map(ready, () => `${location.origin}${RPC_PATH}`))
+	return layerSocketProtocol(Layer.provide(socket, Socket.layerWebSocketConstructorGlobal), pageWakes)
 }
 
 export const layerPageProtocol = layerProtocolAfter(Effect.void)

@@ -28,7 +28,7 @@ class Hoop {
 	constructor(giant: Giant) {
 		this.n = giant.n
 		this.s = giant.s - giant.front
-		this.x = giant.x
+		this.x = giant.x + giant.aside
 		this.y = giant.y + giant.heart
 	}
 

@@ -28,13 +28,11 @@
 }
 body,
 figure,
-p,
-h1 {
+p {
 	margin: 0;
 }
 body {
 	position: relative;
-	overscroll-behavior: none;
 	font:
 		1rem/1.1 Barlow,
 		sans-serif;
@@ -169,7 +167,6 @@ a {
 	display: inline-flex;
 	align-items: center;
 	color: var(--wine);
-	text-decoration: underline;
 	text-underline-offset: 0.19em;
 	text-decoration-thickness: 0.07em;
 	min-height: 48px;
@@ -241,7 +238,6 @@ a:active {
 		transform: rotate(-1.3deg);
 	}
 	.poster-links {
-		grid-area: 3/1;
 		padding: 0.6em 0 0;
 		gap: 0 min(5vw, 3svh);
 		font-size: clamp(1.13rem, min(5vw, 3svh), 1.65rem);

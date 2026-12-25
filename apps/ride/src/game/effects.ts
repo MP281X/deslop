@@ -97,7 +97,7 @@ export function shattered(game: Game, giant: Giant, rider: Rider) {
 		const around = game.dice.next() * 6.28
 		const speed = game.dice.between(12, 46) * wide
 		game.strokes.put({
-			at: [giant.s - giant.front, giant.x, giant.y + giant.heart],
+			at: [giant.s - giant.front, giant.x + giant.aside, giant.y + giant.heart],
 			by: [
 				rider.vs * game.dice.between(0.2, 1.05) + along * speed * 0.4,
 				Math.cos(around) * speed,
@@ -113,14 +113,39 @@ export function shattered(game: Game, giant: Giant, rider: Rider) {
 	}
 }
 
-// Off the giant's chest.
-export function bumped(game: Game, rider: Rider) {
+// One of a giant's own colours.
+function paintOf(giant: Giant, nth: number) {
+	const [red = 1, green = 1, blue = 1] = giant.body.colours(giant.n).subarray(nth * 3, nth * 3 + 3)
+	return [red, green, blue] satisfies Vector
+}
+
+// A part of it is gone.
+export function splintered(game: Game, giant: Giant, rider: Rider) {
+	for (const n of Array.range(1, 12)) {
+		const around = game.dice.next() * 6.28
+		const speed = game.dice.between(8, 26)
+		game.strokes.put({
+			at: [rider.s + 2, rider.x, rider.y + 1.4],
+			by: [rider.vs * game.dice.between(0.4, 1), Math.cos(around) * speed, Math.sin(around) * speed + 5],
+			colour: paintOf(giant, [0, 3, 4, 9][n % 4] ?? 0),
+			falls: 24,
+			life: game.dice.between(0.4, 0.9),
+			long: game.dice.between(0.8, 2),
+			wide: game.dice.between(0.12, 0.3)
+		})
+	}
+}
+
+// Off a giant, or flicked away by it.
+export function bumped(game: Game, rider: Rider, giant: Giant) {
+	// In the colour of what they flew into: only a heart that breaks bursts red.
+	const colour = giant.isTrial ? paintOf(giant, 0) : CLOTH
 	game.jolt(0.5)
 	for (const _ of Array.range(1, 14)) {
 		game.strokes.put({
 			at: [rider.s + 2, rider.x, Number.increment(rider.y)],
 			by: [game.dice.between(-14, 2), game.dice.between(-12, 12), game.dice.between(-4, 14)],
-			colour: CLOTH,
+			colour,
 			life: 0.5,
 			long: game.dice.between(0.6, 1.3),
 			wide: 0.16

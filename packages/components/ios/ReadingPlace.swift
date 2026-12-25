@@ -18,6 +18,12 @@ final class ReadingPosition {
   private var sizeObservation: NSKeyValueObservation?
   private static let waitingLimit = 30
 
+  private static weak var shown: ReadingPosition?
+  // A newer version starts in the same process, so its first list finds the place here.
+  private static var left: Place?
+
+  static func leave() { left = shown?.held() }
+
   // Sends the list to its top, whatever stands first there, so a fold brings back no earlier place.
   func start(animated: Bool) {
     top = nil
@@ -74,7 +80,7 @@ final class ReadingPosition {
     return place(of: list).map { $0.index == stands ? ($0.index, $0.fraction, read?.row) : $0 }
   }
 
-  // Rows came or went, or a line of words above them: the row that was held stays where it was. A fold's own place comes first.
+  // Rows came or went: the row that was held stays where it was. A fold's own place comes first.
   func keep(_ place: Place?) {
     guard var place, top == nil, list != nil else { return }
     // A row that went leaves its place to the one now there.
@@ -127,7 +133,9 @@ final class ReadingPosition {
     list = view
     waitingTries = 0
     // A fold passes through several shapes, and one can bring a new list after the place was already given to the last.
-    top = top ?? read
+    top = top ?? read ?? Self.left
+    Self.left = nil
+    Self.shown = self
     read = nil
     // Only the reader's own scrolling moves the place; a list folded, torn down or rebuilt moves its offset without being read there.
     observation = view.observe(\.contentOffset) { [weak self] list, _ in

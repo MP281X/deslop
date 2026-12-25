@@ -1,16 +1,4 @@
-import {
-	DateTime,
-	Array,
-	Function,
-	HashMap,
-	Option,
-	Order,
-	Schema,
-	SchemaTransformation,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {DateTime, HashMap, Option, Schema, SchemaTransformation, Struct, Tuple, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 import {Model} from 'effect/schema'
@@ -92,22 +80,11 @@ export class ReadingPosition extends Model.Class<ReadingPosition>('ReadingPositi
 	static readonly table = 'reading'
 }
 
-export type Reading = typeof Reading.Type
-export const Reading = Schema.Literals(['unread', 'reading', 'read'])
-
 // Where a reader stands in a chapter they opened; an unread chapter has no position.
 export class Position extends Schema.Class<Position, {readonly brand: unique symbol}>('opm/Position')({
 	done: Schema.Boolean,
 	page: Schema.Natural
-}) {
-	// One meaning everywhere: a chapter is opened from its first page on, and read once finished.
-	static reading(position: Option.Option<Position>) {
-		return Option.match(position, {
-			onNone: Function.constant<Reading>('unread'),
-			onSome: found => (found.done ? 'read' : 'reading')
-		})
-	}
-}
+}) {}
 
 export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: unique symbol}>('opm/ChapterEntry')({
 	...ChapterIdentity.fields,
@@ -120,8 +97,6 @@ export class ChapterEntry extends Schema.Class<ChapterEntry, {readonly brand: un
 export class ReadingChapter extends Schema.Class<ReadingChapter, {readonly brand: unique symbol}>('opm/ReadingChapter')(
 	{...ChapterIdentity.fields, pages: Schema.NonEmptyArray(Schema.NonEmptyString)}
 ) {}
-
-export type ChapterList = readonly ReadingChapter[]
 
 // The chapters newest first, left out for a reader that holds them already, and the revision that names the list.
 export class CatalogueEvent extends Schema.Class<CatalogueEvent, {readonly brand: unique symbol}>('opm/CatalogueEvent')(
@@ -140,13 +115,6 @@ export class ProgressPoint extends Schema.Class<ProgressPoint, {readonly brand: 
 	reading: Position
 }) {}
 
-// The chapter to pick up among those part read: the one read last.
-export function lastRead<Chapter>(readAt: (chapter: Chapter) => Option.Option<DateTime.Utc>) {
-	const byReadAt = Order.mapInput(Option.makeOrder(DateTime.Order), readAt)
-	return (partRead: readonly Chapter[]) =>
-		pipe(partRead, Option.liftPredicate(Array.isReadonlyArrayNonEmpty), Option.map(Array.max(byReadAt)))
-}
-
 // A chapter nobody read was read at this time.
 export const NEVER = DateTime.makeUnsafe(0)
 
@@ -155,23 +123,6 @@ export class ReadingSave extends Schema.Class<ReadingSave, {readonly brand: uniq
 	...ProgressPoint.fields,
 	over: Schema.Array(Schema.DateTimeUtcFromMillis)
 }) {}
-
-// A chapter is new while unread and after the last one finished in its series; before any is finished, none is.
-export function isNewRelease(reading: Reading, number: ChapterNumber, finished: Option.Option<ChapterNumber>) {
-	return reading === 'unread' && Option.exists(finished, last => number > last)
-}
-
-// The last chapter finished in a series listed newest first, none before any is.
-export function lastFinished<Chapter extends Pick<ChapterIdentity, 'number'>>(
-	newestFirst: readonly Chapter[],
-	readingOf: (chapter: Chapter, index: number) => Reading
-) {
-	return pipe(
-		newestFirst,
-		Array.findFirst((chapter, index) => readingOf(chapter, index) === 'read'),
-		Option.map(Struct.get('number'))
-	)
-}
 
 export type Manifest = typeof Manifest.Type
 export const Manifest = Schema.TaggedUnion({
@@ -211,6 +162,18 @@ export class Chapter extends Model.Class<Chapter>('Chapter')({
 	title: Schema.String
 }) {
 	static readonly table = 'chapters'
+}
+
+// The two kinds of sites: the readers have a chapter first, the community indexes follow days or months behind.
+export type SourceKind = typeof SourceKind.Type
+export const SourceKind = Schema.Literals(['readers', 'indexes'])
+
+// Until when a kind of site is left alone.
+export class SourceRest extends Model.Class<SourceRest>('SourceRest')({
+	kind: SourceKind,
+	until: Schema.DateTimeUtcFromMillis
+}) {
+	static readonly table = 'source_rests'
 }
 
 // A community index as cubari answers it.

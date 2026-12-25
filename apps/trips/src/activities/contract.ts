@@ -72,9 +72,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	// Where the day stood when the server last looked, which makes a change urgent.
 	phase: RidePhase,
 	// Only a broadcast carries a version. Older rows and the initial start have none.
-	updatedAt: Schema.OptionFromOptionalKey(DateTimeUtcFromFiniteMillis).pipe(
-		Schema.withConstructorDefault(Effect.succeedNone)
-	)
+	updatedAt: absent(DateTimeUtcFromFiniteMillis)
 }) {}
 
 // Alternate the two storage slots at each handover, however long the journey.

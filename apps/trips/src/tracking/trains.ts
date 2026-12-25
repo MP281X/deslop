@@ -15,7 +15,7 @@ import {
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RideTracking, ProviderFlightId, nonBlank} from '#rides/contract.ts'
+import {RideTracking, nonBlank} from '#rides/contract.ts'
 import type {Ride} from '#rides/contract.ts'
 import {arrivalOf, cancelledOf, localDate, wallTime} from '#rides/shared.ts'
 
@@ -205,7 +205,7 @@ function trenitaliaState(
 }
 
 // The booked leg in one dated run, when the run calls at the booked departure and later at the booked arrival: its boarding and alighting calls.
-export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string, now: DateTime.Utc) {
+export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, now: DateTime.Utc) {
 	const late = Option.getOrElse(run.late, Function.constant(Duration.zero))
 	return pipe(
 		Array.findFirstIndex(run.calls, call => atMinute(call.departure, train.departs)),
@@ -243,7 +243,6 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, key: string,
 				departureEstimated: Option.filter(due, () => Option.isNone(departed)),
 				departureGate,
 				previousGate: previousPlatform(train, departureGate, leg.board.plannedPlatform),
-				providerId: Option.some(ProviderFlightId.make(key)),
 				state: trenitaliaState(run, {...leg, left: Option.isSome(departed)})
 			})
 		})
@@ -270,13 +269,12 @@ export const lookupTrenitalia = Effect.fn('Trains.lookupTrenitalia')(function* <
 			pipe(
 				Schema.decodeUnknownOption(TrenitaliaRun.key)(key),
 				Option.filter(parts => parts[0] === train.number && DateTime.between(localDate(parts[4], ROME), window)),
-				Option.map(parts => ({day: DateTime.toEpochMillis(parts[4]), key, origin: parts[2]}))
+				Option.map(parts => ({day: DateTime.toEpochMillis(parts[4]), origin: parts[2]}))
 			)
 		),
 		Array.getSomes,
 		Effect.partition(
-			candidate =>
-				Effect.map(read(candidate.origin, candidate.day), run => trenitaliaTracking(run, train, candidate.key, now)),
+			candidate => Effect.map(read(candidate.origin, candidate.day), run => trenitaliaTracking(run, train, now)),
 			{concurrency: 1}
 		)
 	)

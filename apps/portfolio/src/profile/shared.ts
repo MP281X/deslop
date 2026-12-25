@@ -1,11 +1,15 @@
-import {Array, Predicate, pipe} from 'effect'
+import {Array, pipe} from 'effect'
 
 import {Route} from 'effect/ui'
 
-import type {SymbolName} from '@deslop/components/model'
-
-const CV_PATH = '/cv'
 // The single source for the home page and the CV, cut to what fits one printed A4 page.
+const CV_PATH = '/cv'
+
+const LANGUAGES = [
+	{language: 'Italian', level: 'Native'},
+	{language: 'English', level: 'C1'},
+	{language: 'Spanish', level: 'Basic'}
+]
 
 const PROFILE = {
 	firstName: 'Matteo',
@@ -23,122 +27,7 @@ const CONTACTS = {
 	phone: {href: 'tel:+393518853376', value: '+39 351 885 3376'}
 }
 
-const SKILLS = [
-	{
-		area: 'Frontend',
-		items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Vite+ (Vite, Vitest, Oxlint)',
-		symbol: 'display'
-	},
-	{area: 'Backend & Data', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE', symbol: 'server.rack'},
-	{area: 'AI', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode', symbol: 'sparkles'},
-	{
-		area: 'Cloud & DevOps',
-		items: 'Docker, AWS, CI/CD (GitHub Actions, GitLab CI), OpenTelemetry, Git, Linux',
-		symbol: 'square.stack.3d.up'
-	}
-] as const satisfies readonly {readonly area: string; readonly items: string; readonly symbol: SymbolName}[]
-
-const PROJECTS = [
-	{
-		description:
-			'A template monorepo built for coding agents: generators, shared patterns, lint rules and skills keep the Effect web and iOS apps they write consistent and high quality.',
-		href: 'https://github.com/MP281X/deslop',
-		name: 'deslop',
-		role: 'Monorepo Template for Coding Agents',
-		stack: 'Effect · React · TypeScript · Expo · Vite+ · MCP'
-	},
-	{
-		description: 'An open-source video platform with FFmpeg/HLS processing and real-time upload progress.',
-		href: 'https://github.com/MP281X/blixter_video',
-		name: 'blixter',
-		role: 'Video Streaming Platform',
-		stack: 'TypeScript · FFmpeg · PostgreSQL · Redis'
-	}
-]
-
-const EXPERIENCE = [
-	{
-		company: 'Datapizza',
-		highlights: [
-			'Building Dual, Datapizza’s platform for AI agents and workflow automation',
-			'Reworked the frontend architecture and the monorepo’s build, lint and CI tooling'
-		],
-		note: 'Freelance',
-		period: 'Sep 2026 – Present',
-		role: 'Full-Stack Developer'
-	},
-	{
-		company: 'Humans.Tech',
-		highlights: [
-			'Set up the shared frontend architecture and tooling for new products',
-			'Built chat interfaces for conversations between people and with AI agents',
-			'Built UI primitives such as tables and virtualized lists for large datasets'
-		],
-		location: 'Frosinone, Italy',
-		period: 'Apr 2026 – Jul 2026',
-		role: 'Frontend Developer'
-	},
-	{
-		company: 'Tinexta Cyber',
-		highlights: [
-			'Built a real-time inventory of devices and cabling for a major telecom company',
-			'Used ElectricSQL in the React frontend to sync every change live to all connected users',
-			'Generated a typed API client from the backend’s OpenAPI schema',
-			'Containerized and deployed services with Docker'
-		],
-		location: 'Udine, Italy',
-		period: 'Oct 2024 – Mar 2026',
-		role: 'Full-Stack Developer'
-	},
-	{
-		company: 'Altitudo',
-		highlights: [
-			'Migrated the build system from Create React App to Vite',
-			'Improved rendering performance with targeted memoization'
-		],
-		location: 'Salzburg, Austria',
-		note: 'Erasmus Internship',
-		period: 'Jan 2024 – Mar 2024',
-		role: 'Frontend Developer'
-	},
-	{
-		company: 'BizAway',
-		highlights: [
-			'Built a type-safe end-to-end API testing framework on the OpenAPI schema',
-			'Built a type-safe email template framework from TSX components'
-		],
-		location: 'Spilimbergo, Italy',
-		note: 'Internship',
-		period: 'Jun 2023 – Aug 2023',
-		role: 'Backend Developer'
-	}
-]
-
-// The degree heads each study, then its school and grade, on every page.
-const EDUCATION = [{details: ['ITS Alto Adriatico', '95/100'], period: '2022 – 2024', title: 'Cloud Developer Diploma'}]
-
-const LANGUAGES = [
-	{language: 'Italian', level: 'Native'},
-	{language: 'English', level: 'C1'},
-	{language: 'Spanish', level: 'Basic'}
-]
-
-// A job's role, note and place, as every view names them under its company.
-const JOBS = Array.map(EXPERIENCE, job => ({
-	...job,
-	details: Array.filter([job.role, job.note, job.location], Predicate.isNotUndefined)
-}))
-
 const name = `${PROFILE.firstName} ${PROFILE.lastName}`
-
-// Each section's heading.
-export const SECTION_TITLES = {
-	education: 'Education',
-	experience: 'Experience',
-	languages: 'Languages',
-	projects: 'Projects',
-	skills: 'Skills'
-} as const
 
 export type PortfolioRoute = typeof PortfolioRoute.Type
 export const PortfolioRoute = Route.union({Cv: Route.make(CV_PATH), Home: Route.make('/')})
@@ -147,9 +36,59 @@ export const ProfileScreen = {
 	contacts: CONTACTS,
 	cvPath: CV_PATH,
 	cvTitle: `${name} CV`,
-	documentTitle: `${PROFILE.firstName} ${PROFILE.lastName} – ${PROFILE.title}`,
-	education: EDUCATION,
-	experience: JOBS,
+	documentTitle: `${name} – ${PROFILE.title}`,
+	// The degree heads each study, then its school and grade, on every page.
+	education: [{details: ['ITS Alto Adriatico', '95/100'], period: '2022 – 2024', title: 'Cloud Developer Diploma'}],
+	experience: [
+		{
+			company: 'Datapizza',
+			details: ['Full-Stack Developer', 'Freelance'],
+			highlights: [
+				'Building Dual, Datapizza’s platform for AI agents and workflow automation',
+				'Reworked the frontend architecture and the monorepo’s build, lint and CI tooling'
+			],
+			period: 'Sep 2026 – Present'
+		},
+		{
+			company: 'Humans.Tech',
+			details: ['Frontend Developer', 'Frosinone, Italy'],
+			highlights: [
+				'Set up the shared frontend architecture and tooling for new products',
+				'Built chat interfaces for conversations between people and with AI agents',
+				'Built UI primitives such as tables and virtualized lists for large datasets'
+			],
+			period: 'Apr 2026 – Jul 2026'
+		},
+		{
+			company: 'Tinexta Cyber',
+			details: ['Full-Stack Developer', 'Udine, Italy'],
+			highlights: [
+				'Built a real-time inventory of devices and cabling for a major telecom company',
+				'Used ElectricSQL in the React frontend to sync every change live to all connected users',
+				'Generated a typed API client from the backend’s OpenAPI schema',
+				'Containerized and deployed services with Docker'
+			],
+			period: 'Oct 2024 – Mar 2026'
+		},
+		{
+			company: 'Altitudo',
+			details: ['Frontend Developer', 'Erasmus Internship', 'Salzburg, Austria'],
+			highlights: [
+				'Migrated the build system from Create React App to Vite',
+				'Improved rendering performance with targeted memoization'
+			],
+			period: 'Jan 2024 – Mar 2024'
+		},
+		{
+			company: 'BizAway',
+			details: ['Backend Developer', 'Internship', 'Spilimbergo, Italy'],
+			highlights: [
+				'Built a type-safe end-to-end API testing framework on the OpenAPI schema',
+				'Built a type-safe email template framework from TSX components'
+			],
+			period: 'Jun 2023 – Aug 2023'
+		}
+	],
 	languageSummary: pipe(
 		LANGUAGES,
 		Array.map(entry => `${entry.language} (${entry.level})`),
@@ -158,7 +97,23 @@ export const ProfileScreen = {
 	languages: LANGUAGES,
 	name,
 	profile: PROFILE,
-	projects: PROJECTS,
+	projects: [
+		{
+			description:
+				'A template monorepo built for coding agents: generators, shared patterns, lint rules and skills keep the Effect web and iOS apps they write consistent and high quality.',
+			href: 'https://github.com/MP281X/deslop',
+			name: 'deslop',
+			role: 'Monorepo Template for Coding Agents',
+			stack: 'Effect · React · TypeScript · Expo · Vite+ · MCP'
+		},
+		{
+			description: 'An open-source video platform with FFmpeg/HLS processing and real-time upload progress.',
+			href: 'https://github.com/MP281X/blixter_video',
+			name: 'blixter',
+			role: 'Video Streaming Platform',
+			stack: 'TypeScript · FFmpeg · PostgreSQL · Redis'
+		}
+	],
 	// The ways to reach the person in one tap, once each, and the CV, under the name.
 	reach: [
 		{...CONTACTS.email, label: 'Email', symbol: 'envelope'},
@@ -166,8 +121,19 @@ export const ProfileScreen = {
 		{...CONTACTS.github, label: 'GitHub', symbol: 'github'},
 		{href: CV_PATH, label: 'CV', symbol: 'doc.text'}
 	],
-	skills: SKILLS,
-	// A project's source, in the same words on every surface.
-	sourceLabel: 'Source on GitHub',
+	skills: [
+		{
+			area: 'Frontend',
+			items: 'TypeScript, React, TanStack (Router, Query, Form, Table), Vite+ (Vite, Vitest, Oxlint)',
+			symbol: 'display'
+		},
+		{area: 'Backend & Data', items: 'Effect, Node.js, Bun, PostgreSQL, Drizzle, OpenAPI, SSE', symbol: 'server.rack'},
+		{area: 'AI', items: 'AI agents, MCP servers, Claude Code, Codex, OpenCode', symbol: 'sparkles'},
+		{
+			area: 'Cloud & DevOps',
+			items: 'Docker, AWS, CI/CD (GitHub Actions, GitLab CI), OpenTelemetry, Git, Linux',
+			symbol: 'square.stack.3d.up'
+		}
+	],
 	summary: 'Building AI agents and web apps end to end with Effect and React.'
 } as const

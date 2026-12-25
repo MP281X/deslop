@@ -137,7 +137,8 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 					}) satisfies LineRide
 			)
 		})),
-		notice: screen.notice,
+		// The page already says it in full.
+		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.listRead))),
 		past: Struct.pick(screen.past, ['any', 'shown']),
 		problem: PaneRead.match(screen.listRead, {
 			Failed: () => paneProblem(screen.listRead),

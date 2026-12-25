@@ -31,10 +31,10 @@ function pageView(screen: OpmScreen, page: Page) {
 		label: `${screen.reader?.title ?? ''}, ${pageLine(Number.increment(page.page), page.count)}`
 	})
 	// Download retries keep their slot while the other pages remain readable.
-	if (page.failed || page.downloadFailed) {
+	if (page.failed) {
 		return unavailable<never>(system, {
 			modifiers: [label],
-			...(page.offline
+			...(screen.offline
 				? {symbol: STATE_SYMBOLS.offline, title: 'This page needs the network'}
 				: {symbol: STATE_SYMBOLS.failed, title: PAGE_WORDS.retrying(page.page)})
 		}).key(key)

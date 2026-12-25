@@ -54,7 +54,8 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		return {
 			ingestLogs: Effect.fn('Ingestion.ingestLogs')(
 				function* (payload: LogsRequest) {
-					yield* store.saveLogs({logs: logsOf(payload, yield* DateTime.now)})
+					const receivedAt = yield* DateTime.now
+					yield* store.saveLogs({logs: logsOf(payload, receivedAt), receivedAt})
 					yield* boundSize
 				},
 				sql.withTransaction,

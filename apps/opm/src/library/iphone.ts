@@ -10,7 +10,7 @@ import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {OpmScreen} from '#app.ts'
 
-import {CHAPTERS, COVER_SHAPE, FILTERS, NO_CHAPTERS, gridOf, newIn} from './screen.ts'
+import {CHAPTERS, COVER_SHAPE, FILTERS, NO_CHAPTERS, newIn} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical.fill', manga: 'book.closed.fill', webcomic: 'scroll.fill'} as const
@@ -20,9 +20,9 @@ const TILES = {narrow: 3, shape: COVER_SHAPE, wide: 5}
 
 // A cover, dimmed once read and its number in the app's colour while new; the ones begun show how far.
 const tile = tilesOf((chapter: ChapterRow) => ({
-	dimmed: chapter.muted,
+	dimmed: chapter.state === 'read',
 	fresh: chapter.fresh,
-	id: chapter.data.id,
+	id: chapter.id,
 	label: chapter.spoken,
 	mark: {kind: 'picture', source: chapter.cover},
 	progress: chapter.progressRatio,
@@ -45,16 +45,17 @@ export function seriesItems(screen: OpmScreen): readonly SidebarItemOptions[] {
 export function chapterGrid(screen: OpmScreen, theme: Theme) {
 	return partView<never>(system, {
 		content: () => {
-			if (screen.empty) return unavailable(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+			if (Array.isReadonlyArrayEmpty(screen.shelf.rows)) {
+				return unavailable(system, {symbol: CHAPTERS.symbol, title: NO_CHAPTERS})
+			}
 			return tileList({
 				accent: APP_TINTS.opm[theme.scheme],
 				// A list of its own for each series starts at its own top, however far down the other was.
 				key: screen.section,
 				lost: screen.row.coverLost,
 				open: screen.row.open,
-				shape: {...TILES, leads: Option.isSome(screen.shelf.pinned)},
-				tiles: Array.map(gridOf(screen.shelf, screen.failedArt), chapter => tile(chapter, undefined)),
-				title: screen.notice
+				shape: {...TILES, leads: screen.shelf.leads},
+				tiles: Array.map(screen.shelf.rows, chapter => tile(chapter, undefined))
 			})
 		},
 		read: Option.getOrElse(screen.failure, () => (screen.waiting ? LOADING : READY)),

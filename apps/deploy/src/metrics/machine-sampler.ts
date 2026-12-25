@@ -1,10 +1,9 @@
 import type {DateTime, FileSystem} from 'effect'
-import {Duration, Effect, Option, Ref, Struct} from 'effect'
+import {Array, Duration, Effect, Option, Ref, Schema, String, pipe} from 'effect'
 
 import {executeProcess} from '@deslop/runtime/server/process'
 
 import {readAppCgroups} from './cgroups.ts'
-import {Point} from './contract.ts'
 import type {Counters, Disk, MetricSource} from './contract.ts'
 import {appShares, counters, linuxDisks, sample} from './sampling.ts'
 import type {AppReading} from './sampling.ts'
@@ -16,6 +15,12 @@ export const machineSampler = Effect.fnUntraced(function* (
 	report: (source: MetricSource, problem: Option.Option<string>) => Effect.Effect<void>
 ) {
 	const apps = readAppCgroups(fs)
+	const lastCounters = yield* Ref.make(Option.none<Counters>())
+	// The newest reading, apart from range buckets, whose latest point is an average.
+	const newest = yield* Ref.make<{readonly latestCpu: Option.Option<number>; readonly load: readonly number[]}>({
+		latestCpu: Option.none(),
+		load: []
+	})
 	const lastApps = yield* Ref.make(Option.none<AppReading>())
 	const storage = yield* Ref.make<readonly Disk[]>([])
 	// A disk that never answers is killed after ten seconds and leaves the last disks read; a row df writes that isn't a disk fails only the disks.
@@ -44,11 +49,7 @@ export const machineSampler = Effect.fnUntraced(function* (
 	)
 	return {
 		// A sample reads /proc, and each app's cgroup, so the history can split memory and CPU by app; a slow or failed cgroup read only drops the apps.
-		measure: Effect.fn('Metrics.sample')(function* (
-			time: DateTime.Utc,
-			disks: readonly Disk[],
-			old: Option.Option<Counters>
-		) {
+		measure: Effect.fn('Metrics.sample')(function* (time: DateTime.Utc) {
 			const files = yield* Effect.all(
 				{
 					load: fs.readFileString('/proc/loadavg'),
@@ -81,11 +82,24 @@ export const machineSampler = Effect.fnUntraced(function* (
 					)
 				)
 			)
-			const value = yield* Effect.mapError(sample(current, files.memory, disks, old, Option.some(files.load)), cause =>
-				DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
+			const disks = yield* Ref.get(storage)
+			const previous = yield* Ref.getAndSet(lastCounters, Option.some(current))
+			const read = yield* Effect.mapError(
+				Effect.all(
+					{
+						load: Schema.decodeEffect(Schema.Array(Schema.FiniteFromString))(
+							pipe(files.load, String.split(' '), Array.take(3))
+						),
+						point: sample(current, files.memory, {apps: shares, disks, previous})
+					},
+					{concurrency: 1}
+				),
+				cause => DeployError.make({cause: Option.some(cause), message: 'The machine sample is unreadable.'})
 			)
-			return {current, value: {...value, point: Point.make(Struct.assign(value.point, {apps: shares}))}}
+			yield* Ref.set(newest, {latestCpu: read.point.cpu, load: read.load})
+			return read.point
 		}),
+		newest,
 		refreshStorage,
 		storage
 	}

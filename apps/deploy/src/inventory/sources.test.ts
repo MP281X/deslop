@@ -2,13 +2,12 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, Effect, HashSet, Ref, Struct} from 'effect'
 
-import type {UnitId} from './contract.ts'
 import {units} from './sources.ts'
 
 it.effect(
 	'keeps the units it can read beside one it cannot, and rejects an unreadable listing',
 	Effect.fnUntraced(function* () {
-		const failed = yield* Ref.make(HashSet.empty<UnitId>())
+		const failed = yield* Ref.make(HashSet.empty<string>())
 		const partial = yield* units(
 			(_name, args) =>
 				Effect.succeed(
@@ -30,7 +29,7 @@ it.effect(
 it.effect(
 	'asks systemd about a system service only once it failed, and from then on',
 	Effect.fnUntraced(function* () {
-		const failed = yield* Ref.make(HashSet.empty<UnitId>())
+		const failed = yield* Ref.make(HashSet.empty<string>())
 		const asked = yield* Ref.make(Array.empty<string>())
 		// What it is asked about in a look at a machine whose first service is in this state.
 		const look = Effect.fnUntraced(function* (active: string) {

@@ -7,7 +7,9 @@ import UIKit
 
 public class DeslopComponentsModule: Module {
   private var monitor: NWPathMonitor?
-  private var offline = false
+  // The interface the network is reached through, beneath any VPN; none while there is no network.
+  private var way: NWInterface?
+  private var started = false
 
   public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
@@ -24,22 +26,31 @@ public class DeslopComponentsModule: Module {
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("mayRestart") { () async -> Bool in
+      await mayRestart()
+    }
+
     Events("reconnected")
     OnStartObserving("reconnected") {
       let monitor = NWPathMonitor()
       self.monitor = monitor
       monitor.pathUpdateHandler = { [weak self, weak monitor] path in
         guard let self, let monitor, monitor === self.monitor else { return }
-        let unavailable = path.status != .satisfied
-        if self.offline && !unavailable { self.sendEvent("reconnected") }
-        self.offline = unavailable
+        // Best first, so one that only stands by behind it changes nothing.
+        let ways = path.status == .satisfied ? path.availableInterfaces : []
+        let way = ways.first { $0.type != .other } ?? ways.first
+        // Back from no network, or on another one, as from Wi-Fi to mobile data. The first answer is only where it starts.
+        if self.started, self.way != way, way != nil { self.sendEvent("reconnected") }
+        self.started = true
+        self.way = way
       }
       monitor.start(queue: .main)
     }
     OnStopObserving("reconnected") {
       self.monitor?.cancel()
       self.monitor = nil
-      self.offline = false
+      self.started = false
+      self.way = nil
     }
 
     ExpoUIView(RemoteImageView.self)
@@ -62,6 +73,50 @@ public class DeslopComponentsModule: Module {
       }
     }
   }
+}
+
+// What the app's address opens stands there again after a restart.
+private struct Reopens: UIViewRepresentable {
+  static let tag = 0xDE5
+
+  func makeUIView(context: Context) -> UIView {
+    let view = UIView()
+    view.tag = Self.tag
+    return view
+  }
+
+  func updateUIView(_ view: UIView, context: Context) {}
+}
+
+public extension Transaction {
+  // What opens while nobody looks, as after a restart, already stands there when they come back.
+  @MainActor static func seen(_ animation: Animation? = nil) -> Transaction {
+    var change = Transaction(animation: animation)
+    change.disablesAnimations = UIApplication.shared.applicationState == .background
+    return change
+  }
+}
+
+public extension View {
+  func reopens() -> some View { background(Reopens().accessibilityHidden(true)) }
+}
+
+// Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.
+@MainActor private func mayRestart() async -> Bool {
+  let app = UIApplication.shared
+  // iOS would suspend the app halfway through the start.
+  let awake = app.beginBackgroundTask()
+  Task {
+    try? await Task.sleep(for: .seconds(15))
+    app.endBackgroundTask(awake)
+  }
+  try? await Task.sleep(for: .seconds(2))
+  let pages = app.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
+  guard app.applicationState == .background, pages.allSatisfy({ page in
+    sequence(first: page) { $0.presentedViewController }.dropFirst().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil }
+  }) else { return false }
+  ReadingPosition.leave()
+  return true
 }
 
 struct ReaderChrome: ViewModifier, Record {

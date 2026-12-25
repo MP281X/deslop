@@ -31,7 +31,7 @@ class Throw extends Rule {
 	override readonly step = (figure: Figure) => {
 		if (figure.rode <= 5 || Option.isSome(figure.rider.on) || figure.isStruck(this.game.time)) return
 		pipe(
-			this.game.others(figure),
+			this.game.carriers(figure),
 			Array.findFirst(friend => lands(figure.rider, friend.rider)),
 			Option.map(friend => {
 				figure.rider.hurry()

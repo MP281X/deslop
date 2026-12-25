@@ -18,14 +18,14 @@ import {
 import {STATUS, countFormat} from '@deslop/components/format'
 
 import {ChapterEntry, ChapterKey, Manifest, NEVER, ProgressPoint, ReadingSave, keyOf, readingAt} from './contract.ts'
-import type {ChapterList, ChapterNumber, ReadingChapter} from './contract.ts'
+import type {ReadingChapter} from './contract.ts'
 
 // Where reading a chapter stands, in the word each surface marks it with: the shelf on the web and the iPhone.
 export const CHAPTER_STATES = {new: STATUS.new, read: 'Read', reading: STATUS.reading, unread: 'Unread'} as const
 
-// How far into a chapter, counting pages from one: "Page 3 of 20", or a spread's "Page 3–4 of 20".
-export function pageLine(page: number, pages: number, last: number = page) {
-	return `Page ${last > page ? `${countFormat.format(page)}–${countFormat.format(last)}` : countFormat.format(page)} of ${countFormat.format(pages)}`
+// How far into a chapter, counting pages from one: "Page 3 of 20".
+export function pageLine(page: number, pages: number) {
+	return `Page ${countFormat.format(page)} of ${countFormat.format(pages)}`
 }
 
 // Whether the reader is wide enough to lay two pages side by side, like a book.
@@ -33,42 +33,12 @@ export function bookOf(size: {height: number; width: number}) {
 	return size.width >= 700 && size.height > 0 && size.width > size.height
 }
 
-// The chapters the reader shows and the chapter in view. Once opened, the strip grows only at its end, so filled gaps cannot move existing pages; a repair starts it again at the chapter being read.
-export type ReaderState = {inView: Option.Option<ChapterNumber>; strip: ChapterList}
-
-// The position after a turn and the turns to save, in order: passing into the next chapter finishes the one before it.
-export function turnPage(
-	state: ReaderState,
-	turn: {opened: ChapterNumber; pages: Array.NonEmptyReadonlyArray<number>}
-) {
-	const first = Array.headNonEmpty(turn.pages)
-	const last = Array.lastNonEmpty(turn.pages)
-	return pipe(
-		Array.zip(
-			state.strip,
-			Array.scan(state.strip, 0, (total, chapter) => total + chapter.pages.length)
-		),
-		Array.findFirst(pair => first < pair[1] + pair[0].pages.length),
-		Option.map(pair => {
-			const chapter = pair[0]
-			// A spread that ends the chapter saves its left page, the last one, so the server finishes the chapter.
-			const index = last === Number.decrement(pair[1] + chapter.pages.length) ? last : first
-			const previous = Option.getOrElse(state.inView, () => turn.opened)
-			const turns = [
-				...pipe(
-					Array.findFirst(state.strip, item => item.number === previous && item.number < chapter.number),
-					Option.map(item => ({chapter: item, finish: true, page: Number.decrement(item.pages.length)})),
-					Option.toArray
-				),
-				{chapter, finish: false, page: index - pair[1]}
-			]
-			return {index, next: {inView: Option.some(chapter.number), strip: state.strip}, turns}
-		})
-	)
-}
-
 // A cover or a wide page stands alone. Every other turn pairs the right page with the following left page.
-export function turnsOf(chapters: ChapterList, options: {readonly spread: boolean}, wide: HashSet.HashSet<string>) {
+export function turnsOf(
+	chapters: readonly ReadingChapter[],
+	options: {readonly spread: boolean},
+	wide: HashSet.HashSet<string>
+) {
 	const [, groups] = Array.mapAccum(chapters, 0, (offset, chapter) => {
 		const [, turns] = Array.mapAccum(chapter.pages, false, (paired, right, page) => {
 			const index = offset + page

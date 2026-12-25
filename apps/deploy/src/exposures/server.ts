@@ -42,7 +42,7 @@ import type {ExposeInput} from './contract.ts'
 import {migrations} from './migrations.ts'
 import {admit, sameConfig, seenOf, siteOf, sitesIn, trouble, unitOf, unread} from './policy.ts'
 
-import {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {HttpsExposure, ItemId} from '#inventory/contract.ts'
 import type {ExposureName} from '#inventory/contract.ts'
 import {readSockets} from '#inventory/listeners.ts'
 import {unitProperties} from '#inventory/parse.ts'
@@ -86,19 +86,6 @@ function urlOf(row: Exposure) {
 	return `https://${row.hostname}`
 }
 
-function itemOf(row: Exposure, state: string, failure: Option.Option<string>) {
-	return InventoryItem.make({
-		failure: Option.map(failure, reason => ({at: Option.none(), reason})),
-		health: Option.isSome(failure) ? 'warning' : 'quiet',
-		id: ItemId.make(`exposure:${row.name}`),
-		kind: 'exposure',
-		name: row.name,
-		port: Option.some(row.port),
-		state,
-		url: Option.some(urlOf(row))
-	})
-}
-
 // The saved apps, then those removed that Caddy still serves.
 function itemsOf(
 	rows: readonly Exposure[],
@@ -108,21 +95,19 @@ function itemsOf(
 		readonly why: Readonly<Record<ExposureName, string>>
 	}
 ) {
-	const names = HashSet.fromIterable(Array.map(rows, Struct.get('name')))
-	return [
-		...Array.map(rows, row =>
-			itemOf(
-				row,
-				'configured; check backend',
-				Option.orElse(live.refused, () => Record.get(live.why, row.name))
-			)
-		),
-		...pipe(
-			live.served,
-			Array.filter(row => !HashSet.has(names, row.name)),
-			Array.map(row => itemOf(row, 'removing', live.refused))
+	return pipe(
+		rows,
+		Array.unionWith(live.served, (saved, served) => saved.name === served.name),
+		Array.map(row =>
+			HttpsExposure.make({
+				failure: Option.orElse(live.refused, () => Record.get(live.why, row.name)),
+				id: ItemId.make(`exposure:${row.name}`),
+				name: row.name,
+				port: row.port,
+				url: urlOf(row)
+			})
 		)
-	]
+	)
 }
 
 // This machine's HTTPS front, Caddy, and the apps it opens to the internet.
@@ -159,18 +144,17 @@ export class Exposures extends Context.Service<Exposures>()('@deslop/deploy/expo
 		const lock = yield* Semaphore.make(1)
 
 		// Neither follows a redirect, which attests to nothing local, nor is recorded.
-		const ask = Effect.fnUntraced(
-			function* <A, E>(
-				request: HttpClientRequest.HttpClientRequest,
-				read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
-				deadline: Duration.Input
-			) {
-				return yield* fetchDecoded(request, read, deadline)
-			},
-			Effect.provideContext(services),
-			Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
-			Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
-		)
+		function ask<A, E>(
+			request: HttpClientRequest.HttpClientRequest,
+			read: (response: HttpClientResponse.HttpClientResponse) => Effect.Effect<A, E>,
+			deadline: Duration.Input
+		) {
+			return fetchDecoded(request, read, deadline).pipe(
+				Effect.provideContext(services),
+				Effect.provideService(FetchHttpClient.RequestInit, {redirect: 'manual'}),
+				Effect.provideService(HttpClient.TracerDisabledWhen, Function.constTrue)
+			)
+		}
 
 		// What Caddy really runs, which a load given up on can still change later; none while it does not answer. Caddy takes a fetch for a browser's, so it must name its origin.
 		const running = pipe(

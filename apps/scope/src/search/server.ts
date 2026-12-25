@@ -1,49 +1,39 @@
-import {
-	Array,
-	Context,
-	DateTime,
-	Duration,
-	Effect,
-	Layer,
-	Number,
-	Option,
-	Record,
-	Schema,
-	String,
-	Struct,
-	Tuple,
-	pipe
-} from 'effect'
+import {Array, Context, DateTime, Effect, Layer, Number, Option, Record, Schema, Struct, Tuple, pipe} from 'effect'
 
+import type {Statement} from 'effect/sql'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {RANGE_DURATIONS} from '@deslop/components/range'
-import type {AppName} from '@deslop/runtime/shared/activity'
 
 import {FoundTrace, LatencyAnswer, LatencyQuery, LogQuery, LogsAnswer, TraceQuery, TracesAnswer} from './contract.ts'
 import type {FindTracesParams, ListRoutesParams, MeasureLatencyParams, SearchLogsParams} from './contract.ts'
-import {logRow, pageOf, phrase, pickRoutes, routePage, traceRow} from './results.ts'
+import {logRow, pageOf, phrase, pickRoutes, routePage, tenth, traceRow} from './results.ts'
 
-import {LOG_LEVELS, Log, Span, appName} from '#telemetry/contract.ts'
-import type {ServiceName} from '#telemetry/contract.ts'
+import {LOG_LEVELS, Log} from '#telemetry/contract.ts'
+import {appOf} from '#telemetry/senders.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 import {diagnosticText} from '#telemetry/shared.ts'
+
+// What every search is narrowed to: the app asked for and since when.
+function narrowed(input: MeasureLatencyParams | FindTracesParams | SearchLogsParams) {
+	return Effect.map(DateTime.now, now => ({
+		app: input.app,
+		cutoff: DateTime.subtractDuration(now, RANGE_DURATIONS[input.since])
+	}))
+}
 
 export class Search extends Context.Service<Search>()('@deslop/scope/search/server/Search', {
 	make: Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		const telemetry = yield* Telemetry
-		const traceJoins = sql`${telemetry.fragments.traceFrom} LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken`
-
-		const listServices = SqlSchema.findAll({
-			Request: Schema.Void,
-			Result: Schema.Struct(Struct.pick(Span.fields, ['service'])),
-			execute: () => sql`
-				SELECT DISTINCT service FROM resources
-				WHERE EXISTS (SELECT 1 FROM spans WHERE resource = resources.id)
-				OR EXISTS (SELECT 1 FROM logs WHERE resource = resources.id)
-			`
-		})
+		function ofApp(service: Statement.Fragment, app: typeof LatencyQuery.Encoded.app) {
+			return Option.map(Option.fromNullOr(app), name => sql`${appOf(sql, service)} = ${name}`)
+		}
+		// Nearest-rank latency of a measured span, zero without samples.
+		function percentile(percent: number) {
+			return sql`coalesce(json_extract(json_group_array(sample.duration ORDER BY sample.duration),
+				'$[' || max(0, (count(*) * CAST(${percent} AS INTEGER) + 99) / 100 - 1) || ']'), 0)`
+		}
 		// One page of traces, newest or slowest first; one more than asked tells whether a next page exists. Its text matches a span's name, attributes or error, or one of its logs, never its ids or times.
 		const pageTraces = SqlSchema.findAll({
 			Request: TraceQuery,
@@ -52,12 +42,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 					SELECT
 						lower(hex(traces.traceId)) AS id, traces.start, traces.duration, root.service, root.runtime, traces.name,
 						broken.name AS broken, broken.error, broken.exception, traces.spans
-					${traceJoins}
+					FROM traces JOIN resources AS root ON root.id = traces.resource
+					LEFT JOIN spans AS broken ON broken.trace = traces.id AND broken.span = traces.broken
 					WHERE ${sql.and([
 						sql`NOT traces.waits`,
 						sql`traces.start >= ${query.cutoff}`,
 						...Array.getSomes([
-							Option.map(Option.fromNullOr(query.services), services => sql`root.service IN ${sql.in(services)}`),
+							ofApp(sql`root.service`, query.app),
 							Option.map(Option.fromNullOr(query.route), name => sql`traces.name = ${name}`),
 							Option.map(
 								Option.fromNullOr(query.span),
@@ -86,7 +77,8 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			Request: LogQuery,
 			Result: Log,
 			execute: query => sql`
-					SELECT ${telemetry.fragments.logColumns} ${telemetry.fragments.logFrom}
+					SELECT ${telemetry.logFacts}, logs.attributes, resources.service, resources.runtime, resources.version
+					FROM logs JOIN traces ON traces.id = logs.trace JOIN resources ON resources.id = logs.resource
 					WHERE ${sql.and([
 						// A trace is asked for whole, whenever it ran.
 						Option.match(Option.fromNullOr(query.traceId), {
@@ -94,7 +86,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 							onSome: traceId => sql`traces.traceId = unhex(${traceId})`
 						}),
 						...Array.getSomes([
-							Option.map(Option.fromNullOr(query.services), services => sql`resources.service IN ${sql.in(services)}`),
+							ofApp(sql`resources.service`, query.app),
 							Option.map(
 								Option.fromNullOr(query.text),
 								text => sql`logs.id IN (SELECT rowid FROM log_search WHERE log_search MATCH ${phrase(text)})`
@@ -115,13 +107,10 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 				SELECT sample.duration, sample.status, iif(json_type(sample.attributes, '$.outcome') = 'text', sample.attributes ->> 'outcome', NULL) AS outcome
 				FROM spans AS sample JOIN resources ON resources.id = sample.resource
 				WHERE sample.kind = 0 AND sample.duration IS NOT NULL AND sample.name = ${query.name} AND sample.start >= ${query.cutoff}
-				AND ${Option.match(Option.fromNullOr(query.services), {
-					onNone: () => sql`1=1`,
-					onSome: names => sql`resources.service IN ${sql.in(names)}`
-				})}
+				AND ${Option.getOrElse(ofApp(sql`resources.service`, query.app), () => sql`true`)}
 				)
 				SELECT count(*) AS count, coalesce(sum(sample.status = 1), 0) AS failedSpans,
-					coalesce(max(sample.duration), 0) AS maxMs, ${telemetry.fragments.percentiles}, (
+					coalesce(max(sample.duration), 0) AS maxMs, ${percentile(50)} AS p50Ms, ${percentile(95)} AS p95Ms, (
 						SELECT json_group_object(outcome, runs) FROM (
 							SELECT outcome, count(*) AS runs FROM sample WHERE outcome IS NOT NULL GROUP BY outcome
 						)
@@ -130,33 +119,13 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			`
 		})
 
-		// Some of the retained service names matching an app, or None to leave the caller's service filter unrestricted.
-		const servicesOf = Effect.fnUntraced(function* (app: Option.Option<AppName>) {
-			if (Option.isNone(app)) return Option.none<readonly ServiceName[]>()
-			return Option.some(
-				pipe(
-					yield* listServices(),
-					Array.map(Struct.get('service')),
-					Array.filter(service => Option.contains(app, appName(service)))
-				)
-			)
-		})
-
 		return {
 			findTraces: Effect.fn('Search.findTraces')(function* (input: FindTracesParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
-				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageTraces({
-						cutoff,
-						errors: input.errors,
-						limit: input.limit,
-						offset: input.offset,
-						route: input.route,
-						services,
-						slowest: input.sort === 'slowest',
-						span: input.span,
-						text: Option.map(input.text, String.toLowerCase)
+						...(yield* narrowed(input)),
+						...Struct.pick(input, ['errors', 'limit', 'offset', 'route', 'span', 'text']),
+						slowest: input.sort === 'slowest'
 					}),
 					input
 				)
@@ -167,9 +136,7 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 			}, asTelemetryError),
 			// Aggregate completed action spans; return their count, failures, outcomes and durations rounded to tenths of a millisecond.
 			measureLatency: Effect.fn('Search.measureLatency')(function* (input: MeasureLatencyParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
-				const services = yield* servicesOf(input.app)
-				const measured = yield* readLatency({cutoff, name: input.name, services})
+				const measured = yield* readLatency({...(yield* narrowed(input)), name: input.name})
 				return LatencyAnswer.make({
 					...Struct.pick(measured, ['count', 'failedSpans']),
 					outcomes: pipe(
@@ -177,24 +144,15 @@ export class Search extends Context.Service<Search>()('@deslop/scope/search/serv
 						Array.groupBy(ended => diagnosticText(ended[0])),
 						Record.map(same => Number.sumAll(Array.map(same, Tuple.get(1))))
 					),
-					...pipe(
-						measured,
-						Struct.pick(['maxMs', 'p50Ms', 'p95Ms']),
-						Record.map(duration => duration.pipe(Duration.toMillis, Number.round(1), Duration.millis))
-					)
+					...pipe(measured, Struct.pick(['maxMs', 'p50Ms', 'p95Ms']), Record.map(tenth))
 				})
 			}, asTelemetryError),
 			searchLogs: Effect.fn('Search.searchLogs')(function* (input: SearchLogsParams) {
-				const cutoff = DateTime.subtractDuration(yield* DateTime.now, RANGE_DURATIONS[input.since])
-				const services = yield* servicesOf(input.app)
 				const page = pageOf(
 					yield* pageLogs({
-						cutoff,
-						limit: input.limit,
+						...(yield* narrowed(input)),
+						...Struct.pick(input, ['limit', 'offset', 'text']),
 						minimum: Option.map(input.level, level => LOG_LEVELS[level]),
-						offset: input.offset,
-						services,
-						text: Option.map(input.text, String.toLowerCase),
 						traceId: input.trace
 					}),
 					input

@@ -55,10 +55,6 @@ const layer = Layer.mergeAll(Ingestion.layer, Search.layer).pipe(
 	Layer.provide(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))
 )
 
-function readTree(telemetry: typeof Telemetry.Service, id: TraceId) {
-	return Effect.map(telemetry.readTimeline(id), Struct.get('tree'))
-}
-
 // The test clock starts at zero and stands for the present: a far jump forward runs every hourly pass between, one back runs none.
 function daysAgo(days: number) {
 	return TestClock.setTime(-Duration.toMillis(Duration.days(days)))
@@ -120,7 +116,7 @@ it.layer(layer)(test =>
 				),
 				[['root', 2, 170, Option.some('root')]]
 			)
-			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('traceId')), [ID, id, id])
+			assert.deepStrictEqual(Array.map((yield* telemetry.readTimeline(id)).spans, Struct.get('traceId')), [ID, id, id])
 		})
 	)
 )
@@ -134,14 +130,10 @@ it.layer(layer)(test =>
 			const search = yield* Search
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
-			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
+			assert.lengthOf((yield* telemetry.readTimeline(ID)).spans, 1)
 			assert.strictEqual(
-				Option.getOrThrow(
-					yield* telemetry.readAttributes(
-						[ID],
-						SpanLocator.make({spanId: SpanId.make('1111111111111111'), traceId: ID})
-					)
-				).attributes['db.query.text'],
+				(yield* telemetry.readAttributes(SpanLocator.make({spanId: SpanId.make('1111111111111111'), traceId: ID})))
+					.attributes['db.query.text'],
 				'SELECT 42'
 			)
 			assert.strictEqual(
@@ -162,9 +154,9 @@ it.layer(layer)(test =>
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* daysAgo(0)
 			yield* TestClock.adjust('11 hours')
-			assert.lengthOf((yield* readTree(telemetry, ID)).spans, 1)
+			assert.lengthOf((yield* telemetry.readTimeline(ID)).spans, 1)
 			yield* TestClock.adjust('2 hours')
-			assert.strictEqual((yield* Effect.flip(readTree(telemetry, ID)))._tag, 'TelemetryError')
+			assert.strictEqual((yield* Effect.flip(telemetry.readTimeline(ID)))._tag, 'TelemetryError')
 		})
 	)
 )
@@ -216,7 +208,7 @@ it.layer(layer)(test =>
 			}
 			yield* ingestion.ingestTraces(yield* serverExport('stash-ios', [root, read, stream, inside, under]), 'identified')
 			for (const id of [screen, call]) {
-				const tree = yield* readTree(telemetry, id)
+				const tree = yield* telemetry.readTimeline(id)
 				assert.deepStrictEqual(
 					Array.map(tree.spans, span => [span.name, span.depth]),
 					[
@@ -285,7 +277,7 @@ it.layer(layer)(test =>
 			const telemetry = yield* Telemetry
 			const id = TraceId.make('fffffffffffffffffffffffffffffff5')
 			const span = {endTimeUnixNano: '10000000', spanId: '1111111111111111', startTimeUnixNano: '0', traceId: id}
-			const names = Effect.map(readTree(telemetry, id), trace => Array.map(trace.spans, Struct.get('name')))
+			const names = Effect.map(telemetry.readTimeline(id), trace => Array.map(trace.spans, Struct.get('name')))
 			const other = TraceId.make('fffffffffffffffffffffffffffffff6')
 			yield* ingestion.ingestTraces(TRACES, 'identified')
 			yield* ingestion.ingestTraces(
@@ -308,12 +300,12 @@ it.layer(layer)(test =>
 				yield* serverExport('@deslop/gateway-server', [{...anonymous, name: 'real'}]),
 				'identified'
 			)
-			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
+			assert.deepStrictEqual(Array.map((yield* telemetry.readTimeline(other)).spans, Struct.get('name')), ['real'])
 			yield* ingestion.ingestTraces(
 				yield* serverExport('@deslop/gateway-server', [{...anonymous, name: 'forged'}]),
 				'anonymous'
 			)
-			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, other)).spans, Struct.get('name')), ['real'])
+			assert.deepStrictEqual(Array.map((yield* telemetry.readTimeline(other)).spans, Struct.get('name')), ['real'])
 			assert.deepStrictEqual(yield* names, ['Notes.capture', 'real'])
 		})
 	)
@@ -342,7 +334,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			yield* TestClock.adjust('2 days')
-			assert.deepStrictEqual(Array.map((yield* readTree(telemetry, id)).spans, Struct.get('name')), ['real'])
+			assert.deepStrictEqual(Array.map((yield* telemetry.readTimeline(id)).spans, Struct.get('name')), ['real'])
 		})
 	)
 )
@@ -366,13 +358,9 @@ it.layer(layer)(test =>
 				]),
 				'identified'
 			)
-			assert.deepStrictEqual(
-				Array.map((yield* readTree(telemetry, id)).spans, found => [
-					DateTime.toEpochMillis(found.start),
-					Duration.toMillis(found.durationMs)
-				]),
-				[[4_200_000, 4000]]
-			)
+			const tree = yield* telemetry.readTimeline(id)
+			assert.strictEqual(DateTime.toEpochMillis(tree.start), 4_200_000)
+			assert.deepStrictEqual(Array.map(tree.spans, Struct.get('duration')), [Duration.seconds(4)])
 		})
 	)
 )

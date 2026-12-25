@@ -138,7 +138,7 @@ it.effect(
 				memory.disk.clear()
 			}
 		})
-		yield* tickets.download(PDF, Effect.succeed(document(PDF, 'application/pdf')))
+		yield* tickets.open(PDF, Effect.succeed(document(PDF, 'application/pdf')))
 		yield* Effect.flip(tickets.clear)
 		yield* tickets.scan
 		assert.deepStrictEqual(yield* saved(tickets), [])
@@ -147,11 +147,11 @@ it.effect(
 		assert.deepStrictEqual([yield* saved(tickets), MutableHashMap.size(memory.files)], [[], 0])
 
 		// A ticket opened before the next look goes into an emptied folder, so that look keeps it.
-		yield* tickets.download(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
+		yield* tickets.open(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
 		MutableRef.set(stuck, true)
 		yield* Effect.flip(tickets.clear)
 		MutableRef.set(stuck, false)
-		yield* tickets.download(PDF, Effect.succeed(document(PDF, 'application/pdf')))
+		yield* tickets.open(PDF, Effect.succeed(document(PDF, 'application/pdf')))
 		yield* tickets.scan
 		assert.deepStrictEqual([yield* saved(tickets), MutableHashMap.size(memory.files)], [[PDF], 1])
 	})
@@ -213,7 +213,7 @@ it.effect(
 		const memory = memoryDisk()
 		const tickets = makeTickets(memory.disk)
 		const attempts = MutableRef.make(0)
-		yield* tickets.download(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
+		yield* tickets.open(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
 		const changes = yield* tickets.saved.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
 		const fiber = yield* Effect.forkChild(
 			tickets.keep([PASS, PDF], id =>

@@ -10,7 +10,8 @@ import {
 	Name,
 	Short,
 	TicketSource,
-	TripNumber
+	TripNumber,
+	nonBlank
 } from './contract.ts'
 import {BookingSource} from './import.ts'
 
@@ -51,8 +52,8 @@ class Pass extends Schema.Class<Pass, {readonly brand: unique symbol}>('trips/Pa
 // Apple's semantic tags for an airline boarding pass, typed by the issuer, on the pass or on its fields.
 class FlightSemantics extends Schema.Class<FlightSemantics, {readonly brand: unique symbol}>('trips/FlightSemantics')({
 	airlineCode: Short,
-	boardingGroup: Schema.OptionFromOptionalKey(Short),
-	confirmationNumber: Schema.OptionFromOptionalKey(Short),
+	boardingGroup: nonBlank(Schema.OptionFromOptionalKey(Short)),
+	confirmationNumber: nonBlank(Schema.OptionFromOptionalKey(Short)),
 	currentArrivalDate: Schema.OptionFromOptionalKey(LocalTime),
 	currentBoardingDate: Schema.OptionFromOptionalKey(LocalTime),
 	currentDepartureDate: Schema.OptionFromOptionalKey(LocalTime),
@@ -66,9 +67,9 @@ class FlightSemantics extends Schema.Class<FlightSemantics, {readonly brand: uni
 	seats: Schema.OptionFromOptionalKey(
 		Schema.Array(
 			Schema.Struct({
-				seatIdentifier: Schema.OptionFromOptionalKey(Short),
-				seatNumber: Schema.OptionFromOptionalKey(Short),
-				seatRow: Schema.OptionFromOptionalKey(Short)
+				seatIdentifier: nonBlank(Schema.OptionFromOptionalKey(Short)),
+				seatNumber: nonBlank(Schema.OptionFromOptionalKey(Short)),
+				seatRow: nonBlank(Schema.OptionFromOptionalKey(Short))
 			})
 		)
 	),

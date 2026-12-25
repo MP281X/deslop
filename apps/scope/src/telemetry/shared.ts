@@ -1,3 +1,6 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Node names every HTTP status; Effect has no such list.
+import {STATUS_CODES} from 'node:http'
+
 import {Array, Duration, Function, HashSet, Option, Predicate, Record, String, pipe} from 'effect'
 import type {Schema} from 'effect'
 
@@ -22,41 +25,17 @@ const CAUSES = [
 	[/EACCES|EPERM/iu, 'Permission denied']
 ] as const
 
-// Name common HTTP failures even when the trace records only the numeric code.
-export const HTTP_REASONS: Readonly<Record<string, string>> = {
-	'400': 'Bad Request',
-	'401': 'Unauthorized',
-	'403': 'Forbidden',
-	'404': 'Not Found',
-	'405': 'Method Not Allowed',
-	'408': 'Request Timeout',
-	'409': 'Conflict',
-	'429': 'Too Many Requests',
-	'500': 'Internal Server Error',
-	'502': 'Bad Gateway',
-	'503': 'Service Unavailable',
-	'504': 'Gateway Timeout'
-}
-
 // Minimum passing baseline samples required to establish a reliable usual duration.
 export const BASELINE_MIN_SAMPLES = 5
 // Historical lookback for the usual baseline duration (7 days).
 export const BASELINE_DAYS = 7
-// Reliable operation-level slowness thresholds.
-export const SLOW_RATIO = 1.5
-export const SLOW_MIN_EXCESS_MS = 50
-export const SINGLE_SLOW_RATIO = 2.5
-export const SINGLE_SLOW_MIN_EXCESS_MS = 200
-
-// Whether an operation's current duration is reliably slower than its usual baseline.
+// Whether an operation is reliably slower than its usual: one run alone has to be further over it than several.
 export function isReliablySlow(duration: Duration.Duration, usual: Option.Option<Duration.Duration>, count: number) {
-	if (count <= 0) return false
+	const least = count >= 2 ? {excessMs: 50, ratio: 1.5} : {excessMs: 200, ratio: 2.5}
 	return Option.exists(usual, baseline => {
 		const currentMs = Duration.toMillis(duration)
 		const usualMs = Duration.toMillis(baseline)
-		const excess = currentMs - usualMs
-		if (count >= 2) return currentMs >= usualMs * SLOW_RATIO && excess >= SLOW_MIN_EXCESS_MS
-		return currentMs >= usualMs * SINGLE_SLOW_RATIO && excess >= SINGLE_SLOW_MIN_EXCESS_MS
+		return currentMs >= usualMs * least.ratio && currentMs - usualMs >= least.excessMs
 	})
 }
 
@@ -97,7 +76,7 @@ export function brokenSpans(spans: readonly TraceSpan[]) {
 }
 
 export function httpStatusLabel(code: string) {
-	const reason = HTTP_REASONS[code]
+	const reason = STATUS_CODES[code]
 	return Predicate.isUndefined(reason) ? `HTTP ${code}` : `HTTP ${code} · ${reason}`
 }
 
@@ -223,19 +202,4 @@ export function failureSummary(raw: string) {
 // A tile and an alert name the cause alone; the span stands in where there is no message.
 export function causeOf(failure: {readonly error: Option.Option<string>; readonly span: string}) {
 	return Option.match(failure.error, {onNone: () => publicText(failure.span), onSome: failureSummary})
-}
-
-// The spans that say how long a run took: it is over when its work is, not when a subscription it opened closes, unless it is one itself.
-export function workOf(spans: readonly TraceSpan[]) {
-	const work = Array.filter(spans, span => !span.streamed)
-	return Array.isArrayEmpty(work) ? spans : work
-}
-
-// From a moment of a trace to when the last of these spans ended.
-export function lengthOf(spans: readonly TraceSpan[], from: Duration.Duration) {
-	return pipe(
-		spans,
-		Array.reduce(from, (end, span) => Duration.max(end, Duration.sum(span.offsetMs, span.durationMs))),
-		Duration.subtract(from)
-	)
 }

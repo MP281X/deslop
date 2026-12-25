@@ -36,7 +36,7 @@ export class SnapshotError extends Schema.TaggedError<SnapshotError, {readonly b
 ) {}
 
 export type SnapshotEntry = typeof SnapshotEntry.Type
-export const SnapshotEntry = Schema.Literals(['copy', 'epoch'])
+export const SnapshotEntry = Schema.Literals(['copy', 'epoch', 'place'])
 
 export type SnapshotStorage = {
 	readonly read: (entry: SnapshotEntry) => Effect.Effect<Option.Option<string>, SnapshotError>
@@ -72,7 +72,7 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	const storage = host.storage
 
 	const clear = Effect.map(
-		Effect.all([storage.remove('epoch'), storage.remove('copy'), ...(host.clearFiles ?? [])], {
+		Effect.all([storage.remove('epoch'), storage.remove('copy'), storage.remove('place'), ...(host.clearFiles ?? [])], {
 			concurrency: 1,
 			mode: 'result'
 		}),
@@ -184,7 +184,8 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const router = yield* Router.Router
 	const registry = yield* AtomRegistry.AtomRegistry
 	const snapshot = shell.snapshot(schema)
-	const copyAtom = Atom.keepAlive(Atom.make(Option.map(yield* snapshot.load, copy => ({...copy, generation: 0}))))
+	const loaded = yield* snapshot.load
+	const copyAtom = Atom.keepAlive(Atom.make(Option.map(loaded, copy => ({...copy, generation: 0}))))
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
 	const slowAtom = Atom.make(Effect.delay(Effect.void, '2 seconds'))
@@ -323,6 +324,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 				},
 				() => registry.refresh(live)
 			)
-		}
+		},
+		reopened: Option.map(loaded, Struct.get('value'))
 	}
 })

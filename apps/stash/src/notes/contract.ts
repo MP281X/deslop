@@ -46,21 +46,11 @@ export const ImageType = Schema.Literals(['image/jpeg', 'image/png', 'image/webp
 export type FileType = typeof FileType.Type
 export const FileType = Schema.Literal('image/jpeg')
 
-export const unsupportedUpload = NotesError.make({
-	message: 'Share a link, text or a JPEG photo.',
-	reason: Option.some('Invalid')
-})
-
 // A rule a note teaches, under the short heading a page groups it by.
 export class Lesson extends Schema.Class<Lesson, {readonly brand: unique symbol}>('stash/Lesson')({
 	heading: Schema.String,
 	rule: Schema.String
-}) {
-	// A rule's words under its heading, equal by value, so pages and their changes compare rules without composed keys.
-	static of(rule: {readonly heading: string; readonly rule: string}) {
-		return Lesson.make({heading: rule.heading, rule: rule.rule})
-	}
-}
+}) {}
 
 export type NoteStatus = typeof NoteStatus.Type
 export const NoteStatus = Schema.Literals(['organizing', 'ready', 'failed'])
@@ -108,7 +98,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 		'retryAt',
 		'site',
 		'source',
-		'status',
 		'text'
 	]),
 	// The address of its site's own icon, once Stash has it.
@@ -119,7 +108,6 @@ export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
 	pictures: Schema.Int,
 	// The scheduler alone decides whether another attempt is due.
 	retryAt: Model.FieldOption(Schema.DateTimeUtcFromMillis),
-	status: NoteStatus,
 	tags: Model.Field({json: Schema.Array(TagName), select: Schema.fromJsonString(Schema.Array(TagName))})
 }) {}
 
@@ -216,10 +204,14 @@ export class NamedTag extends Schema.Class<NamedTag, {readonly brand: unique sym
 	Struct.pick(Tag.fields, ['definition', 'name'])
 ) {}
 
+// Old documents own their note id's directory. New ones own a fresh directory per read.
+export type Folder = typeof Folder.Type
+export const Folder = Schema.String.check(Schema.isPattern(/^(?:[a-fA-F0-9-]+|\.read-[a-zA-Z0-9]+)$/u))
+
 // A picture of a note's document, by its place there.
 export class NotePicture extends Model.Class<NotePicture>('NotePicture')({
 	fingerprint: Model.FieldOption(Schema.String),
-	folder: Model.FieldOption(Schema.String),
+	folder: Model.FieldOption(Folder),
 	noteId: NoteId,
 	position: Schema.Int,
 	type: ImageType

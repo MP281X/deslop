@@ -2,9 +2,9 @@ import {Effect, Option, Schema} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {route} from '@deslop/runtime/server/auth'
+import {refusedText, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {AuthError, failureOptions, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
+import {AuthError, IDENTIFY_PATH, IdentifyRequest} from '@deslop/runtime/shared/auth'
 import {Account} from '@deslop/runtime/shared/schema'
 
 import {Identity} from './server.ts'
@@ -13,9 +13,7 @@ import {machineCaller} from '#tailnet/server.ts'
 
 export function authResponse<E, R>(effect: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) {
 	return effect.pipe(
-		Effect.catchIf(Schema.is(AuthError), error =>
-			Effect.succeed(HttpServerResponse.text(error.message, failureOptions(error)))
-		),
+		Effect.catchIf(Schema.is(AuthError), error => Effect.succeed(refusedText(error))),
 		Effect.map(HttpServerResponse.setHeader('cache-control', 'no-store'))
 	)
 }

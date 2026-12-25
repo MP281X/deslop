@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Predicate, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, String, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
@@ -6,45 +6,40 @@ import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 
 import {MACHINE} from '#inventory/contract.ts'
+import type {AppStarts} from '#inventory/contract.ts'
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
-import type {AppStarts, Disk, MachineSample, Sample} from '#metrics/contract.ts'
+import type {Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
 // A crash loop: three starts within ten minutes. It holds until thirty minutes pass without a start.
-export const LOOP = {starts: 3, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
+export const LOOP = {before: 2, steady: Duration.minutes(30), window: Duration.minutes(10)} as const
 // RAM above this share for this long, or a disk that fills within a day, is the machine running out.
 export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
-
-// How many of the sorted starts up to and including this one fall in the ten minutes before it.
-function restartsAt(sorted: readonly DateTime.Utc[], index: number) {
-	const at = sorted[index]
-	if (Predicate.isUndefined(at)) return 0
-	const since = DateTime.subtractDuration(at, LOOP.window)
-	return pipe(sorted, Array.take(Number.increment(index)), Array.filter(DateTime.isGreaterThan(since)), Array.length)
-}
 
 // The newest crash loop in an app's starts of the last hour, and whether it has been steady since: starts less than thirty minutes apart carry the loop on, and once a gap of thirty minutes passed, a lone later start is not a loop.
 export function crashLoop(starts: readonly DateTime.Utc[], now: DateTime.Utc) {
 	const sorted = Array.sort(starts, DateTime.Order)
 	return pipe(
 		sorted,
-		Array.findLastIndex((_, index) => restartsAt(sorted, index) >= LOOP.starts),
-		Option.flatMap(index =>
+		Array.findLastIndex((at, index) =>
 			pipe(
 				sorted,
-				Array.get(index),
-				Option.map(loopEnd => ({
-					restarts: restartsAt(sorted, index),
-					steady: pipe(
-						Array.drop(sorted, Number.increment(index)),
-						Array.reduce(loopEnd, (last, at) =>
-							pipe(last, DateTime.distance(at), Duration.isLessThan(LOOP.steady)) ? at : last
-						),
-						DateTime.distance(now),
-						Duration.isGreaterThanOrEqualTo(LOOP.steady)
-					)
-				}))
+				Array.get(Number.subtract(index, LOOP.before)),
+				Option.exists(first => pipe(first, DateTime.distance(at), Duration.isLessThan(LOOP.window)))
 			)
-		)
+		),
+		Option.map(index => ({
+			steady: pipe(
+				Array.drop(sorted, index),
+				Array.reduce(Option.none<DateTime.Utc>(), (last, at) =>
+					Option.exists(last, before =>
+						pipe(before, DateTime.distance(at), Duration.isGreaterThanOrEqualTo(LOOP.steady))
+					)
+						? last
+						: Option.some(at)
+				),
+				Option.exists(last => pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)))
+			)
+		}))
 	)
 }
 
@@ -109,6 +104,11 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc) {
 	)
 }
 
+// When a disk with this much time left is full, in words.
+export function fullIn(left: Duration.Duration) {
+	return `Full in about ${windowOf(Duration.max(left, Duration.hours(1)))}`
+}
+
 function gigabytes(bytes: number) {
 	return capacityOf(bytes / 1e9)
 }
@@ -116,7 +116,7 @@ function gigabytes(bytes: number) {
 // The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
 export function deployNotices(state: {
 	readonly crashes: ReturnType<typeof crashesOf>
-	readonly disk: Option.Option<{readonly grew: number; readonly left: Duration.Duration; readonly share: number}>
+	readonly disk: ReturnType<typeof diskOutlook>
 	readonly ram: ReturnType<typeof ramShortage>
 }) {
 	return [
@@ -164,7 +164,7 @@ export function deployNotices(state: {
 		...Option.toArray(
 			Option.map(state.disk, disk =>
 				Notice.make({
-					body: `Full in about ${windowOf(Duration.max(disk.left, Duration.hours(1)))} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
+					body: `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`,
 					id: NoticeId.make('machine:disk'),
 					path: Option.some(Tile.address(MACHINE)),
 					reopen: Option.some(Duration.days(1)),

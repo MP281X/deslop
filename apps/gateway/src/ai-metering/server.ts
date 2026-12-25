@@ -1,10 +1,10 @@
-import {Array, Clock, Context, DateTime, Duration, Effect, Layer, Number, Option, Schema} from 'effect'
+import {Array, Clock, Context, DateTime, Duration, Effect, Layer, Number, Schema} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {everySoOften} from '@deslop/runtime/server/rounds'
-import {AuthError} from '@deslop/runtime/shared/auth'
+import {outageUnlessRefused} from '@deslop/runtime/shared/auth'
 import type {UserId} from '@deslop/runtime/shared/auth'
 
 import {AiCall, AiHour} from './contract.ts'
@@ -52,15 +52,10 @@ export class AiMetering extends Context.Service<AiMetering>()('@deslop/gateway/a
 		)
 		return {
 			// What was used in each of the last hours, whole hours in UTC, the one now included.
-			hours: Effect.fn('AiMetering.hours')(
-				function* (id: UserId, hours: number) {
-					yield* Effect.annotateCurrentSpan({hours, userId: id})
-					return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
-				},
-				Effect.mapError(cause =>
-					AuthError.make({cause: Option.some(cause), message: 'AI usage storage failed', reason: 'Unavailable'})
-				)
-			),
+			hours: Effect.fn('AiMetering.hours')(function* (id: UserId, hours: number) {
+				yield* Effect.annotateCurrentSpan({hours, userId: id})
+				return yield* listHours({hour: Math.floor((yield* Clock.currentTimeMillis) / HOUR), hours, owner: id})
+			}, outageUnlessRefused('AI usage storage failed')),
 			// Counts one call a provider took. A count that fails to save never fails the call.
 			record: Effect.fn('AiMetering.record')((call: typeof AiCall.insert.Type) =>
 				Effect.ignore(withReactivity(Reactivity.mutation(save(call), {aiUsage: [call.owner]})), {
