@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, Number, Option, String, Struct, Tuple, pipe} from 'effect'
 
 import {SIGN_OUT} from '@deslop/components/components'
-import {agoOf, countFormat, nounOf} from '@deslop/components/format'
+import {agoOf, countFormat, nounOf, withUnit} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
 
 import {hoursSince} from './shared.ts'
@@ -28,7 +28,7 @@ function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {
 	return whole === 0
 		? {figure: 'Now', words: ''}
 		: {
-				brief: Option.some(`${whole} ${String.takeLeft(unit, 1)} ago`),
+				brief: Option.some(withUnit(withUnit(whole, String.takeLeft(unit, 1)), 'ago')),
 				figure: `${whole}`,
 				words: `${nounOf(whole, unit, `${unit}s`)} ago`
 			}

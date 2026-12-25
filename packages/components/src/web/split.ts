@@ -11,7 +11,8 @@ import {ListPlace} from './place.ts'
 
 import type {Press} from '#src/shared/model.ts'
 
-function rowOf(opened: HTMLElement) {
+// The row of what is open.
+export function rowOf(opened: HTMLElement) {
 	return `[data-row-link][href="${CSS.escape(opened.dataset['opened'] ?? '')}"]`
 }
 

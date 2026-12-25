@@ -242,8 +242,8 @@ const Screen = Component.define({
 				hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
 				route: input.route
 			}),
-		// Asked in the save's viewer, which closes: its tile on the wall then says what becomes of it.
-		Run: ($, input) => close(start($, input.action)),
+		// The save's viewer stays, and says itself what becomes of it, unless the write fails.
+		Run: ($, input) => start($, input.action),
 		Settled: ($, input) => {
 			const next = $.set(settle($.model, input.action, input.problem))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
@@ -252,7 +252,14 @@ const Screen = Component.define({
 			return pipe(
 				input.saved,
 				Option.filter(id => Action.isAnyOf(['Capture'])(input.action) && id !== input.action.id),
-				Option.match({onNone: () => next, onSome: id => open(next, TileId.make(id))})
+				Option.match({
+					// The iPhone says why a write failed over the wall, which its save covers.
+					onNone: () =>
+						Option.isSome(input.problem) && Equal.equals($.model.route.search.tile, actedTile(input.action))
+							? close(next)
+							: next,
+					onSome: id => open(next, TileId.make(id))
+				})
 			)
 		},
 		Wake: $ => settleShares($.evolve({lost: []}))

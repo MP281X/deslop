@@ -73,6 +73,12 @@ function wall(h: WebHost, screen: StashScreen) {
 
 // The whole of Stash: a wall of what was saved, and the save opened over it.
 export function Stash(h: WebHost, screen: StashScreen) {
+	const toasts = [
+		...Option.toArray(
+			Option.map(screen.problemText, cause => failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem})))
+		),
+		...Option.toArray(accountNotice(h, screen.accountSignOut))
+	]
 	return Option.getOrElse(shellProblem(h, components, screen), () =>
 		Screen(h).children(
 			Shell(h, {
@@ -128,12 +134,14 @@ export function Stash(h: WebHost, screen: StashScreen) {
 						],
 						app: 'stash',
 						dismiss: screen.selection.back,
+						href: save.href,
 						index: save.opens,
 						label: save.title,
 						lessons: save.lessons,
 						mark: saveMark(h, screen, save, {large: false}),
 						note: Option.getOrUndefined(save.reason),
 						origin: save.origin,
+						over: toasts,
 						pictures: save.pictures,
 						site: save.site,
 						small: pictureOf(screen, save),
@@ -144,10 +152,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				)
 			),
 			Question(h, screen.question),
-			...Option.toArray(
-				Option.map(screen.problemText, cause => failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem})))
-			),
-			...Option.toArray(accountNotice(h, screen.accountSignOut))
+			...(Option.isNone(screen.opened) ? toasts : [])
 		)
 	)
 }
