@@ -1,7 +1,7 @@
 import {Array, DateTime, Duration, Function, HashSet, Number, Option, Order, Record, Struct, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {countFormat, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
+import {countFormat, countOf, durationOf, nounOf, spanOf, windowOf} from '@deslop/components/format'
 import {FAILED, QUARTER_MS, Squares, UNMEASURED, levelOf, usualRuns} from '@deslop/components/squares'
 import {HOURS, Hour, Tile, TileId, TilePart} from '@deslop/components/wall'
 
@@ -78,6 +78,16 @@ function hourOf(at: number, frame: RangeFrame) {
 	return Math.floor(((at - frame.first) * frame.slot) / Duration.toMillis(Duration.hours(1)))
 }
 
+// The latest index with the largest positive value, none when every hour is zero.
+function peakIndex(values: readonly number[]) {
+	return Option.liftPredicate(
+		Array.reduce(values, {at: -1, value: 0}, (best, value, at) =>
+			value > 0 && value >= best.value ? {at, value} : best
+		).at,
+		at => at >= 0
+	)
+}
+
 // How long a failure has gone on, in whole days past two.
 function lastingOf(span: Duration.Duration) {
 	return Duration.isLessThan(span, Duration.days(2)) ? spanOf(span) : windowOf(span)
@@ -119,6 +129,11 @@ function appOf(
 		maximum: hourAt(incident.open ? read.now : incident.chainEnd),
 		minimum: hourAt(incident.chainStart)
 	}))
+	const peakRuns = peakIndex(Array.map(paces, Struct.get('runs')))
+	const peakMuch = peakIndex(Array.map(paces, Struct.get('much')))
+	function bucketAt(at: number) {
+		return Option.some(DateTime.subtract(read.now, {hours: Number.decrement(HOURS) - at, minutes: 30}))
+	}
 	const shared = {
 		counted: Option.some({
 			label: 'Runs',
@@ -127,13 +142,18 @@ function appOf(
 		hours: Array.map(paces, (pace, at) => {
 			// However few, an hour with runs is not an empty one.
 			const much = pace.runs > 0 ? Number.max(0.1, Number.round(pace.runs / usually, 2)) : 0
+			const base = {
+				at: bucketAt(at),
+				peak: Option.contains(peakRuns, at),
+				value: pace.runs > 0 ? Option.some(countOf(pace.runs, 'run', 'runs')) : Option.none<string>()
+			}
 			// The hours of a failure reach high, however few runs they had, also once it is over, and slow ones as high as they were slow.
 			if (Array.some(broken, hours => Number.between(at, hours))) {
-				return Hour.make({health: 'broken', much: Number.max(2.2, much)})
+				return Hour.make({...base, health: 'broken', much: Number.max(2.2, much)})
 			}
 			return Option.isSome(pace.slowed)
-				? Hour.make({health: 'odd', much: Number.max(pace.much, much)})
-				: Hour.make({health: 'fine', much})
+				? Hour.make({...base, health: 'odd', much: Number.max(pace.much, much)})
+				: Hour.make({...base, health: 'fine', much})
 		}),
 		id: TileId.make(app),
 		// How long they took, against their usual.
@@ -144,8 +164,14 @@ function appOf(
 			Option.liftPredicate(most => most > 0),
 			Option.map(most => ({
 				figure: `${Number.round(most, 1)}× usual`,
-				hours: Array.map(paces, pace =>
-					Hour.make({health: Option.isSome(pace.slowed) ? 'odd' : 'fine', much: pace.much})
+				hours: Array.map(paces, (pace, at) =>
+					Hour.make({
+						at: bucketAt(at),
+						health: Option.isSome(pace.slowed) ? 'odd' : 'fine',
+						much: pace.much,
+						peak: Option.contains(peakMuch, at),
+						value: pace.much > 0 ? Option.some(`${Number.round(pace.much, 1)}× usual`) : Option.none()
+					})
 				),
 				words: 'Peak time per run'
 			})),

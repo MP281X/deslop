@@ -1,8 +1,10 @@
 import {Array, Effect, Filter, Function, HashSet, Number, Option, Record, Schema, String, Struct, pipe} from 'effect'
+import type {DateTime} from 'effect'
 
 import type {View} from 'effect/ui'
 
 import {DELETE, SIGN_OUT, appTitle} from './components.ts'
+import {dayOf, hourSpan, isSameDay} from './format.ts'
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
@@ -31,10 +33,25 @@ export const HOURS = 24
 
 // One hour against the usual hour: 1 is the usual, 2 twice it, and 0 nothing at all.
 export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('components/Hour')({
+	// When this hour or day stood, in UTC, so every device reads it in its own clock.
+	at: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone),
+		Schema.withDecodingDefaultTypeKey(Effect.succeedNone)
+	),
 	health: Health,
 	// What happened in it, in a word the opened tile writes under it, such as Release.
 	label: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	much: Schema.Finite
+	much: Schema.Finite,
+	// The highest of its chart's hours or days.
+	peak: Schema.Boolean.pipe(
+		Schema.withConstructorDefault(Effect.succeed(false)),
+		Schema.withDecodingDefaultTypeKey(Effect.succeed(false))
+	),
+	// What happened in it, as a person reads it, such as `$1.42`, `42 calls` or `18 %`.
+	value: Schema.OptionFromOptionalKey(Schema.String).pipe(
+		Schema.withConstructorDefault(Effect.succeedNone),
+		Schema.withDecodingDefaultTypeKey(Effect.succeedNone)
+	)
 }) {
 	// How full something was in an hour, from 0 to 1, for what has a whole, such as a disk.
 	static full(share: number) {
@@ -44,6 +61,47 @@ export class Hour extends Schema.Class<Hour, {readonly brand: unique symbol}>('c
 	// How far its bar reaches from a dot, at 0, to the whole height, at 1 and two and a half times the usual.
 	static reach(hour: Hour) {
 		return Number.clamp(Number.decrement(hour.much) / 1.6, {maximum: 1, minimum: 0})
+	}
+
+	// When a bar stood, in this device's clock: an hour span (`12–13`), or its day (`19 Dec`, `Today`) for a chart of days.
+	static when(hour: Hour, options: {readonly days: boolean; readonly now: DateTime.Utc}) {
+		return Option.map(hour.at, at => {
+			if (!options.days) return hourSpan(at)
+			return isSameDay(at, options.now) ? 'Today' : dayOf(at, options.now)
+		})
+	}
+
+	// The peak bar of a chart, when one is marked.
+	static peakOf(hours: readonly Hour[]) {
+		return Array.findFirst(hours, Struct.get('peak'))
+	}
+
+	// The latest bar's instant, used as "today" when naming a chart's days.
+	static end(hours: readonly Hour[]) {
+		return pipe(hours, Array.last, Option.flatMap(Struct.get('at')))
+	}
+
+	// When a chart's peak was, and how much unless that is already written in `shown`.
+	static peakText(
+		hours: readonly Hour[],
+		options: {readonly days: boolean; readonly prefix: string; readonly shown?: string}
+	) {
+		return pipe(
+			Hour.peakOf(hours),
+			Option.zipWith(Hour.end(hours), (hour, now) => ({hour, now})),
+			Option.flatMap(found =>
+				Option.map(Hour.when(found.hour, {days: options.days, now: found.now}), when =>
+					pipe(
+						found.hour.value,
+						Option.filter(text => text !== options.shown),
+						Option.match({
+							onNone: () => `${options.prefix}${when}`,
+							onSome: text => `${options.prefix}${text} · ${when}`
+						})
+					)
+				)
+			)
+		)
 	}
 }
 

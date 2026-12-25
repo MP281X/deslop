@@ -211,6 +211,21 @@ function loadCharts(ids: readonly AppId[], now: Usage) {
 		)
 }
 
+// The midpoint of rolling hour bucket `at`, so its clock hour matches where most of its samples fell.
+function bucketAt(now: DateTime.Utc, at: number) {
+	return DateTime.subtract(now, {hours: Number.decrement(HOURS) - at, minutes: 30})
+}
+
+// The latest index with the largest positive value, none when every bucket is empty or zero.
+function peakIndex(values: readonly Option.Option<number>[]) {
+	return Option.liftPredicate(
+		Array.reduce(values, {at: -1, value: 0}, (best, item, at) =>
+			Option.match(item, {onNone: () => best, onSome: value => (value > 0 && value >= best.value ? {at, value} : best)})
+		).at,
+		at => at >= 0
+	)
+}
+
 // The day of some workloads in one measure, each hour against their own usual one, red or amber since what is wrong with them began.
 function hoursOf(
 	day: ReturnType<typeof dayReadings>,
@@ -219,6 +234,7 @@ function hoursOf(
 		readonly health: Health
 		readonly release: Option.Option<Release>
 		readonly since: Option.Option<DateTime.Utc>
+		readonly text: (value: number) => string
 	}
 ) {
 	const usual = pipe(
@@ -230,6 +246,7 @@ function hoursOf(
 	)
 	const from = Option.map(marks.since, at => hourOf(at, day.time))
 	const released = Option.map(marks.release, release => hourOf(release.at, day.time))
+	const peak = peakIndex(used)
 	return Array.map(used, (load, at) => {
 		const much = Option.match(load, {
 			onNone: Function.constant(0),
@@ -237,13 +254,16 @@ function hoursOf(
 		})
 		const troubled = Option.exists(from, first => at >= first)
 		return Hour.make({
+			at: Option.some(bucketAt(day.time, at)),
 			health: troubled ? marks.health : 'fine',
 			label: pipe(
 				released,
 				Option.filter(hour => hour === at),
 				Option.as('Release')
 			),
-			much: troubled ? Number.max(LOAD.down, much) : much
+			much: troubled ? Number.max(LOAD.down, much) : much,
+			peak: Option.contains(peak, at),
+			value: Option.map(load, marks.text)
 		})
 	})
 }
@@ -252,11 +272,11 @@ function hoursOf(
 function dayParts(
 	day: ReturnType<typeof dayReadings>,
 	ids: readonly AppId[],
-	marks: Parameters<typeof hoursOf>[2] & {readonly running: boolean}
+	marks: Omit<Parameters<typeof hoursOf>[2], 'text'> & {readonly running: boolean}
 ) {
 	const now = usageOf(day, ids)
 	const used = Array.map(day.hours, hour => usedIn(hour, ids, 'cpu'))
-	const hours = hoursOf(day, used, marks)
+	const hours = hoursOf(day, used, {...marks, text: percentOf})
 	return {
 		counted: Option.some({
 			label: 'CPU',
@@ -274,7 +294,7 @@ function dayParts(
 									day,
 									Array.map(day.hours, hour => usedIn(hour, ids, load.measure)),
 									// The release is told once.
-									{...marks, release: Option.none()}
+									{...marks, release: Option.none(), text: load.text}
 								),
 					symbol: Option.some(load.symbol),
 					words: load.label
@@ -400,17 +420,19 @@ function machineTile(
 		words: Option.match(lead, {onNone: Function.constant(''), onSome: Struct.get('words')}),
 		...Option.match(reads.past, {
 			onNone: () => ({
-				hours: Array.flatMap(Option.toArray(lead), measure =>
-					Array.map(day.hours, (hour, at) =>
+				hours: Array.flatMap(Option.toArray(lead), measure => {
+					const shares = Array.map(day.hours, hour => measure.share(hour))
+					const peak = peakIndex(shares)
+					return Array.map(shares, (filled, at) =>
 						Hour.make({
+							at: Option.some(bucketAt(day.time, at)),
 							health: Option.isSome(measure.cause) && at === Number.decrement(HOURS) ? 'odd' : 'fine',
-							much: Option.match(measure.share(hour), {
-								onNone: Function.constant(0),
-								onSome: filled => Hour.full(filled)
-							})
+							much: Option.match(filled, {onNone: Function.constant(0), onSome: level => Hour.full(level)}),
+							peak: Option.contains(peak, at),
+							value: Option.map(filled, shareText)
 						})
 					)
-				),
+				}),
 				parts: [
 					...pipe(
 						Array.drop(measures, 1),

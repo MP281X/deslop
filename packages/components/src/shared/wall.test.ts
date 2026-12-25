@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option, Schema, Struct} from 'effect'
+import {Array, DateTime, Number, Option, Schema, Struct} from 'effect'
 
 import {Hour, Tile, TileId, Wall, planOf} from './wall.ts'
 import type {Health} from './wall.ts'
@@ -99,5 +99,24 @@ it('draws a usual hour as a dot and one two and a half times the usual at full h
 	assert.deepStrictEqual(
 		Array.map([0, 1, 1.8, 2.6, 9], much => Number.round(Hour.reach(Hour.make({health: 'fine', much})), 2)),
 		[0, 0, 0.5, 1, 1]
+	)
+})
+
+it('reads an hour from before times and peaks existed, and names a peak without repeating its figure', () => {
+	const old = Schema.decodeSync(Hour)({health: 'fine', much: 1.5})
+	assert.deepStrictEqual([old.at, old.peak, old.value], [Option.none(), false, Option.none()])
+	const day = DateTime.makeUnsafe('2026-12-20T12:00:00Z')
+	const today = DateTime.makeUnsafe('2026-12-24T12:00:00Z')
+	const days = [
+		Hour.make({at: Option.some(day), health: 'fine', much: 2.6, peak: true, value: Option.some('$4.12')}),
+		Hour.make({at: Option.some(today), health: 'fine', much: 1, value: Option.some('$0.50')})
+	]
+	assert.deepStrictEqual(
+		[
+			Hour.peakText(days, {days: true, prefix: 'Peak ', shown: '$12.40'}),
+			Hour.peakText(days, {days: true, prefix: 'Peak ', shown: '$4.12'}),
+			Hour.peakText([old], {days: false, prefix: 'Peak '})
+		],
+		[Option.some('Peak $4.12 · 20 Dec'), Option.some('Peak 20 Dec'), Option.none()]
 	)
 })

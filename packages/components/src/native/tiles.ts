@@ -9,13 +9,16 @@ import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
 const icons: Record.ReadonlyRecord<string, string> = appIcons
 
-// The last 24 hours of a tile or of one of its numbers.
-function dayOf(hours: Tile['hours']) {
+// The last 24 hours of a tile or of one of its numbers, or its last 30 days when `days` is true.
+function dayOf(hours: Tile['hours'], options: {readonly days: boolean}) {
+	const now = Hour.end(hours)
 	return Array.map(hours, hour => ({
 		health: hour.health,
 		label: Option.getOrUndefined(hour.label),
 		none: hour.much === 0,
-		reach: Hour.reach(hour)
+		reach: Hour.reach(hour),
+		time: Option.getOrUndefined(Option.flatMap(now, end => Hour.when(hour, {days: options.days, now: end}))),
+		value: Option.getOrUndefined(hour.value)
 	}))
 }
 
@@ -35,13 +38,18 @@ export function tileData(tile: Tile) {
 		cause: Option.getOrUndefined(tile.cause),
 		counted: Array.some(tile.measures, measure => Tile.counts(tile, measure)),
 		held: [],
-		hours: dayOf(tile.hours),
+		hours: dayOf(tile.hours, {days: false}),
 		icon: iconOf(Tile.face(tile)),
-		measures: Array.map(tile.measures, measure => ({
-			...Struct.pick(measure, ['figure', 'words']),
-			hours: dayOf(measure.hours),
-			symbol: Option.getOrUndefined(measure.symbol)
-		})),
+		measures: Array.map(tile.measures, measure => {
+			const days = Option.isSome(measure.from)
+			return {
+				...Struct.pick(measure, ['figure', 'words']),
+				hours: dayOf(measure.hours, {days}),
+				peak: Option.getOrUndefined(Hour.peakText(measure.hours, {days, prefix: 'Peak ', shown: measure.figure})),
+				symbol: Option.getOrUndefined(measure.symbol)
+			}
+		}),
+		peak: Option.getOrUndefined(Hour.peakText(tile.hours, {days: false, prefix: 'Peak ', shown: tile.figure})),
 		removal: Option.getOrUndefined(
 			Option.map(tile.removal, removal => ({...TileRemoval.act(removal), id: removal.id, question: removal.question}))
 		),

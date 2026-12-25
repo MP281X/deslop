@@ -175,6 +175,10 @@ it('draws even traffic level to its last hour, few runs apart from none, and a s
 		Array.map(uneven.tile.measures, measure => [measure.words, measure.figure]),
 		[['Peak time per run', '3× usual']]
 	)
+	assert.deepStrictEqual(
+		[uneven.tile.hours[20]?.peak, uneven.tile.hours[20]?.value, uneven.tile.measures[0]?.hours[16]?.peak],
+		[true, Option.some('300 runs'), true]
+	)
 })
 
 it('keeps the hours of a failure red once it is over', () => {
