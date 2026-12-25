@@ -46,6 +46,7 @@ export function reads(snapshot) {
 	type Open = (call: Client['Service']) => void
 	type Call = typeof Client.Service
 	return {
+		connect: snapshot.shell.connect(Client),
 		list: snapshot.shell.stream(Client, call => call('notes.watch', undefined)),
 		read: snapshot.shell.ask(Client, call => call('notes.read', {id})),
 		remove: snapshot.shell.write(Client, call => call('notes.remove', {id}))

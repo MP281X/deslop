@@ -144,7 +144,9 @@ const makeReads = Effect.fnUntraced(function* () {
 		AsyncResult.map(placesOf)
 	)
 	const unsentAtom = Atom.writable<Unsent, Unsent>(
-		get => stillUnsent(get(keptAtom), AsyncResult.value(get(placesAtom))),
+		// The server's places are saved only once the account is known, so until then none kept here gives way to them.
+		get =>
+			Option.isSome(get(signedInAtom)) ? stillUnsent(get(keptAtom), AsyncResult.value(get(placesAtom))) : get(keptAtom),
 		(ctx, next) => ctx.set(keptAtom, next)
 	)
 	const progressViewAtom = Atom.make(get =>
@@ -195,6 +197,8 @@ const makeReads = Effect.fnUntraced(function* () {
 	yield* Atom.toStream(
 		// Read together, so a place is only ever saved for the sign-in it was read under.
 		Atom.readable(get => ({
+			// Saved again once let in: without a copy, nothing was before.
+			admitted: get(signedInAtom),
 			generation: get(shell.credentials),
 			unsent: Array.fromIterable(HashMap.values(get(unsentAtom)))
 		}))
