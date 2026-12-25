@@ -1,6 +1,7 @@
 // Cloth: two tails of a scarf for each rider, lying along the way their neck flew or spread as wings, and the ribbons between friends. Written every frame.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {Fours} from './fours.ts'
 import type {Drawn, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
 import type {Stage} from './stage.ts'
@@ -8,8 +9,8 @@ import type {Stage} from './stage.ts'
 import type {Camera} from '#game/camera.ts'
 import type {Figure} from '#game/figure.ts'
 import {TICKS} from '#game/world.ts'
-import {SCARVES, scarfOf} from '#rig/colours.ts'
-import {add, clamp, cross, normal, scale, sub} from '#rig/space.ts'
+import {SCARVES, dyeOf} from '#rig/colours.ts'
+import {clamp, cross, length, mix, normal, sub} from '#rig/space.ts'
 import type {Vector} from '#rig/space.ts'
 
 const SEGMENTS = 18
@@ -37,18 +38,16 @@ function neckOf(figure: Figure, origin: number) {
 	return [neck.x, neck.y, origin - neck.s] satisfies Vector
 }
 
-function mixed(from: Vector, to: Vector, share: number) {
-	return add(scale(from, 1 - share), to, share)
-}
-
 export class Scarves implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly cloth = new Float32Array(STRIPS.length * NODES.length * 2 * SIZE)
+	private readonly cloth = new Fours((STRIPS.length * NODES.length * SIZE) / 2)
 	private readonly corners: WebGLBuffer
 	private readonly layout: WebGLVertexArrayObject
-	private readonly sides: Vector[] = []
-	private readonly points: Vector[] = Array.map(NODES, () => [0, 0, 0] satisfies Vector)
+	// Where each piece of the strip at hand is, with one more at both ends, and how far it reaches to its sides.
+	private readonly points = new Float64Array((NODES.length + 2) * 3)
+	private readonly sides = new Float64Array((NODES.length + 2) * 3)
+	private readonly way: [x: number, y: number, z: number] = [0, 0, 0]
 	// By rider, then by ribbon. A ribbon has its owner's colour and never burns.
 	private readonly scarves = new Float32Array(SCARVES.length * 6)
 	private readonly heat = new Float32Array(SCARVES.length * 2)
@@ -63,7 +62,7 @@ export class Scarves implements Thing {
 		)
 		this.gl = stage.gl
 		this.stage = stage
-		this.corners = stage.slate(this.cloth)
+		this.corners = stage.slate(this.cloth.list)
 		this.layout = stage.layout(
 			[
 				[
@@ -96,58 +95,94 @@ export class Scarves implements Thing {
 			const share = near.time > far.time ? clamp((near.time - time) / (near.time - far.time), 0, 3) : 0
 			const along = u * long
 			const wave = Number.min(0.62, along * 0.13) * (0.55 + 14 / (speed + 14))
-			this.points[node] = [
+			const at = Number.increment(node) * 3
+			this.points[at] =
 				near.x +
-					(far.x - near.x) * share +
-					Math.sin(along * 1.35 - beat) * wave * 0.8 +
-					(tail === 1 ? 0.2 : -0.12) * Number.min(1, along),
+				(far.x - near.x) * share +
+				Math.sin(along * 1.35 - beat) * wave * 0.8 +
+				(tail === 1 ? 0.2 : -0.12) * Number.min(1, along)
+			this.points[Number.increment(at)] =
 				near.y +
-					(far.y - near.y) * share +
-					Math.cos(along * 1.1 - beat * 0.9 + tail) * wave +
-					u * 0.5 -
-					(tail === 1 ? 0.35 : 0) * u,
-				origin - near.s - (far.s - near.s) * share + (isNew ? along : 0)
-			]
+				(far.y - near.y) * share +
+				Math.cos(along * 1.1 - beat * 0.9 + tail) * wave +
+				u * 0.5 -
+				(tail === 1 ? 0.35 : 0) * u
+			this.points[at + 2] = origin - near.s - (far.s - near.s) * share + (isNew ? along : 0)
 		}
+		this.close()
 		return long
 	}
 
-	private point(node: number) {
-		return this.points[clamp(node, 0, SEGMENTS)] ?? [0, 0, 0]
+	// The first and the last point once more, so every one has a neighbour on both sides.
+	private close() {
+		this.points.copyWithin(0, 3, 6)
+		this.points.copyWithin(NODES.length * 3 + 3, NODES.length * 3, NODES.length * 3 + 3)
 	}
 
-	private along(node: number) {
-		return normal(sub(this.point(Number.increment(node)), this.point(Number.decrement(node))))
+	// Which way the cloth goes at a point: from the one before it to the one after it.
+	private aim(at: number) {
+		const x = (this.points[at + 3] ?? 0) - (this.points[at - 3] ?? 0)
+		const y = (this.points[at + 4] ?? 0) - (this.points[at - 2] ?? 0)
+		const z = (this.points[at + 5] ?? 0) - (this.points[Number.decrement(at)] ?? 0)
+		const one = 1 / Number.max(length(x, y, z), 1e-12)
+		this.way[0] = x * one
+		this.way[1] = y * one
+		this.way[2] = z * one
 	}
 
-	// Two corners: one piece of cloth across, reaching `side` to both sides of its point.
-	private put(strip: number, node: number, along: Vector, side: Vector, long: number) {
-		const point = this.point(node)
-		const face = normal(cross(along, side))
+	// Two corners: one piece of cloth across, reaching to both sides of its point.
+	private put(strip: number, node: number, long: number) {
+		const p = Number.increment(node) * 3
+		const sx = this.sides[p] ?? 0
+		const sy = this.sides[Number.increment(p)] ?? 0
+		const sz = this.sides[p + 2] ?? 0
+		const nx = this.way[1] * sz - this.way[2] * sy
+		const ny = this.way[2] * sx - this.way[0] * sz
+		const nz = this.way[0] * sy - this.way[1] * sx
+		const one = 1 / Number.max(length(nx, ny, nz), 1e-12)
 		for (const edge of TAILS) {
 			const at = ((strip * NODES.length + node) * 2 + edge) * SIZE
-			for (const n of AXES) {
-				this.cloth[at + n] = (point[n] ?? 0) + (side[n] ?? 0) * (edge === 1 ? 1 : -1)
-				this.cloth[at + 3 + n] = face[n] ?? 0
-			}
-			this.cloth[at + 6] = (node / SEGMENTS) * long
-			this.cloth[at + 7] = edge
+			const to = edge === 1 ? 1 : -1
+			this.cloth.put(
+				at,
+				(this.points[p] ?? 0) + sx * to,
+				(this.points[Number.increment(p)] ?? 0) + sy * to,
+				(this.points[p + 2] ?? 0) + sz * to,
+				nx * one
+			)
+			this.cloth.put(at + 4, ny * one, nz * one, (node / SEGMENTS) * long, edge)
+		}
+	}
+
+	// Where nobody looks, a strip is a single point.
+	private drop(strip: number) {
+		for (const node of NODES) {
+			for (const edge of TAILS) this.cloth.put(((strip * NODES.length + node) * 2 + edge) * SIZE, 0, 0, 0, 0)
 		}
 	}
 
 	// A scarf's piece turns about its own length. As a wing it lies flat along the rider.
-	private weave(figure: Figure, tail: number, node: number, tick: number, along: Vector) {
+	private weave(figure: Figure, tail: number, node: number, tick: number, wing: number) {
 		const u = node / SEGMENTS
+		const p = Number.increment(node) * 3
+		this.aim(p)
+		// Level and upright, both across it.
+		const fx = this.way[1] * 0.1 - this.way[2]
+		const fy = this.way[2] * 0.05 - this.way[0] * 0.1
+		const fz = this.way[0] - this.way[1] * 0.05
+		const ux = fy * this.way[2] - fz * this.way[1]
+		const uy = fz * this.way[0] - fx * this.way[2]
+		const uz = fx * this.way[1] - fy * this.way[0]
 		const turned = 0.35 + Math.sin(u * 4.6 - tick * 0.42 + tail * 2 + figure.seed) * 1.05
-		const flat = normal(cross(along, [0.05, 1, 0.1]))
-		const up = cross(flat, along)
 		const end = u > 0.72 ? 1 - (u - 0.72) * 2.3 : 1
 		// Only people wear one.
 		const wide = figure.near * figure.person * (tail === 1 ? 0.24 : 0.34) * (0.45 + 0.75 * Number.min(1, u * 3)) * end
-		const c = Math.cos(turned) * wide
-		const s = Math.sin(turned) * wide
-		const side = [flat[0] * c + up[0] * s, flat[1] * c + up[1] * s, flat[2] * c + up[2] * s] satisfies Vector
-		return figure.wing > 0.01 ? mixed(side, this.sides[node] ?? side, figure.wing) : side
+		const share = ((1 - wing) * wide) / Number.max(length(fx, fy, fz), 1e-12)
+		const c = Math.cos(turned) * share
+		const s = Math.sin(turned) * share
+		this.sides[p] = fx * c + ux * s + (this.sides[p] ?? 0) * wing
+		this.sides[Number.increment(p)] = fy * c + uy * s + (this.sides[Number.increment(p)] ?? 0) * wing
+		this.sides[p + 2] = fz * c + uz * s + (this.sides[p + 2] ?? 0) * wing
 	}
 
 	// The cape of a rider who glides: each tail is a wing from the neck outwards, held in front and blown up behind.
@@ -156,39 +191,66 @@ export class Scarves implements Thing {
 		const right = normal([figure.matrix[0], figure.matrix[1], figure.matrix[2]])
 		const back = normal([figure.matrix[6], figure.matrix[7], figure.matrix[8]])
 		const up = cross(back, right)
-		const lying = add(back, up, 0.35)
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const deep = figure.near * (0.95 - 0.6 * u * u)
 			const beat = Math.sin(tick * 0.9 + figure.seed + tail * 2 - u * 5) * 0.13 * u
 			const out = (tail === 1 ? u : -u) * SPAN * figure.near
-			const at = add(add(neck, right, out), up, Math.sin(u * 2.4) * 0.75 + beat)
-			this.points[node] = mixed(this.point(node), add(at, back, deep + u * u * 1.3), figure.wing)
-			this.sides[node] = scale(lying, deep)
+			const high = Math.sin(u * 2.4) * 0.75 + beat
+			for (const n of AXES) {
+				const at = Number.increment(node) * 3 + n
+				const b = back[n] ?? 0
+				const v = up[n] ?? 0
+				const spot = (neck[n] ?? 0) + (right[n] ?? 0) * out + v * high + b * (deep + u * u * 1.3)
+				this.points[at] = mix(this.points[at] ?? 0, spot, figure.wing)
+				this.sides[at] = (b + v * 0.35) * deep
+			}
 		}
+		this.close()
 	}
 
 	// The ribbon that holds this rider, from its owner's neck: slack between two who are close, tight when it pulls. It turns its broad side to you.
 	private tie(figure: Figure, strip: number, tick: number, camera: Camera) {
 		const start = neckOf(figure.knot, camera.origin)
 		const reach = sub(neckOf(figure, camera.origin), start)
-		const long = Math.hypot(...reach) * figure.hang
+		const long = length(reach[0], reach[1], reach[2]) * figure.hang
 		const slack = clamp(1 - long / 20, 0, 1) * 1.8
 		for (const node of NODES) {
 			const u = node / SEGMENTS
 			const loose = Math.sin(u * Math.PI)
-			this.points[node] = [
-				start[0] + reach[0] * u * figure.hang + Math.sin(u * 9 - tick * 0.8) * 0.3 * loose,
-				start[1] + reach[1] * u * figure.hang + (Math.sin(u * 7 - tick * 0.6) * 0.35 - slack) * loose,
-				start[2] + reach[2] * u * figure.hang
-			]
+			const p = Number.increment(node) * 3
+			this.points[p] = start[0] + reach[0] * u * figure.hang + Math.sin(u * 9 - tick * 0.8) * 0.3 * loose
+			this.points[Number.increment(p)] =
+				start[1] + reach[1] * u * figure.hang + (Math.sin(u * 7 - tick * 0.6) * 0.35 - slack) * loose
+			this.points[p + 2] = start[2] + reach[2] * u * figure.hang
 		}
+		this.close()
 		for (const node of NODES) {
-			const seen = sub(camera.eye, this.point(node))
-			const away = Math.hypot(...seen)
-			const along = this.along(node)
-			const wide = Number.max(0.06, away * 0.0022) * clamp((away - 3) / 5, 0, 1)
-			this.put(strip, node, along, scale(normal(cross(along, seen)), wide), long)
+			const p = Number.increment(node) * 3
+			const x = camera.eye[0] - (this.points[p] ?? 0)
+			const y = camera.eye[1] - (this.points[Number.increment(p)] ?? 0)
+			const z = camera.eye[2] - (this.points[p + 2] ?? 0)
+			this.aim(p)
+			const sx = this.way[1] * z - this.way[2] * y
+			const sy = this.way[2] * x - this.way[0] * z
+			const sz = this.way[0] * y - this.way[1] * x
+			const away = length(x, y, z)
+			const share =
+				(Number.max(0.06, away * 0.0022) * clamp((away - 3) / 5, 0, 1)) / Number.max(length(sx, sy, sz), 1e-12)
+			this.sides[p] = sx * share
+			this.sides[Number.increment(p)] = sy * share
+			this.sides[p + 2] = sz * share
+			this.put(strip, node, long)
+		}
+	}
+
+	private wave(figure: Figure, tail: number, tick: number, origin: number) {
+		const long = this.hang(figure, tail, tick, origin)
+		const wing = figure.wing > 0.01 ? figure.wing : 0
+		if (wing > 0) this.spread(figure, tail, tick, origin)
+		for (const node of NODES) {
+			this.weave(figure, tail, node, tick, wing)
+			this.put(figure.place * 2 + tail, node, long)
 		}
 	}
 
@@ -197,15 +259,14 @@ export class Scarves implements Thing {
 		const drawn = {strips: 8}
 		for (const figure of figures) {
 			this.heat[figure.place] = figure.rider.heat
-			// Wings and ribbons of the computer's riders are stone too.
-			this.scarves.set(scarfOf(figure.place, figure.person), figure.place * 3)
+			for (const n of AXES) this.scarves[figure.place * 3 + n] = dyeOf(figure, n)
+			// No cloth reaches farther from its rider than this.
+			const isSeen =
+				(figure.person > 0 || figure.wing > 0.01) &&
+				camera.holds(figure.rider.x, figure.rider.y, camera.origin - figure.rider.s, 14)
 			for (const tail of TAILS) {
-				const long = this.hang(figure, tail, tick, camera.origin)
-				if (figure.wing > 0.01) this.spread(figure, tail, tick, camera.origin)
-				for (const node of NODES) {
-					const along = this.along(node)
-					this.put(figure.place * 2 + tail, node, along, this.weave(figure, tail, node, tick, along), long)
-				}
+				if (isSeen) this.wave(figure, tail, tick, camera.origin)
+				else this.drop(figure.place * 2 + tail)
 			}
 			if (figure.hang > 0) {
 				this.tie(figure, drawn.strips, tick, camera)
@@ -253,7 +314,7 @@ void main() {
 			draw: (world, camera) => {
 				const strips = this.weaveAll(world.figures, Math.floor(world.time * TICKS), camera)
 				program.use()
-				this.stage.rewrite(this.corners, this.cloth, strips * NODES.length * 2 * SIZE)
+				this.stage.rewrite(this.corners, this.cloth.list, strips * NODES.length * 2 * SIZE)
 				program.threes('pal', this.scarves)
 				program.ones('heat', this.heat)
 				this.gl.bindVertexArray(this.layout)

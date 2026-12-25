@@ -1,6 +1,7 @@
 // The strokes in the air, see game/strokes.ts.
 import {Array, Number, Option} from 'effect'
 
+import {Fours} from './fours.ts'
 import {GUSTS, Gusts} from './gusts.ts'
 import type {Drawn, Thing} from './look.ts'
 import type {Skin} from './skin.ts'
@@ -16,7 +17,7 @@ const SIZE = 13
 export class Air implements Thing {
 	private readonly gl: WebGL2RenderingContext
 	private readonly stage: Stage
-	private readonly list = new Float32Array((STROKES + GUSTS + WISPS) * SIZE)
+	private readonly list = new Fours(((STROKES + GUSTS + WISPS) * SIZE) / 4)
 	private readonly places: WebGLBuffer
 	private readonly gusts = new Gusts()
 	private readonly wisps = new Wisps()
@@ -24,7 +25,7 @@ export class Air implements Thing {
 	constructor(stage: Stage) {
 		this.gl = stage.gl
 		this.stage = stage
-		this.places = stage.slate(this.list)
+		this.places = stage.slate(this.list.list)
 	}
 
 	private put(stroke: Stroke, origin: number, count: number) {
@@ -32,34 +33,22 @@ export class Air implements Thing {
 		if (!(share < 1)) return count
 		const size = clamp((1 - share) * 3, 0, Number.min(1, share * 14 + 0.25))
 		const [r, g, b] = stroke.colour
-		this.list.set(
-			[
-				stroke.x,
-				stroke.y,
-				origin - stroke.s,
-				stroke.wide * size,
-				stroke.vx + 0.001,
-				stroke.vy,
-				-stroke.vs - 0.01,
-				stroke.long * size,
-				r,
-				g,
-				b,
-				stroke.seed,
-				stroke.made
-			],
-			count * SIZE
-		)
+		const at = count * SIZE
+		this.list.put(at, stroke.x, stroke.y, origin - stroke.s, stroke.wide * size)
+		this.list.put(at + 4, stroke.vx + 0.001, stroke.vy, -stroke.vs - 0.01, stroke.long * size)
+		this.list.put(at + 8, r, g, b, stroke.seed)
+		this.list.list[at + 12] = stroke.made
 		return Number.increment(count)
 	}
 
 	// Says how many there are.
-	private write(lists: readonly (readonly Stroke[])[], origin: number) {
-		const count = Array.reduce(lists, 0, (sum, strokes) =>
-			Array.reduce(strokes, sum, (before, stroke) => this.put(stroke, origin, before))
-		)
-		if (count > 0) this.stage.rewrite(this.places, this.list, count * SIZE)
-		return count
+	private write(strokes: readonly Stroke[], origin: number) {
+		const drawn = {count: 0}
+		for (const stroke of strokes) drawn.count = this.put(stroke, origin, drawn.count)
+		for (const gust of this.gusts.all) drawn.count = this.put(gust, origin, drawn.count)
+		for (const wisp of this.wisps.all) drawn.count = this.put(wisp, origin, drawn.count)
+		if (drawn.count > 0) this.stage.rewrite(this.places, this.list.list, drawn.count * SIZE)
+		return drawn.count
 	}
 
 	dress(skin: Skin) {
@@ -105,7 +94,7 @@ void main() {
 			draw: (world, camera) => {
 				this.gusts.blow(world, camera.eye, camera.origin)
 				this.wisps.point(world, camera)
-				const count = this.write([world.strokes.all, this.gusts.all, this.wisps.all], camera.origin)
+				const count = this.write(world.strokes.all, camera.origin)
 				if (count === 0) return
 				program.use()
 				this.gl.bindVertexArray(layout)

@@ -1,5 +1,5 @@
 // What the programs of every look share: the frame, the land, and how the light falls on it.
-// tm: the poses' time (twelve a second), the wind's time, how hot you are, pixels a metre one metre away.
+// eye.w: how much of the grass' reach is drawn. tm: the poses' time (twelve a second), the wind's time, how hot you are, pixels a metre one metre away.
 // org.x: where the land's numbers start, org.yz: where you are. riders: x, height, s and the shadow's width. giants: x, -, s and the shadow's width.
 // org.w: how fast you are, 0 to 1. last: where a heart broke and how many seconds ago. hearts: where the next two are and how they glow, -1 for none. crew: each rider's scarf, stone for the computer's, and heat.
 // rim.x: where the next land begins, rim.y: how much of the sky is its, rim.z: whether the ground goes on at the sides, rim.w: how high water stands under the eye. air: the haze over the land, air.w: `level` under the eye. tone and high: the colours of the ground and of the sky, see `paint` and `sky` in land/land.ts, first of the land behind and then of the one ahead; the fourth numbers of the first three tones are how high its grass is, how much of it and how much gold.
