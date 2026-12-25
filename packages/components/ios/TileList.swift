@@ -133,8 +133,8 @@ struct TileListView: ExpoSwiftUI.View {
     // Clear of the screen's foot.
     .contentMargins(.bottom, 20, for: .scrollContent)
     // iOS adds the strip beside the page twice to a list that still moves as the Duo folds, and keeps it so: the list takes it as a margin of its own instead.
-    .contentMargins(.leading, 10 + (pose?.insets.leading ?? 0), for: .scrollContent)
-    .contentMargins(.trailing, 10 + (pose?.insets.trailing ?? 0), for: .scrollContent)
+    .contentMargins(.leading, max(10, pose?.insets.leading ?? 0), for: .scrollContent)
+    .contentMargins(.trailing, max(10, pose?.insets.trailing ?? 0), for: .scrollContent)
     .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
     .onChange(of: returns) { position.start(animated: !reduceMotion) }

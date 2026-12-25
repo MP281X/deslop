@@ -25,11 +25,25 @@ public struct SidebarAccount: Decodable, Hashable {
   let signsOut: Bool
 }
 
+// One more button in the bar, under the account.
+public struct SidebarTool {
+  let title: String
+  let symbol: String
+  let act: () -> Void
+
+  public init(title: String, symbol: String, act: @escaping () -> Void) {
+    self.title = title
+    self.symbol = symbol
+    self.act = act
+  }
+}
+
 // An app of one page on the iPhone: the page itself, and in the Duo's sidebar the account and the items it opens. With no sidebar at the side, the items lie along the top, beside the account.
 public struct SidebarPage<Content: View>: View {
   let account: SidebarAccount?
   // Why the page may be out of date.
   let notice: String?
+  let tool: SidebarTool?
   let items: [SidebarItem]
   let selected: String?
   let accent: Color
@@ -48,20 +62,21 @@ public struct SidebarPage<Content: View>: View {
 
   // A page with nothing to choose beside it but the account.
   public init(
-    account: SidebarAccount?, notice: String?, accent: Color, retry: @escaping () -> Void, signOut: @escaping () -> Void,
-    @ViewBuilder content: @escaping (PagePose) -> Content
+    account: SidebarAccount?, notice: String?, tool: SidebarTool?, accent: Color, retry: @escaping () -> Void,
+    signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.init(
-      account: account, notice: notice, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry, signOut: signOut,
-      content: content)
+      account: account, notice: notice, tool: tool, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry,
+      signOut: signOut, content: content)
   }
 
   init(
-    account: SidebarAccount?, notice: String?, items: [SidebarItem], selected: String?, accent: Color,
+    account: SidebarAccount?, notice: String?, tool: SidebarTool? = nil, items: [SidebarItem], selected: String?, accent: Color,
     open: @escaping (String) -> Void, retry: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
     self.notice = notice
+    self.tool = tool
     self.items = items
     self.selected = selected
     self.accent = accent
@@ -96,6 +111,7 @@ public struct SidebarPage<Content: View>: View {
                   .axisBehavior(.verticalPreferred)
                   .sharedBackgroundVisibility(.hidden)
               }
+              button(tool)
               if !apart { warning(pose) }
             }
         }
@@ -191,7 +207,15 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  // Why the page may be out of date stands among the bar's items, after the account where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
+  // The way there and the way back are two, as the bar keeps an item as it first drew it.
+  private func button(_ tool: SidebarTool?) -> some ToolbarContent {
+    ForEach([tool].compactMap(\.self), id: \.title) { tool in
+      ToolbarItem(placement: .topBarTrailing) { Button(tool.title, systemImage: tool.symbol, action: tool.act).tint(.primary) }
+        .axisBehavior(.verticalPreferred)
+    }
+  }
+
+  // Why the page may be out of date stands among the bar's items, after all others where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
   private func warning(_ pose: PagePose) -> some ToolbarContent {
     ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: accent, window: pose.window) }, id: \.self) { drawn in
       ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)

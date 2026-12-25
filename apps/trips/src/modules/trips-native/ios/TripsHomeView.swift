@@ -66,8 +66,8 @@ struct TripsHomeView: ExpoSwiftUI.View {
 
   var body: some View {
     SidebarPage(
-      account: page?.account, notice: page?.notice, accent: Color(token: props.accent) ?? .primary, retry: { props.onReload([:]) },
-      signOut: { props.onSignOut([:]) }, content: content
+      account: page?.account, notice: page?.notice, tool: page.flatMap(look), accent: Color(token: props.accent) ?? .primary,
+      retry: { props.onReload([:]) }, signOut: { props.onSignOut([:]) }, content: content
     )
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = try? JSONDecoder().decode(TripsPage.self, from: Data(value.utf8)) else { return }
@@ -137,15 +137,14 @@ struct TripsHomeView: ExpoSwiftUI.View {
       }
     }
     .background(Color(light: "#ffffff", dark: "#000000"))
-    // The bar keeps an item as it first drew it, so the way there and the way back are two.
-    .toolbar {
-      ForEach([page?.past].compactMap(\.self).filter { $0.any || $0.shown }.map(\.shown), id: \.self) { shown in
-        ToolbarItem(placement: .topBarTrailing) {
-          Button(shown ? "Coming trips" : "Past trips", systemImage: shown ? "chevron.backward" : "clock.arrow.circlepath") { props.onLook([:]) }.tint(.primary)
-        }
-        .axisBehavior(.verticalPreferred)
-      }
-    }
+  }
+
+  // The trips that are over, or the way back from them.
+  private func look(_ page: TripsPage) -> SidebarTool? {
+    guard page.past.any || page.past.shown else { return nil }
+    return page.past.shown
+      ? SidebarTool(title: "Coming trips", symbol: "chevron.backward") { props.onLook([:]) }
+      : SidebarTool(title: "Past trips", symbol: "clock.arrow.circlepath") { props.onLook([:]) }
   }
 
   // MARK: What the page asks of the screen
