@@ -140,13 +140,19 @@ public struct SidebarPage<Content: View>: View {
                   .position(x: strip.midX, y: strip.minY - 40)
               }
               if apart, let tool {
-                Button(tool.title, systemImage: tool.symbol, action: tool.act).labelStyle(.iconOnly).tint(.primary)
-                  .frame(width: 48, height: 48).contentShape(.rect).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY + 16)
+                Button(action: tool.act) {
+                  VStack(spacing: 1) {
+                    Image(systemName: tool.symbol).font(.system(size: 17, weight: .medium))
+                    Text(tool.title).font(.system(size: 10, weight: .semibold)).multilineTextAlignment(.center).lineLimit(2)
+                  }
+                  .frame(width: 64, height: 64).contentShape(.circle)
+                }
+                .buttonStyle(.plain).glassEffect(.regular.interactive(), in: .circle)
+                .position(x: strip.midX, y: strip.minY + 24)
               }
               if apart, let warned {
                 told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY + (tool == nil ? 16 : 72))
+                  .position(x: strip.midX, y: strip.minY + (tool == nil ? 16 : 88))
               }
             }
             .ignoresSafeArea()
