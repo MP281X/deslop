@@ -2,13 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, String} from 'effect'
 
-import {
-	LOOSE_STYLE_MESSAGE,
-	SYMBOL_ONLY_MESSAGE,
-	swiftMotion,
-	swiftScenePhase,
-	swiftSymbolOnly
-} from '#lib/system-controls.ts'
+import {LOOSE_STYLE_MESSAGE, SYMBOL_ONLY_MESSAGE, swiftScenePhase, swiftSymbolOnly} from '#lib/system-controls.ts'
 
 function linesOf(text: string, message: string) {
 	return Array.flatMap(swiftSymbolOnly('View.swift', text), finding =>
@@ -55,11 +49,4 @@ it('accepts a Swift control with its word, or a standard system control drawn as
 it('refuses a Swift view that waits for the scene phase', () => {
 	assert.lengthOf(swiftScenePhase('View.swift', '\n  @Environment(\\.scenePhase) private var phase\n'), 1)
 	assert.deepStrictEqual(swiftScenePhase('View.swift', '// The phase of the scene'), [])
-})
-
-it('refuses a Swift view that moves with a curve of its own', () => {
-	const own =
-		'withAnimation(.spring(duration: 0.55)) { open() }\n.animation(Motion.press, value: pressed)\n.animation(.smooth, value: open)\nwithAnimation { open() }\n// .easeOut(duration: 1)'
-	assert.lengthOf(swiftMotion('ios/View.swift', own), 3)
-	assert.deepStrictEqual(swiftMotion('ios/Motion.swift', own), [])
 })

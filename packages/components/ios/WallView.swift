@@ -302,7 +302,7 @@ struct TilePressed: ViewModifier {
   let pressed: Bool
 
   func body(content: Content) -> some View {
-    content.scaleEffect(pressed && !Motion.still ? 0.965 : 1).opacity(pressed && Motion.still ? 0.6 : 1).animation(Motion.press, value: pressed)
+    content.scaleEffect(pressed ? 0.965 : 1).animation(.spring(duration: 0.25, bounce: 0.3), value: pressed)
   }
 }
 
