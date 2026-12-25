@@ -76,6 +76,9 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let words: String
 
   var tone: Color { health.tone ?? .primary }
+
+  // The tile an id opens: itself, or one that stands inside it.
+  func opened(_ id: String) -> WallTile { held.first { $0.id == id } ?? self }
 }
 
 // Where the tiles lie, worked out by the shared description: how many columns, the piece the first one takes and how many columns the last one runs over.
@@ -97,7 +100,6 @@ final class WallProps: UIBaseViewProps {
   @Field var failure = ""
   @Field var ink = ""
   @Field var narrow = ""
-  @Field var notice = ""
   @Field var opened = ""
   @Field var running = false
   @Field var tiles = ""
@@ -106,7 +108,6 @@ final class WallProps: UIBaseViewProps {
   var onChoose = EventDispatcher()
   var onDismiss = EventDispatcher()
   var onRemove = EventDispatcher()
-  var onRetry = EventDispatcher()
 }
 
 // A screen's wall of tiles, each an icon over its last 24 hours. What needs a look leads at the size its trouble asks for. A tile opens in the system's half sheet, or in place where the open Duo has room for both.
@@ -117,7 +118,10 @@ struct WallView: ExpoSwiftUI.View {
   @State private var tiles: [WallTile] = []
   @State private var plans = (narrow: WallPlan.none, wide: WallPlan.none)
   @State private var opened = ""
-  @State private var unfolded = false
+  // Whether the opened tile stands in place rather than in the sheet. An open question or failure keeps it where it is, as iOS closes both with what they stand on.
+  @State private var inPlace = false
+  // The removal the open question is about.
+  @State private var asking: String?
   // The tile last tapped, which keeps its view to grow from its place and shrink back to it.
   @State private var tapped = ""
   @State private var needed: CGFloat?
@@ -127,10 +131,11 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var wide: Bool { pose?.wide == true }
-  private var plan: WallPlan { wide ? plans.wide : plans.narrow }
+  private var plan: WallPlan { inPlace ? plans.wide : plans.narrow }
   // The tile on the wall that is opened, or that holds the opened one.
   private var root: WallTile? { tiles.first { tile in tile.id == opened || tile.held.contains { $0.id == opened } } }
-  private var beside: String { wide ? root?.id ?? "" : "" }
+  private var beside: String { inPlace ? root?.id ?? "" : "" }
+  private var asks: Bool { root != nil && (asking != nil || !props.failure.isEmpty) }
 
   // The opened tile stands first where it opens in place.
   private var drawn: [WallTile] {
@@ -143,7 +148,7 @@ struct WallView: ExpoSwiftUI.View {
 
   // Unfolding takes the sheet away but keeps its tile open, now in place. The sheet says it is gone half a second later, through the binding it was shown with, so only state knows the pose by then.
   private var sheet: Binding<WallTile?> {
-    Binding(get: { wide ? nil : root }, set: { if $0 == nil, !unfolded { close() } })
+    Binding(get: { inPlace ? nil : root }, set: { if $0 == nil, !inPlace { close() } })
   }
 
   private var tileList: some View {
@@ -173,15 +178,7 @@ struct WallView: ExpoSwiftUI.View {
   }
 
   private var page: some View {
-    VStack(spacing: 0) {
-      if !props.notice.isEmpty {
-        Button { props.onRetry([:]) } label: {
-          Label(props.notice, systemImage: "arrow.clockwise").font(.footnote.weight(.medium)).frame(maxWidth: .infinity, minHeight: 44)
-        }
-        .tint(.secondary)
-      }
-      tileList
-    }
+    tileList
     // The camera and the clock stand beside the wall, so it takes the whole height; open and upright they stand above it.
     .ignoresSafeArea(edges: pose?.across == true ? .bottom : .vertical)
     .background(Color(uiColor: .systemGroupedBackground))
@@ -191,7 +188,7 @@ struct WallView: ExpoSwiftUI.View {
     page.sheet(item: sheet) { tile in
       // What holds more than one number and its day takes the whole screen; half of one never reaches the clock's side strip.
       let whole = !tile.held.isEmpty || !tile.measures.isEmpty || tile.url != nil
-      OpenedTile(root: tile, opened: opened, props: props, close: nil, outgrown: { needed = $0 })
+      OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: nil, outgrown: { needed = $0 })
         .reopens()
         .ignoresSafeArea(.container, edges: whole ? [] : .horizontal)
         // Half a screen, or what the tile needs, so its buttons always show.
@@ -203,7 +200,9 @@ struct WallView: ExpoSwiftUI.View {
     }
     .sensoryFeedback(.impact, trigger: opened) { _, now in !now.isEmpty }
     .sensoryFeedback(trigger: tiles.first?.health, feel)
-    .onChange(of: wide, initial: true) { unfolded = wide }
+    .onChange(of: [wide, asks], initial: true) { if !asks { inPlace = wide } }
+    // The question ends with what it is about, so its answer never removes what took its place.
+    .onChange(of: root?.opened(opened).removal?.id) { asking = nil }
     .onChange(of: props.tiles, initial: true) { read() }
     .onChange(of: props.narrow) { read() }
     .onChange(of: props.wide) { read() }
@@ -215,7 +214,7 @@ struct WallView: ExpoSwiftUI.View {
     let open = tile.id == beside
     return ZStack {
       if open {
-        OpenedTile(root: tile, opened: opened, props: props, close: close).transition(dissolve)
+        OpenedTile(root: tile, opened: opened, props: props, asking: $asking, close: close).transition(dissolve)
       } else {
         Button {
           // It only takes another identity, so nothing may show.
@@ -524,12 +523,13 @@ private struct OpenedTile: View {
   let root: WallTile
   let opened: String
   @ObservedObject var props: WallProps
+  // The removal it asks about.
+  @Binding var asking: String?
   let close: (() -> Void)?
   // Told how tall it is when it does not fit.
   var outgrown: (CGFloat) -> Void = { _ in }
-  @State private var asking = false
 
-  private var tile: WallTile { root.held.first { $0.id == opened } ?? root }
+  private var tile: WallTile { root.opened(opened) }
 
   var body: some View {
     // The largest text scrolls, and so do more tiles than fit.
@@ -538,8 +538,6 @@ private struct OpenedTile: View {
       ScrollView { page.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { outgrown($0) } }.scrollIndicators(.hidden)
     }
     .accessibilityAction(.escape) { close?() }
-    // The question ends with what it is about, so its answer never removes what took its place.
-    .onChange(of: [tile.id, tile.removal?.id]) { asking = false }
     // From here, or it would take the sheet down with it.
     .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
       Button("OK") {}
@@ -645,7 +643,7 @@ private struct OpenedTile: View {
 
   // Beside another button it is its symbol alone. It asks from here, so the question stands over the sheet.
   private func remove(_ removal: WallTile.Removal, alone: Bool) -> some View {
-    Button(role: .destructive) { asking = true } label: {
+    Button(role: .destructive) { asking = removal.id } label: {
       Group {
         if alone { Text(removal.label).frame(maxWidth: .infinity) } else { Image(systemName: removal.symbol) }
       }
@@ -654,7 +652,7 @@ private struct OpenedTile: View {
     .buttonStyle(.bordered)
     .tint(WallTile.Health.broken.tone)
     .accessibilityLabel(removal.label)
-    .alert(removal.question, isPresented: $asking) {
+    .alert(removal.question, isPresented: Binding(get: { asking == removal.id }, set: { if !$0 { asking = nil } })) {
       Button("Cancel", role: .cancel) {}
       Button(removal.label, role: .destructive) { props.onRemove(["act": removal.id]) }
     }

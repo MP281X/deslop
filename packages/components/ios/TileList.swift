@@ -48,7 +48,6 @@ struct TileShape: Decodable, Equatable {
 final class TileListProps: UIBaseViewProps {
   @Field var tiles = ""
   @Field var shape = ""
-  @Field var title = ""
   @Field var accent = ""
   var onOpen = EventDispatcher()
   var onAct = EventDispatcher()
@@ -60,7 +59,6 @@ struct TileListView: ExpoSwiftUI.View {
   @ObservedObject var props: TileListProps
   @State private var tiles: [TileContent] = []
   @State private var shape: TileShape?
-  @State private var title = ""
   @State private var position = ReadingPosition()
   @Environment(\.pagePose) private var pose
   @Environment(\.pageReturns) private var returns
@@ -75,7 +73,6 @@ struct TileListView: ExpoSwiftUI.View {
   private struct Feed: Equatable {
     let tiles: String
     let shape: String
-    let title: String
   }
 
   private func take(_ feed: Feed) {
@@ -88,7 +85,6 @@ struct TileListView: ExpoSwiftUI.View {
     withAnimation(few && !reduceMotion ? .smooth(duration: 0.3) : nil) {
       tiles = next
       shape = nextShape
-      title = feed.title
     }
     noteLines()
     position.keep(held)
@@ -127,8 +123,6 @@ struct TileListView: ExpoSwiftUI.View {
               .padding(.bottom, TileLineView.gap).bareRow()
           }
           TilesEdge()
-        } header: {
-          if !title.isEmpty { Text(title) }
         }
       }
     }
@@ -138,7 +132,10 @@ struct TileListView: ExpoSwiftUI.View {
     .contentMargins(.top, 0, for: .scrollContent)
     // Clear of the screen's foot.
     .contentMargins(.bottom, 20, for: .scrollContent)
-    .contentMargins(.horizontal, 10, for: .scrollContent)
+    // iOS adds the strip beside the page twice to a list that still moves as the Duo folds, and keeps it so: the list takes it as a margin of its own instead.
+    .contentMargins(.leading, 10 + (pose?.insets.leading ?? 0), for: .scrollContent)
+    .contentMargins(.trailing, 10 + (pose?.insets.trailing ?? 0), for: .scrollContent)
+    .ignoresSafeArea(.container, edges: .horizontal)
     .scrollIndicators(.hidden)
     .onChange(of: returns) { position.start(animated: !reduceMotion) }
     .background { ListPlace(position: position, leads: pose?.across != false) }
@@ -147,7 +144,7 @@ struct TileListView: ExpoSwiftUI.View {
       noteLines()
     }
     .environment(\.itemLost, ItemLost { [props] in props.onLost(["id": $0, "picture": $1]) })
-    .onChange(of: Feed(tiles: props.tiles, shape: props.shape, title: props.title), initial: true) { take($1) }
+    .onChange(of: Feed(tiles: props.tiles, shape: props.shape), initial: true) { take($1) }
   }
 
   private var accent: Color { Color(token: props.accent) ?? .primary }

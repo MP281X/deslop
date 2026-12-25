@@ -28,10 +28,13 @@ public struct SidebarAccount: Decodable, Hashable {
 // An app of one page on the iPhone: the page itself, and in the Duo's sidebar the account and the items it opens. With no sidebar at the side, the items lie along the top, beside the account.
 public struct SidebarPage<Content: View>: View {
   let account: SidebarAccount?
+  // Why the page may be out of date.
+  let notice: String?
   let items: [SidebarItem]
   let selected: String?
   let accent: Color
   let open: (String) -> Void
+  let retry: () -> Void
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
@@ -45,20 +48,25 @@ public struct SidebarPage<Content: View>: View {
 
   // A page with nothing to choose beside it but the account.
   public init(
-    account: SidebarAccount?, accent: Color, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    account: SidebarAccount?, notice: String?, accent: Color, retry: @escaping () -> Void, signOut: @escaping () -> Void,
+    @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
-    self.init(account: account, items: [], selected: nil, accent: accent, open: { _ in }, signOut: signOut, content: content)
+    self.init(
+      account: account, notice: notice, items: [], selected: nil, accent: accent, open: { _ in }, retry: retry, signOut: signOut,
+      content: content)
   }
 
   init(
-    account: SidebarAccount?, items: [SidebarItem], selected: String?, accent: Color, open: @escaping (String) -> Void,
-    signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
+    account: SidebarAccount?, notice: String?, items: [SidebarItem], selected: String?, accent: Color,
+    open: @escaping (String) -> Void, retry: @escaping () -> Void, signOut: @escaping () -> Void, @ViewBuilder content: @escaping (PagePose) -> Content
   ) {
     self.account = account
+    self.notice = notice
     self.items = items
     self.selected = selected
     self.accent = accent
     self.open = open
+    self.retry = retry
     self.signOut = signOut
     self.content = content
   }
@@ -82,6 +90,7 @@ public struct SidebarPage<Content: View>: View {
             .toolbar {
               along(pose)
               if !apart { profile(pose.window) }
+              if !apart { warning(pose) }
               // With nothing in it the bar goes and the page moves up, to jump down when the account arrives. The space stands where the account will, at the side where there is a strip, or the page would move as well.
               if !hasAccount, !apart {
                 ToolbarItem(placement: .topBarTrailing) { Color.clear.frame(width: 44, height: 44).accessibilityHidden(true) }
@@ -108,6 +117,9 @@ public struct SidebarPage<Content: View>: View {
               if apart, hasAccount, let account {
                 menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
                   .position(x: strip.midX, y: strip.minY - 40)
+              }
+              if apart, let notice {
+                told(notice, size: 48).glassEffect(.regular.interactive(), in: .circle).position(x: strip.midX, y: strip.minY + 16)
               }
             }
             .ignoresSafeArea()
@@ -179,6 +191,25 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
+  // Why the page may be out of date stands among the bar's items, after the account where there is a strip and across from it along the top, so neither the page nor another item moves as it comes and goes.
+  private func warning(_ pose: PagePose) -> some ToolbarContent {
+    ForEach([notice].compactMap(\.self).map { Drawn(shown: $0, ink: .odd, window: pose.window) }, id: \.self) { drawn in
+      ToolbarItem(placement: pose.across ? .topBarLeading : .topBarTrailing) { told(drawn.shown) }.axisBehavior(.verticalPreferred)
+    }
+  }
+
+  private func told(_ notice: String, size: CGFloat? = nil) -> some View {
+    Menu {
+      Section(notice) { Button("Retry", systemImage: "arrow.clockwise", action: retry) }
+    } label: {
+      warningSign.frame(width: size, height: size).contentShape(.rect)
+    }
+    .accessibilityLabel(notice)
+  }
+
+  // Its words are the menu's title, as on the web's bar.
+  private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
+
   // All of `size` takes the tap; in a bar iOS sees to that.
   private func menu(_ account: SidebarAccount, size: CGFloat? = nil) -> some View {
     Menu {
@@ -212,7 +243,7 @@ public struct PagePose {
   // The sidebar's strip is on the leading side, such as with the Duo turned over.
   private let leading: Bool
   private let size: CGSize
-  private let insets: EdgeInsets
+  let insets: EdgeInsets
 
   init(_ bounds: GeometryProxy, open: Bool) {
     let insets = bounds.safeAreaInsets
@@ -393,15 +424,17 @@ private struct SidebarRail: View {
       .foregroundStyle(item.id == lit ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
       .overlay(alignment: .topTrailing) {
         if item.count > 0 {
-          Text(item.count > 99 ? "99+" : "\(item.count)")
-            .font(.system(size: 11, weight: .bold))
+          let many = item.count > 99
+          Text(many ? "99+" : "\(item.count)")
+            .font(.system(size: many ? 10 : 11, weight: .bold))
             .foregroundStyle(.white)
             .padding(.horizontal, 4.5)
-            .frame(minWidth: 16, minHeight: 16)
+            .frame(minWidth: 16, minHeight: many ? 14 : 16)
             // As a style of any kind: the glass along the top makes a bare system colour see-through, and the symbol shows.
             .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
             .fixedSize()
-            .offset(x: 7, y: -5)
+            // Three signs would cover half of the symbol, so they stand over it.
+            .offset(x: many ? 8 : 7, y: many ? -9 : -5)
         }
       }
   }

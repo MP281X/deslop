@@ -33,6 +33,8 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 				accent: APP_TINTS.opm[theme.scheme],
 				account: screen.accountSignOut,
 				main: chapterGrid(screen, theme),
+				notice: Option.fromUndefinedOr(screen.notice),
+				retry: screen.retry,
 				sidebar: {items: seriesItems(screen), open: screen.chooseSeries, selected: screen.section}
 			})
 			// The same stack stands with and without a chapter, so the grid behind it is never built again and keeps its place.
