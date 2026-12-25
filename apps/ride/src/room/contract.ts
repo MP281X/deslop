@@ -1,4 +1,4 @@
-import {Array, Number, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Random, Schema, Struct, pipe} from 'effect'
 
 import {Rpc, RpcGroup} from 'effect/rpc'
 
@@ -98,52 +98,122 @@ export function changed(choice: Choice, change: Change) {
 }
 
 // How far a mark may say, in metres and metres a second: a day of riding, and no number that makes another phone work out the land up to there.
-export const REACH = {across: 100, along: 1e7, speed: 1000, up: 10_000}
+export const REACH = {across: 100, along: 1e7, speed: 1000, up: 1e6}
 function within(reach: number) {
 	return Schema.Finite.check(Schema.isBetween({maximum: reach, minimum: -reach}))
 }
 
-// Where a rider is and how it moves: along the way, across it and up, in metres and metres a second.
+// Where a rider is and how it moves: along the way, across it and up, in metres and metres a second. Enough to ride on from there by the same rules.
 export class Mark extends Schema.Class<Mark, {readonly brand: unique symbol}>('ride/Mark')({
+	aim: within(1),
 	air: Schema.Boolean,
 	hold: Schema.Boolean,
-	place: Place,
+	// Seconds since the last bump, since the last throw, and since the thumb came down.
+	hurt: Schema.Finite,
+	rode: Schema.Finite,
 	s: within(REACH.along),
+	// 1, or less while a broken heart slows this rider's time down.
+	slow: Schema.Finite.check(Schema.isBetween({maximum: 1, minimum: 0})),
 	speed: within(REACH.speed),
-	thrown: Schema.Boolean,
+	sure: Schema.Boolean,
+	thrown: Schema.Finite,
 	vs: within(REACH.speed),
 	vx: within(REACH.speed),
 	vy: within(REACH.speed),
 	x: within(REACH.across),
 	y: within(REACH.up)
 }) {}
+const Marks = Schema.Array(Mark)
 
 export const GiantNumber = Schema.Int.check(Schema.isBetween({maximum: 100_000, minimum: 0}))
-// What a rule between riders says from one phone to another.
+// What a rule between riders says about a rider, for everybody in the game.
 export class Word extends Schema.Class<Word, {readonly brand: unique symbol}>('ride/Word')({
 	rule: VariantId,
 	to: Place,
 	values: Schema.Array(Schema.Finite).check(Schema.isMaxLength(8))
 }) {}
 
-// What a phone hears. The welcome is the first: its place, the friend to start beside, the giants already broken, the choice, and how many seconds the game has run.
+// Other land and giants begin so many metres ahead of the first rider.
+export const AHEAD = 300
+
+// What somebody does that counts for all, as their phone says it.
+export type Deed = typeof Deed.Type
+export const Deed = Schema.TaggedUnion({Broke: {giant: GiantNumber}, Changed: {change: Change}, Said: {word: Word}})
+
+// The same as the server answers it: in one order for everybody, and a giant only for the first. A change begins at one moment, its land and giants at one place ahead of every rider.
 export type News = typeof News.Type
 export const News = Schema.TaggedUnion({
 	Broke: {giant: GiantNumber, place: Place},
-	// The choice, and the last change of this phone that is in it.
-	Chosen: {choice: Choice, count: Schema.Int},
-	// Who holds a place, and who moves the computer's riders.
-	Crew: {owner: Place, places: Schema.Array(Place)},
-	Moved: {marks: Schema.Array(Mark)},
-	Said: {from: Place, word: Word},
-	Welcome: {
-		broke: Schema.Array(GiantNumber),
-		choice: Choice,
-		near: Schema.Option(Mark),
-		place: Place,
-		seconds: Schema.Finite
-	}
+	Changed: {at: Schema.Finite, change: Change, from: within(REACH.along)},
+	Said: {place: Place, word: Word}
 })
+export type Changed = typeof News.cases.Changed.Type
+
+// From so many metres on, this land with these giants, the first of them with this number.
+export class Section extends Schema.Class<Section, {readonly brand: unique symbol}>('ride/Section')({
+	first: GiantNumber,
+	from: within(REACH.along),
+	giants: Variants,
+	land: Variants
+}) {}
+
+const Digits = Schema.String.check(Schema.isPattern(/^\d{1,20}$/u))
+export const Run = Digits.pipe(Schema.brand('RideRun'))
+export const Key = Digits.pipe(Schema.brand('RideKey'))
+export const digits = Effect.map(Random.nextIntBetween(1, 1e15), n => `${n}`)
+
+// One game as any machine knows it. A phone gets it when it comes in, and brings it along: a server that began anew goes on with it.
+export class GameState extends Schema.Class<GameState, {readonly brand: unique symbol}>('ride/GameState')({
+	// The giants broken near its riders.
+	broke: Schema.Array(GiantNumber).check(Schema.isMaxLength(64)),
+	choice: Choice,
+	coming: Schema.Array(News.cases.Changed).check(Schema.isMaxLength(256)),
+	// How much news there was.
+	heard: Schema.Int,
+	run: Run,
+	// How long it has run.
+	seconds: Schema.Finite,
+	sections: Schema.NonEmptyArray(Section).check(Schema.isMaxLength(16))
+}) {}
+
+// A phone comes in, for the first time or again. The page keeps this while it is away.
+export class Join extends Schema.Class<Join, {readonly brand: unique symbol}>('ride/Join')({
+	// How many deeds this page counted so far.
+	count: Schema.Int,
+	// Whether somebody rode here until now, so the rider is where its mark says.
+	isLive: Schema.Boolean,
+	// The seat it had is still its own for a while.
+	key: Key,
+	mark: Mark,
+	place: Place,
+	ride: GameState
+}) {}
+
+export class Welcome extends Schema.Class<Welcome, {readonly brand: unique symbol}>('ride/Welcome')({
+	// One for each place.
+	marks: Marks,
+	// What others did to this rider since the phone last heard of this game.
+	missed: Schema.Array(News.cases.Said),
+	people: Schema.Array(Place),
+	place: Place,
+	ride: GameState
+}) {}
+
+// Fifteen times a second: where this phone's rider is at that moment of the game, and every deed the server has not counted yet.
+export class Move extends Schema.Class<Move, {readonly brand: unique symbol}>('ride/Move')({
+	deeds: Schema.Array(Schema.Struct({count: Schema.Int, deed: Deed})),
+	mark: Mark,
+	seconds: Schema.Finite
+}) {}
+// The answer: the same moment for the other three riders, in the order of their places, who holds a place, and the last deed counted.
+export class Moved extends Schema.Class<Moved, {readonly brand: unique symbol}>('ride/Moved')({
+	count: Schema.Int,
+	// How much news there was by then.
+	heard: Schema.Int,
+	marks: Marks,
+	people: Schema.Array(Place),
+	seconds: Schema.Finite
+}) {}
 
 // What a real phone felt in ten seconds.
 export class Feeling extends Schema.Class<Feeling, {readonly brand: unique symbol}>('ride/Feeling')({
@@ -165,14 +235,8 @@ export class RideError extends Schema.TaggedError<RideError, {readonly brand: un
 }) {}
 
 export const RideRpcs = RpcGroup.make(
-	Rpc.make('room.join', {stream: true, success: News}).middleware(RpcMember),
-	// The riders this phone moves: its own, and for the owner the computer's.
-	Rpc.make('room.move', {
-		error: RideError,
-		payload: {marks: Schema.Array(Mark).check(Schema.isMaxLength(PLACES.length))}
-	}).middleware(RpcMember),
-	Rpc.make('room.shatter', {error: RideError, payload: {giant: GiantNumber}}).middleware(RpcMember),
-	Rpc.make('room.say', {error: RideError, payload: {word: Word}}).middleware(RpcMember),
-	Rpc.make('room.choose', {error: RideError, payload: {change: Change, count: Schema.Int}}).middleware(RpcMember),
-	Rpc.make('room.feel', {error: RideError, payload: {feeling: Feeling}}).middleware(RpcMember)
+	// Its place, and then what happens, for as long as it stays.
+	Rpc.make('room.join', {payload: Join, stream: true, success: Schema.Union([Welcome, News])}).middleware(RpcMember),
+	Rpc.make('room.move', {error: RideError, payload: Move, success: Moved}).middleware(RpcMember),
+	Rpc.make('room.feel', {payload: {feeling: Feeling}}).middleware(RpcMember)
 )

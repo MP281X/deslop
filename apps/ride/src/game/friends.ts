@@ -1,5 +1,6 @@
 // The computer's thumbs: its riders keep near one person, wave, and run to where that one comes down.
 import {Array} from 'effect'
+import type {Array as Arrays} from 'effect'
 
 import type {Figure} from './figure.ts'
 import type {Game} from './game.ts'
@@ -17,38 +18,26 @@ export class Friends {
 		this.game = game
 	}
 
-	// `leader` is the one the computer's riders keep near.
-	step(dt: number, leader: Figure, riders: readonly Figure[]) {
+	// The computer's riders keep near the first of these people, and run for all of them.
+	step(dt: number, people: Arrays.NonEmptyReadonlyArray<Figure>, riders: readonly Figure[]) {
 		this.think -= dt
 		if (this.think <= 0) {
 			this.think = BLINK
-			this.look(leader, riders)
+			this.look(people, riders)
 		}
 		for (const friend of riders) {
-			friend.follow(leader, this.game.time, dt)
+			friend.follow(people[0], this.game.time, dt)
 			const giant = this.game.giants.next(friend.rider.s + 6)
 			if (!this.game.giants.isBroken(giant)) giant.duck(friend.rider, dt)
 			this.game.ride(friend, dt)
 		}
 	}
 
-	private look(leader: Figure, riders: readonly Figure[]) {
-		// Arms up: land on me.
-		if (leader.rider.air && leader.rider.vy < 4) {
-			for (const friend of this.game.others(leader)) {
-				if (
-					leader.rider.y - friend.rider.y > 2 &&
-					Math.abs(friend.rider.s - leader.rider.s) < 26 &&
-					Math.abs(friend.rider.x - leader.rider.x) < 10
-				) {
-					friend.waveUntil = this.game.time + 0.25
-				}
-			}
-		}
-		this.rescue(leader, riders)
+	private look(people: Arrays.NonEmptyReadonlyArray<Figure>, riders: readonly Figure[]) {
+		for (const person of people) this.rescue(person, riders)
 		for (const friend of riders) {
 			friend.drive.steer({
-				aim: clamp((friend.lane + leader.home - friend.rider.x) / 9, -0.7, 0.7),
+				aim: clamp((friend.lane + people[0].home - friend.rider.x) / 9, -0.7, 0.7),
 				hold: this.game.pilot.holds(friend.rider, this.game.giants.next(friend.rider.s + 6))
 			})
 		}

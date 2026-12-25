@@ -1,0 +1,880 @@
+// How Ride plays on bad connections: `node tools/proof/ride-net.js [part of a case's name]`. The app's own phones and server ride with clumsy people over simulated lines, without a page, many times faster than the clock on the wall, and each case prints one row.
+// Every phone has a clock and frames of its own, and nothing is left out: joining, waking and lost lines count like the rest.
+import {fork} from 'node:child_process'
+import {once} from 'node:events'
+
+import {
+	Clock,
+	Context,
+	Duration,
+	Effect,
+	Layer,
+	Option,
+	Queue,
+	Scheduler,
+	Schema,
+	Stream
+} from '../../apps/ride/node_modules/effect/dist/index.js'
+import {Rpc, RpcGroup, RpcServer, RpcSerialization} from '../../apps/ride/node_modules/effect/dist/rpc/index.js'
+import {Socket, SocketServer} from '../../apps/ride/node_modules/effect/dist/socket/index.js'
+import {Giant} from '../../apps/ride/src/giants/giant.ts'
+import {GIANTS} from '../../apps/ride/src/giants/list.ts'
+import {LAND} from '../../apps/ride/src/land/list.ts'
+import {RideClient, Room} from '../../apps/ride/src/room/client.ts'
+import {Change, RideRpcs, VariantId, Word} from '../../apps/ride/src/room/contract.ts'
+import {Rooms} from '../../apps/ride/src/room/server.ts'
+import {TOGETHER} from '../../apps/ride/src/together/list.ts'
+import {layerSocketProtocol} from '../../packages/runtime/src/client/protocol.ts'
+import {CurrentUser, RpcMember} from '../../packages/runtime/src/shared/auth.ts'
+import {RpcStream, layerRpcStream} from '../../packages/runtime/src/shared/rpc.ts'
+
+import {Freezes, Way, dice} from './bad-line.js'
+
+const FRAME = 1000 / 60
+
+// Milliseconds go by only as fast as everything in them is done.
+class Time {
+	now = 0
+	#queue = []
+	#tasks = []
+	scheduler = new Scheduler.MixedScheduler('async', task => {
+		this.#tasks.push(task)
+		return () => {
+			this.#tasks = this.#tasks.filter(one => one !== task)
+		}
+	})
+
+	at(when, run) {
+		const entry = {run, when: Math.max(when, this.now)}
+		let n = this.#queue.length
+		while (n > 0 && this.#queue[n - 1].when > entry.when) n -= 1
+		this.#queue.splice(n, 0, entry)
+		return () => {
+			entry.run = () => {}
+		}
+	}
+
+	settle() {
+		while (this.#tasks.length > 0) this.#tasks.shift()()
+	}
+
+	until(when) {
+		this.settle()
+		while (this.#queue.length > 0 && this.#queue[0].when <= when) {
+			const next = this.#queue.shift()
+			this.now = next.when
+			next.run()
+			this.settle()
+		}
+		this.now = when
+	}
+
+	// The clock of one machine, `ahead` milliseconds of the others.
+	context(ahead) {
+		const millis = () => this.now + ahead
+		const nanos = () => BigInt(Math.round((this.now + ahead) * 1e6))
+		return Context.make(Clock.Clock, {
+			currentTimeMillis: Effect.sync(millis),
+			currentTimeMillisUnsafe: millis,
+			currentTimeNanos: Effect.sync(nanos),
+			currentTimeNanosUnsafe: nanos,
+			monotonicTimeNanos: Effect.sync(nanos),
+			monotonicTimeNanosUnsafe: nanos,
+			sleep: duration =>
+				Effect.callback(resume => {
+					const cancel = this.at(this.now + Duration.toMillis(duration), () => resume(Effect.void))
+					return Effect.sync(cancel)
+				})
+		}).pipe(Context.add(Scheduler.Scheduler, this.scheduler))
+	}
+}
+
+// One end of a line, as the page and the server see a web socket.
+class End extends EventTarget {
+	readyState = 0
+	#send
+	#shut
+
+	constructor(send, shut) {
+		super()
+		this.#send = send
+		this.#shut = shut
+	}
+
+	send(data) {
+		if (this.readyState === 1) this.#send(data)
+	}
+
+	close(code = 1000) {
+		if (this.readyState === 3) return
+		this.readyState = 3
+		this.#shut(code)
+	}
+
+	tell(name, more) {
+		if (name === 'open') this.readyState = 1
+		if (name === 'close') {
+			if (this.readyState === 3) return
+			this.readyState = 3
+		}
+		this.dispatchEvent(Object.assign(new Event(name), more))
+	}
+}
+
+class Network {
+	bytes = 0
+	count = 0
+	server = Option.none()
+	#roll
+	#time
+
+	constructor(time, roll) {
+		this.#time = time
+		this.#roll = roll
+	}
+
+	// A web socket needs three ways there and back before it opens: TCP, TLS and the upgrade.
+	open(phone) {
+		const line = {isGone: false}
+		const up = new Way(phone.freezes, this.#roll)
+		const down = new Way(phone.freezes, this.#roll)
+		const pass = (way, run) => {
+			if (line.isGone) return
+			const arrives = way.arrives(this.#time.now, phone.line)
+			this.#time.at(arrives, () => {
+				if (!line.isGone) run()
+			})
+		}
+		const said = (way, other) => data => {
+			this.count += 1
+			// What the web socket and TCP put around it.
+			this.bytes += data.byteLength + 6
+			pass(way, () => other().tell('message', {data}))
+		}
+		const page = new End(
+			said(up, () => server),
+			code => pass(up, () => server.tell('close', {code}))
+		)
+		const server = new End(
+			said(down, () => page),
+			code => pass(down, () => page.tell('close', {code}))
+		)
+		page.line = line
+		page.cut = () => {
+			line.isGone = true
+			this.#time.at(this.#time.now + 10, () => page.tell('close', {code: 1006}))
+			this.#time.at(this.#time.now + 40, () => server.tell('close', {code: 1006}))
+		}
+		pass(up, () =>
+			pass(down, () =>
+				pass(up, () =>
+					pass(down, () =>
+						pass(up, () => {
+							if (Option.isNone(this.server)) {
+								pass(down, () => page.tell('error', {}))
+								return
+							}
+							server.readyState = 1
+							this.server.value(server)
+							pass(down, () => page.tell('open', {}))
+						})
+					)
+				)
+			)
+		)
+		phone.sockets.push(page)
+		return page
+	}
+}
+
+const layerMember = Layer.succeed(
+	RpcMember,
+	RpcMember.of(effect => Effect.provideService(effect, CurrentUser, {id: 'developer', name: 'developer'}))
+)
+
+const layerApp = Layer.provide(
+	RideRpcs.toLayer(
+		Effect.map(Rooms, rooms => ({
+			'room.feel': payload => rooms.feel(payload.feeling),
+			'room.join': (payload, options) => rooms.join(payload, options.client.id),
+			'room.move': (payload, options) => rooms.move(payload, options.client.id)
+		}))
+	),
+	Rooms.layer
+)
+// The next version, which asks a phone for something this one never heard of.
+const Next = RpcGroup.make(
+	Rpc.make('room.join', {payload: {other: Schema.String}, stream: true, success: Schema.String})
+)
+const layerNext = Next.toLayer({'room.join': () => Stream.never})
+
+// The app's server, on a line instead of HTTP.
+function startServer(time, network, isNext = false) {
+	const fail = error => {
+		console.error(error)
+		process.exitCode = 1
+	}
+	const layerLines = Layer.succeed(SocketServer.SocketServer, {
+		address: undefined,
+		run: handler =>
+			Effect.gen(function* () {
+				const services = yield* Effect.context()
+				network.server = Option.some(end => {
+					const run = Effect.flatMap(Socket.fromWebSocket(Effect.succeed(end), {disableReconnects: true}), handler)
+					fibers.push(Effect.runForkWith(services)(run))
+				})
+				return yield* Effect.never
+			})
+	})
+	const fibers = []
+	const group = isNext ? Next : RideRpcs
+	const layer = RpcServer.layer(group.middleware(RpcStream), {disableTracing: true}).pipe(
+		Layer.provide([isNext ? layerNext : layerApp, layerRpcStream, layerMember]),
+		Layer.provide(
+			Layer.provide(RpcServer.layerProtocolSocketServer, [layerLines, RpcSerialization.layerSchemaBinary()])
+		)
+	)
+	const context = time.context(5e6)
+	const fiber = Effect.runForkWith(context)(
+		Effect.tapCause(Layer.launch(layer), cause => Effect.sync(() => fail(cause)))
+	)
+	return () => {
+		network.server = Option.none()
+		for (const one of [fiber, ...fibers]) one.interruptUnsafe()
+	}
+}
+
+const CLAY = {shape: () => Option.none()}
+
+// Somebody with one thumb: late by an eighth to a third of a second, forgets one in ten, taps when nervous, and swings to a friend's shoulders.
+class Person {
+	#aim = 0
+	#hold = false
+	#last = false
+	#queue = []
+	#roll
+	#swing = 0
+	#tap = 0
+	#want = 0
+
+	constructor(roll) {
+		this.#roll = roll
+	}
+
+	play(world, now) {
+		const roll = this.#roll
+		const {rider} = world.mine
+		const holds = world.pilot.holds(rider, world.giants.next(rider.s + 6))
+		if (holds !== this.#last) {
+			this.#last = holds
+			if (roll() > 0.1) this.#queue.push({at: now + 120 + roll() * 200, holds})
+			if (roll() < 0.08) this.#tap = now + 500
+		}
+		while (this.#queue.length > 0 && this.#queue[0].at <= now) this.#hold = this.#queue.shift().holds
+		const isDown = now < this.#tap ? Math.floor(now / 111) % 2 === 0 : this.#hold
+		if (now > this.#swing) {
+			this.#swing = now + 250 + roll() * 700
+			let to = world.mine.home + (roll() - 0.5) * 9
+			let least = 30
+			if (rider.air && rider.vy < 5) {
+				for (const friend of world.others(world.mine)) {
+					const away = Math.hypot(friend.rider.s - rider.s, friend.rider.x - rider.x)
+					if (away < least) {
+						least = away
+						to = friend.rider.x
+					}
+				}
+			}
+			this.#want = Math.max(-1, Math.min(1, (to - rider.x) / 5))
+		}
+		if (!isDown) {
+			if (rider.hold || world.isDemo) world.lift()
+			this.#aim = 0
+			return
+		}
+		if (!rider.hold || world.isDemo) world.press()
+		this.#aim += Math.max(-0.2, Math.min(0.2, this.#want - this.#aim))
+		world.slide(this.#aim * 64, 0)
+	}
+}
+
+class Phone {
+	broke = new Map()
+	heardThrows = []
+	// The giants the server said are broken.
+	told = []
+	isGone = false
+	isSeen = true
+	renews = 0
+	script = 0
+	frames = 0
+	sockets = []
+	threw = []
+	#fiber
+	#game
+	#person
+	#seen
+
+	constructor(game, line, kept = Option.none()) {
+		this.#game = game
+		this.kept = kept
+		this.line = line
+		this.name = game.phones.length
+		this.freezes = new Freezes(line.freeze, dice(game.seed * 31 + this.name))
+		this.#person = new Person(dice(game.seed * 977 + this.name * 131 + 5))
+		this.context = game.time.context(1e5 + game.roll() * 9e5)
+		this.open()
+		const frame = () => {
+			if (this.isGone) return
+			game.time.at(game.time.now + FRAME, frame)
+			if (this.isSeen) this.frame()
+		}
+		game.time.at(game.time.now + game.roll() * FRAME, frame)
+	}
+
+	// Everything runs on the simulated clock's own scheduler, also what is done at once.
+	#run(effect) {
+		const fiber = Effect.runForkWith(this.context)(effect)
+		this.#game.time.settle()
+		return fiber
+	}
+
+	#make(effect) {
+		return this.#run(effect).pollUnsafe().value
+	}
+
+	// The page opens, with what it kept.
+	open() {
+		this.isSeen = true
+		this.room = this.#make(Room.make(CLAY, 1 + Math.floor(this.#game.roll() * 1e6), this.kept))
+		this.#seen = this.#make(Queue.unbounded())
+		const socket = Layer.effect(Socket.Socket, Socket.fromWebSocket(Effect.sync(() => this.#game.network.open(this))))
+		const client = Layer.provide(RideClient.layerWithoutProtocol, layerSocketProtocol(socket))
+		// Asking for the page takes long on a new line.
+		const renew = Effect.andThen(
+			Effect.sync(() => (this.renews += 1)),
+			Effect.sleep('3 seconds')
+		)
+		this.#fiber = this.#run(
+			this.room.play(client, Stream.concat(Stream.succeed(true), Stream.fromQueue(this.#seen)), renew)
+		)
+		const {world} = this.room
+		const {hear, obey, tell} = world
+		world.tell = (from, word) => {
+			this.threw.push({at: this.#game.time.now, to: word.to})
+			tell.call(world, from, word)
+		}
+		world.obey = (word, from) => {
+			if (word.to === world.mine.place) this.heardThrows.push(this.#game.time.now)
+			obey.call(world, word, from)
+		}
+		world.hear = news => {
+			if (news._tag === 'Broke') this.told.push(news.giant)
+			hear.call(world, news)
+		}
+	}
+
+	frame() {
+		const {world} = this.room
+		this.#person.play(world, this.#game.time.now)
+		const began = performance.now()
+		this.room.step(FRAME / 1000)
+		this.script += performance.now() - began
+		this.frames += 1
+		for (const n of world.giants.broke) if (!this.broke.has(n)) this.broke.set(n, this.#game.time.now)
+	}
+
+	get place() {
+		return this.room.world.mine.place
+	}
+
+	get rider() {
+		return this.room.world.mine.rider
+	}
+
+	isWith(other) {
+		return this.room.world.run === other.room.world.run
+	}
+
+	see(isSeen) {
+		if (!isSeen) this.kept = this.room.keep()
+		this.isSeen = isSeen
+		this.#run(Queue.offer(this.#seen, isSeen))
+	}
+
+	// The phone sleeps without a word.
+	freeze() {
+		for (const socket of this.sockets) socket.line.isGone = true
+		this.see(false)
+	}
+
+	// Lets go for good.
+	rest() {
+		this.room.world.lift()
+		this.#person.play = () => {}
+	}
+
+	watchMenu(shows) {
+		this.#run(Stream.runForEach(this.room.changes(), choice => Effect.sync(() => shows(choice))))
+	}
+
+	close() {
+		this.kept = this.room.keep()
+		this.isSeen = false
+		this.#fiber.interruptUnsafe()
+	}
+
+	leave() {
+		this.freeze()
+		this.isGone = true
+	}
+
+	cut() {
+		for (const socket of this.sockets) if (socket.readyState !== 3) socket.cut()
+	}
+
+	// The old line hangs without a word, the next one goes over another network.
+	roam(line) {
+		for (const socket of this.sockets) socket.line.isGone = true
+		this.line = line
+	}
+}
+
+class Game {
+	phones = []
+	time = new Time()
+
+	constructor(seed, lines) {
+		this.seed = seed
+		this.roll = dice(seed + 77)
+		this.network = new Network(this.time, dice(seed))
+		this.stop = startServer(this.time, this.network)
+		this.time.settle()
+		for (const line of lines) this.join(line)
+	}
+
+	join(line, kept) {
+		const phone = new Phone(this, line, kept)
+		this.phones.push(phone)
+		return phone
+	}
+
+	ride(seconds, each = () => {}) {
+		const until = this.time.now + seconds * 1000
+		while (this.time.now < until - 0.01) {
+			this.time.until(Math.min(until, this.time.now + FRAME))
+			each(this.time.now / 1000)
+		}
+	}
+
+	restart(isNext) {
+		this.stop()
+		for (const phone of this.phones) phone.cut()
+		this.time.at(this.time.now + 1500, () => {
+			this.stop = startServer(this.time, this.network, isNext)
+		})
+	}
+}
+
+function share(values, part) {
+	return values.toSorted((a, b) => a - b)[Math.floor(values.length * part)] ?? 0
+}
+const round = (value, digits = 2) => Number(value.toFixed(digits))
+const apart = (one, two) => Math.hypot(one.s - two.s, one.x - two.x, one.y - two.y)
+const spread = values => Math.max(...values) - Math.min(...values)
+const isSame = values => values.every(value => JSON.stringify(value) === JSON.stringify(values[0]))
+
+// Every frame: where each friend is drawn, and where they are.
+function measure({acts = {}, lines, seconds}, seed = 11) {
+	const game = new Game(seed, lines)
+	const waiting = Object.entries(acts).toSorted(([a], [b]) => a - b)
+	const errors = []
+	const last = new Map()
+	// How near each phone saw each friend, by the tick.
+	const near = new Map()
+	const count = {back: 0, crawl: 0, frames: 0, jumps: 0, own: 0}
+	game.ride(seconds, now => {
+		while (waiting.length > 0 && Number(waiting[0][0]) <= now) waiting.shift()[1](game)
+		if (now < 4) return
+		const phones = game.phones.filter(phone => phone.isSeen && !phone.isGone)
+		for (const eye of phones) {
+			for (const friend of phones) {
+				if (!eye.isWith(friend) || (eye !== friend && eye.place === friend.place)) continue
+				const {rider} = friend
+				const drawn = eye.room.world.figure(friend.place).rider
+				const key = `${eye.name} ${friend.name}`
+				const before = last.get(key)
+				last.set(key, {now, really: rider.s, s: drawn.s, x: drawn.x, y: drawn.y})
+				const isNew = before === undefined || now - before.now > 0.05
+				const isJump =
+					!isNew && apart(drawn, before) > Math.max(Math.hypot(drawn.vs, drawn.vx, drawn.vy), 95) / 60 + 1.5
+				if (eye === friend) {
+					if (isJump) count.own += 1
+					continue
+				}
+				count.frames += 1
+				errors.push(apart(drawn, rider))
+				near.set(`${key} ${Math.round(now * 60)}`, apart(drawn, eye.rider))
+				if (isJump) count.jumps += 1
+				// Off a giant's chest one really flies back, and a broken heart holds the time up.
+				const {slow, stop} = friend.room.world
+				if (isNew || rider.hurt <= 1 || drawn.hurt <= 1 || rider.vs < 0) continue
+				if (drawn.s < before.s - 0.05) count.back += 1
+				const really = rider.s - before.really
+				if (stop <= 0 && slow > 0.9 && really > 0.33 && drawn.s - before.s < really / 2) count.crawl += 1
+			}
+		}
+	})
+	const phones = game.phones.filter(phone => phone.isSeen && !phone.isGone)
+	const end = game.time.now - 2000
+	const late = []
+	let missing = 0
+	for (const giant of new Set(phones.flatMap(phone => [...phone.broke.keys()]))) {
+		const times = phones.flatMap(phone => phone.broke.get(giant) ?? [])
+		const first = Math.min(...times)
+		if (first > end) continue
+		const here = phones.filter(phone => giant >= phone.room.world.giants.next(phone.rider.s - 350).n)
+		if (
+			here.some(phone => !phone.broke.has(giant) && here.some(other => other.isWith(phone) && other.broke.has(giant)))
+		)
+			missing += 1
+		late.push(...times.map(at => at - first).filter(ms => ms > 0 && ms < 5000))
+	}
+	// A throw: whether the friend felt it, and saw the other one near.
+	const throws = {all: 0, felt: 0, near: 0}
+	for (const phone of phones) {
+		for (const {at, to} of phone.threw) {
+			const friend = phones.find(other => other !== phone && other.isWith(phone) && other.place === to)
+			const tick = Math.round(at * 0.06)
+			// While its phone slept, the computer rode there.
+			if (at > end || !near.has(`${friend?.name} ${phone.name} ${tick}`)) continue
+			throws.all += 1
+			if (friend.heardThrows.some(heard => heard > at - 50 && heard < at + 2500)) throws.felt += 1
+			const ticks = Array.from(
+				{length: 60},
+				(_, n) => near.get(`${friend.name} ${phone.name} ${tick - 18 + n}`) ?? Infinity
+			)
+			if (Math.min(...ticks) < 5) throws.near += 1
+		}
+	}
+	game.stop()
+	const each = seconds * game.phones.length
+	return {
+		'metres off': `${round(share(errors, 0.5))} / ${round(share(errors, 0.95))}`,
+		'jumps a min': round((count.jumps * 3600) / Math.max(1, count.frames), 1),
+		'own jumps': count.own,
+		'back, slow %': `${round((100 * count.back) / count.frames)} / ${round((100 * count.crawl) / count.frames)}`,
+		'giants missing': missing,
+		'break late ms': round(share(late, 0.95), 0),
+		'throws felt, near': `${throws.felt}, ${throws.near} of ${throws.all}`,
+		'messages, KB a s': `${round(game.network.count / each, 0)}, ${round(game.network.bytes / 1024 / each, 1)}`,
+		'ms a s': round(
+			phones.reduce((sum, phone) => sum + phone.script, 0) / phones.reduce((sum, phone) => sum + phone.frames / 60, 0),
+			1
+		)
+	}
+}
+
+const HOME = {jitter: 15, loss: 0.01, rtt: 80}
+const four = (line = HOME) => [line, line, line, line]
+const cut = game => game.phones[1].cut()
+const sleep = game => game.phones[1].see(false)
+const wake = game => game.phones[1].see(true)
+
+// By the second, what happens to whom.
+const CASES = {
+	'20 ms': {lines: four({jitter: 5, rtt: 20}), seconds: 45},
+	'80 ms': {lines: four({jitter: 15, rtt: 80}), seconds: 45},
+	'200 ms': {lines: four({jitter: 25, rtt: 200}), seconds: 45},
+	'400 ms': {lines: four({jitter: 30, rtt: 400}), seconds: 45},
+	'heavy jitter': {lines: [50, 90, 110, 70].map(jitter => ({jitter, rtt: jitter * 1.3})), seconds: 45},
+	'1 % lost': {lines: four({jitter: 20, loss: 0.01, rtt: 80}), seconds: 45},
+	'5 % lost': {lines: four({jitter: 30, loss: 0.05, rtt: 100}), seconds: 45},
+	'15 % lost': {lines: four({jitter: 40, loss: 0.15, rtt: 120}), seconds: 50},
+	'still for 0.3-1.4 s': {lines: four({...HOME, freeze: {every: 6000, max: 1400, min: 300}, jitter: 40}), seconds: 60},
+	'still for 2-4 s': {lines: four({...HOME, freeze: {every: 12_000, max: 4000, min: 2000}, jitter: 40}), seconds: 60},
+	'asleep 5 s': {acts: {8: sleep, 13: wake}, lines: four(), seconds: 40},
+	'asleep 60 s': {acts: {8: sleep, 68: wake}, lines: four(), seconds: 90},
+	'asleep 10 min': {acts: {8: game => game.phones[1].freeze(), 608: wake}, lines: four(), seconds: 630},
+	'line cut twice': {acts: {9: cut, 22: cut}, lines: four(), seconds: 40},
+	'another network': {
+		acts: {10: game => game.phones[1].roam({jitter: 35, loss: 0.03, rtt: 140})},
+		lines: four({jitter: 10, rtt: 40}),
+		seconds: 40
+	},
+	'the first one leaves': {acts: {10: game => game.phones[0].leave()}, lines: [HOME, HOME, HOME], seconds: 40},
+	'a fourth comes in': {acts: {10: game => game.join(HOME)}, lines: [HOME, HOME, HOME], seconds: 35},
+	'a fifth comes in': {acts: {8: game => game.join(HOME)}, lines: four(), seconds: 35},
+	'the server restarts': {acts: {15: game => game.restart()}, lines: four(), seconds: 45},
+	'it restarts with a new page': {
+		acts: {
+			15: game => game.restart(),
+			15.1: game => game.phones.forEach(phone => phone.close()),
+			17: game => game.phones.forEach(phone => phone.open())
+		},
+		lines: four(),
+		seconds: 45
+	}
+}
+
+const id = name => VariantId.make(name)
+const turn = (axis, name, isOn = true) => Change.cases.Turned.make({axis, isOn, variant: id(name)})
+const slide = value => Change.cases.Slid.make({slider: 'gravity', value})
+const say = (phone, rule, friend, values = []) => {
+	const {world} = phone.room
+	world.tell(world.mine, Word.make({rule: id(rule), to: friend.place, values}))
+}
+
+// Variants as somebody will add them: a file and a line in a list each, and nothing in the network knows of them.
+class Walker extends Giant {
+	heart = 60
+	pose = () => []
+
+	move(dt, people, now) {
+		super.move(dt, people, now)
+		this.x = Math.sin(now * 0.7 + this.n) * 12
+	}
+}
+const {body} = GIANTS[0]
+GIANTS.push({body, giant: (n, stand) => new Walker(n, stand, body), id: id('walker'), name: 'Walker'})
+LAND.push({
+	glsl: '',
+	height: (_, s, under) => under + 5 * Math.sin(s / 20),
+	id: id('waves'),
+	name: 'Waves',
+	stand: Option.none()
+})
+TOGETHER.push({
+	id: id('push'),
+	name: 'Push',
+	rule: () => ({hear: (figure, from, [up]) => figure.rider.nudge(0, 0, up), step: () => {}})
+})
+
+// What is right or wrong: each says whether it is, and what it saw.
+const CHECKS = {
+	'a page opened anew has its seat, also without its key': game => {
+		const [, second, third] = game.phones
+		const {place} = second
+		for (const phone of [second, third]) {
+			phone.close()
+			if (phone === third) phone.kept = Option.none()
+			game.ride(1.5)
+			phone.open()
+			game.ride(5)
+		}
+		const seats = new Set(game.phones.map(phone => phone.place)).size
+		return [
+			isSame(game.phones.map(phone => phone.room.world.run)) && seats === 4 && second.place === place,
+			`${seats} seats`
+		]
+	},
+	'all sleep while the server restarts': game => {
+		game.ride(22)
+		const broken = [...game.phones[0].room.world.giants.broke]
+		for (const phone of game.phones) phone.see(false)
+		game.restart()
+		game.ride(20)
+		for (const phone of game.phones) phone.see(true)
+		game.ride(5)
+		const back = game.phones.flatMap(({room}) =>
+			broken.slice(-2).filter(giant => ![...room.world.giants.broke].includes(giant))
+		)
+		return [
+			isSame(game.phones.map(phone => phone.room.world.run)) && back.length === 0,
+			`${back.length} of ${broken.length} broken giants are back`
+		]
+	},
+	'the next version starts while one sleeps': game => {
+		const [first, second] = game.phones
+		first.see(false)
+		game.restart(true)
+		game.ride(5)
+		first.see(true)
+		const before = first.renews
+		game.ride(3)
+		return [first.renews > before && second.renews > 0, `asks for the page ${first.renews - before} times in 3 s`]
+	},
+	'all change something at once': game => {
+		const [first, second, third] = game.phones
+		const front = Math.max(...game.phones.map(phone => phone.rider.s))
+		first.room.touch(turn('land', 'waves'))
+		second.room.touch(turn('giants', 'walker'))
+		second.room.touch(turn('giants', 'antlers', false))
+		third.room.touch(turn('together', 'push'))
+		third.room.touch(slide(40))
+		const began = new Map()
+		game.ride(2, now => {
+			for (const phone of game.phones)
+				if (phone.room.world.choice.sliders.gravity === 40 && !began.has(phone)) began.set(phone, now * 1000)
+		})
+		// Somebody else comes in for the first one, and hears of all of it.
+		first.leave()
+		game.ride(6)
+		game.join(HOME)
+		game.ride(3)
+		const phones = game.phones.slice(1)
+		const worlds = phones.map(phone => phone.room.world)
+		const {choice, sections} = worlds[0]
+		const ways = worlds.map(({giants, land}) =>
+			[0, 90, 400, 900].map(more => [land.height(3, front + more), giants.next(front + more).s])
+		)
+		const walks = spread(worlds.map(world => world.giants.next(world.mine.rider.s).x))
+		say(second, 'push', phones[2], [30])
+		game.ride(0.5)
+		const isPushed = worlds.every(world => world.figure(phones[2].place).rider.air)
+		const isRight =
+			isSame(worlds.map(world => world.choice)) && isSame(ways) && choice.several.giants.join() === 'walker' && isPushed
+		const ahead = sections.at(-1).from - front
+		return [
+			isRight && ahead > 250 && spread([...began.values()]) < 40,
+			`${round(spread([...began.values()]), 0)} ms apart, ${round(ahead, 0)} m ahead, a giant walks ${round(walks)} m apart`
+		]
+	},
+	'a touch without a line, and none twice': game => {
+		const [first, second] = game.phones
+		first.roam({...HOME, rtt: 1e7})
+		game.ride(7)
+		first.room.touch(slide(50))
+		game.ride(0.5)
+		const isHere = first.room.world.choice.sliders.gravity === 50
+		first.line = HOME
+		game.ride(4)
+		second.room.touch(slide(20))
+		game.ride(4)
+		first.see(false)
+		game.ride(8)
+		first.see(true)
+		game.ride(3)
+		const ends = game.phones.map(phone => phone.room.world.choice.sliders.gravity)
+		return [isHere && isSame([20, ...ends]), `at once ${isHere}, ends at ${ends.join(' ')}`]
+	},
+	'touches while the line dies, and before it is there again': game => {
+		const [first, second] = game.phones
+		first.room.touch(slide(35))
+		game.ride(3)
+		first.roam({...HOME, rtt: 1e7})
+		game.ride(0.3)
+		first.room.touch(slide(45))
+		game.ride(5)
+		const isHere = first.room.world.choice.sliders.gravity === 45
+		first.close()
+		first.open()
+		first.room.touch(slide(50))
+		game.ride(2)
+		first.line = HOME
+		game.ride(8)
+		const ends = [first, second].map(phone => phone.room.world.choice.sliders.gravity)
+		return [isHere && isSame([50, ...ends]), `at once ${isHere}, ends at ${ends.join(' ')}`]
+	},
+	'somebody plays with the menu': game => {
+		for (let n = 0; n < 60; n += 1) {
+			game.phones[n % 2].room.touch(n % 4 < 2 ? turn('land', 'waves', n % 8 < 4) : turn('giants', 'walker', n % 8 < 4))
+			game.ride(n % 9 === 0 ? 3 : 0.1)
+		}
+		const worlds = game.phones.map(phone => phone.room.world)
+		return [
+			isSame(worlds.map(world => [world.choice, world.sections])),
+			`${worlds[0].sections.length} kinds of way at once`
+		]
+	},
+	'a slider slides while the line stands still': game => {
+		const [phone] = game.phones
+		const shown = []
+		phone.watchMenu(choice => shown.push(choice.sliders.gravity))
+		phone.line = {...HOME, rtt: 1600}
+		for (let value = 33; value <= 52; value += 1) {
+			phone.room.touch(slide(value))
+			game.ride(0.05)
+		}
+		phone.line = HOME
+		game.ride(4)
+		const ends = game.phones.map(one => one.room.world.choice.sliders.gravity)
+		return [isSame([shown, shown.toSorted((a, b) => a - b)]) && isSame([52, ...ends]), `ends at ${ends.join(' ')}`]
+	},
+	'two throws in one stall, then very high up': game => {
+		const [phone, friend] = game.phones
+		friend.heardThrows = []
+		phone.rest()
+		phone.line = {jitter: 15, rtt: 1200}
+		say(phone, 'throw', friend)
+		game.ride(0.3)
+		say(phone, 'throw', friend)
+		phone.rider.nudge(0, 0, 170)
+		phone.line = HOME
+		game.ride(3.5)
+		const off = apart(friend.room.world.figure(phone.place).rider, phone.rider)
+		return [
+			friend.heardThrows.length === 2 && phone.rider.y > 300 && off < 5,
+			`${friend.heardThrows.length} heard, ${round(phone.rider.y, 0)} m up, ${round(off)} m off`
+		]
+	},
+	'a giant hops for all, and one breaks it': game => {
+		const [{told}, low] = game.phones
+		const ups = []
+		// Whoever rides below makes it hop.
+		low.rest()
+		game.ride(50, () => {
+			for (const {rider, room} of game.phones) {
+				const {giants} = room.world
+				const giant = giants.next(rider.s - 5)
+				if (giant.up > 0.9 && !giants.isBroken(giant))
+					ups.push(...game.phones.map(other => (other.room.world.giants.get(giant.n).up > 0.3 ? 1 : 0)))
+			}
+		})
+		const all = ups.reduce((sum, up) => sum + up, 0) / ups.length
+		return [
+			all > 0.9 && new Set(told).size === told.length && told.length > 3,
+			`up on ${round(all * 100, 0)} % of the phones, ${told.length} broken`
+		]
+	},
+	'ten hours later': ({phones: [first]}) => {
+		const kept = JSON.parse(first.room.keep().value)
+		Object.assign(kept, {key: '7', mark: {...kept.mark, s: 2e6}, ride: {...kept.ride, run: '7', seconds: 36_000}})
+		const game = new Game(19, [])
+		game.join(HOME, Option.some(JSON.stringify(kept)))
+		game.ride(1)
+		for (let n = 0; n < 3; n += 1) game.join(HOME)
+		game.ride(5)
+		const errors = []
+		game.ride(40, () => {
+			for (const friend of game.phones)
+				errors.push(apart(game.phones[0].room.world.figure(friend.place).rider, friend.rider))
+		})
+		const size = game.phones[0].room.keep().value.length
+		return [
+			game.phones[0].rider.s > 2e6 && share(errors, 0.5) < 1 && size < 4000,
+			`${round(share(errors, 0.5))} m off, a page keeps ${size} bytes`
+		]
+	}
+}
+
+function check(name) {
+	const game = new Game(14, four())
+	game.ride(8)
+	const [isRight, saw] = CHECKS[name](game)
+	if (!isRight) process.exitCode = 1
+	return {right: isRight, saw}
+}
+
+// Four cases at a time, each in a process of its own.
+if (import.meta.main && process.send) {
+	const name = process.argv[2]
+	process.send(name in CASES ? measure(CASES[name]) : check(name))
+} else if (import.meta.main) {
+	const names = [...Object.keys(CASES), ...Object.keys(CHECKS)].filter(name => name.includes(process.argv[2] ?? ''))
+	const rows = new Map()
+	const rest = names.toSorted((a, b) => (CASES[b]?.seconds ?? 60) - (CASES[a]?.seconds ?? 60))
+	const next = async () => {
+		for (let name = rest.shift(); name !== undefined; name = rest.shift()) {
+			const child = fork(import.meta.filename, [name])
+			child.once('message', row => rows.set(name, row))
+			const [code] = await once(child, 'exit')
+			if (code !== 0) process.exitCode = 1
+		}
+	}
+	await Promise.all([next(), next(), next(), next()])
+	for (const kind of [CASES, CHECKS]) {
+		const table = Object.fromEntries(names.filter(name => name in kind).map(name => [name, rows.get(name)]))
+		if (Object.keys(table).length > 0) console.table(table)
+	}
+}
