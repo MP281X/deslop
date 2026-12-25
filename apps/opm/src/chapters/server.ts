@@ -1,5 +1,4 @@
-import type {Schema} from 'effect'
-import {Array, Context, Effect, Layer, Option, Queue, Stream, Struct, pipe} from 'effect'
+import {Array, Context, DateTime, Duration, Effect, Layer, Option, Queue, Schema, Stream, Struct, pipe} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Reactivity} from 'effect/reactivity'
@@ -11,7 +10,7 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 
 import {makeCatalogue, readable} from './catalogue.ts'
 import {Chapter, ChapterIdentity, ChapterRepair, ChaptersError} from './contract.ts'
-import {makeDiscovery} from './discovery.ts'
+import {SourceKind, makeDiscovery} from './discovery.ts'
 import {migrations, readingMigrations} from './migrations.ts'
 
 declare module 'effect/reactivity/Reactivity' {
@@ -22,6 +21,14 @@ declare module 'effect/reactivity/Reactivity' {
 		readonly [manifest: `${string}:${number}`]: never
 	}
 }
+
+// How long each kind of source is left alone after it was read: a chapter only a community lists is still found the same day.
+const RESTS = {indexes: Duration.hours(6), readers: Duration.hours(1)}
+
+class SourceRest extends Schema.Class<SourceRest, {readonly brand: unique symbol}>('opm/SourceRest')({
+	kind: SourceKind,
+	until: Schema.DateTimeUtcFromMillis
+}) {}
 
 function asStorageChaptersError(cause: SqlError.SqlError | Schema.SchemaError) {
 	return ChaptersError.make({cause: Option.some(cause), message: 'The chapter storage failed.'})
@@ -59,9 +66,26 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 			Effect.mapError(asStorageChaptersError)
 		)
 
+		const resting = SqlSchema.findAll({
+			Request: Schema.DateTimeUtcFromMillis,
+			Result: SourceRest.mapFields(Struct.pick(['kind'])),
+			execute: now => sql`SELECT kind FROM source_rests WHERE until > ${now}`
+		})
+		const rest = SqlSchema.void({
+			Request: SourceRest,
+			execute: row => sql`
+				INSERT INTO source_rests ${sql.insert(row)} ON CONFLICT (kind) DO UPDATE SET until = excluded.until
+			`
+		})
+
 		const sync = Effect.gen(function* () {
+			const now = yield* DateTime.now
+			const rested = yield* Effect.mapError(resting(now), asStorageChaptersError)
+			const due = Array.difference(SourceKind.literals, Array.map(rested, Struct.get('kind')))
+			const dead = yield* discovery.dead
+			if (Array.isReadonlyArrayEmpty(due) && Array.isReadonlyArrayEmpty(dead)) return false
 			const current = yield* saved
-			const round = yield* discovery.round(current)
+			const round = yield* discovery.round(current, due, dead)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
 				for (const chapter of round.fresh) yield* insertChapter(chapter)
@@ -91,26 +115,38 @@ export class Chapters extends Context.Service<Chapters>()('@deslop/opm/chapters/
 				}),
 				'Chapters.catalogue'
 			)
+			// Also a site that did not answer rests, as it was asked three times.
+			yield* pipe(
+				due,
+				Effect.forEach(kind => rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])})), {
+					concurrency: 1,
+					discard: true
+				}),
+				Effect.mapError(asStorageChaptersError)
+			)
 			if (Array.isReadonlyArrayNonEmpty(round.unreadable)) {
 				yield* Effect.logWarning('No readable source for chapters', round.unreadable)
 			}
 			if (round.readerOutage) {
-				return yield* ChaptersError.make({message: 'Neither chapter reader could be read.'})
+				return yield* ChaptersError.make({message: 'No chapter reader could be read.'})
 			}
 			return changed
 		})
 
-		// A failed page names a chapter the next round must read again, and wakes that round now instead of at the hour.
+		// A failed page names a chapter to read again, and wakes the next round now.
 		const repair = Effect.fn('Chapters.repair')(function* (request: ChapterRepair) {
 			const current = yield* Effect.mapError(reportedPage(request), asStorageChaptersError)
 			if (Option.isNone(current)) return
-			yield* discovery.report(current.value, request.src)
-			yield* Queue.offer(repairs, undefined)
+			if (yield* discovery.report(current.value, request.src)) yield* Queue.offer(repairs, undefined)
 		})
-		// An hour passes, or a reader reports a dead page, before both communities are read again.
+		// Each minute looks whether a site is due. The pages of a broken chapter are reported one after another, and one round takes them together.
 		yield* everySoOften(
 			'Chapters.sync',
-			{every: '1 hour', failed: 'The chapter sync failed', when: Stream.fromQueue(repairs)},
+			{
+				every: '1 minute',
+				failed: 'The chapter sync failed',
+				when: Stream.debounce(Stream.fromQueue(repairs), '2 seconds')
+			},
 			sync
 		)
 

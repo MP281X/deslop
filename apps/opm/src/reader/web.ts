@@ -314,16 +314,14 @@ const Pager = Mount.makeStream(
 					Stream.map(turn => ({...turn, placed: state.placed, renderer: state.renderer}))
 				)
 			}),
+			// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
 			Stream.merge(
 				watch<never>(() => {
-					node.addEventListener(
-						'scroll',
-						() => {
-							MutableRef.set(moves.stood, standing(node))
-						},
-						{passive: true}
-					)
-					// Safari counts the places a strip rests on from its far end, so a chapter that joins there pushes the reader on by as many pages. The strip goes back to the page it stood on before that is drawn, and a slide goes on.
+					// Noted as it scrolls, so a chapter that joins finds where the strip stood before it.
+					const pages = node
+					function scrolled() {
+						MutableRef.set(moves.stood, standing(pages))
+					}
 					const grown = new MutationObserver(() => {
 						const stood = Option.getOrUndefined(MutableRef.get(moves.stood))
 						if (Predicate.isUndefined(stood) || !stood.slot.isConnected) return
@@ -334,8 +332,12 @@ const Pager = Mount.makeStream(
 						node.scrollTo({behavior: 'instant', left: node.scrollLeft + left})
 						Option.map(MutableRef.get(moves.requested), slideTo)
 					})
+					node.addEventListener('scroll', scrolled, {passive: true})
 					grown.observe(node, {childList: true})
-					return () => grown.disconnect()
+					return () => {
+						node.removeEventListener('scroll', scrolled)
+						grown.disconnect()
+					}
 				})
 			)
 		)

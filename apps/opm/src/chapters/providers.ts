@@ -2,8 +2,8 @@ import {Array, DateTime, Duration, Effect, HashSet, Option, Record, Schema, pipe
 
 import {HttpClientResponse} from 'effect/http'
 
-import type {ChapterIdentity, Post} from './contract.ts'
-import {Chapter, CubariSeries, Series} from './contract.ts'
+import type {ChapterIdentity, Post, Series} from './contract.ts'
+import {Chapter, CubariSeries} from './contract.ts'
 import type {makeProviderRead} from './provider-read.ts'
 import {READERS, INDEXES, chaptersFromIndex, postsFromReader, pagesFromReader} from './sources.ts'
 
@@ -48,10 +48,14 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				title: ''
 			})
 		}),
-		indexed: Effect.fnUntraced(function* (saved: readonly ChapterIdentity[], now: DateTime.Utc) {
+		indexed: Effect.fnUntraced(function* (
+			series: readonly Series[],
+			saved: readonly ChapterIdentity[],
+			now: DateTime.Utc
+		) {
 			return Array.flatten(
 				yield* Effect.forEach(
-					Series.literals,
+					series,
 					kind =>
 						provider
 							.read(
@@ -70,25 +74,26 @@ export function chapterSources(provider: Effect.Success<typeof makeProviderRead>
 				)
 			)
 		}),
-		releases: Effect.forEach(
-			Series.literals,
-			kind => {
-				const url = READERS[kind]
-				return provider
-					.read(
-						url,
-						READER_PROVIDER[kind],
-						'releases',
-						response => Effect.map(response.text, postsFromReader(kind)),
-						Array.isReadonlyArrayEmpty
-					)
-					.pipe(
-						Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
-						Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
-						Effect.option
-					)
-			},
-			{concurrency: 'unbounded'}
-		)
+		releases: (series: readonly Series[]) =>
+			Effect.forEach(
+				series,
+				kind => {
+					const url = READERS[kind]
+					return provider
+						.read(
+							url,
+							READER_PROVIDER[kind],
+							'releases',
+							response => Effect.map(response.text, postsFromReader(kind)),
+							Array.isReadonlyArrayEmpty
+						)
+						.pipe(
+							Effect.filterOrFail(Array.isReadonlyArrayNonEmpty, () => EmptyListingError.make({url})),
+							Effect.tapError(error => Effect.logWarning(`The ${kind} reader was not read`, error)),
+							Effect.option
+						)
+				},
+				{concurrency: 'unbounded'}
+			)
 	}
 }
