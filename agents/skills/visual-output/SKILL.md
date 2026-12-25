@@ -24,7 +24,36 @@ Then `html_preview` it at width 630, the user's open phone, look, and `html_rend
 
 - Each `<h2>` is a point: the thread's next number, a short title, one sentence for someone who read nothing else, then the thing itself: a real screenshot or a drawing; a table for numbers, `<pre>` for files or exact text. `<ins>` is green, `<del>` red.
 - `<before>`, `<after>` and `<choice>` go straight under the sentence. `pick` on a choice marks yours; `<h2 ask>` when only the user knows the answer, so nothing is picked.
-- `<h2 approve>` shows the `approve` word an item needs. When everything is settled, your line asks for `proceed`.
+- `<h2 approve>` shows the `approve` word an item needs.
+- Show rather than explain: an example, a picture, a flow. Short, technical words with one meaning.
+
+## Brief
+
+When nothing is open, the page is only this card, one for each PR. The user and the implementation thread see the same picture of it:
+
+```html
+<brief>
+	<h3>Goal</h3>
+	<p>Between two journeys, the Trips home shows the next one instead of an empty screen.</p>
+	<h3>Done when</h3>
+	<p>With a trip booked, home shows it and the days left.</p>
+	<p>During a journey nothing changes.</p>
+	<h3>What they have in mind</h3>
+	<p>Rough prototypes of the goal. Take the idea, don't copy them.</p>
+	<div>
+		<figure>
+			<img src="/abs/a.png" />
+			<figcaption>Liked: the map and the tilted line</figcaption>
+		</figure>
+		<figure>
+			<img src="/abs/b.png" />
+			<figcaption>Turned down</figcaption>
+		</figure>
+	</div>
+	<h3 no>Don't</h3>
+	<p>A departure board: it shows other people's trains.</p>
+</brief>
+```
 
 ## Prototype
 
