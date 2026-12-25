@@ -67,7 +67,7 @@ const HOST = {
 const hex = bytes => randomBytes(bytes).toString('hex')
 const minutesAgo = minutes => BigInt(Date.now() - minutes * 60_000) * 1_000_000n
 
-// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested, which its tiles count.
+// Scope's own OTLP intake fills its scratch store: a healthy request and a failed one whose failing span is nested, a route that keeps failing now, and one that did this morning.
 function scopeTraces() {
 	const ok = hex(16)
 	const failed = hex(16)
@@ -93,6 +93,12 @@ function scopeTraces() {
 		span(failed, hex(8), failedRoot, 'airline.fetch', 2, 1200),
 		span(failed, hex(8), failedRoot, 'airline.retry', 2, 1100, {status: {code: 2, message: 'Upstream answered 502'}})
 	]
+	// Three failures over two minutes are an outage.
+	const outage = (name, start) =>
+		[0, 2, 4].map(later =>
+			span(hex(16), hex(8), '', name, start - later, 900, {status: {code: 2, message: 'Upstream answered 502'}})
+		)
+	spans.push(...outage('POST /trips/sync', 8))
 	// The other apps, each busy in its own way over the day.
 	const busy = ['deploy', 'gateway', 'opm', 'portfolio', 'purcit-in-ostarie', 'scope', 'stash'].map((app, at) => ({
 		app,
@@ -102,6 +108,7 @@ function scopeTraces() {
 			)
 		).flat()
 	}))
+	busy[1].spans.push(...outage('POST /ai/keys', 9 * 60))
 	return {
 		body: {
 			resourceSpans: [{app: 'trips', spans}, ...busy].map(each => ({
