@@ -124,7 +124,7 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 			Effect.withSpan('Covers.draw')
 		)
 
-		// Newest first, one at a time, so a first run is gentle on the sites. One that fails is shown whole and tried again with the next round.
+		// Newest first and ten seconds apart, over an hour for all of them: a site that is asked for hundreds at once shuts this machine out, and the reader's pages with it. One that fails is shown whole and tried again with the next round.
 		yield* everySoOften(
 			'Covers.round',
 			{
@@ -143,7 +143,7 @@ class Covers extends Context.Service<Covers>()('@deslop/opm/library/server/Cover
 				const drawn = yield* pipe(
 					Array.zip(names, sources),
 					Array.filter(cover => !HashSet.has(known, cover[0])),
-					Effect.forEach(cover => draw(cover[1], cover[0]), {concurrency: 1})
+					Effect.forEach(cover => Effect.delay(draw(cover[1], cover[0]), '10 seconds'), {concurrency: 1})
 				)
 				const count = Array.getSomes(drawn).length
 				yield* Effect.annotateCurrentSpan({drawn: count, missing: drawn.length})
