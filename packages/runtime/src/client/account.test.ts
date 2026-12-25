@@ -709,3 +709,56 @@ it.effect(
 		}
 	})
 )
+
+it.effect(
+	'a copy no launch could read stays for the person it is of, and is cleared before anyone else is let in',
+	Effect.fnUntraced(function* () {
+		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
+		for (const next of [tailnet, bob]) {
+			for (const start of ['locked', 'locked and refused', 'of another version'] as const) {
+				const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+				yield* Ref.set(phone.locked, start !== 'of another version')
+				yield* phone.app.lifecycle.snapshot(Schema.Finite).load
+				if (start === 'locked and refused') yield* phone.answer(Effect.fail(signInAsked))
+				yield* Ref.set(phone.locked, false)
+				yield* phone.answer(Effect.succeed(next))
+				assert.deepStrictEqual(
+					AsyncResult.value(phone.app.registry.get(phone.app.lifecycle.account)),
+					Option.some(next)
+				)
+				assert.strictEqual(MutableHashMap.has(phone.entries, 'epoch'), next === tailnet)
+				assert.strictEqual(MutableHashMap.has(phone.entries, 'copy'), next === tailnet)
+			}
+		}
+	})
+)
+
+it.effect(
+	'someone let in while the iPhone is locked never writes over the copy of another',
+	Effect.fnUntraced(function* () {
+		const bob = Account.make(Struct.assign(tailnet, {id: UserId.make('github:2')}))
+		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+		yield* Ref.set(phone.locked, true)
+		yield* phone.copy.load
+		yield* phone.answer(Effect.succeed(bob))
+		yield* Ref.set(phone.locked, false)
+		assert.isFalse(yield* phone.copy.save(0, 'Their flight'))
+		yield* phone.answer(Effect.succeed(bob))
+		assert.strictEqual(MutableHashMap.size(phone.entries), 0)
+		assert.isTrue(yield* phone.copy.save(phone.app.registry.get(phone.app.lifecycle.credentials), 'Their flight'))
+	})
+)
+
+it.effect(
+	'a sign-out leads to the sign-in screen, though the iPhone is locked and nothing could be read since the launch',
+	Effect.fnUntraced(function* () {
+		const phone = yield* refusedLater(tailnet, {leavesForSignIn: false})
+		yield* Ref.set(phone.locked, true)
+		yield* phone.copy.load
+		yield* phone.answer(Effect.fail(signInAsked))
+		assert.isTrue(phone.app.registry.get(phone.app.lifecycle.outside))
+		yield* phone.app.lifecycle.signOut
+		yield* phone.answer(Effect.fail(signInAsked))
+		assert.isFalse(phone.app.registry.get(phone.app.lifecycle.outside))
+	})
+)

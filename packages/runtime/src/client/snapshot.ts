@@ -84,13 +84,14 @@ export function deviceSnapshots(host: SnapshotHostOptions) {
 	)
 	return {
 		clear,
-		// Whether the copy here is of someone the tailnet let in, who has no session to end.
-		fromTailnet: Effect.gen(function* () {
+		// Whose the copy here is and how they were let in, whatever it holds.
+		keptFor: Effect.gen(function* () {
 			const epoch = yield* storage.read('epoch')
 			const copy = Option.flatMap(yield* storage.read('copy'), Schema.decodeOption(Kept))
-			return Option.exists(
+			return pipe(
 				Option.all({copy, epoch}),
-				found => Binding.belongsTo(found.copy.key, host, found.epoch) && !found.copy.key.signOut
+				Option.filter(found => Binding.belongsTo(found.copy.key, host, found.epoch)),
+				Option.map(found => found.copy.key)
 			)
 		}),
 		snapshot: <A>(schema: Schema.Codec<A, unknown>) => {
