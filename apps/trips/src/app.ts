@@ -1,4 +1,18 @@
-import {Array, Function, HashMap, HashSet, Option, Record, Schema, Stream, String, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	HashMap,
+	HashSet,
+	Number,
+	Option,
+	Record,
+	Schema,
+	Stream,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {AsyncResult, Atom} from 'effect/reactivity'
 import {Head, Router, Subscription} from 'effect/ui'
@@ -27,7 +41,7 @@ import {dayOf, itinerary, nextRide, travelled} from '#itinerary/screen.ts'
 import type {Itinerary} from '#itinerary/screen.ts'
 import type {DocumentId, Ride, RideDocument, RideId} from '#rides/contract.ts'
 import {shownBoard} from '#rides/screen.ts'
-import {placeAndDay, titleOf} from '#rides/shared.ts'
+import {byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
 
 // A ride and the day it is on, while the board has it.
 function rideIn(board: Itinerary, ride: Option.Option<RideId>) {
@@ -47,6 +61,7 @@ const Screen = definition.make({
 	],
 	init: $ => ({
 		account: AsyncResult.initial(),
+		arrived: [],
 		asking: Option.none(),
 		behind: [],
 		blocked: false,
@@ -94,6 +109,8 @@ const Screen = definition.make({
 				Option.orElse(() => rideIn(found, nextRide(found)))
 			)
 		)
+		// The one that stands open on the page shown: among the trips travelled only one that was chosen.
+		const opened = Option.filter(open, () => !past || Option.isSome(id))
 		const kept = HashSet.fromIterable(model.savedDocuments)
 		const tickets = pipe(
 			documents,
@@ -165,6 +182,18 @@ const Screen = definition.make({
 				)
 			),
 			actions,
+			// The soonest ride that came in, by its name, and how many more did; one that stands open says so itself.
+			arrived: pipe(
+				Array.getSomes(Array.map(model.arrived, arrival => HashMap.get(byId, arrival))),
+				Array.filter(ride => !Option.exists(opened, shown => shown.id === ride.id)),
+				Array.sort(byDeparture),
+				found =>
+					Option.map(Array.head(found), ride => ({
+						dismiss: p.part((el, event) => el.on(event, Message.ArrivedSeen())),
+						open: p.part((el, event) => el.on(event, Message.OpenedRide({id: ride.id}))),
+						text: `${titleOf(ride)}, ${placeAndDay(ride)}${found.length === 1 ? '' : ` +${Number.decrement(found.length)}`}`
+					}))
+			),
 			closeTicket: p.part((el, event: string) => el.on(event, Message.ClosedTicket())),
 			// The codes a leg is boarded with, or that no ticket holds any: none while its tickets are still being read.
 			codes: (leg: RideId, scanned: (doc: DocumentId) => Option.Option<readonly TicketCode[]>) =>
@@ -200,12 +229,7 @@ const Screen = definition.make({
 					Option.getOrUndefined(Option.map(chosenOf(payload), ride => Message.OpenedRide({id: ride})))
 				)
 			),
-			// The ride that stands open: among the trips travelled only one that was chosen.
-			opened: pipe(
-				open,
-				Option.filter(() => !past || Option.isSome(id)),
-				Option.map(Struct.get('id'))
-			),
+			opened: Option.map(opened, Struct.get('id')),
 			// The page of the trips travelled, whether there is one, and the way there and back.
 			past: {
 				any: Option.exists(board, found => Array.isReadonlyArrayNonEmpty(found.behind)),
